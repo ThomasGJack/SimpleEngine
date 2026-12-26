@@ -28,6 +28,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [cine](#cine) : Cinématiques : objets, caméra et événements (3)
 - [trail](#trail) : Trajets à suivre (Sillage) (3)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (5)
+- [light](#light) : Luxmètre : mesurer la lumière d'un endroit (2)
 - [loading](#loading) : Écran de chargement et étapes du jeu (6)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -334,6 +335,7 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `LightReading` | `{position: Vec3, normal: Vec3, lux: number, direct_lux: number, bounce_lux: number, luminance: number, color: {number}, uncertainty: number}` | Relevé du luxmètre : lumière reçue (lux), part directe et part venue des rebonds, lumière renvoyée vers la caméra (cd/m²), couleur et incertitude (lux). |
 | `SaveInfo` | `{slot: string, title: string, saved_at: number, played: number}` | Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s). |
 | `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
 | `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
@@ -2092,6 +2094,32 @@ Scènes du jeu, triées par nom.
 
 ```lua
 log.info(table.concat(scene.list(), ", "))
+```
+
+## light
+
+Luxmètre : mesurer la lumière d'un endroit.
+
+### light.measure
+
+`light.measure(name: string, at: Vec3 | EntityId, normal: Vec3?)`
+
+Demande une mesure de lumière. at = un objet (le luxmètre se pose au milieu de son dessus) ou un point ; avec un point, normal = direction vers laquelle tourner le capteur (vers le haut par défaut). Le relevé se lit avec light.read(name) quelques images plus tard. Pour les réglages et les essais, pas à chaque image.
+
+```lua
+light.measure("table", self)
+light.measure("sol", { 0, 0.01, 0 })
+```
+
+### light.read
+
+`light.read(name: string): LightReading?`
+
+Dernier relevé demandé sous ce nom, ou nil s'il n'est pas prêt.
+
+```lua
+local r = light.read("table")
+if r then log.info(r.lux, "lux, dont", r.bounce_lux, "par rebonds") end
 ```
 
 ## loading

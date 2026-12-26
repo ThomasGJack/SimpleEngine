@@ -14,6 +14,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use client::fidelity::light::stand;
 use client::fidelity::room::{
     self, BOUNCES, ROOMS, ZoneGap, compare_zones, measure_points, undo_display, with_room,
     with_room_set,
@@ -205,14 +206,7 @@ fn main() -> Result<()> {
                 |r, frame| {
                     let mut f = frame.clone();
                     f.dt = 1.0 / 60.0;
-                    f.continuous = false;
-                    r.draw_3d(&f)?;
-                    f.continuous = true;
-                    for _ in 2..args.settle {
-                        r.draw_3d(&f)?;
-                        r.gpu().wait_idle()?;
-                    }
-                    r.render_3d(&f)
+                    stand(r, &f, args.settle, true)
                 },
             )?;
             save(format!("{name}_{quality:?}").to_lowercase(), &image)?;
