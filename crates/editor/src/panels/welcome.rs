@@ -733,6 +733,9 @@ impl EditorUi {
                                     ui.label(RichText::new(e).color(color::error()));
                                     ui.add_space(8.0);
                                 }
+                                if self.welcome.page == Page::Home {
+                                    self.reports_question(ui, state);
+                                }
                                 let mut ai = false;
                                 let done = match self.welcome.page {
                                     Page::Home => self.welcome.home(ui, &mut ai),
@@ -828,6 +831,7 @@ impl EditorUi {
         self.viewport_pixels = old.viewport_pixels;
         self.show_settings = old.show_settings;
         self.show_display = old.show_display;
+        self.reports = old.reports;
         self.prefs = old.prefs;
         self.prefs_loaded = old.prefs_loaded;
         self.toasts = old.toasts;

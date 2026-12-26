@@ -11,10 +11,13 @@ use se_mcp::{Permission, client_config_snippet, generate_token};
 use serde_json::{Value, json};
 
 use crate::fx::{self, Toast};
+use crate::game_mouse::{FREE_KEY, GameMouse};
 use crate::icons::{self, Icon};
 use crate::moving::Change;
 use crate::names;
-use crate::palette::{CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, TABS};
+use crate::palette::{
+    CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, SHOT, TABS,
+};
 use crate::placing::{AssetKind, matches};
 use crate::prefs::Prefs;
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
@@ -47,12 +50,16 @@ mod matter;
 mod particles;
 mod pixel;
 mod players;
+mod prefab;
 mod profiler;
+mod reports;
+mod shots;
 mod sky;
 mod smoke_fire;
 mod soil;
 mod structure;
 mod talk;
+mod travel;
 mod wind;
 pub use blind::BlindPanel;
 pub use brain::BrainPanel;
@@ -94,6 +101,8 @@ mod photo;
 mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
+pub mod team;
+pub mod team_work;
 mod tutorial;
 mod unsaved;
 mod welcome;
@@ -382,6 +391,10 @@ pub struct EditorUi {
     pub show_settings: bool,
     /// Fenêtre « Paramètres d'affichage » ouverte.
     pub show_display: bool,
+    /// Rapports de plantage et statistiques d'usage.
+    pub reports: reports::ReportsWindow,
+    /// Dernier panneau compté dans les statistiques.
+    used_tab: Option<Tab>,
     /// Préférences d'affichage.
     pub prefs: Prefs,
     prefs_loaded: bool,
@@ -393,11 +406,14 @@ pub struct EditorUi {
     thumbs: Thumbs,
     assets_shown: assets::Shown,
     field_edit: Option<fields::Pending>,
+    prefab_seen: Option<prefab::Seen>,
     learn: learn::LearnPanel,
     ai_link: ai_link::AiLinkWindow,
     hierarchy_filter: String,
     /// Luxmètre de la vue 3D.
     light_meter: light_meter::LightMeterTool,
+    /// Ouvrir le menu « Qualité de l'image » de la barre d'outils.
+    want_quality: bool,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
@@ -422,7 +438,7 @@ pub struct EditorUi {
     assets_filter: String,
     /// Recherche du menu « Ajouter un composant ».
     component_filter: String,
-    panning: bool,
+    travel: travel::Travel,
     assets_cache: Vec<PathBuf>,
     /// Révision de la liste des entités et nombre d'assets repris par la palette.
     palette_source: Option<(u64, usize)>,
@@ -440,8 +456,12 @@ pub struct EditorUi {
     tab_rects: Vec<(Tab, egui::Rect)>,
     /// Place du viewport dans sa fenêtre (points d'écran).
     pub viewport_rect: egui::Rect,
-    /// Le viewport a le focus clavier du jeu (survolé pendant la lecture).
+    /// Le viewport a le focus clavier du jeu (survolé pendant la lecture, ou souris au jeu).
     pub game_focus: bool,
+    /// À qui est la souris pendant la lecture.
+    pub game_mouse: GameMouse,
+    /// Captures d'écran (phase 220).
+    shots: shots::ShotsUi,
     fps: f32,
     frame_times: std::collections::VecDeque<Instant>,
     want_frame_all: bool,
@@ -461,6 +481,8 @@ pub struct EditorUi {
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
+    /// Fenêtre « Serveur d'équipe ».
+    pub team: team::TeamWindow,
     /// Panneau cinématique.
     pub cine: CinePanel,
     /// Panneau « Réflexion IA » (phase 44).
@@ -534,7 +556,9 @@ fn inspector_order(components: &se_ecs::SerializedComponents) -> Vec<(&String, &
         "UiLabel",
         "Script",
     ];
-    let mut list: Vec<_> = components.iter().filter(|(n, _)| *n != "Name").collect();
+    let mut list: Vec<_> = components.iter().collect();
+    // Le lien au prefab a sa propre section.
+    list.retain(|(n, _)| *n != "Name" && *n != se_ecs::PREFAB_LINK);
     list.sort_by_key(|(name, _)| {
         FIRST
             .iter()
@@ -568,6 +592,8 @@ impl Default for EditorUi {
             dock: default_layout(),
             show_settings: false,
             show_display: false,
+            reports: reports::ReportsWindow::default(),
+            used_tab: None,
             prefs: Prefs::default(),
             prefs_loaded: false,
             dock_width: 0.0,
@@ -576,10 +602,12 @@ impl Default for EditorUi {
             thumbs: Thumbs::default(),
             assets_shown: assets::Shown::default(),
             field_edit: None,
+            prefab_seen: None,
             learn: learn::LearnPanel::default(),
             ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
             light_meter: light_meter::LightMeterTool::default(),
+            want_quality: false,
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
@@ -594,7 +622,7 @@ impl Default for EditorUi {
             place_turn: 0.0,
             assets_filter: String::new(),
             component_filter: String::new(),
-            panning: false,
+            travel: travel::Travel::default(),
             assets_cache: Vec::new(),
             palette_source: None,
             hierarchy_shown: 0..0,
@@ -607,6 +635,7 @@ impl Default for EditorUi {
             tab_rects: Vec::new(),
             viewport_rect: egui::Rect::ZERO,
             game_focus: false,
+            game_mouse: GameMouse::default(),
             fps: 0.0,
             frame_times: std::collections::VecDeque::new(),
             want_frame_all: true,
@@ -618,8 +647,10 @@ impl Default for EditorUi {
             fidelity: FidelityPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
+            team: team::TeamWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
+            shots: shots::ShotsUi::default(),
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
             body: body::BodySection::default(),
@@ -682,7 +713,11 @@ impl EditorUi {
         self.follow_messages(ui.ctx(), state);
         let corner = ui.max_rect().right_bottom() - egui::vec2(18.0, 42.0);
         fx::toasts(ui.ctx(), &mut self.toasts, corner);
+        if !self.os_windows.contains(&Tab::Viewport) {
+            self.shot_card(ui.ctx(), state);
+        }
         self.tab_rects.clear();
+        self.game_mouse.begin();
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
             self.project_changed(state);
@@ -697,6 +732,7 @@ impl EditorUi {
             if self.show_settings {
                 self.settings_window(ui.ctx(), state);
             }
+            self.reports_window(ui.ctx(), state);
             return;
         }
         self.shortcuts(ui, state, viewport);
@@ -762,9 +798,17 @@ impl EditorUi {
         if self.show_display {
             self.display_window(ui.ctx(), state);
         }
+        self.reports_window(ui.ctx(), state);
+        let tab = self.dock.find_active_focused().map(|(_, tab)| *tab);
+        if let Some(tab) = tab.filter(|_| tab != self.used_tab) {
+            self.used_tab = Some(tab);
+            state.used(tab.title());
+        }
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
+        state.team.files.editing = self.code.unsaved_file(state);
+        self.team.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
@@ -797,6 +841,9 @@ impl EditorUi {
         self.current_window = Some(tab);
         self.follow_prefs(ui.ctx(), state);
         self.shortcuts(ui, state, viewport);
+        if tab == Tab::Viewport {
+            self.shot_card(ui.ctx(), state);
+        }
         egui::Panel::bottom("window_status")
             .frame(
                 egui::Frame::new()
@@ -846,6 +893,11 @@ impl EditorUi {
     /// Entrées de la palette : commandes fixes, entités de la scène, fichiers ouvrables.
     fn palette_entries(&mut self, state: &mut EditorState) -> Vec<PaletteEntry> {
         let mut entries = crate::palette::base_entries();
+        for entry in &mut entries {
+            if entry.action == PaletteAction::Shot {
+                entry.shortcut = self.prefs.shot.shortcut.to_string().into();
+            }
+        }
         for crate::outline::Row { id, .. } in state.outline().rows().to_vec() {
             let name = entity_name(state, id);
             entries.push(PaletteEntry {
@@ -854,7 +906,7 @@ impl EditorUi {
                     if name.is_empty() { "(sans nom)" } else { &name }
                 ),
                 group: "Objet",
-                shortcut: "",
+                shortcut: "".into(),
                 action: PaletteAction::Select(id),
             });
         }
@@ -871,7 +923,7 @@ impl EditorUi {
                 entries.push(PaletteEntry {
                     label: format!("Ouvrir : {rel}"),
                     group: "Asset",
-                    shortcut: "",
+                    shortcut: "".into(),
                     action: PaletteAction::Open(path.clone()),
                 });
             }
@@ -881,6 +933,7 @@ impl EditorUi {
 
     /// Exécute une action de la palette ou d'un raccourci.
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
+        state.used_action(&action);
         match action {
             PaletteAction::Welcome => self.welcome.show(),
             PaletteAction::MakeMultiplayer => self.make_multiplayer(state),
@@ -948,6 +1001,7 @@ impl EditorUi {
             PaletteAction::Stop => state.stop(),
             PaletteAction::Build => self.export(state, EditorState::build),
             PaletteAction::Settings => self.show_settings = true,
+            PaletteAction::Reports => self.reports.show(),
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
             }
@@ -955,6 +1009,9 @@ impl EditorUi {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
             PaletteAction::LightMeter => self.light_meter.toggle(),
+            PaletteAction::Quality => self.want_quality = true,
+            PaletteAction::Shot => self.take_shot(state),
+            PaletteAction::ShotSettings => self.shots.want_menu = true,
             PaletteAction::WheelLoads => {
                 se_vehicle::WheelView::toggle(&mut state.engine.world);
             }
@@ -1038,6 +1095,7 @@ impl EditorUi {
 
     fn shortcuts_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_shortcuts;
+        let shot = self.prefs.shot.shortcut.to_string();
         egui::Window::new("Raccourcis clavier")
             .open(&mut open)
             .collapsible(false)
@@ -1054,9 +1112,9 @@ impl EditorUi {
                     .unwrap_or(SHORTCUTS.len());
                 let (left, right) = SHORTCUTS.split_at(middle);
                 ui.horizontal_top(|ui| {
-                    shortcut_list(ui, "shortcuts_left", left);
+                    shortcut_list(ui, "shortcuts_left", left, &shot);
                     ui.add_space(24.0);
-                    shortcut_list(ui, "shortcuts_right", right);
+                    shortcut_list(ui, "shortcuts_right", right, &shot);
                 });
             });
         self.show_shortcuts = open;
@@ -1064,6 +1122,10 @@ impl EditorUi {
 
     #[allow(clippy::too_many_lines)]
     fn shortcuts(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
+        // Même pendant une saisie ou une partie.
+        if self.shot_keys(ui, state) {
+            return;
+        }
         // Ctrl+K / Ctrl+Maj+P / Ctrl+P : palette, même pendant une saisie.
         let palette = ui.input_mut(|i| {
             i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)
@@ -1141,8 +1203,8 @@ impl EditorUi {
             push(cmd && shift && k(egui::Key::G), PaletteAction::Ungroup);
             push(k(egui::Key::End), PaletteAction::DropDown);
             push(k(egui::Key::Insert), PaletteAction::NewEntity);
-            push(!cmd && !shift && k(egui::Key::F), PaletteAction::Frame);
-            push(!cmd && shift && k(egui::Key::F), PaletteAction::FrameSelection);
+            push(!cmd && !shift && k(egui::Key::F), PaletteAction::FrameSelection);
+            push(!cmd && shift && k(egui::Key::F), PaletteAction::Frame);
             push(k(egui::Key::F1), PaletteAction::Shortcuts);
             push(k(egui::Key::F9), PaletteAction::Collisions);
             push(!cmd && k(egui::Key::F4), PaletteAction::WheelLoads);
@@ -1161,7 +1223,12 @@ impl EditorUi {
             let cycle = i32::from(k(egui::Key::PageDown)) - i32::from(k(egui::Key::PageUp));
             (actions, nudge, shift, k(egui::Key::Escape), cycle)
         });
-        let (actions, nudge, fine, escape, cycle) = keys;
+        let (mut actions, mut nudge, fine, escape, cycle) = keys;
+        if self.travel.busy() {
+            // Pendant que la souris déplace la vue, ces touches font avancer.
+            actions.retain(|a| !matches!(a, PaletteAction::Tool(_)));
+            nudge = (0, 0);
+        }
         if state.mode() == PlayMode::Playing && self.game_focus {
             // Les touches vont au jeu, sauf F5 / Maj+F5 (arrêt).
             if actions
@@ -1243,6 +1310,7 @@ impl EditorUi {
     fn play(&mut self, state: &mut EditorState) {
         self.code.save_if_dirty(state);
         state.play();
+        self.game_mouse.play();
         self.focus_tab(Tab::Viewport);
     }
 
@@ -1526,6 +1594,14 @@ impl TabViewer for Viewer<'_> {
     }
 }
 
+impl EditorUi {
+    /// La vue de la scène glisse encore vers un cadrage.
+    #[must_use]
+    pub fn view_gliding(&self) -> bool {
+        self.travel.gliding()
+    }
+}
+
 impl Viewer<'_> {
     fn viewport_ui(&mut self, ui: &mut Ui) {
         let rect = ui.available_rect_before_wrap();
@@ -1544,9 +1620,31 @@ impl Viewer<'_> {
                 .paint_at(ui, rect);
         }
         let playing = self.state.mode() == PlayMode::Playing;
-        self.ui_state.game_focus = playing && response.hovered();
+        let mouse = &mut self.ui_state.game_mouse;
+        mouse.show();
+        let captured = mouse.captured();
+        // Un clic qui revient au jeu ne sert qu'à ça : il ne tire pas et n'appuie sur rien.
+        let was_waiting = mouse.waiting();
+        if playing && response.clicked() {
+            mouse.click();
+        }
+        self.ui_state.game_focus = playing && mouse.game_has_input(response.hovered());
+        if captured {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+            // Un champ de texte encore actif prendrait les touches du jeu.
+            ui.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+        }
         self.state.game.size = self.ui_state.viewport_pixels;
-        if playing && let Some(pos) = response.hover_pos() {
+        let pointer = if captured || was_waiting {
+            None
+        } else {
+            response.hover_pos()
+        };
+        if playing && let Some(pos) = pointer {
             let scale = ui.pixels_per_point();
             let clicked = response.clicked();
             let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
@@ -1557,6 +1655,9 @@ impl Viewer<'_> {
             }
         }
         self.mode_badge(&painter, rect);
+        if playing {
+            self.mouse_hint(&painter, rect);
+        }
         if !playing {
             self.drop_asset_ui(ui, &response, rect);
         }
@@ -1574,53 +1675,53 @@ impl Viewer<'_> {
                 None => self.ui_state.want_frame_all = true,
             }
         }
+        let aspect = rect.width() / rect.height().max(1.0);
         if std::mem::take(&mut self.ui_state.want_frame_selection) {
-            self.state.focus_request = Some(self.state.selected);
-        }
-        if self.ui_state.want_frame_all && self.viewport.has_content_2d() {
-            self.viewport
-                .frame_all(rect.width() / rect.height().max(1.0));
-            self.ui_state.want_frame_all = false;
-            self.ui_state.want_scene_view = false;
-        }
-
-        // Zoom (molette) autour du curseur, déplacement (clic droit / milieu).
-        // La molette va au jeu en lecture, s'il s'en sert (phase 131).
-        let wheel_to_game = playing && self.state.game_io.uses_wheel();
-        if response.hovered() && !wheel_to_game {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                let factor = (-scroll * 0.002).exp();
-                if let Some(pos) = response.hover_pos() {
-                    let before = self.viewport.screen_to_world(rect, pos);
-                    self.viewport.camera.view_height =
-                        (self.viewport.camera.view_height * factor).clamp(0.5, 2000.0);
-                    let after = self.viewport.screen_to_world(rect, pos);
-                    self.viewport.camera.position += before - after;
-                }
+            if self.state.selected.is_some() {
+                self.glide(ui, |v| {
+                    let state = &*v.state;
+                    v.viewport.frame_sprites(|id| state.is_selected(id), aspect);
+                });
+            } else {
+                self.ui_state.want_frame_all = true;
             }
         }
-        let pan = ui.input(|i| {
-            i.pointer.button_down(egui::PointerButton::Secondary)
-                || i.pointer.button_down(egui::PointerButton::Middle)
-        });
-        if pan && (response.hovered() || self.ui_state.panning) {
-            self.ui_state.panning = true;
-            let delta = ui.input(|i| i.pointer.delta());
-            let scale = self.viewport.camera.view_height / rect.height().max(1.0);
-            self.viewport.camera.position += glam::Vec2::new(-delta.x * scale, delta.y * scale);
-        } else {
-            self.ui_state.panning = false;
+        if self.ui_state.want_frame_all && self.viewport.has_content_2d() {
+            // À l'ouverture d'une scène, la vue est tout de suite en place.
+            if std::mem::take(&mut self.ui_state.want_scene_view) {
+                self.viewport.frame_all(aspect);
+            } else {
+                self.glide(ui, |v| v.viewport.frame_all(aspect));
+            }
+            self.ui_state.want_frame_all = false;
         }
+        let travelling = self.begin_travel(ui, &response, rect);
+        self.travel_2d(ui, &response, rect);
+        self.follow_glide(ui);
 
         // Le point visé, pour les scripts (`input.mouse_position`).
-        if playing && let Some(pos) = response.hover_pos() {
+        let aimed = if captured {
+            Some(rect.center())
+        } else {
+            pointer
+        };
+        if playing && let Some(pos) = aimed {
             let point = self.viewport.screen_to_world(rect, pos).to_array();
             let world = &mut self.state.engine.world;
             world.insert_resource(se_core::MousePoint(Some(point)));
         }
         // Phase 135 : pendant le jeu, un clic va aux scripts (`on_click`).
-        if playing && let Some(pos) = response.interact_pointer_pos() {
+        for button in self.ui_state.game_mouse.take_clicks() {
+            let center = self.viewport.screen_to_world(rect, rect.center());
+            if let Some(id) = self.viewport.pick(center) {
+                client::pick::send_click(&mut self.state.engine.world, id, button);
+            }
+        }
+        if playing
+            && !captured
+            && !was_waiting
+            && let Some(pos) = response.interact_pointer_pos()
+        {
             for (button, name) in [
                 (egui::PointerButton::Primary, "left"),
                 (egui::PointerButton::Secondary, "right"),
@@ -1634,9 +1735,12 @@ impl Viewer<'_> {
             }
         }
         if !playing {
-            self.edit_2d(ui, &response, rect);
+            if !travelling {
+                self.edit_2d(ui, &response, rect);
+            }
             self.draw_selection_2d(&painter, rect);
         }
+        self.view_controls(ui, rect);
 
         if self.ui_state.prefs.simple {
             return;
@@ -1653,6 +1757,37 @@ impl Viewer<'_> {
             egui::FontId::monospace(11.0),
             color::muted(),
         );
+    }
+
+    /// Comment reprendre la souris quand le jeu vient de la prendre, ou comment la lui rendre.
+    fn mouse_hint(&self, painter: &egui::Painter, rect: egui::Rect) {
+        /// Durée du rappel, puis de son effacement (secondes).
+        const HINT: (f32, f32) = (5.0, 0.6);
+        let ctx = painter.ctx();
+        let mouse = &self.ui_state.game_mouse;
+        let id = egui::Id::unique("rappel_souris");
+        let now = ctx.input(|i| i.time);
+        let (text, shown) = if mouse.captured() {
+            let since = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(id, || now));
+            let left = HINT.0 + HINT.1 - (now - since) as f32;
+            let text = format!("{FREE_KEY} (la touche à gauche du 1) : reprendre la souris");
+            (text, (left / HINT.1).clamp(0.0, 1.0))
+        } else {
+            ctx.data_mut(|d| d.remove::<f64>(id));
+            let text = "Clique dans le jeu pour lui donner la souris et le clavier";
+            (text.to_owned(), if mouse.waiting() { 1.0 } else { 0.0 })
+        };
+        if shown <= 0.0 {
+            return;
+        }
+        let ink = color::text().gamma_multiply(shown);
+        let font = egui::FontId::proportional(13.0);
+        let galley = painter.layout(text, font, ink, rect.width() - 40.0);
+        let size = galley.size() + egui::vec2(24.0, 14.0);
+        let area = egui::Align2::CENTER_BOTTOM
+            .anchor_size(rect.center_bottom() - egui::vec2(0.0, 24.0), size);
+        painter.rect_filled(area, 12.0, color::panel().gamma_multiply(0.9 * shown));
+        painter.galley(area.min + egui::vec2(12.0, 7.0), galley, ink);
     }
 
     /// État du jeu et outil, en haut à droite : le haut à gauche est la place habituelle du score.
@@ -1693,16 +1828,17 @@ impl Viewer<'_> {
         let empty = self.state.known_outline().rows().is_empty();
         let text = if empty {
             "La scène est vide : glisse un modèle depuis Fichiers, ou clique sur « Ajouter »"
-        } else if self.viewport.is_3d {
-            "Clic droit : tourner autour · Clic milieu : déplacer · Molette : zoomer · F : tout voir"
         } else {
-            "Clic : choisir · Clic droit : déplacer la vue · Molette : zoomer · F : tout voir"
+            &self.travel_hint()
         };
         let galley = painter.layout_no_wrap(
             text.to_owned(),
             egui::FontId::proportional(12.0),
             color::muted(),
         );
+        if galley.size().x > rect.width() - 40.0 {
+            return;
+        }
         let place = if empty {
             rect.center()
         } else {
@@ -2019,6 +2155,7 @@ impl Viewer<'_> {
             .serialize_entity(&self.state.engine.world, entity)
             .unwrap_or_default();
         self.inspector_header(ui, id, entity, &components);
+        self.prefab_ui(ui, id);
         self.bench_ui(ui, id, entity);
         self.soil_ui(ui, id, entity);
 
@@ -2213,7 +2350,18 @@ impl Viewer<'_> {
             return;
         }
         missing.sort_by_cached_key(|n| (names::family(n), names::title(n)));
-        if !components.contains_key("Script") {
+        if components.contains_key("Script") {
+            let more = fx::icon_text_button(ui, Icon::Code, "Ajouter un autre script")
+                .on_hover_text(
+                    "Un objet peut en avoir plusieurs : un par rôle (ouvrir, éclairer…)",
+                );
+            if more.clicked()
+                && let Some(file) = self.state.add_script(id)
+            {
+                self.code_show(&file);
+            }
+            ui.add_space(4.0);
+        } else {
             let button = fx::primary_button(ui, Some(Icon::Code), "Ajouter un script")
                 .on_hover_text("Crée un script de départ et l'ouvre dans l'onglet Code");
             tutorial::spotlight(ui.ctx(), self.state, Target::AddScript, &button);
@@ -2682,7 +2830,8 @@ impl Viewer<'_> {
 
 /// Poignées de l'outil courant autour de la sélection (X rouge, Y vert, comme les éditeurs 3D).
 /// Colonne de la fenêtre des raccourcis.
-fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
+/// `shot` : raccourci choisi pour les captures.
+fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)], shot: &str) {
     let mut group = "";
     egui::Grid::new(id)
         .num_columns(2)
@@ -2698,7 +2847,8 @@ fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
                     );
                     ui.end_row();
                 }
-                ui.label(RichText::new(*keys).monospace().color(color::accent()));
+                let keys = if *label == SHOT { shot } else { keys };
+                ui.label(RichText::new(keys).monospace().color(color::accent()));
                 ui.label(*label);
                 ui.end_row();
             }

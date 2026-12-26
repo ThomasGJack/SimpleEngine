@@ -26,6 +26,9 @@ use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
 use serde_json::json;
 
 const FPS: u32 = 30;
+/// Images sans aucun tissu calculé pour dire que tous sont posés, et la plus longue attente.
+const SETTLED: u32 = 60;
+const LONGEST: u32 = 7200;
 const BODY: &str = "models/corps_reference.glb";
 
 struct Options {
@@ -293,6 +296,8 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options, assets: &Path) -> Result<
             let post = PostSettings::preset(o.quality);
             let mut found = (Vec::new(), Vec::new());
             let mut calm = 0;
+            // Au repos : images depuis que plus aucun tissu n'est calculé, et avant cela.
+            let (mut idle, mut settling) = (0, 0);
             for frame in 0..20_000 {
                 engine.advance(Duration::from_secs_f64(1.0 / 60.0));
                 with_offscreen_frame(renderer, o.size, &mut engine, &mut models, |r, f| {
@@ -312,8 +317,18 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options, assets: &Path) -> Result<
                     continue;
                 }
                 calm += 1;
-                // Au repos, le temps de s'endormir.
-                let wait = if clip.is_empty() { 240 } else { 120 };
+                let wait = if clip.is_empty() {
+                    // Une foule se pose quelques personnages à la fois : attendre le dernier.
+                    let moving = report.values().any(|s| s.state == "simule");
+                    idle = if moving { 0 } else { idle + 1 };
+                    if idle < SETTLED && calm < LONGEST {
+                        settling = calm;
+                        continue;
+                    }
+                    settling
+                } else {
+                    120
+                };
                 if calm < wait {
                     continue;
                 }
@@ -333,6 +348,13 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options, assets: &Path) -> Result<
             println!(
                 "{bodies} corps {name}, deux vêtements : carte graphique {gpu:.3} ms (pire {gpu_most:.3}), processeur {cpu:.3} ms (pire {cpu_most:.3}) ; {states:?}"
             );
+            if clip.is_empty() {
+                let seconds = settling.saturating_sub(SETTLED) as f32 / 60.0;
+                match settling + 1 < LONGEST {
+                    true => println!("    dernier tissu posé après {seconds:.1} s"),
+                    false => println!("    des tissus bougent encore après {seconds:.1} s"),
+                }
+            }
             if let Some(folder) = &o.shot {
                 std::fs::create_dir_all(folder)?;
                 let image =

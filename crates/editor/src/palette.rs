@@ -5,6 +5,7 @@
 //! fichier), ↑ / ↓ choisissent, Entrée exécute, Échap ferme. La liste des raccourcis (F1) est
 //! générée depuis la même table [`SHORTCUTS`].
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use se_command::EntityId;
@@ -111,12 +112,20 @@ pub enum PaletteAction {
     Build,
     /// Paramètres.
     Settings,
+    /// Rapports de plantage et statistiques d'usage : choix et aperçu.
+    Reports,
     /// Formes de collision par-dessus les modèles.
     Collisions,
     /// Zones de la simulation à détail variable dans la vue.
     DetailZones,
     /// Luxmètre : un clic dans la vue 3D mesure la lumière.
     LightMeter,
+    /// Qualité de l'image de la scène et de l'essai.
+    Quality,
+    /// Capture d'écran, avec les réglages choisis.
+    Shot,
+    /// Réglages des captures d'écran.
+    ShotSettings,
     /// Charge portée par chaque roue des voitures.
     WheelLoads,
     /// Panneau « Apprendre ».
@@ -145,10 +154,13 @@ pub struct PaletteEntry {
     /// Groupe (« Fichier », « Entité », « Asset »…).
     pub group: &'static str,
     /// Raccourci affiché.
-    pub shortcut: &'static str,
+    pub shortcut: Cow<'static, str>,
     /// Action.
     pub action: PaletteAction,
 }
+
+/// Nom de la capture d'écran, dont le raccourci se choisit : la liste donne celui d'origine.
+pub const SHOT: &str = "Capture d'écran";
 
 /// Raccourcis de l'éditeur : (touches, action, groupe). Source de la fenêtre F1 et de la palette.
 pub const SHORTCUTS: &[(&str, &str, &str)] = &[
@@ -182,6 +194,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Q (AZERTY : A)", "Outil Sélection", "Scène"),
     ("F9", "Montrer les collisions", "Scène"),
     ("F4", "Montrer la charge des roues", "Scène"),
+    ("F12", SHOT, "Scène"),
     ("W (AZERTY : Z)", "Outil Déplacer", "Scène"),
     ("E", "Outil Tourner", "Scène"),
     ("R", "Outil Échelle", "Scène"),
@@ -201,12 +214,28 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
         "Tourner l'asset d'un quart de tour",
         "Scène",
     ),
-    ("F", "Cadrer la scène", "Scène"),
-    ("Maj+F", "Cadrer la sélection", "Scène"),
+    ("Clic droit + ZQSD", "Se promener dans la vue 3D", "Scène"),
+    (
+        "Espace + glisser",
+        "Faire glisser la vue (ou clic milieu)",
+        "Scène",
+    ),
+    (
+        "Flèches (rien de choisi)",
+        "Avancer, reculer, aller de côté",
+        "Scène",
+    ),
+    ("F (ou double-clic)", "Aller à l'objet choisi", "Scène"),
+    ("Maj+F", "Cadrer la scène", "Scène"),
     ("F5", "Jouer", "Lecture"),
     ("F6", "Pause", "Lecture"),
     ("F7", "Avancer d'un pas", "Lecture"),
     ("Maj+F5", "Arrêter", "Lecture"),
+    (
+        "Maj+² (à gauche du 1)",
+        "Reprendre la souris au jeu, ou la lui rendre",
+        "Lecture",
+    ),
     ("Ctrl+1 … Ctrl+8", "Afficher un panneau", "Fenêtre"),
     (
         "Ctrl+Maj+D",
@@ -258,7 +287,7 @@ fn entry(label: &str, group: &'static str, action: PaletteAction) -> PaletteEntr
     PaletteEntry {
         label: label.to_owned(),
         group,
-        shortcut: shortcut_of(label),
+        shortcut: shortcut_of(label).into(),
         action,
     }
 }
@@ -284,11 +313,15 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Supprimer l'objet", "Édition", A::Delete),
         entry("Nouvel objet", "Édition", A::NewEntity),
         entry("Cadrer la scène", "Scène", A::Frame),
-        entry("Cadrer la sélection", "Scène", A::FrameSelection),
+        entry("Aller à l'objet choisi", "Scène", A::FrameSelection),
         entry("Montrer les collisions", "Scène", A::Collisions),
         entry("Montrer le détail des simulations", "Scène", A::DetailZones),
         entry("Luxmètre", "Scène", A::LightMeter),
         entry("Montrer la charge des roues", "Scène", A::WheelLoads),
+        entry("Qualité de l'image", "Scène", A::Quality),
+        entry(SHOT, "Scène", A::Shot),
+        entry("Réglages des captures d'écran", "Scène", A::ShotSettings),
+        entry("Rapports et statistiques", "Paramètres", A::Reports),
         entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
         entry("Avancer d'un pas", "Lecture", A::Step),
@@ -304,9 +337,9 @@ pub fn base_entries() -> Vec<PaletteEntry> {
     ];
     for e in &mut v {
         match e.action {
-            A::DetachActive => e.shortcut = "Ctrl+Maj+D",
-            A::MoveScreen(1) => e.shortcut = "Ctrl+Maj+→",
-            A::MoveScreen(-1) => e.shortcut = "Ctrl+Maj+←",
+            A::DetachActive => e.shortcut = "Ctrl+Maj+D".into(),
+            A::MoveScreen(1) => e.shortcut = "Ctrl+Maj+→".into(),
+            A::MoveScreen(-1) => e.shortcut = "Ctrl+Maj+←".into(),
             _ => {}
         }
     }
@@ -319,7 +352,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
     }
     for tool in GizmoTool::ALL {
         let mut e = entry(&format!("Outil {}", tool.label()), "Scène", A::Tool(tool));
-        e.shortcut = tool.key();
+        e.shortcut = tool.key().into();
         v.push(e);
     }
     for (i, tab) in TABS.iter().enumerate() {
@@ -330,7 +363,8 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         );
         e.shortcut = [
             "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8",
-        ][i];
+        ][i]
+            .into();
         v.push(e);
         v.push(entry(
             &format!("Détacher : {}", tab.title()),

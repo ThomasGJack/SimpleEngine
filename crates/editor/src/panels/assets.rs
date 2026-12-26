@@ -378,6 +378,7 @@ impl Viewer<'_> {
             name: None,
             tint: None,
             parent: None,
+            settings: serde_json::Map::new(),
         };
         if let Err(e) = self.state.place(&[item], three) {
             self.state.say(Severity::Error, e);

@@ -146,6 +146,10 @@ paquets = ["profiling"]
 texte = "profiling.txt"
 
 [[oubli]]
+paquets = ["qrcodegen"]
+texte = "qrcodegen.txt"
+
+[[oubli]]
 paquets = ["renet2", "renet2_netcode", "renetcode2"]
 texte = "renet2.txt"
 

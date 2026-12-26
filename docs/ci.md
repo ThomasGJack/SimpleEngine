@@ -161,6 +161,14 @@ incrémentale).
   mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
+- **Installeur Windows** : le job « windows » de `release.yml` tourne aussi sur le PC fixe quand
+  `SE_RUNNER` est rempli (96 min chez GitHub pour la 0.2.2). Seuls un tag ou un lancement à la main
+  démarrent ce workflow, donc jamais une PR ni un fork. La compilation part d'un dossier vide, avec
+  le même profil qu'avant, et `sebuild --check` refuse un exécutable qui garde un chemin de la
+  machine. L'installeur est ensuite essayé sur une machine Windows neuve de GitHub ; un échec arrête
+  la publication. PC éteint : annuler l'exécution, puis relancer `release.yml` à la main avec le tag et
+  « runner_windows » = `windows-latest`. Laisser le PC au calme n'est pas nécessaire, mais une mesure en
+  cours serait faussée.
 - **Vérification Vulkan coupée** (`WGPU_VALIDATION=0`, `WGPU_DEBUG=0` dans `ci.yml`) : le SDK Vulkan
   est installé sur le PC fixe, et wgpu charge sa couche de validation en version de
   développement. Aucun test ne lit ses messages, et elle porte à 7 s la première compilation des

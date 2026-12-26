@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 802 outils, en 76 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 828 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -165,6 +165,7 @@ Elle est produite à partir du moteur : 802 outils, en 76 groupes. La colonne «
 | Outil | Permission | Rôle |
 |---|---|---|
 | `find_tools` | read | Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils |
+| `tech_guide` | read | La technologie du moteur à utiliser pour un grand sujet, à lire avant de coder un effet ou un système soi-même |
 | `tool_coverage` | read | Couverture du MCP : pour chaque domaine du moteur (rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build), les outils qui le couvrent et ceux qui manquent |
 
 ## Chaleur et feu
@@ -220,6 +221,22 @@ Elle est produite à partir du moteur : 802 outils, en 76 groupes. La colonne «
 | `collab_join` | scenes | Rejoint la session d'édition à plusieurs de `address` (ex. 192.168.1.20:7979) avec son `token` |
 | `collab_leave` | scenes | Quitte la session d'édition à plusieurs (l'hôte la ferme pour tous) |
 | `collab_status` | read | État de la session d'édition à plusieurs : hôte ou invité, adresse, jeton (hôte), éditeurs présents (nom, humain/IA, entité sélectionnée, nombre de modifications) |
+| `team_answer` | scenes | Répond `text` à qui demande la place de ta réservation `id` : elle reste à toi |
+| `team_ask_place` | scenes | Demande la place à qui tient la réservation `id`, avec un message `text` |
+| `team_connect` | read | Ouvre la fenêtre « Serveur d'équipe » de l'éditeur, remplie avec `link` : le lien d'invitation reçu, ou l'adresse du serveur (ex. 51.15.1.2:8443) |
+| `team_history` | read | Versions du projet partagé, la plus récente d'abord : numéro, date (secondes Unix), auteur, IA ou non, message, nom, fichiers changés |
+| `team_install_command` | read | Commande qui installe un serveur d'équipe sur un serveur Linux |
+| `team_note` | scenes | Écrit dans « Qui fait quoi » ce que tu es en train de faire (`text`, 200 caractères au plus), pour les collègues et leurs IA |
+| `team_project_create` | scenes | Crée un projet partagé sur le serveur d'équipe : `name`, `description` |
+| `team_project_open` | scenes | Ouvre dans l'éditeur le projet `project` (identifiant ou nom, voir team_status) du serveur d'équipe |
+| `team_project_send` | scenes | Partage le projet ouvert avec l'équipe, en deux temps |
+| `team_release` | scenes | Libère la réservation `id`, ou toutes celles de cette IA sans `id` |
+| `team_reserve` | scenes | Réserve une partie du projet partagé avant d'y travailler : les autres personnes et leurs IA n'y touchent plus |
+| `team_restore` | scenes | Remet le projet partagé, ou seulement les fichiers `paths`, comme à la version `version`, pour toute l'équipe |
+| `team_status` | read | Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun |
+| `team_sync` | scenes | Échange tout de suite les changements enregistrés du projet ouvert avec l'équipe (sinon : toutes les 15 s) |
+| `team_version_name` | scenes | Donne le nom `name` à la version `version` du projet partagé, pour la retrouver (ex. « Démo du lundi ») |
+| `team_work` | read | « Qui fait quoi » dans le projet partagé : `people` (personnes et IA, scène ouverte, note), `holds` (réservations : quoi, par qui, note, jusqu'à quand sans activité, demandes de place, réponse) et `this_editor` (scène modifiée en direct, derniers changements refusés) |
 
 ## Communauté
 
@@ -400,12 +417,14 @@ Elle est produite à partir du moteur : 802 outils, en 76 groupes. La colonne «
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `capture_view` | scenes | Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon |
 | `get_logs` | read | Messages des scripts (erreurs avec fichier + ligne) et journal des commandes |
 | `get_memory_report` | read | Mémoire de l'ECS : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché |
 | `get_tick_profile` | read | Profil CPU du tick logique : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick |
 | `pause` | run | Met la simulation en pause |
 | `run` | run | Lance la simulation (logique à pas fixe, scripts) |
 | `screenshot` | read | Capture d'écran PNG de la scène |
+| `set_view_quality` | read | Qualité de l'image dans l'éditeur, sur cet ordinateur seulement : `scene` pour la vue où l'on se promène et construit, `play` pour l'essai (Jouer, Jouer à plusieurs) |
 | `sim_lod_config` | run | LOD de simulation : lit ou change les réglages (sans argument : lecture) |
 | `step` | run | En pause : exécute exactement `n` ticks logiques (défaut 1, max 10000) puis rend la main |
 | `stop` | run | Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur |
@@ -992,8 +1011,15 @@ Elle est produite à partir du moteur : 802 outils, en 76 groupes. La colonne «
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `prefab_apply` | scenes | Reporte dans le prefab ce qu'un objet posé a de différent (changements, objets ajoutés dedans, parties effacées) : tous les autres objets posés suivent |
+| `prefab_assemble` | scenes | Crée un objet prêt à poser : un seul fichier .seprefab qui relie un modèle 3D (.glb) ou une image, un ou plusieurs scripts, un son, une lampe, une collision, une zone et des valeurs |
 | `prefab_create` | scenes | Crée un prefab .seprefab |
-| `prefab_instantiate` | scenes | Crée dans le monde toutes les entités d'un prefab (bases, variantes et imbrications résolues), en un seul lot annulable |
+| `prefab_detach` | scenes | Coupe le lien entre un objet posé et son prefab : il reste tel quel dans la scène et ne suit plus les changements |
+| `prefab_edit` | scenes | Change un prefab, et du même coup tous les objets déjà posés, dans la scène ouverte et dans les autres scènes du projet ; ce qui a été changé à la main sur un objet y reste |
+| `prefab_info` | read | Sans argument : les prefabs du projet, leur rôle et combien d'objets posés les utilisent |
+| `prefab_instantiate` | scenes | Pose un prefab dans la scène, en une seule annulation : le modèle, ses scripts, ses sons, ses lumières et ses collisions arrivent ensemble |
+| `prefab_revert` | scenes | Rend un objet posé identique à son prefab : changements faits à la main perdus, parties effacées recréées |
+| `prefab_set` | scenes | Change les réglages d'un seul objet posé, par leur nom : {"id": 12, "settings": {"vitesse": 45}} |
 | `prefab_variant` | scenes | Crée une variante d'un prefab : `base` (prefab d'origine), `overrides` par nom d'entité ({"toit": {"Sprite": {"color": [1,0,0,1]}}} ; null retire un composant ; noms imbriqués « porte/poignee »), `entities` à ajouter |
 
 ## Projets et exemples

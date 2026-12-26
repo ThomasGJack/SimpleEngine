@@ -153,6 +153,11 @@ fn unit(group: vec3<u32>, local: u32) -> Unit {
     return Unit(b.x, b.y + local, local < b.z);
 }
 
+/// Valeur jointe au groupe.
+fn job(group: vec3<u32>) -> u32 {
+    return blocks[pass_.first_block + group.x + group.y * GROUPS_WIDE].w;
+}
+
 fn mesh_of(rec: u32, level: u32) -> u32 { return recs[rec + R_MESH + level]; }
 fn mesh_now(rec: u32) -> u32 { return mesh_of(rec, recs[rec + R_LEVEL]); }
 
@@ -719,6 +724,12 @@ fn skin_at(body: u32, i: u32, t: f32) -> vec3<f32> {
     return mix(state[at].xyz, state[at + cap].xyz, t);
 }
 
+/// Point au bord d'un trou : au-delà, il n'y a pas de peau.
+fn at_rim(body: u32, face: u32, bary: vec3<f32>) -> bool {
+    let open = data[recs[body + B_OPEN] + face];
+    return any((vec3(open) >> vec3(0u, 1u, 2u) & vec3(1u)) == vec3(1u) & bary <= vec3(RIM));
+}
+
 /// Distance de `p` au triangle `face` de la peau, à la fin de l'image.
 fn skin_away(p: vec3<f32>, face: u32, body: u32) -> f32 {
     return distance(on_skin(p, face, body, 1.0).at, p);
@@ -934,7 +945,7 @@ fn feel(p: vec3<f32>, face: u32, body: u32, thickness: f32, step: u32) -> Touch 
         normal = d / size;
     }
     var push = max(thickness - away, 0.0);
-    if data[recs[body + B_OPEN] + c.face] != 0u && min(min(c.bary.x, c.bary.y), c.bary.z) <= 1e-4 {
+    if at_rim(body, c.face, c.bary) {
         push = 0.0;
     }
     return Touch(c.face, push, normal, away, c.at - was);
@@ -1072,8 +1083,7 @@ fn clear(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l
     let u = unit(g, l);
     // La fiche est ici le début de la région à vider ; la valeur est dans le quatrième mot.
     if u.on {
-        let b = blocks[pass_.first_block + g.x + g.y * GROUPS_WIDE];
-        atomicStore(&grid[u.rec + u.i], b.w);
+        atomicStore(&grid[u.rec + u.i], job(g));
     }
 }
 
@@ -1086,19 +1096,19 @@ fn insert(base: u32, mask: u32, p: vec3<f32>, i: u32) {
     atomicStore(&grid[at + 3u], head);
 }
 
-@compute @workgroup_size(64)
-fn insert_seeds(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
-    let u = unit(g, l);
-    if !u.on { return; }
-    let v = data[recs[u.rec + B_SEEDS] + u.i * SEED];
-    insert(recs[u.rec + B_GRID], recs[u.rec + B_GRID_MASK], state[recs[u.rec + B_STATE] + v].xyz, u.i);
-}
+const SEEDS: u32 = 1u;
 
+/// Range les repères de la peau (`SEEDS`) ou les sommets d'une pièce.
 @compute @workgroup_size(64)
-fn insert_cloth(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+fn sort(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let u = unit(g, l);
     if !u.on { return; }
-    insert(recs[u.rec + R_GRID], recs[u.rec + R_GRID_MASK], state[at_x(u.rec, u.i)].xyz, u.i);
+    if job(g) == SEEDS {
+        let v = data[recs[u.rec + B_SEEDS] + u.i * SEED];
+        insert(recs[u.rec + B_GRID], recs[u.rec + B_GRID_MASK], state[recs[u.rec + B_STATE] + v].xyz, u.i);
+    } else {
+        insert(recs[u.rec + R_GRID], recs[u.rec + R_GRID_MASK], state[at_x(u.rec, u.i)].xyz, u.i);
+    }
 }
 
 struct Found {
@@ -1187,50 +1197,71 @@ fn first_panel(mesh: u32, i: u32) -> u32 {
     return data[data[mesh + M_AROUND] + data[data[mesh + M_AROUND_START] + i]];
 }
 
+/// Ce qu'un sommet cherche. Rien de cela ne dépend du reste : chaque recherche a ses groupes, et la
+/// carte les mène ensemble au lieu d'enchaîner leurs attentes.
+const SEEK_SKIN: u32 = 0u;
+const SEEK_FOLD: u32 = 1u;
+/// Première couche voisine ; les suivantes ont les numéros d'après.
+const SEEK_LAYER: u32 = 2u;
+
 @compute @workgroup_size(64)
 fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let u = unit(g, l);
     if !u.on { return; }
-    let rec = u.rec;
-    let mesh = mesh_now(rec);
-    let p = state[at_x(rec, u.i)].xyz;
+    let p = state[at_x(u.rec, u.i)].xyz;
+    switch job(g) {
+        case SEEK_SKIN: { look_at_skin(u.rec, u.i, p); }
+        case SEEK_FOLD: { look_at_fold(u.rec, u.i, p); }
+        default: { look_at_layer(u.rec, u.i, p, job(g) - SEEK_LAYER); }
+    }
+}
+
+/// La peau suivie, si le tissu a glissé loin d'elle, puis l'autre membre le plus proche.
+fn look_at_skin(rec: u32, i: u32, p: vec3<f32>) {
     let body = recs[rec + R_BODY];
-    if body != NONE {
-        let skin_track = track(rec, T_SKIN, u.i);
-        var face = tracks[skin_track];
-        let faces = recs[body + B_FACES];
-        let known = distance(on_skin(p, face, body, 0.0).at, p);
-        // Le tissu a-t-il glissé loin de ce qu'il suivait ?
-        if known > 0.03 {
-            let closer = seek_skin(p, body, false, vec3(0.0));
-            if closer.face != NONE && closer.away + 0.03 < known {
-                face = closer.face;
-                tracks[skin_track] = face;
-            }
+    if body == NONE { return; }
+    let skin_track = track(rec, T_SKIN, i);
+    var face = tracks[skin_track];
+    let faces = recs[body + B_FACES];
+    let known = distance(on_skin(p, face, body, 0.0).at, p);
+    // Là où un morceau du modèle passe sur un autre, le plus proche compte.
+    let joined = (data[recs[body + B_OPEN] + face] & JOINED) != 0u;
+    let margin = select(SLID, 0.0, joined);
+    if known > margin {
+        let closer = seek_skin(p, body, false, vec3(0.0));
+        if closer.face != NONE && closer.away + margin < known {
+            face = closer.face;
+            tracks[skin_track] = face;
         }
-        let here = vec(recs[body + B_REST] + data[faces + face * 3u] * 6u);
-        tracks[track(rec, T_LIMB, u.i)] = seek_skin(p, body, true, here).face;
     }
-    for (var k = 0u; k < LAYERS; k++) {
-        let other = layer_of(rec, k);
-        if other == NONE { continue; }
-        let found = seek_cloth(p, other, NONE, CELL, 0.0);
-        if found == NONE { continue; }
-        let theirs = mesh_now(other);
-        let base = at_x(other, 0u);
-        let c = walk_cloth(p, first_panel(theirs, found), theirs, base);
-        let layer = track(rec, T_LAYER + k, u.i);
-        let known = tracks[layer];
-        if known != NONE {
-            let ids = panel_ids(theirs, known);
-            let before = nearest(p, state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
-            if distance(c.at, p) >= distance(before.at, p) { continue; }
-        }
-        tracks[layer] = c.face;
+    let here = vec(recs[body + B_REST] + data[faces + face * 3u] * 6u);
+    tracks[track(rec, T_LIMB, i)] = seek_skin(p, body, true, here).face;
+}
+
+fn look_at_layer(rec: u32, i: u32, p: vec3<f32>, k: u32) {
+    let other = layer_of(rec, k);
+    if other == NONE { return; }
+    let found = seek_cloth(p, other, NONE, CELL, 0.0);
+    if found == NONE { return; }
+    let theirs = mesh_now(other);
+    let base = at_x(other, 0u);
+    let c = walk_cloth(p, first_panel(theirs, found), theirs, base);
+    let layer = track(rec, T_LAYER + k, i);
+    let known = tracks[layer];
+    if known != NONE {
+        let ids = panel_ids(theirs, known);
+        let before = nearest(p, state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
+        if distance(c.at, p) >= distance(before.at, p) { return; }
     }
-    let own_track = track(rec, T_OWN, u.i);
+    tracks[layer] = c.face;
+}
+
+/// Repli de la pièce sur elle-même.
+fn look_at_fold(rec: u32, i: u32, p: vec3<f32>) {
+    let mesh = mesh_now(rec);
+    let own_track = track(rec, T_OWN, i);
     let edge = num(mesh + M_EDGE);
-    let found = seek_cloth(p, rec, u.i, min(edge + rec_num(rec + R_FABRIC + 5u), CELL), 2.5 * edge);
+    let found = seek_cloth(p, rec, i, min(edge + rec_num(rec + R_FABRIC + 5u), CELL), 2.5 * edge);
     if found == NONE {
         tracks[own_track] = NONE;
         return;

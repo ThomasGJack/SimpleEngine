@@ -26,7 +26,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 |---|---|---|
 | `.seproj` | Le projet : nom, scène de départ, filtre 2D, ressources, réglages en ligne et mobiles | TOML |
 | `.sescene` | Une scène : ses entités et leurs composants | JSON |
-| `.seprefab` | Un modèle d'entité à réutiliser, avec ses variantes | JSON |
+| `.seprefab` | Un [objet prêt à poser](Objets-prets-a-poser) : modèle 3D, scripts, sons, collisions et réglages réunis | JSON |
 | `.seui` | Un écran d'interface : menu, score, pause | JSON |
 | `.semeta` | La fiche d'une image, d'un son ou d'un modèle : identifiant et réglages d'import | TOML |
 | `.sepak` | L'archive d'un jeu terminé | Zip |

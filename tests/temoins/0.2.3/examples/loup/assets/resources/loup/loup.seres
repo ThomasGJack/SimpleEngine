@@ -1,0 +1,5 @@
+version = 1
+name = "loup"
+description = "Règles du loup : contacts, changement de loup, points"
+resource_version = "1.0.0"
+server_scripts = ["server/main.luau"]

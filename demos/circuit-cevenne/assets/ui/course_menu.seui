@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "name": "course_menu",
+  "focus": "race.play",
+  "back": "none",
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "direction": "row",
+    "children": [
+      {
+        "type": "panel",
+        "width": 480,
+        "height": "100%",
+        "justify": "center",
+        "padding": [
+          0,
+          0,
+          0,
+          52
+        ],
+        "gap": 12,
+        "background": "#0c0d10@0.8",
+        "children": [
+          {
+            "type": "text",
+            "id": "course.title",
+            "text": "Coupe Cévenne",
+            "size": 46,
+            "wrap": true,
+            "width": 400,
+            "bind": "Course.RaceHud.title"
+          },
+          {
+            "type": "text",
+            "id": "course.subtitle",
+            "text": "",
+            "size": 16,
+            "color": "text_muted",
+            "bind": "Course.RaceHud.subtitle"
+          },
+          {
+            "type": "panel",
+            "height": 22
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "center",
+            "justify": "between",
+            "width": 380,
+            "children": [
+              {
+                "type": "panel",
+                "width": 130,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Longueur",
+                    "size": 17
+                  }
+                ]
+              },
+              {
+                "type": "choice",
+                "id": "race.laps",
+                "width": 250,
+                "options": [
+                  "1 tour",
+                  "2 tours",
+                  "3 tours",
+                  "5 tours",
+                  "10 tours"
+                ],
+                "value": "2 tours"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "center",
+            "justify": "between",
+            "width": 380,
+            "children": [
+              {
+                "type": "panel",
+                "width": 130,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Adversaires",
+                    "size": 17
+                  }
+                ]
+              },
+              {
+                "type": "choice",
+                "id": "race.difficulty",
+                "width": 250,
+                "options": [
+                  "Tranquilles",
+                  "Normaux",
+                  "Redoutables"
+                ],
+                "value": "Normaux"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "height": 14
+          },
+          {
+            "type": "button",
+            "id": "race.play",
+            "text": "Jouer",
+            "action": "race.start",
+            "variant": "primary",
+            "width": 380
+          },
+          {
+            "type": "button",
+            "id": "race.online",
+            "text": "Jouer en ligne",
+            "action": "online",
+            "width": 380
+          },
+          {
+            "type": "button",
+            "id": "race.quit",
+            "text": "Quitter",
+            "action": "quit",
+            "width": 380
+          },
+          {
+            "type": "panel",
+            "height": 10
+          },
+          {
+            "type": "text",
+            "size": 13,
+            "color": "text_muted",
+            "text": "Flèches ou ZQSD : conduire · Espace : frein à main"
+          },
+          {
+            "type": "text",
+            "size": 13,
+            "color": "text_muted",
+            "text": "R : se replacer · C : changer de vue · Échap : pause"
+          }
+        ]
+      }
+    ]
+  }
+}

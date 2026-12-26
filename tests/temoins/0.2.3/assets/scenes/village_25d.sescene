@@ -1,0 +1,249 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.5,
+            -0.8,
+            -0.35
+          ],
+          "intensity": 3.2,
+          "ambient": [
+            0.22,
+            0.24,
+            0.3
+          ],
+          "shadows": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            5,
+            16
+          ]
+        },
+        "Camera3d": {
+          "fov": 50,
+          "target": [
+            0,
+            1,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "Model3d": {
+          "model": "models/village.glb"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_0",
+        "Transform3d": {
+          "translation": [
+            -7.0,
+            0,
+            4.5
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_1",
+        "Transform3d": {
+          "translation": [
+            -5.25,
+            0,
+            5.7
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_2",
+        "Transform3d": {
+          "translation": [
+            -3.5,
+            0,
+            4.5
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_3",
+        "Transform3d": {
+          "translation": [
+            -1.75,
+            0,
+            5.7
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_4",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0,
+            4.5
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_5",
+        "Transform3d": {
+          "translation": [
+            1.75,
+            0,
+            5.7
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_6",
+        "Transform3d": {
+          "translation": [
+            3.5,
+            0,
+            4.5
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_7",
+        "Transform3d": {
+          "translation": [
+            5.25,
+            0,
+            5.7
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre_8",
+        "Transform3d": {
+          "translation": [
+            7.0,
+            0,
+            4.5
+          ]
+        },
+        "Billboard": {
+          "image": "2d/arbre.png",
+          "size": [
+            2.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "héros",
+        "Transform3d": {
+          "translation": [
+            0.8,
+            0,
+            7.5
+          ]
+        },
+        "Billboard": {
+          "image": "2d/heros.png",
+          "size": [
+            1.6,
+            1.6
+          ]
+        }
+      }
+    }
+  ]
+}

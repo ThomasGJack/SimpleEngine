@@ -476,13 +476,10 @@ fn clear_air_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
     return AirLight(sum_r * BETA_R * SUN_POWER, sum_m * BETA_M * SUN_POWER);
 }
 
-// Ce qui est derrière les nuages : air, étoiles, disque du soleil (`disk`), cirrus (`veil`), sol
-// sous l'horizon et traits des éclairs.
-fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, disk: bool) -> vec3<f32> {
-    var sky = air;
-    if disk {
-        sky = celestial(rd, sky, SUN_DISK * nature.tint.w);
-    }
+// Ce qui est derrière les nuages : air, astres (`stars`, voir `heavens_light`), cirrus (`veil`),
+// sol sous l'horizon et traits des éclairs.
+fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, stars: vec3<f32>) -> vec3<f32> {
+    var sky = air + stars;
     sky = sky * veil.a + veil.rgb;
     // Sous l'horizon : sol sombre, en général caché par le terrain.
     if rd.y < 0.0 {
@@ -491,11 +488,11 @@ fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, 
     return sky + bolts(ro, rd);
 }
 
-// Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
-fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
+// Ciel vivant complet dans la direction `rd`. `stars` : lumière des astres.
+fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, stars: vec3<f32>, steps: f32) -> vec3<f32> {
     let ro = in_world(eye);
     let air = (clear_air(rd, nature.sun.xyz) + night_air()) * (1.0 - nature.origin.w);
-    let sky = behind_clouds(ro, rd, air, cirrus_veil(ro, rd), disk);
+    let sky = behind_clouds(ro, rd, air, cirrus_veil(ro, rd), stars);
     let c = march_clouds(ro, rd, FARTHEST, jitter, steps);
     if c.transmit >= 1.0 {
         return sky;

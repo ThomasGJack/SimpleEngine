@@ -228,8 +228,8 @@ pub struct CarSpec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Repeint ce modèle de `color`, si un de ses matériaux s'appelle « paint », « peinture » ou
-    /// « carrosserie ». Mis par le choix du joueur ([`crate::garage`]) ; sans lui, le modèle garde
-    /// ses couleurs.
+    /// « carrosserie ». Mis par le choix du joueur ([`crate::garage`]), ou dans la grille pour
+    /// peindre un adversaire ; sans lui, le modèle garde ses couleurs.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub paint: bool,
     /// Bruit du moteur ; absent : celui du style.

@@ -12,6 +12,8 @@
 
 local ROAD_X: number = 34 -- la route est une ellipse de 34 m sur 20 m de rayon
 local ROAD_Z: number = 20
+local GROUND_X: number = 65 -- le terrain s'arrête à 65 m du centre dans un sens, 50 dans l'autre
+local GROUND_Z: number = 50
 local GRASS_SPEED: number = 7 -- vitesse maximale dans l'herbe
 
 -- Sur l'ellipse, ce calcul donne 1 ; il s'en éloigne quand on quitte la route.
@@ -25,7 +27,9 @@ function on_tick(self: number, dt: number)
     local transform = entity.get(self, "Transform3d")
     local p = transform.translation
 
-    if input.just_pressed("restart") then
+    -- Touche R, ou voiture sortie du terrain : retour au départ.
+    local outside = math.abs(p[1]) > GROUND_X or math.abs(p[3]) > GROUND_Z
+    if input.just_pressed("restart") or outside then
         data.speed = 0
         entity.set(self, "Data", data)
         transform.translation = data.start

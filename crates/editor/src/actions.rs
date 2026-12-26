@@ -105,6 +105,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur",
         mcp: tools(&["add_script"]),
     },
+    EditorAction {
+        label: "Ajouter un autre script",
+        place: "Inspecteur",
+        mcp: tools(&["add_script"]),
+    },
     // Guides et aide
     EditorAction {
         label: "Quitter le parcours",
@@ -210,6 +215,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["group_entities"]),
     },
     EditorAction {
+        label: "En faire un objet prêt à poser",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_assemble"]),
+    },
+    EditorAction {
+        label: "Mettre à jour le prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_apply"]),
+    },
+    EditorAction {
+        label: "Revenir au prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_revert"]),
+    },
+    EditorAction {
+        label: "Détacher du prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_detach"]),
+    },
+    EditorAction {
         label: "Dégrouper",
         place: "Objets (Ctrl+Maj+G)",
         mcp: tools(&["ungroup_entities"]),
@@ -243,6 +268,66 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(recherche) assets",
         place: "Fichiers",
         mcp: tools(&["search_assets"]),
+    },
+    EditorAction {
+        label: "Capture d'écran",
+        place: "vue de la scène et du jeu, Affichage, raccourci (F12)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Captures d'écran",
+        place: "barre d'outils (menu)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Réglages des captures d'écran",
+        place: "Affichage",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Prendre la capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Changer le raccourci",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Garder l'ancien",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier des captures",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier la dernière capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier l'image",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Fermer l'aperçu",
+        place: "aperçu d'une capture",
+        mcp: Mcp::UiOnly("disposition : ferme un message"),
+    },
+    EditorAction {
+        label: "Qualité de l'image",
+        place: "barre d'outils et Affichage : vue de la scène, essai",
+        mcp: tools(&["set_view_quality"]),
     },
     EditorAction {
         label: "(menu Aimant) grille et pas de rotation",
@@ -423,6 +508,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: Mcp::UiOnly(
             "sécurité : l'IA ne modifie ni ses jetons ni ses permissions (CLAUDE.md, section 8)",
         ),
+    },
+    EditorAction {
+        label: "Rapports et statistiques…",
+        place: "Paramètres",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Actualiser l'aperçu",
+        place: "Rapports et statistiques",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Effacer mes données",
+        place: "Rapports et statistiques",
+        mcp: Mcp::UiOnly("sécurité : seule la personne décide de ses données"),
+    },
+    EditorAction {
+        label: "Voir et choisir…",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne donne pas l'accord à la place de la personne"),
+    },
+    EditorAction {
+        label: "Non merci",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne répond pas à la place de la personne"),
     },
     EditorAction {
         label: "+ Ajouter un client",
@@ -1005,6 +1115,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Scène",
         mcp: tools(&["screenshot"]),
     },
+    EditorAction {
+        label: "Aller à l'objet choisi",
+        place: "Affichage (F, ou double-clic sur l'objet)",
+        mcp: tools(&["focus_view"]),
+    },
+    EditorAction {
+        label: "Glisser la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Rapprocher la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Éloigner la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Tout voir",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view"]),
+    },
+    EditorAction {
+        label: "(axes de la vue) regarder de face, de côté, du dessus",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view"]),
+    },
     // Pixel art
     EditorAction {
         label: "Créer",
@@ -1210,6 +1350,203 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(case) Réseau local",
         place: "Collaboration",
         mcp: tools(&["collab_host"]),
+    },
+    // Serveur d'équipe (phase 221)
+    EditorAction {
+        label: "Serveur d'équipe…",
+        place: "Fichier",
+        mcp: tools(&["team_connect", "team_status"]),
+    },
+    EditorAction {
+        label: "Rejoindre l'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne tape elle-même son mot de passe"),
+    },
+    EditorAction {
+        label: "Se connecter à l'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne tape elle-même son mot de passe"),
+    },
+    EditorAction {
+        label: "C'est bien mon serveur",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne reconnaît elle-même le serveur"),
+    },
+    EditorAction {
+        label: "Ce n'est pas lui",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne reconnaît elle-même le serveur"),
+    },
+    EditorAction {
+        label: "Quitter ce serveur d'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la connexion appartient à la personne"),
+    },
+    EditorAction {
+        label: "Relire les projets",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_status"]),
+    },
+    EditorAction {
+        label: "Ouvrir le panneau web",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_status"]),
+    },
+    // Projet partagé (phase 222)
+    EditorAction {
+        label: "Ouvrir ce projet",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_open"]),
+    },
+    EditorAction {
+        label: "Envoyer ce projet…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_send"]),
+    },
+    EditorAction {
+        label: "Envoyer à l'équipe",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_send"]),
+    },
+    EditorAction {
+        label: "Ne pas envoyer",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("disposition : referme la liste, rien n'a été envoyé"),
+    },
+    EditorAction {
+        label: "Envoyer quand même",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly(
+            "sécurité : seule la personne décide de partager un fichier qui ressemble à un secret",
+        ),
+    },
+    EditorAction {
+        label: "Arrêter l'échange",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne garde la main sur ses envois"),
+    },
+    EditorAction {
+        label: "Échanger maintenant",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_sync"]),
+    },
+    EditorAction {
+        label: "Historique du projet",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_history"]),
+    },
+    EditorAction {
+        label: "Garder ce nom",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_version_name"]),
+    },
+    EditorAction {
+        label: "Revenir à cette version…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_restore"]),
+    },
+    EditorAction {
+        label: "Oui, revenir à cette version",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_restore"]),
+    },
+    EditorAction {
+        label: "Revenir aux projets",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("disposition : referme l'historique"),
+    },
+    EditorAction {
+        label: "Ne plus partager ici",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : seule la personne retire son projet du partage"),
+    },
+    EditorAction {
+        label: "Créer un serveur d'équipe…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_install_command"]),
+    },
+    EditorAction {
+        label: "Copier la commande d'installation",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_install_command"]),
+    },
+    EditorAction {
+        label: "Installer par ssh",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : seule la personne lance une commande sur son serveur"),
+    },
+    EditorAction {
+        label: "J'ai déjà un accès",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_connect"]),
+    },
+    // Qui fait quoi (phase 223)
+    EditorAction {
+        label: "Qui fait quoi…",
+        place: "Fichier",
+        mcp: tools(&["team_work"]),
+    },
+    EditorAction {
+        label: "Qui fait quoi",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_work"]),
+    },
+    EditorAction {
+        label: "Modifier la scène en direct avec l'équipe",
+        place: "Qui fait quoi",
+        mcp: Mcp::UiOnly(
+            "sécurité : seule la personne décide de ce qui part tout de suite chez les autres",
+        ),
+    },
+    EditorAction {
+        label: "Libérer",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_release"]),
+    },
+    EditorAction {
+        label: "Libérer quand même",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_release"]),
+    },
+    EditorAction {
+        label: "Demander la place",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_ask_place"]),
+    },
+    EditorAction {
+        label: "Répondre",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_answer"]),
+    },
+    EditorAction {
+        label: "Réserver l'objet choisi",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_reserve"]),
+    },
+    EditorAction {
+        label: "Réserver la scène",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_reserve"]),
+    },
+    EditorAction {
+        label: "Réserver ce fichier",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_reserve"]),
+    },
+    EditorAction {
+        label: "Dire ce que je fais",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_note"]),
+    },
+    EditorAction {
+        label: "Envoyer le message",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_ask_place", "team_answer"]),
+    },
+    EditorAction {
+        label: "Ne rien envoyer",
+        place: "Qui fait quoi",
+        mcp: Mcp::UiOnly("disposition : referme le message"),
     },
     // Git (phase 58)
     EditorAction {

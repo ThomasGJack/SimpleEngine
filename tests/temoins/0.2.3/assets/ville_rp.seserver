@@ -1,0 +1,17 @@
+# Ville RP en ligne (phase 65) : la démo publique du moteur.
+# cargo run --release -p server -- --config assets/ville_rp.seserver
+# puis : cargo run --release -p client -- --connect 127.0.0.1:5000
+version = 1
+name = "Ville RP SimpleEngine"
+bind = "0.0.0.0"
+port = 5000
+slots = 64
+tick_rate = 20.0
+scene = "scenes/ville_rp.sescene"
+player_speed = 4.0
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+# Joueurs, piétons et voitures visibles jusqu'à environ 120 m.
+aoi_cell_size = 60.0
+client_budget_bytes_per_sec = 20000

@@ -16,7 +16,7 @@ reste = "Une écoute à l'aveugle par une personne."
 
 [147]
 etat = "mesure"
-reste = "Mesurer sur un vrai téléphone Android. iOS viendra après."
+reste = "Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac."
 
 [165]
 etat = "mesure"
@@ -44,15 +44,11 @@ reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
 
 [189]
 etat = "cours"
-reste = "Alléger dix coureurs habillés : 2,95 ms par image pour 2 demandées."
+reste = "Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms."
 
 [191]
 etat = "mesure"
 reste = "Mesurer le feu allégé, de près et par dix."
-
-[193]
-etat = "cours"
-reste = "Alléger les visages, de près et dans une foule de cinquante."
 
 [194]
 etat = "mesure"
@@ -70,10 +66,14 @@ reste = "Mesurer une vitre qui casse : moins de 2 ms."
 etat = "mesure"
 reste = "Mesurer cent cordes actives et le pont de 200 m."
 
-[211]
-etat = "mesure"
-reste = "Mesurer le ciel allégé sur un ordinateur portable."
-
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
+
+[220]
+etat = "mesure"
+reste = "Mesurer une capture 4K pendant une partie."
+
+[226]
+etat = "mesure"
+reste = "Ouvrir la réception des rapports sur le serveur du projet. Rien n'est envoyé avant."

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
 use client::capture::Capturer;
+use client::view_quality::at_game_quality;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
@@ -163,6 +164,8 @@ pub struct EditorState {
     pub(crate) shapes: crate::placing::Shapes,
     /// Cadrage demandé par l'IA (`focus_view`) : `Some(None)` = toute la scène.
     pub focus_request: Option<Option<EntityId>>,
+    /// Côté d'où regarder la scène 3D, demandé par l'IA (`focus_view`).
+    pub side_request: Option<crate::orbit::Side>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
     /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
@@ -198,6 +201,8 @@ pub struct EditorState {
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
     pub collab_token: Option<String>,
+    /// Phase 221 : lien avec le serveur d'équipe (voir [`crate::team`]).
+    pub team: crate::team::TeamLink,
     /// État de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
     /// différent de [`CommandHistory::state`] = modifications non enregistrées.
     saved_state: u64,
@@ -220,6 +225,8 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Qualité de l'image de l'éditeur ; `None` : pas encore lue dans les préférences.
+    pub(crate) quality: Option<crate::quality::PreviewQuality>,
     /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
     pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
@@ -232,6 +239,10 @@ pub struct EditorState {
     /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
     /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
     pub machine: crate::guides::software::Machine,
+    /// Captures d'écran (phase 220).
+    pub shots: crate::shot::Shots,
+    /// Rapports de plantage et statistiques (phase 226) ; `None` hors de la vraie fenêtre.
+    pub reports: Option<Box<crate::reports::Reports>>,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -248,6 +259,9 @@ pub enum ObjectKind {
     /// Lumière ponctuelle 3D.
     Light,
 }
+
+/// Attente d'une réponse du serveur d'équipe par un appel interne.
+const ONLINE_ANSWER: Duration = Duration::from_secs(15);
 
 /// Intervalle par défaut de la sauvegarde automatique de la scène.
 pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
@@ -273,6 +287,9 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        let mcp_config_path = mcp_config_path.into();
+        // À côté de la configuration MCP : dans le dossier de la personne, jamais dans le projet.
+        let team_file = mcp_config_path.with_file_name(crate::team::CONNECTION_FILE);
         se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
@@ -350,7 +367,6 @@ impl EditorState {
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
         se_script::share_registry(&mut engine.world, &engine.registry);
-        let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let link_dir = mcp_config_path
             .parent()
@@ -378,6 +394,7 @@ impl EditorState {
             snap: crate::placing::Snap::default(),
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
+            side_request: None,
             console: VecDeque::new(),
             said: 0,
             script_log_seq: 0,
@@ -393,6 +410,7 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
+            team: crate::team::TeamLink::new(team_file),
             saved_state: 0,
             outline: Outline::default(),
             outline_read: false,
@@ -404,11 +422,14 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            quality: None,
             projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
             guide: None,
             machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
             link_dir,
+            shots: crate::shot::Shots::default(),
+            reports: None,
             local_match: None,
         };
         state.flush_game_messages();
@@ -463,7 +484,13 @@ impl EditorState {
         match result {
             Ok(out) => Some(out),
             Err(e) => {
-                self.say(Severity::Error, e.to_string());
+                let text = e.to_string();
+                // Glisser un objet réservé donnerait le même refus à chaque image.
+                let again = matches!(e, CommandError::Refused(_))
+                    && self.console.back().is_some_and(|l| l.text == text);
+                if !again {
+                    self.say(Severity::Error, text);
+                }
                 None
             }
         }
@@ -508,7 +535,7 @@ impl EditorState {
     }
 
     /// Place de l'objet `id` dans la scène 3D.
-    pub(crate) fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
+    pub fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
         let entity = self.entity(id)?;
         let place = self.engine.world.get::<se_ecs::Transform3d>(entity)?;
         Some(place.position())
@@ -704,14 +731,17 @@ impl EditorState {
     /// Ouvre une scène (remplace le monde, vide l'historique).
     pub fn open_scene(&mut self, path: &Path) {
         self.stop();
+        self.live_leave();
         match self.engine.load_scene(path) {
             Ok(count) => {
                 assign_ids(&mut self.engine.world, &self.engine.registry);
                 self.forget_history();
                 self.selected = None;
                 self.scene_path = Some(path.to_path_buf());
+                self.team.live.set_stale(false);
                 self.mark_saved();
                 self.autosave_offer = newer_autosave(path);
+                self.used("scène ouverte");
                 se_debug::crash::set_scene(Some(&path.display().to_string()));
                 self.say(
                     Severity::Info,
@@ -760,7 +790,9 @@ impl EditorState {
                 // Avant de changer de nom : la sauvegarde automatique porte encore l'ancien.
                 self.clear_autosave();
                 self.scene_path = Some(path);
+                self.team.live.set_stale(false);
                 self.mark_saved();
+                self.live_ask_save();
                 // Phase 157 : le projet porte la version du moteur qui l'a enregistré.
                 if let Ok(file) = self.project_file()
                     && let Err(e) = se_build::upgrade::stamp(&file)
@@ -776,6 +808,7 @@ impl EditorState {
     /// fichier associé.
     pub fn new_scene(&mut self) {
         self.stop();
+        self.live_leave();
         let path = self.assets_root.join("scenes/empty.sescene");
         let loaded = if path.exists() {
             self.engine.load_scene(&path)
@@ -800,6 +833,7 @@ impl EditorState {
         self.scene_path = None;
         self.mark_saved();
         se_debug::crash::set_scene(None);
+        self.used("nouvelle scène");
         self.say(Severity::Info, "nouvelle scène");
     }
 
@@ -841,7 +875,7 @@ impl EditorState {
     }
 
     /// La scène affichée n'est dans aucun fichier : elle reste « non enregistrée ».
-    fn mark_unsaved(&mut self) {
+    pub(crate) fn mark_unsaved(&mut self) {
         // Valeurs que la révision n'atteint jamais.
         self.saved_state = u64::MAX;
         self.autosaved_revision = u64::MAX;
@@ -958,6 +992,51 @@ impl EditorState {
         self.saved_state = self.history.state();
         self.autosaved_revision = self.history.revision();
         self.last_autosave = Instant::now();
+        // Phase 222 : ce qui vient d'être enregistré part chez l'équipe sans attendre.
+        self.team.files.soon();
+    }
+
+    /// La scène partagée et son fichier disent la même chose, sans que personne ait enregistré
+    /// ici. Pendant une partie : ce sera vrai à l'arrêt.
+    pub(crate) fn mark_file_current(&mut self) {
+        match &mut self.snapshot {
+            Some(snapshot) => snapshot.was_saved = true,
+            None => {
+                self.saved_state = self.history.state();
+                self.autosaved_revision = self.history.revision();
+            }
+        }
+    }
+
+    /// Lit ou écrit la scène d'édition, même pendant une partie.
+    pub(crate) fn with_shared_world<T>(
+        &mut self,
+        f: impl FnOnce(&mut World, &se_ecs::ComponentRegistry) -> T,
+    ) -> T {
+        let shared = self.snapshot.as_mut().and_then(|s| s.shared.as_deref_mut());
+        f(
+            shared.unwrap_or(&mut self.engine.world),
+            &self.engine.registry,
+        )
+    }
+
+    /// Scène d'un salon reçue du serveur d'équipe, à la place de celle d'ici.
+    pub(crate) fn live_opened(&mut self, entities: usize) {
+        self.forget_history();
+        let world = &mut self.engine.world;
+        self.selected = self.selected.filter(|id| entity_by_id(world, *id).is_ok());
+        if self.team.live.all_saved() {
+            self.mark_file_current();
+        } else {
+            self.changed_by_a_peer();
+        }
+        self.say(
+            Severity::Info,
+            format!(
+                "scène partagée en direct avec l'équipe : {}",
+                se_command::count(entities, "entité")
+            ),
+        );
     }
 
     /// Fichier de sauvegarde automatique de la scène ouverte (ou de la scène sans titre).
@@ -973,7 +1052,10 @@ impl EditorState {
     /// Sauvegarde automatique : toutes les [`Self::autosave_interval`], en mode édition,
     /// seulement s'il y a du nouveau. Écrit `<scène>.autosave` (jamais la scène elle-même).
     pub fn autosave_tick(&mut self) {
-        if self.mode() != PlayMode::Edit || self.history.revision() == self.autosaved_revision {
+        if self.mode() != PlayMode::Edit
+            || self.history.revision() == self.autosaved_revision
+            || self.team.live.safe()
+        {
             return;
         }
         if !self.has_unsaved_changes() {
@@ -1160,6 +1242,7 @@ impl EditorState {
 
     /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
     pub fn play(&mut self) {
+        self.used("partie lancée");
         self.remember_scene();
         se_mcp::prepare_saves(&mut self.engine.world, &self.assets_root);
         self.run.paused = false;
@@ -1250,7 +1333,9 @@ impl EditorState {
     pub fn update(&mut self, elapsed: Duration) {
         // Collaboration : envoie les modifications locales de l'image précédente, applique
         // celles des autres, puis rouvre la plage d'IDs de cet éditeur (UI + MCP).
+        self.live_receive();
         self.collab_frame();
+        self.live_send();
         let profiler = self.profiler.clone();
         {
             let _s = profiler.scope("mcp");
@@ -1278,6 +1363,8 @@ impl EditorState {
         self.autosave_tick();
         self.update_tutorial();
         self.update_guide();
+        self.follow_quality();
+        self.collect_shots();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1459,10 +1546,8 @@ impl EditorState {
         let Some(server) = &self.mcp else { return };
         let requests: Vec<_> = server.requests.try_iter().collect();
         for request in requests {
-            let Some(request) = self.handle_editor_tool(request) else {
-                continue;
-            };
-            self.dispatch_tool(request);
+            self.used_tool(&request.tool);
+            self.ask_tool(request);
         }
     }
 
@@ -1479,12 +1564,20 @@ impl EditorState {
         world
             .get_resource_or_insert_with(se_ecs::LightMeter::default)
             .ask(NAME, request)?;
-        self.capturer.measure_light(&mut self.engine);
+        let capturer = &mut self.capturer;
+        at_game_quality(&mut self.engine, |engine| capturer.measure_light(engine));
         self.engine
             .world
             .get_resource_mut::<se_ecs::LightMeter>()
             .and_then(|mut m| m.read.remove(NAME))
             .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
+    }
+
+    /// Exécute la demande d'une IA. La réponse peut arriver quelques images plus tard.
+    pub fn ask_tool(&mut self, request: se_mcp::McpRequest) {
+        if let Some(request) = self.handle_editor_tool(request) {
+            self.dispatch_tool(request);
+        }
     }
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
@@ -1496,10 +1589,15 @@ impl EditorState {
             .get("path")
             .and_then(serde_json::Value::as_str)
             .map(|rel| self.assets_root.join(rel));
+        if matches!(tool.as_str(), "load_scene" | "new_scene") {
+            // Tout remplacer d'un coup viderait la scène des autres.
+            self.live_leave();
+        }
         let last = self.history.last_serial();
         let capturer = &mut self.capturer;
-        let mut capture =
-            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut capture = |engine: &mut Engine, req: &ScreenshotRequest| {
+            at_game_quality(engine, |engine| capturer.capture(engine, req))
+        };
         let mut ctx = ToolContext {
             engine: &mut self.engine,
             history: &mut self.history,
@@ -1542,12 +1640,27 @@ impl EditorState {
         tool: &str,
         args: serde_json::Value,
     ) -> Result<Vec<se_mcp::ToolContent>, String> {
-        let (request, mut reply) = se_mcp::McpRequest::new("editeur", tool, args);
+        let (request, mut reply) =
+            se_mcp::McpRequest::new(se_command::CommandSource::EDITOR_CLIENT, tool, args);
         // Outils propres à l'éditeur (sélection, collaboration…) d'abord.
         let Some(request) = self.handle_editor_tool(request) else {
-            return reply
-                .try_recv()
-                .unwrap_or_else(|_| Err(format!("outil « {tool} » sans réponse")));
+            let mut left = if crate::team::ONLINE_TOOLS.contains(&tool) {
+                ONLINE_ANSWER
+            } else {
+                Duration::ZERO
+            };
+            const STEP: Duration = Duration::from_millis(5);
+            loop {
+                match reply.try_recv() {
+                    Ok(answer) => return answer,
+                    // Le serveur d'équipe répond depuis un autre fil.
+                    Err(_) if !left.is_zero() && !reply.is_terminated() => {
+                        std::thread::sleep(STEP);
+                        left = left.saturating_sub(STEP);
+                    }
+                    Err(_) => return Err(format!("outil « {tool} » sans réponse")),
+                }
+            }
         };
         self.dispatch_tool(request);
         reply

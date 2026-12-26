@@ -17,8 +17,19 @@ thread_local! {
     static CREATED: Cell<(u32, f32)> = const { Cell::new((0, 0.0)) };
 }
 
+/// Phase 147 : au plus `count` pipelines du moteur 3D se compilent à la fois, tous fils confondus.
+/// Pour un téléphone : chaque variante des matières prend au pilote des centaines de mégaoctets le
+/// temps de se compiler, et tous les cœurs ensemble dépassaient la mémoire. À appeler avant de
+/// créer le moteur 3D ; 0 : sans limite.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn limit_shader_threads(count: usize) {
+    native::PLACES.limit(count);
+}
+
 fn timed<T>(create: impl FnOnce() -> T) -> T {
     let start = Instant::now();
+    #[cfg(not(target_arch = "wasm32"))]
+    let _place = native::PLACES.take();
     let out = create();
     let ms = start.elapsed().as_secs_f32() * 1000.0;
     CREATED.with(|c| {
@@ -39,13 +50,42 @@ pub(crate) use wgpu::ComputePipeline;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web::{ComputePipeline, RenderPipeline, compute, render};
 
+/// Cache de shaders donné par [`use_pipeline_cache`], et le périphérique auquel il est lié.
+#[cfg(not(target_arch = "wasm32"))]
+static KEPT: std::sync::Mutex<Option<(wgpu::Device, wgpu::PipelineCache)>> =
+    std::sync::Mutex::new(None);
+
+/// Phase 147 : les pipelines du moteur 3D créés ensuite sur `device` passent par `cache`, que
+/// l'appelant garde d'un lancement à l'autre. Remplace le précédent.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn use_pipeline_cache(device: &wgpu::Device, cache: wgpu::PipelineCache) {
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *kept = Some((device.clone(), cache));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn kept_for(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
+    let kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (owner, cache) = kept.as_ref()?;
+    (owner == device).then(|| cache.clone())
+}
+
 /// Crée un pipeline de dessin.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render(
     device: &wgpu::Device,
     desc: &wgpu::RenderPipelineDescriptor<'_>,
 ) -> RenderPipeline {
-    timed(|| device.create_render_pipeline(desc))
+    let kept = kept_for(device);
+    let desc = wgpu::RenderPipelineDescriptor {
+        cache: kept.as_ref().or(desc.cache),
+        ..desc.clone()
+    };
+    timed(|| device.create_render_pipeline(&desc))
 }
 
 /// Crée un pipeline de calcul.
@@ -54,7 +94,12 @@ pub(crate) fn compute(
     device: &wgpu::Device,
     desc: &wgpu::ComputePipelineDescriptor<'_>,
 ) -> ComputePipeline {
-    timed(|| device.create_compute_pipeline(desc))
+    let kept = kept_for(device);
+    let desc = wgpu::ComputePipelineDescriptor {
+        cache: kept.as_ref().or(desc.cache),
+        ..desc.clone()
+    };
+    timed(|| device.create_compute_pipeline(&desc))
 }
 
 /// Exécute `a` et `b` en même temps si un cœur est libre. Le pilote compile sur le fil qui crée le
@@ -143,10 +188,62 @@ mod native {
     use std::cell::Cell;
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
     use std::thread::JoinHandle;
 
     use super::{CREATED, Instant, Job, ShaderCount};
+
+    /// Compilations permises en même temps, tous moteurs 3D confondus.
+    pub(super) static PLACES: Places = Places::new();
+
+    pub(super) struct Places {
+        /// (compilations en cours, limite). Limite 0 : aucune.
+        state: Mutex<(usize, usize)>,
+        freed: Condvar,
+    }
+
+    /// Place prise le temps d'une compilation.
+    pub(super) struct Place<'a>(&'a Places);
+
+    impl Places {
+        pub(super) const fn new() -> Self {
+            Self {
+                state: Mutex::new((0, 0)),
+                freed: Condvar::new(),
+            }
+        }
+
+        fn state(&self) -> MutexGuard<'_, (usize, usize)> {
+            self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        pub(super) fn limit(&self, count: usize) {
+            self.state().1 = count;
+            self.freed.notify_all();
+        }
+
+        fn limited(&self) -> bool {
+            self.state().1 != 0
+        }
+
+        /// Attend une place libre.
+        pub(super) fn take(&self) -> Place<'_> {
+            let full = |(busy, limit): &mut (usize, usize)| *limit != 0 && *busy >= *limit;
+            let mut state = self
+                .freed
+                .wait_while(self.state(), full)
+                .unwrap_or_else(PoisonError::into_inner);
+            state.0 += 1;
+            Place(self)
+        }
+    }
+
+    impl Drop for Place<'_> {
+        fn drop(&mut self) {
+            self.0.state().0 -= 1;
+            self.0.freed.notify_one();
+        }
+    }
 
     struct Slot<T> {
         value: OnceLock<T>,
@@ -360,8 +457,12 @@ mod native {
         }
     }
 
-    /// Fils qui peuvent travailler à côté du jeu.
+    /// Fils qui peuvent travailler à côté du jeu. Un seul quand les compilations sont comptées : la
+    /// place qui reste est à ce que l'image attend.
     pub(super) fn spare_cores() -> usize {
+        if PLACES.limited() {
+            return 1;
+        }
         (cores() / 4).clamp(1, 4)
     }
 
@@ -677,6 +778,27 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(done.load(Ordering::Relaxed), 2000);
+    }
+
+    /// Un téléphone n'a pas la mémoire de compiler sur tous ses cœurs.
+    #[test]
+    fn a_limit_holds_whatever_the_number_of_threads() {
+        let places = super::native::Places::new();
+        places.limit(2);
+        let (busy, most) = (AtomicU32::new(0), AtomicU32::new(0));
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..5 {
+                        let _place = places.take();
+                        most.fetch_max(busy.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(2));
+                        busy.fetch_sub(1, Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        assert_eq!(most.load(Ordering::SeqCst), 2);
     }
 
     #[test]

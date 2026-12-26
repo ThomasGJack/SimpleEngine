@@ -46,6 +46,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(930);
 /// Outils toujours montrés, même quand la liste est réduite.
 const ESSENTIAL: &[&str] = &[
     "find_tools",
+    "tech_guide",
     "list_project_templates",
     "create_project",
     "open_project",

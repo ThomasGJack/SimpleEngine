@@ -60,13 +60,38 @@ La vue passe en 3D dès que la scène contient une caméra 3D ou un modèle.
 
 | En 3D | Effet |
 |---|---|
-| Clic droit maintenu | Tourner autour de la scène |
-| Clic milieu, ou Maj + clic droit | Déplacer la vue |
-| Molette | Zoomer |
-| **F** | Cadrer toute la scène |
-| **Maj+F** | Cadrer la sélection |
+| Clic droit maintenu | Regarder autour de soi |
+| Clic droit maintenu + **Z Q S D** (W A S D sur un clavier QWERTY) | Avancer, reculer, aller de côté, comme dans un jeu |
+| Clic droit maintenu + **E** / **A** (E / Q en QWERTY) | Monter, descendre |
+| Clic droit maintenu + **Maj**, ou + molette | Aller plus vite, régler la vitesse |
+| Glisser dans le vide | Tourner autour de ce que montre la souris |
+| Clic milieu, **Espace** + glisser, ou Maj + clic droit | Faire glisser la vue |
+
+| En 2D | Effet |
+|---|---|
+| Clic droit, clic milieu, ou **Espace** + glisser | Faire glisser la vue |
+
+| En 2D et en 3D | Effet |
+|---|---|
+| Molette | Zoomer vers la souris |
+| **Flèches**, sans objet choisi et la souris sur la vue | Se déplacer |
+| Double-clic sur un objet, ou **F** | Aller à l'objet choisi (toute la scène si rien n'est choisi) |
+| **Maj+F** | Voir toute la scène |
+
+Les boutons en haut à droite de la vue font la même chose : la main fait glisser la vue, **+** et **−** zooment, le cadre montre toute la scène. En 3D, clique sur un des axes X, Y ou Z pour regarder de face, de côté ou du dessus, ou fais glisser la boule pour tourner.
+
+Au pavé tactile : deux doigts vers le haut ou le bas pour zoomer, vers le côté pour glisser, pincer pour zoomer.
 
 Pendant la lecture, la vue montre l'image de la caméra du jeu.
+
+### L'éditeur n'est pas fluide ?
+
+Dans la barre d'outils, le bouton **Qualité de l'image** (des curseurs, à droite de « Jouer ») propose deux choix, de **Faible** à **Ultra** :
+
+- **Vue de la scène** : pour te promener et construire. **Faible** est le plus fluide.
+- **Pendant « Jouer »** : pour l'essai, seul ou à plusieurs.
+
+Le choix reste sur ton ordinateur : le jeu exporté garde sa propre qualité. Une scène en 2D n'en dépend pas.
 
 ## Construire une scène
 
@@ -92,6 +117,7 @@ Le composant **Réglages du jeu** (`Data`) contient les réglages propres à ton
 
 - **Ajouter un script** crée un script de départ et l'ouvre dans l'onglet Code.
 - **+ Ajouter un composant** ouvre une liste où tu peux chercher par nom.
+- **En faire un objet prêt à poser** réunit l'objet et ce qui y est attaché dans un seul fichier. Voir [Objets prêts à poser](Objets-prets-a-poser).
 
 Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'il est en l'air, grâce à `RigidBody3d`, et se cogne grâce à `Collider3d` :
 
@@ -110,6 +136,16 @@ Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'
 ## Lancer le jeu
 
 **Jouer** (F5) lance le jeu dans la vue. Quand la souris est dessus, le clavier commande le jeu ; F5 l'arrête. **Pause** fige la partie et **Avancer d'un pas** avance d'un seul pas de 50 ms. **Arrêter** remet la scène exactement comme avant : rien de ce qui se passe pendant la partie n'abîme ton travail.
+
+Un jeu qui tourne sa caméra à la souris (`capture_mouse`, voir [Commandes et manettes](Commandes-et-manettes)) la prend dès le lancement : elle est cachée et reste dans la vue. **Maj+²**, la touche à gauche du 1, te la rend sans arrêter la partie ; un clic dans le jeu la lui redonne. Un menu ouvert, une pause ou une autre fenêtre la rendent aussi. Un jeu qui se joue au curseur garde son curseur.
+
+### Prendre une capture d'écran
+
+Clique sur l'appareil photo, en haut à droite de la vue, ou appuie sur **F12**. L'image est celle de la scène, sans la grille, les poignées ni les panneaux. Pendant une partie, c'est celle du jeu avec son interface : le jeu continue, et F12 marche même quand il tient la souris.
+
+Un aperçu s'affiche avec **Ouvrir le dossier** et **Copier l'image**. Les captures sont datées et rangées dans le dossier `captures/` du projet. Elles n'entrent pas dans le jeu exporté.
+
+Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci.
 
 ### Jouer à plusieurs
 
@@ -138,6 +174,17 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 
 **Ctrl+Z** annule tes actions et celles de l'IA. L'éditeur garde une sauvegarde automatique toutes les 2 minutes ; après un plantage, il propose de la restaurer. Il demande aussi confirmation avant de quitter une scène modifiée.
 
+## Aider à corriger l'éditeur
+
+**Paramètres > Rapports et statistiques…** propose deux choix séparés, refusés tant que tu n'as rien coché :
+
+- **Plantages et journaux** : si l'éditeur se ferme tout seul, l'erreur, l'endroit du code du moteur, ta carte graphique et les dernières fonctions utilisées partent au lancement suivant ;
+- **Statistiques d'usage** : fonctions utilisées, durée, images par seconde et matériel, à la fermeture.
+
+La fenêtre montre le contenu exact avant l'envoi. Ton projet, tes scripts, tes échanges avec l'IA, tes mots de passe et tes clés ne partent jamais ; les chemins, ton nom et ceux de tes projets sont effacés. Tout est gardé 90 jours, et **Effacer mes données** retire tout plus tôt. Une IA branchée peut lire ces choix, pas les changer.
+
+La réception n'est pas encore ouverte : aujourd'hui, l'éditeur n'envoie rien.
+
 ## Raccourcis essentiels
 
 | Raccourci | Action |
@@ -147,6 +194,8 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 | Ctrl+S | Enregistrer la scène |
 | Ctrl+Z / Ctrl+Y | Annuler / rétablir |
 | F5 / Maj+F5 | Lancer / arrêter |
+| F12 | Prendre une capture d'écran |
+| Maj+² (la touche à gauche du 1) | Reprendre la souris au jeu, ou la lui rendre |
 | A, Z, E, R (clavier AZERTY) | Outils Sélection, Déplacer, Tourner, Échelle |
 | Q, W, E, R (clavier QWERTY) | Les mêmes outils |
 | Flèches | Déplacer, tourner ou redimensionner petit à petit |

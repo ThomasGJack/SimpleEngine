@@ -224,23 +224,24 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
     }
     let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
     let living = cloud_data.toward.w > 0.5;
+    let stars = heavens_light(dir, SUN_DISK * nature.tint.w);
     let clip = vault.view_proj * vec4<f32>(dir, 0.0);
     if vault.eye.w > 0.5 && all(abs(clip.xy) < vec2<f32>(clip.w)) {
         // Nuages déjà calculés dans cette direction ; le reste du ciel l'est au pixel près.
         let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(clip), 0.0);
         let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
         if !living {
-            return max(sky_over(dir, SUN_DISK * nature.tint.w, table_air(dir), clouds), vec3<f32>(0.0));
+            return max(sky_over(dir, stars, table_air(dir), clouds), vec3<f32>(0.0));
         }
         let air = (table_air(dir) + night_air()) * (1.0 - nature.origin.w);
         let clear = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-        return max(behind_clouds(in_world(ro), dir, air, clear, true) * clouds.a + clouds.rgb, vec3<f32>(0.0));
+        return max(behind_clouds(in_world(ro), dir, air, clear, stars) * clouds.a + clouds.rgb, vec3<f32>(0.0));
     }
     if living {
         // Les vaguelettes brouillent le reflet : moins de pas suffisent.
-        return max(living_sky(ro, dir, 0.5, true, 40.0), vec3<f32>(0.0));
+        return max(living_sky(ro, dir, 0.5, stars, 40.0), vec3<f32>(0.0));
     }
-    return max(sky_radiance(dir), vec3<f32>(0.0));
+    return max(sky_with(dir, stars), vec3<f32>(0.0));
 }
 
 fn load_depth(uv: vec2<f32>) -> f32 {

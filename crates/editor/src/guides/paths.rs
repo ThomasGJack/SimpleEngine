@@ -192,8 +192,8 @@ pub const GUIDES: &[Guide] = &[
             STOP,
             step(
                 "Pose un cube",
-                "Clique sur « Ajouter ». Un cube apparaît devant toi. Molette : zoomer. Clic \
-                 droit maintenu : tourner la vue.",
+                "Clique sur « Ajouter ». Un cube apparaît devant toi. Molette : zoomer. Glisser \
+                 dans le vide : tourner autour.",
                 Some(Target::AddEntity),
                 Goal::Add,
             ),

@@ -249,6 +249,33 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&json!({ "joints": joints }))], summary))
     }
 
+    /// Forme de collision d'un modèle 3D (`.glb` des assets ou forme fournie) et son décalage.
+    /// `limits` : points d'un morceau convexe, morceaux d'un objet creux.
+    pub(crate) fn fitted(
+        &self,
+        model: &str,
+        kind: FitKind,
+        moves: bool,
+        limits: (Option<u64>, Option<u64>),
+    ) -> Result<(ColliderShape3d, Vec3), String> {
+        let (vertices, triangles) = if model.starts_with('@') {
+            builtin_triangles(model)?
+        } else {
+            let path = self.assets_root.join(model);
+            let bytes =
+                std::fs::read(&path).map_err(|e| format!("modèle « {model} » illisible : {e}"))?;
+            model_triangles(&bytes).map_err(|e| format!("{model} : {e}"))?
+        };
+        fit_shape(
+            kind,
+            &vertices,
+            &triangles,
+            moves,
+            usize::try_from(limits.0.unwrap_or(FIT_POINTS)).unwrap_or(usize::MAX),
+            u32::try_from(limits.1.unwrap_or(FIT_PARTS).min(64)).unwrap_or(64),
+        )
+    }
+
     fn collider_fit(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         self.install_physics_components()?;
         let id = required_id(args)?;
@@ -269,21 +296,9 @@ impl ToolContext<'_> {
             .get::<RigidBody3d>(entity)
             .is_some_and(|b| b.kind == BodyKind::Dynamic);
         let collider = world.get::<Collider3d>(entity).cloned();
-        let path = self.assets_root.join(&model);
-        let bytes =
-            std::fs::read(&path).map_err(|e| format!("modèle « {model} » illisible : {e}"))?;
-        let (vertices, triangles) =
-            model_triangles(&bytes).map_err(|e| format!("{model} : {e}"))?;
-        let number =
-            |key: &str, default: u64| args.get(key).and_then(Value::as_u64).unwrap_or(default);
-        let (shape, offset) = fit_shape(
-            kind,
-            &vertices,
-            &triangles,
-            moves,
-            usize::try_from(number("max_points", FIT_POINTS)).unwrap_or(usize::MAX),
-            u32::try_from(number("max_parts", FIT_PARTS).min(64)).unwrap_or(64),
-        )?;
+        let number = |key: &str| args.get(key).and_then(Value::as_u64);
+        let limits = (number("max_points"), number("max_parts"));
+        let (shape, offset) = self.fitted(&model, kind, moves, limits)?;
         let (what, parts) = match &shape {
             ColliderShape3d::Box { .. } => ("box", 1),
             ColliderShape3d::Sphere { .. } => ("sphere", 1),
@@ -336,6 +351,22 @@ impl ToolContext<'_> {
             _ => return None,
         })
     }
+}
+
+/// Sommets et triangles d'une forme fournie avec le moteur (« @cube »).
+fn builtin_triangles(name: &str) -> Result<(Vec<Vec3>, Vec<[u32; 3]>), String> {
+    let model = se_render::ModelData::builtin(name).ok_or_else(|| {
+        let known = se_render::BUILTIN_MODELS.join(", ");
+        format!("modèle « {name} » inconnu ; formes fournies : {known}")
+    })?;
+    let (mut vertices, mut triangles) = (Vec::new(), Vec::new());
+    for mesh in &model.meshes {
+        let base = u32::try_from(vertices.len()).map_err(|_| "modèle trop gros")?;
+        vertices.extend(mesh.vertices.iter().map(|v| Vec3::from(v.position)));
+        let faces = mesh.indices.as_chunks::<3>().0;
+        triangles.extend(faces.iter().map(|t| t.map(|i| i + base)));
+    }
+    Ok((vertices, triangles))
 }
 
 /// Sommets et triangles d'un modèle, toutes parties réunies.

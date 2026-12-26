@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "centre",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            1.2,
+            1.2
+          ],
+          "color": [
+            0.6,
+            0.6,
+            0.65,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            0.0,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "satellite_0",
+        "Script": {
+          "path": "demo/server/orbite.luau"
+        },
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.8,
+            0.8
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            2.5,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "satellite_1",
+        "Script": {
+          "path": "demo/server/orbite.luau"
+        },
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.8,
+            0.8
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            0.0,
+            2.5
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "satellite_2",
+        "Script": {
+          "path": "demo/server/orbite.luau"
+        },
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.8,
+            0.8
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -2.5,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "satellite_3",
+        "Script": {
+          "path": "demo/server/orbite.luau"
+        },
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.8,
+            0.8
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -0.0,
+            -2.5
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    }
+  ]
+}

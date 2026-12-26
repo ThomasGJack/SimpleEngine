@@ -8,17 +8,19 @@ use std::time::Duration;
 
 use client::game_io::GameIo;
 use client::game_ui::{self, GameUi};
+use glam::Vec2;
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::ComponentRegistry;
-use se_input::PhysicalInput;
 use se_input::gilrs::{Axis, Button};
+use se_input::{PhysicalInput, TouchLayout};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_physics::{PhysicsConfig, add_physics_systems};
 use se_script::{ScriptHost, register_script_component, run_scripts};
 use se_script_api::creator::PlayerData;
 use se_ui::UiFlow;
 use serde_json::{Value, json};
+use winit::event::TouchPhase;
 
 const TICK: Duration = Duration::from_millis(50);
 
@@ -414,6 +416,22 @@ fn a_pause_menu_stops_the_game_and_keeps_its_keys() {
     window.stick(1.0);
     window.frame(&mut g);
     assert!(g.x() > x);
+    window.stick(0.0);
+    window.frame(&mut g);
+    // Au doigt : un bouton relié à Start parle aux écrans du jeu, comme sur une manette.
+    let layout = "version = 1\n[[control]]\nkind = \"button\"\nat = [0.5, 0.1]\nlabel = \"Pause\"\nbinding = \"Pad:Start\"\n";
+    let layout = TouchLayout::from_toml_str(layout, Path::new("touch.toml")).unwrap();
+    window.io.touch.use_layout(layout);
+    g.ok("ui_open", json!({ "screen": "pause" }));
+    window.frame(&mut g);
+    assert_eq!(g.stack(), ["pause"]);
+    let finger = Vec2::new(640.0, 72.0);
+    window
+        .io
+        .touch
+        .handle(1, TouchPhase::Started, finger, (1280, 720), false);
+    window.frame(&mut g);
+    assert!(g.stack().is_empty(), "le doigt fait « retour »");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -452,6 +470,7 @@ impl Window {
         self.io.before_ticks(&mut g.engine.world, TICK);
         g.engine.tick();
         self.io.after_ticks(&mut g.engine.world);
+        self.ui.use_touch(&self.io.take_touched());
         self.ui.frame(
             &mut g.engine.world,
             &self.registry,

@@ -61,6 +61,7 @@ fn run(origins: impl Fn(usize) -> DVec3) -> Option<ImageData> {
             height: 0.4,
             radius: 30.0,
             color: Vec3::new(0.2, 0.45, 0.12),
+            ground: None,
         }];
         let frame = Frame3d {
             post: post.clone(),

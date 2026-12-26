@@ -144,6 +144,22 @@ fn ten_cheat_kinds_are_all_detected() {
         last = now;
         thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
     };
+    // La connexion n'est pas ce que l'on mesure : un PC chargé peut y mettre plus d'une seconde.
+    let start = Instant::now();
+    while [&flooder, &forger, &troll, &bob]
+        .iter()
+        .any(|c| c.state() != &ClientState::Connected)
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "joueurs toujours pas connectés : {:?}",
+            [&flooder, &forger, &troll, &bob].map(NetClient::state)
+        );
+        pump(
+            &mut game,
+            &mut [&mut flooder, &mut forger, &mut troll, &mut bob],
+        );
+    }
     // 1,5 s de jeu honnête : aucune détection attendue.
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(1500) {

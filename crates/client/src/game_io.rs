@@ -21,7 +21,7 @@ use se_ecs::world::World;
 use se_i18n::Translator;
 use se_input::{
     Binding, Capture, Gamepads, InputDevice, InputMap, InputState, LocalPlayers, Motion, PadChange,
-    TouchSettings,
+    TouchOutput, TouchSettings,
 };
 use se_script::{AudioRequest, InputRequest, ScriptActions, ScriptAudio, ScriptI18n};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
@@ -69,6 +69,8 @@ pub struct GameIo {
     pub touch: TouchInput,
     /// Gyroscope (téléphone, ou essai).
     pub motion: Option<MotionSource>,
+    /// Boutons tactiles changés depuis la dernière image, pour les écrans du jeu (« Pause »).
+    touched: Vec<TouchOutput>,
     /// Contexte pour lequel les commandes utiles ont été choisies.
     shown_for: Option<Option<String>>,
     /// Touches et boutons gardés par un menu ouvert.
@@ -100,6 +102,7 @@ impl GameIo {
             last_check: Instant::now(),
             touch: TouchInput::default(),
             motion: None,
+            touched: Vec::new(),
             shown_for: None,
             menu_keys: crate::game_ui::menu_bindings(),
             messages: Vec::new(),
@@ -389,6 +392,12 @@ impl GameIo {
         }
     }
 
+    /// Boutons tactiles enfoncés ou relâchés depuis le dernier appel : les écrans du jeu les
+    /// reçoivent comme ceux d'une manette.
+    pub fn take_touched(&mut self) -> Vec<TouchOutput> {
+        std::mem::take(&mut self.touched)
+    }
+
     /// Relâche toutes les entrées (perte de focus).
     pub fn release_all(&mut self, world: &mut World) {
         self.touch.release_all();
@@ -415,6 +424,9 @@ impl GameIo {
             }
             if let Some(input) = &mut self.input {
                 output.apply(input.players.first_mut());
+            }
+            if matches!(output, TouchOutput::Press(..)) {
+                self.touched.push(output);
             }
         }
         let menu_open = crate::game_ui::GameUi::takes_input(world);

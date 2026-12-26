@@ -1,0 +1,369 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "camera",
+        "Transform3d": {
+          "translation": [
+            5.5,
+            2.6,
+            -1.0
+          ]
+        },
+        "Camera3d": {
+          "fov": 45.0,
+          "far": 200.0,
+          "target": [
+            0.0,
+            0.8,
+            -3.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.5,
+            -1.0,
+            -0.3
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/sol.glb"
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                60.0,
+                0.01,
+                60.0
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "escalier",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/escalier.glb"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 1",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.075,
+            -2.15
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.075,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 2",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.15,
+            -2.45
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.15,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 3",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.22499999999999998,
+            -2.75
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.22499999999999998,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 4",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.3,
+            -3.05
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.3,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 5",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.375,
+            -3.35
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.375,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 6",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.44999999999999996,
+            -3.65
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.44999999999999996,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 7",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.525,
+            -3.9499999999999997
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.525,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marche 8",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.6,
+            -4.25
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.6,
+                0.15
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "palier",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.6,
+            -5.4
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.8,
+                0.6,
+                1.0
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "marcheur",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb"
+        },
+        "AnimGraph": {
+          "graph": "anim/locomotion.seanimgraph",
+          "params": {
+            "vitesse": 1.1
+          }
+        },
+        "FootIk": {}
+      }
+    },
+    {
+      "components": {
+        "Name": "alice",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            1.0
+          ],
+          "rotation": [
+            0.0,
+            90.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.8,
+            1.0
+          ]
+        },
+        "AnimGraph": {
+          "graph": "anim/locomotion.seanimgraph"
+        },
+        "FootIk": {}
+      }
+    },
+    {
+      "components": {
+        "Name": "bob",
+        "Transform3d": {
+          "translation": [
+            3.8,
+            0.0,
+            1.0
+          ],
+          "rotation": [
+            0.0,
+            -90.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.9,
+            1.0,
+            1.0
+          ]
+        },
+        "AnimGraph": {
+          "graph": "anim/locomotion.seanimgraph"
+        },
+        "FootIk": {}
+      }
+    }
+  ]
+}

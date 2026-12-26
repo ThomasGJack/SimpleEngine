@@ -1340,6 +1340,11 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Commandes tactiles | Elles produisent des touches, boutons ou axes déjà connus | Aucun script à changer ; un jeu jouable à la manette l'est au doigt |
 | Qualité | Sur un téléphone, le préréglage de la scène devient « bas » et le jeu est limité à 60 images par seconde ; les effets réglés un à un par le créateur restent | Un préréglage choisi pour un PC ne tient pas sur un téléphone, et 120 images par seconde vident la batterie |
 | Première image 3D | Sur un téléphone, moteur 3D créé et première image dessinée hors écran sur un autre fil, avec une barre d'attente ; la partie commence ensuite | Compiler les shaders prend plusieurs secondes, et Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes |
+| Shaders d'un jeu 3D sur téléphone (2026-12-26) | Seulement ceux que montre la scène avant la partie, comme sur PC, et deux compilations à la fois au plus ; pendant la partie, une à côté du jeu. Remplace « au téléphone, tout est compilé d'abord » | Galaxy S22 : les 163 pipelines sur tous les cœurs montaient à 2,8 Go, et le pilote fermait Circuit et Arène après une minute. Même chargement en rendu logiciel sur PC, 4 cœurs : 58,9 → 13,3 s et 3 655 → 1 116 Mo. Vérifié ensuite sur le S22 : 21 et 26 s, 1,0 et 1,2 Go, plus de plantage. Contrepartie : une matière jamais montrée apparaît quand son shader est prêt |
+| Shaders gardés d'un lancement à l'autre | Cache de pipelines de `wgpu`, dans le dossier privé de l'application, avec son empreinte et la version du moteur. Effacé avant de servir, réécrit une fois la partie ouverte. L'appel `unsafe` reste dans `se_android` | Le pilote d'un téléphone ne les garde pas : le deuxième lancement de Circuit durait autant que le premier. Mesuré sur le S22 : première image en 20,3 s, puis 0,9 et 1,0 s ; fichier de 1,2 Mo ; pic de mémoire de 1 022 puis 677 Mo. Un cache qui ferait planter le pilote ne sert qu'une fois |
+| Barres du système | Cachées au lancement, revues par un glissement (`WindowInsetsController`, ou l'ancien réglage avant Android 11) | Les boutons prenaient une bande de l'écran sur le Galaxy S22 |
+| Finesse de la 3D sur téléphone (2026-12-26) | Calculée sur 720 lignes au plus, puis agrandie ; l'interface garde tous les pixels. La qualité automatique (phase 94) est active et vise 25 ms : elle baisse par paliers, jusqu'à 45 % de l'écran, et remonte quand il y a de la marge. `render_scale` et `budget` de la scène, puis les réglages du joueur, gardent le dernier mot | Un Galaxy S22 calculait 2340 × 1080 pixels, soit 2,2 fois plus, et ralentissait en chauffant (Circuit : 46 → 39 images par seconde en 3 minutes). Viser 40 images par seconde laisse de la marge au-dessus des 30 demandées. Vérifié sur le S22, 3 minutes par jeu : Circuit 42 → 58 images par seconde (GPU 13 ms), Arène 53 → 58, sans baisse en fin de partie |
+| Compteur d'images | En bas au centre ; le journal du téléphone reçoit toutes les 10 s le coût de la 3D par étape | En haut, il cachait le bouton Pause de la Coupe Cévenne et le score de Pong. Sans ce détail, on ne sait pas quoi alléger |
 | Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
 | Jeux en ligne | La partie en ligne prend la fenêtre et la boucle du jeu en solo, au lieu de relancer l'exécutable ; adresse `127.0.0.1` refusée au build si le jeu n'a pas de mode solo | Un téléphone n'a qu'une fenêtre et ne relance pas un programme ; sur un téléphone, `127.0.0.1` est le téléphone |
 | Partie en ligne en arrière-plan | Rien n'est envoyé ; au retour, le client reprend sa session si le serveur a libéré la place | Android gèle l'application ; le serveur protège déjà les joueurs partis |
@@ -2391,7 +2396,6 @@ La ville tient dans les 50 ms d'un tick quand le conteneur est calme, pas toujou
 |---|---|
 | Messages d'apparition gardés d'un tick à l'autre | Prochain gain probable du serveur ; demande de savoir quand les jeter |
 | Navigation : environ 1 000 allocations par tick dans la grande ville | Le tick entier y prend 2,8 ms, rien à gagner de visible |
-| Cache des pipelines de `wgpu` gardé sur le disque (téléphones, premier lancement) | Ne se mesure que sur une vraie carte graphique |
 | Interface de l'éditeur (7 ms avec 100 000 objets) | La recherche de la sélection parcourt toute la liste ; à reprendre avec la nouvelle interface |
 | Scripts Luau, sons, chargement | Déjà dans leur budget |
 | Taille des jeux exportés, mémoire vidéo | Non mesurées ici |
@@ -2501,12 +2505,12 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 |---|---|---|
 | Modèles d'un jeu dans une fenêtre | Lus et préparés sur d'autres fils, un quart des cœurs pendant la partie ; l'objet apparaît quand son modèle est prêt | Figée plus de 3 s, la fenêtre perdait sa connexion et recevait tout le monde à nouveau. Une capture attend toujours tout |
 | Images lointaines des personnages de foule | Un seul moteur 3D les photographie toutes, sur un autre fil ; en attendant, le personnage passe par le rendu ordinaire | Deux moteurs complets étaient créés par modèle. Images identiques à l'octet (essai) |
-| Shaders | L'écran d'attente compile ensemble ce que la scène montre ; les autres variantes des matières se créent pendant le jeu, sur un quart des cœurs. Un objet qui en demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui manque ses couches ou son style, il se montre d'abord sans eux. Au téléphone et hors écran, tout est compilé d'abord | Une cinquantaine de variantes du même shader faisaient 85 % des 290 s de calcul, pour quelques-unes montrées. Le cache du pilote ne suffit pas : sur le PC de mesure (NVIDIA, cache d'un gibioctet plein), rien n'était repris au deuxième lancement |
+| Shaders | L'écran d'attente compile ensemble ce que la scène montre ; les autres variantes des matières se créent pendant le jeu, sur un quart des cœurs. Un objet qui en demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui manque ses couches ou son style, il se montre d'abord sans eux. Hors écran, tout est compilé d'abord (au téléphone aussi jusqu'au 2026-12-26, voir la phase 147) | Une cinquantaine de variantes du même shader faisaient 85 % des 290 s de calcul, pour quelques-unes montrées. Le cache du pilote ne suffit pas : sur le PC de mesure (NVIDIA, cache d'un gibioctet plein), rien n'était repris au deuxième lancement |
 | Tracés des reflets et des vitres | Compilés à côté dès que le moteur 3D est créé, pendant la lecture des modèles ; seulement en réserve si la qualité s'en passe. Demandés en jeu avant d'être prêts, l'image se dessine sans eux | Créés l'un après l'autre avec le moteur, ils prenaient environ 6 s et 3,5 s sur 10 s de création (RTX, pilote sans cache) |
 | Liquides | L'écran d'attente ne compile que ceux que la scène montre ; un liquide apparu avant l'heure se montre quand il est prêt | Eau, écoulement et cuves prennent 5 à 7 s chacun (RTX, pilote sans cache). Mesuré ensuite : l'attente ne raccourcit pas |
 | Changement de qualité avant la fin | L'ancien réglage d'ombres par rayons et de MSAA reste jusqu'à ce que les pipelines du nouveau sachent dessiner le décor | Sinon l'image s'arrêterait plusieurs secondes |
 | Shaders et modèles | La compilation commence dès que les réglages de la scène sont là (1 s d'attente au plus), sur la moitié des cœurs, pendant que les modèles se lisent | L'une attendait l'autre sans raison |
-| Shaders préparés à côté du jeu (2026-12-24) | Pour les réglages en cours : les variantes des modèles chargés, un verre simple, et les liquides dès que la scène en montre un. Le reste (couches, style, verre animé, reflets tracés, autre MSAA, autre sorte d'ombres) se compile quand un objet ou un réglage le demande ; l'ancien réglage reste jusqu'à ce que tout ce que montre la scène soit prêt. Un écran d'attente qui prépare tout (téléphone) et un rendu hors écran compilent encore tout | Avec les ombres par rayons, huit variantes des matières prennent 6,5 à 6,8 s chacune (RTX 5070 Ti, « haut », pilote sans cache), et une image de 21 à 33 ms revient pendant qu'elles se compilent. Contrepartie, au premier lancement : ce qui apparaît pour la première fois arrive quelques secondes plus tard (une première eau : 2 s) ; un objet mouillé ou enneigé se montre d'abord sec. Mesuré (RTX 5070 Ti, 1080p, sans cache, pire image des 25 premières secondes, médiane) : averse « haut » 28,2 → 15,3 ms, orage « haut » 24,3 → 17,9 ms, averse « moyen » 21,5 → 8,7 ms. Des images isolées de 26 à 28 ms restent, et un gel de 263 ms, 1 fois sur 8 sous l'orage, n'a pas de cause connue |
+| Shaders préparés à côté du jeu (2026-12-24) | Pour les réglages en cours : les variantes des modèles chargés, un verre simple, et les liquides dès que la scène en montre un. Le reste (couches, style, verre animé, reflets tracés, autre MSAA, autre sorte d'ombres) se compile quand un objet ou un réglage le demande ; l'ancien réglage reste jusqu'à ce que tout ce que montre la scène soit prêt. Un rendu hors écran compile encore tout | Avec les ombres par rayons, huit variantes des matières prennent 6,5 à 6,8 s chacune (RTX 5070 Ti, « haut », pilote sans cache), et une image de 21 à 33 ms revient pendant qu'elles se compilent. Contrepartie, au premier lancement : ce qui apparaît pour la première fois arrive quelques secondes plus tard (une première eau : 2 s) ; un objet mouillé ou enneigé se montre d'abord sec. Mesuré (RTX 5070 Ti, 1080p, sans cache, pire image des 25 premières secondes, médiane) : averse « haut » 28,2 → 15,3 ms, orage « haut » 24,3 → 17,9 ms, averse « moyen » 21,5 → 8,7 ms. Des images isolées de 26 à 28 ms restent, et un gel de 263 ms, 1 fois sur 8 sous l'orage, n'a pas de cause connue |
 | Tombée de la nuit et aube (2026-12-25) | Une image garde les matières de la précédente, avec ou sans ombres par rayons, jusqu'à ce que celles qu'il lui faut soient prêtes pour tout ce que montre la scène | Sans ombre du soleil ni d'une lampe, le dessin se passe des rayons et demande d'autres pipelines : le jeu gelait 2,4 s (RTX, première version de la règle ci-dessus). Mesuré ensuite, sans cache : pire image de 33 à 34 ms à la tombée de la nuit, de 13 à 21 ms à l'aube. Contrepartie acceptée, au premier lancement : dans une scène ouverte de nuit, l'ombre d'un verre n'apparaît qu'environ 7 s après l'aube ou l'allumage d'une lampe |
 | Durée de la barre d'attente | Elle suit la scène : 20 s au plus par étape, 3 images de préparation au plus | Un monde qui ne cesse d'arriver se joue quand même |
 | Champs de plantes | Un modèle préparé une fois par espèce et partagé (`FieldModel`) ; en jeu, les champs se créent en 3 ms par image environ, une capture les a tous | Chaque petit champ refaisait ses niveaux de détail et son image lointaine : 0,6 s d'affilée. Images identiques à l'octet (essai) |
@@ -2911,6 +2915,10 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Tri du catalogue | 8 784 étoiles jusqu'à la magnitude 6,5 ; éclat déduit de Gaia ou de l'infrarouge s'il manque en visible, couleur déduite du type spectral ; amas et novas écartés ; une étoile double devient un seul point | Comparé à HYG sans rien en reprendre : 2 % des étoiles manquent, presque toutes plus faibles que 4,5, et 1,5 % ont plus de 0,3 magnitude d'écart |
 | Calcul à chaque image | Oui, sans mémoire d'une seconde | Il prend une dizaine de microsecondes, et une capture ne dépend pas de l'image d'avant |
 | Dessin des étoiles | Rangées dans les cases d'un cube et lues par le shader du ciel | Aucun appel de dessin de plus, rien le jour ; elles passent derrière les nuages et dans les reflets de l'eau |
+| Étoiles et couche de nuages, second allègement | Cases d'étoiles plus petites, planètes essayées d'un coup ; les neuf rayons voisins de la couche sont lus une fois par bloc et non par pixel | Sur la Radeon 780M, la nuit étoilée coûtait encore 0,45 ms de plus (6,71 → 7,16 ms). Même image ; en rendu logiciel, le ciel est 9 à 16 % plus rapide, de jour comme de nuit |
+| Machine de mesure du ciel allégé | PC fixe (RTX 5070 Ti) seulement | Choix du mainteneur (2026-12-26). La limite de 0,1 ms visait aussi la Radeon 780M : le dernier chiffre qu'on y a relevé est le dépassement de 0,45 ms la nuit étoilée, avant le second allègement. Elle n'a pas été remesurée depuis, et le chiffre de la RTX ne le remplace pas |
+| Coût du ciel allégé sur le PC fixe | RTX 5070 Ti, 1920×1080, six passes par version en alternance : nuit étoilée 0,357 → 0,365 ms, clair de lune 1,161 → 1,152, lac agité mesuré seul 3,432 → 3,430, ciels de jour égaux ou un peu plus rapides | Limite de 0,1 ms tenue sur les 14 ciels au réglage par défaut (« 1 sur 1 par 16 »). En « 1 sur 1 par 4 », clair de lune et contre-jour sont à la limite (+0,10 ms) ; sans reprise d'une image à l'autre, le cumulus au soir la dépasse (+0,13 ms) |
+| Astres calculés à un seul endroit par rayon (`heavens_light`) | Le shader de l'eau en portait trois copies par reflet, celui du ciel deux | Sur le PC fixe, l'essai du lac mettait 13 s à se lancer contre 4 avant la phase. En rendu logiciel, le lancement passe d'environ 34 à 32 s, autant qu'une eau sans étoiles. Même image. Pas encore remesuré sur le PC fixe |
 | Image de référence `rue_nuit` | Refaite | Seul le ciel change : de vraies étoiles, plus fines, remplacent les points tirés au hasard |
 | Voie lactée | Rangée sur le même cube que les étoiles, lue en une prise lissée ; en plein jour, le shader ne regarde que le disque du soleil | Sur la Radeon 780M, quatre lectures et la trigonométrie coûtaient 1 ms par image la nuit |
 | Coût mesuré | RTX 5070 Ti, 1920×1080, médianes de six passes : nuit étoilée 0,36 → 0,39 ms, clair de lune et nuages 1,15 → 1,18 ms, ciels de jour +0,01 ms au plus | Limite de la phase : 0,1 ms. Le lac agité (3,13 → 3,28 ms) reste incertain : les passes des deux versions se chevauchent |
@@ -3108,13 +3116,15 @@ Cent voitures fermées : 3,86 ms avec le modèle d'avant la phase, 3,93 ms avec 
 - **Mains hors contact :** un pouce accrochait l'ourlet du short. Une main peut donc traverser une cape ; le bras, lui, la pousse.
 - **Veste sans ouverture devant :** elle est taillée d'une pièce, comme un pull.
 - **Détail variable (socle 184) :** mailles de 2 cm de près, 4 cm plus loin, vêtement mené par les os au-delà, sommeil après 30 images calmes sans vent nouveau, réveil au premier mouvement ; une tenue endormie ne s'allège pas et s'affine à son tour, quatre à la fois. Les drapeaux suivent la même règle.
-- **Vitesse :** une pièce se tend en un seul lancement de calcul, ses lots séparés par une simple barrière, ses sommets gardés dans la mémoire du groupe tant qu'ils y tiennent (32 Kio, environ 2 700 sommets ; toute la mémoire de groupe de la carte, jusqu'à 64 Kio, pour les plus grandes ; au-delà, seuls les maillages grossiers y passent et le plus fin reste dans la mémoire de la carte). Le t-shirt du jeu a 3 783 sommets, celui de la fiche 2 551 : `banc_tissu … jeu` mesure le premier. L'image demande une cinquantaine de lancements au lieu de 435, pour le même résultat. Les plis d'un sommet se résument à une ligne de raideurs. Un sommet cherche son triangle parmi tous les voisins un pas sur cinq ; entre deux, il ne passe que par l'arête dont il est le plus près (deux triangles à regarder au lieu de treize). Trente-deux courses décalées avant et trente-deux après donnent les mêmes mesures : ourlet du dos 89,1 et 89,2 cm, ventre 1,2 et 1,0 cm au pire. La recherche de voisins, une fois par image, commence par les cases proches et saute celles qui ne peuvent rien contenir de plus près. Chaque point rangé porte sa place à côté du suivant de sa case, et la grille se lit sans lectures atomiques, qui ne passent pas par la mémoire proche de la carte. Lire quatre cases à la fois a été essayé : plus lent (2,47 ms au lieu de 2,16 pour dix coureurs). Banc : `cargo run --release -p se_cloth --example banc_tissu`.
+- **Vitesse :** une pièce se tend en un seul lancement de calcul, ses lots séparés par une simple barrière, ses sommets gardés dans la mémoire du groupe tant qu'ils y tiennent (32 Kio, environ 2 700 sommets ; toute la mémoire de groupe de la carte, jusqu'à 64 Kio, pour les plus grandes ; au-delà, seuls les maillages grossiers y passent et le plus fin reste dans la mémoire de la carte). Le t-shirt du jeu a 3 783 sommets, celui de la fiche 2 551 : `banc_tissu … jeu` mesure le premier. L'image demande une cinquantaine de lancements au lieu de 435, pour le même résultat. Les plis d'un sommet se résument à une ligne de raideurs. Un sommet cherche son triangle parmi tous les voisins un pas sur cinq ; entre deux, il ne passe que par l'arête dont il est le plus près (deux triangles à regarder au lieu de treize). Trente-deux courses décalées avant et trente-deux après donnent les mêmes mesures : ourlet du dos 89,1 et 89,2 cm, ventre 1,2 et 1,0 cm au pire. La recherche de voisins, une fois par image, commence par les cases proches et saute celles qui ne peuvent rien contenir de plus près. Chaque point rangé porte sa place à côté du suivant de sa case, et la grille se lit sans lectures atomiques, qui ne passent pas par la mémoire proche de la carte. La peau, le repli de la pièce et chaque couche voisine se cherchent dans des groupes séparés d'un même lancement : aucun n'attend l'autre. Lire quatre cases à la fois a été essayé : plus lent (2,47 ms au lieu de 2,16 pour dix coureurs). Banc : `cargo run --release -p se_cloth --example banc_tissu`.
 - **Repos :** un pli serré tremble d'un ou deux millimètres sans aller nulle part, et empêchait tout sommeil. Sur un corps arrêté et dans moins de 0,5 m/s d'air, on juge l'écart de chaque sommet à sa place moyenne des 15 dernières images. Après 45 images de repos, un freinage de 8 par seconde au plus, qui tient lieu de frottement interne de l'étoffe, finit de l'arrêter. Il ne joue jamais sur un corps qui bouge ni dans le vent.
 - **Plafond de travail :** l'ensemble des vêtements vaut au plus 16 tenues fines par image, une grossière comptant pour 0,3. Au-delà, les plus lointaines s'allègent. Le plafond est un travail et non un temps : le même vêtement est calculé sur toutes les machines, et une carte lente allège encore par son budget.
 - **Creux de la peau :** à l'entrejambe et à l'aine, un sommet sorti d'un triangle pouvait rester 3 mm dans le voisin. Quand la correction dépasse 1 mm, on regarde une seconde fois. Sur trente-deux courses décalées de quelques millionièmes de mètre, il reste à 0 dans trente ; une ou deux gardent un sommet à 3 mm.
 - **Vêtement grossier à l'écran :** les sommets que le calcul simplifié ne suit pas étaient posés au milieu de leurs voisins, sans regarder le corps ni l'autre vêtement : le short perçait le bas du t-shirt. Ils cherchent maintenant ce qu'ils touchent et s'en écartent, à l'image seulement. Il peut rester un point isolé d'un pixel ou deux. Ce calcul se fait une fois par sommet du tissu, puis chaque vêtement est recopié dans son tampon sans attendre les autres.
 - **Short par-dessus le t-shirt :** nos mesures ne regardaient que la peau, et 3,2 % des sommets du short passaient par-dessus le bas du t-shirt, devant et sur la hanche. Deux causes : deux couches trop proches ne s'écartaient qu'à 0,1 m/s, moins vite que la cuisse ne les pousse (1 m/s maintenant), et un pli retourné du t-shirt poussait du mauvais côté (un triangle dont le dessus regarde la peau ne compte plus). Moins de 1 % aujourd'hui, vérifié par `the_short_stays_under_the_shirt`. À 3 m/s il en reste encore moins sur le tissu grossier, mais le t-shirt se décolle de 0,9 cm du ventre au lieu de 0,3 : écarté. À 1 m/s, 0,6 cm en moyenne (0,45 avant), dans la tolérance. Le tissu grossier garde quelques taches près de l'ourlet.
+- **Peau qui perçait le short en course :** le corps réaliste est fait de morceaux posés l'un sur l'autre (torse et bras, jambes, short du modèle). Le tri qui retire la peau cachée enlevait aussi des bouts visibles, sous l'ourlet et à la hanche près du poignet : le tissu y tombait dans un trou. Le contact s'éteignait en plus sur les arêtes intérieures d'un triangle voisin d'un trou. Désormais, une peau au-delà du bord d'un autre morceau reste visible, seules les vraies arêtes du bord éteignent le contact, un sommet passe au morceau le plus proche là où deux se recouvrent, et la peau du contact monte en pente (4 cm) jusqu'à la marche d'un ourlet. Le corps dessiné ne change pas. Peau qui dépasse du short de plus de 2 mm, en course : 50 cm² par image avant, 0,5 cm² après (essai `no_skin_shows_through_a_running_short`). Reste une image sur trente et une, à 9 cm² : l'animation fait entrer l'avant-bras dans la hanche, et le short pris entre les deux s'enfonce de 6 mm au plus. Refaire tout le corps d'un seul morceau, comme pour ceux du catalogue, le déformait trop.
 - **Trame de l'étoffe :** l'image de la trame a ses versions réduites (`MaterialMaps::fine`), sinon elle dessine des ondulations sur un vêtement vu à plus d'un mètre. Le matériau garde le shader simple.
+- **Coût mesuré** (`vetements -- cost`, RTX 5070 Ti, 1080p, deux passes) : dix en course 1,96 ms (objectif 2), cent en course 1,81 ms (objectif 4 ; 38 calculés, 62 menés par les os), dix ou cent au repos 0 ms. Ce sont des médianes : les pires images montent à 2,5 ms. Cent personnages arrêtés se posent quatre à la fois ; le dernier s'endort après 48 s, et la foule coûte environ 1,35 ms d'ici là. Dix se posent en 1,8 s.
 - **Mesures d'une course :** un décalage d'un millionième de mètre au départ fait varier la montée de l'ourlet du dos de 10,7 à 12 cm environ. Un écart qui grandit au tableau sans sortir de la tolérance se juge donc sur plusieurs courses, pas sur une (seize au moins : huit cachaient encore les cas rares).
 - **Horloge :** celle de la partie. Une capture isolée rejoue 1,2 s du clip pour montrer le tissu en mouvement, une seule fois après l'habillage : les images suivantes d'un film continuent la même course.
 - **Coupe reproductible :** le tailleur parcourt arêtes et os dans un ordre fixe. Deux machines qui habillent le même corps obtiennent le même vêtement, au bit près sur une même machine.
@@ -3329,6 +3339,10 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Un seul rayon d'ombre par rebond, partagé entre soleil, lampes et objets lumineux | Essayé, retiré | RTX, rue / verre / extérieur / salle des lampes : 11,8 / 9,4 / 3,5 / 9,5 ms contre 10,9 / 8,4 / 3,5 / 8,5 |
 | Globe de la lampe cherché d'abord ; roulette sur le reflet des vitres | Essayés en ultra, retirés | Aucun gain au-delà du bruit de mesure (0,25 ms). Le premier reste utile en « haute », dont le programme est différent |
 | Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
+| Moyenne des images à l'anticrénelage | Vue immobile : arrondie au hasard, juste en moyenne, avant d'être rangée en 16 bits. Vue en mouvement : non, le gain est infime et la traînée derrière une voiture montait un peu | La carte graphique arrondit toujours dans le même sens : une vue immobile de la pièce à fenêtre perdait 1,3 % de sa lumière (conteneur) |
+| Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
+| Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
+| Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
 
 ## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
@@ -3362,6 +3376,159 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | « Sans chapeau », « sans barbe » | Retirés après le tirage au sort | La phrase a toujours le dernier mot |
 | Réseau | Protocole 34 (31 : phase 183, 32 : phase 189, 33 : phase 176) | Un client d'avant n'a pas les nouvelles pièces |
 
-**Mesuré.** Écart moyen entre le jeu et l'image de référence, par blocs de 10 pixels, sur un visage clair, moyen et foncé : soleil 2,5, 2,5 et 3,5 % ; ombre 3,1, 3,2 et 3,9 % ; lampe 4,2, 3,9 et 4,9 % ; contre-jour 3,4, 3,7 et 4,9 %. Toutes les lignes sont dans `88_visage.seref`.
+**Mesuré.** Écart moyen entre le jeu et l'image de référence, sur une tête sans cheveux, claire, moyenne et foncée : soleil 2,2, 2,5 et 4,0 % ; ombre 3,2, 3,5 et 4,2 % ; lampe 2,4, 2,8 et 4,8 % ; contre-jour 3,0, 3,4 et 4,2 %. Toutes les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médianes de trois passages (`--example banc_visages`), avant puis après la phase : visage en gros plan 3,05 et 3,51 ms, cinquante personnages 4,27 et 4,05 ms. Au processeur : 1,04 et 1,23 ms, 2,21 et 3,12 ms.
 
 **Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.
+
+## Se déplacer dans la vue de l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Clic droit en 3D | Tourne la tête, et ZQSD avancent (touches de position : WASD en QWERTY) | C'est le geste des jeux et des autres moteurs ; tourner autour d'un point reste sur le glisser dans le vide |
+| Lettres d'outils | Q, W, E et R changent d'outil, sauf pendant que la souris tient la vue | Les deux habitudes cohabitent, comme ailleurs |
+| Molette | Va vers le point sous la souris et continue une fois arrivée | L'ancien zoom visait un point invisible et se bloquait à 20 cm de lui |
+| F et Maj+F | F va à l'objet choisi (toute la scène si rien n'est choisi), Maj+F montre toute la scène : l'inverse d'avant | F cadre la sélection dans les autres moteurs |
+| Flèches | Déplacent l'objet choisi ; sans objet, elles déplacent la vue si la souris est dessus | Se promener sans souris, sans changer l'ancien usage |
+| Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
+| Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |
+
+## Qualité de l'image dans l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux choix | Un pour la vue de la scène, un pour « Jouer » | On se promène en faible et on juge le jeu dans la qualité voulue |
+| Où ils vivent | Préférences de la personne, à côté du thème ; ni la scène, ni le projet, ni le jeu exporté ne changent | Un ordinateur modeste ne doit pas abîmer l'image du jeu des autres |
+| Au départ | « Comme le jeu » pour les deux | Rien ne change pour qui n'y touche pas |
+| Vue de la scène | Le préréglage choisi décide aussi des effets coûteux réglés un à un par le créateur ; il garde leur force, leur absence, les couleurs et l'exposition | Sinon un jeu réglé à la main en rayons complets resterait lent en « faible » |
+| Essai | La même image qu'un joueur qui choisit ce préréglage dans le menu d'options | L'essai doit dire la vérité sur le jeu |
+| Captures de l'IA | Toujours à la qualité du jeu | L'IA juge ce que verra le joueur |
+
+## Fiches des technologies pour les IA — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où l'IA les trouve | `find_tools` place la fiche du sujet avant ses outils ; la consigne de connexion n'en dit qu'une phrase | Une IA cherche avant d'agir. Une longue consigne serait lue à chaque connexion, même pour un jeu qui n'a ni ciel ni eau |
+| Contenu d'une fiche | Quoi utiliser, une recette d'appels, les réglages réalistes, le coût, comment alléger, ce qu'il ne faut pas recoder | Une liste d'outils dit ce qui existe, pas par quoi commencer |
+| Coûts | Chacun porte sa machine et cite le document du dépôt d'où il vient ; sans mesure, la fiche le dit | Un chiffre inventé serait répété par toutes les IA. Si la mesure change dans le document, un test demande de corriger la fiche |
+| Recettes | Jouées telles quelles dans l'éditeur par un test | Un exemple faux est pire que pas d'exemple |
+| Obliger l'IA | Non : elle peut toujours écrire son script ou son shader | Un jeu peut vouloir un ciel que le moteur ne fait pas |
+
+## Coupe Cévenne et herbe en pente — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du jeu | `demos/circuit-cevenne` ; l'exemple « Circuit 3D » ne change pas | L'exemple sert d'exercice aux débutants, et une voiture de 25 Mo est trop lourde pour l'installeur |
+| Route | Dessinée point par point (`course.json`), puis construite par le moteur de courses | Un tracé tiré au sort n'a pas de ligne droite de départ ni d'enchaînements choisis |
+| Habillage | Un script reprend la route et le terrain du moteur, garde leurs formes et change leurs matières | La voiture roule sur le même sol, et le jeu reste celui que `race_*` sait modifier |
+| Rivales | Break sans habitacle ni moteur, vitres sombres, repeint au premier lancement | Cinq intérieurs invisibles auraient coûté plus que toute la course |
+| Herbe en pente | Une carte du sol dans `GrassField`, lue par le shader : hauteur sur 16 bits et quantité d'herbe | Une seule zone suit tout le circuit. Des centaines de petites zones plates auraient fait des marches |
+| Au loin | Pas d'herbe dessinée à plus de 55 m ; le sol prend la même teinte | Au-delà, un brin est plus fin qu'un pixel |
+| Heure | 10 h 36 | L'après-midi, le soleil rasant blanchissait les pentes vues à contre-jour |
+
+**Limite.** Si un réglage du jeu refait la route (`race_*`), relancer `habiller.py` : sinon la nouvelle route a les matières simples du moteur.
+
+## Objets prêts à poser — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Format | Le `.seprefab` existant, complété (version 3 : `description`, `settings`, liens entre parties) | Un second format ferait la même chose. Les fichiers de version 2 s'ouvrent toujours |
+| Lien | Composant `PrefabLink` sur chaque partie posée ; seulement pour un prefab à un seul objet principal | Sans objet principal, rien ne dit quelles parties vont ensemble une fois la scène modifiée |
+| Prefab modifié | Fusion à trois : ancien prefab, nouveau prefab, objet posé. Scène ouverte, autres scènes et variantes en un seul lot annulable | Ce qui a été changé à la main sur un objet ne se perd pas |
+| Réglages | Ils restent à l'objet quand il est reporté dans le prefab ou rendu identique, sauf demande (`settings: true`) | Une porte lente ne doit pas ralentir toutes les autres |
+| Plusieurs scripts | `Script` garde `path` et gagne `more` | Les scènes et les scripts existants ne changent pas |
+| Réseau | `PrefabLink` reste sur le serveur | Le joueur reçoit les parties elles-mêmes |
+
+**Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.
+
+## Souris pendant l'essai d'un jeu — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand le jeu prend la souris | Quand il la demande (`capture_mouse` ou `input.capture_mouse`), même règle que le jeu exporté | Un jeu au curseur garde son curseur, et l'essai montre ce que verra le joueur |
+| Raccourci | Maj + touche à gauche du 1, par sa place | « ² » en AZERTY, « ` » en QWERTY : même geste |
+| Revenir au jeu | Un clic dans la vue ou le même raccourci ; ce clic ne tire pas | Comme dans le jeu exporté |
+| Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
+| Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |
+
+## Serveur d'équipe (phase 221) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Données | Des fichiers JSON dans un seul dossier, sans base de données | Une équipe, ce sont quelques dizaines de comptes. Une sauvegarde est une archive que l'on peut ouvrir et lire |
+| Un seul programme à la fois | Fichier `serveur.lock` tenu par le serveur ; les commandes d'administration l'arrêtent puis le relancent | Deux programmes qui écrivent les mêmes comptes en perdraient |
+| Chiffrement | Un certificat propre au serveur, toujours là, dont l'empreinte est dans le lien d'invitation ; en plus, un certificat public automatique (Let's Encrypt), même pour une simple adresse IP | L'éditeur vérifie le serveur sans dépendre de personne. Le navigateur, lui, demande un certificat public pour ne pas afficher d'avertissement |
+| Cryptographie | `aws-lc-rs`, déjà livré avec l'éditeur | `rustls` abandonne son autre fournisseur, `ring` |
+| Programme Linux | Lié à musl, sans bibliothèque du système | Le même fichier marche sur Debian, Ubuntu, Fedora, Alpine |
+| Droits | Vérifiés par le serveur seul, à chaque demande. Un projet non partagé répond « inconnu » | Cacher un bouton ne protège rien, et le nom d'un projet peut être un secret |
+| IA | Au plus les droits de la personne, qui peut réduire à la lecture ou couper. Jamais les comptes, la sécurité ni le serveur | Une IA qui se trompe ne doit pas pouvoir enfermer l'équipe dehors |
+| Mot de passe et clé SSH | Aucun outil MCP n'en reçoit. L'assistant ouvre un terminal avec le `ssh` de la personne | Ce qui n'est pas lu ne peut pas fuir |
+| Double authentification | En option, sauf si un administrateur l'exige des administrateurs | Un débutant doit pouvoir commencer sans |
+| Commande d'installation | Le script est un fichier de chaque version publiée, avec l'archive et ses empreintes | Rien d'autre à héberger, et le script va avec la version qu'il installe |
+
+Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `argon2` (mots de passe), `instant-acme` (certificat public), `x509-parser` (date d'expiration), `qrcodegen` (code à scanner avec le téléphone), `sha1` (imposé par les applications de double authentification). Toutes en Rust.
+
+**Limites.** Le certificat public a été essayé avec un serveur d'essai de l'autorité (Pebble), pas encore avec Let's Encrypt. Un certificat pour une adresse IP dure six jours et se renouvelle seul : le port 443 doit rester ouvert.
+
+## Projet partagé (phase 222) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Rangement | Chaque contenu une seule fois, sous son empreinte ; une ligne d'historique par version | Un fichier déjà reçu ne repart jamais, une version tient en quelques octets, et une écriture coupée ne touche rien de ce qui existe |
+| Pas de `se_assets` ici | Le manifeste de la phase 12 reste celui du jeu en ligne ; `se_team::share` a le sien | Le premier distribue des assets, dans un sens. Ici tout le projet voyage, dans les deux sens, avec un auteur et des conflits |
+| Conflits | La première version reçue reste en place ; l'autre va dans `conflits/<date> <nom>/`, partagée elle aussi | Rien à choisir dans l'urgence, rien de perdu. Hors de `assets/` et `resources/` : le jeu ne charge pas un script en double |
+| Suppression contre modification | La modification l'emporte | Un fichier de trop se retire en un geste, un travail perdu non |
+| Versions | Tout l'envoi passe, ou rien ; revenir en arrière ajoute une version | Personne ne reçoit une moitié de changement, et l'on peut toujours revenir du retour |
+| Historique jamais effacé | Aucune purge automatique. Seuls les contenus que plus aucun projet ni aucune sauvegarde gardée ne cite partent, après 7 jours | Un projet sans son passé ne permet plus de revenir en arrière. Le prix : la place prise sur le disque du serveur |
+| Ce qui n'est pas partagé | Fichiers cachés (sauf `.gitignore` et `.gitattributes`), `dist/`, `target/`, fichiers temporaires, raccourcis | Propres à un PC ou refaits tout seuls ; certains réglages d'outils lancent des programmes à l'ouverture |
+| Secrets | Repérés au nom et au contenu, signalés avant l'envoi. Un `.zip` est ouvert par le serveur : ses secrets sont signalés avant d'entrer dans le projet, mais l'archive a déjà fait le trajet | Le navigateur ne sait pas ouvrir un `.zip` sans une bibliothèque de plus. Le dossier, lui, est vérifié sur place |
+| IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
+| Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
+| Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Travail en direct et réservations (phase 223) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Transport | Une réponse HTTPS qui ne finit pas (une ligne JSON par message) pour recevoir, des envois numérotés pour écrire | Aucune dépendance de plus, mêmes comptes, mêmes droits et même certificat que le reste. Mesuré : 78 ms en médiane, 104 ms au pire, avec 50 ms de réseau |
+| Ordre | Le serveur range toutes les commandes dans un seul ordre, refus compris ; chaque éditeur applique la sienne tout de suite et se remet d'accord | Tout le monde finit avec la même scène, sans attendre le réseau pour voir son propre geste |
+| Le serveur n'exécute rien | Il garde la scène de départ, les commandes, et qui porte quoi et où | Il ne connaît pas les composants des jeux ni des mods, et n'a pas besoin du moteur |
+| Enregistrement | Un seul éditeur, le « rédacteur » choisi par le serveur, enregistre pour tous : sur Ctrl+S de n'importe qui, sinon toutes les 2 minutes | Dix éditeurs qui enregistrent la même scène feraient dix versions et des conflits |
+| Travail non enregistré | Gardé par le serveur, même après le départ de tout le monde ou un redémarrage | Personne n'a à rester connecté pour que rien ne se perde |
+| Ce qui se modifie à plusieurs | Les scènes. Un script, un prefab, une image, un son ou un modèle : une personne à la fois | Fusionner deux versions d'un script au milieu d'une phrase le casse |
+| Réservation prise seule | Un fichier en cours d'écriture ou qui vient de changer reste 2 minutes à son auteur ; un objet, 5 secondes | Assez pour ne pas se marcher dessus, trop court pour gêner |
+| Réservation demandée | Libérée après 30 minutes sans activité, de 5 minutes à 24 heures selon le projet | Une réservation oubliée ne bloque pas l'équipe le lendemain |
+| « Demander la place » | Sans réponse ni activité pendant 5 minutes, la place se libère | Personne n'attend quelqu'un qui est parti |
+| Personne et IA | Une personne passe devant sa propre IA. Deux IA du même compte, sur deux appareils, se respectent | La personne garde la main ; deux IA ne savent rien l'une de l'autre |
+| Où se fait le refus | Sur le serveur. L'éditeur prévient avant, avec la même règle (`se_team::work`) | Le refus ne dépend pas de la bonne volonté d'une IA ; le dire avant évite de défaire un geste |
+| Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
+| Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
+
+## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
+| 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
+| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
+| Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
+| Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
+| Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
+
+## Rapports de plantage et usage du moteur (phase 226) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Réception | Le serveur de `se_creator` (phase 164), où l'éditeur est un jeu nommé `simpleengine`. Pas de nouveau crate | Accord, file d'envoi, regroupement et effacement y sont déjà, avec leurs essais |
+| Adresse | `ENGINE_REPORTS_URL` est vide : tant que le serveur n'est pas installé, l'éditeur ne pose pas la question et n'envoie rien. `SE_RAPPORTS_URL` sert aux essais de l'équipe | Installer la réception sur le serveur du projet demande l'accord du mainteneur |
+| Accord | Deux cases, dans une seule fenêtre. Un accord vaut pour une seule adresse. Aucun outil MCP ne le change, et un éditeur sans fenêtre n'a pas de lien | Une IA ne répond pas à la place de la personne |
+| Journal joint | Une liste d'étapes dont chaque texte est écrit dans le code du moteur (`step(&'static str)`), et non la console | La console cite des noms, des chemins et ce qu'affichent les scripts. Un texte fixe ne peut rien contenir de privé, et le compilateur le garantit |
+| Message d'erreur | Textes cités, chemins, fichiers, adresses, clés et noms connus (session, ordinateur, projets récents) effacés ; dans le doute, on efface. La pile d'appels est récrite avec les seules lignes du moteur | Un message moins clair vaut mieux qu'un nom envoyé |
+| Ce qui n'est pas effacé | Un mot sans guillemets qui n'est ni un nom connu ni un chemin reste dans le message | Le reconnaître est impossible ; l'aperçu montre le texte exact avant l'envoi |
+| Conservation | 90 jours. Copie du serveur chaque jour, gardée 7 jours. Une demande efface aussitôt le serveur, ses copies et la part de la personne dans les totaux ; 14 jours au plus pour les sauvegardes de l'hébergeur | Le délai annoncé doit tenir même avec une sauvegarde faite hors de notre programme : à l'installation, elle ne doit pas garder plus de 14 jours |
+| Limites | 128 Ko par envoi, 30 par minute et par adresse, 60 par jour et par personne, 50 000 par jour en tout. Les adresses restent en mémoire | Un envoi en boucle ne remplit pas le disque |
+| GitHub | L'équipe ouvre une adresse déjà remplie et valide avec son compte. Le serveur n'a pas de clé GitHub | Aucune clé à protéger, et rien ne devient public sans qu'une personne l'ait relu |

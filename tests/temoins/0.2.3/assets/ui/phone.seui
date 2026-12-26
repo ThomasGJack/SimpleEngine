@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "name": "phone",
+  "focus": "phone.app.messages",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "children": [
+      {
+        "type": "panel",
+        "absolute": true,
+        "right": 60,
+        "bottom": 24,
+        "width": 300,
+        "height": 600,
+        "padding": [
+          18,
+          16,
+          18,
+          16
+        ],
+        "gap": 8,
+        "radius": 34,
+        "background": "#101114",
+        "border": "#4a4c53",
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "justify": "between",
+            "children": [
+              {
+                "type": "text",
+                "text": "14:32",
+                "size": 13
+              },
+              {
+                "type": "text",
+                "text": "4G · 82 %",
+                "size": 12,
+                "color": "text_muted"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "14:32",
+            "size": 44
+          },
+          {
+            "type": "text",
+            "text": "samedi 12 · Port de pêche",
+            "size": 13,
+            "color": "text_muted"
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "flex_wrap": true,
+            "gap": 10,
+            "padding": [
+              16,
+              0,
+              0,
+              0
+            ],
+            "width": 266,
+            "children": [
+              {
+                "type": "button",
+                "id": "phone.app.messages",
+                "text": "Messages",
+                "action": "app:messages",
+                "width": 128,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "phone.app.calls",
+                "text": "Appels",
+                "action": "app:calls",
+                "width": 128,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "phone.app.bank",
+                "text": "Banque",
+                "action": "app:bank",
+                "width": 128,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "phone.app.map",
+                "text": "Carte",
+                "action": "app:map",
+                "width": 128,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "phone.app.photos",
+                "text": "Photos",
+                "action": "app:photos",
+                "width": 128,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "phone.app.ads",
+                "text": "Annonces",
+                "action": "app:ads",
+                "width": 128,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "phone.app.jobs",
+                "text": "Métiers",
+                "action": "app:jobs",
+                "width": 128,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "phone.app.settings",
+                "text": "Réglages",
+                "action": "app:settings",
+                "width": 128,
+                "justify": "center"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "padding": 10,
+            "radius": 12,
+            "background": "panel_header",
+            "children": [
+              {
+                "type": "text",
+                "text": "Léa : on se retrouve au port ?",
+                "size": 13
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Ouvrir"
+          ],
+          [
+            "B",
+            "Ranger"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

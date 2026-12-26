@@ -30,6 +30,7 @@
 <summary><b>Créer</b></summary>
 
 - [L'éditeur](Editeur)
+- [Objets prêts à poser](Objets-prets-a-poser)
 - [Créer des matières](Creer-des-matieres)
 - [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)
 - [Monde et génération](Monde-et-generation)
@@ -79,6 +80,7 @@
 <details>
 <summary><b>En ligne et publication</b></summary>
 
+- [Créer en équipe](Creer-en-equipe)
 - [Multijoueur](Multijoueur)
 - [Déployer](Deployer-un-serveur) · [Administrer](Administrer-un-serveur)
 - [Mods](Mods) · [English](Mods-en)

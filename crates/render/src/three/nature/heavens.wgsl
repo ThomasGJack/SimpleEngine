@@ -23,8 +23,10 @@ struct Heavens {
     // xyz : direction ; w : éclairement.
     planets: array<vec4<f32>, 5>,
     // Indices de couleur des planètes : quatre, puis un ; halo des deux lunes (y, z) ; w : 0 en
-    // plein jour, quand seul le disque du soleil est à dessiner.
+    // plein jour, quand seul le disque du soleil est à dessiner, 2 pendant une éclipse totale.
     planet_colors: array<vec4<f32>, 2>,
+    // Directions des quatre premières planètes, rangées par axe, pour les essayer d'un coup.
+    planet_rows: array<vec4<f32>, 3>,
     moons: array<MoonDisk, 2>,
     // Étoile filante. xyz : départ et arrivée ; w : éclairement, puis avancement (0 à 1).
     meteor: array<vec4<f32>, 2>,
@@ -174,10 +176,16 @@ fn celestial(rd: vec3<f32>, sky: vec3<f32>, disk: f32) -> vec3<f32> {
     let mass = 1.0 / (up + 0.025 * exp(-11.0 * up));
     let through = mix(exp(-vec3<f32>(0.09, 0.15, 0.29) * mass), vec3<f32>(1.0), vacuum);
     var behind = vec3<f32>(0.0);
-    var front = sky + heavens.town.rgb * exp(-5.0 * up);
+    var front = sky;
+    if heavens.town.g > 0.0 {
+        front += heavens.town.rgb * exp(-5.0 * up);
+    }
     if heavens.turn[0].w > 0.0 {
         behind = stars_at(rd, min(0.05 * mass, 0.6) * (1.0 - vacuum));
-        for (var i = 0; i < 5; i++) {
+        let rows = heavens.planet_rows[0] * rd.x + heavens.planet_rows[1] * rd.y + heavens.planet_rows[2] * rd.z;
+        let last = dot(heavens.planets[4].xyz, rd);
+        let near_planet = max(max(max(rows.x, rows.y), max(rows.z, rows.w)), last) > 0.99998;
+        for (var i = 0; i < 5 && near_planet; i++) {
             let planet = heavens.planets[i];
             let off = rd - planet.xyz;
             let d2 = dot(off, off);
@@ -192,9 +200,11 @@ fn celestial(rd: vec3<f32>, sky: vec3<f32>, disk: f32) -> vec3<f32> {
             front += meteor_at(rd) * vec3<f32>(0.85, 1.0, 0.95) * through;
         }
     }
-    behind += sun_disk(rd) * disk / max(through, vec3<f32>(1e-6));
-    let power = max(nature.sun_look.r, max(nature.sun_look.g, nature.sun_look.b)) / nature.tint.w;
-    if power < 0.02 {
+    if near_sun {
+        behind += sun_disk(rd) * disk / max(through, vec3<f32>(1e-6));
+    }
+    if heavens.planet_colors[1].w > 1.5 {
+        let power = max(nature.sun_look.r, max(nature.sun_look.g, nature.sun_look.b)) / nature.tint.w;
         // Éclipse totale : la couronne du soleil, un million de fois plus pâle que lui.
         let r = max(length(rd - nature.sun.xyz) / nature.sun_look.w, 1.0);
         behind += vec3<f32>(0.6, 0.63, 0.68) * pow(r, -4.5) * (1.0 - power * 50.0) * nature.tint.w;

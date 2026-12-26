@@ -83,7 +83,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 |---|---|---|
 | `.seproj` | Projet de jeu (nom, version, filtre 2D, ressources activées) | TOML |
 | `.sescene` | Scène / carte (entités + composants) | JSON |
-| `.seprefab` | Modèle d'entité réutilisable | JSON |
+| `.seprefab` | Objet prêt à poser : modèles, scripts, sons, collisions et réglages reliés, posé en un geste | JSON |
 | `.seres` | Manifeste d'une ressource | TOML |
 | `.sepak` | Archive d'assets pour la distribution | Zip |
 | `.semeta` | Fiche d'un asset, à côté de lui : identifiant stable, anciens chemins, réglages d'import | TOML |

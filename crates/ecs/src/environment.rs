@@ -697,7 +697,7 @@ impl Water {
 }
 
 /// Herbe dense générée autour de la caméra sur une zone (aucune donnée par brin).
-#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrassField {
     /// Taille (X, Z) de la zone en mètres, centrée sur le `Transform3d`.
@@ -714,6 +714,22 @@ pub struct GrassField {
     /// Couleur RGB (linéaire) de l'herbe en été.
     #[serde(default = "GrassField::default_color")]
     pub color: [f32; 3],
+    /// Sol en pente ou zone de forme libre : sans lui, la zone est plate et pleine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<GrassGround>,
+}
+
+/// Carte du sol d'un [`GrassField`] : l'herbe suit le relief et s'arrête au bord d'une route.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrassGround {
+    /// Image PNG des assets, étirée sur toute la zone (colonnes : X, lignes : Z). Rouge et vert :
+    /// hauteur du sol sur 16 bits (rouge = poids fort) ; bleu : herbe, de 0 (rien) à 255 (pleine).
+    pub map: String,
+    /// Hauteur (m, depuis le `Transform3d`) où rouge et vert valent 0.
+    pub low: f32,
+    /// Hauteur (m, depuis le `Transform3d`) où rouge et vert valent 65 535.
+    pub high: f32,
 }
 
 impl GrassField {

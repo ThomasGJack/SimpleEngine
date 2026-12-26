@@ -134,6 +134,8 @@ const GAME: &[&str] = &["-p", "client", "--no-default-features"];
 const STEAM: &[&str] = &["-p", "client", "--no-default-features", "--features=steam"];
 const SERVER: &[&str] = &["-p", "server"];
 const ENGINE: &[&str] = &["-p", "editor", "-p", "client", "-p", "server"];
+const TEAM: &[&str] = &["-p", "se_team", "--features=server"];
+const TEAM_TARGET: [&str; 1] = ["x86_64-unknown-linux-musl"];
 const INSTALLER: &[&str] = &["-p", "installer"];
 const ANDROID: &[&str] = &["-p", "se_android"];
 const ANDROID_TARGETS: [&str; 2] = ["aarch64-linux-android", "x86_64-linux-android"];
@@ -165,6 +167,7 @@ fn programs() -> BTreeMap<String, BTreeSet<Package>> {
     let mut all = BTreeMap::from([
         ("web".to_owned(), linked(&["-p", "se_web"], &BROWSER)),
         ("demos".to_owned(), linked(&["-p", "se_demos"], &BROWSER)),
+        ("equipe".to_owned(), linked(TEAM, &TEAM_TARGET)),
     ]);
     for (system, targets) in DESKTOPS {
         let game = linked(GAME, &targets);

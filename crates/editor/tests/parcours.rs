@@ -81,6 +81,7 @@ journeys! {
     piece_meublee => "piece-meublee",
     reglages_du_jeu => "reglages-du-jeu",
     sauver_rouvrir => "sauver-rouvrir",
+    se_promener_3d => "se-promener-3d",
     selection_multiple => "selection-multiple",
     tous_les_panneaux => "tous-les-panneaux",
     vetements => "vetements",

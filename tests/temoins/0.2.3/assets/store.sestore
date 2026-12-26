@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "currency": {
+    "id": "gold",
+    "name": "pièces d'or"
+  },
+  "items": [
+    {
+      "id": "chapeau_rouge",
+      "name": "Chapeau rouge",
+      "category": "cosmétiques",
+      "price": 50
+    },
+    {
+      "id": "pack_noel",
+      "name": "Pack de Noël",
+      "category": "offres",
+      "price": 120,
+      "limited": {
+        "until": 1798761600,
+        "max_per_player": 1
+      }
+    },
+    {
+      "id": "pack_or_1000",
+      "name": "1000 pièces d'or",
+      "category": "monnaie",
+      "real_money": {
+        "sku": "gold_1000",
+        "price_cents": 499,
+        "currency": "EUR"
+      }
+    }
+  ]
+}

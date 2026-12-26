@@ -1,0 +1,5 @@
+version = 1
+name = "inventaire"
+description = "Ressource officielle (phase 48) : objets, inventaires, fabrication, boutiques et économie. Les actions sont dans le moteur (se_gameplay) : inventory.*, wallet.*, trade.*, craft.*, shop.*, economy.*"
+resource_version = "1.0.0"
+server_scripts = ["server/main.luau"]

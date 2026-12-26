@@ -80,7 +80,8 @@ pub fn sun(light: &se_ecs::DirectionalLight) -> DirectionalLight {
     }
 }
 
-/// Herbe posée en `center` (repère de l'image).
+/// Herbe posée en `center` (repère de l'image), à plat : la carte du sol, un fichier des assets,
+/// est ajoutée par le client.
 #[must_use]
 pub fn grass_patch(center: Vec3, grass: &se_ecs::GrassField) -> GrassPatch {
     GrassPatch {
@@ -90,5 +91,6 @@ pub fn grass_patch(center: Vec3, grass: &se_ecs::GrassField) -> GrassPatch {
         height: grass.height,
         radius: grass.radius,
         color: Vec3::from(grass.color),
+        ground: None,
     }
 }

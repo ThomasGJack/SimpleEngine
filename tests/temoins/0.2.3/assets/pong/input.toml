@@ -1,0 +1,15 @@
+# Actions du Pong (phase 7). Touches physiques : KeyW = touche Z en AZERTY.
+version = 1
+
+[actions]
+ui_up = ["Key:ArrowUp", "Key:KeyW", "Pad:DPadUp", "PadAxis:LeftStickY+"]
+ui_down = ["Key:ArrowDown", "Key:KeyS", "Pad:DPadDown", "PadAxis:LeftStickY-"]
+ui_left = ["Key:ArrowLeft", "Key:KeyA", "Pad:DPadLeft", "PadAxis:LeftStickX-"]
+ui_right = ["Key:ArrowRight", "Key:KeyD", "Pad:DPadRight", "PadAxis:LeftStickX+"]
+ui_accept = ["Key:Enter", "Key:NumpadEnter", "Key:Space", "Pad:South"]
+ui_back = ["Key:Escape", "Key:Backspace", "Pad:East"]
+pause = ["Key:Escape", "Key:KeyP", "Pad:Start"]
+p1_up = ["Key:KeyW", "Pad:DPadUp", "PadAxis:LeftStickY+"]
+p1_down = ["Key:KeyS", "Pad:DPadDown", "PadAxis:LeftStickY-"]
+p2_up = ["Key:ArrowUp", "PadAxis:RightStickY+"]
+p2_down = ["Key:ArrowDown", "PadAxis:RightStickY-"]

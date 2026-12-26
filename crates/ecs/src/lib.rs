@@ -95,7 +95,7 @@ pub use clothes::{
     Clothes, ClothesReport, ClothesSeen, Covers, FABRICS, Fabric, FabricInfo, GARMENTS, Garment,
     GarmentInfo, MOST_GARMENTS, garment_named,
 };
-pub use components::{Name, Sprite, SpriteFilter, Transform};
+pub use components::{Name, PREFAB_LINK, PrefabLink, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,
     ParallaxLayer, PixelStyle, SpriteNormal, TILE_FLIP_D, TILE_FLIP_H, TILE_FLIP_V, TILE_ID_MASK,
@@ -118,7 +118,8 @@ pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
 pub use environment::{
-    Environment, GrassField, RealPlace, Season, Wake, Water, WaterKind, Weather, YearClock,
+    Environment, GrassField, GrassGround, RealPlace, Season, Wake, Water, WaterKind, Weather,
+    YearClock,
 };
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
