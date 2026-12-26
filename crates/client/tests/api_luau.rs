@@ -206,6 +206,22 @@ impl Fixture {
         );
         let entity = se_command::entity_by_id(&mut engine.world, hero).unwrap();
         engine.world.entity_mut(entity).insert(se_net::NetId(7));
+        // Loin des autres : quelqu'un debout dans la neige.
+        se_grains::install_loose_ground(&mut engine);
+        spawn(
+            &mut engine,
+            &json!({
+                "Name": "Neige", "Transform3d": { "translation": [22, -0.5, 22] },
+                "LooseGround": { "soil": "snow", "size": [3, 3], "depth": 0.3 },
+            }),
+        );
+        spawn(
+            &mut engine,
+            &json!({
+                "Name": "Marcheuse", "Transform3d": { "translation": [22, -0.2, 22] },
+                "CharacterController": {},
+            }),
+        );
         (engine, hero)
     }
 }

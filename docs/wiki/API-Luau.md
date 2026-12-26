@@ -1707,9 +1707,11 @@ end
 Ce que le sol meuble rend à une entité : force (N), enfoncement (m), vitesse (m/s) et part de l'allure gardée (pace). Rien si elle ne touche ni sable, ni neige, ni boue.
 
 ```lua
-local sol = soil.felt({ id = self })
-if sol and sol.sink > 0.1 then
-    log.info("enfoncé", sol.soil, sol.force)
+for _, trace in soil.state({}).felt do
+    local sol = soil.felt({ id = trace.id })
+    if sol and sol.sink > 0.1 then
+        log.info("enfoncé", sol.soil, sol.force)
+    end
 end
 ```
 

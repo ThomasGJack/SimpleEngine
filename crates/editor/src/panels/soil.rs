@@ -133,7 +133,7 @@ impl Viewer<'_> {
                                     RichText::new(format!("attendu {e:.1}")).color(color::muted())
                                 }
                                 (Some(e), _) => RichText::new(format!("attendu {e:.1}, écart"))
-                                    .color(color::warning()),
+                                    .color(color::warn()),
                                 _ => RichText::new(""),
                             });
                             ui.end_row();
