@@ -118,7 +118,7 @@ pub fn scout(game: &mut Game<'_>, workshop: &dyn Workshop) -> Result<Scouted, Te
     let zone_size = (found.speed * 0.25).clamp(1.0, 8.0);
     let mut notes = Notes::new(zone_size);
     notes.ignored = found.clocks.clone();
-    let lens = Arc::new(Lens::new(&assets, found, scenery));
+    let lens = Arc::new(Lens::new(&assets, found, scenery, workshop.builtin()));
     game.restart()?;
     fresh(game, &lens, &mut notes);
     Ok(Scouted {
@@ -290,12 +290,30 @@ fn examine(
     game: &mut Game<'_>,
     scouted: &Scouted,
     shared: &Shared,
-    stop: &AtomicBool,
+    late: &dyn Fn() -> bool,
 ) -> Result<(), TesterError> {
     let lens = &scouted.lens;
     let notes = lock(shared).clone();
     let mut found = review::impossible(lens, &notes);
     found.extend(review::too_hard(&notes));
+    let mut places = notes.samples(5);
+    places.push(Moves::default());
+    for button in &lens.bearings.others {
+        if late() {
+            break;
+        }
+        found.extend(review::dead_button(game, lens, *button, &places)?);
+    }
+    for moves in &places {
+        if late() {
+            break;
+        }
+        if let Some(bad) = review::bad_restart(game, lens, moves)? {
+            found.push(bad);
+            break;
+        }
+    }
+    // Le plus long pour finir.
     game.restart()?;
     if let Some(home) = lens
         .bearings
@@ -304,22 +322,11 @@ fn examine(
         .map(|p| Zone::of(p, notes.zone_size, 0))
     {
         for (trap, part) in review::traps(lens, &notes, home) {
-            if !stop.load(Ordering::Relaxed)
+            if !late()
                 && review::no_way_out(game, lens, &trap.moves, &part, notes.zone_size)?
             {
                 found.push(trap);
             }
-        }
-    }
-    let mut places = notes.samples(5);
-    places.push(Moves::default());
-    for button in &lens.bearings.others {
-        found.extend(review::dead_button(game, lens, *button, &places)?);
-    }
-    for moves in &places {
-        if let Some(bad) = review::bad_restart(game, lens, moves)? {
-            found.push(bad);
-            break;
         }
     }
     let mut notes = lock(shared);
@@ -382,13 +389,26 @@ pub fn test(
     };
     explore(workshop, &scouted, &shared, &search, outside, &|_| false)?;
     tell("Le testeur compare les parties", 0.82);
-    examine(&mut game, &scouted, &shared, outside.stop)?;
+    let late = || {
+        outside.stop.load(Ordering::Relaxed)
+            || started.elapsed() > options.budget.mul_f32(0.9) + Duration::from_secs(5)
+    };
+    examine(&mut game, &scouted, &shared, &late)?;
     drop(game);
     let notes = shared.into_inner().unwrap_or_else(PoisonError::into_inner);
-    let suspects: Vec<Suspect> = notes.suspects.values().cloned().collect();
+    let mut suspects: Vec<Suspect> = notes.suspects.values().cloned().collect();
+    // Les plus graves d'abord, puis les plus vite rejoués, au cas où le temps manque.
+    suspects.sort_by_key(|s| (s.kind.severity(), s.moves.ticks()));
     tell("Le testeur vérifie chaque défaut en rejouant la partie", 0.88);
-    let proofs = confirm(workshop, &scouted, options, &suspects)?;
-    let dropped = suspects.len() - proofs.len();
+    let end = started + options.budget.mul_f32(1.1) + Duration::from_secs(20);
+    let (proofs, checked) = confirm(workshop, &scouted, options, &suspects, end)?;
+    let dropped = checked - proofs.len();
+    if checked < suspects.len() {
+        limits.push(format!(
+            "{} soupçons n'ont pas pu être vérifiés, faute de temps : relancer le test plus longtemps.",
+            suspects.len() - checked
+        ));
+    }
     let mut report = write(&scouted, &notes, proofs, outside)?;
     report.dropped = dropped;
     report.scene = workshop.scene();
@@ -406,22 +426,28 @@ pub fn test(
 
 type Proven = (Suspect, Proof);
 
-/// Prouve les soupçons, plusieurs à la fois ; les temps de calcul se mesurent seuls.
+/// Prouve les soupçons jusqu'à `end`, plusieurs à la fois ; les temps de calcul se mesurent
+/// seuls. Rend aussi le nombre de soupçons examinés.
 fn confirm(
     workshop: &dyn Workshop,
     scouted: &Scouted,
     options: &Options,
     suspects: &[Suspect],
-) -> Result<Vec<Proven>, TesterError> {
+    end: Instant,
+) -> Result<(Vec<Proven>, usize), TesterError> {
     let alone = |s: &Suspect| s.kind == Kind::Slow && s.key == "calcul";
     let out = Mutex::new(Vec::new());
     let error = Mutex::new(None);
     let next = AtomicUsize::new(0);
+    let checked = AtomicUsize::new(0);
     let work = |queue: &[&Suspect]| {
         let run = || -> Result<(), TesterError> {
             let mut game = Game::new(workshop, scouted.buttons.clone())?;
             let mut painter = workshop.painter();
-            while let Some(suspect) = queue.get(next.fetch_add(1, Ordering::Relaxed)) {
+            while Instant::now() < end
+                && let Some(suspect) = queue.get(next.fetch_add(1, Ordering::Relaxed))
+            {
+                checked.fetch_add(1, Ordering::Relaxed);
                 let proof = catch_unwind(AssertUnwindSafe(|| {
                     prove(&mut game, &scouted.lens, suspect, &mut painter)
                 }));
@@ -455,7 +481,8 @@ fn confirm(
     if let Some(e) = lock(&error).take() {
         return Err(e);
     }
-    Ok(out.into_inner().unwrap_or_else(PoisonError::into_inner))
+    let out = out.into_inner().unwrap_or_else(PoisonError::into_inner);
+    Ok((out, checked.into_inner()))
 }
 
 /// Écrit les preuves et prépare le rapport.

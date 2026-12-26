@@ -33,13 +33,21 @@ pub struct Lens {
     pub hollow: BTreeMap<u64, u64>,
     /// Police du jeu.
     pub font: Option<Font>,
+    /// Noms réservés qui se dessinent sans fichier.
+    pub builtin: fn(&str) -> bool,
 }
 
 impl Lens {
     /// Prépare la surveillance.
     #[must_use]
-    pub fn new(assets: &Path, bearings: Bearings, scenery: Scenery) -> Self {
+    pub fn new(
+        assets: &Path,
+        bearings: Bearings,
+        scenery: Scenery,
+        builtin: fn(&str) -> bool,
+    ) -> Self {
         Self {
+            builtin,
             assets: assets.to_path_buf(),
             hollow: scenery.hollow().into_iter().collect(),
             font: Font::for_project(assets).ok(),
@@ -77,6 +85,8 @@ pub struct Watch {
     sounds: BTreeSet<String>,
     texts: BTreeMap<String, u32>,
     seen: BTreeSet<(Kind, String)>,
+    /// La partie n'apprendra plus rien : chute sans fin, hors du monde, calcul trop lent.
+    pub over: bool,
     /// Soupçons de cette partie.
     pub suspects: Vec<Suspect>,
 }
@@ -149,6 +159,7 @@ impl Watch {
             sounds: BTreeSet::new(),
             texts: BTreeMap::new(),
             seen: BTreeSet::new(),
+            over: false,
             suspects: Vec::new(),
         }
     }
@@ -268,6 +279,7 @@ impl Watch {
                 format!("Un script crée des objets sans les supprimer{name}. Le jeu ralentira de plus en plus."),
             );
         } else if now > BUDGET_MS && now > first * 4.0 {
+            self.over = true;
             self.suspect(
                 game,
                 Kind::Slow,
@@ -343,10 +355,15 @@ impl Watch {
             }
         }
         for (id, look) in wanted {
-            if !self.looks.insert(look.clone()) || look.is_empty() || look.starts_with('@') {
+            if !self.looks.insert(look.clone()) || look.is_empty() {
                 continue;
             }
-            if se_core::asset_path(&self.lens.assets, &look).exists() {
+            let known = if look.starts_with('@') {
+                (self.lens.builtin)(&look)
+            } else {
+                se_core::asset_path(&self.lens.assets, &look).exists()
+            };
+            if known {
                 continue;
             }
             let entity = id.and_then(|i| se_ecs::find_entity(&mut game.engine.world, EntityId(i)));
@@ -497,6 +514,7 @@ impl Watch {
         if lens.bearings.gravity && at.y < scenery.low.y - 5.0 && at.y < was.y {
             self.below += 1;
             if self.below == second * 3 {
+                self.over = true;
                 self.suspect(
                     game,
                     Kind::EndlessFall,
@@ -521,6 +539,7 @@ impl Watch {
         if out > edge {
             self.outside += 1;
             if self.outside == second * 2 {
+                self.over = true;
                 self.suspect(
                     game,
                     Kind::OffMap,
@@ -541,25 +560,31 @@ impl Watch {
             let Some(thing) = lens.scenery.thing(*id) else {
                 continue;
             };
-            let smallest = thing.half.map_or(0.0, |h| {
-                if lens.scenery.flat {
-                    h.x.min(h.y)
-                } else {
-                    h.min_element()
-                }
-            });
+            // Sans taille connue (un arbre) : celle de la forme solide de son semblable.
+            let Some(half) = thing
+                .half
+                .or_else(|| lens.scenery.thing(*model).and_then(|m| m.core))
+            else {
+                continue;
+            };
+            let smallest = if lens.scenery.flat {
+                half.x.min(half.y)
+            } else {
+                half.min_element()
+            };
             // Le pied d'un personnage 3D est à la base : on regarde aussi un peu plus haut.
             let body = [at, at + Vec3::Y * 0.4];
             let deep = body
                 .iter()
-                .any(|p| thing.holds(*p, (smallest * 0.3).min(0.25), lens.scenery.flat));
+                .any(|p| thing.holds(half, *p, (smallest * 0.3).min(0.25), lens.scenery.flat));
             if !deep {
                 self.inside.remove(id);
                 continue;
             }
             let ticks = self.inside.entry(*id).or_default();
             *ticks += 1;
-            if *ticks == 2 {
+            // Une plateforme mince se traverse en un seul tick.
+            if *ticks == 1 {
                 let like = lens
                     .scenery
                     .thing(*model)

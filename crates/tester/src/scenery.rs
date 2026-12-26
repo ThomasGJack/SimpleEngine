@@ -1,7 +1,6 @@
 //! Le décor au départ de la partie : ce qu'un joueur voit, où c'est, et ce qui semble solide.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use glam::Vec3;
 use se_core::SessionEntity;
@@ -18,6 +17,8 @@ pub struct Thing {
     pub place: Vec3,
     /// Demi-taille de l'image ou du modèle, si elle est connue.
     pub half: Option<Vec3>,
+    /// Demi-taille de sa forme solide, si c'est une boîte.
+    pub core: Option<Vec3>,
     /// Image ou modèle.
     pub look: String,
     /// Forme solide, telle qu'écrite dans la scène.
@@ -84,6 +85,8 @@ impl Thing {
                 .map_or_else(|| format!("objet {}", entity.id), str::to_owned),
             place,
             half,
+            core: vector(collider.and_then(|c| c.pointer("/shape/box/half_extents")))
+                .map(|h| (h * scale).abs()),
             look,
             solid: collider.cloned(),
             sensor: collider
@@ -105,13 +108,18 @@ impl Thing {
         format!("{stem}|{}|{}", self.look, self.script.as_deref().unwrap_or(""))
     }
 
-    /// Un point est-il à l'intérieur de l'image, avec cette marge ?
+    /// Dernier nombre du nom (« porte 5 » : 5).
     #[must_use]
-    pub fn holds(&self, point: Vec3, margin: f32, flat: bool) -> bool {
-        self.half.is_some_and(|half| {
-            let gap = (point - self.place).abs() - half + Vec3::splat(margin);
-            gap.x < 0.0 && gap.y < 0.0 && (flat || gap.z < 0.0)
-        })
+    pub fn rank(&self) -> Option<i64> {
+        let stem = self.name.trim_end_matches(|c: char| c.is_ascii_digit());
+        self.name[stem.len()..].parse().ok()
+    }
+
+    /// Un point est-il dans une boîte de demi-taille `half` posée là, avec cette marge ?
+    #[must_use]
+    pub fn holds(&self, half: Vec3, point: Vec3, margin: f32, flat: bool) -> bool {
+        let gap = (point - self.place).abs() - half + Vec3::splat(margin);
+        gap.x < 0.0 && gap.y < 0.0 && (flat || gap.z < 0.0)
     }
 
     /// Un joueur a une raison d'y aller : quelque chose peut s'y passer.
@@ -161,7 +169,7 @@ impl Scenery {
     #[must_use]
     pub fn hollow(&self) -> Vec<(u64, u64)> {
         let mut families: BTreeMap<String, Vec<&Thing>> = BTreeMap::new();
-        for thing in self.things.iter().filter(|t| t.half.is_some()) {
+        for thing in self.things.iter().filter(|t| !t.look.is_empty()) {
             families.entry(thing.family()).or_default().push(thing);
         }
         let mut out = Vec::new();
@@ -188,14 +196,13 @@ impl Scenery {
         out
     }
 
-    /// Images et modèles absents du disque, dans l'ordre de la scène.
+    /// Cet endroit fait-il partie du monde ? Sous le décor ou loin des bords, il n'y a rien à
+    /// visiter.
     #[must_use]
-    pub fn missing_looks(&self, assets: &Path) -> Vec<&Thing> {
-        self.things
-            .iter()
-            .filter(|t| !t.look.is_empty() && !t.look.starts_with('@'))
-            .filter(|t| !se_core::asset_path(assets, &t.look).exists())
-            .collect()
+    pub fn contains(&self, at: Vec3) -> bool {
+        let edge = (self.size() * 0.1).max(5.0);
+        let gap = (self.low - at).max(at - self.high);
+        at.y > self.low.y - 5.0 && gap.x < edge && (self.flat || gap.z < edge)
     }
 
     /// Grandeur du monde visible (m), pour juger ce qui est loin.
@@ -243,8 +250,8 @@ mod tests {
         ]);
         assert!(scenery.flat);
         assert_eq!(scenery.hollow(), [(3, 1)]);
-        assert!(scenery.things[2].holds(Vec3::new(12.5, 0.1, 0.0), 0.1, true));
-        assert!(!scenery.things[2].holds(Vec3::new(15.0, 0.1, 0.0), 0.1, true));
+        assert!(scenery.things[2].holds(Vec3::new(2.0, 0.5, 0.0), Vec3::new(12.5, 0.1, 0.0), 0.1, true));
+        assert!(!scenery.things[2].holds(Vec3::new(2.0, 0.5, 0.0), Vec3::new(15.0, 0.1, 0.0), 0.1, true));
         // Un décor sans aucune forme solide est un choix, pas un oubli.
         let clouds = Scenery::read(&[platform(1, 0.0, false), platform(2, 6.0, false)]);
         assert!(clouds.hollow().is_empty());

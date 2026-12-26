@@ -79,6 +79,8 @@ pub struct Pilot {
     jump: (Held, u32),
     trail: VecDeque<Vec3>,
     reverse: u32,
+    /// Objets qui ont déjà fait avancer cette partie.
+    used: Vec<u64>,
 }
 
 /// Direction horizontale du monde vers un point, ou dans le plan pour un jeu vu de dessus.
@@ -104,6 +106,7 @@ impl Pilot {
             jump: (0, 0),
             trail: VecDeque::new(),
             reverse: 0,
+            used: Vec::new(),
         }
     }
 
@@ -114,6 +117,38 @@ impl Pilot {
             about,
             patience: 600,
         });
+    }
+
+    /// Le joueur sait ce qui a déjà servi dans cette partie, dans l'ordre : il n'y retourne pas,
+    /// et cherche ce qui vient après (la porte 4 après la porte 3).
+    pub fn follow(&mut self, used: &[u64]) {
+        if used.len() == self.used.len() {
+            return;
+        }
+        self.used = used.to_vec();
+        if self.goal.as_ref().is_some_and(|g| g.about.is_some_and(|id| used.last() == Some(&id))) {
+            self.goal = None;
+        }
+    }
+
+    /// Objet qui suit le dernier utilisé dans une série numérotée ; après le dernier, le premier.
+    fn next(&self) -> Option<u64> {
+        let things = &self.lens.scenery;
+        let last = things.thing(*self.used.last()?)?;
+        let rank = last.rank()?;
+        let family = last.family();
+        let mut series: Vec<(i64, u64)> = things
+            .things
+            .iter()
+            .filter(|t| t.family() == family)
+            .filter_map(|t| t.rank().map(|r| (r, t.id)))
+            .collect();
+        series.sort_unstable();
+        series
+            .iter()
+            .find(|(r, _)| *r > rank)
+            .or(series.first())
+            .map(|(_, id)| *id)
     }
 
     /// Le joueur pousse un bouton depuis assez longtemps pour avoir bougé, sans résultat.
@@ -342,11 +377,16 @@ impl Pilot {
             });
             return;
         }
-        let point = self.elsewhere(notes, at);
+        let point = if self.player == Player::Breaker && self.dice.chance(0.2) {
+            self.beyond(at)
+        } else {
+            self.elsewhere(notes, at)
+        };
+        let far = (point - at).length() / lens.bearings.speed.max(0.5);
         self.goal = Some(Goal {
             point,
             about: None,
-            patience,
+            patience: patience + (far * 1.5 / lens.bearings.step) as u32,
         });
     }
 
@@ -356,9 +396,12 @@ impl Pilot {
         let world = &game.engine.world;
         let hero = lens.bearings.hero;
         let solid = self.player == Player::Breaker;
+        let next = self.next();
+        // Un objet sans forme solide, au milieu de ses semblables, mérite qu'on aille voir.
+        let odd = |id: u64| lens.hollow.contains_key(&id) && notes.tries(id) < 6;
         let mut best: Option<(f32, u64, Vec3)> = None;
         for thing in &lens.scenery.things {
-            if Some(thing.id) == hero || thing.look.is_empty() || !(solid || thing.invites()) {
+            if Some(thing.id) == hero || thing.look.is_empty() || !(solid || odd(thing.id) || thing.invites()) {
                 continue;
             }
             let Some(point) =
@@ -374,13 +417,36 @@ impl Pilot {
                 _ => far,
             };
             // Déjà pris dans cette partie : il n'y a plus rien à y faire.
-            let done = if notes.spent(game, thing.id) { 8.0 } else { 0.0 };
+            let done = if Some(thing.id) == next {
+                -6.0
+            } else if notes.spent(game, thing.id) || self.used.contains(&thing.id) {
+                8.0
+            } else {
+                0.0
+            };
             let score = tries * 0.2 + taste + done + self.dice.between(0.0, 1.5);
             if best.is_none_or(|(s, _, _)| score < s) {
                 best = Some((score, thing.id, point));
             }
         }
         best.map(|(_, id, point)| (id, point))
+    }
+
+    /// Droit vers le bord le plus proche, et plus loin.
+    fn beyond(&self, at: Vec3) -> Vec3 {
+        let scenery = &self.lens.scenery;
+        let past = scenery.size() * 0.2 + 15.0;
+        let across = if scenery.flat { 1 } else { 2 };
+        let mut ways = vec![(0, scenery.low.x - at.x), (0, scenery.high.x - at.x)];
+        if !(scenery.flat && self.lens.bearings.gravity) {
+            ways.push((across, scenery.low[across] - at[across]));
+            ways.push((across, scenery.high[across] - at[across]));
+        }
+        let mut point = at;
+        if let Some((axis, gap)) = ways.into_iter().min_by(|a, b| a.1.abs().total_cmp(&b.1.abs())) {
+            point[axis] += gap + past * gap.signum();
+        }
+        point
     }
 
     /// Un endroit pas encore vu, plutôt proche.

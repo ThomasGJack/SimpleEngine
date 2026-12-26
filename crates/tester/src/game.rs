@@ -44,6 +44,9 @@ pub trait Workshop: Send + Sync {
     /// Une étape des écrans du jeu, après chaque tick.
     fn screens(&self, engine: &mut Engine);
 
+    /// Dit si un nom réservé (« @cube ») se dessine sans fichier.
+    fn builtin(&self) -> fn(&str) -> bool;
+
     /// De quoi prendre des images ; `None` sans carte graphique.
     fn painter(&self) -> Option<Painter>;
 }

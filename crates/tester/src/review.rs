@@ -33,12 +33,6 @@ fn suspect(kind: Kind, key: impl Into<String>, moves: Moves, what: String, cause
     }
 }
 
-/// Dernier nombre d'un nom (« porte 5 » : 5).
-fn rank(name: &str) -> Option<i64> {
-    let digits = name.len() - name.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-    name[name.len() - digits..].parse().ok()
-}
-
 /// Familles d'objets dont au moins un a servi, avec ceux qui n'ont jamais servi.
 fn unsolved<'l>(lens: &'l Lens, notes: &Notes) -> Vec<(Vec<&'l Thing>, Vec<&'l Thing>)> {
     let mut families: BTreeMap<String, Vec<&Thing>> = BTreeMap::new();
@@ -69,7 +63,7 @@ pub fn doubts(lens: &Lens, notes: &Notes) -> Vec<u64> {
         // Des objets à prendre dans l'ordre : seul le premier qui manque compte.
         let mut ranks: Vec<(i64, u64)> = family
             .iter()
-            .filter_map(|t| rank(&t.name).map(|r| (r, t.id)))
+            .filter_map(|t| t.rank().map(|r| (r, t.id)))
             .collect();
         ranks.sort_unstable();
         ranks.first().map(|(_, id)| *id)
@@ -87,7 +81,7 @@ pub fn doubts(lens: &Lens, notes: &Notes) -> Vec<u64> {
 
 /// Tous ceux qui ont servi portent un plus petit numéro que tous les autres.
 fn ordered(done: &[&Thing], left: &[&Thing]) -> bool {
-    let ranks = |things: &[&Thing]| -> Option<Vec<i64>> { things.iter().map(|t| rank(&t.name)).collect() };
+    let ranks = |things: &[&Thing]| -> Option<Vec<i64>> { things.iter().map(|t| t.rank()).collect() };
     match (ranks(done), ranks(left)) {
         (Some(done), Some(left)) if left.len() > 1 => done.iter().max() < left.iter().min(),
         _ => false,
@@ -515,6 +509,7 @@ mod tests {
                 name: format!("pièce {id}"),
                 place: Vec3::new(id as f32, 0.0, 0.0),
                 half: Some(Vec3::ONE),
+                core: None,
                 look: "p.png".to_owned(),
                 solid: None,
                 sensor: false,
@@ -532,7 +527,7 @@ mod tests {
             step: 0.05,
             ..Bearings::default()
         };
-        Lens::new(Path::new("rien"), bearings, scenery)
+        Lens::new(Path::new("rien"), bearings, scenery, |_| true)
     }
 
     fn tried(changed: bool, nearest: f32) -> Tried {

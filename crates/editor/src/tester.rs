@@ -8,6 +8,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use client::capture::Capturer;
 use client::{game_io, game_ui, race_view};
@@ -15,9 +16,14 @@ use se_command::{Command, CommandSource, EntityId, IdAllocator, entity_by_id};
 use se_core::Engine;
 use se_ecs::resource::Resource;
 use se_render::{ScreenshotRequest, TextureFilter};
+use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_script_api::creator::PlayerData;
-use se_tester::{Defect, Desk, Edit, Options, Painter, Report, State, Workshop, no_report};
+use se_tester::{
+    Defect, Desk, Edit, HUMAN_NOTE, MAP_FILE, Options, Painter, Player, Report, State, Workshop,
+    no_report,
+};
 use se_ui::{UiFlow, UiInput};
+use serde_json::{Map, Value, json};
 
 use crate::state::{
     EditorState, PlayMode, SavedEntity, Severity, game_engine, restore_entities, saved_entities,
@@ -152,6 +158,10 @@ impl Workshop for GameWorkshop {
         let _ = game_ui::on_events(world, &events);
         se_script_api::ui::report_events(world, events.get(told..).unwrap_or_default());
         let _ = race_view::after_ui(world, &events);
+    }
+
+    fn builtin(&self) -> fn(&str) -> bool {
+        client::view3d::is_builtin_look
     }
 
     fn painter(&self) -> Option<Painter> {
@@ -411,3 +421,242 @@ impl EditorState {
 /// Le testeur, gardé avec le moteur de l'éditeur.
 #[derive(Resource, Clone, Default)]
 struct TesterDesk(Desk);
+
+/// Durée d'un test demandé par une IA, en minutes.
+const MINUTES: (f64, f64) = (0.1, 120.0);
+
+fn object(properties: Value, required: &[&str]) -> Value {
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+fn numbered() -> Value {
+    object(
+        json!({ "defect": { "type": "integer", "minimum": 1 } }),
+        &["defect"],
+    )
+}
+
+/// Outils du testeur pour l'IA.
+pub(crate) fn tool_defs() -> Vec<ToolDef> {
+    vec![
+        ToolDef {
+            name: "tester_play",
+            description: "« Joue à mon jeu et dis-moi ce qui ne va pas » : lance le testeur, qui joue seul au jeu ouvert avec les touches d'un joueur, sans image, plusieurs parties à la fois, et cherche plantages, trous dans le décor, pièges, objectifs impossibles, erreurs de script, ralentissements, sons et images absents, textes coupés, difficulté trop brutale. Rend la main tout de suite ; suivre avec tester_status, puis lire tester_report. Le jeu n'est jamais modifié ; le rapport précédent est remplacé. `minutes` : temps de recherche au plus (10 d'office ; il s'arrête avant s'il ne trouve plus rien). `players` : caractères (curious, rushed, clumsy, breaker, quest ; tous d'office). `games` : parties côte à côte.",
+            schema: object(
+                json!({
+                    "minutes": { "type": "number", "minimum": MINUTES.0, "maximum": MINUTES.1 },
+                    "players": {
+                        "type": "array",
+                        "items": { "type": "string", "enum": ["curious", "rushed", "clumsy", "breaker", "quest"] }
+                    },
+                    "games": { "type": "integer", "minimum": 1, "maximum": 32 }
+                }),
+                &[],
+            ),
+            permission: Permission::Run,
+            hints: ToolHints::DESTROY,
+        },
+        ToolDef {
+            name: "tester_status",
+            description: "Où en est le testeur : étape, avancement, durée de jeu simulée, parties jouées, zones visitées, soupçons pas encore prouvés. Dit aussi si un rapport est prêt.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "tester_stop",
+            description: "Arrête la recherche du testeur : ce qu'il a déjà vu est vérifié, puis le rapport est écrit.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Run,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "tester_report",
+            description: "Dernier rapport du testeur : défauts du plus grave au plus léger (ce qui arrive, cause probable, objet, endroit, joueur, partie `.sesession` qui le prouve, correction proposée), chiffres de la recherche et image de la carte (zones visitées, morts, défauts). Le testeur ne juge pas si le jeu est amusant : le redire à la personne. Suite : tester_show, tester_fix.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "tester_show",
+            description: "Montre le défaut numéro `defect` à la personne : sélectionne et cadre l'objet en cause dans l'éditeur, et rend l'image prise au moment du défaut, les gestes qui y mènent et la demande de correction.",
+            schema: numbered(),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "tester_fix",
+            description: "Applique la correction toute prête du défaut numéro `defect` (annulable), puis rejoue la même partie pour vérifier : lire l'état avec tester_report. Seulement si la personne a accepté. Sans correction toute prête, rend la demande à traiter : corriger avec les autres outils, puis tester_check.",
+            schema: numbered(),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
+        },
+        ToolDef {
+            name: "tester_check",
+            description: "Après une correction, rejoue la partie du défaut numéro `defect` dans le jeu d'aujourd'hui et note s'il est corrigé ou toujours là (lire `state` dans tester_report). Rend la main tout de suite.",
+            schema: numbered(),
+            permission: Permission::Run,
+            hints: ToolHints::CHANGE,
+        },
+    ]
+}
+
+/// Réglages demandés par une IA.
+fn options(args: &Map<String, Value>) -> Result<Options, String> {
+    let mut options = Options::default();
+    if let Some(minutes) = args.get("minutes").and_then(Value::as_f64) {
+        if !(MINUTES.0..=MINUTES.1).contains(&minutes) {
+            return Err(format!(
+                "« minutes » = {minutes} hors limites ({} à {})",
+                MINUTES.0, MINUTES.1
+            ));
+        }
+        options.budget = Duration::from_secs_f64(minutes * 60.0);
+    }
+    if let Some(games) = args.get("games").and_then(Value::as_u64) {
+        options.games = usize::try_from(games).unwrap_or(usize::MAX);
+    }
+    for name in args.get("players").and_then(Value::as_array).into_iter().flatten() {
+        let name = name.as_str().unwrap_or_default();
+        options.players.push(Player::from_name(name).ok_or_else(|| {
+            format!("joueur « {name} » inconnu ; joueurs : curious, rushed, clumsy, breaker, quest")
+        })?);
+    }
+    Ok(options)
+}
+
+fn picture(folder: &Path, name: &str) -> Option<ToolContent> {
+    std::fs::read(folder.join(name)).ok().map(ToolContent::Png)
+}
+
+impl EditorState {
+    /// Traite un outil `tester_…`.
+    pub(crate) fn tester_tool(
+        &mut self,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Vec<ToolContent>, String> {
+        let text = |t: String| Ok(vec![ToolContent::Text(t)]);
+        let assets = self.assets_root.clone();
+        let folder = Report::folder(&assets);
+        let number = || {
+            args.get("defect")
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| "argument « defect » requis : numéro du défaut".to_owned())
+        };
+        match tool {
+            "tester_play" => {
+                let options = options(args)?;
+                let minutes = options.budget.as_secs_f64() / 60.0;
+                self.test_my_game(options)?;
+                text(format!(
+                    "le testeur joue ({minutes:.1} minutes au plus) : suivre avec tester_status, \
+                     puis lire tester_report"
+                ))
+            }
+            "tester_status" => {
+                let progress = self.tester().progress(&assets);
+                Ok(vec![ToolContent::Json(json!({
+                    "running": progress.running.as_ref().map(|(status, _)| status),
+                    "seconds": progress.running.as_ref().map(|(_, d)| d.as_secs()),
+                    "report": progress.report.map(|r| r.headline()),
+                    "error": progress.error,
+                }))])
+            }
+            "tester_stop" => text(if self.tester().stop() {
+                "recherche arrêtée : le rapport arrive après la vérification des défauts".to_owned()
+            } else {
+                "aucun test en cours".to_owned()
+            }),
+            "tester_report" => {
+                let progress = self.tester().progress(&assets);
+                let report = progress.report.ok_or_else(|| {
+                    progress.error.unwrap_or_else(|| {
+                        if progress.running.is_some() {
+                            "le testeur joue encore : suivre avec tester_status".to_owned()
+                        } else {
+                            no_report()
+                        }
+                    })
+                })?;
+                let mut out = vec![
+                    ToolContent::Text(report.text()),
+                    ToolContent::Json(summary(&report, &folder)),
+                ];
+                out.extend(picture(&folder, MAP_FILE));
+                Ok(out)
+            }
+            "tester_show" => {
+                let number = number()?;
+                let (_, defect) = self.tester_defect(number)?;
+                let shown = self.show_defect(number)?;
+                let mut out = vec![
+                    ToolContent::Text(format!(
+                        "{} : {}\n{shown}\n{}",
+                        defect.title, defect.what, defect.request
+                    )),
+                    ToolContent::Json(json!({
+                        "gestures": defect.gestures,
+                        "session": folder.join(&defect.session).display().to_string(),
+                    })),
+                ];
+                out.extend(defect.picture.and_then(|p| picture(&folder, &p)));
+                Ok(out)
+            }
+            "tester_fix" => {
+                let number = number()?;
+                self.fix_defect(number).and_then(text)
+            }
+            "tester_check" => {
+                let number = number()?;
+                self.check_defect(number)?;
+                text(format!(
+                    "la partie du défaut {number} est rejouée : lire son état avec tester_report"
+                ))
+            }
+            other => Err(format!("outil « {other} » inconnu du testeur")),
+        }
+    }
+}
+
+/// Le rapport pour une IA, sans les gestes (tester_show les donne) ni chaque zone (la carte).
+fn summary(report: &Report, folder: &Path) -> Value {
+    let defects: Vec<Value> = report
+        .defects
+        .iter()
+        .map(|d| {
+            json!({
+                "defect": d.number,
+                "kind": d.kind,
+                "severity": d.severity,
+                "what": d.what,
+                "cause": d.cause,
+                "place": d.place,
+                "entity": d.entity,
+                "entity_name": d.entity_name,
+                "player": d.player.label(),
+                "at_seconds": d.at,
+                "session": folder.join(&d.session).display().to_string(),
+                "replays_identically": d.replays,
+                "fix": d.fix.as_ref().map(|f| &f.label),
+                "state": d.state,
+            })
+        })
+        .collect();
+    json!({
+        "game": report.game,
+        "scene": report.scene,
+        "defects": defects,
+        "search_seconds": report.seconds,
+        "played_seconds": report.played,
+        "times_real_speed": report.speed().round(),
+        "games": report.games,
+        "side_by_side": report.side_by_side,
+        "zones_visited": report.zones.len(),
+        "deaths": report.deaths,
+        "dropped_suspicions": report.dropped,
+        "limits": report.limits,
+        "note": HUMAN_NOTE,
+    })
+}

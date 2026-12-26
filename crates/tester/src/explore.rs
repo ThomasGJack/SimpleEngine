@@ -51,6 +51,8 @@ struct Trip {
     deaths: u32,
     /// Le retour est fini : ce qui arrive maintenant est nouveau.
     free: bool,
+    /// Objets qui ont fait avancer cette partie, dans l'ordre.
+    used: Vec<u64>,
     /// Numéro du dernier tick où un texte ou un état a changé.
     news: u32,
 }
@@ -81,6 +83,7 @@ impl<'a> Explorer<'a> {
             still: 0,
             deaths: 0,
             free: true,
+            used: Vec::new(),
             news: 0,
         }
     }
@@ -91,7 +94,9 @@ impl<'a> Explorer<'a> {
         let fate = trip.watch.look(&mut self.game, held, heard);
         local.ticks += 1;
         let at = trip.watch.hero;
-        let zone = at.map(|p| Zone::of(p, local.zone_size, local.scene));
+        let zone = at
+            .filter(|p| self.lens.scenery.contains(*p))
+            .map(|p| Zone::of(p, local.zone_size, local.scene));
         if let Fate::Died(place) = fate {
             trip.deaths += 1;
             let there = Zone::of(place, local.zone_size, local.scene);
@@ -125,7 +130,7 @@ impl<'a> Explorer<'a> {
             trip.rank += 1;
             trip.news = self.game.moves.ticks();
             if fate == Fate::Alive {
-                self.credit(at, local);
+                trip.used.extend(self.credit(at, local));
             }
         }
         if let Some((key, now)) = progress
@@ -157,12 +162,10 @@ impl<'a> Explorer<'a> {
     }
 
     /// L'objet le plus proche a fait avancer la partie.
-    fn credit(&self, at: Option<Vec3>, local: &mut Notes) {
-        let Some(at) = at else {
-            return;
-        };
+    fn credit(&self, at: Option<Vec3>, local: &mut Notes) -> Option<u64> {
+        let at = at?;
         let reach = (self.lens.bearings.speed * self.lens.bearings.step * 4.0).max(3.0);
-        if let Some(thing) = self
+        let (id, _) = self
             .lens
             .scenery
             .things
@@ -171,10 +174,9 @@ impl<'a> Explorer<'a> {
             .map(|t| (t.id, t.half.map_or(0.0, |h| h.max_element()), t.place))
             .map(|(id, half, place)| (id, (place - at).length() - half))
             .filter(|(_, gap)| *gap < reach)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-        {
-            local.things.entry(thing.0).or_default().changed = true;
-        }
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        local.things.entry(id).or_default().changed = true;
+        Some(id)
     }
 
     /// Joue une partie. `aim` : objet à atteindre à tout prix, sinon le joueur suit son humeur.
@@ -233,6 +235,7 @@ impl<'a> Explorer<'a> {
                 }
                 continue;
             }
+            pilot.follow(&trip.used);
             let held = pilot.decide(&self.game, &known, trip.watch.hero);
             self.tick(&mut trip, held, None, &mut local);
             self.approach(&pilot, &mut goal, &trip, &mut local, &known);
@@ -241,7 +244,7 @@ impl<'a> Explorer<'a> {
             {
                 self.aim(&mut pilot, id);
             }
-            if trip.deaths >= LIVES {
+            if trip.deaths >= LIVES || trip.watch.over {
                 break;
             }
             if self.stalled(&mut trip, held) && !self.struggle(&mut trip, &mut local) {
