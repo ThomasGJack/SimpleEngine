@@ -1,5 +1,6 @@
 //! Sondes livrées avec le tableau : celles qui n'ont pas besoin de carte graphique.
 
+mod crash;
 mod detail;
 mod engine;
 mod gait;
@@ -15,6 +16,7 @@ mod vehicle;
 
 use std::time::Instant;
 
+pub use crash::Crashes;
 pub use detail::SoftDetail;
 pub use engine::Engines;
 pub use gait::Gait;
@@ -44,6 +46,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(SoftDetail),
         Box::new(Vehicles),
         Box::new(Engines),
+        Box::new(Crashes),
         Box::new(Liquids),
         Box::new(Ropes),
         Box::new(Sounds),

@@ -49,95 +49,102 @@ fn a_rope_breaks_at_strength_times_section() {
     }
 }
 
-#[test]
-fn a_rope_thrown_at_a_post_never_goes_through() {
-    let mut worst = 0.0f64;
-    for speed in [5.0, 20.0, 40.0] {
-        for (post, name) in [
-            (
-                Solid::fixed(
-                    1,
-                    rp::SharedShape::cylinder(2.0, 0.05),
-                    DVec3::ZERO,
-                    DQuat::IDENTITY,
-                    0.4,
-                ),
-                "rond",
-            ),
-            (
-                Solid::fixed(
-                    1,
-                    rp::SharedShape::cuboid(0.05, 2.0, 0.05),
-                    DVec3::ZERO,
-                    DQuat::from_rotation_y(0.3),
-                    0.4,
-                ),
-                "carré",
-            ),
-        ] {
-            for (kind, across) in [
-                (RopeKind::Rope, 0.13),
-                (RopeKind::SteelCable, 0.013),
-                (RopeKind::Twine, 0.4),
-            ] {
-                let law = kind.law(f64::from(kind.usual()), None).unwrap();
-                let at: Vec<DVec3> = (0..=10)
-                    .map(|i| DVec3::new(-1.0, 0.1, i as f64 * 0.4 - 2.0 + across))
-                    .collect();
-                let mut w = Web::default();
-                w.gravity = DVec3::Y * -G;
-                w.chains.push(Chain::line(&at, law, None));
-                for n in &mut w.chains[0].nodes {
-                    n.velocity = DVec3::X * speed;
-                }
-                let h = 1.0 / 120.0;
-                let (mut deepest, mut nodes) = (0.0f64, 0.0f64);
-                for _ in 0..240 {
-                    let c = &mut w.chains[0];
-                    c.refine(Grain {
-                        longest: 0.4,
-                        shortest: 0.4,
-                    });
-                    let cuts = (c.haste(std::slice::from_ref(&post), &[], (h, 0.0)) / 0.03)
-                        .ceil()
-                        .clamp(1.0, 16.0);
-                    let h = h / cuts;
-                    for _ in 0..cuts as usize {
-                        let c = &mut w.chains[0];
-                        c.watch(std::slice::from_ref(&post), &[], (h, 0.0), [None, None]);
-                        // Les deux bouts sont tirés à travers le poteau.
-                        let last = c.nodes.len() - 1;
-                        for i in [0, last] {
-                            c.nodes[i].load = DVec3::X * 200.0;
-                        }
-                        w.step(h, std::slice::from_ref(&post), 0.0);
-                    }
-                    for s in w.chains[0].nodes.windows(2) {
-                        let (_, near) = post
-                            .closest_on(&post.at, (s[0].at, s[1].at), f64::MAX)
-                            .unwrap();
-                        deepest = deepest.max(-near.distance);
-                        for n in s {
-                            nodes = nodes
-                                .max(-post.nearest(&post.at, n.at, DVec3::ZERO).unwrap().distance);
-                        }
-                    }
-                    if w.chains[0].nodes.iter().all(|n| n.at.x > 0.2) {
-                        break;
-                    }
-                }
-                // Une corde passée au travers aurait tous ses points derrière, sans contour.
-                println!(
-                    "{} à {speed} m/s, poteau {name} : enfoncée de {:.1} mm (points {:.1})",
-                    kind.label(),
-                    deepest * 1e3,
-                    nodes * 1e3
-                );
-                worst = worst.max(deepest);
+/// Poteau rond ou carré de 10 cm.
+fn post(square: bool) -> Solid {
+    let (shape, turn) = if square {
+        (rp::SharedShape::cuboid(0.05, 2.0, 0.05), 0.3)
+    } else {
+        (rp::SharedShape::cylinder(2.0, 0.05), 0.0)
+    };
+    Solid::fixed(1, shape, DVec3::ZERO, DQuat::from_rotation_y(turn), 0.4)
+}
+
+/// Lance une corde de 4 m contre `post`, tirée par ses deux bouts : enfoncement le plus fort (m) de
+/// ses brins, puis de ses points. `shift` : écart au départ usuel.
+fn thrown(post: &Solid, kind: RopeKind, speed: f64, across: f64, shift: f64) -> [f64; 2] {
+    let law = kind.law(f64::from(kind.usual()), None).unwrap();
+    let at: Vec<DVec3> = (0..=10)
+        .map(|i| DVec3::new(-1.0 + shift, 0.1, i as f64 * 0.4 - 2.0 + across))
+        .collect();
+    let mut w = Web::default();
+    w.gravity = DVec3::Y * -G;
+    w.chains.push(Chain::line(&at, law, None));
+    for n in &mut w.chains[0].nodes {
+        n.velocity = DVec3::X * speed;
+    }
+    let h = 1.0 / 120.0;
+    let posts = std::slice::from_ref(post);
+    let (mut deepest, mut nodes) = (0.0f64, 0.0f64);
+    for _ in 0..240 {
+        let c = &mut w.chains[0];
+        c.refine(Grain {
+            longest: 0.4,
+            shortest: 0.4,
+        });
+        let cuts = (c.haste(posts, &[], (h, 0.0)) / 0.03)
+            .ceil()
+            .clamp(1.0, 16.0);
+        let h = h / cuts;
+        for _ in 0..cuts as usize {
+            let c = &mut w.chains[0];
+            c.watch(posts, &[], (h, 0.0), [None, None]);
+            // Les deux bouts sont tirés à travers le poteau.
+            let last = c.nodes.len() - 1;
+            for i in [0, last] {
+                c.nodes[i].load = DVec3::X * 200.0;
+            }
+            w.step(h, posts, 0.0);
+        }
+        for s in w.chains[0].nodes.windows(2) {
+            let ends = (s[0].at, s[1].at);
+            let near = post.closest_on(&post.at, ends, f64::MAX);
+            deepest = deepest.max(near.map_or(0.0, |(_, near)| -near.distance));
+            for n in s {
+                let near = post.nearest(&post.at, n.at, DVec3::ZERO);
+                nodes = nodes.max(near.map_or(0.0, |near| -near.distance));
             }
         }
+        if w.chains[0].nodes.iter().all(|n| n.at.x > 0.2) {
+            break;
+        }
     }
-    assert!(worst < 0.02);
+    [deepest, nodes]
+}
+
+#[test]
+fn a_rope_thrown_at_a_post_never_goes_through() {
+    let kinds = [
+        (RopeKind::Rope, 0.13),
+        (RopeKind::SteelCable, 0.013),
+        (RopeKind::Twine, 0.4),
+    ];
+    // Plusieurs départs légèrement décalés : un seul tirage peut passer par chance.
+    let shifts = [0.0, -0.0336, -0.0126, 0.0147, 0.0294];
+    std::thread::scope(|scope| {
+        for (kind, across) in kinds {
+            for square in [false, true] {
+                scope.spawn(move || {
+                    let post = post(square);
+                    for speed in [5.0, 20.0, 40.0] {
+                        for shift in shifts {
+                            let [deepest, nodes] =
+                                thrown(&post, kind, speed, across + 0.7 * shift, shift);
+                            let what = format!(
+                                "{} à {speed} m/s, poteau {}, décalage {shift} m : brins \
+                                 enfoncés de {:.1} mm, points de {:.1} mm",
+                                kind.label(),
+                                if square { "carré" } else { "rond" },
+                                deepest * 1e3,
+                                nodes * 1e3
+                            );
+                            println!("{what}");
+                            assert!(deepest < 0.02, "{what}");
+                        }
+                    }
+                });
+            }
+        }
+    });
 }
 
 #[test]

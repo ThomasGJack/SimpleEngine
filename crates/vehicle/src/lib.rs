@@ -87,7 +87,7 @@ pub use components::{
     register_vehicle_components, seat_offset,
 };
 pub use damage::{
-    EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell,
+    BlackBox, EngineTrouble, Shock, VehicleDamage, VehicleDebris, VehicleShell,
     step::{Crashes, damage_system},
 };
 pub use dashboard::Dashboard;

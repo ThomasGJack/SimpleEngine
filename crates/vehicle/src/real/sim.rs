@@ -637,27 +637,30 @@ pub fn yaw_inertia(p: &RealCarParams, mass: f32) -> f32 {
     inertia(p, mass).y
 }
 
-/// Dégâts d'un choc : `change` est le changement de vitesse subi (m/s, à plat, dans le
-/// monde). Rien sous 2 m/s (pare-chocs) ; un choc de 20 m/s détruit le côté touché.
-pub fn damage(p: &RealCarParams, state: &mut VehicleState, change: Vec2) {
-    let hit = change.length();
-    let amount = p.damage_rate * ((hit - 2.0) / 18.0).max(0.0);
-    if amount <= 0.0 {
+/// Enfoncement (m) d'un flanc qui détruit ce qu'il porte.
+const SIDE_LOST: f32 = 0.4;
+
+/// Dégâts de conduite d'une tôle poussée vers `push` (à plat, unitaire, dans le monde), qui
+/// s'enfonce de `depth` m de plus. L'avant et l'arrière perdent d'autant de leur longueur
+/// ([`crate::damage::crushed`]).
+pub fn dent(p: &RealCarParams, state: &mut VehicleState, push: Vec2, depth: f32) {
+    if depth <= 0.0 {
         return;
     }
     let (sin, cos) = state.yaw.sin_cos();
     let ahead = Vec2::new(-sin, -cos);
     let right = Vec2::new(cos, -sin);
-    let direction = change / hit;
+    let ends = depth / (crate::damage::MOST_CRUSHED * p.length);
+    let sides = depth / SIDE_LOST;
     // Poussée vers l'arrière : choc à l'avant. Poussée vers la droite : choc à gauche.
     let parts = [
-        -direction.dot(ahead),
-        direction.dot(ahead),
-        direction.dot(right),
-        -direction.dot(right),
+        -push.dot(ahead) * ends,
+        push.dot(ahead) * ends,
+        push.dot(right) * sides,
+        -push.dot(right) * sides,
     ];
     for (d, part) in state.car.damage.iter_mut().zip(parts) {
-        *d = (*d + amount * part.max(0.0)).min(1.0);
+        *d = (*d + part.max(0.0)).min(1.0);
     }
     // Une roue écrasée perd son pneu.
     for (wheel, side) in [(0, 2), (2, 2), (1, 3), (3, 3)] {

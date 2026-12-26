@@ -36,7 +36,7 @@ struct Lights {
     // xyz : direction de propagation du soleil (ou de la lune) ; w : 1 si ombres, 2 si des
     // objets animés complètent les ombres par rayons (cartes rangées après les cascades).
     sun_dir: vec4<f32>,
-    // rgb × intensité.
+    // rgb × intensité ; w : pas du relief creusé (négatif : sans ombre, 0 : coupé).
     sun_color: vec4<f32>,
     // rgb : ambiante, w : 1 si GI par sondes.
     ambient: vec4<f32>,
@@ -68,6 +68,7 @@ struct Lights {
 
 struct Material {
     base_color: vec4<f32>,
+    // rgb : émission, w : creux du relief, en part du côté de l'image (`hollow.wgsl`).
     emissive: vec4<f32>,
     // x : metallic, y : roughness, z : 1 si texture de couleur. Avec des cartes, moyennes de
     // la matière (captures de sondes). w : grain du sol vu de près (`ground.wgsl`).
@@ -324,7 +325,7 @@ fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
 @group(1) @binding(2) var base_sampler: sampler;
 @group(1) @binding(3) var normal_texture: texture_2d<f32>;
-// Rouge : occlusion, vert : rugosité, bleu : métal.
+// Rouge : occlusion, vert : rugosité, bleu : métal, alpha : hauteur du relief.
 @group(1) @binding(4) var surface_texture: texture_2d<f32>;
 @group(1) @binding(5) var emissive_texture: texture_2d<f32>;
 
@@ -1558,7 +1559,8 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
 
 @fragment
 fn fs_detail(in: DetailOut, @builtin(front_facing) front: bool) -> FragmentOut {
-    return shade(plain_vertex(in), front, detail_color(in), read_detail(in, front));
+    let hollow = relief_hollow(in, front);
+    return shade(plain_vertex(in), front, detail_color(in, hollow), read_detail(in, front, hollow));
 }
 
 // Phase 75 (Vitrail) : transparence sans tri. Les objets transparents passent par
@@ -1623,7 +1625,7 @@ fn fs_oit_detail(in: DetailOut, @builtin(front_facing) front: bool) -> OitOut {
         discard;
     }
     let vertex = plain_vertex(in);
-    return add_transparent(vertex, shade(vertex, front, detail_color(in), read_detail(in, front)));
+    return add_transparent(vertex, shade(vertex, front, detail_color(in, no_hollow()), read_detail(in, front, no_hollow())));
 }
 
 /// Voile (phase 183) : couleur unie de l'objet, aucune carte ni lumière à chercher.
@@ -1704,10 +1706,12 @@ struct Detail {
     roughness: f32,
     occlusion: f32,
     emissive: vec3<f32>,
+    // Part du soleil qui atteint le fond du relief.
+    sun: f32,
 };
 
 fn plain_detail() -> Detail {
-    return Detail(vec4<f32>(1.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0, 1.0, 1.0, vec3<f32>(0.0));
+    return Detail(vec4<f32>(1.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0, 1.0, 1.0, vec3<f32>(0.0), 1.0);
 }
 
 fn plain_vertex(in: DetailOut) -> VertexOut {
@@ -1722,23 +1726,26 @@ fn place_uv(in: DetailOut, map: u32) -> vec2<f32> {
     return vec2<f32>(dot(u.xyz, uv), dot(v.xyz, uv));
 }
 
-fn detail_color(in: DetailOut) -> vec4<f32> {
-    return textureSample(base_texture, base_sampler, place_uv(in, 0u));
+//#relief
+
+fn detail_color(in: DetailOut, hollow: Hollow) -> vec4<f32> {
+    return read_map(base_texture, in, 0u, hollow);
 }
 
 // Appelé en flot de contrôle uniforme (dérivées).
-fn read_detail(in: DetailOut, front: bool) -> Detail {
+fn read_detail(in: DetailOut, front: bool, hollow: Hollow) -> Detail {
     var d: Detail;
-    let relief = textureSample(normal_texture, base_sampler, place_uv(in, 1u)).xy * 2.0 - 1.0;
+    let relief = read_map(normal_texture, in, 1u, hollow).xy * 2.0 - 1.0;
     // Sans carte de relief, l'image liée est toute blanche.
     let bump = select(vec2<f32>(0.0), relief, material.factors.z != 0.0);
-    let surface_tex = textureSample(surface_texture, base_sampler, place_uv(in, 2u)).rgb;
-    let glow = textureSample(emissive_texture, base_sampler, place_uv(in, 3u)).rgb;
+    let surface_tex = read_map(surface_texture, in, 2u, hollow).rgb;
+    let glow = read_map(emissive_texture, in, 3u, hollow).rgb;
     d.color = in.color;
     d.metallic = material.factors.x * surface_tex.b;
     d.roughness = material.factors.y * surface_tex.g;
     d.occlusion = 1.0 + material.factors.w * (surface_tex.r - 1.0);
     d.emissive = material.glow.rgb * glow;
+    d.sun = hollow.sun;
     // Le z est déduit : les formats compressés de relief ne gardent que x et y.
     let z = sqrt(max(1.0 - dot(bump, bump), 0.0));
     let xy = bump * material.factors.z;
@@ -1959,6 +1966,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) {
         shadow = sun_shadow_over(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy, footprint)
             * cloud_shadow(in.world_pos);
+        if RELIEF {
+            shadow *= d.sun;
+        }
     }
     var diffuse = sun_parts.diffuse * shadow;
     if toon {

@@ -562,6 +562,8 @@ fn corrected(p: vec3<f32>, n: vec3<f32>, pixel: vec2<i32>) -> vec3<f32> {
 // Couleur du point touché `hp`. `shine` : brillance jusqu'où l'image suffit, puis à partir d'où
 // tout est calculé.
 fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>, shine: vec2<f32>) -> vec3<f32> {
+    var seen = vec3<f32>(0.0);
+    var share = 1.0;
     let clip = params.view_proj * vec4<f32>(hp, 1.0);
     if clip.w > 0.0 {
         let ndc = clip.xyz / clip.w;
@@ -574,13 +576,15 @@ fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>, shine:
             // dépend pas de l'endroit d'où on le regarde (ni métal ni reflet rasant).
             let shines = max(s.r, max(s.g, s.b));
             if sd < 1.0 && shines < shine.y && distance(world_at(suv, sd), hp) < 0.05 + 0.02 * hit.t {
-                let seen = textureLoad(hdr_tex, sp, 0).rgb + corrected(hp, normalize(textureLoad(normal_tex, sp, 0).xyz), sp);
+                seen = textureLoad(hdr_tex, sp, 0).rgb + corrected(hp, normalize(textureLoad(normal_tex, sp, 0).xyz), sp);
                 if shines <= shine.x {
                     return seen;
                 }
-                return mix(seen, shade(hp, d, hit), (shines - shine.x) / (shine.y - shine.x));
+                share = (shines - shine.x) / (shine.y - shine.x);
             }
         }
     }
-    return shade(hp, d, hit);
+    // Un seul appel : le compilateur recopie tout l'éclairage à chaque endroit qui le demande,
+    // et le calcul entier ralentit, même là où il ne sert pas.
+    return mix(seen, shade(hp, d, hit), share);
 }
