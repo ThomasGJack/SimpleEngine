@@ -366,7 +366,6 @@ Elle est produite à partir du moteur : 810 outils, en 76 groupes. La colonne «
 | `select_entities` | read | Sélectionne plusieurs objets dans l'éditeur (`ids`, le premier est l'objet principal de l'inspecteur ; liste vide : rien) |
 | `select_entity` | read | Sélectionne une entité dans l'éditeur (hiérarchie + inspecteur), pour montrer à l'utilisateur de quoi on parle |
 | `set_snap` | read | Aimant des déplacements à la souris de l'utilisateur : `on`, pas de la `grid` en mètres (défaut 0,25), pas de rotation `angle` en degrés (défaut 15), `surfaces` : un objet déplacé se pose sur ce qui est sous la souris |
-| `set_view_quality` | read | Qualité de l'image dans l'éditeur, sur cet ordinateur seulement : `scene` pour la vue où l'on se promène et construit, `play` pour l'essai (Jouer, Jouer à plusieurs) |
 | `ungroup_entities` | scenes | Détache tout ce que contiennent ces groupes et supprime les groupes vides ; les objets restent en place |
 
 ## Électricité
@@ -408,6 +407,7 @@ Elle est produite à partir du moteur : 810 outils, en 76 groupes. La colonne «
 | `pause` | run | Met la simulation en pause |
 | `run` | run | Lance la simulation (logique à pas fixe, scripts) |
 | `screenshot` | read | Capture d'écran PNG de la scène |
+| `set_view_quality` | read | Qualité de l'image dans l'éditeur, sur cet ordinateur seulement : `scene` pour la vue où l'on se promène et construit, `play` pour l'essai (Jouer, Jouer à plusieurs) |
 | `sim_lod_config` | run | LOD de simulation : lit ou change les réglages (sans argument : lecture) |
 | `step` | run | En pause : exécute exactement `n` ticks logiques (défaut 1, max 10000) puis rend la main |
 | `stop` | run | Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur |
