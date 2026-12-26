@@ -1002,7 +1002,7 @@ impl HybridTracer {
         let params = self.trace_params(
             f,
             g.size,
-            1,
+            1 | (u32::from(scene.tlas.any_moving) << 6),
             [0.0, 1.0, 0.0, f.lod_gap],
             [g.size.0, g.size.1, scene.lamps.count, rays],
         );
@@ -1060,7 +1060,8 @@ impl HybridTracer {
             | (u32::from(req.half_resolution) << 2)
             | (u32::from(req.smooth_only) << 3)
             | (u32::from(req.half_resolution) << 4)
-            | (u32::from(req.bounce) << 5);
+            | (u32::from(req.bounce) << 5)
+            | (u32::from(scene.tlas.any_moving) << 6);
         self.write_lamps(gpu, scene.lamps);
         let params = self.trace_params(
             f,

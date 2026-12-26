@@ -335,7 +335,7 @@ impl Renderer3d {
                     source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
                 });
                 RtState {
-                    tracer: RayTracer::new(support.vertex_return),
+                    tracer: RayTracer::new(device.clone(), support.vertex_return),
                     module,
                     layouts: (plain, morph, glass),
                     pipelines: Vec::new(),
