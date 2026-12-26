@@ -60,15 +60,6 @@ const STAY_TICKS: u8 = 10;
 const CREEP: (f32, f32) = (20.0, 8.0);
 /// Un appui qui bouge de plus de 1 cm ou de 5° libère ce qu'il portait.
 const SUPPORT: (f32, f32) = (0.01, 0.999);
-/// … sauf s'il le touche encore et n'a fait que ramper : moins de 5 cm et de 10°. Sans cela, un
-/// seul éclat qui tremble remet tout son tas en mouvement, de proche en proche.
-const SLIDE: (f32, f32) = (0.05, 0.996);
-/// Un morceau calé qui tremble sans quitter cette place ([`SLIDE`]) pendant ce nombre de ticks ne
-/// va nulle part : le calcul le renvoie d'un appui à l'autre, un vrai gravat serait arrêté.
-const WEDGED: u16 = 60;
-/// Un morceau enfoncé de plus que cela (m) dans un voisin n'est pas figé là, ou repart : figé, il
-/// le presserait comme un coin, de bien plus que son poids.
-const SUNK: f64 = 0.01;
 /// Un morceau tombé si bas a quitté la scène.
 const ABYSS: f32 = -2000.0;
 /// Un morceau plus loin que cela de son objet (m) disparaît : le réseau ne décrit pas plus loin.
@@ -132,8 +123,6 @@ struct Rest {
     ticks: u8,
     /// Ticks de suite passés à remuer lentement, sans tomber. Voir [`CREEP`].
     slow: u16,
-    /// Pose et ticks passés sans s'en éloigner de plus de [`SLIDE`]. Voir [`WEDGED`].
-    around: (DVec3, Quat, u16),
     /// Appuis au moment où le morceau s'est figé, avec leur place.
     supports: Option<Vec<(rp::ColliderHandle, DVec3, Quat)>>,
     /// Déjà posé quand l'état a été remis (partie reprise, annulation) : figé là où il est, ses
@@ -2043,99 +2032,25 @@ fn sleepy(world: &World) -> bool {
         .is_none_or(|c| c.sleep)
 }
 
-/// Solides juste sous un morceau ou contre ses côtés : ceux qu'il touche s'il bouge de [`UNDER`]
-/// vers eux. Un morceau calé de travers ne tient parfois que par le côté.
-fn around(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<(rp::ColliderHandle, DVec3, Quat)> {
+/// Solides juste sous un morceau : ceux qui le touchent s'il descend de [`UNDER`].
+fn under(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<(rp::ColliderHandle, DVec3, Quat)> {
     let world = physics.rapier();
     let Some(c) = world.colliders.get(own) else {
         return Vec::new();
     };
+    let mut at = *c.position();
+    at.translation.y -= f64::from(UNDER);
     let filter = rp::QueryFilter::default()
         .exclude_collider(own)
         .exclude_sensors()
         .groups(c.collision_groups());
-    let step = f64::from(UNDER);
-    let mut found: Vec<(rp::ColliderHandle, DVec3, Quat)> = Vec::new();
-    for (x, y, z) in [
-        (0.0, -step, 0.0),
-        (step, 0.0, 0.0),
-        (-step, 0.0, 0.0),
-        (0.0, 0.0, step),
-        (0.0, 0.0, -step),
-    ] {
-        let mut at = *c.position();
-        at.translation += rp::Vector::new(x, y, z);
-        for (handle, other) in world.intersect_shape(at, c.shape(), filter) {
-            if !found.iter().any(|(h, ..)| *h == handle) {
-                let (p, q) = place(other.position());
-                found.push((handle, p, q));
-            }
-        }
-    }
-    found
-}
-
-/// Part de sa vitesse que `striker` donne à un morceau de masse `mass` (kg) en l'emportant avec
-/// lui : 1 pour ce que rien n'arrête (véhicule mû par le jeu), presque 0 pour un éclat contre une
-/// dalle.
-fn weight_against(physics: &Physics3d, striker: rp::ColliderHandle, mass: f64) -> f32 {
-    let world = physics.rapier();
-    let body = world
-        .colliders
-        .get(striker)
-        .and_then(rp::Collider::parent)
-        .and_then(|b| world.bodies.get(b))
-        .filter(|b| b.is_dynamic());
-    body.map_or(1.0, |b| single(b.mass() / (b.mass() + mass).max(1e-9)))
-}
-
-/// Solides qui portent ou calent un morceau : ceux qui le touchent, sans ce qui repose sur lui.
-fn holding(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<rp::ColliderHandle> {
-    physics
-        .rapier()
-        .contact_pairs_with(own)
-        .filter_map(|pair| {
-            // La normale va du premier solide vers le second.
-            let (other, side) = if pair.collider1 == own {
-                (pair.collider2, -1.0)
-            } else {
-                (pair.collider1, 1.0)
-            };
-            let (mut push, mut up) = (0.0, 0.0);
-            for m in pair.manifolds() {
-                let impulse: rp::Real = m.points.iter().map(|p| p.data.impulse).sum();
-                push += impulse;
-                up += side * m.data.normal.y * impulse;
-            }
-            (push > 0.0 && up > -0.5 * push).then_some(other)
+    world
+        .intersect_shape(at, c.shape(), filter)
+        .map(|(handle, c)| {
+            let (p, q) = place(c.position());
+            (handle, p, q)
         })
         .collect()
-}
-
-/// Écart (m) entre un morceau et un solide, négatif s'ils se recouvrent. `None` au-delà de
-/// [`UNDER`].
-fn gap(physics: &Physics3d, own: rp::ColliderHandle, solid: &rp::Collider) -> Option<f64> {
-    let c = physics.rapier().colliders.get(own)?;
-    se_physics::rapier3d::parry::query::contact(
-        c.position(),
-        c.shape(),
-        solid.position(),
-        solid.shape(),
-        f64::from(UNDER),
-    )
-    .ok()
-    .flatten()
-    .map(|c| c.dist)
-}
-
-/// `solid` porte-t-il encore le morceau, sans s'y enfoncer ? Jamais vrai d'un plateau mû par le
-/// jeu (ascenseur, porte) : ce qu'il porte repart dès qu'il bouge.
-fn still_under(physics: &Physics3d, own: rp::ColliderHandle, solid: &rp::Collider) -> bool {
-    let driven = solid
-        .parent()
-        .and_then(|b| physics.rapier().bodies.get(b))
-        .is_some_and(rp::RigidBody::is_kinematic);
-    !driven && gap(physics, own, solid).is_some_and(|d| d > -SUNK)
 }
 
 /// Fige les morceaux qui ne vont plus nulle part et libère ceux qui perdent un appui ou
@@ -2180,26 +2095,20 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
                     })
             };
             if std::mem::take(&mut rest.laid) {
-                rest.supports = Some(around(physics, own));
+                rest.supports = Some(under(physics, own));
             }
             if let Some(supports) = &rest.supports {
                 let lost = supports.is_empty()
                     || supports.iter().any(|(c, at, turn)| {
-                        physics.rapier().colliders.get(*c).is_none_or(|solid| {
-                            let now = place(solid.position());
-                            moved(now, (*at, *turn), SUPPORT)
-                                && (moved(now, (*at, *turn), SLIDE)
-                                    || !still_under(physics, own, solid))
-                        })
+                        physics
+                            .rapier()
+                            .colliders
+                            .get(*c)
+                            .is_none_or(|c| moved(place(c.position()), (*at, *turn), SUPPORT))
                     });
-                let struck = |c| {
-                    let speed = speed_of(physics, c);
-                    speed > TOUCH && speed * weight_against(physics, c, body.mass()) > 0.5 * TOUCH
-                };
-                if lost || touching().any(struck) {
+                if lost || touching().any(|c| speed_of(physics, c) > TOUCH) {
                     rest.supports = None;
                     rest.ticks = 0;
-                    rest.around.2 = 0;
                     if let Some(body) = physics.rapier_mut().bodies.get_mut(handle) {
                         body.set_body_type(rp::RigidBodyType::Dynamic, true);
                     }
@@ -2221,12 +2130,7 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             let half_angle = (0.5 * STAY / radius).min(0.028) * wide;
             // Développement du cosinus : même résultat sur toutes les machines.
             let limits = (STAY * wide, 1.0 - 0.5 * half_angle * half_angle);
-            if moved(now, (rest.around.0, rest.around.1), SLIDE) {
-                rest.around = (now.0, now.1, 0);
-            }
-            rest.around.2 = rest.around.2.saturating_add(1);
-            let wedged = rest.around.2 >= WEDGED;
-            if !wedged && moved(now, (rest.place, rest.turn), limits) {
+            if moved(now, (rest.place, rest.turn), limits) {
                 (rest.place, rest.turn) = now;
                 rest.ticks = 0;
                 continue;
@@ -2237,27 +2141,11 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             } else {
                 2 * STAY_TICKS
             };
-            if (rest.ticks < needed && !wedged)
-                || basins.is_some_and(|b| b.near(now.0.as_vec3(), 1.0))
-            {
+            if rest.ticks < needed || basins.is_some_and(|b| b.near(now.0.as_vec3(), 1.0)) {
                 continue;
             }
-            let supports: Vec<rp::ColliderHandle> = holding(physics, own);
+            let supports: Vec<rp::ColliderHandle> = touching().collect();
             if supports.is_empty() || supports.iter().any(|c| speed_of(physics, *c) > TOUCH) {
-                continue;
-            }
-            let sunk = |c: rp::ColliderHandle| {
-                let solid = physics.rapier().colliders.get(c);
-                let mobile = |s: &&rp::Collider| {
-                    let body = s.parent().and_then(|b| physics.rapier().bodies.get(b));
-                    body.is_some_and(rp::RigidBody::is_dynamic)
-                };
-                solid
-                    .filter(mobile)
-                    .and_then(|s| gap(physics, own, s))
-                    .is_some_and(|d| d < -SUNK)
-            };
-            if rest.ticks < needed && rest.around.2 < 2 * WEDGED && touching().any(sunk) {
                 continue;
             }
             rest.supports = Some(
@@ -2347,8 +2235,6 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
     let mut total = Load::default();
     let mut points: Vec<(Vec3, f32)> = Vec::new();
     let mut burden = Burden::new(world);
-    // Le plus fort appui tel que mesuré, et ce que des morceaux posés pressent de trop.
-    let (mut measured, mut wedge) = (Vec3::ZERO, Vec3::ZERO);
     for pair in world.contact_pairs_with(own) {
         let first = pair.collider1 == own;
         let other = if first {
@@ -2387,16 +2273,11 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
         if here.is_empty() {
             continue;
         }
-        let raw = force;
         let force = force * single(burden.share(own, other, f64::from(force.length())));
         if dynamic {
-            if raw.dot(from_v(world.gravity)) > 0.0 {
-                wedge += raw * single(burden.excess(other, f64::from(raw.length())));
-            }
             // Un objet mobile est pris entre ses appuis : c'est le plus fort qui compte.
             if force.length_squared() > total.force.length_squared() {
                 total.force = force;
-                measured = raw;
                 points = here;
             }
         } else {
@@ -2407,11 +2288,6 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
     let weight: f32 = points.iter().map(|p| p.1).sum();
     if weight <= 0.0 {
         return None;
-    }
-    // L'appui d'en face renvoie aussi ce trop-plein : il ne vient d'aucun poids.
-    if wedge != Vec3::ZERO {
-        let real = measured.length() + wedge.dot(measured.normalize_or_zero()).min(0.0);
-        total.force = total.force.clamp_length_max(real.max(0.0));
     }
     total.point = points.iter().map(|(p, w)| *p * *w).sum::<Vec3>() / weight;
     total.spread = points

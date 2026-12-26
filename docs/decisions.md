@@ -2038,10 +2038,6 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Objets creux | Leur masse est celle des parois (masse volumique moyenne posée à la création) ; leurs éclats gardent celle de la matière | Une caisse pesait 200 kg et cassait sous deux autres |
 | Beaucoup d'objets cassés au même tick | Le budget de débris est partagé entre les objets soufflés (16 morceaux au moins chacun) et appliqué avant le pas de physique | 19 murs : 3 800 morceaux créés pour en garder 800, 600 ms ; 87 ms ensuite |
 | Annonce d'une cassure | `on_break` une fois par objet, de nouveau après réparation ; un objet brisé porte `Rubble`, plus `Breakable` | Un script compte des objets, pas des coups ; `world.query("Rubble")` retrouve les brisés |
-| Repos des gravats | Un morceau posé supporte qu'un appui rampe de 5 cm sous lui tant qu'il le touche sans s'y enfoncer de plus de 1 cm ; un morceau calé qui reste 3 s dans 5 cm et 10° est posé, même s'il tremble ; ce qui repose sur lui n'est pas un appui | Sur 32 effondrements (endroit et tick différents), des morceaux bougeaient encore à 40 s dans 20 tas aucun désormais. Un plateau mû par le jeu libère toujours ce qu'il porte au bout de 1 cm |
-| Choc qui réveille un gravat posé | Jugé à la vitesse qu'il lui donnerait en l'emportant (0,25 m/s), donc selon les deux masses, et non à la seule vitesse de ce qui le touche | Un éclat de 200 kg qui tremblait réveillait une dalle de plusieurs tonnes toutes les secondes, et le tas avec elle |
-| Gravat enfoncé dans un voisin | Pas figé tant que ce voisin est mobile, 6 s au plus ; figé sans attendre si le voisin est déjà posé | Le calcul ne sait pas toujours les séparer : il tremblait sans fin contre un morceau qui ne bougerait plus |
-| Poussée d'un gravat posé | Comptée au plus 1,5 fois son poids quand on juge si un élément tombé casse | Figé de travers dans un tas, il presse comme un coin : 25 kN pour 6 kN de poids. Une ruine cassait ainsi une poutre juste après un redémarrage |
 
 ## Petits jeux 2D : menus, pause et parties enregistrées (chasse aux bugs) — 2026-12-22
 

@@ -49,21 +49,6 @@ impl<'a> Burden<'a> {
         (MARGIN * most / force.max(1e-9)).min(1.0)
     }
 
-    /// Part de `force` (N) qu'un morceau posé, donc figé, exerce sans l'avoir : pris de travers
-    /// dans un tas, il presse ce qu'il touche comme un coin, bien au-delà de son poids. 0 pour
-    /// tout autre solide.
-    pub(crate) fn excess(&mut self, c: rp::ColliderHandle, force: f64) -> f64 {
-        let laid = self
-            .world
-            .colliders
-            .get(c)
-            .and_then(rp::Collider::parent)
-            .filter(|b| self.world.bodies.get(*b).is_some_and(|b| b.is_fixed()));
-        laid.map_or(0.0, |body| {
-            (1.0 - MARGIN * self.weight(body, 0) / force.max(1e-9)).max(0.0)
-        })
-    }
-
     /// Poids (N) de `handle` et de ce qui repose sur lui.
     fn weight(&mut self, handle: rp::RigidBodyHandle, depth: u32) -> f64 {
         if let Some(known) = self.known.get(&handle) {
