@@ -23,6 +23,8 @@ struct Pass {
 @group(0) @binding(5) var<storage, read_write> tracks: array<u32>;
 @group(0) @binding(6) var<storage, read_write> grid: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read> bones: array<mat4x4<f32>>;
+// La grille, seulement lue : une lecture atomique ne passe pas par la mémoire proche de la carte.
+@group(0) @binding(6) var<storage, read> sorted: array<u32>;
 // La mémoire de `state`, seulement lue : les pièces montrées ne s'attendent pas l'une l'autre.
 @group(0) @binding(4) var<storage, read> laid: array<vec4<f32>>;
 @group(1) @binding(0) var<storage, read_write> vertices: array<f32>;
@@ -1055,6 +1057,11 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
 
 fn cell_of(p: vec3<f32>) -> vec3<i32> { return vec3<i32>(floor(p / CELL)); }
 
+/// Mots d'un point rangé : sa place, puis le suivant de sa case.
+const NODE: u32 = 4u;
+/// Mots d'un repère de la peau : son sommet, un de ses triangles, sa place au repos.
+const SEED: u32 = 5u;
+
 fn bucket(c: vec3<i32>, mask: u32) -> u32 {
     let k = bitcast<vec3<u32>>(c);
     return ((k.x * 73856093u) ^ (k.y * 19349663u) ^ (k.z * 83492791u)) & mask;
@@ -1072,14 +1079,18 @@ fn clear(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l
 
 fn insert(base: u32, mask: u32, p: vec3<f32>, i: u32) {
     let head = atomicExchange(&grid[base + bucket(cell_of(p), mask)], i);
-    atomicStore(&grid[base + mask + 1u + i], head);
+    let at = base + mask + 1u + i * NODE;
+    atomicStore(&grid[at], bitcast<u32>(p.x));
+    atomicStore(&grid[at + 1u], bitcast<u32>(p.y));
+    atomicStore(&grid[at + 2u], bitcast<u32>(p.z));
+    atomicStore(&grid[at + 3u], head);
 }
 
 @compute @workgroup_size(64)
 fn insert_seeds(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let u = unit(g, l);
     if !u.on { return; }
-    let v = data[recs[u.rec + B_SEEDS] + u.i * 2u];
+    let v = data[recs[u.rec + B_SEEDS] + u.i * SEED];
     insert(recs[u.rec + B_GRID], recs[u.rec + B_GRID_MASK], state[recs[u.rec + B_STATE] + v].xyz, u.i);
 }
 
@@ -1095,7 +1106,6 @@ struct Found {
     away: f32,
 };
 
-/// Repère de peau le plus proche ; `far_from` : seulement d'un autre membre que ce point.
 /// La `k`-ième des 27 cases autour de `p`, les plus proches d'abord.
 fn cell_around(p: vec3<f32>, k: i32) -> vec3<i32> {
     let c = cell_of(p);
@@ -1110,62 +1120,67 @@ fn cell_away(p: vec3<f32>, c: vec3<i32>) -> f32 {
     return length(max(max(low - p, p - low - CELL), vec3(0.0))) - 1e-5;
 }
 
-fn seek_skin(p: vec3<f32>, body: u32, other: bool, far_from: vec3<f32>) -> Found {
-    let base = recs[body + B_GRID];
-    let mask = recs[body + B_GRID_MASK];
-    let seeds = recs[body + B_SEEDS];
-    let positions = recs[body + B_STATE];
-    let rest = recs[body + B_REST];
-    var best = CELL;
-    var found = NONE;
-    for (var k = 0; k < 27; k++) {
-        let c = cell_around(p, k);
-        if cell_away(p, c) > best { continue; }
-        var i = atomicLoad(&grid[base + bucket(c, mask)]);
-        for (var turns = 0; i != NONE && turns < 256; turns++) {
-            let v = data[seeds + i * 2u];
-            let d = distance(state[positions + v].xyz, p);
-            if d < best || (d <= best && i < found) {
-                if !other || distance(vec(rest + v * 6u), far_from) > APART {
-                    best = d;
-                    found = i;
-                }
-            }
-            i = atomicLoad(&grid[base + mask + 1u + i]);
-        }
-    }
-    if found == NONE { return Found(NONE, 0.0); }
-    var c2: Close;
-    c2.face = data[seeds + found * 2u + 1u];
-    for (var k = 0; k < 3; k++) { c2 = walk_skin(p, c2.face, body, 0.0); }
-    return Found(c2.face, distance(c2.at, p));
+/// Où chercher : la grille, et pour écarter les points voisins au repos, leurs places de repos
+/// (premier mot, écart d'un point au suivant) et jusqu'où ils sont voisins de `here`.
+struct Search {
+    base: u32,
+    mask: u32,
+    rest: u32,
+    stride: u32,
+    here: vec3<f32>,
+    apart: f32,
+};
+
+/// Le point rangé `i` n'est pas un voisin au repos.
+fn stranger(s: Search, i: u32) -> bool {
+    return distance(vec(s.rest + i * s.stride), s.here) > s.apart;
 }
 
-/// Sommet de tissu le plus proche ; `own` : celui qui cherche, dont les voisins sont écartés.
-fn seek_cloth(p: vec3<f32>, other: u32, own: u32, reach: f32, apart: f32) -> u32 {
-    let base = recs[other + R_GRID];
-    let mask = recs[other + R_GRID_MASK];
-    let positions = at_x(other, 0u);
-    var here = vec3(0.0);
-    if own != NONE { here = rest_of(other, own).xyz; }
+/// Point rangé le plus proche de `p`, à moins de `reach` (au plus `CELL`) ; à égalité, le premier.
+fn closest(s: Search, p: vec3<f32>, reach: f32) -> u32 {
+    let points = s.base + s.mask + 1u;
     var best = reach;
     var found = NONE;
     for (var k = 0; k < 27; k++) {
         let c = cell_around(p, k);
         if cell_away(p, c) > best { continue; }
-        var i = atomicLoad(&grid[base + bucket(c, mask)]);
+        var i = sorted[s.base + bucket(c, s.mask)];
         for (var turns = 0; i != NONE && turns < 256; turns++) {
-            let d = distance(state[positions + i].xyz, p);
-            if d < best || (d <= best && i < found) {
-                if own == NONE || distance(rest_of(other, i).xyz, here) > apart {
-                    best = d;
-                    found = i;
-                }
+            let to = points + i * NODE;
+            let there = vec3(sorted[to], sorted[to + 1u], sorted[to + 2u]);
+            let after = sorted[to + 3u];
+            let d = distance(bitcast<vec3<f32>>(there), p);
+            if (d < best || (d <= best && i < found)) && (s.apart <= 0.0 || stranger(s, i)) {
+                best = d;
+                found = i;
             }
-            i = atomicLoad(&grid[base + mask + 1u + i]);
+            i = after;
         }
     }
     return found;
+}
+
+/// Repère de peau le plus proche ; `other` : seulement d'un autre membre que `far_from`, au repos.
+fn seek_skin(p: vec3<f32>, body: u32, other: bool, far_from: vec3<f32>) -> Found {
+    let seeds = recs[body + B_SEEDS];
+    let apart = select(0.0, APART, other);
+    let found = closest(
+        Search(recs[body + B_GRID], recs[body + B_GRID_MASK], seeds + 2u, SEED, far_from, apart), p, CELL,
+    );
+    if found == NONE { return Found(NONE, 0.0); }
+    var c: Close;
+    c.face = data[seeds + found * SEED + 1u];
+    for (var k = 0; k < 3; k++) { c = walk_skin(p, c.face, body, 0.0); }
+    return Found(c.face, distance(c.at, p));
+}
+
+/// Sommet de tissu le plus proche ; `own` : celui qui cherche, dont les voisins sont écartés.
+fn seek_cloth(p: vec3<f32>, other: u32, own: u32, reach: f32, apart: f32) -> u32 {
+    var here = vec3(0.0);
+    if own != NONE { here = rest_of(other, own).xyz; }
+    return closest(
+        Search(recs[other + R_GRID], recs[other + R_GRID_MASK], recs[other + R_REST], 4u, here, apart), p, reach,
+    );
 }
 
 fn first_panel(mesh: u32, i: u32) -> u32 {
