@@ -171,7 +171,7 @@ pub(super) fn make_pipeline(
 }
 
 /// Pipeline transparent de Vitrail (phase 75) : un échantillon, sans profondeur attachée,
-/// faces arrière comprises.
+/// faces arrière comprises si `cull_mode` ne les écarte pas.
 pub(super) fn make_oit_pipeline(
     device: &wgpu::Device,
     label: &str,
@@ -179,6 +179,7 @@ pub(super) fn make_oit_pipeline(
     (shader, vs_entry): (&wgpu::ShaderModule, &str),
     skinned: bool,
     fragment: Option<wgpu::FragmentState<'_>>,
+    cull_mode: Option<wgpu::Face>,
 ) -> RenderPipeline {
     let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
     let buffers = &vertex_buffers(skinned, detail);
@@ -196,7 +197,7 @@ pub(super) fn make_oit_pipeline(
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
+                cull_mode,
                 ..Default::default()
             },
             depth_stencil: None,
@@ -328,7 +329,17 @@ pub(super) fn add_pbr_set(
                     compilation_options,
                     targets: &crate::three::vitrail::oit_targets(),
                 });
-                make_oit_pipeline(&device, label, &layout, (&shader, vs), skinned, fragment)
+                // La face avant d'un voile vaut pour les deux : voir `fs_veil`.
+                let cull = veil.then_some(wgpu::Face::Back);
+                make_oit_pipeline(
+                    &device,
+                    label,
+                    &layout,
+                    (&shader, vs),
+                    skinned,
+                    fragment,
+                    cull,
+                )
             } else {
                 let targets =
                     scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);

@@ -53,6 +53,8 @@ struct Loaded {
     reach: Vec<f32>,
     /// Point de chaque forme que montre son nom.
     heart: Vec<Vec3>,
+    /// Couleur principale de chaque forme.
+    color: Vec<[f32; 4]>,
     used: u64,
 }
 
@@ -191,6 +193,24 @@ fn heart(solid: &Solid) -> Vec3 {
         .unwrap_or_default()
 }
 
+/// Couleur de la matière qui couvre le plus de triangles.
+fn color(solid: &Solid) -> [f32; 4] {
+    let most = solid.groups.iter().max_by_key(|(m, _)| m.indices.len());
+    most.map_or([0.5, 0.5, 0.5, 1.0], |(_, finish)| finish.look().0)
+}
+
+/// Le même aspect, vu en transparence : un voile, qui ne cherche ni ombre ni reflet.
+fn see_through(material: Option<MaterialOverride>, color: [f32; 4]) -> Option<MaterialOverride> {
+    Some(MaterialOverride {
+        shading: ShadingModel::Veil,
+        ..material.unwrap_or(MaterialOverride {
+            base_color: color,
+            roughness: 0.4,
+            ..MaterialOverride::default()
+        })
+    })
+}
+
 /// Couleur d'un temps du moteur.
 fn stroke_color(stroke: Stroke) -> [f32; 3] {
     match stroke {
@@ -280,6 +300,7 @@ impl WorksViews {
                     Loaded {
                         reach: works.models.iter().map(|m| reach(&m.sharp)).collect(),
                         heart: works.models.iter().map(|m| heart(&m.sharp)).collect(),
+                        color: works.models.iter().map(|m| color(&m.sharp)).collect(),
                         works,
                         sharp: Vec::new(),
                         swept: Vec::new(),
@@ -465,8 +486,8 @@ impl WorksViews {
             let tint = if dead {
                 [0.14, 0.13, 0.13, 1.0]
             } else if item.part == Part::Fan && blur == Blur::Swept {
-                // On voit à travers un ventilateur lancé.
-                [1.0, 1.0, 1.0, 0.3]
+                // On voit à travers un ventilateur lancé, qui a une dizaine de couches.
+                [1.0, 1.0, 1.0, 0.04]
             } else {
                 [1.0; 4]
             };
@@ -487,6 +508,9 @@ impl WorksViews {
                     roughness: 0.3,
                     ..MaterialOverride::default()
                 });
+            }
+            if blur == Blur::Ghost || tint[3] < 1.0 {
+                material = see_through(material, loaded.color[piece.shape]);
             }
             let sharp = loaded.sharp[piece.shape];
             let (id, rest) = match spares.get(item.name.as_str()) {
@@ -560,6 +584,7 @@ impl WorksViews {
                 body_at * at,
                 [1.0; 4],
                 Some(MaterialOverride {
+                    shading: ShadingModel::Veil,
                     base_color: [r, g, b, 0.35 + 0.6 * puff.strength],
                     emissive: [r, g, b].map(|c| c * glow * puff.strength),
                     roughness: 1.0,

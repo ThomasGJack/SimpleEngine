@@ -124,11 +124,16 @@ pub struct PreloadReport {
     pub upload_ms: f64,
 }
 
+/// Modèle de la scène, dessiné d'un bloc : comme [`load_model_data`], ses petits maillages réunis.
+pub(crate) fn load_scene_model(path: &Path) -> Result<ModelData, se_render::RenderError> {
+    load_model_data(path).map(ModelData::joined)
+}
+
 /// Décode en parallèle (fils de [`se_core::par_map`]) les modèles `paths`, dans l'ordre.
 /// Les textures passent par le cache des assets préparés s'il est actif.
 #[must_use]
 pub fn decode_models_parallel(paths: &[PathBuf]) -> Vec<Result<ModelData, se_render::RenderError>> {
-    se_core::par_map(paths, 1, |_, path| load_model_data(path))
+    se_core::par_map(paths, 1, |_, path| load_scene_model(path))
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -2767,7 +2772,7 @@ fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::Adva
 fn window_loader(
     renderer: &mut WindowRenderer,
 ) -> impl FnMut(&Path) -> Result<ModelId, se_render::RenderError> + '_ {
-    |path| load_model_data(path).and_then(|model| renderer.load_model(&model))
+    |path| load_scene_model(path).and_then(|model| renderer.load_model(&model))
 }
 
 /// Dessine la scène 3D du monde dans la fenêtre.
@@ -3489,7 +3494,7 @@ fn offscreen_frame<T>(
         sync_maille(&mut engine.world, models, gpu, three)?;
     }
     let mut load =
-        |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
+        |path: &Path| load_scene_model(path).and_then(|model| renderer.load_model(&model));
     models.watched_from = eye;
     let scene = collect_3d(
         &mut engine.world,

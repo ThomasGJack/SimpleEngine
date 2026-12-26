@@ -3042,6 +3042,9 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Bascule du bloc | 1° pour 56 N·m au point mort, au lieu de 70 dans le calcul 17 | Il montre 2,3 à 3,2°, la vidéo du mainteneur 2,6 à 2,9° : c'est elle qu'on vise |
 | Débit d'un choc | Le capot et les roues du modèle simple sont devenus des pièces qui s'arrachent : sept voitures qui cassent tout passaient de 18,9 à 21 Ko/s. Une liste d'objets n'envoie plus que ses éléments changés, la forme d'une pièce que personne ne touche reste au serveur, et l'orientation d'un objet à plus de 20 m part un tick sur deux, sauf s'il tourne vite. Au pire 19,6 Ko/s sur sept départs | La limite est de 20 Ko/s par joueur ; la relever aurait caché le problème |
 | Carrosserie transparente | Un voile (`ShadingModel::Veil`) éclairé par le ciel et le soleil seulement, avec son propre dessin ; il ne lance pas les reflets tracés des vitres | Chaque couche était éclairée en entier, pour une part invisible de l'image |
+| Un voile ne dessine que ses faces avant | Chacune compte pour deux ; pistons lancés, gaz et ventilateur sont des voiles aussi | Deux fois moins de couches à trier pour la même image, et plus aucun reflet tracé dans cette vue |
+| Voiture simple au repos | À plus de 8 m, droite et posée depuis 0,5 s, elle redevient un seul modèle : ses roues toutes rondes ne montrent pas leur tour | Les roues à part faisaient refaire les ombres à chaque image : +5,6 % sur cent voitures |
+| Petits maillages de même matière | Réunis à l'envoi au GPU (`ModelData::joined`), jusqu'à 8 000 sommets et 12 m | Un dessin par matière au lieu d'un par objet |
 | Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
 
 ## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25

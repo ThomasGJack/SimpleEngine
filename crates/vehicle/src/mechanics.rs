@@ -217,6 +217,12 @@ impl VehicleMechanics {
         self.section || self.exploded > 0.0 || self.focus.is_some()
     }
 
+    /// Capot fermé, rien de ces réglages ne se voit.
+    #[must_use]
+    pub fn is_hidden(&self) -> bool {
+        !(self.opens() || self.flow || self.labels || self.bench)
+    }
+
     /// Une panne ou une pièce démontée change peut-être la conduite ou le bruit.
     #[must_use]
     pub fn touches(&self) -> bool {

@@ -111,6 +111,33 @@ pub(super) struct CarModel {
     pub(super) rig: Rig,
     /// La lunette est montée sur le coffre : c'est un hayon.
     tailgate: bool,
+    /// Rien qu'une caisse, un capot et des roues toutes rondes : au repos, le modèle d'un bloc
+    /// donne la même image que ses pièces, que les roues tournent ou non.
+    pub(super) plain: bool,
+}
+
+/// Faire tourner `mesh` autour de l'axe X par `center` ne change pas son image.
+fn revolves(mesh: &MeshData, center: Vec3) -> bool {
+    /// Côtés au moins : en dessous, on verrait tourner les coins.
+    const SIDES: f32 = 24.0;
+    let mut rings: BTreeMap<[i32; 2], Vec<f32>> = BTreeMap::new();
+    for v in &mesh.vertices {
+        let p = Vec3::from(v.position) - center;
+        let radius = p.y.hypot(p.z);
+        if radius > 1e-3 {
+            let ring = [p.x, radius].map(|c| (c * 500.0).round() as i32);
+            rings.entry(ring).or_default().push(p.y.atan2(p.z));
+        }
+    }
+    let widest = std::f32::consts::TAU / SIDES + 1e-3;
+    mesh.detail.is_empty()
+        && !rings.is_empty()
+        && rings.into_values().all(|mut angles| {
+            angles.sort_by(f32::total_cmp);
+            let turn = |a: f32| a + std::f32::consts::TAU;
+            let around = angles.last().zip(angles.first()).map(|(l, f)| turn(*f) - l);
+            angles.windows(2).all(|w| w[1] - w[0] <= widest) && around.is_some_and(|a| a <= widest)
+        })
 }
 
 /// Dégâts tels qu'ils changent la forme.
@@ -348,12 +375,21 @@ impl CarModel {
             layout,
             rig: Rig::default(),
             tailgate,
+            plain: false,
         })
     }
 
     /// Le même, avec ses pièces mécaniques.
     pub(super) fn with_rig(mut self, rig: Rig) -> Self {
         self.rig = rig;
+        let none = Wreck::default();
+        self.plain = self.data.images.is_empty()
+            && self.pieces.iter().all(|p| match self.slot(p, &none) {
+                Some(Slot::Body) => true,
+                Some(Slot::Lid { glass, .. }) => !glass,
+                Some(Slot::Wheel(i)) => self.wheels[i].is_some_and(|w| revolves(&p.mesh, w.center)),
+                _ => false,
+            });
         self
     }
 
@@ -1039,5 +1075,26 @@ mod tests {
         assert!((front[0].x + 0.6).abs() < 1e-4 && (front[1].x - 0.6).abs() < 1e-4);
         assert!(front[0].z < -2.05);
         assert_eq!(car.axles.len(), 1);
+    }
+
+    /// Les roues rondes d'une voiture simple n'ont pas besoin de tourner à l'image ; des roues
+    /// carrées, si.
+    #[test]
+    fn a_simple_car_can_be_drawn_whole() {
+        let kind = se_vehicle::file::VehicleType::preset("propulsion").unwrap();
+        let glb = kind.default_glb();
+        let layout = Layout::of_glb(&glb).unwrap();
+        let data = ModelData::from_glb_bytes(&glb, "essai").unwrap();
+        let count = data.meshes.len();
+        let model = CarModel::new(data.clone(), layout, BTreeMap::new()).unwrap();
+        assert!(model.with_rig(Rig::of_glb(&glb)).plain);
+        // Une matière, un dessin.
+        let joined = data.joined();
+        let mut used: Vec<usize> = joined.meshes.iter().map(|m| m.material).collect();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(joined.meshes.len(), used.len());
+        assert!(joined.meshes.len() < count);
+        assert!(!car().with_rig(Rig::default()).plain);
     }
 }

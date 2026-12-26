@@ -72,6 +72,13 @@ const SHARDS_LIFE: f64 = 4.0;
 /// Feux simulés en volume au plus ; les autres sont en particules.
 const MAX_FIRES: usize = 2;
 
+/// Une voiture simple qui ne braque ni ne penche depuis ce temps (s), et au moins aussi loin (m),
+/// redevient un seul modèle : ses ombres et sa lumière ne se recalculent plus à chaque image.
+const REST: f32 = 0.5;
+const WHOLE_DISTANCE: f32 = 8.0;
+/// Moitié de l'angle (rad) d'un pixel : un écart plus petit ne se voit pas.
+const HALF_PIXEL: f32 = 0.0005;
+
 /// En deçà (m) du milieu d'une voiture, on la regarde de l'intérieur.
 const INSIDE: f32 = 1.6;
 
@@ -543,6 +550,22 @@ impl CarViews {
             &base,
             (&car.wheels, car.blades(), piloted.contains(&row.entity)),
         );
+        let own = world.get::<VehicleEquipment>(row.entity);
+        let own = own.unwrap_or(&self.plain);
+        let mechanics = world.get::<VehicleMechanics>(row.entity);
+        let gap = HALF_PIXEL * row.distance;
+        let rested = view.motion.rested(&vehicle.params, &car, gap);
+        if car.plain
+            && rested > REST
+            && row.distance > WHOLE_DISTANCE
+            && damage.is_none()
+            && view.wreck.is_none()
+            && mechanics.is_none_or(VehicleMechanics::is_hidden)
+            && view.mechanism.is_shut(own)
+        {
+            self.cars.insert(row.entity, view);
+            return Some((car.sockets, base.transform));
+        }
         let none = Wreck::default();
         let shown = view.wreck.as_ref();
         let wreck = shown.map_or(&none, |w| &w.0);
@@ -587,12 +610,9 @@ impl CarViews {
         let running = world
             .get::<VehicleLights>(row.entity)
             .is_some_and(|l| l.running);
-        let own = world.get::<VehicleEquipment>(row.entity);
-        let own = own.unwrap_or(&self.plain);
         let drive = engine::drive(world, row.entity, vehicle, own, &view.motion);
         view.motion.bench(drive.rolled, own.pace());
         let dt = view.motion.dt;
-        let mechanics = world.get::<VehicleMechanics>(row.entity);
         let hood = view.mechanism.hood.max(own.hood);
         let shown = (self.works).of(
             (world, row.entity, vehicle),

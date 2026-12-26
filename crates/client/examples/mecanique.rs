@@ -5,12 +5,16 @@
 //! cargo run --release -p client --example mecanique -- --banc [images] [LxH]
 //! ```
 //!
+//! `SE_DETAIL=1` ajoute à `--banc` la durée moyenne de chaque passe ; `SE_SEULE=100` ne mesure que
+//! les scènes dont le nom contient ce texte ; `SE_MODELE=autre.glb` donne un autre modèle aux voitures.
+//!
 //! `plan.json` est une liste de vues : `{"name": "boite", "car": "propulsion" ou un .glb, "rpm":
 //! 900, "gear": 3, "gas": 0.2, "kmh": 40, "steer": 0, "equipment": {…}, "mechanics": {…}, "eye":
 //! [x, y, z], "at": [x, y, z], "fov": 35, "seconds": 1, "film": 0}`. `film` : nombre d'images
 //! écrites à la suite, à 30 par seconde ; pendant le film, l'œil tourne de `orbit` degrés autour de
 //! `at`, et `open` écarte peu à peu les pièces.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -311,6 +315,8 @@ impl Studio {
         look(&mut engine.world, camera, shot);
         let mut models = SceneModels::new(self.assets.clone());
         let (mut cpu, mut gpu) = (Vec::new(), Vec::new());
+        // Une passe peut manquer sur une image : son temps compte alors pour rien.
+        let mut steps: BTreeMap<(&str, String), f64> = BTreeMap::new();
         for i in 0..90 + n {
             let start = Instant::now();
             self.frame(&mut engine, &mut models, f64::from(i) / FPS, None)?;
@@ -318,7 +324,21 @@ impl Studio {
             self.renderer.gpu().wait_idle()?;
             if i >= 90 {
                 cpu.push(spent);
-                gpu.push(f64::from(self.renderer.renderer_3d()?.profile().gpu_ms));
+                let profile = self.renderer.renderer_3d()?.profile();
+                gpu.push(f64::from(profile.gpu_ms));
+                for (side, list) in [("CPU", &profile.cpu_stages), ("GPU", &profile.passes)] {
+                    for step in list {
+                        *steps.entry((side, step.name.clone())).or_default() +=
+                            f64::from(step.ms) / f64::from(n);
+                    }
+                }
+            }
+        }
+        if std::env::var_os("SE_DETAIL").is_some() {
+            let profile = self.renderer.renderer_3d()?.profile();
+            println!("  objets : {}", profile.instances);
+            for ((side, name), ms) in steps.iter().filter(|s| *s.1 >= 0.005) {
+                println!("  {side} {name:<30}{ms:>10.3}");
             }
         }
         let median = |mut v: Vec<f64>| {
@@ -355,6 +375,7 @@ fn main() -> Result<()> {
             let mut studio = Studio::new(size(args.get(2), (1920, 1080))?)?;
             println!("{}", studio.renderer.gpu().adapter_summary());
             let shut = Shot {
+                model: std::env::var("SE_MODELE").ok(),
                 rpm: 3000.0,
                 gear: 3,
                 kmh: 40.0,
@@ -377,6 +398,7 @@ fn main() -> Result<()> {
                 equipment: hood.equipment.clone(),
                 ..far.clone()
             };
+            let only = std::env::var("SE_SEULE").ok();
             println!("{:<34}{:>12}{:>12}", "scène", "CPU (ms)", "GPU (ms)");
             for (name, cars, shot) in [
                 ("1 voiture fermée", 1, &shut),
@@ -386,6 +408,9 @@ fn main() -> Result<()> {
                 ("10 capots ouverts", 10, &ten),
                 ("100 voitures fermées", 100, &far),
             ] {
+                if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) {
+                    continue;
+                }
                 let (cpu, gpu) = studio.cost(cars, shot, n)?;
                 println!("{name:<34}{cpu:>12.3}{gpu:>12.3}");
             }

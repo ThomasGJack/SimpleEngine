@@ -1256,13 +1256,15 @@ struct Indirect {
 // Lumière indirecte d'une surface (objets et foules) : Lueur, sondes de GI ou ambiante, et
 // lumière du reflet.
 /// Voile presque transparent (phase 183) : ciel, soleil et reflet des bords, d'une formule.
-fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, roughness: f32) -> FragmentOut {
+fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, glow: vec3<f32>, roughness: f32) -> FragmentOut {
     let v = normalize(scene.camera_pos.xyz - world_pos);
     let n = select(normal, -normal, dot(normal, v) < 0.0);
     let sun = max(dot(n, normalize(-scene.light_dir.xyz)), 0.0) / PI;
-    let edge = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    // Un gaz ou une matière tout à fait mate n'a pas de reflet au bord.
+    let shine = select(1.0, 0.0, roughness >= 1.0);
+    let edge = shine * (0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0));
     let sky = scene.ambient.rgb * (0.75 + 0.25 * n.y);
-    let light = base.rgb * (sky + scene.light_color.rgb * sun) + sky * edge;
+    let light = base.rgb * (sky + scene.light_color.rgb * sun) + sky * edge + glow;
     return scene_out(light, base.a, n, roughness);
 }
 
@@ -1636,7 +1638,12 @@ fn fs_veil(in: VertexOut) -> OitOut {
         discard;
     }
     let o = load_override(in.material_index);
-    return add_transparent(in, veil(in.world_pos, normalize(in.normal), o.base_color * in.tint, o.params.y));
+    // La face de devant compte aussi pour celle de derrière, qui n'est pas dessinée : deux fois
+    // moins de couches à trier, pour la même opacité.
+    var base = o.base_color * in.tint;
+    let through = 1.0 - clamp(base.a, 0.0, 1.0);
+    base.a = 1.0 - through * through;
+    return add_transparent(in, veil(in.world_pos, normalize(in.normal), base, o.emissive.rgb, o.params.y));
 }
 
 fn add_transparent(in: VertexOut, shaded: FragmentOut) -> OitOut {

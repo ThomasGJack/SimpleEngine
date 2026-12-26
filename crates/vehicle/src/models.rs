@@ -166,8 +166,9 @@ fn write_objects(list: &[Object<'_>]) -> Vec<u8> {
     let mut accessors = Vec::new();
     let mut primitives = vec![Vec::new(); list.len()];
     let mut materials = Vec::new();
+    let mut colors: Vec<[f32; 4]> = Vec::new();
     let every = (list.iter().enumerate()).flat_map(|(i, o)| o.groups.iter().map(move |m| (i, m)));
-    for (index, (object, (mesh, color))) in every.enumerate() {
+    for (object, (mesh, color)) in every {
         if mesh.indices.is_empty() {
             continue;
         }
@@ -201,14 +202,20 @@ fn write_objects(list: &[Object<'_>]) -> Vec<u8> {
         accessors.push(json!({ "bufferView": pos_view, "componentType": 5126, "count": mesh.positions.len(), "type": "VEC3", "min": min, "max": max }));
         accessors.push(json!({ "bufferView": nrm_view, "componentType": 5126, "count": mesh.normals.len(), "type": "VEC3" }));
         accessors.push(json!({ "bufferView": idx_view, "componentType": 5125, "count": mesh.indices.len(), "type": "SCALAR" }));
+        // Une couleur, une matière : les pièces de même matière se dessinent ensemble.
+        let material = colors.iter().position(|c| *c == *color);
+        let material = material.unwrap_or_else(|| {
+            colors.push(*color);
         materials.push(json!({
-            "name": format!("couleur {index}"),
+            "name": format!("couleur {}", colors.len() - 1),
             "pbrMetallicRoughness": { "baseColorFactor": color, "metallicFactor": 0.0, "roughnessFactor": 0.7 }
         }));
+            colors.len() - 1
+        });
         primitives[object].push(json!({
             "attributes": { "POSITION": a, "NORMAL": a + 1 },
             "indices": a + 2,
-            "material": materials.len() - 1
+            "material": material
         }));
     }
     while !bin.len().is_multiple_of(4) {
@@ -523,41 +530,51 @@ fn round_wheel(place: &Part) -> Vec<(Mesh, [f32; 4])> {
     const SIDES: u32 = 32;
     let (half, radius) = (place.size.x * 0.5, place.size.y * 0.5);
     let (rim, deep) = (radius * 0.66, half * 0.75);
-    // Contour d'un demi-pneu, du milieu de la bande de roulement au bord de la jante.
+    // Contours, d'un bord à l'autre du pneu. Vers la voiture, le flanc et la jante sont plats :
+    // personne ne voit leur creux.
+    let out = place.center.x.signum();
     let tyre = [
-        (0.0, radius),
+        (-half, rim),
+        (-half, radius * 0.94),
+        (-half * 0.8, radius),
         (half * 0.8, radius),
         (half, radius * 0.94),
         (half, rim),
         (deep, rim),
     ];
-    let disc = [(deep, rim), (deep * 0.9, 0.0)];
+    let discs = [
+        [(-half, 0.0), (-half, rim)],
+        [(deep, rim), (deep * 0.9, 0.0)],
+    ];
+    let bands: [Vec<_>; 2] = [
+        tyre.windows(2).map(|w| (w[0], w[1])).collect(),
+        discs.iter().map(|d| (d[0], d[1])).collect(),
+    ];
     let mut groups = Vec::new();
-    for (outline, color) in [(&tyre[..], BLACK), (&disc[..], RIM)] {
+    for (bands, color) in bands.iter().zip([BLACK, RIM]) {
         let mut mesh = Mesh::default();
-        for side in [-1.0, 1.0] {
-            for pair in outline.windows(2) {
-                let ((x0, r0), (x1, r1)) = (pair[0], pair[1]);
-                // Le contour tourne autour de X : sa normale est à sa gauche.
-                let normal = Vec2::new(r0 - r1, x1 - x0).normalize_or(Vec2::Y);
-                let base = mesh.positions.len() as u32;
-                for k in 0..=SIDES {
-                    let (s, c) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
-                    for (x, r) in [(x0, r0), (x1, r1)] {
-                        let at = place.center + Vec3::new(side * x, r * c, r * s);
-                        mesh.positions.push(at.into());
-                        let n = Vec3::new(side * normal.x, normal.y * c, normal.y * s);
-                        mesh.normals.push(n.into());
-                    }
+        for &((x0, r0), (x1, r1)) in bands {
+            // Le contour tourne autour de X : sa normale est à sa gauche.
+            let normal = Vec2::new(r0 - r1, x1 - x0).normalize_or(Vec2::Y);
+            let base = mesh.positions.len() as u32;
+            for k in 0..=SIDES {
+                let (s, c) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+                for (x, r) in [(x0, r0), (x1, r1)] {
+                    let at = place.center + Vec3::new(out * x, r * c, r * s);
+                    mesh.positions.push(at.into());
+                    let n = Vec3::new(out * normal.x, normal.y * c, normal.y * s);
+                    mesh.normals.push(n.into());
                 }
-                for k in 0..SIDES {
-                    let a = base + k * 2;
-                    let (b, c, d) = (a + 1, a + 2, a + 3);
-                    mesh.indices.extend(if side < 0.0 {
-                        [a, b, c, b, d, c]
-                    } else {
-                        [a, c, b, b, c, d]
-                    });
+            }
+            for k in 0..SIDES {
+                let a = base + k * 2;
+                let (b, c, d) = (a + 1, a + 2, a + 3);
+                // Au centre d'un disque, deux des quatre coins se confondent.
+                let halves = [[a, c, b], [b, c, d]];
+                let flat = [r0 == 0.0, r1 == 0.0];
+                for ([a, b, c], _) in halves.into_iter().zip(flat).filter(|(_, flat)| !flat) {
+                    let turned = if out < 0.0 { [a, c, b] } else { [a, b, c] };
+                    mesh.indices.extend(turned);
                 }
             }
         }

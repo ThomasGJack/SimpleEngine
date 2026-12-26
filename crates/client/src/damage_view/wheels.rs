@@ -7,6 +7,7 @@ use se_core::blades::{BladeSpin, Blades};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_render::ModelInstance;
+use se_vehicle::hull::settle;
 use se_vehicle::occupants::OpenDoors;
 use se_vehicle::real::engine::likely_rpm;
 use se_vehicle::state::{FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_GROUNDED};
@@ -15,7 +16,7 @@ use se_vehicle::{
     Ground, RealCarParams, ShownDrive, VehicleKind, VehicleParams, VehicleState, WorldGround,
 };
 
-use super::pieces::Wheel;
+use super::pieces::{CarModel, Wheel};
 use crate::view3d::Scene3d;
 
 /// Roues posées sur le sol réel jusqu'à cette distance (m).
@@ -82,6 +83,7 @@ pub(super) struct Motion {
     /// Durée depuis l'image d'avant (s).
     pub(super) dt: f32,
     sway: Sway,
+    rest: f32,
 }
 
 /// Régime demandé, d'après l'état s'il est connu ici, sinon d'après ce qui se voit : un pilote à
@@ -126,6 +128,25 @@ impl Motion {
     /// Inclinaison de la caisse sur ses ressorts, en plus de celle du véhicule.
     pub(super) fn lean(&self) -> Mat4 {
         self.sway.matrix()
+    }
+
+    /// Depuis combien de temps (s) la caisse et les roues sont à moins de `gap` (m) de leur place
+    /// dans le modèle.
+    pub(super) fn rested(&mut self, params: &VehicleParams, car: &CarModel, gap: f32) -> f32 {
+        let wheels = || car.wheels.iter().flatten();
+        let sunk = settle(params, wheels().map(|w| (w.center.y, w.radius)));
+        let lean = self.lean();
+        let leans = [car.low, car.high]
+            .iter()
+            .any(|p| lean.transform_point3(*p).distance(*p) + sunk.abs() > gap);
+        let turns = |w: &Wheel| self.steer.abs() * w.radius > gap;
+        let moved = leans || wheels().take(2).any(turns) || self.sink.iter().any(|s| s.abs() > gap);
+        self.rest = if moved {
+            0.0
+        } else {
+            self.rest + self.dt.abs()
+        };
+        self.rest
     }
 
     /// Voiture au banc : les roues suivent `rolled` (rad), au ralenti `pace` de la mécanique.

@@ -355,6 +355,13 @@ impl Mechanism {
         self.advance_both((rig, rig), gear, params, drive, dt);
     }
 
+    /// Capot et coffre sont fermés, `gear` ne demande ni à les ouvrir, ni une carrosserie
+    /// transparente.
+    #[must_use]
+    pub fn is_shut(&self, gear: &VehicleEquipment) -> bool {
+        [self.hood, self.trunk, gear.hood, gear.trunk] == [0.0; 4] && !gear.cutaway
+    }
+
     /// Comme [`Self::advance`], avec les pièces de la voiture, puis celles de son moteur et de sa
     /// boîte.
     pub fn advance_both(
