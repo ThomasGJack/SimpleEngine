@@ -14,6 +14,7 @@ se_ecs.workspace = true
 se_physics.workspace = true
 se_world.workspace = true
 glam.workspace = true
+libm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 image.workspace = true

@@ -7022,6 +7022,7 @@ dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
  "image 0.25.9",
+ "libm",
  "se_core",
  "se_ecs",
  "se_physics",

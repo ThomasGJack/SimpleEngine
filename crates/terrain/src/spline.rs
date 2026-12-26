@@ -141,7 +141,7 @@ fn moving_average(values: &[f32], radius: usize) -> Vec<f32> {
 
 /// Pour chaque échantillon proche de la courbe : distance minimale et indice du point de la
 /// polyligne le plus proche. Les autres restent à `f32::INFINITY`.
-fn stamp_distances(map: &Heightmap, line: &[Vec2], reach: f32) -> (Vec<f32>, Vec<u32>) {
+pub(crate) fn stamp_distances(map: &Heightmap, line: &[Vec2], reach: f32) -> (Vec<f32>, Vec<u32>) {
     let mut dist = vec![f32::INFINITY; map.cols() * map.rows()];
     let mut nearest = vec![0u32; map.cols() * map.rows()];
     for k in 0..line.len() {
