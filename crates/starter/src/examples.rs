@@ -71,7 +71,10 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), StarterError> {
     for entry in std::fs::read_dir(from).map_err(StarterError::io(from))? {
         let entry = entry.map_err(StarterError::io(from))?;
         let (source, target) = (entry.path(), to.join(entry.file_name()));
-        if entry.file_name() == ".simpleengine" || entry.file_name() == "dist" {
+        if [".simpleengine", "captures", "dist"]
+            .iter()
+            .any(|skipped| entry.file_name() == *skipped)
+        {
             continue;
         }
         if source.is_dir() {

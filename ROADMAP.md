@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 3 | 7 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 0 | 6 |
+| Aides pour les débutants | 1 | 1 | 5 |
 | Créer en équipe | 2 | 0 | 3 |
 
 **En cours**
@@ -50,6 +50,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
+| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer une capture 4K pendant une partie. |
 <!-- /avancement -->
 
 ## Règles
@@ -1818,6 +1819,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - une capture 4K pendant l'essai ne retient pas la partie plus de 100 ms sur le PC fixe, et aucun tick n'est perdu ;
   - le bouton se trouve sans aide, et marche dans un projet 2D comme 3D ;
   - par MCP, « prends une capture du jeu » range le même fichier au même endroit et rend l'image.
+- **État (26 décembre 2026) :** codée et testée sans fenêtre. Reste à mesurer la capture 4K pendant une partie sur le PC fixe.
 
 ### [ ] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
 - **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)

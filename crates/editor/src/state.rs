@@ -239,6 +239,8 @@ pub struct EditorState {
     /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
     /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
     pub machine: crate::guides::software::Machine,
+    /// Captures d'écran (phase 220).
+    pub shots: crate::shot::Shots,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -424,6 +426,7 @@ impl EditorState {
             guide: None,
             machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
             link_dir,
+            shots: crate::shot::Shots::default(),
             local_match: None,
         };
         state.flush_game_messages();
@@ -1296,6 +1299,7 @@ impl EditorState {
         self.update_tutorial();
         self.update_guide();
         self.follow_quality();
+        self.collect_shots();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1477,10 +1481,7 @@ impl EditorState {
         let Some(server) = &self.mcp else { return };
         let requests: Vec<_> = server.requests.try_iter().collect();
         for request in requests {
-            let Some(request) = self.handle_editor_tool(request) else {
-                continue;
-            };
-            self.dispatch_tool(request);
+            self.ask_tool(request);
         }
     }
 
@@ -1504,6 +1505,13 @@ impl EditorState {
             .get_resource_mut::<se_ecs::LightMeter>()
             .and_then(|mut m| m.read.remove(NAME))
             .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
+    }
+
+    /// Exécute la demande d'une IA. La réponse peut arriver quelques images plus tard.
+    pub fn ask_tool(&mut self, request: se_mcp::McpRequest) {
+        if let Some(request) = self.handle_editor_tool(request) {
+            self.dispatch_tool(request);
+        }
     }
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,

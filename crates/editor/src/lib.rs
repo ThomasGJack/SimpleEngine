@@ -32,6 +32,7 @@ pub mod quality;
 pub mod reader;
 pub mod scenes;
 pub mod selection;
+pub mod shot;
 pub mod state;
 pub mod team;
 pub mod team_files;
