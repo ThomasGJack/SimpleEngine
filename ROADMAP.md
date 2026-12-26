@@ -899,7 +899,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « mets du sable », « de la neige » ou « de la boue » donne une matière qui tient, coule et garde les empreintes comme la vraie, sans choisir de grandeur physique ;
   - par MCP, « fais marcher ce personnage dans la neige et donne la force du sol » rend les valeurs et une capture.
 
-### [x] Phase 189 — Tissu vivant, drapeaux et vêtements
+### [ ] Phase 189 — Tissu vivant, drapeaux et vêtements
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** un drapeau et un t-shirt bougent déjà, mais un coureur par temps calme ne sent pas l'air, et un personnage ne porte qu'un vêtement simulé.
 - **Référence :** fiche [`14_tissu.md`](docs/references-calculees/docs/14_tissu.md) : drapeau de 1,5 × 1 m à 3, 7 et 14 m/s, t-shirt et short sur un coureur à 2,70 m/s. Ce sont des calculs sans mesure en face : ils donnent une allure et un ordre de grandeur, pas une vérité.
@@ -931,7 +931,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix personnages habillés de deux vêtements vus de près prennent moins de 2 ms par image, cent moins de 4 ms, et un tissu au repos ne coûte rien ;
   - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
-- **État (2026-12-26) :** fait. Les 13 lignes « tissu » du tableau de fidélité sont dans leurs tolérances. Sur le PC fixe (RTX 5070 Ti, 1080p), carte graphique, deux passes : dix personnages en course 1,96 ms, cent 1,81 ms, dix ou cent au repos 0 ms. Restent, notés dans `docs/decisions.md` : la marge des dix est mince (les pires images montent à 2,5 ms) ; cent personnages mettent 48 s à se poser, quatre à la fois, pour environ 1,35 ms pendant ce temps ; sur trente-deux courses décalées, une ou deux gardent un sommet à 3 mm dans la peau ; la peau dépasse du short de plus de 2 mm sur 0,5 cm² par image en course, et sur 9 cm² une image sur trente et une, quand l'avant-bras entre dans la hanche ; quelques points du short percent encore le t-shirt en course.
+- **État (2026-12-26) :** tout est fait, sauf une dernière mesure. Cent personnages au repos coûtaient 0 ms à une passe et 1,1 ms à l'autre, un pli de manche tremblant sans fin ; c'est corrigé et prouvé par un essai, reste à le revoir sur le PC fixe. Les 13 lignes « tissu » du tableau de fidélité sont dans leurs tolérances. Sur le PC fixe (RTX 5070 Ti, 1080p), carte graphique, deux passes : dix personnages en course 1,97 ms, cent 1,83 ms, dix au repos 0 ms. Restent, notés dans `docs/decisions.md` : la marge des dix est mince (les pires images montent à 2,3 ms) ; cent personnages mettent 43 s à se poser, quatre à la fois, pour environ 1,35 ms pendant ce temps ; sur trente-deux courses décalées, une ou deux gardent un sommet à 3 mm dans la peau ; la peau dépasse du short de plus de 2 mm sur 0,4 cm² par image en course, et sur 6,5 cm² au pire, quand l'avant-bras entre dans la hanche ; quelques points du short percent encore le t-shirt en course.
 
 ### [x] Phase 190 — Marcher et courir comme une personne
 - **Vague :** feuille de route 3 (après la phase 181)

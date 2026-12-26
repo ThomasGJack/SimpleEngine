@@ -1226,7 +1226,7 @@ fn look_at_skin(rec: u32, i: u32, p: vec3<f32>) {
     let known = distance(on_skin(p, face, body, 0.0).at, p);
     // Là où un morceau du modèle passe sur un autre, le plus proche compte.
     let joined = (data[recs[body + B_OPEN] + face] & JOINED) != 0u;
-    let margin = select(SLID, 0.0, joined);
+    let margin = select(SLID, OVER, joined);
     if known > margin {
         let closer = seek_skin(p, body, false, vec3(0.0));
         if closer.face != NONE && closer.away + margin < known {

@@ -347,3 +347,71 @@ fn the_gpu_moves_a_large_shirt_like_the_cpu() {
         assert!(mean < 1e-4 && most < 5e-3, "pièce {k} : {mean} {most}");
     }
 }
+
+/// Sur un corps immobile et sans vent, une tenue s'endort toujours, même celle dont un pli de
+/// manche tremblait sans fin après s'être affinée.
+#[test]
+fn clothes_always_come_to_rest() {
+    const STARTS: [f32; 2] = [32.0, 33.0];
+    let gpu = match GpuContext::new_headless() {
+        Ok(gpu) => gpu,
+        Err(e) => {
+            assert!(
+                std::env::var("SE_REQUIRE_GPU").is_err(),
+                "GPU exigé (SE_REQUIRE_GPU) : {e}"
+            );
+            return eprintln!("pas de GPU, test ignoré : {e}");
+        }
+    };
+    let (man, model) = mannequin("models/corps_reference.glb");
+    let clothes = Clothes::of(&["short", "tshirt"]);
+    let (wears, fitting) = tailor(&man, &clothes.layered(), 1).unwrap();
+    let mut loom = GpuLoom::new(&gpu);
+    for start in STARTS {
+        let id = loom
+            .add(&gpu, Some(&man.body), &wears, vec![None, None])
+            .unwrap()
+            .unwrap();
+        let place = Mat4::from_translation(Vec3::new(start * 3.7e-4, 0.0, start * -2.3e-4))
+            * Mat4::from_rotation_y(0.35);
+        let bones = |part: f32| {
+            let (mut pose, mut all): (Vec<Mat4>, _) = (Vec::new(), Vec::new());
+            model.skeleton.sample_pose(None, 0.0, true, &mut pose);
+            let pose: Vec<Mat4> = pose.iter().map(|m| place * *m).collect();
+            fitting.extend(&fitting.dressing(&pose, part), &mut all);
+            all
+        };
+        let mut go = |level: usize, part: f32, reset: bool, quiet: u32| {
+            let bones = bones(part);
+            let drive = Drive {
+                id,
+                bones: &bones,
+                pieces: vec![(level, Some(Breeze::even(Vec3::ZERO))); 2],
+                shift: Vec3::ZERO,
+                reset,
+                pull: 0.0,
+                quiet,
+            };
+            loom.frame(&gpu, &[drive], (1.0 / 60.0 / STEP).round() as u32);
+            gpu.wait_idle().unwrap();
+            let speeds = loom.speeds(id).unwrap_or_else(|| vec![f32::MAX]);
+            speeds.into_iter().fold(0.0, f32::max)
+        };
+        for n in 0..=DRESSING {
+            go(0, n as f32 / DRESSING as f32, n == 0, 0);
+        }
+        for level in [0, 1] {
+            let (mut calm, mut images) = (0, 0);
+            while calm < 30 {
+                images += 1;
+                let speed = go(level, 1.0, false, images);
+                calm = if speed < 0.03 { calm + 1 } else { 0 };
+                assert!(
+                    images < 330,
+                    "départ {start}, finesse {level} : bouge encore à {speed} m/s"
+                );
+            }
+            println!("départ {start}, finesse {level} : posé en {images} images");
+        }
+    }
+}
