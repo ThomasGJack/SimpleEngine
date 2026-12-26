@@ -195,10 +195,10 @@ pub fn find_rpm(samples: &[f32], rate: u32, cylinders: u32, within: [f32; 2]) ->
         power.get(range).map_or(0.0, |p| p.iter().sum())
     };
     let steps = (within[1] / within[0]).ln() / 0.002;
-    let score = |rpm: f32| {
+    let score = |rpm: f32, wide: f32| {
         // Tous les demi-tours du cycle, les explosions comptant le plus, contre le bruit entre eux.
         let cycle = rpm / 120.0;
-        let width = 0.12 * cycle;
+        let width = wide * cycle;
         (1..=cylinders * 6)
             .map(|k| {
                 let weight = if k % cylinders == 0 { 1.0 } else { 0.3 };
@@ -211,9 +211,17 @@ pub fn find_rpm(samples: &[f32], rate: u32, cylinders: u32, within: [f32; 2]) ->
     let whole = power.iter().sum::<f32>().sqrt();
     let best = (0..=steps as u32)
         .map(|i| within[0] * (0.002 * i as f32).exp())
-        .map(|rpm| (rpm, score(rpm)))
+        .map(|rpm| (rpm, score(rpm, 0.12)))
         .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
-    (best.1 > 0.1 * whole && whole > 1e-6).then_some(best.0)
+    if best.1 <= 0.1 * whole || whole <= 1e-6 {
+        return None;
+    }
+    // Autour de ce régime, des raies plus fines le précisent.
+    let fine = (-20..=20)
+        .map(|i| best.0 * (1.0 + 0.001 * i as f32))
+        .map(|rpm| (rpm, score(rpm, 0.03)))
+        .fold((best.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    Some(fine.0)
 }
 
 /// Un moteur calculé face à un vrai.
@@ -251,7 +259,7 @@ pub fn compare_timbre(
     let own = level(&real);
     // La pédale est inconnue : celle qui ressemble le plus.
     let mut best: Option<TimbreCheck> = None;
-    for load in [0.0, 0.15, 0.4, 1.0] {
+    for load in [0.0, 0.15, 0.4, 0.7, 1.0] {
         let made = third_octaves(&steady(&design, rpm, load), RATE);
         let whole = level(&made);
         let bands: Vec<[f32; 3]> = real
@@ -581,14 +589,20 @@ mod tests {
     #[test]
     fn a_changed_part_is_heard() {
         // Écart moyen entre les deux timbres, niveau compris (dB par tiers d'octave).
-        let gap = |a: &EngineSound, b: &EngineSound| -> f32 {
-            let bands = |d: &EngineSound| third_octaves(&steady(d, 3000.0, 0.9), RATE);
-            let (a, b) = (bands(a), bands(b));
-            a.iter()
-                .zip(&b)
+        let gap = |a: &EngineSound, b: &EngineSound| -> (f32, f32) {
+            let (a, b) = (steady(a, 3000.0, 0.9), steady(b, 3000.0, 0.9));
+            let (x, y) = (third_octaves(&a, RATE), third_octaves(&b, RATE));
+            let each: Vec<f32> = (x.iter().zip(&y))
                 .map(|(a, b)| (a[1] - b[1]).abs())
-                .sum::<f32>()
-                / a.len() as f32
+                .collect();
+            let mean = each.iter().sum::<f32>() / each.len() as f32;
+            // Le rythme se lit dans les multiples du demi-tour, assez forts pour s'entendre.
+            let orders = |s: &[f32]| engine_orders(s, RATE, 3000.0, 6);
+            let (x, y) = (orders(&a), orders(&b));
+            let beat = (x.iter().zip(&y))
+                .filter(|(a, b)| a[1].max(b[1]) > -25.0)
+                .map(|(a, b)| (a[1] - b[1]).abs());
+            (mean, each.iter().copied().chain(beat).fold(0.0, f32::max))
         };
         let base = EngineSound {
             cylinders: 6,
@@ -639,8 +653,12 @@ mod tests {
                 },
             ),
         ] {
-            let heard = gap(&base, &other);
-            assert!(heard > 1.5, "{what} : {heard} dB");
+            // Un timbre différent partout, ou une note de plus (le sifflement d'un compresseur).
+            let (mean, most) = gap(&base, &other);
+            assert!(
+                mean > 1.5 || most > 6.0,
+                "{what} : {mean} dB, {most} au plus"
+            );
         }
         // Sans silencieux, il est aussi plus fort.
         let open = EngineSound {

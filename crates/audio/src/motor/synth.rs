@@ -31,7 +31,7 @@ const OPEN: f32 = 245.0;
 /// Niveau efficace visé à pleine charge, aux trois quarts du régime maximal.
 const FULL_RMS: f32 = 0.2;
 /// Niveau efficace, avant réglage, d'un moteur ordinaire dans les mêmes conditions.
-const USUAL_RMS: f32 = 0.2;
+const USUAL_RMS: f32 = 0.12;
 /// Coups par tour du vilebrequin d'un compresseur à quatre lobes : deux rotors, poulie de 2,3.
 const LOBES: f32 = 18.4;
 /// Régime du démarreur, en part du ralenti.
@@ -319,26 +319,30 @@ impl Synth {
     #[must_use]
     pub fn new(design: &EngineSound) -> Self {
         let mut trial = Self::raw(design, 48_000.0);
-        let (rpm, speed) = (trial.design.redline_rpm * 0.75, 0.0);
-        trial.set(MotorState {
-            rpm,
-            load: 1.0,
-            speed: if trial.design.electric() { 30.0 } else { speed },
-            ..MotorState::default()
-        });
         let mut out = [0.0; 480];
         let mut power = 0.0;
-        for i in 0..20 {
-            trial.render(&mut out);
-            if i >= 6 {
-                power += out.iter().map(|v| v * v).sum::<f32>();
+        // Plusieurs régimes : une résonance de la ligne ne décide pas seule du niveau.
+        const SHARES: [f32; 4] = [0.4, 0.55, 0.7, 0.85];
+        for share in SHARES {
+            trial.set(MotorState {
+                rpm: trial.design.redline_rpm * share,
+                load: 1.0,
+                speed: if trial.design.electric() { 30.0 } else { 0.0 },
+                ..MotorState::default()
+            });
+            trial.fresh = true;
+            for i in 0..8 {
+                trial.render(&mut out);
+                if i >= 3 {
+                    power += out.iter().map(|v| v * v).sum::<f32>();
+                }
             }
         }
-        let rms = (power / (14.0 * 480.0)).sqrt();
+        let rms = (power / (SHARES.len() as f32 * 5.0 * 480.0)).sqrt();
         // Un moteur électrique est bien plus discret.
         let quiet = if design.electric() { 0.3 } else { 1.0 };
         let mut made = Self::raw(design, 48_000.0);
-        let loud = (rms.max(1e-6) / USUAL_RMS).sqrt().clamp(0.5, 1.2);
+        let loud = (rms.max(1e-6) / USUAL_RMS).powf(0.7).clamp(0.45, 1.25);
         made.gain = quiet * FULL_RMS / rms.max(1e-6) * if design.electric() { 1.0 } else { loud };
         made
     }
@@ -591,8 +595,10 @@ impl Synth {
         let out = 1.0 - near;
         // Sans courroie, les accessoires ne tournent plus.
         let quiet = if t.faults.belt { 0.45 } else { 1.0 };
+        // Dix centimètres carrés par litre : vers Mach 0,2 à pleine charge.
+        let mach = 0.03 + 0.17 * revs * (0.3 + 0.7 * l.load);
         for pipe in &mut self.pipes {
-            pipe.tune(1.2 * open * gas, l.heat);
+            pipe.tune(1.2 * open * gas, l.heat, mach);
         }
         self.now = Mix {
             turn: turning * 6.0 / self.rate,
@@ -797,6 +803,6 @@ impl Synth {
         }
         let y = behind + self.dash.run(front * k * m.ahead) + air;
         // Crêtes arrondies plutôt que coupées.
-        y / (1.0 + y.abs() * 0.5)
+        y / (1.0 + 0.7 * y * y).sqrt()
     }
 }

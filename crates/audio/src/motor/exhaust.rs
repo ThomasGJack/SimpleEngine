@@ -23,6 +23,10 @@ const TEMPERATURES: [f32; 5] = [950.0, 900.0, 720.0, 600.0, 520.0];
 const VALVES: f32 = 0.88;
 /// Perte dans un tuyau d'acier (par mètre) : frottement, chaleur et gaz en mouvement.
 const LOSS: f32 = 0.045;
+/// Part de l'onde grave que renvoie un bout ouvert, sans courant.
+const OPEN_END: f32 = 0.97;
+/// Perte à chaque raccord, par Mach des gaz.
+const FLOW_LOSS: f32 = 1.5;
 /// Tuyau le plus court (m).
 const SHORTEST: f32 = 0.04;
 
@@ -93,10 +97,10 @@ impl Exhaust {
             catalyst_l: if quiet >= 0.2 { volume(0.8) } else { 0.0 },
             pipe_length: (engine.exhaust_length - header_length).max(0.3),
             pipe_mm,
-            resonator_l: volume(5.0 * (quiet - 0.5).max(0.0)),
-            muffler_l: volume(11.0 * quiet.powf(1.5)),
+            resonator_l: volume(4.0 * (quiet - 0.5).max(0.0)),
+            muffler_l: volume(5.5 * quiet.powf(1.5)),
             muffler_length: (0.36 + 0.03 * litres).min(0.9),
-            packing: 0.25 + 0.35 * quiet,
+            packing: 0.15 + 0.3 * quiet,
             outlets,
             outlet_mm: pipe_mm,
         }
@@ -192,7 +196,7 @@ impl Exhaust {
                 }),
             }
         };
-        let parts = [(0.12, near), (0.38, middle), (0.32, far)];
+        let parts = [(0.12, near), (0.34, middle), (0.28, far)];
         let mut made = Vec::new();
         for ((litres, length, kelvin, packing, pass), (share, warm)) in cans.into_iter().zip(parts)
         {
@@ -211,7 +215,7 @@ impl Exhaust {
                 tube(0.0, -1.0, 0.0);
             }
         }
-        tube(0.18 * rest, disc(e.outlet_mm), end);
+        tube(0.26 * rest, disc(e.outlet_mm), end);
         let mut cans = made.into_iter();
         out.into_iter()
             .filter_map(|s| if s.area < 0.0 { cans.next() } else { Some(s) })
@@ -260,6 +264,8 @@ struct Tube {
     whole: usize,
     part: f32,
     gain: f32,
+    /// Perte sans courant de gaz.
+    still: f32,
     /// Filtre des parois et de la laine.
     wool: f32,
     low: [f32; 2],
@@ -302,13 +308,13 @@ impl Duct {
                     // Au-delà de ka = 1, l'onde sort au lieu de revenir.
                     let radius = (s.area / PI).sqrt();
                     let k = 1.0 - (-c / radius / rate).exp();
-                    tip = Some((0.97, k));
+                    tip = Some((OPEN_END, k));
                     // L'air qui dépasse du bout l'allonge de 0,61 rayon ; le filtre en fait déjà
                     // une part.
                     delay += 0.61 * radius / c * rate - 0.5 * (1.0 - k) / k;
                 }
                 // L'aigu se perd sur les parois et dans les coudes, bien plus dans la laine.
-                let high = 9000.0 / (0.3 + s.length) * 0.03_f32.powf(s.packing);
+                let high = 9000.0 / (0.3 + s.length) * 0.015_f32.powf(s.packing);
                 let wool = 1.0 - (-2.0 * PI * high.min(0.4 * rate) / rate).exp();
                 // Le filtre retarde l'onde : le tuyau en est raccourci d'autant.
                 let delay = (delay - (1.0 - wool) / wool).max(1.0);
@@ -320,6 +326,7 @@ impl Duct {
                     whole: delay as usize,
                     part: delay.fract(),
                     gain: s.pass * (-LOSS * s.length).exp(),
+                    still: s.pass * (-LOSS * s.length).exp(),
                     wool,
                     low: [0.0; 2],
                 }
@@ -352,17 +359,26 @@ impl Duct {
     pub fn choke(&mut self, pass: f32) {
         if let Some(first) = self.tubes.first_mut() {
             first.gain *= pass;
+            first.still *= pass;
         }
     }
 
-    /// Raideur que prennent les ondes fortes, et température des gaz (1 : moteur chaud).
-    pub fn tune(&mut self, steep: f32, heat: f32) {
+    /// Raideur que prennent les ondes fortes, température des gaz (1 : moteur chaud) et leur
+    /// vitesse (en part de celle du son).
+    pub fn tune(&mut self, steep: f32, heat: f32, mach: f32) {
         self.steep = steep;
+        // Le courant arrache des tourbillons à chaque raccord et au bout du tuyau : l'onde y
+        // laisse de l'énergie, et les résonances s'amortissent.
+        let rub = (-FLOW_LOSS * mach).exp();
+        if let Some(tip) = &mut self.open {
+            tip.0 = OPEN_END * (1.0 - mach) / (1.0 + mach);
+        }
         let slower = 1.0 / heat.clamp(0.45, 1.3).sqrt();
         for t in &mut self.tubes {
             let delay = (t.delay * slower).clamp(1.0, (t.line.len() - 3) as f32);
             t.whole = delay as usize;
             t.part = delay - t.whole as f32;
+            t.gain = t.still * rub;
         }
     }
 
@@ -588,7 +604,7 @@ mod tests {
             .safe();
             for rate in [8000.0, 48_000.0, 192_000.0] {
                 let mut duct = Duct::new(&e.sections(1.06), rate);
-                duct.tune(1.7, 0.45);
+                duct.tune(1.7, 0.45, 0.0);
                 let mut last = 0.0_f32;
                 for i in 0..(rate as usize * 2) {
                     let y = duct.run(f32::from(u8::from(i < 50)));
