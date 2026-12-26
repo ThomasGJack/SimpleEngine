@@ -42,6 +42,10 @@ reste = "Mesurer le miel, l'eau et la cascade en 1080p."
 etat = "cours"
 reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
 
+[189]
+etat = "cours"
+reste = "Vitesse atteinte (dix coureurs habillés sous 2 ms). La peau traverse encore l'arrière du short pendant quelques images de course."
+
 [191]
 etat = "mesure"
 reste = "Mesurer le feu allégé, de près et par dix."

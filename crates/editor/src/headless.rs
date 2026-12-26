@@ -175,6 +175,9 @@ impl HeadlessEditor {
         let mut output = self
             .egui
             .run_ui(input, |root| ui.show(root, state, viewport));
+        let wanted = self.state.game_wants_mouse();
+        let running = self.state.mode() != PlayMode::Edit;
+        self.ui.game_mouse.update(running, wanted, true);
         if let Some(tree) = output.platform_output.accesskit_update.take() {
             let screen = Rect::from_min_size(Pos2::ZERO, self.size);
             // Partie visible de chaque élément : une ligne défilée sous un bouton ne se clique pas.

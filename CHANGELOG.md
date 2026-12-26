@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **La souris va au jeu pendant l'essai dans l'éditeur.** Un jeu qui tourne sa caméra à la souris la prend dès « Jouer » : elle est cachée et ne sort plus de la vue. Maj + ² (la touche à gauche du 1) la rend, un clic dans le jeu la lui redonne.
 - **Des objets prêts à poser.** Un seul fichier relie un modèle 3D, ses scripts, ses sons, ses lampes, ses collisions et ses réglages ; il se pose d'un geste, autant de fois que voulu. « Fais une porte qui s'ouvre toute seule avec ces deux modèles, et poses-en trois » suffit (`prefab_assemble`, `prefab_instantiate`). Dans l'éditeur : **En faire un objet prêt à poser**.
 - **Changer le modèle met à jour tous les objets posés**, dans toutes les scènes du projet, sans toucher à ce qui a été réglé sur chacun (`prefab_edit`, `prefab_set`, `prefab_apply`, `prefab_revert`, `prefab_detach`).
 - **Plusieurs scripts sur un même objet**, et `entity.part(self, "lanterne")` pour retrouver une partie de son propre objet en Luau.

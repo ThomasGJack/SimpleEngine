@@ -1351,7 +1351,10 @@ const NO_WINDOW: &str = "fenêtre pas encore ouverte";
 type View2d = (crate::split_view::ActiveView, Camera2d);
 
 /// Cache la souris et la garde dans `window` (`true`), ou la rend.
-pub(crate) fn grab_mouse(window: &Window, wanted: bool) -> Result<(), winit::error::ExternalError> {
+///
+/// # Errors
+/// Le système refuse de garder la souris ; elle est quand même cachée.
+pub fn grab_mouse(window: &Window, wanted: bool) -> Result<(), winit::error::ExternalError> {
     window.set_cursor_visible(!wanted);
     if !wanted {
         return window.set_cursor_grab(CursorGrabMode::None);
