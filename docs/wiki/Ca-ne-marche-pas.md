@@ -79,6 +79,7 @@ sudo apt install libxkbcommon-x11-0
 
 - Ferme les autres jeux et le navigateur, et branche le portable sur secteur.
 - Si tu as compilé les sources, lance l'éditeur avec `cargo run --release -p editor`. Sans `--release`, il est nettement plus lent.
+- Dans l'éditeur, le bouton **Qualité de l'image** de la barre d'outils allège la vue de la scène (**Faible**) sans changer le jeu.
 - Dans une scène 3D, sélectionne un objet, clique sur **+ Ajouter un composant** et choisis **Qualité de l'image** (`RenderSettings`). Mets la qualité à `low`. Un seul objet de la scène doit porter ce réglage.
 
 ## Dans l'éditeur

@@ -3351,6 +3351,17 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
 | Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |
 
+## Qualité de l'image dans l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux choix | Un pour la vue de la scène, un pour « Jouer » | On se promène en faible et on juge le jeu dans la qualité voulue |
+| Où ils vivent | Préférences de la personne, à côté du thème ; ni la scène, ni le projet, ni le jeu exporté ne changent | Un ordinateur modeste ne doit pas abîmer l'image du jeu des autres |
+| Au départ | « Comme le jeu » pour les deux | Rien ne change pour qui n'y touche pas |
+| Vue de la scène | Le préréglage choisi décide aussi des effets coûteux réglés un à un par le créateur ; il garde leur force, leur absence, les couleurs et l'exposition | Sinon un jeu réglé à la main en rayons complets resterait lent en « faible » |
+| Essai | La même image qu'un joueur qui choisit ce préréglage dans le menu d'options | L'essai doit dire la vérité sur le jeu |
+| Captures de l'IA | Toujours à la qualité du jeu | L'IA juge ce que verra le joueur |
+
 ## Fiches des technologies pour les IA — 2026-12-26
 
 | Sujet | Décision | Raison |

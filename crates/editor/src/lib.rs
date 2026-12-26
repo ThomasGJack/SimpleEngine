@@ -28,6 +28,7 @@ pub mod placing;
 pub mod prefabs;
 pub mod prefs;
 pub mod project;
+pub mod quality;
 pub mod reader;
 pub mod scenes;
 pub mod selection;

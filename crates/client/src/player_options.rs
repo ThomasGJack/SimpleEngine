@@ -177,6 +177,11 @@ impl PlayerOptions {
         })
     }
 
+    /// Oublie le préréglage choisi dans les écrans du jeu : l'éditeur vient d'en choisir un autre.
+    pub fn forget_quality(&mut self) {
+        self.chosen.remove(&format!("{GRAPHICS}.preset"));
+    }
+
     /// Réglages fins par-dessus ceux du jeu : échelle, ombres, distance des détails.
     pub fn adjust(&self, post: &mut PostSettings) {
         if let Some(scale) = self.chosen_number("scale") {

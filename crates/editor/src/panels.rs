@@ -402,6 +402,8 @@ pub struct EditorUi {
     hierarchy_filter: String,
     /// Luxmètre de la vue 3D.
     light_meter: light_meter::LightMeterTool,
+    /// Ouvrir le menu « Qualité de l'image » de la barre d'outils.
+    want_quality: bool,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
@@ -589,6 +591,7 @@ impl Default for EditorUi {
             ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
             light_meter: light_meter::LightMeterTool::default(),
+            want_quality: false,
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
@@ -966,6 +969,7 @@ impl EditorUi {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
             PaletteAction::LightMeter => self.light_meter.toggle(),
+            PaletteAction::Quality => self.want_quality = true,
             PaletteAction::WheelLoads => {
                 se_vehicle::WheelView::toggle(&mut state.engine.world);
             }

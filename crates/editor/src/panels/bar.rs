@@ -1,5 +1,7 @@
 //! Barre de menus, barre d'outils, barre d'état et réglages d'affichage.
 
+use se_ecs::RenderQuality;
+
 use egui::{Id, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 
 use super::{DiscardAction, EditorUi, ProjectAction, scene2d, tutorial};
@@ -8,6 +10,7 @@ use crate::game_mouse::FREE_KEY;
 use crate::icons::{self, Icon};
 use crate::palette::{GizmoTool, PaletteAction, TABS};
 use crate::prefs::{Look, Prefs, ZOOM};
+use crate::quality;
 use crate::state::{EditorState, PlayMode, Severity};
 use crate::theme::{self, color};
 use crate::tutorial::Target;
@@ -52,7 +55,7 @@ fn toast_text(text: &str) -> String {
 
 impl EditorUi {
     /// Préférences d'affichage : lues au premier passage, suivies à chaque image.
-    pub(super) fn follow_prefs(&mut self, ctx: &egui::Context, state: &EditorState) {
+    pub(super) fn follow_prefs(&mut self, ctx: &egui::Context, state: &mut EditorState) {
         if !self.prefs_loaded {
             self.prefs_loaded = true;
             self.prefs = Prefs::load(&Prefs::file(&state.recent_file));
@@ -68,6 +71,15 @@ impl EditorUi {
             }
         }
         theme::follow(ctx, &self.prefs);
+        // Choisie ici, ou par l'IA.
+        let quality = state.quality();
+        if self.prefs.quality != quality {
+            let new = Prefs {
+                quality,
+                ..self.prefs.clone()
+            };
+            self.change_prefs(ctx, state, new);
+        }
     }
 
     pub(super) fn change_prefs(
@@ -332,6 +344,10 @@ impl EditorUi {
                 self.run(PaletteAction::LightMeter, state);
                 ui.close();
             }
+            if ui.button("Qualité de l'image").clicked() {
+                self.run(PaletteAction::Quality, state);
+                ui.close();
+            }
             if ui.button("Montrer la charge des roues   F4").clicked() {
                 self.run(PaletteAction::WheelLoads, state);
                 ui.close();
@@ -467,6 +483,7 @@ impl EditorUi {
             ui.add_space(gap.max(0.0));
             let start = ui.cursor().left();
             self.play_buttons(ui, state, width < 420.0);
+            self.quality_menu(ui, state, tight);
             self.export_menu(ui, state);
             let used = ui.min_rect().right() - start;
             if after != Some(used) {
@@ -536,6 +553,63 @@ impl EditorUi {
             if together.clicked() {
                 self.play_multiplayer(state);
             }
+        }
+    }
+
+    /// Qualité de la vue de la scène et de l'essai. Le bouton montre celle du moment ; `tight` :
+    /// l'icône seule.
+    fn quality_menu(&mut self, ui: &mut Ui, state: &mut EditorState, tight: bool) {
+        let mut quality = state.quality();
+        let now = if state.mode() == PlayMode::Edit {
+            quality.scene
+        } else {
+            quality.play
+        };
+        const NAME: &str = "Qualité de l'image";
+        let button = if tight || now.is_none() {
+            fx::icon_button(ui, Icon::Sliders, NAME)
+        } else {
+            let label = format!("Qualité : {}", quality::label(now).to_lowercase());
+            fx::icon_text_button(ui, Icon::Sliders, &label).on_hover_text(NAME)
+        };
+        let popup = egui::Popup::menu(&button)
+            .id(Id::unique("qualite_image"))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let popup = if std::mem::take(&mut self.want_quality) {
+            popup.open_memory(egui::SetOpenCommand::Bool(true))
+        } else {
+            popup
+        };
+        popup.show(|ui| {
+            let choices = quality::CHOICES.map(|(value, _, label)| {
+                let hint = match value {
+                    None => "La qualité réglée dans le jeu",
+                    Some(RenderQuality::Low) => "La plus fluide : ombres et reflets simples",
+                    Some(RenderQuality::Ultra) => {
+                        "La plus belle, pour une carte graphique puissante"
+                    }
+                    Some(_) => "Entre fluidité et beauté",
+                };
+                (value, None, label, hint)
+            });
+            theme::section(ui, "Vue de la scène");
+            if let Some(new) = fx::segments(ui, "qualite_scene", quality.scene, &choices) {
+                quality.scene = new;
+            }
+            ui.add_space(8.0);
+            theme::section(ui, "Pendant « Jouer »");
+            if let Some(new) = fx::segments(ui, "qualite_essai", quality.play, &choices) {
+                quality.play = new;
+            }
+            ui.add_space(8.0);
+            let muted = |text: &str| RichText::new(text).color(color::muted()).small();
+            ui.label(muted("Faible : l'éditeur est le plus fluide."));
+            ui.label(muted(
+                "Sur cet ordinateur seulement : le jeu exporté garde sa qualité.",
+            ));
+        });
+        if quality != state.quality() {
+            state.set_quality(quality);
         }
     }
 

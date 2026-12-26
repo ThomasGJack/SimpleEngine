@@ -23,6 +23,8 @@ use se_render::{
 };
 use se_render2d::{Facing, billboard_matrix};
 
+use crate::view_quality::{self, ViewQuality};
+
 /// Modèles chargés, par chemin `.glb` de la scène, et champs d'occurrences massifs.
 pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
@@ -2813,14 +2815,18 @@ pub(crate) fn prepare_post(
     let for_phone = settings.filter(|_| on_phone).map(phone_settings);
     let settings = for_phone.as_ref().or(settings);
     // Le préréglage choisi par le joueur passe devant celui du jeu ; ses effets réglés un à un
-    // restent.
-    let chosen = world
+    // restent. L'éditeur peut imposer le sien à sa vue.
+    let view = world.get_resource::<ViewQuality>().copied();
+    let walking = view.is_some_and(|v| !v.playing);
+    let player = world
         .get_resource::<crate::player_options::PlayerOptions>()
-        .and_then(crate::player_options::PlayerOptions::quality)
-        .map(|quality| RenderSettings {
-            quality: Some(quality),
-            ..settings.cloned().unwrap_or_default()
-        });
+        .and_then(crate::player_options::PlayerOptions::quality);
+    let chosen = match view {
+        Some(view) if walking => Some(view_quality::to_walk(settings, view.quality)),
+        _ => player
+            .or(view.map(|v| v.quality))
+            .map(|quality| view_quality::as_player(settings, quality)),
+    };
     let settings = chosen.as_ref().or(settings);
     let scaled = project_light(world, asset_root)
         .filter(|_| settings.is_none_or(|s| s.light_scale.is_none()))
@@ -2837,8 +2843,11 @@ pub(crate) fn prepare_post(
         error = Some(e);
         PostSettings::preset(detected)
     });
-    apply_ray_tracing_mode(&mut post, quality);
-    if let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>() {
+    if !walking || quality.is_some_and(|q| q.raytracing == se_ecs::RayTracing::Off) {
+        apply_ray_tracing_mode(&mut post, quality);
+    }
+    if !walking && let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>()
+    {
         options.adjust(&mut post);
     }
     let wanted = post.color_grading.lut.clone();
@@ -2872,6 +2881,7 @@ pub(crate) fn prepare_post(
     let info = RenderInfo {
         gpu: gpu.adapter_summary(),
         detected_quality: detected.name().to_owned(),
+        editor_quality: view.map(|_| post.quality.name().to_owned()),
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
         lueur: three.lueur_stats().to_json(),
