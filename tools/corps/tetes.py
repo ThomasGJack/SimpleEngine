@@ -16,6 +16,10 @@ Ce que lit le rendu (`living.wgsl`) :
 - poils : TEXCOORD_0 = (place en travers de −1 à 1, place le long de 0 à 1), tangente = la fibre,
   TEXCOORD_1 = (hasard, plus foncé que les cheveux : 0,5 aux sourcils, 1 aux cils).
 
+Phase 200 : les muscles du visage (`muscles`) s'ajoutent aux blend shapes des têtes, à la suite, et
+chaque œil a son os (« oeil.G », « oeil.D ») pour tourner dans son orbite. Le centre des yeux, et
+ce que chaque trait y change, est écrit dans `catalog.json` (`eyes`).
+
 Dépendance : numpy.
 """
 
@@ -109,10 +113,46 @@ class Glb:
         self.accessors.append(entry)
         return len(self.accessors) - 1
 
+    def add_bones(self, parent, places):
+        """Ajoute des os au repos, sous `parent`, à des points du personnage. Renvoie leurs numéros."""
+        skin = self.out["skins"][0]
+        a = self.accessors[skin["inverseBindMatrices"]]
+        view = self.views[a["bufferView"]]
+        raw = bytes(self.buffer[view["byteOffset"] : view["byteOffset"] + view["byteLength"]])
+        binds = np.frombuffer(raw, "<f4").reshape(-1, 16)
+        # Refaire la pièce : les os de la fois précédente sont remplacés.
+        known = [i for i, b in enumerate(self.bones) if b not in places]
+        above = self.bones.index(parent)
+        node = self.out["nodes"][skin["joints"][above]]
+        node["children"] = [c for c in node.get("children", [])
+                            if self.out["nodes"][c]["name"] not in places]
+        rest = binds[above].reshape(4, 4).T
+        binds, joints = [binds[i] for i in known], [skin["joints"][i] for i in known]
+        self.bones = [self.bones[i] for i in known]
+        out = []
+        for name, place in places.items():
+            old = [i for i, n in enumerate(self.out["nodes"]) if n["name"] == name]
+            if not old:
+                self.out["nodes"].append({"name": name})
+                old = [len(self.out["nodes"]) - 1]
+            self.out["nodes"][old[0]]["translation"] = (rest @ [*place, 1])[:3].tolist()
+            node.setdefault("children", []).append(old[0])
+            bind = np.eye(4)
+            bind[3, :3] = -np.asarray(place)
+            out.append(len(joints))
+            binds.append(bind.ravel())
+            joints.append(old[0])
+            self.bones.append(name)
+        skin["joints"] = joints
+        skin["inverseBindMatrices"] = self.put(np.array(binds), 5126, "MAT4")
+        return out
+
     def primitive(self, part, names, material):
         points, normals = part["points"], part["normals"]
         joints = np.zeros((len(points), 4), "u1")
         joints[:, 0], joints[:, 1] = self.bones.index("tete"), self.bones.index("torse")
+        if "bone" in part:
+            joints[:, 0] = part["bone"]
         weights = np.zeros((len(points), 4), "f4")
         weights[:, 0] = part.get("head", np.ones(len(points)))
         weights[:, 1] = 1 - weights[:, 0]
@@ -219,6 +259,110 @@ class Source:
             "yeux_grands": both("eyes/{}-eye-height2-incr") + 0.5 * both("eyes/{}-eye-scale-incr"),
             "yeux_amande": 0.6 * both("eyes/{}-eye-height2-decr") + 0.5 * both("eyes/{}-eye-corner1-up"),
         }
+        self.morphs["bouche_ouverte"] += self.tongue_with_jaw()
+        self.traits = list(self.morphs)
+        self.morphs |= self.muscles(unit)
+
+    def tongue_with_jaw(self):
+        """La langue est posée sur la mâchoire : elle descend avec les dents du bas."""
+        jaw = self.morphs["bouche_ouverte"]
+        ids = lambda g: np.array(sorted({c[0] for f in self.groups[g] for c in f}))  # noqa: E731
+        low, own = ids("helper-lower-teeth"), ids("helper-tongue")
+        flat = lambda i: np.concatenate([self.base[i], np.ones((len(i), 1))], 1)  # noqa: E731
+        turn = np.linalg.lstsq(flat(low), jaw[low], rcond=None)[0]
+        out = np.zeros_like(jaw)
+        out[own] = 0.9 * flat(own) @ turn - jaw[own]
+        return out
+
+    def muscles(self, unit):
+        """Muscles du visage, un par mouvement décrit par le système FACS (Ekman et Friesen) ; le
+        numéro du mouvement est à droite. Mêmes noms et même ordre que `MUSCLES` de
+        `crates/character/src/face/muscles.rs`."""
+        t, base = self.target, self.base
+        x, y, z = base.T
+        out = {}
+        left = smooth(x, -0.16, 0.16)[:, None]
+        lids = []
+        skin = np.zeros(len(base))
+        skin[list({c[0] for f in self.groups["body"] for c in f})] = 1
+        for side, word, half in (("g", "left", left), ("d", "right", 1 - left)):
+            s = word[0]
+            u = lambda n: unit(n.format(word))  # noqa: E731,B023
+            slit = u("eye-{}-slit")
+            below = np.where(slit[:, 1:2] > 0, slit, 0)
+            sign = 1 if side == "g" else -1
+            # Entre les sourcils, la peau se serre vers le milieu.
+            near = np.exp(-(((x - sign * 0.20) / 0.13) ** 2 + ((y - 7.47) / 0.12) ** 2)) * (z > 1.2)
+            near *= skin
+            pinch = np.stack([-sign * 0.035 * near, 0 * near, 0.010 * near], 1)
+            out[f"sourcil_interieur_{side}"] = u("eyebrows-{}-inner-up") * 1.25  # 1
+            out[f"sourcil_exterieur_{side}"] = 0.6 * u("eyebrows-{}-extern-up") + 0.45 * u("eyebrows-{}-up")  # 2
+            out[f"sourcil_bas_{side}"] = 0.9 * u("eyebrows-{}-down") + pinch  # 4
+            out[f"paupiere_haute_{side}"] = u("eye-{}-opened-up")  # 5
+            out[f"joue_{side}"] = (0.7 * t(f"cheek/{s}-cheek-trans-up") + 0.35 * t(f"cheek/{s}-cheek-volume-incr")
+                                   + 1.2 * below)  # 6
+            out[f"paupiere_serree_{side}"] = 0.35 * (slit - below) + 1.1 * below  # 7
+            out[f"nez_plisse_{side}"] = u("nose-{}-elevation") + 0.35 * half * unit("mouth-elevation")  # 9
+            out[f"sourire_{side}"] = half * unit("mouth-corner-puller")  # 12
+            close = u("eye-{}-closure")
+            out[f"clignement_{side}"], over = self.closed(close, word[0])  # 45
+            lids.append((f"clignement_galbe_{side}", over))
+        chin = np.exp(-((x / 0.22) ** 2 + ((y - 6.36) / 0.13) ** 2)) * (z > 1.2) * skin
+        lower = self.lower_lip()
+        out |= {
+            "narines": unit("nose-left-dilatation") + unit("nose-right-dilatation"),  # 38
+            "levre_haute": unit("mouth-elevation"),  # 10
+            "coins_bas": unit("mouth-depression"),  # 15
+            "levre_basse": 0.6 * unit("mouth-depression-retraction"),  # 16
+            "menton": 0.030 * np.stack([0 * chin, chin, 0.35 * chin], 1)
+            + 0.45 * lower * [0, 0.05, 0.02],  # 17
+            "levres_entrouvertes": 0.8 * unit("mouth-parling") + 0.2 * unit("mouth-part-later"),  # 25
+            # Lèvres jointes malgré une mâchoire ouverte : la lèvre du bas remonte d'autant.
+            "levres_jointes": -lower * self.morphs["bouche_ouverte"],
+            "cou": unit("neck-platysma"),  # 21
+            "joues_gonflees": sum(t(f"cheek/{s}-cheek-inner-incr") + 0.6 * t(f"cheek/{s}-cheek-volume-incr")
+                                  for s in "lr"),  # 34
+        }
+        tongue = np.array(sorted({c[0] for f in self.groups["helper-tongue"] for c in f}))
+        tip = np.zeros(len(base))
+        tip[tongue] = smooth(z[tongue], 0.75, z[tongue].max()) ** 1.5
+        out["langue_haute"] = tip[:, None] * [0, 0.16, 0.01]
+        out["langue_avant"] = tip[:, None] * [0, 0.03, 0.17]
+        out |= dict(lids)
+        return out
+
+    def lower_lip(self):
+        """Part de chaque point qui suit la lèvre du bas (0 à 1), fondue vers le menton."""
+        ids = np.linalg.norm(self.target("mouth/mouth-lowerlip-volume-incr"), axis=1)
+        own = np.clip(ids / ids.max() * 3, 0, 1)
+        x, y, z = self.base.T
+        soft = smooth(y, 6.32, 6.52) * (1 - smooth(np.abs(x), 0.22, 0.40)) * (z > 1.25)
+        teeth = {c[0] for g in ("helper-lower-teeth", "helper-tongue") for f in self.groups[g] for c in f}
+        soft[list(teeth)] = 0
+        moved = np.linalg.norm(self.morphs["bouche_ouverte"], axis=1)
+        return np.maximum(own, soft)[:, None] * (moved > 1e-4)[:, None]
+
+    def closed(self, close, side):
+        """Paupière fermée, posée sur l'œil, et le galbe qui l'empêche de traverser l'œil à mi-course."""
+        eye = self.eyes(self.base)[0 if side == "l" else 1]
+        radius = self.eye_radius(self.base)
+        lids = np.nonzero(np.linalg.norm(close, axis=1) > 0.004)[0]
+        # La cornée dépasse du globe ; la paupière a son épaisseur.
+        def out_of(p):
+            d = p - eye
+            far = np.linalg.norm(d, axis=1)
+            front = d[:, 2] / np.maximum(far, 1e-9)
+            least = radius * (1.015 + 0.055 * smooth(front, 0.86, 0.95))
+            return p + d / far[:, None] * np.maximum(least - far, 0)[:, None] * (d[:, 2] > 0)[:, None]
+        rest = self.base[lids]
+        end = out_of(rest + close[lids])
+        half = (rest + end) / 2
+        full = np.zeros_like(close)
+        full[:] = close
+        full[lids] = end - rest
+        over = np.zeros_like(close)
+        over[lids] = out_of(half) - half
+        return full, over
 
     def target(self, name):
         return read_target(self.data / f"targets/{name}.target.gz", self.count)
@@ -389,8 +533,8 @@ def ribbons(roots, follow, skin, steps, width, dark):
 def join(parts):
     out = parts[0]
     for p in parts[1:]:
-        tangents = np.concatenate([out["tangents"], p["tangents"]])
-        out = merge(out, p) | {"tangents": tangents}
+        more = {k: np.concatenate([out[k], p[k]]) for k in ("tangents", "bone") if k in out}
+        out = merge(out, p) | more
     return out
 
 
@@ -505,9 +649,20 @@ def eyeballs(eyes, radius, moves, face):
             "uv0": local[:, :2], "uv1": np.stack([np.full(count, float(eye[0] > 0)),
                                                    openness(local * radius + eye, n, face)], 1),
             "tangents": np.concatenate([tangent, np.ones((count, 1))], 1), "head": np.ones(count),
+            "bone": np.full(count, k),
             "morphs": {m: (np.tile(d[k], (count, 1)), np.zeros((count, 3))) for m, d in moves.items()},
         })
     return join(parts)
+
+
+def note_eyes(eyes, moves):
+    """Centre des yeux au repos et ce que chaque trait y change, dans le catalogue."""
+    place = OUT / "catalog.json"
+    catalog = json.loads(place.read_text())
+    short = lambda v: [round(float(c), 5) for c in v]  # noqa: E731
+    catalog["eyes"] = {"left": short(eyes[0]), "right": short(eyes[1]),
+                       "moves": {m: [short(d[0]), short(d[1])] for m, d in moves.items()}}
+    place.write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n")
 
 
 def main(data):
@@ -537,15 +692,20 @@ def main(data):
     eyes = src.eyes(points)
     radius = src.eye_radius(points)
     moves = {}
-    for m, d in morphs.items():
+    for m in src.traits:
+        d = morphs[m]
         shift = src.eyes(points + d) - eyes
         if np.abs(shift).max() > 2e-5:
             moves[m] = shift
     print("rayon de l'œil", radius, "blend shapes suivis", list(moves))
     balls = eyeballs(eyes, radius * 0.985, moves, face)
+    note_eyes(eyes, moves)
     for name in ("yeux_amande", "yeux_grands", "yeux_ronds"):
         path = OUT / f"yeux/{name}.glb"
-        Glb(path).save(path, name, [balls], list(moves),
+        glb = Glb(path)
+        bones = glb.add_bones("tete", dict(zip(("oeil.G", "oeil.D"), eyes)))
+        part = balls | {"bone": np.array(bones)[balls["bone"]]}
+        glb.save(path, name, [part], list(moves),
                        [nature("oeil", (1, 1, 1), 0.08)])
 
 

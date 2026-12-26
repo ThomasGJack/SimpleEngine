@@ -6372,7 +6372,7 @@ dependencies = [
 
 [[package]]
 name = "se_living"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
 ]

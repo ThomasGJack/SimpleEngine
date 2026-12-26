@@ -64,12 +64,9 @@ fn draw_face(w: [f32; 5], blink: bool) -> VideoFrame {
     }
 }
 
-/// Visème prononcé à l'instant `t` (le centre de visème le plus proche).
+/// Visème prononcé à l'instant `t`.
 fn viseme_at(lip: &LipSync, t: f32) -> Viseme {
-    lip.keys
-        .iter()
-        .min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
-        .map_or(Viseme::Repos, |k| k.v)
+    lip.viseme_at(t)
 }
 
 /// Voix de synthèse : voyelles = harmoniques de 120 Hz filtrées par deux formants, m/b/p =

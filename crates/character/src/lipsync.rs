@@ -1,6 +1,8 @@
-//! Lip sync : visèmes depuis un texte français (règles graphème → phonème simplifiées) ou
-//! depuis l'enveloppe d'amplitude d'un son. Le composant [`LipSync`] vit dans l'ECS ; son
-//! temps avance à pas fixe ; le client en tire les poids des blend shapes de la bouche.
+//! Lip sync : ce qu'un personnage est en train de dire. Le composant [`LipSync`] vit dans l'ECS et ne
+//! garde que le texte, ou les sons calés sur une voix ; le mouvement de la bouche s'en déduit (voir
+//! [`crate::speech`]).
+
+use std::sync::{Arc, OnceLock};
 
 use se_core::FixedStep;
 use se_ecs::component::Component;
@@ -8,8 +10,10 @@ use se_ecs::system::{Query, Res};
 use serde::{Deserialize, Serialize};
 
 use crate::MOUTH_MORPHS;
+use crate::speech::{Kind, Language, Mouth, Phone, Speech};
 
-/// Forme de bouche.
+/// Forme de bouche, en dix familles : l'écriture des captures de la voix (Miroir) et des anciennes
+/// scènes. La parole elle-même suit les sons ([`Phone`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Viseme {
@@ -52,12 +56,24 @@ impl Viseme {
             Self::Ch => [0.2, 0.5, 0.0, 0.0, 0.3],
         }
     }
+}
 
-    fn duration(self) -> f32 {
-        match self {
-            Self::A | Self::E | Self::I | Self::O | Self::U => 0.11,
-            Self::Repos => 0.06,
-            _ => 0.07,
+impl From<Phone> for Viseme {
+    fn from(phone: Phone) -> Self {
+        let mouth = phone.mouth().0;
+        match phone {
+            Phone::Pause => Self::Repos,
+            Phone::P | Phone::B | Phone::M => Self::M,
+            Phone::F | Phone::V => Self::F,
+            Phone::Sh | Phone::Zh => Self::Ch,
+            Phone::W | Phone::Hy => Self::U,
+            Phone::J => Self::I,
+            p if p.kind() != Kind::Vowel => Self::L,
+            _ if mouth[Mouth::ROUND] > 0.8 => Self::U,
+            _ if mouth[Mouth::ROUND] >= 0.5 => Self::O,
+            _ if mouth[Mouth::JAW] > 0.5 => Self::A,
+            _ if mouth[Mouth::JAW] < 0.22 => Self::I,
+            _ => Self::E,
         }
     }
 }
@@ -71,135 +87,94 @@ pub struct VisemeKey {
     pub v: Viseme,
 }
 
-fn fold_accent(c: char) -> char {
-    match c {
-        'à' | 'â' | 'ä' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'é',
-        'î' | 'ï' => 'i',
-        'ô' | 'ö' => 'o',
-        'ù' | 'û' | 'ü' => 'u',
-        'ç' => 's',
-        'œ' => 'e',
-        other => other,
-    }
-}
+/// Mouvement déduit du texte, calculé une fois. Il ne compte ni dans les comparaisons ni dans les
+/// fichiers.
+#[derive(Debug, Clone, Default)]
+struct Ready(OnceLock<Arc<Speech>>);
 
-fn is_vowel(c: char) -> bool {
-    matches!(c, 'a' | 'e' | 'é' | 'i' | 'o' | 'u' | 'y')
-}
-
-/// Visèmes d'un texte français (sans durée), règles simplifiées : digrammes (« ou », « au »,
-/// « eau », « on », « an », « in », « oi », « ch »…), « e » muet en fin de mot, « h » muet,
-/// pauses sur les espaces et la ponctuation.
-#[must_use]
-pub fn phonemes_fr(text: &str) -> Vec<(Viseme, f32)> {
-    let chars: Vec<char> = text.to_lowercase().chars().map(fold_accent).collect();
-    let mut out: Vec<(Viseme, f32)> = Vec::new();
-    let at = |i: usize| chars.get(i).copied().unwrap_or(' ');
-    let mut i = 0;
-    while i < chars.len() {
-        let (c, n1, n2) = (at(i), at(i + 1), at(i + 2));
-        let nasal_end = !is_vowel(n2) && n2 != n1; // « an » suivi d'une consonne / fin
-        let (v, len) = match (c, n1, n2) {
-            ('e', 'a', 'u') => (Some(Viseme::O), 3),
-            ('a', 'u', _) => (Some(Viseme::O), 2),
-            ('o', 'u', _) => (Some(Viseme::U), 2),
-            ('o', 'i', _) => {
-                out.push((Viseme::U, Viseme::U.duration() * 0.6));
-                (Some(Viseme::A), 2)
-            }
-            ('a' | 'e', 'i', _) => (Some(Viseme::E), 2),
-            ('a' | 'e', 'n' | 'm', _) if nasal_end => (Some(Viseme::A), 2),
-            ('o', 'n' | 'm', _) if nasal_end => (Some(Viseme::O), 2),
-            ('i' | 'u', 'n' | 'm', _) if nasal_end => (Some(Viseme::E), 2),
-            ('c', 'h', _) => (Some(Viseme::Ch), 2),
-            ('p', 'h', _) => (Some(Viseme::F), 2),
-            ('g', 'e' | 'i' | 'é', _) | ('j', _, _) => (Some(Viseme::Ch), 1),
-            ('q', 'u', _) => (Some(Viseme::L), 2),
-            ('e', _, _) if !n1.is_alphabetic() && i > 0 && at(i - 1).is_alphabetic() => (None, 1),
-            ('a', _, _) => (Some(Viseme::A), 1),
-            ('e', _, _) => (Some(Viseme::E), 1),
-            ('é', _, _) => (Some(Viseme::E), 1),
-            ('i' | 'y', _, _) => (Some(Viseme::I), 1),
-            ('o', _, _) => (Some(Viseme::O), 1),
-            ('u', _, _) => (Some(Viseme::U), 1),
-            ('m' | 'b' | 'p', _, _) => (Some(Viseme::M), 1),
-            ('f' | 'v', _, _) => (Some(Viseme::F), 1),
-            ('h', _, _) => (None, 1),
-            (c, _, _) if c.is_alphabetic() => (Some(Viseme::L), 1),
-            ('.' | '!' | '?' | ';' | ':', _, _) => {
-                out.push((Viseme::Repos, 0.3));
-                (None, 1)
-            }
-            (',', _, _) => {
-                out.push((Viseme::Repos, 0.18));
-                (None, 1)
-            }
-            (c, _, _) if c.is_whitespace() => {
-                if out.last().is_some_and(|(v, _)| *v != Viseme::Repos) {
-                    out.push((Viseme::Repos, 0.05));
-                }
-                (None, 1)
-            }
-            _ => (None, 1),
-        };
-        if let Some(v) = v {
-            // Deux consonnes identiques (« ll », « mm ») : un seul visème.
-            if !(len == 1 && c == at(i.wrapping_sub(1)) && i > 0 && !is_vowel(c)) {
-                out.push((v, v.duration()));
-            }
-        }
-        i += len;
+impl PartialEq for Ready {
+    fn eq(&self, _: &Self) -> bool {
+        true
     }
-    out
 }
 
 /// Lip sync en cours sur un personnage (composant ECS « LipSync »).
-#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LipSync {
-    /// Texte prononcé (information).
+    /// Texte prononcé.
     #[serde(default)]
     pub text: String,
-    /// Visèmes (depuis un texte).
-    #[serde(default)]
+    /// Langue du texte (« fr », « en »…) ; vide : reconnue d'après le texte.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lang: String,
+    /// Débit (1 : conversation) ; 0 vaut 1.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub speed: f32,
+    /// Sons calés sur une voix enregistrée (« son:durée en ms ») ; vide : lus dans le texte.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub phones: String,
+    /// Son joué avec les lèvres (chemin relatif aux assets), vide sans voix.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub voice: String,
+    /// Instant du monde où la phrase commence (s) : en ligne, le client s'y cale. 0 : inconnu.
+    #[serde(default, skip_serializing_if = "is_never")]
+    pub start: f64,
+    /// Visèmes des anciennes scènes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<VisemeKey>,
-    /// Enveloppe d'amplitude 0..1 (depuis un son), échantillonnée à `rate` Hz.
-    #[serde(default)]
+    /// Enveloppe d'amplitude 0..1 (depuis un son sans texte), échantillonnée à `rate` Hz.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub amplitude: Vec<f32>,
     /// Fréquence de l'enveloppe (Hz).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub rate: f32,
     /// Temps écoulé (s), avancé à pas fixe.
     #[serde(default)]
     pub time: f32,
+    #[serde(skip)]
+    ready: Ready,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // forme demandée par serde
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // forme demandée par serde
+fn is_never(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl LipSync {
-    /// Lip sync d'un texte français ; `speed` multiplie le débit (1 = normal).
+    /// Lip sync d'un texte dans une des treize langues du moteur, reconnue d'après le texte ;
+    /// `speed` multiplie le débit (1 = normal).
     #[must_use]
     pub fn from_text(text: &str, speed: f32) -> Self {
-        let speed = if speed > 0.0 { speed } else { 1.0 };
-        let mut keys = vec![VisemeKey {
-            t: 0.0,
-            v: Viseme::Repos,
-        }];
-        let mut t = 0.05;
-        for (v, d) in phonemes_fr(text) {
-            let d = d / speed;
-            keys.push(VisemeKey { t: t + d * 0.5, v });
-            t += d;
-        }
-        keys.push(VisemeKey {
-            t: t + 0.05,
-            v: Viseme::Repos,
-        });
         Self {
             text: text.to_owned(),
-            keys,
-            amplitude: Vec::new(),
-            rate: 0.0,
-            time: 0.0,
+            speed,
+            ..Self::default()
+        }
+    }
+
+    /// Le même texte, dans une langue choisie.
+    #[must_use]
+    pub fn in_language(self, language: Language) -> Self {
+        Self {
+            lang: language.code().to_owned(),
+            ready: Ready::default(),
+            ..self
+        }
+    }
+
+    /// Lip sync de sons déjà calés sur une voix.
+    #[must_use]
+    pub fn from_speech(text: &str, speech: &Speech) -> Self {
+        Self {
+            text: text.to_owned(),
+            phones: speech.write(),
+            ..Self::default()
         }
     }
 
@@ -210,21 +185,72 @@ impl LipSync {
         let peak = envelope.iter().copied().fold(0.0f32, f32::max);
         let norm = if peak > 0.0 { peak } else { 1.0 };
         Self {
-            text: String::new(),
-            keys: Vec::new(),
             amplitude: envelope
                 .iter()
                 .map(|a| (a / norm).clamp(0.0, 1.0))
                 .collect(),
             rate: rate.max(1.0),
-            time: 0.0,
+            ..Self::default()
         }
+    }
+
+    /// Langue du texte.
+    #[must_use]
+    pub fn language(&self) -> Language {
+        Language::from_code(&self.lang).unwrap_or_else(|| Language::detect(&self.text))
+    }
+
+    /// Vérifie la langue et l'écriture des sons.
+    ///
+    /// # Errors
+    /// Ce qui ne se lit pas, et ce qui existe.
+    pub fn validate(&self) -> Result<(), crate::CharacterError> {
+        if !self.lang.is_empty() && Language::from_code(&self.lang).is_none() {
+            return Err(crate::CharacterError::Invalid(format!(
+                "langue « {} » inconnue, langues : {}",
+                self.lang,
+                Language::codes()
+            )));
+        }
+        Speech::read(&self.phones)
+            .map(|_| ())
+            .map_err(crate::CharacterError::Invalid)
+    }
+
+    /// Mouvement de la bouche, calculé au premier appel et gardé tant que le composant n'est pas
+    /// remplacé. `None` pour une simple enveloppe d'amplitude ou d'anciens visèmes.
+    #[must_use]
+    pub fn speech(&self) -> Option<&Speech> {
+        if !self.amplitude.is_empty()
+            || !self.keys.is_empty()
+            || (self.text.is_empty() && self.phones.is_empty())
+        {
+            return None;
+        }
+        let speech = self.ready.0.get_or_init(|| {
+            let aligned = (!self.phones.is_empty())
+                .then(|| Speech::read(&self.phones).ok())
+                .flatten();
+            let speed = if self.speed > 0.0 { self.speed } else { 1.0 };
+            Arc::new(
+                aligned.unwrap_or_else(|| Speech::of(&self.text, Some(self.language()), speed)),
+            )
+        });
+        Some(speech)
+    }
+
+    /// La phrase finit par un point d'interrogation.
+    #[must_use]
+    pub fn asks(&self) -> bool {
+        self.text.trim_end().ends_with(['?', '？', '؟'])
     }
 
     /// Durée totale (s).
     #[must_use]
     pub fn duration(&self) -> f32 {
-        if self.amplitude.is_empty() {
+        if let Some(speech) = self.speech() {
+            speech.duration()
+        } else if self.amplitude.is_empty() {
             self.keys.last().map_or(0.0, |k| k.t)
         } else {
             self.amplitude.len() as f32 / self.rate.max(1.0)
@@ -237,10 +263,44 @@ impl LipSync {
         self.time >= self.duration()
     }
 
-    /// Poids des blend shapes de la bouche à l'instant `time`, dans l'ordre de
-    /// [`MOUTH_MORPHS`] (interpolation linéaire entre les centres des visèmes).
+    /// Temps écoulé à l'instant `now` du monde (s) ; sans instant de départ connu, le temps compté à
+    /// pas fixe plus `ahead` seconde depuis le dernier pas.
+    #[must_use]
+    pub fn elapsed(&self, now: f64, ahead: f32) -> f32 {
+        if self.start > 0.0 {
+            (now - self.start) as f32
+        } else {
+            self.time + ahead
+        }
+    }
+
+    /// Famille de bouche à l'instant `time`.
+    #[must_use]
+    pub fn viseme_at(&self, time: f32) -> Viseme {
+        if let Some(speech) = self.speech() {
+            return speech
+                .index_at(time)
+                .map_or(Viseme::Repos, |i| speech.said()[i].phone.into());
+        }
+        self.keys
+            .iter()
+            .min_by(|a, b| (a.t - time).abs().total_cmp(&(b.t - time).abs()))
+            .map_or(Viseme::Repos, |k| k.v)
+    }
+
+    /// Poids des blend shapes de la bouche à l'instant `time`, dans l'ordre de [`MOUTH_MORPHS`].
     #[must_use]
     pub fn weights_at(&self, time: f32) -> [f32; 5] {
+        if let Some(speech) = self.speech() {
+            let m = speech.mouth_at(time).0;
+            return [
+                m[Mouth::JAW],
+                m[Mouth::ROUND],
+                m[Mouth::SPREAD],
+                m[Mouth::CLOSED],
+                m[Mouth::TEETH],
+            ];
+        }
         if !self.amplitude.is_empty() {
             let x = (time * self.rate).max(0.0);
             let i = x.floor() as usize;
@@ -249,8 +309,7 @@ impl LipSync {
             let level = a + (b - a) * x.fract();
             return [level, 0.0, level * 0.3, 0.0, 0.0];
         }
-        let next = self.keys.iter().position(|k| k.t > time);
-        match next {
+        match self.keys.iter().position(|k| k.t > time) {
             None | Some(0) => [0.0; 5],
             Some(n) => {
                 let (a, b) = (self.keys[n - 1], self.keys[n]);
@@ -283,29 +342,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn french_digraphs() {
-        let v: Vec<Viseme> = phonemes_fr("bonjour").into_iter().map(|(v, _)| v).collect();
-        assert_eq!(v, [Viseme::M, Viseme::O, Viseme::Ch, Viseme::U, Viseme::L]);
-        let v: Vec<Viseme> = phonemes_fr("le beau chapeau")
-            .into_iter()
-            .map(|(v, _)| v)
-            .collect();
-        assert!(v.contains(&Viseme::O) && v.contains(&Viseme::Ch));
-        // « e » muet final : « belle » = b, è, l (pas de visème pour le « e » final).
-        let v: Vec<Viseme> = phonemes_fr("belle").into_iter().map(|(v, _)| v).collect();
-        assert_eq!(v, [Viseme::M, Viseme::E, Viseme::L]);
-    }
-
-    #[test]
     fn lipsync_moves_the_mouth_then_rests() {
         let lip = LipSync::from_text("Bonjour, ça va ?", 1.0);
-        assert!(lip.duration() > 0.5);
+        assert!(lip.duration() > 0.5 && lip.asks());
         let open = (0..100)
             .map(|i| lip.weights_at(i as f32 * lip.duration() / 100.0)[0])
             .fold(0.0f32, f32::max);
         assert!(open > 0.5, "la bouche s'ouvre ({open})");
         assert_eq!(lip.weights_at(lip.duration() + 1.0), [0.0; 5]);
-        assert_eq!(lip.weights_at(0.0), [0.0; 5]);
     }
 
     #[test]
@@ -314,5 +358,23 @@ mod tests {
         assert!((lip.weights_at(0.2)[0] - 1.0).abs() < 1e-6);
         assert!((lip.weights_at(0.15)[0] - 0.75).abs() < 1e-6);
         assert!((lip.duration() - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn old_scenes_and_new_ones_read() {
+        let old: LipSync = serde_json::from_str(
+            r#"{"text":"a","keys":[{"t":0.0,"v":"repos"},{"t":0.1,"v":"a"},{"t":0.2,"v":"repos"}],"time":0.0}"#,
+        )
+        .unwrap();
+        assert!(old.speech().is_none() && old.weights_at(0.1)[0] > 0.8);
+        let aligned = LipSync::from_speech("Papa", &Speech::of("Papa", None, 1.0));
+        let again: LipSync =
+            serde_json::from_str(&serde_json::to_string(&aligned).unwrap()).unwrap();
+        assert!(again.validate().is_ok() && (again.duration() - aligned.duration()).abs() < 1e-6);
+        let wrong = LipSync {
+            lang: "xx".into(),
+            ..LipSync::default()
+        };
+        assert!(wrong.validate().unwrap_err().to_string().contains("fr, en"));
     }
 }
