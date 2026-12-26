@@ -140,6 +140,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+
+- **L'annonce d'une nouvelle version se lit normalement.** L'accueil affichait la première ligne des notes telle quelle, avec ses signes de mise en forme. Il montre maintenant la première vraie phrase, sans Markdown.
 - **La 3D demande moins de travail aux téléphones.** Sur un Galaxy S22, Circuit passe de 42 à 58 images par seconde et Arène de 53 à 58. Elle se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. Si le téléphone ralentit ou chauffe, la qualité baisse toute seule, puis remonte. `render_scale` et `budget` dans les `RenderSettings` de la scène changent ces choix.
 - **Exemple Circuit :** la voiture qui sort du terrain revient au départ, et la consigne parle du manche quand on joue au doigt.
 - **Le compteur d'images ne cache plus le haut du jeu.** Il s'affiche en bas, au centre, et le journal du téléphone donne le temps de chaque étape de la 3D.
