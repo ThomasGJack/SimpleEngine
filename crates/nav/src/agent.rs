@@ -35,6 +35,7 @@ use crate::links::{
     collect_solids,
 };
 use crate::mesh::CLIMB_COST;
+use crate::press::{NavAlarm, NavExit, NavPress, PressMap, PressWorld, nav_step_press};
 use crate::social::{NavGroup, NavQueue, NavQueueTicket, nav_step_groups, nav_step_queues};
 use crate::{
     FlatGround, FlowCache, FlowField, Footprint, Ground, NavConfig, NavError, NavMesh, NavRoute,
@@ -647,7 +648,7 @@ pub fn build_nav_world_sizes(
 
 /// Enregistre les composants de navigation (`NavAgent`, `NavWander`, `NavObstacle`,
 /// `NavSurface`, `NavLink`, `NavDoor`, `NavElevator`, `NavQueue`, `NavQueueTicket`,
-/// `NavGroup`, `NavCover`, `NavCrowd` ; ignore ceux déjà enregistrés).
+/// `NavGroup`, `NavCover`, `NavCrowd`, `NavPress`, `NavExit`, `NavAlarm` ; ignore ceux déjà enregistrés).
 ///
 /// # Errors
 /// Erreur du registre.
@@ -694,6 +695,25 @@ pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), E
             se_ecs::link_id_or_zero(v.get_mut("leader"), map);
         });
     }
+    if !registry.contains("NavPress") {
+        registry.register::<NavPress>("NavPress")?;
+        registry.link_entities("NavPress", |v, map| {
+            for one in ["exit", "helping"] {
+                se_ecs::link_id_or_zero(v.get_mut(one), map);
+            }
+            for list in ["knows", "blocked"] {
+                for id in se_ecs::each(v.get_mut(list)) {
+                    se_ecs::link_id_or_zero(Some(id), map);
+                }
+            }
+        });
+    }
+    if !registry.contains("NavExit") {
+        registry.register::<NavExit>("NavExit")?;
+    }
+    if !registry.contains("NavAlarm") {
+        registry.register::<NavAlarm>("NavAlarm")?;
+    }
     if !registry.contains("NavCover") {
         registry.register::<NavCover>("NavCover")?;
         registry.link_entities("NavCover", |v, map| {
@@ -724,6 +744,8 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
             .get_resource_or_insert_with(se_core::SessionHooks::default)
             .reset("nav", |world, _| {
                 world.remove_resource::<ObstacleSync>();
+                world.remove_resource::<PressWorld>();
+                world.remove_resource::<PressMap>();
                 if let Some(mut nav) = world.get_resource_mut::<NavWorld>() {
                     nav.flows = FlowCache::new(nav.settings.flow_cache);
                     nav.dirty_tiles.clear();
@@ -736,6 +758,7 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
                 nav_step_queues,
                 nav_step_groups,
                 nav_step_cover,
+                nav_step_press,
                 nav_step_agents,
             )
                 .chain(),
@@ -2301,7 +2324,8 @@ type AgentQuery = QueryState<(
     &'static mut NavPath,
     Option<&'static mut NavWander>,
     Option<&'static SimLod>,
-    Has<MoveLock>,
+    // Tenu par une animation, ou mené par la foule serrée.
+    (Has<MoveLock>, Has<NavPress>),
 )>;
 
 /// Un agent pendant le tick : ses composants, et ce que chaque passe laisse à la suivante.
@@ -2495,7 +2519,11 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                     y: transform.translation.y,
                     // Tenu par une animation qui le déplace (phase 125) : il reprendra sa
                     // route après.
-                    ticks: if held { 0 } else { se_core::sim_ticks(lod) },
+                    ticks: if held.0 || held.1 {
+                        0
+                    } else {
+                        se_core::sim_ticks(lod)
+                    },
                     ..Snap::new(entity, id.0)
                 },
                 agent,
