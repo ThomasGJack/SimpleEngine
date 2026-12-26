@@ -1257,6 +1257,8 @@ struct App {
     hud: crate::hud::Hud,
     /// Phase 147 : commandes tactiles par-dessus le jeu.
     touch_overlay: crate::touch_view::TouchOverlay,
+    /// Phase 147 : compteur d'images par seconde (`show_fps` du projet).
+    fps_overlay: crate::fps_view::FpsOverlay,
     last_frame: Instant,
     /// Rythme des images (phase 97) : présentation, limiteur, statistiques de cadence.
     pacing: crate::pacing::Pacing,
@@ -1428,6 +1430,14 @@ impl App {
             Some(&player_dir(&options)),
         )?
         .automatic(limited);
+        let show_fps = options
+            .game
+            .as_ref()
+            .is_some_and(|g| g.project.mobile.show_fps)
+            && engine
+                .world
+                .get_resource::<Platform>()
+                .is_some_and(|p| p.device().mobile);
         let console = start_console(&options);
         let pacing = options.pacing;
         Ok(Self {
@@ -1453,6 +1463,7 @@ impl App {
             lit2d: None,
             hud: crate::hud::Hud::new(asset_root.clone()),
             touch_overlay: crate::touch_view::TouchOverlay::new(asset_root.clone()),
+            fps_overlay: crate::fps_view::FpsOverlay::new(asset_root.clone(), show_fps),
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
@@ -1820,6 +1831,18 @@ impl App {
             let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
         }
+        let gpu = renderer.gpu().adapter_name();
+        let quality = self
+            .engine
+            .world
+            .get_resource::<se_ecs::RenderInfo>()
+            .and_then(|info| info.effective.get("quality"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        sprites.extend(
+            self.fps_overlay
+                .sprites((&gpu, quality), renderer, camera, size)?,
+        );
         sprites.extend(
             self.loading
                 .sprites(&self.engine.world, renderer, camera, size)?,
@@ -2057,6 +2080,7 @@ impl App {
         for at in &images {
             let seconds = at.saturating_duration_since(before).as_secs_f32();
             crate::player_data::image_shown(&mut self.engine.world, seconds);
+            self.fps_overlay.image_shown(seconds);
             before = *at;
         }
         if let Some(at) = images.last() {
@@ -2438,6 +2462,7 @@ impl App {
                 self.lit2d = None;
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
+                self.fps_overlay.gpu_lost();
                 self.loading.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
                     ui.gpu_lost();
@@ -2630,6 +2655,7 @@ impl App {
         if status == FrameStatus::Presented {
             self.gpu.frame_shown(&mut self.engine.world);
             crate::player_data::image_shown(&mut self.engine.world, dt);
+            self.fps_overlay.image_shown(dt);
             self.total_frames += 1;
             if self.total_frames == 1 {
                 say!(
