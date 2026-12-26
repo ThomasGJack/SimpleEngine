@@ -71,6 +71,8 @@ struct Sitter {
     looks: Vec<LivingLook>,
     /// Peau de la tête : place d'origine, place et normale dans le monde.
     skin: Vec<(Vec3, Vec3, Vec3)>,
+    /// Points des mèches et de la barbe, dans le monde.
+    hair: Vec<Vec3>,
     age: f32,
     pupil: f32,
 }
@@ -120,6 +122,7 @@ impl PortraitStudio {
         // Sans mèches, la pièce « cheveux » du catalogue reste.
         let drop_cap = hair.is_some();
         let (mut instances, mut skin) = (Vec::new(), Vec::new());
+        let mut threads: Vec<Vec3> = Vec::new();
         for ((part, model), instance) in slot.parts.iter().zip(&data).zip(&posed) {
             let span = |r: Option<[u32; 2]>| r.map_or(0..0, |[a, n]| a as usize..(a + n) as usize);
             let bones = palette.get(span(instance.joints)).unwrap_or_default();
@@ -147,6 +150,11 @@ impl PortraitStudio {
                 let styles = hair.into_iter().flat_map(|h| [&h.hair, &h.beard]);
                 for style in styles.flatten() {
                     if let Some(strands) = HairModel::new(&still, style, 0, false) {
+                        let points = strands.model.meshes.iter().flat_map(|m| &m.vertices);
+                        let world = |v: &se_render::Vertex3d| {
+                            placed.transform.transform_point3(v.position.into())
+                        };
+                        threads.extend(points.map(world));
                         let id = renderer.load_hair(&strands)?;
                         instances.push(ModelInstance {
                             model: id,
@@ -163,6 +171,7 @@ impl PortraitStudio {
             instances,
             looks,
             skin,
+            hair: threads,
             age: slot.age,
             pupil: slot.pupil,
         })
@@ -257,6 +266,7 @@ impl PortraitStudio {
             eye: camera.position,
             size: ask.size,
         };
+        let hair = view.nearest(&sitter.hair);
         let real = |x: u32, y: u32| {
             let at = ((y * light.width() + x) * 4) as usize;
             [0, 1, 2].map(|c| {
@@ -265,7 +275,7 @@ impl PortraitStudio {
             })
         };
         let truth = |x: u32, y: u32| truth.pixel(x, y);
-        let (zones, gap) = view.gaps(&sitter.skin, &real, &truth);
+        let (zones, gap) = view.gaps((&sitter.skin, &hair), &real, &truth);
         Ok(Portrait {
             png: beside(&report.realtime, &report.reference.image)?.to_png()?,
             zones,
@@ -331,6 +341,34 @@ impl View {
         inside.then_some((x as u32, y as u32))
     }
 
+    /// Distance de l'œil au point de cheveu le plus proche, pour chaque pixel (infini : aucun).
+    fn nearest(&self, hair: &[Vec3]) -> Vec<f32> {
+        let mut out = vec![f32::INFINITY; (self.size.0 * self.size.1) as usize];
+        for at in hair {
+            if let Some((x, y)) = self.pixel(*at, self.eye - *at)
+                && let Some(d) = out.get_mut((y * self.size.0 + x) as usize)
+            {
+                *d = d.min(at.distance(self.eye));
+            }
+        }
+        out
+    }
+
+    /// Des mèches passent devant la peau vue en `pixel` : ce carré ne juge plus la peau.
+    fn covered(&self, hair: &[f32], skin: Vec3, (x, y): (u32, u32), side: u32) -> bool {
+        let limit = skin.distance(self.eye) - 0.002;
+        let half = (side / 2).max(1);
+        let rows = y.saturating_sub(half)..(y + half).min(self.size.1);
+        let mut before = 0;
+        for j in rows {
+            for i in x.saturating_sub(half)..(x + half).min(self.size.0) {
+                let d = hair.get((j * self.size.0 + i) as usize);
+                before += u32::from(d.is_some_and(|d| *d < limit));
+            }
+        }
+        before * 20 > side * side
+    }
+
     /// Lumière moyenne d'un carré de côté `side` autour de (`x`, `y`).
     fn mean(&self, of: Pixel<'_>, x: u32, y: u32, side: u32) -> [f32; 3] {
         let half = side / 2;
@@ -345,10 +383,10 @@ impl View {
         sum.map(|s| s / n.max(1.0))
     }
 
-    /// Écarts par zone, puis écart moyen sur tout le visage.
+    /// Écarts par zone, puis écart moyen sur toute la peau visible du visage.
     fn gaps(
         &self,
-        skin: &[(Vec3, Vec3, Vec3)],
+        (skin, hair): (&[(Vec3, Vec3, Vec3)], &[f32]),
         real: Pixel<'_>,
         truth: Pixel<'_>,
     ) -> (Vec<PortraitZone>, Option<f32>) {
@@ -362,6 +400,9 @@ impl View {
                 };
                 let (_, at, normal) = skin.iter().min_by(near)?;
                 let (x, y) = self.pixel(*at, *normal)?;
+                if self.covered(hair, *at, (x, y), side) {
+                    return None;
+                }
                 let realtime = self.mean(real, x, y, side);
                 let reference = self.mean(truth, x, y, side);
                 Some(PortraitZone {
@@ -376,7 +417,10 @@ impl View {
             from.x.abs() < 0.072 && (1.555..1.75).contains(&from.y) && from.z > 0.02
         });
         let mut blocks: Vec<(u32, u32)> = face
-            .filter_map(|(_, at, normal)| self.pixel(*at, *normal))
+            .filter_map(|(_, at, normal)| {
+                let pixel = self.pixel(*at, *normal)?;
+                (!self.covered(hair, *at, pixel, BLOCK)).then_some(pixel)
+            })
             .map(|(x, y)| (x / BLOCK, y / BLOCK))
             .collect();
         blocks.sort_unstable();

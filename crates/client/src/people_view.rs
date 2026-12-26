@@ -345,6 +345,13 @@ impl PeopleSystem {
         (self.made.values().filter(ready).count(), self.growing)
     }
 
+    /// Écart (m) entre les pointes des longueurs d'un personnage et leur place au repos : vent,
+    /// marche et arrêts. `None` : il n'a pas de mèches à l'écran.
+    #[must_use]
+    pub fn sway(&self, entity: Entity) -> Option<Vec3> {
+        self.swings.get(&entity).map(|s| s.offset)
+    }
+
     /// Range un modèle qui a poussé, à la place d'un ancien qui ne sert plus s'il y en a trop.
     fn store(
         &mut self,

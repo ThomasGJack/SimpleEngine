@@ -40,7 +40,7 @@ fn main() -> Result<()> {
         ("ovale".to_owned(), 0.8f32, 25.0f32, 1.62f32);
     let mut quality = Quality::High;
     let (mut cut, mut length, mut curl, mut beard) = (None, 0.05f32, 0.0f32, 0.0f32);
-    let (mut hat, mut plain, mut linear) = (false, false, false);
+    let (mut hat, mut plain, mut linear, mut full) = (false, false, false, false);
     let mut frames = 12;
     let mut side = 0.0f32;
     let mut weights: Vec<(String, f32)> = Vec::new();
@@ -74,6 +74,7 @@ fn main() -> Result<()> {
             // Lumière telle quelle, sans courbe de film : pour mesurer un écart.
             "--linear" => linear = true,
             "--plain" => plain = true,
+            "--full" => full = true,
             "--side" => side = next()?.parse()?,
             "--aim" => aim = next()?.parse()?,
             "--morph" => weights.push((next()?, next()?.parse()?)),
@@ -164,6 +165,9 @@ fn main() -> Result<()> {
             frame.living = &looks;
             frame.post = PostSettings::preset(quality);
             frame.post.exposure.auto = false;
+            if full {
+                frame.post.culling.lod_error_px = 0.0;
+            }
             if linear {
                 frame.post.tonemap = Tonemap::None;
                 frame.post.exposure.compensation = [-0.5, 0.5, 2.0][tone.min(2)];

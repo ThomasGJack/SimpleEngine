@@ -272,6 +272,13 @@ fn hair_from(f: Fiber, x: vec3<f32>, y: vec3<f32>, z: vec3<f32>, h: f32, v: vec3
     return lobes * (kept + forward) + bounced * 2.4;
 }
 
+// Part de lumière qui atteint une mèche sans traverser le crâne. La carte d'ombre donne la distance
+// du premier obstacle, pas sa matière : derrière une tête, il est à plus de quelques centimètres et
+// la lumière vient du côté opposé à la racine.
+fn hair_past_head(n: vec3<f32>, l: vec3<f32>, depth: f32) -> f32 {
+    return 1.0 - smoothstep(0.04, 0.09, depth) * smoothstep(0.05, 0.45, -dot(n, l));
+}
+
 fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> FragmentOut {
     let f = living_fiber();
     let x = normalize(in.tangent.xyz);
@@ -285,7 +292,7 @@ fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Fragm
     let clouds = cloud_shadow(in.world_pos);
     if t.x >= 0.0 {
         for (var k = 0; k < 4; k++) {
-            sum += hair_from(f, x, y, z, h, v, l, t[k] - 0.0015) * 0.25;
+            sum += hair_from(f, x, y, z, h, v, l, t[k] - 0.0015) * 0.25 * hair_past_head(n, l, t[k]);
         }
     } else {
         sum = hair_from(f, x, y, z, h, v, l, 0.0) * sun_shadow_over(in.world_pos, n, 0.5, in.clip.xy, mat2x3<f32>());
@@ -303,7 +310,8 @@ fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Fragm
         if light.color_shadow.w >= 0.0 {
             depth = lamp_depth(i, in.world_pos) - 0.0015;
         }
-        sum += hair_from(f, x, y, z, h, v, to / sqrt(max(d2, 1e-8)), depth) * light.color_shadow.rgb * light_falloff(d2, light.pos_range.w);
+        let toward = to / sqrt(max(d2, 1e-8));
+        sum += hair_from(f, x, y, z, h, v, toward, depth) * hair_past_head(n, toward, depth) * light.color_shadow.rgb * light_falloff(d2, light.pos_range.w);
     }
     // Lumière de partout : la chevelure renvoie sa couleur, par une normale entre la tête et l'œil.
     let color = hair_pale();

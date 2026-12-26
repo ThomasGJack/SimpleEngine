@@ -101,7 +101,7 @@ fn a_sentence_becomes_a_portrait_compared_with_the_reference() {
     println!("{gaps:#}");
     // Sans lancer de rayons, l'image du jeu arrive seule, et la réponse le dit.
     if gaps["note"].is_null() {
-        assert!(gaps["zones"].as_array().unwrap().len() >= 5, "{gaps}");
+        assert!(gaps["zones"].as_array().unwrap().len() >= 2, "{gaps}");
         let gap = gaps["ecart_visage_pourcent"].as_f64().unwrap();
         // Quatre tirages par pixel : le bruit domine, l'ordre de grandeur suffit ici.
         assert!(gap < 40.0, "{gaps}");
