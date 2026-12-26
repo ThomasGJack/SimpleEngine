@@ -87,8 +87,10 @@ pub struct Mesh {
     pub area: Vec<f32>,
     /// Sommet → triangles.
     pub around: Links,
-    /// Sommet → plis (pli × 4 + rang dans le pli).
+    /// Sommet → sommets dont la place le plie.
     pub bends: Links,
+    /// Raideur de chacun de ces liens, à multiplier par celle de l'étoffe.
+    pub stiffness: Vec<f32>,
     /// Triangle → triangles qui le touchent, lui compris.
     pub rings: Links,
     /// Triangle au bord du tissu.
@@ -262,6 +264,7 @@ impl Mesh {
             area,
             around: Links::default(),
             bends: Links::default(),
+            stiffness: Vec::new(),
             rings: Links::default(),
             border: Vec::new(),
             edge: total / edges.len().max(1) as f32,
@@ -302,11 +305,22 @@ impl Mesh {
             pairs.extend(panel.corners.map(|i| (i, k as u32)));
         }
         self.around = Links::new(self.count, &pairs);
-        pairs.clear();
-        for (k, fold) in self.folds.iter().enumerate() {
-            pairs.extend((0..4).map(|r| (fold.corners[r], (k * 4 + r) as u32)));
+        // La force de pliage est linéaire : les plis d'un sommet se résument à une ligne de
+        // raideurs vers ses voisins.
+        let mut rows = std::collections::BTreeMap::new();
+        for fold in &self.folds {
+            for (i, wi) in fold.corners.iter().zip(fold.weights) {
+                for (j, wj) in fold.corners.iter().zip(fold.weights) {
+                    if i != j {
+                        *rows.entry((*i, *j)).or_insert(0.0) += wi * wj * fold.scale;
+                    }
+                }
+            }
         }
+        pairs.clear();
+        pairs.extend(rows.keys());
         self.bends = Links::new(self.count, &pairs);
+        self.stiffness = rows.into_values().collect();
         let corners: Vec<[u32; 3]> = self.panels.iter().map(|p| p.corners).collect();
         self.rings = rings(&corners, &self.around);
     }

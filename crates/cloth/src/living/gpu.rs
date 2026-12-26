@@ -20,7 +20,7 @@ const GROUPS_WIDE: u32 = 1024;
 /// Mots d'une fiche.
 const RECORD: usize = 75;
 /// Mots de la description d'un niveau.
-const MESH: usize = 16;
+const MESH: usize = 17;
 /// Finesses décrites dans une fiche.
 const LEVELS: usize = 4;
 /// Régions de l'état d'une pièce, d'un corps, et de ses triangles suivis.
@@ -212,10 +212,18 @@ impl Fixed {
                 let [m0, m1, m2, m3] = p.inverse.map(f32::to_bits);
                 [a, b, c, m0, m1, m2, m3, p.area.to_bits()]
             }));
-            let folds = self.push(mesh.folds.iter().flat_map(|f| {
-                let ([a, b, c, d], [p, q, r, s]) = (f.corners, f.weights.map(f32::to_bits));
-                [a, b, c, d, p, q, r, s, f.scale.to_bits()]
-            }));
+            // Les deux autres coins de chaque triangle d'un sommet, dans l'ordre.
+            let fans: Vec<u32> = (0..mesh.count)
+                .flat_map(|i| mesh.around.of(i).iter().map(move |f| (i as u32, *f)))
+                .flat_map(|(i, f)| {
+                    let [a, b, c] = mesh.panels[f as usize].corners;
+                    match i {
+                        _ if i == a => [b, c],
+                        _ if i == b => [c, a],
+                        _ => [a, b],
+                    }
+                })
+                .collect();
             let head = [
                 mesh.count as u32,
                 panels,
@@ -223,7 +231,7 @@ impl Fixed {
                 self.push(mesh.around.items.iter().copied()),
                 self.push(mesh.bends.start.iter().copied()),
                 self.push(mesh.bends.items.iter().copied()),
-                folds,
+                self.floats(mesh.stiffness.iter().copied()),
                 self.push(mesh.rings.start.iter().copied()),
                 self.push(mesh.rings.items.iter().copied()),
                 self.push(mesh.border.iter().map(|b| u32::from(*b))),
@@ -236,8 +244,9 @@ impl Fixed {
                 },
                 self.push(mesh.batches.iter().copied()),
                 mesh.batches.len() as u32 - 1,
+                self.push(fans),
             ];
-            const { assert!(MESH == 16) };
+            const { assert!(MESH == 17) };
             at.meshes[level] = self.push(head);
         }
         self.shapes.insert(key(shape), (Arc::clone(shape), at));

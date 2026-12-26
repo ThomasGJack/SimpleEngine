@@ -91,7 +91,7 @@ const M_AROUND_START: u32 = 2u;
 const M_AROUND: u32 = 3u;
 const M_BEND_START: u32 = 4u;
 const M_BENDS: u32 = 5u;
-const M_FOLDS: u32 = 6u;
+const M_STIFFNESS: u32 = 6u;
 const M_RING_START: u32 = 7u;
 const M_RINGS: u32 = 8u;
 const M_BORDER: u32 = 9u;
@@ -101,6 +101,7 @@ const M_BEND: u32 = 12u;
 const M_MIDDLES: u32 = 13u;
 const M_BATCHES: u32 = 14u;
 const M_BATCH_COUNT: u32 = 15u;
+const M_FANS: u32 = 16u;
 
 // Régions de l'état d'une pièce, puis d'un porteur.
 const S_X: u32 = 0u;
@@ -428,16 +429,22 @@ fn wind_at(rec: u32, p: vec3<f32>) -> vec3<f32> {
     return mix(near, far, t.z);
 }
 
-fn blown(rec: u32, mesh: u32, i: u32, x: vec3<f32>, v: vec3<f32>, inverse: f32) -> vec3<f32> {
+/// Somme des normales des triangles du sommet `i`, placé en `x`, à la mesure de leurs aires.
+fn fan(mesh: u32, i: u32, base: u32, x: vec3<f32>) -> vec3<f32> {
     let starts = data[mesh + M_AROUND_START] + i;
+    let fans = data[mesh + M_FANS];
+    let end = data[starts + 1u];
     var sum = vec3(0.0);
-    for (var k = data[starts]; k < data[starts + 1u]; k++) {
-        let panel = data[mesh + M_PANELS] + data[data[mesh + M_AROUND] + k] * 8u;
-        let a = state[at_x(rec, data[panel])].xyz;
-        let b = state[at_x(rec, data[panel + 1u])].xyz;
-        let c = state[at_x(rec, data[panel + 2u])].xyz;
-        sum += cross(b - a, c - a);
+    for (var k = data[starts]; k < end; k++) {
+        let b = state[base + data[fans + k * 2u]].xyz;
+        let c = state[base + data[fans + k * 2u + 1u]].xyz;
+        sum += cross(b - x, c - x);
     }
+    return sum;
+}
+
+fn blown(rec: u32, mesh: u32, i: u32, x: vec3<f32>, v: vec3<f32>, inverse: f32) -> vec3<f32> {
+    let sum = fan(mesh, i, at_x(rec, 0u), x);
     let size = length(sum);
     if size < 1e-12 { return vec3(0.0); }
     let n = sum / size;
@@ -468,17 +475,15 @@ fn blown(rec: u32, mesh: u32, i: u32, x: vec3<f32>, v: vec3<f32>, inverse: f32) 
     return across * (q / (1.0 + q)) + (rel - across) * (r / (1.0 + r));
 }
 
-fn bent(rec: u32, mesh: u32, i: u32) -> vec3<f32> {
+fn bent(rec: u32, mesh: u32, i: u32, x: vec3<f32>) -> vec3<f32> {
     let starts = data[mesh + M_BEND_START] + i;
+    let others = data[mesh + M_BENDS];
+    let stiffness = data[mesh + M_STIFFNESS];
+    let base = at_x(rec, 0u);
+    let end = data[starts + 1u];
     var force = vec3(0.0);
-    for (var k = data[starts]; k < data[starts + 1u]; k++) {
-        let link = data[data[mesh + M_BENDS] + k];
-        let fold = data[mesh + M_FOLDS] + (link >> 2u) * 9u;
-        var sum = vec3(0.0);
-        for (var c = 0u; c < 4u; c++) {
-            sum += state[at_x(rec, data[fold + c])].xyz * num(fold + 4u + c);
-        }
-        force -= sum * (num(fold + 4u + (link & 3u)) * num(fold + 8u));
+    for (var k = data[starts]; k < end; k++) {
+        force -= (state[base + data[others + k]].xyz - x) * num(stiffness + k);
     }
     return force * num(mesh + M_BEND);
 }
@@ -499,7 +504,7 @@ fn predict(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index)
     }
     let x = state[at_x(u.rec, u.i)].xyz;
     var v = state[slot(u.rec, S_V, u.i)].xyz + vec3(0.0, -9.81 * STEP, 0.0);
-    v += bent(u.rec, mesh, u.i) * (inverse * STEP);
+    v += bent(u.rec, mesh, u.i, x) * (inverse * STEP);
     if recs[u.rec + R_AIR] != 0u { v += blown(u.rec, mesh, u.i, x, v, inverse); }
     var p = x + v * STEP;
     if held > 0.0 { p += (home - p) * (1.0 - pow(max(1.0 - held, 0.0), 60.0 * STEP)); }
@@ -990,16 +995,8 @@ fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l:
     if !u.on { return; }
     let i = data[recs[u.rec + R_RENDER] + u.i];
     let mesh = mesh_of(u.rec, recs[u.rec + R_FINEST]);
-    let starts = data[mesh + M_AROUND_START] + i;
-    let base = at_x(u.rec, 0u);
-    var sum = vec3(0.0);
-    for (var k = data[starts]; k < data[starts + 1u]; k++) {
-        let ids = panel_ids(mesh, data[data[mesh + M_AROUND] + k]);
-        let a = state[base + ids.x].xyz;
-        sum += cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a);
-    }
-    let n = unit_or(sum, vec3(0.0, 1.0, 0.0));
-    var p = state[base + i].xyz;
+    var p = state[at_x(u.rec, i)].xyz;
+    let n = unit_or(fan(mesh, i, at_x(u.rec, 0u), p), vec3(0.0, 1.0, 0.0));
     // Entre deux sommets, une couche peut percer l'autre d'un ou deux millimètres : à l'image
     // seulement, chacune s'écarte un peu plus.
     if i < data[mesh_now(u.rec) + M_COUNT] {

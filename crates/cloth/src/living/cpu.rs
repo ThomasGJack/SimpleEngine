@@ -318,12 +318,9 @@ impl Piece {
     fn bent(&self, mesh: &Mesh, i: usize) -> Vec3 {
         let bend = self.shape.fabric.bend.min(self.bend_limit);
         let mut force = Vec3::ZERO;
-        for &link in mesh.bends.of(i) {
-            let fold = &mesh.folds[link as usize / 4];
-            let sum: Vec3 = (0..4)
-                .map(|k| self.x[fold.corners[k] as usize] * fold.weights[k])
-                .sum();
-            force -= sum * (fold.weights[link as usize % 4] * fold.scale * bend);
+        let first = mesh.bends.start[i] as usize;
+        for (j, k) in mesh.bends.of(i).iter().zip(&mesh.stiffness[first..]) {
+            force -= (self.x[*j as usize] - self.x[i]) * (k * bend);
         }
         force
     }
