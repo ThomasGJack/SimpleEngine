@@ -492,6 +492,7 @@ const SERVER_ONLY: &[&str] = &[
     "PlantLife",
     "Player",
     "PlayerView",
+    "PrefabLink",
     "Pulley",
     "Property",
     "QuestLog",

@@ -24,6 +24,7 @@ pub mod outline;
 pub mod palette;
 pub mod panels;
 pub mod placing;
+pub mod prefabs;
 pub mod prefs;
 pub mod project;
 pub mod reader;

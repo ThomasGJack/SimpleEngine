@@ -94,7 +94,7 @@ pub use clothes::{
     Clothes, ClothesReport, ClothesSeen, Covers, FABRICS, Fabric, FabricInfo, GARMENTS, Garment,
     GarmentInfo, MOST_GARMENTS, garment_named,
 };
-pub use components::{Name, Sprite, SpriteFilter, Transform};
+pub use components::{Name, PREFAB_LINK, PrefabLink, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,
     ParallaxLayer, PixelStyle, SpriteNormal, TILE_FLIP_D, TILE_FLIP_H, TILE_FLIP_V, TILE_ID_MASK,

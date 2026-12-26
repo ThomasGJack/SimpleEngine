@@ -47,6 +47,7 @@ mod matter;
 mod particles;
 mod pixel;
 mod players;
+mod prefab;
 mod profiler;
 mod sky;
 mod smoke_fire;
@@ -392,6 +393,7 @@ pub struct EditorUi {
     thumbs: Thumbs,
     assets_shown: assets::Shown,
     field_edit: Option<fields::Pending>,
+    prefab_seen: Option<prefab::Seen>,
     learn: learn::LearnPanel,
     ai_link: ai_link::AiLinkWindow,
     hierarchy_filter: String,
@@ -533,7 +535,9 @@ fn inspector_order(components: &se_ecs::SerializedComponents) -> Vec<(&String, &
         "UiLabel",
         "Script",
     ];
-    let mut list: Vec<_> = components.iter().filter(|(n, _)| *n != "Name").collect();
+    let mut list: Vec<_> = components.iter().collect();
+    // Le lien au prefab a sa propre section.
+    list.retain(|(n, _)| *n != "Name" && *n != se_ecs::PREFAB_LINK);
     list.sort_by_key(|(name, _)| {
         FIRST
             .iter()
@@ -575,6 +579,7 @@ impl Default for EditorUi {
             thumbs: Thumbs::default(),
             assets_shown: assets::Shown::default(),
             field_edit: None,
+            prefab_seen: None,
             learn: learn::LearnPanel::default(),
             ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
@@ -2009,6 +2014,7 @@ impl Viewer<'_> {
             .serialize_entity(&self.state.engine.world, entity)
             .unwrap_or_default();
         self.inspector_header(ui, id, entity, &components);
+        self.prefab_ui(ui, id);
         self.bench_ui(ui, id, entity);
 
         let mut remove = None;
@@ -2202,7 +2208,18 @@ impl Viewer<'_> {
             return;
         }
         missing.sort_by_cached_key(|n| (names::family(n), names::title(n)));
-        if !components.contains_key("Script") {
+        if components.contains_key("Script") {
+            let more = fx::icon_text_button(ui, Icon::Code, "Ajouter un autre script")
+                .on_hover_text(
+                    "Un objet peut en avoir plusieurs : un par rôle (ouvrir, éclairer…)",
+                );
+            if more.clicked()
+                && let Some(file) = self.state.add_script(id)
+            {
+                self.code_show(&file);
+            }
+            ui.add_space(4.0);
+        } else {
             let button = fx::primary_button(ui, Some(Icon::Code), "Ajouter un script")
                 .on_hover_text("Crée un script de départ et l'ouvre dans l'onglet Code");
             tutorial::spotlight(ui.ctx(), self.state, Target::AddScript, &button);

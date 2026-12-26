@@ -64,8 +64,9 @@ pub use par::{
     worker_threads,
 };
 pub use prefab::{
-    PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, ResolvedEntity,
-    load_prefab, merge_patch, place, resolve_prefab, resolve_prefab_file,
+    PART_REF, PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, PrefabSetting,
+    ResolvedEntity, load_prefab, merge_patch, place, prefab_files, prefab_settings, resolve_prefab,
+    resolve_prefab_file, resolve_with,
 };
 pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, short_system_name};
 pub use scene::{

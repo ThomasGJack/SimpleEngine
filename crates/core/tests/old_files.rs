@@ -71,3 +71,17 @@ fn a_version_1_prefab_opens_and_converts() {
             .is_none()
     );
 }
+
+#[test]
+fn a_version_2_prefab_opens_and_converts() {
+    let flat = resolve_prefab(&fixtures(), "prefab_v2.seprefab", "chariot").unwrap();
+    assert_eq!(flat[1].name, "chariot/roue");
+    assert_eq!(flat[1].parent.as_deref(), Some("chariot/caisse"));
+
+    let text = std::fs::read_to_string(fixtures().join("prefab_v2.seprefab")).unwrap();
+    let (new, done) = upgrade_text(FileKind::Prefab, &text, "prefab_v2")
+        .unwrap()
+        .unwrap();
+    assert_eq!((done.from, done.to), (2, PREFAB_VERSION));
+    assert_eq!(version(&new), u64::from(PREFAB_VERSION));
+}
