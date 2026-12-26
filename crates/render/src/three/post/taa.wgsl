@@ -58,7 +58,7 @@ fn tone_weight(c: vec3<f32>) -> f32 {
 
 // Arrondi au hasard, juste en moyenne, vers une valeur que l'historique à 16 bits sait ranger. Le GPU
 // arrondit toujours dans le même sens : répétée à chaque image, cette perte minuscule assombrissait
-// peu à peu une vue immobile (1,7 % en une seconde).
+// peu à peu une vue immobile (1,3 % en une seconde). En mouvement, l'historique oublie avant.
 fn round_fairly(c: vec3<f32>, at: vec2<f32>) -> vec3<f32> {
     let step = exp2(max(floor(log2(max(c, vec3<f32>(1e-9)))), vec3<f32>(-14.0)) - 10.0);
     // Mélange pcg3d.
@@ -207,5 +207,5 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     blend = mix(blend, 1.0, revealed(own, prev, in_size));
     let wc = blend * tone_weight(current);
     let wh = (1.0 - blend) * tone_weight(history);
-    return vec4<f32>(round_fairly((current * wc + history * wh) / (wc + wh), in.pos.xy), alpha);
+    return vec4<f32>((current * wc + history * wh) / (wc + wh), alpha);
 }
