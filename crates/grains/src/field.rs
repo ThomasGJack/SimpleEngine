@@ -21,6 +21,7 @@ use se_physics::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::bed::{Bed, Stack, TILE};
+use crate::felt::{Felt, FeltBy, GroundFelt, flat_speed};
 use crate::soil::{Footing, Soil};
 
 const GRAVITY: f32 = 9.81;
@@ -349,12 +350,15 @@ struct Feet {
     left: bool,
     /// A déjà marqué ses deux pieds à l'arrêt.
     stood: bool,
+    /// Enfoncement du dernier pied posé (m).
+    sunk: f32,
 }
 
 /// Installe les sols meubles : à appeler une fois par moteur, avant la physique.
 pub fn install_loose_ground(engine: &mut Engine) {
     let _ = engine.registry.register::<GroundBed>("GroundBed");
     engine.world.init_resource::<Upkeep>();
+    engine.world.init_resource::<GroundFelt>();
     engine.add_fixed_systems(loose_ground_step.before(se_physics::physics3d_step));
 }
 
@@ -375,6 +379,8 @@ pub(crate) fn keep_beds(world: &mut World, live: Option<f32>) {
         return;
     }
     let mut physics = world.remove_resource::<Physics3d>().unwrap_or_default();
+    let mut felt = world.remove_resource::<GroundFelt>().unwrap_or_default();
+    felt.turn();
     upkeep.tick += 1;
     let mut found = world.query::<(Entity, &LooseGround, &Transform3d)>();
     let mut grounds: Vec<(Entity, LooseGround, DVec3)> = found
@@ -418,8 +424,14 @@ pub(crate) fn keep_beds(world: &mut World, live: Option<f32>) {
         let kept = &mut upkeep.beds[at];
         read_floor(&mut bed, kept, &physics, upkeep.tick);
         if let Some(dt) = live {
-            press_bodies(&mut bed, kept.entity, &physics, dt, &mut upkeep.falls);
-            press_feet(&mut bed, &walkers, &mut upkeep.feet);
+            press_bodies(
+                &mut bed,
+                kept.entity,
+                &physics,
+                dt,
+                (&mut upkeep.falls, &mut felt),
+            );
+            press_feet(&mut bed, &walkers, &mut upkeep.feet, dt, &mut felt);
             bed.bed.settle(dt);
         }
         solidify(&bed, kept, &mut physics);
@@ -444,6 +456,7 @@ pub(crate) fn keep_beds(world: &mut World, live: Option<f32>) {
         .feet
         .retain(|f| walkers.binary_search_by_key(&f.entity, |w| w.0).is_ok());
     world.insert_resource(physics);
+    world.insert_resource(felt);
     world.insert_resource(upkeep);
 }
 
@@ -544,7 +557,7 @@ fn press_bodies(
     own: Entity,
     physics: &Physics3d,
     dt: f32,
-    falls: &mut HashMap<Entity, f32>,
+    (falls, felt): (&mut HashMap<Entity, f32>, &mut GroundFelt),
 ) {
     let soil = Soil::of(bed.bed.kind());
     let (low, high) = bed.bounds();
@@ -617,6 +630,12 @@ fn press_bodies(
         let want = depths.into_iter().find(|d| holds(*d));
         let deeper = want.unwrap_or(DEEPEST as f32 * 0.01);
         let deeper = deeper.min(PLUNGE.max(fall * dt));
+        let stop = 0.5 * mass * fall * fall / deeper.max(0.01);
+        let load = mass * GRAVITY + stop;
+        felt.note(Felt {
+            speed: flat_speed(solid.velocity_at(0.5 * (from + to))),
+            ..Felt::new(solid.entity, FeltBy::Body, bed.bed.kind(), load, already)
+        });
         if deeper < 2e-3 {
             for c in columns(count) {
                 let bottom = under[(c.x + c.y * count.x) as usize];
@@ -642,22 +661,31 @@ fn press_bodies(
     }
 }
 
-/// Personnage qui marche : pieds et vitesse.
-type Walker = (Entity, DVec3, Vec3, bool);
+/// Personnage qui marche : pieds, vitesse, au sol, masse.
+type Walker = (Entity, DVec3, Vec3, bool, f32);
 
 fn walkers(world: &mut World) -> Vec<Walker> {
     let mut query = world.query::<(Entity, &Transform3d, &CharacterController)>();
     let mut out: Vec<Walker> = query
         .iter(world)
-        .map(|(e, t, c)| (e, t.position(), c.state.moving, c.state.grounded))
+        .map(|(e, t, c)| {
+            let mass = c.config.mass;
+            (e, t.position(), c.state.moving, c.state.grounded, mass)
+        })
         .collect();
     out.sort_by_key(|w| w.0);
     out
 }
 
 /// Pas des personnages : une empreinte par pied, au rythme de la marche.
-fn press_feet(bed: &mut GroundBed, walkers: &[Walker], feet: &mut Vec<Feet>) {
-    for (entity, at, moving, grounded) in walkers {
+fn press_feet(
+    bed: &mut GroundBed,
+    walkers: &[Walker],
+    feet: &mut Vec<Feet>,
+    dt: f32,
+    felt: &mut GroundFelt,
+) {
+    for (entity, at, moving, grounded, mass) in walkers {
         let slot = feet.iter().position(|f| f.entity == *entity);
         let slot = slot.unwrap_or_else(|| {
             feet.push(Feet {
@@ -666,6 +694,7 @@ fn press_feet(bed: &mut GroundBed, walkers: &[Walker], feet: &mut Vec<Feet>) {
                 walked: 0.0,
                 left: false,
                 stood: false,
+                sunk: 0.0,
             });
             feet.len() - 1
         });
@@ -689,20 +718,38 @@ fn press_feet(bed: &mut GroundBed, walkers: &[Walker], feet: &mut Vec<Feet>) {
             prints.extend([APART, -APART]);
         }
         f.stood = still;
-        tread(bed, *at, way, &prints);
+        let weight = mass * GRAVITY;
+        let pace = bed.footing(*at).map(|g| {
+            let pressure = weight * HEEL / SOLE;
+            (g.kind, g.pace(pressure, 2.0 * SHOE.y))
+        });
+        if let Some(sunk) = tread(bed, *at, way, &prints, *mass) {
+            f.sunk = sunk;
+        }
+        if let Some((soil, pace)) = pace {
+            felt.note(Felt {
+                peak: if still { weight } else { weight * HEEL },
+                pace,
+                speed: step / dt,
+                ..Felt::new(*entity, FeltBy::Feet, soil, weight, f.sunk)
+            });
+        }
     }
 }
 
-/// Enfonce des pieds écartés de `prints` mètres autour de `at`, tournés vers `way`.
-fn tread(bed: &mut GroundBed, at: DVec3, way: Vec2, prints: &[f32]) {
+/// Enfonce des pieds écartés de `prints` mètres autour de `at`, tournés vers `way`. Rend leur
+/// enfoncement.
+fn tread(bed: &mut GroundBed, at: DVec3, way: Vec2, prints: &[f32], mass: f32) -> Option<f32> {
     let soil = Soil::of(bed.bed.kind());
-    let sink = soil.sink(WALKER * GRAVITY * HEEL / SOLE, 2.0 * SHOE.y);
+    let sink = soil.sink(mass * GRAVITY * HEEL / SOLE, 2.0 * SHOE.y);
+    let mut deepest: Option<f32> = None;
     for side in prints {
         let middle = bed.local(at) + way.perp() * *side;
         let Some(ground) = bed.bed.footing(middle) else {
             continue;
         };
         let whole = sink.min(soil.floor(ground.deep + ground.sunk));
+        deepest = Some(deepest.unwrap_or(0.0).max(whole));
         let depth = whole - ground.sunk;
         if depth < 2e-3 {
             continue;
@@ -730,4 +777,5 @@ fn tread(bed: &mut GroundBed, at: DVec3, way: Vec2, prints: &[f32]) {
             });
         }
     }
+    deepest
 }

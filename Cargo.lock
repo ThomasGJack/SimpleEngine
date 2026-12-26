@@ -6669,6 +6669,7 @@ dependencies = [
  "se_ecs",
  "se_electric",
  "se_gas",
+ "se_grains",
  "se_heat",
  "se_i18n",
  "se_liquid",

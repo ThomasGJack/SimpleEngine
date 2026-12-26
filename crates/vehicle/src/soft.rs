@@ -8,7 +8,7 @@ use glam::{DVec3, Quat, Vec2, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::prelude::Resource;
 use se_ecs::world::World;
-use se_grains::{Bed, Footing, GroundBed, Soil, Tread};
+use se_grains::{Bed, Felt, FeltBy, Footing, GroundBed, GroundFelt, Soil, Tread};
 
 use crate::components::Vehicle;
 use crate::ground::Ground;
@@ -327,14 +327,25 @@ pub(crate) fn leave_ruts(world: &mut World, dt: f32) {
                 .map(|i| old[i].1)
                 .filter(|p| p.distance(now) < 10.0)
                 .unwrap_or(now);
-            mark(&mut bed, prints, state, (from, now), *size, dt);
+            let [force, drag, sink] = mark(&mut bed, prints, state, (from, now), *size, dt);
+            if force > 0.0
+                && let Some(mut felt) = world.get_resource_mut::<GroundFelt>()
+            {
+                let soil = bed.bed.kind();
+                felt.note(Felt {
+                    drag,
+                    speed: Vec2::new(state.velocity.x, state.velocity.z).length(),
+                    ..Felt::new(*car, FeltBy::Wheels, soil, force, sink)
+                });
+            }
         }
         world.entity_mut(entity).insert(bed);
     }
     world.insert_resource(Trails(moving.iter().map(|m| (m.0, m.2.exact())).collect()));
 }
 
-/// Ornières d'un véhicule allé de `from` à `now`.
+/// Ornières d'un véhicule allé de `from` à `now`. Rend la charge que le sol porte, la force qui
+/// retient les roues (N) et l'enfoncement le plus profond (m).
 fn mark(
     ground: &mut GroundBed,
     prints: &[Print],
@@ -342,11 +353,12 @@ fn mark(
     (from, now): (DVec3, DVec3),
     size: Vec2,
     dt: f32,
-) {
+) -> [f32; 3] {
     let q = state.rotation();
     let ahead = (q * Vec3::NEG_Z).with_y(0.0).normalize_or(Vec3::NEG_Z);
     let ahead = Vec2::new(ahead.x, ahead.z);
     let cell = ground.bed.cell();
+    let mut felt = [0.0f32; 3];
     for (i, print) in prints.iter().enumerate() {
         let arm = (q * print.at).as_dvec3();
         let (a, b) = (from + arm, now + arm);
@@ -371,6 +383,11 @@ fn mark(
             } else {
                 footing.roll(print.load, &print.tread)
             };
+            if k == steps as u32 {
+                felt[0] += print.load;
+                felt[1] += sinking.drag;
+                felt[2] = felt[2].max(footing.sunk + sinking.depth);
+            }
             // Posée là sans s'enfoncer davantage : rien ne glisse dessous.
             let depth = Some(sinking.depth).filter(|d| *d > 2e-3).unwrap_or(0.0);
             let long = 0.5 * sinking.contact.max(cell);
@@ -406,6 +423,7 @@ fn mark(
             });
         }
     }
+    felt
 }
 
 /// Une roue qui patine creuse sous elle et jette la matière derrière.

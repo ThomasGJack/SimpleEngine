@@ -209,10 +209,30 @@ const SHOE: [(Vec3, Vec3); 2] = [
     (Vec3::new(0.045, 0.03, 0.048), Vec3::new(0.045, 0.018, 0.0)),
 ];
 
+/// Matière telle qu'un pied la sent : un sable plus raide que celui des coulées, plus près du vrai.
+#[must_use]
+pub fn underfoot(matter: Matter) -> Matter {
+    match matter.nature {
+        Nature::Dry { .. } => matter.with_sound(60.0),
+        Nature::Snow { .. } | Nature::Paste { .. } => matter,
+    }
+}
+
+/// Regarde un essai avancer : matière, solides, temps (s).
+pub type Watch<'a> = &'a mut dyn FnMut(&Heap, &[Solid], f32);
+
+/// Instants où le pied entre dans la matière et en sort (s).
+pub const STEP_TIMES: [f32; 2] = [0.165, 0.83];
+
 /// Un pas dans une couche de 10 cm, sur des cellules de `cell` mètres. Le pied suit la pose d'un
 /// marcheur réel ; son enfoncement et son glissement viennent des efforts.
 #[must_use]
 pub fn step(matter: Matter, walker: Walker, cell: f32) -> Record {
+    step_seen(matter, walker, cell, &mut |_, _, _| ())
+}
+
+/// [`step`], regardé par `watch`.
+pub fn step_seen(matter: Matter, walker: Walker, cell: f32, watch: Watch<'_>) -> Record {
     const DEEP: f32 = 0.1;
     let size = [0.25, 0.15];
     let mut heap = tray(matter, cell, size, DEEP);
@@ -233,8 +253,8 @@ pub fn step(matter: Matter, walker: Walker, cell: f32) -> Record {
     let (mut sink, mut sinking, mut slid, mut sliding, mut flown) = (0.0f32, 0.0, 0.0, 0.0, 0.0);
     let mut log = Log { raw: Vec::new() };
     // La chaussure est au-dessus de la couche jusque-là.
-    let mut time = 0.165;
-    while time < 0.83 {
+    let mut time = STEP_TIMES[0];
+    while time < STEP_TIMES[1] {
         let dt = heap.longest(3.0);
         let (pose, rate) = pose_at(&poses, time);
         let [part, x, y, free, rear, front, fly, load, thrust] = pose;
@@ -286,6 +306,7 @@ pub fn step(matter: Matter, walker: Walker, cell: f32) -> Record {
                 along: joint.x,
             },
         ));
+        watch(&heap, &solids, time);
         time += dt;
     }
     log.finish(&heap, mass_before, &walls)
@@ -296,13 +317,20 @@ fn surface(heap: &Heap) -> f32 {
     2.0 * heap.grains.iter().map(|g| g.at.y).sum::<f32>() / heap.grains.len().max(1) as f32
 }
 
-/// Une roue libre de 64 cm de haut et 20,5 cm de large, chargée de 3 300 N, tirée à 1,2 m/s dans
+/// Charge usuelle de la roue (N).
+pub const WHEEL_LOAD: f32 = 3300.0;
+
+/// Une roue libre de 64 cm de haut et 20,5 cm de large, chargée de `load` newtons, tirée à 1,2 m/s dans
 /// une couche de 15 cm, sur des cellules de `cell` mètres.
 #[must_use]
-pub fn roll(matter: Matter, cell: f32) -> Record {
+pub fn roll(matter: Matter, load: f32, cell: f32) -> Record {
+    roll_seen(matter, load, cell, &mut |_, _, _| ())
+}
+
+/// [`roll`], regardé par `watch`.
+pub fn roll_seen(matter: Matter, weight: f32, cell: f32, watch: Watch<'_>) -> Record {
     const DEEP: f32 = 0.15;
     const RADIUS: f32 = 0.32;
-    const LOAD: f32 = 3300.0;
     const SPEED: f32 = 1.2;
     /// Raideur et amortissement du pneu sur un fond dur.
     const TYRE: [f32; 2] = [2.0e5, 2.0e3];
@@ -329,7 +357,7 @@ pub fn roll(matter: Matter, cell: f32) -> Record {
     while solids[0].at.x < 0.35 {
         let dt = heap.longest(3.0 * SPEED);
         // Posée doucement : la charge vient en un dixième de seconde, puis la roue part.
-        let load = LOAD * (time / 0.1).min(1.0);
+        let load = weight * (time / 0.1).min(1.0);
         let speed = SPEED * ((time - 0.1) / 0.1).clamp(0.0, 1.0);
         solids[0].velocity = Vec3::new(speed, falling, 0.0);
         let push = heap.advance(dt, &walls, &mut solids)[0];
@@ -337,7 +365,7 @@ pub fn roll(matter: Matter, cell: f32) -> Record {
         let wheel = &mut solids[0];
         let gap = wheel.at.y - RADIUS;
         let hard = (-TYRE[0] * gap - TYRE[1] * falling).max(0.0) * f32::from(gap < 0.0);
-        falling += dt * (force.y + hard - load) / (LOAD / GRAVITY);
+        falling += dt * (force.y + hard - load) / (weight / GRAVITY);
         wheel.spin.z += dt * torque.z;
         log.raw.push((
             dt,
@@ -349,6 +377,7 @@ pub fn roll(matter: Matter, cell: f32) -> Record {
                 along: wheel.at.x,
             },
         ));
+        watch(&heap, &solids, time);
         time += dt;
     }
     log.finish(&heap, mass_before, &walls)

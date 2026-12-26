@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::Vec3;
 
-use crate::trials::{Record, Walker, roll, step};
+use crate::trials::{Record, WHEEL_LOAD, Walker, roll, step, underfoot};
 use crate::{Grain, Heap, Matter, Nature, Shape, Solid};
 
 /// Essais de ce module, dans l'ordre de [`run`].
@@ -73,7 +73,7 @@ fn floor(p: Vec3) -> f32 {
 }
 
 /// Valeur de rang `part` (0 à 1).
-fn rank(mut values: Vec<f32>, part: f32) -> f32 {
+pub(crate) fn rank(mut values: Vec<f32>, part: f32) -> f32 {
     values.sort_by(f32::total_cmp);
     let place = (values.len() as f32 * part) as usize;
     values.get(place).copied().unwrap_or(f32::NAN)
@@ -85,13 +85,13 @@ fn mean(values: impl Iterator<Item = f32>) -> f32 {
 }
 
 /// Pesanteur vue d'un fond penché de `degrees`.
-fn tilted(degrees: f32) -> Vec3 {
+pub(crate) fn tilted(degrees: f32) -> Vec3 {
     let (sin, cos) = degrees.to_radians().sin_cos();
     9.81 * Vec3::new(sin, -cos, 0.0)
 }
 
 /// Couche sans fin d'épaisseur `deep`.
-fn layer(matter: Matter, cell: f32, deep: f32) -> Heap {
+pub(crate) fn layer(matter: Matter, cell: f32, deep: f32) -> Heap {
     let mut heap = Heap::new(matter, cell);
     heap.repeat(3);
     heap.ground_friction = None;
@@ -373,7 +373,7 @@ fn sheet(
 }
 
 /// Vitesse établie à la hauteur `y` d'une couche de pâte (m/s).
-fn exact(matter: &Matter, degrees: f32, deep: f32, y: f32) -> f32 {
+pub(crate) fn exact(matter: &Matter, degrees: f32, deep: f32, y: f32) -> f32 {
     let Nature::Paste {
         yield_stress,
         consistency,
@@ -489,7 +489,7 @@ fn step_points(record: &Record, expected: [f32; 3]) -> Vec<LawPoint> {
 /// Pas d'une personne de 80 kg dans 10 cm de sable.
 #[must_use]
 pub fn step_sand() -> Vec<LawPoint> {
-    let record = step(Matter::sand().with_sound(60.0), Walker::default(), 0.0125);
+    let record = step(underfoot(Matter::sand()), Walker::default(), 0.0125);
     step_points(&record, [819.0, 580.0, 651.0])
 }
 
@@ -503,7 +503,7 @@ pub fn step_snow() -> Vec<LawPoint> {
 /// Roue chargée de 3 300 N dans 15 cm de sable : une fois lancée, le sable la porte.
 #[must_use]
 pub fn wheel() -> Vec<LawPoint> {
-    let record = roll(Matter::sand(), 0.02);
+    let record = roll(Matter::sand(), WHEEL_LOAD, 0.02);
     let last = record.moments.last().map_or(0.0, |m| m.time);
     vec![
         LawPoint {

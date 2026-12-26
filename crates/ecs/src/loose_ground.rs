@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::component::Component;
 
 /// Matière d'un sol meuble.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SoilKind {
     /// Sable sec.
@@ -122,5 +122,90 @@ impl LooseGround {
             cell: Self::default_cell(),
             mounds: Vec::new(),
         }
+    }
+}
+
+/// Essai d'un [`SoilBench`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoilTrial {
+    /// Cylindre de 20 cm de haut et de large, lâché d'un coup.
+    #[default]
+    Cylinder,
+    /// Pas d'une personne dans une couche de 10 cm.
+    Step,
+    /// Roue de 64 cm qui roule dans une couche de 15 cm.
+    Wheel,
+    /// Couche qui coule sur une pente.
+    Slope,
+}
+
+impl SoilTrial {
+    /// Tous les essais.
+    pub const ALL: [Self; 4] = [Self::Cylinder, Self::Step, Self::Wheel, Self::Slope];
+
+    /// Nom dans les fichiers et les outils.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Cylinder => "cylinder",
+            Self::Step => "step",
+            Self::Wheel => "wheel",
+            Self::Slope => "slope",
+        }
+    }
+}
+
+/// Banc de sol : un petit bac où un essai de sable, de neige ou de boue se rejoue en vrais grains,
+/// avec les forces mesurées (phase 188). Il tourne en boucle ; tous les bancs repartent ensemble.
+///
+/// ```json
+/// "SoilBench": { "trial": "step", "soil": "snow" }
+/// ```
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoilBench {
+    /// Essai.
+    #[serde(default)]
+    pub trial: SoilTrial,
+    /// Matière.
+    #[serde(default)]
+    pub soil: SoilKind,
+    /// Masse de la personne (kg, 80 par défaut) ou charge de la roue (N, 3 300 par défaut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<f32>,
+    /// Pente (degrés) ; par défaut, celle où la matière coule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slope: Option<f32>,
+    /// Vitesse de lecture : 1 en vrai, 0,25 quatre fois plus lent.
+    #[serde(default = "SoilBench::default_speed")]
+    pub speed: f32,
+    /// Instant montré, arrêté (s) ; absent : l'essai tourne.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f32>,
+}
+
+impl SoilBench {
+    fn default_speed() -> f32 {
+        0.5
+    }
+
+    /// Banc de cet essai dans cette matière.
+    #[must_use]
+    pub fn new(trial: SoilTrial, soil: SoilKind) -> Self {
+        Self {
+            trial,
+            soil,
+            load: None,
+            slope: None,
+            speed: Self::default_speed(),
+            at: None,
+        }
+    }
+}
+
+impl Default for SoilBench {
+    fn default() -> Self {
+        Self::new(SoilTrial::default(), SoilKind::default())
     }
 }

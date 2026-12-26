@@ -63,6 +63,7 @@ pub mod mcp_runtime;
 mod part_labels;
 mod photo_camera;
 pub mod plants_view;
+pub mod soil_bench_view;
 mod study_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 mod loading;

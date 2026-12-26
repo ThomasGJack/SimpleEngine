@@ -139,7 +139,7 @@ pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     evaporation, saturation_pressure, wind_aloft,
 };
-pub use loose_ground::{LooseGround, Mound, SoilKind};
+pub use loose_ground::{LooseGround, Mound, SoilBench, SoilKind, SoilTrial};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,

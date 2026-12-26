@@ -46,6 +46,7 @@ tolerance = "15 %"
 probe = "grains"
 measure = "column.radius"
 source = "fiche 13, mesures publiées et calcul (Lube, 2004)"
+full = true
 
 [[line]]
 id = "sable-hauteur"
@@ -56,6 +57,7 @@ tolerance = "25 %"
 probe = "grains"
 measure = "column.height"
 source = "fiche 13, mesures publiées et calcul (Lube, 2004)"
+full = true
 
 [[line]]
 id = "neige-debout"
@@ -163,6 +165,7 @@ tolerance = "5 %"
 probe = "grains"
 measure = "mud.speed"
 source = "solution exacte de Bingham"
+full = true
 
 [[line]]
 id = "boue-epaisse"
@@ -195,6 +198,7 @@ tolerance = "0.1 %"
 probe = "grains"
 measure = "column.kept"
 source = "conservation de la masse"
+full = true
 
 [[line]]
 id = "masse-boue"

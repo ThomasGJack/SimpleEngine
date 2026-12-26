@@ -10,6 +10,7 @@ use se_ecs::{LooseGround, Mound, SoilKind, Transform3d};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::felt::describe_felt;
 use crate::field::{GroundBed, columns};
 use crate::soil::Soil;
 
@@ -99,7 +100,7 @@ fn yes() -> bool {
     true
 }
 
-fn soil_of(name: &str) -> Result<SoilKind, String> {
+pub(crate) fn soil_of(name: &str) -> Result<SoilKind, String> {
     match name.trim().to_lowercase().as_str() {
         "sable" => Ok(SoilKind::Sand),
         "neige" => Ok(SoilKind::Snow),
@@ -492,5 +493,5 @@ pub fn describe(world: &mut World, only: Option<EntityId>, points: &[[f64; 3]]) 
             }
         }
     }
-    json!({ "grounds": out, "points": read })
+    json!({ "grounds": out, "points": read, "felt": describe_felt(world, None) })
 }

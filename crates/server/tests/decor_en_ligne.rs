@@ -38,6 +38,10 @@ fn decor() -> Vec<(&'static str, Value)> {
         ("PlayerCamera", json!({"distance": 4.0})),
         ("PointLight", json!({"intensity": 40.0, "range": 12.0})),
         ("ReflectionProbe", json!({})),
+        (
+            "SoilBench",
+            json!({"trial": "step", "soil": "snow", "at": 0.3}),
+        ),
         ("RenderSettings", json!({})),
         ("RenderStyle", json!({"style": "toon"})),
         (
