@@ -14,6 +14,8 @@ const WINDOW: u32 = 512u;
 const PER_CELL: f32 = 8.0;
 const LOOSE: f32 = 0.002;
 const FLYING: f32 = 0.5;
+// Dilatation d'une pâte, au plus.
+const APART: f32 = 1.0;
 const DAMPING: f32 = 0.2;
 const STONE: f32 = 2650.0;
 const INERTIA: f32 = 0.279;
@@ -497,6 +499,32 @@ fn shape_gap(s: u32, p: vec3<f32>) -> f32 {
     }
 }
 
+// Du solide `s` à `p` : direction de sa surface, puis distance, négative dedans. Loin de lui, ou
+// dehors, seule compte une distance positive.
+fn meet(s: u32, p: vec3<f32>, margin: f32) -> vec4<f32> {
+    let solid = solids[s];
+    let away = p - solid.at.xyz - solid.velocity.xyz * now.time;
+    if length(away) > solid.spin.w + margin {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    // Une rotation courte se compose à l'ordre un, puis se norme.
+    let half = 0.5 * now.time * solid.spin.xyz;
+    let q0 = solid.turn;
+    let q = normalize(q0 + vec4<f32>(half * q0.w + cross(half, q0.xyz), -dot(half, q0.xyz)));
+    let near = turn(vec4<f32>(-q.xyz, q.w), away);
+    let gap = shape_gap(s, near);
+    if gap > 0.0 {
+        return vec4<f32>(0.0, 0.0, 0.0, gap);
+    }
+    let e = vec2<f32>(1e-3, 0.0);
+    let normal = turn(q, normalize(vec3<f32>(
+        shape_gap(s, near + e.xyy) - shape_gap(s, near - e.xyy),
+        shape_gap(s, near + e.yxy) - shape_gap(s, near - e.yxy),
+        shape_gap(s, near + e.yyx) - shape_gap(s, near - e.yyx),
+    ) + vec3<f32>(0.0, 1e-9, 0.0)));
+    return vec4<f32>(normal, gap);
+}
+
 // Vitesse le long d'une paroi : rien n'y entre, et le frottement freine.
 fn slide(v: vec3<f32>, normal: vec3<f32>, friction: f32) -> vec3<f32> {
     let into = dot(v, normal);
@@ -631,28 +659,13 @@ fn cs_resolve(
     var v = before_v + kick.xyz / mass;
     v.y -= sim.scale.z * sim.scale.y * pull / mass;
     for (var s = 0u; s < sim.limits.z; s++) {
-        let solid = solids[s];
-        let away = p - solid.at.xyz - solid.velocity.xyz * now.time;
-        if length(away) > solid.spin.w + cell {
+        let met = meet(s, p, cell);
+        if met.w > 0.0 {
             continue;
         }
-        // Une rotation courte se compose à l'ordre un, puis se norme.
-        let half = 0.5 * now.time * solid.spin.xyz;
-        let q0 = solid.turn;
-        let q = normalize(q0 + vec4<f32>(half * q0.w + cross(half, q0.xyz), -dot(half, q0.xyz)));
-        let back = vec4<f32>(-q.xyz, q.w);
-        let near = turn(back, away);
-        if shape_gap(s, near) > 0.0 {
-            continue;
-        }
-        let e = vec2<f32>(1e-3, 0.0);
-        let normal = turn(q, normalize(vec3<f32>(
-            shape_gap(s, near + e.xyy) - shape_gap(s, near - e.xyy),
-            shape_gap(s, near + e.yxy) - shape_gap(s, near - e.yxy),
-            shape_gap(s, near + e.yyx) - shape_gap(s, near - e.yyx),
-        ) + vec3<f32>(0.0, 1e-9, 0.0)));
-        let own = solid.velocity.xyz + cross(solid.spin.xyz, away);
-        v = own + slide(v - own, normal, solid.velocity.w);
+        let away = p - solids[s].at.xyz - solids[s].velocity.xyz * now.time;
+        let own = solids[s].velocity.xyz + cross(solids[s].spin.xyz, away);
+        v = own + slide(v - own, met.xyz, solids[s].velocity.w);
     }
     let room = select(open(gap), 1.0, glued);
     if gap <= 0.0 && !glued {
@@ -820,10 +833,26 @@ fn cs_scatter(
         let most = 0.2 * cell;
         var at = g.at.xyz + moved * min(1.0, most / max(length(moved), 1e-9));
         if sim.stiff.w < 0.0 {
+            // Ni dans un pied ou une paroi : il revient vers leur surface, sans quitter sa fenêtre.
+            for (var n = 0u; n < sim.limits.z; n++) {
+                let met = meet(n, at, 0.0);
+                at -= met.xyz * clamp(met.w, -most, 0.0);
+            }
             // La grille ne tombe pas juste sur le fond : le grain y rebondit.
             let under = floor_at(at.xz);
             let up = normalize(vec3<f32>(-under.y, 1.0, -under.z));
-            at -= up * min(2.0 * (at.y - under.x) * up.y, 0.0);
+            let gap = (at.y - under.x) * up.y;
+            at -= up * min(2.0 * gap, 0.0);
+            if gap < cell {
+                // Pincé contre le fond, un grain gagnerait sans fin de la vitesse propre : pas plus
+                // que celle de la matière autour et d'une chute d'une cellule.
+                let most_own = length(fresh.xyz) + sqrt(2.0 * sim.scale.z * cell);
+                let gained = own - fresh.xyz;
+                g.velocity = vec4<f32>(
+                    fresh.xyz + gained * min(1.0, most_own / max(length(gained), 1e-9)),
+                    g.velocity.w,
+                );
+            }
         }
         // Densité vue là où est la matière : un bord n'y paraît pas creux.
         let dense = select(max(before_v.w, 1e-3), thick / max(counted, 1e-3), counted > 1e-3);
@@ -852,6 +881,11 @@ fn cs_scatter(
         );
         g.at = vec4<f32>(at, swell);
         follow(&g, r0, r1, r2, dt);
+        if paste {
+            // Coincé entre un pied et le fond, il ne se comprime pas sans fin ; projeté, sa place,
+            // donc ses efforts, ne grandissent pas sans fin.
+            g.at.w = clamp(g.at.w, -APART, APART);
+        }
         // Au repos, le temps passe à chaque rangement ; en mouvement, il repart de zéro. Une pâte
         // coule encore quand elle paraît arrêtée.
         let slow = select(0.05, 0.01, paste);

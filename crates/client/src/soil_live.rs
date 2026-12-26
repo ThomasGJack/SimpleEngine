@@ -25,6 +25,9 @@ const BETWEEN: f32 = 1.0 / 120.0;
 const TILE: f32 = 4.0;
 /// Fond au-dessus du bas de la zone (cellules) : son premier carreau doit rester vide.
 const UNDER: f32 = 6.0;
+/// Marge de plus (cellules) : un grain contre une paroi ne doit pas toucher le tour de la zone, où il
+/// disparaît.
+const EDGE: f32 = 6.0;
 /// Demi-épaisseur d'une paroi (m).
 const WALL: f32 = 0.04;
 
@@ -73,13 +76,14 @@ impl SoilLive {
         let cell = test.cell();
         let size = test.size();
         let across = (turn * Vec3::X).abs() * size.x + (turn * Vec3::Z).abs() * size.z;
-        // Un carreau de marge de chaque côté ; en hauteur, de quoi projeter la matière.
+        // Un carreau vide de chaque côté ; en hauteur, de quoi projeter la matière.
         let tile = TILE * cell;
-        let tiles = |length: f32| (length / tile).ceil() as u32 + 2;
-        let spray = if test.trial == SoilTrial::Cylinder {
-            0.06
-        } else {
-            0.35
+        let tiles = |length: f32| ((length + EDGE * cell) / tile).ceil() as u32 + 2;
+        let spray = match test.trial {
+            SoilTrial::Cylinder => 0.06,
+            SoilTrial::Step | SoilTrial::Slope => 0.35,
+            // La roue emporte de la boue jusqu'à son sommet.
+            SoilTrial::Wheel => 0.7,
         };
         let tiles = [
             tiles(across.x),
@@ -176,9 +180,10 @@ impl SoilLive {
         self.born == self.starts.len() && self.time == 0.0
     }
 
-    /// Repart du début, avec les grains déjà nés.
-    pub fn rewind(&mut self) {
+    /// Repart du début, avec les grains déjà nés et le chemin `guide`.
+    pub fn rewind(&mut self, guide: Option<Arc<Recording>>) {
         self.time = 0.0;
+        self.guide = guide;
     }
 
     /// Part de l'avance permise à chaque image : une machine lente voit l'essai au ralenti, sans

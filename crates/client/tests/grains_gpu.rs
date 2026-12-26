@@ -217,9 +217,8 @@ fn sleeping_grains_leave_the_same_furrow() {
 
 /// Phase 188 : un essai du banc de sol, calculé en direct jusqu'au bout. Les grains sont rendus
 /// depuis le milieu du fond, dans le sens du bac.
-fn live(test: SoilTest, guide: Option<Arc<Recording>>) -> Option<Vec<Vec3>> {
+fn live(test: SoilTest, turn: Quat, guide: Option<Arc<Recording>>) -> Option<Vec<Vec3>> {
     let gpu = gpu()?;
-    let turn = Quat::from_rotation_y(0.4);
     let mut live = SoilLive::new(test, turn, guide);
     let (matter, room) = live.setup();
     let mut pool = GrainPool::new(&gpu, matter, room).unwrap();
@@ -244,7 +243,14 @@ fn live(test: SoilTest, guide: Option<Arc<Recording>>) -> Option<Vec<Vec3>> {
         grains.len(),
         start.elapsed().as_secs_f32()
     );
-    assert_eq!(grains.len() as u32, room.grains, "aucun grain perdu");
+    // Une goutte lancée par la roue peut sortir par le haut.
+    let gone = if test.trial == SoilTrial::Wheel {
+        10
+    } else {
+        0
+    };
+    let lost = room.grains - grains.len() as u32;
+    assert!(lost <= gone, "{lost} grains perdus");
     Some(
         grains
             .iter()
@@ -256,7 +262,7 @@ fn live(test: SoilTest, guide: Option<Arc<Recording>>) -> Option<Vec<Vec3>> {
 /// Rayon du tas et hauteur au milieu (cm).
 fn live_cylinder(soil: SoilKind) -> Option<[f32; 2]> {
     let test = SoilTest::new(SoilTrial::Cylinder, soil, None, None).unwrap();
-    let grains = live(test, None)?;
+    let grains = live(test, Quat::from_rotation_y(0.4), None)?;
     let flat = |p: &Vec3| p.with_y(0.0).length();
     let mut far: Vec<f32> = grains.iter().map(flat).collect();
     far.sort_by(f32::total_cmp);
@@ -288,31 +294,63 @@ fn surface(grains: &[Vec3]) -> [f32; 240] {
 /// L'empreinte laissée en direct a la forme de celle du calcul exact, à moins d'une cellule.
 #[test]
 fn a_live_step_leaves_the_measured_print_in_sand() {
-    live_step(SoilKind::Sand);
+    live_step(SoilKind::Sand, Quat::from_rotation_y(0.4));
 }
 
 #[test]
 fn a_live_step_leaves_the_measured_print_in_snow() {
-    live_step(SoilKind::Snow);
+    live_step(SoilKind::Snow, Quat::from_rotation_y(0.4));
 }
 
-fn live_step(soil: SoilKind) {
+/// Dans un bac droit, dont les bords tombent juste sur les carreaux du calcul.
+#[test]
+fn a_live_step_leaves_the_measured_print_in_mud() {
+    live_step(SoilKind::Mud, Quat::IDENTITY);
+}
+
+/// Une roue chargée n'en fait pas jaillir plus que dans le calcul exact.
+#[test]
+fn a_live_wheel_does_not_splash_mud() {
+    let test = SoilTest::new(SoilTrial::Wheel, SoilKind::Mud, None, None).unwrap();
+    let Asked::Ready(exact) = wait(test, Duration::from_secs(600)) else {
+        panic!("le calcul exact n'a pas fini");
+    };
+    let Some(grains) = live(test, Quat::IDENTITY, Some(exact.clone())) else {
+        return;
+    };
+    // La roue emporte un peu de boue jusqu'à son sommet, des deux façons.
+    let high = |grains: &[Vec3]| grains.iter().filter(|p| p.y > 0.4).count();
+    let (now, then) = (
+        high(&grains),
+        high(&exact.places(exact.frames.last().unwrap())),
+    );
+    println!("Mud : {now} grains au-dessus de 40 cm en direct, {then} au calcul exact");
+    assert!(now < 2 * then, "{now} grains pour {then}");
+}
+
+fn live_step(soil: SoilKind, turn: Quat) {
     let test = SoilTest::new(SoilTrial::Step, soil, None, None).unwrap();
     let Asked::Ready(exact) = wait(test, Duration::from_secs(600)) else {
         panic!("le calcul exact n'a pas fini");
     };
-    let Some(grains) = live(test, Some(exact.clone())) else {
+    let Some(grains) = live(test, turn, Some(exact.clone())) else {
         return;
     };
-    let (now, then) = (
-        surface(&grains),
-        surface(&exact.places(exact.frames.last().unwrap())),
-    );
+    let high = grains.iter().map(|p| p.y).fold(0.0, f32::max);
+    assert!(high < 0.2, "{soil:?} : gerbe à {high} m");
+    let exact = surface(&exact.places(exact.frames.last().unwrap()));
+    // La pointe qui sort soulève de la boue. Vu de dessus, ce qui est en l'air cache le sol : ces
+    // colonnes ne se comparent pas.
+    let (now, then): (Vec<f32>, Vec<f32>) = (surface(&grains).iter().zip(&exact))
+        .filter(|(_, then)| **then < 0.12)
+        .unzip();
+    let seen = now.len();
+    assert!(seen > 200, "{soil:?} : {seen} colonnes comparées sur 240");
     let mean = |v: &[f32]| 100.0 * v.iter().sum::<f32>() / v.len() as f32;
     let gaps: Vec<f32> = now.iter().zip(&then).map(|(a, b)| (a - b).abs()).collect();
     let low = |v: &[f32]| 100.0 * v.iter().copied().fold(f32::MAX, f32::min);
     println!(
-        "{soil:?} : écart moyen {:.2} cm, fond de l'empreinte {:.1} cm en direct, {:.1} cm exact",
+        "{soil:?} : {seen} colonnes, écart moyen {:.2} cm, fond de l'empreinte {:.1} cm en direct, {:.1} cm exact",
         mean(&gaps),
         low(&now),
         low(&then)
@@ -364,7 +402,7 @@ fn a_rewound_trial_starts_again_from_the_same_grains() {
     }
     assert_ne!(start, places(&pool), "la boue a commencé à couler");
     assert!(pool.rewind(&gpu));
-    live.rewind();
+    live.rewind(None);
     assert_eq!(start, places(&pool));
     run(&mut live, &mut pool);
     assert_eq!(places(&pool).len(), start.len(), "aucun grain perdu");

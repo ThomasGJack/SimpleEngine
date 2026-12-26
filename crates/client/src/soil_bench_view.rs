@@ -201,16 +201,15 @@ impl SoilBenchView {
                     Asked::Working(_) => None,
                 },
             };
-            let mut again =
-                (shown.live.as_ref()).is_none_or(|live| live.guide().is_some() != guide.is_some());
-            if let Some(live) = &mut shown.live
-                && !again
-                && live.ended()
-                && time < live.time() - 0.05
-            {
-                // Tour suivant : les mêmes grains reviennent à leur place, sans rien recréer.
-                again = !renderer.rewind_grains(gpu, shown.key);
-                live.rewind();
+            let mut again = shown.live.is_none();
+            if let Some(live) = &mut shown.live {
+                let led = live.guide().is_none() && guide.is_some();
+                if led || (live.ended() && time < live.time() - 0.05) {
+                    // Tour suivant, ou descente enfin connue : les mêmes grains reviennent à leur
+                    // place, sans rien recréer.
+                    again = live.time() > 0.0 && !renderer.rewind_grains(gpu, shown.key);
+                    live.rewind(guide.clone());
+                }
             }
             if again || shown.drawn.is_none_or(|d| d.1 != turn) {
                 renderer.drop_grains(shown.key);
