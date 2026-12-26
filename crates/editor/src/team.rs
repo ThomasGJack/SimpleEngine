@@ -18,6 +18,8 @@ pub const ONLINE_TOOLS: [&str; 2] = ["team_status", "team_project_create"];
 /// Script d'installation, joint à chaque version publiée.
 pub const INSTALL_URL: &str =
     "https://github.com/ThomasGJack/SimpleEngine/releases/latest/download/equipe.sh";
+/// Fichier de la connexion, dans le dossier de la personne.
+pub const CONNECTION_FILE: &str = "equipe.json";
 /// Temps entre deux lectures des projets quand la fenêtre est ouverte.
 const REFRESH: Duration = Duration::from_secs(20);
 
@@ -159,12 +161,6 @@ impl TeamLink {
             ask: Ask::Nothing,
             open: None,
         }
-    }
-
-    /// Fichier de la connexion pour cette personne.
-    #[must_use]
-    pub fn default_file() -> PathBuf {
-        se_platform::paths::user_data_dir("equipe").join("connexion.json")
     }
 
     /// Serveur et compte gardés.

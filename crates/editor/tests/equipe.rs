@@ -44,7 +44,6 @@ fn post(c: &TeamClient, path: &str, body: Value) -> Value {
 fn editor(dir: &Path) -> HeadlessEditor {
     let mut state = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();
     state.recent_file = dir.join("projets.json");
-    state.team = TeamLink::new(dir.join("connexion.json"));
     let mut editor = HeadlessEditor::new(state, (1280, 800)).unwrap();
     editor.frames(5).unwrap();
     editor
@@ -184,7 +183,7 @@ fn a_guest_joins_the_team_and_sees_the_projects() {
     assert!(!journal.contains(&token) && !journal.contains(PASSWORD));
 
     // Un autre lancement de l'éditeur retrouve l'équipe sans mot de passe.
-    let mut again = TeamLink::new(dir.join("connexion.json"));
+    let mut again = TeamLink::new(dir.join("equipe.json"));
     again.refresh();
     let start = Instant::now();
     while again.view().is_none() {
@@ -199,7 +198,7 @@ fn a_guest_joins_the_team_and_sees_the_projects() {
 
     click(&mut e, "Quitter ce serveur d'équipe");
     until(&mut e, "déconnexion", |e| !e.state.team.busy());
-    assert!(!dir.join("connexion.json").exists());
+    assert!(!dir.join("equipe.json").exists());
     assert_eq!(e.state.team.error, None);
 
     // Retour avec l'adresse, le port, le nom et le mot de passe : l'empreinte est montrée avant
@@ -224,7 +223,7 @@ fn a_guest_joins_the_team_and_sees_the_projects() {
         .unwrap();
     click(&mut e, "Relire les projets");
     until(&mut e, "accès retiré", |e| e.state.team.saved().is_none());
-    assert!(!dir.join("connexion.json").exists());
+    assert!(!dir.join("equipe.json").exists());
     drop(e);
     drop(server);
     std::fs::remove_dir_all(&dir).unwrap();

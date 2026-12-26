@@ -1830,7 +1830,6 @@ dependencies = [
  "se_patine",
  "se_physics",
  "se_pixel",
- "se_platform",
  "se_populate",
  "se_proc",
  "se_race",

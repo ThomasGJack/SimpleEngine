@@ -31,6 +31,9 @@ use crate::team::{Caller, NEED_CODE, NewProject, SettingsChange, SignIn, SignedI
 use crate::tls::{ACME_ALPN, Certificates, server_config};
 use crate::{ACTOR_HEADER, API_VERSION, TeamError};
 
+/// Taille maximale d'une demande, hors envoi d'une sauvegarde.
+const SMALL_BODY: usize = 256 << 10;
+
 /// Le préfixe `__Host-` interdit au navigateur de l'accepter d'un autre site ou en clair.
 const COOKIE: &str = "__Host-se-equipe";
 /// En-tête du panneau : un autre site ne peut pas l'envoyer, donc pas agir à la place de
@@ -152,6 +155,34 @@ async fn signed_in(State(app): State<App>, mut request: Request, next: Next) -> 
         }
         Err(e) => Failure(e).into_response(),
     }
+}
+
+/// Lit d'avance le corps d'une petite demande. Une demande refusée sans lire son corps fait
+/// fermer la connexion, et la suivante, envoyée dessus au même moment, serait perdue. Pour un
+/// gros envoi, la réponse annonce cette fermeture.
+async fn whole_body(request: Request, next: Next) -> Response {
+    let length = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+    let (parts, body) = request.into_parts();
+    let empty =
+        length.is_none_or(|n| n == 0) && !parts.headers.contains_key(header::TRANSFER_ENCODING);
+    if empty {
+        return next.run(Request::from_parts(parts, body)).await;
+    }
+    if length.is_some_and(|n| n <= SMALL_BODY) {
+        let read = axum::body::to_bytes(body, SMALL_BODY);
+        return match tokio::time::timeout(Duration::from_secs(30), read).await {
+            Ok(Ok(bytes)) => next.run(Request::from_parts(parts, bytes.into())).await,
+            _ => (StatusCode::REQUEST_TIMEOUT, [(header::CONNECTION, "close")]).into_response(),
+        };
+    }
+    let mut response = next.run(Request::from_parts(parts, body)).await;
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
 }
 
 /// En-têtes de sécurité de toutes les réponses.
@@ -295,7 +326,8 @@ fn router(app: App) -> Router {
             }),
         )
         .nest("/v1", v1)
-        .layer(DefaultBodyLimit::max(256 << 10))
+        .layer(DefaultBodyLimit::max(SMALL_BODY))
+        .layer(axum::middleware::from_fn(whole_body))
         .layer(axum::middleware::from_fn_with_state(app.clone(), harden))
         .with_state(app)
 }

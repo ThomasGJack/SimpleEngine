@@ -1,4 +1,5 @@
 //! Chaque case du tableau des permissions, demandée au serveur **sans passer par le panneau**.
+#![allow(clippy::unwrap_used)]
 
 mod commun;
 

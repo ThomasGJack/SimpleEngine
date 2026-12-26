@@ -1,4 +1,5 @@
 //! Installation, connexion, sécurité et sauvegardes, par de vraies connexions chiffrées.
+#![allow(clippy::unwrap_used)]
 
 mod commun;
 

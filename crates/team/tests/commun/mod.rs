@@ -1,5 +1,5 @@
 //! Serveur d'essai : vraies connexions chiffrées sur 127.0.0.1.
-#![allow(dead_code)]
+#![allow(dead_code, clippy::unwrap_used)]
 
 use std::path::PathBuf;
 use std::sync::Arc;

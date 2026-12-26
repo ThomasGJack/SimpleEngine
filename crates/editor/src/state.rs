@@ -280,6 +280,9 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        let mcp_config_path = mcp_config_path.into();
+        // À côté de la configuration MCP : dans le dossier de la personne, jamais dans le projet.
+        let team_file = mcp_config_path.with_file_name(crate::team::CONNECTION_FILE);
         se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
@@ -357,7 +360,6 @@ impl EditorState {
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
         se_script::share_registry(&mut engine.world, &engine.registry);
-        let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let link_dir = mcp_config_path
             .parent()
@@ -401,7 +403,7 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
-            team: crate::team::TeamLink::new(crate::team::TeamLink::default_file()),
+            team: crate::team::TeamLink::new(team_file),
             saved_state: 0,
             outline: Outline::default(),
             outline_read: false,
