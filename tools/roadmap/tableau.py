@@ -34,8 +34,11 @@ WAVES = [
 ]
 
 
-def cards():
-    """Une carte par phase de la feuille de route 3, et par phase plus ancienne encore ouverte."""
+def cards(on_board=()):
+    """Une carte par phase de la feuille de route 3, et par phase plus ancienne encore ouverte.
+
+    Une phase ancienne qui a déjà sa carte (`on_board`) la garde une fois terminée.
+    """
     text = (ROOT / "ROADMAP.md").read_text(encoding="utf-8")
     current = tomllib.loads((ROOT / "tools/roadmap/en-cours.toml").read_text(encoding="utf-8"))
     wave_of = {n: fr for fr, _, numbers in WAVES for n in numbers}
@@ -43,7 +46,7 @@ def cards():
     parts = re.split(r"^### \[([x ])\] Phase (\d+) — (.+)$", text, flags=re.M)
     for done, number, title, body in zip(*[iter(parts[1:])] * 4):
         number, done = int(number), done == "x"
-        if done and number not in wave_of:
+        if done and number not in wave_of and number not in on_board:
             continue
         now = current.get(str(number))
         if done and now:
@@ -208,7 +211,7 @@ def publish():
           itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){clientMutationId}}""",
                 p=pid, i=item, f=field["id"], o=chosen)
 
-    for card in cards():
+    for card in cards(present):
         title = f"{card['number']}. {card['title']}"
         body = "\n\n".join(filter(None, [
             card["left"] and f"**Ce qui reste :** {card['left']}",
