@@ -73,3 +73,7 @@ reste = "Mesurer cent cordes actives et le pont de 200 m."
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
+
+[220]
+etat = "mesure"
+reste = "Mesurer une capture 4K pendant une partie."

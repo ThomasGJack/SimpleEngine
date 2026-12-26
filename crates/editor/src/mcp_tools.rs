@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::journey::{BUILTIN, Journey, Step};
 use crate::orbit::Side;
 use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
+use crate::shot::ShotSize;
 use crate::state::{EditorState, PlayMode, Severity};
 
 fn object(properties: Value) -> Value {
@@ -357,6 +358,16 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::READ,
         },
         ToolDef {
+            name: "capture_view",
+            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée) et l'image (réduite à 1920 pixels de large au plus).",
+            schema: object(json!({
+                "size": { "type": "string", "enum": ["view", "1080p", "4k"] },
+                "with_editor": { "type": "boolean" }
+            })),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
+        },
+        ToolDef {
             name: "list_journeys",
             description: "Liste les parcours d'éditeur fournis (créer, annuler, jouer, sauver, builder…) : `id`, `description`, nombre d'étapes. run_journey les rejoue.",
             schema: object(json!({})),
@@ -556,6 +567,22 @@ fn vector(args: &Map<String, Value>, key: &str) -> Result<Option<glam::DVec3>, S
         Some([x, y, z]) => Ok(Some(glam::DVec3::new(*x, *y, *z))),
         _ => Err(format!("« {key} » attend [x, y] ou [x, y, z], en mètres")),
     }
+}
+
+/// Taille demandée à `capture_view`, et toute la fenêtre ou non.
+fn asked_shot(args: &Map<String, Value>) -> Result<(ShotSize, bool), String> {
+    let with_editor = args.get("with_editor").and_then(Value::as_bool) == Some(true);
+    let size = match text(args, "size")? {
+        Some(size) => ShotSize::parse(size)?,
+        None => ShotSize::View,
+    };
+    if with_editor && size != ShotSize::View {
+        return Err(
+            "« with_editor » capture la fenêtre à sa taille : enlever « size » ou choisir view"
+                .to_owned(),
+        );
+    }
+    Ok((size, with_editor))
 }
 
 /// Un parcours demandé par `run_journey` est en cours.
@@ -1417,6 +1444,26 @@ impl EditorState {
             args,
             reply,
         } = request;
+        if tool == "capture_view" {
+            // La réponse part quand l'image est sur le disque.
+            let asked = understood.and_then(|()| asked_shot(&args));
+            let logged = match asked {
+                Ok((size, with_editor)) => {
+                    let send = move |result| {
+                        let _ = reply.send(result);
+                    };
+                    self.order_shot(size, with_editor, Some(Box::new(send)));
+                    Ok("capture demandée".to_owned())
+                }
+                Err(e) => {
+                    let _ = reply.send(Err(e.clone()));
+                    Err(e)
+                }
+            };
+            self.mcp_log
+                .push(&client, &tool, Value::Object(args), logged);
+            return None;
+        }
         if tool == "run_journey" {
             let started = self.run_journey(&args, move |result| {
                 let _ = reply.send(result);

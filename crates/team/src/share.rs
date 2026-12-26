@@ -153,6 +153,9 @@ pub fn ignored(path: &str) -> Option<&'static str> {
         if !last && part == "dist" && lower.starts_with("dist/") {
             return Some("jeu exporté, qui se refait");
         }
+        if !last && part == "captures" && lower.starts_with("captures/") {
+            return Some("captures d'écran, propres à chacun");
+        }
         if !last && matches!(part, "target" | "node_modules" | "__pycache__") {
             return Some("dossier qui se refait tout seul");
         }
