@@ -814,7 +814,11 @@ fn fs_water(in: WaterOut) -> LiquidOut {
                 let gap = drawn_at(straight) - here;
                 let bank = textureSampleLevel(background, linear_sampler, straight, 0.0);
                 let drowned = max(gap, 0.0) * max(v.y, 0.05);
-                let shallow = bank.rgb * min(bank.a, 1.0) * transmission(layer, max(gap, 0.0) + drowned)
+                // Comme le fond touché par le rayon : mouillé, sans son reflet du ciel. Sinon une bande
+                // d'une autre couleur longe le quai qui cache le rayon.
+                let bed = bank.rgb * min(bank.a, 1.0);
+                let shallow = bed * soaking(in.world, bed, light)
+                    * transmission(layer, max(gap, 0.0) + drowned)
                     + glow(layer, drowned) * light;
                 let reach = 2.0 * path;
                 unseen = mix(shallow, unseen, max(smoothstep(0.5 * reach, reach, gap), step(gap, 0.0)));

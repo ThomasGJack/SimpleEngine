@@ -32,7 +32,7 @@ fn fs_copy(@builtin(position) at: vec4<f32>) -> Copy {
         let inside = max(textureLoad(indirect, vec2<i32>(at.xy), 0).a, 0.0);
         let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
         let reflected = dot(left.rgb, weights) * (inside + added) / max(dot(out.color.rgb, weights), 1e-6);
-        let matte = 1.0 - smoothstep(0.4, 0.6, max(left.r, max(left.g, left.b)));
+        let matte = 1.0 - clamp((out.color.a - 1.0) / 0.0098, 0.0, 1.0);
         out.color.a = 1.0 - clamp(reflected, 0.0, 1.0) * matte;
     }
     out.depth = textureLoad(depth, vec2<i32>(at.xy), 0).r;
