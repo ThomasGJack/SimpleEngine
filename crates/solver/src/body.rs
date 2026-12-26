@@ -1,7 +1,7 @@
 //! Les corps d'un groupe, en simple précision autour de leur place de début de tick.
 
 use crate::lanes::{Lane, Lane3};
-use glam::{Quat, Vec3};
+use glam::{DMat3, DQuat, DVec3, Quat, Vec3};
 
 /// Ce que le solveur lit d'un corps au début du tick.
 #[derive(Debug, Clone, Copy, Default)]
@@ -20,6 +20,10 @@ pub struct BodyInput {
     pub inv_inertia: [f32; 6],
     /// Toupie : axes principaux dans le monde et inerties, pour un corps qui tourne librement.
     pub spin: Option<Spin>,
+    /// Centre de masse, depuis une origine commune au groupe (articulations).
+    pub center: DVec3,
+    /// Rotation au début du tick (articulations).
+    pub rotation: DQuat,
     /// Le corps peut tourner plus vite que la limite d'un pas.
     pub fast_rotation: bool,
 }
@@ -80,6 +84,8 @@ pub(crate) struct Ballast {
     pub warm_angular: Lane,
     pub spin: Option<Spin>,
     pub fast_rotation: bool,
+    /// Tenu par ses seules articulations : il avance comme un corps en vol.
+    pub hangs: bool,
 }
 
 #[inline(always)]
@@ -174,9 +180,59 @@ fn precess(angular: Vec3, turn: Lane, spin: &Spin, h: f32) -> (Vec3, Lane) {
     (velocity(quat(turn) * spin.axes, momentum), turn)
 }
 
+/// Inverse de l'inertie d'un corps dans le monde, là où il en est.
+pub(crate) fn inertia(body: &BodyInput, motion: &Motion) -> DMat3 {
+    if let Some(spin) = &body.spin {
+        let axes = DMat3::from_quat((quat(motion.turn) * spin.axes).as_dquat().normalize());
+        return axes * DMat3::from_diagonal(spin.inv_inertia.as_dvec3()) * axes.transpose();
+    }
+    let [xx, xy, xz, yy, yz, zz] = body.inv_inertia.map(f64::from);
+    DMat3::from_cols(
+        DVec3::new(xx, xy, xz),
+        DVec3::new(xy, yy, yz),
+        DVec3::new(xz, yz, zz),
+    )
+}
+
+/// Où un corps arrive après un sous-pas.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Drift {
+    pub shift: Lane,
+    pub turn: Lane,
+    pub angular: Lane,
+}
+
+/// Déplacement d'un corps à sa vitesse actuelle.
+#[inline(always)]
+pub(crate) fn drift(m: &Motion, b: &Ballast, h: f32) -> Drift {
+    // Un corps en vol avance à sa vitesse moyenne du sous-pas : sa parabole est exacte.
+    let mut linear = m.linear;
+    if b.hangs || norm2(m.linear - b.free_linear) <= norm2(b.linear_gain) * IN_FLIGHT_SLACK {
+        linear -= b.linear_gain * Lane::HALF;
+    }
+    let shift = m.shift + linear * Lane::splat(h);
+    if let Some(spin) = &b.spin {
+        let (angular, turn) = precess(vec(m.angular), m.turn, spin, h);
+        return Drift {
+            shift,
+            turn,
+            angular: row(angular),
+        };
+    }
+    let turn = if norm2(m.angular) > 0.0 {
+        turned(m.turn, m.angular * Lane::splat(0.5 * h))
+    } else {
+        m.turn
+    };
+    Drift {
+        shift,
+        turn,
+        angular: m.angular,
+    }
+}
+
 /// Avance les corps d'un sous-pas de `h` secondes.
 pub(crate) fn advance(bodies: &mut [Motion], ballast: &mut [Ballast], h: f32, limits: Limits) {
-    let half = Lane::splat(0.5 * h);
     for (m, b) in bodies.iter_mut().zip(ballast) {
         let speed = norm2(m.linear);
         if speed > limits.linear * limits.linear {
@@ -190,21 +246,11 @@ pub(crate) fn advance(bodies: &mut [Motion], ballast: &mut [Ballast], h: f32, li
             b.free_angular += kept - m.angular;
             m.angular = kept;
         }
-        // Un corps en vol avance à sa vitesse moyenne du sous-pas : sa parabole est exacte.
-        let mut linear = m.linear;
-        if norm2(m.linear - b.free_linear) <= norm2(b.linear_gain) * IN_FLIGHT_SLACK {
-            linear -= b.linear_gain * Lane::HALF;
-        }
-        m.shift += linear * Lane::splat(h);
-        if let Some(spin) = &b.spin {
-            let (angular, turn) = precess(vec(m.angular), m.turn, spin, h);
-            let angular = row(angular);
-            b.free_angular += angular - m.angular;
-            m.angular = angular;
-            m.turn = turn;
-        } else if turning > 0.0 {
-            m.turn = turned(m.turn, m.angular * half);
-        }
+        let after = drift(m, b, h);
+        b.free_angular += after.angular - m.angular;
+        m.angular = after.angular;
+        m.shift = after.shift;
+        m.turn = after.turn;
     }
 }
 

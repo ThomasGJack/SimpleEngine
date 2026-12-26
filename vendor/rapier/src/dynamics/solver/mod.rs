@@ -11,7 +11,7 @@ mod contact_constraint;
 #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
 mod grouped_solver;
 #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
-pub(crate) use grouped_solver::GroupedSolver;
+pub(crate) use grouped_solver::{GroupedSolver, supports_joint};
 mod interaction_groups;
 mod joint_constraint;
 pub(crate) mod manifold_store;

@@ -8,17 +8,19 @@ use crate::alloc_prelude::*;
 use crate::dynamics::solver::manifold_store::ManifoldStore;
 use crate::dynamics::solver::solver_contact_graph::{ContactRef, SolverContactGraph};
 use crate::dynamics::{
-    IntegrationParameters, IslandManager, RigidBody, RigidBodyHandle, RigidBodySet, RigidBodyType,
+    GenericJoint, ImpulseJoint, IntegrationParameters, IslandManager, JointAxesMask,
+    JointGraphEdge, JointIndex, RigidBody, RigidBodyHandle, RigidBodySet, RigidBodyType,
     RigidBodyVelocity,
 };
 use crate::geometry::{ContactManifold, is_bouncy};
-use crate::math::{MAX_MANIFOLD_POINTS, Pose, Real, Rotation, Vector};
+use crate::math::{MAX_MANIFOLD_POINTS, Pose, Real, Rotation, SPATIAL_DIM, Vector};
 use crate::utils::canonicalize_zero;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use se_solver::glam::{Quat, Vec3};
+use se_solver::glam::{DQuat, Quat, Vec3};
 use rayon::prelude::*;
 use se_solver::{
-    BodyInput, ContactInput, ContactOutput, Group, POINTS, PointInput, Settings, Softness, Spin,
+    Axis, BodyInput, ContactInput, ContactOutput, Group, JointInput, JointOutput, Motor, POINTS,
+    PointInput, Settings, Softness, Spin,
 };
 
 /// Contacts a group gathers before the next island opens another one.
@@ -32,8 +34,31 @@ struct Job {
     group: Group,
     bodies: Vec<RigidBodyHandle>,
     contacts: Vec<ContactRef>,
-    /// Extra substeps asked by one of the bodies.
-    extra: usize,
+    joints: Vec<JointIndex>,
+}
+
+/// The joints, reached from several threads at once: each belongs to one group.
+#[derive(Copy, Clone)]
+struct Joints(*mut JointGraphEdge, usize);
+
+// SAFETY: a joint is read and written by the group of its bodies only.
+unsafe impl Send for Joints {}
+unsafe impl Sync for Joints {}
+
+impl Joints {
+    /// # Safety
+    /// No other live reference to this joint may exist.
+    #[allow(clippy::mut_from_ref)]
+    unsafe fn get(&self, index: JointIndex) -> &mut ImpulseJoint {
+        assert!(index < self.1, "stale joint index");
+        unsafe { &mut (*self.0.add(index)).weight }
+    }
+}
+
+/// Whether the grouped solver knows this joint: every kind but the cone (two coupled rotations).
+pub(crate) fn supports_joint(joint: &GenericJoint) -> bool {
+    let coupled = joint.coupled_axes;
+    coupled.is_empty() || coupled == JointAxesMask::LIN_AXES
 }
 
 /// Working memory of the grouped solver.
@@ -49,6 +74,7 @@ pub(crate) struct GroupedSolver {
     renumbered: Vec<u32>,
     contacts_per_island: Vec<u32>,
     group_of: Vec<u32>,
+    jointed: Vec<bool>,
 }
 
 impl GroupedSolver {
@@ -62,9 +88,12 @@ impl GroupedSolver {
         bodies: &mut RigidBodySet,
         graph: &SolverContactGraph,
         store: &ManifoldStore,
+        joints: &mut [JointGraphEdge],
+        active_joints: &[JointIndex],
     ) -> bool {
         let awake = islands.island(awake).bodies();
-        let used = self.share_out(awake, bodies, graph, store);
+        let used = self.share_out(awake, bodies, graph, store, joints, active_joints);
+        let joints = Joints(joints.as_mut_ptr(), joints.len());
         let any_fast = AtomicBool::new(false);
         let local = &self.local;
         let bodies = AtomicPtr::new(bodies as *mut RigidBodySet);
@@ -75,7 +104,7 @@ impl GroupedSolver {
                 // SAFETY: a body belongs to one group, and a contact to the group of its bodies: each
                 // task reads and writes its own bodies and manifolds only.
                 let bodies = unsafe { &mut *bodies.load(Ordering::Relaxed) };
-                if job.run(params, bodies, store, local) {
+                if job.run(params, bodies, store, joints, local) {
                     any_fast.store(true, Ordering::Relaxed);
                 }
             });
@@ -89,6 +118,8 @@ impl GroupedSolver {
         bodies: &RigidBodySet,
         graph: &SolverContactGraph,
         store: &ManifoldStore,
+        joints: &[JointGraphEdge],
+        active_joints: &[JointIndex],
     ) -> usize {
         // Islands, renumbered in the order of the bodies.
         self.island_of.clear();
@@ -141,11 +172,28 @@ impl GroupedSolver {
             self.contacts_per_island[*owner as usize] += 1;
         }
 
+        self.jointed.clear();
+        self.jointed.resize(islands as usize, false);
+        let joint_island = |index: JointIndex| {
+            let [a, b] = joints[index].weight.solver_body_ids;
+            (self.island_of.get(a as usize))
+                .or_else(|| self.island_of.get(b as usize))
+                .copied()
+        };
+        for index in active_joints {
+            if let Some(island) = joint_island(*index) {
+                self.jointed[island as usize] = true;
+            }
+        }
+
         // Small islands share a group: four contacts at a time, whatever island they are from.
+        // A jointed one keeps its own, solved another way.
         self.group_of.clear();
-        let (mut group, mut held) = (0u32, 0u32);
-        for count in &self.contacts_per_island {
-            if held > 0 && held + count > GROUP_CONTACTS {
+        let (mut group, mut held, mut alone) = (0u32, 0u32, false);
+        for (count, jointed) in self.contacts_per_island.iter().zip(&self.jointed) {
+            let full = alone || *jointed || held + count > GROUP_CONTACTS;
+            alone = *jointed;
+            if held > 0 && full {
                 group += 1;
                 held = 0;
             }
@@ -159,7 +207,7 @@ impl GroupedSolver {
         for job in &mut self.jobs[..used] {
             job.bodies.clear();
             job.contacts.clear();
-            job.extra = 0;
+            job.joints.clear();
         }
         self.local.clear();
         for (handle, island) in awake.iter().zip(&self.island_of) {
@@ -172,6 +220,13 @@ impl GroupedSolver {
             self.jobs[self.group_of[*owner as usize] as usize]
                 .contacts
                 .push(*r);
+        }
+        for index in active_joints {
+            if let Some(island) = joint_island(*index) {
+                self.jobs[self.group_of[island as usize] as usize]
+                    .joints
+                    .push(*index);
+            }
         }
         used
     }
@@ -200,17 +255,30 @@ impl Job {
         params: &IntegrationParameters,
         bodies: &mut RigidBodySet,
         store: &ManifoldStore,
+        joints: Joints,
         local: &[u32],
     ) -> bool {
-        self.extra = (self.bodies.iter())
-            .map(|h| bodies[*h].additional_solver_iterations())
-            .max()
-            .unwrap_or(0);
-        let substeps = params.num_solver_iterations + self.extra;
+        // The extra iterations bodies ask for make up for the joints of the original solver; here
+        // joints are exact.
+        let substeps = params.num_solver_iterations.max(1);
         let h = params.dt / substeps as Real;
         self.group.clear();
+        let jointed = !self.joints.is_empty();
+        let origin = (self.bodies.first()).map_or(Vector::ZERO, |h| bodies[*h].pos.position.translation);
         for handle in &self.bodies {
-            self.group.bodies.push(read_body(&bodies[*handle], h));
+            let rb = &bodies[*handle];
+            let mut body = read_body(rb, h, jointed);
+            if jointed {
+                let pose = com_pose(rb);
+                body.center = (pose.translation - origin).to_array().into();
+                body.rotation = DQuat::from_array(pose.rotation.to_array());
+            }
+            self.group.bodies.push(body);
+        }
+        for index in &self.joints {
+            // SAFETY: the joint belongs to this group alone.
+            let joint = unsafe { joints.get(*index) };
+            (self.group.joints).push(read_joint(joint, bodies, local, origin, h));
         }
         for (i, r) in self.contacts.iter().enumerate() {
             if let Some(next) = self.contacts.get(i + 8) {
@@ -244,6 +312,12 @@ impl Job {
             // SAFETY: the contact belongs to this group alone.
             write_contact(unsafe { store.get_mut(*r) }, &out);
         }
+        if jointed {
+            for (index, out) in self.joints.iter().zip(self.group.joints_out()) {
+                // SAFETY: the joint belongs to this group alone.
+                write_joint(unsafe { joints.get(*index) }, &out, bodies, substeps);
+            }
+        }
         let mut any_fast = false;
         for (handle, out) in self.bodies.iter().zip(self.group.bodies_out().skip(1)) {
             any_fast |= write_body(bodies.index_mut_internal(*handle), &out, params);
@@ -252,7 +326,90 @@ impl Job {
     }
 }
 
-fn read_body(rb: &RigidBody, h: Real) -> BodyInput {
+/// Center of mass of a body, with its rotation.
+fn com_pose(rb: &RigidBody) -> Pose {
+    (rb.pos.position).prepend_translation(rb.mprops.local_mprops.local_com)
+}
+
+fn read_joint(
+    joint: &ImpulseJoint,
+    bodies: &RigidBodySet,
+    local: &[u32],
+    origin: Vector,
+    h: Real,
+) -> JointInput {
+    let data = &joint.data;
+    let ids = (joint.solver_body_ids).map(|id| local.get(id as usize).copied().unwrap_or(0));
+    let frames = [(joint.body1, data.local_frame1), (joint.body2, data.local_frame2)];
+    let mut input = JointInput {
+        bodies: ids,
+        distance: data.coupled_axes == JointAxesMask::LIN_AXES,
+        push: data.softness.erp_inv_dt(h),
+        give: data.softness.cfm_coeff(h),
+        ..Default::default()
+    };
+    for (s, (handle, frame)) in frames.into_iter().enumerate() {
+        let rb = &bodies[handle];
+        let frame = if ids[s] == 0 {
+            let mut world = rb.pos.position * frame;
+            world.translation -= origin;
+            world
+        } else {
+            let mut own = frame;
+            own.translation -= rb.mprops.local_mprops.local_com;
+            own
+        };
+        input.anchors[s] = frame.translation.to_array().into();
+        input.frames[s] = DQuat::from_array(frame.rotation.to_array());
+    }
+    let (locked, limited, driven) = (data.locked_axes, data.limit_axes, data.motor_axes);
+    for i in 0..SPATIAL_DIM {
+        // A distance only uses the first of its three axes.
+        if input.distance && (1..3).contains(&i) {
+            continue;
+        }
+        let bit = JointAxesMask::from_bits_truncate(1 << i);
+        let lock = locked.contains(bit);
+        let limits = data.limits[i];
+        let turns = i >= 3;
+        // A turn or more is no limit at all.
+        let bounded = !turns || limits.max - limits.min < core::f64::consts::TAU;
+        input.axes[i] = Axis {
+            locked: lock,
+            limits: (!lock && limited.contains(bit) && bounded)
+                .then_some([limits.min, limits.max]),
+            motor: (!lock && driven.contains(bit)).then(|| {
+                let m = data.motors[i].motor_params(h);
+                Motor {
+                    push: m.erp_inv_dt,
+                    give: m.cfm_coeff,
+                    compliance: m.cfm_gain,
+                    target: m.target_pos,
+                    speed: m.target_vel,
+                    max_impulse: m.max_impulse,
+                }
+            }),
+        };
+    }
+    input
+}
+
+fn write_joint(joint: &mut ImpulseJoint, out: &JointOutput, bodies: &RigidBodySet, substeps: usize) {
+    // Callers read an impulse as the share of one of the iterations the bodies asked for.
+    let extra = [joint.body1, joint.body2]
+        .map(|h| bodies[h].additional_solver_iterations())
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    let share = substeps as Real / (substeps + extra) as Real;
+    for i in 0..SPATIAL_DIM {
+        joint.impulses[i] = canonicalize_zero(-out.locks[i] * share);
+        joint.data.limits[i].impulse = canonicalize_zero(-out.limits[i] * share);
+        joint.data.motors[i].impulse = canonicalize_zero(-out.motors[i] * share);
+    }
+}
+
+fn read_body(rb: &RigidBody, h: Real, jointed: bool) -> BodyInput {
     let mut body = BodyInput {
         linear: single(rb.vels.linvel),
         angular: single(rb.angvel()),
@@ -275,7 +432,9 @@ fn read_body(rb: &RigidBody, h: Real) -> BodyInput {
     ];
     body.linear_gain = single(rb.forces.force * mass.effective_inv_mass * h);
     body.angular_gain = single(*inertia * rb.forces.torque * h);
-    if rb.forces.gyroscopic_forces_enabled && rb.is_dynamic() {
+    // A jointed body carries its own inertia along as it turns.
+    let free_to_turn = rb.is_dynamic() && !rb.is_rotation_locked().contains(&true);
+    if free_to_turn && (rb.forces.gyroscopic_forces_enabled || jointed) {
         let local = &mass.local_mprops;
         let inertia = local.principal_inertia();
         // A cube or a ball turns the same way around any axis.

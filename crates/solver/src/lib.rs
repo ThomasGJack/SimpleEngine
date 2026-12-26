@@ -13,14 +13,19 @@ pub use glam;
 
 mod body;
 mod contact;
+mod joint;
 mod lanes;
+mod sparse;
 
 pub use body::{BodyInput, BodyOutput, Spin};
 pub use contact::{ContactInput, ContactOutput, POINTS, PointInput, Softness};
 
+pub use joint::{Axis, JointInput, JointOutput, Motor};
+
 use body::{Ballast, Limits, Motion, advance, begin, finish, row, vec};
 use contact::{Chunk, Pass};
 use glam::Quat;
+use joint::{Articulation, Beat, Phase};
 use lanes::Lane;
 
 /// Réglages d'un tick.
@@ -48,6 +53,9 @@ pub struct Group {
     pub bodies: Vec<BodyInput>,
     /// Les appuis. Ceux qui se suivent sans partager de corps se résolvent quatre à la fois.
     pub contacts: Vec<ContactInput>,
+    /// Les articulations.
+    pub joints: Vec<JointInput>,
+    articulation: Articulation,
     motions: Vec<Motion>,
     ballast: Vec<Ballast>,
     chunks: Vec<Chunk>,
@@ -58,6 +66,7 @@ impl Group {
     pub fn clear(&mut self) {
         self.bodies.clear();
         self.contacts.clear();
+        self.joints.clear();
         self.bodies.push(BodyInput::default());
     }
 
@@ -72,6 +81,9 @@ impl Group {
             linear: settings.max_linear,
             angular: settings.max_angular,
         };
+        if !self.joints.is_empty() {
+            return self.solve_joined(settings, &pass, limits);
+        }
         for _ in 0..settings.substeps {
             begin(&mut self.motions, &mut self.ballast);
             for chunk in &mut self.chunks {
@@ -91,6 +103,56 @@ impl Group {
         }
         for chunk in &mut self.chunks {
             chunk.bounce(&mut self.motions);
+        }
+    }
+
+    /// Le même tick avec des articulations : elles forment un système résolu d'un coup, en
+    /// alternance avec les appuis.
+    fn solve_joined(&mut self, settings: &Settings, pass: &Pass, limits: Limits) {
+        let Self {
+            bodies,
+            joints,
+            articulation,
+            motions,
+            ballast,
+            chunks,
+            ..
+        } = self;
+        let beat = Beat {
+            h: f64::from(settings.substep),
+            max_push: f64::from(settings.max_push),
+        };
+        let rounds = if chunks.is_empty() { 1 } else { 2 };
+        articulation.prepare(bodies, joints);
+        for _ in 0..settings.substeps {
+            // Les corps tournent sous leurs articulations : les appuis repartent de leurs propres
+            // efforts, pas de la vitesse qu'ils avaient donnée.
+            for b in ballast.iter_mut() {
+                (b.warm_linear, b.warm_angular) = (Lane::ZERO, Lane::ZERO);
+            }
+            begin(motions, ballast);
+            for chunk in chunks.iter() {
+                chunk.warm(motions);
+            }
+            articulation.measure(bodies, joints, motions, beat, Phase::Move);
+            for _ in 0..rounds {
+                for chunk in chunks.iter_mut() {
+                    chunk.solve::<true>(motions, pass);
+                }
+                articulation.solve(bodies, joints, motions, ballast, beat, Phase::Move);
+            }
+            advance(motions, ballast, settings.substep, limits);
+            articulation.measure(bodies, joints, motions, beat, Phase::Rest);
+            for _ in 0..rounds {
+                for chunk in chunks.iter_mut() {
+                    chunk.solve::<false>(motions, pass);
+                }
+                articulation.solve(bodies, joints, motions, ballast, beat, Phase::Rest);
+            }
+            chunks.iter_mut().for_each(Chunk::tally);
+        }
+        for chunk in chunks.iter_mut() {
+            chunk.bounce(motions);
         }
     }
 
@@ -134,10 +196,22 @@ impl Group {
                 warm_angular: m.angular - angular,
                 spin: b.spin,
                 fast_rotation: b.fast_rotation,
+                hangs: false,
             });
             m.linear = linear;
             m.angular = angular;
         }
+        for id in self.joints.iter().flat_map(|j| j.bodies) {
+            self.ballast[id as usize].hangs = true;
+        }
+        for id in self.contacts.iter().flat_map(|c| c.bodies) {
+            self.ballast[id as usize].hangs = false;
+        }
+    }
+
+    /// Les efforts des articulations, dans l'ordre reçu.
+    pub fn joints_out(&self) -> Vec<JointOutput> {
+        self.articulation.outputs(self.joints.len())
     }
 
     /// Les corps à la fin du tick, dans l'ordre reçu.

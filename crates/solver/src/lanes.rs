@@ -80,8 +80,6 @@ impl Lane3 {
         self.add(d.scale(s))
     }
 
-    #[inline(always)]
-
     pub fn lane(self, i: usize) -> Vec3 {
         Vec3::new(
             self.x.to_array()[i],

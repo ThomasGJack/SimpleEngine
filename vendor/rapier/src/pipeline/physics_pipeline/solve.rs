@@ -411,7 +411,11 @@ impl PhysicsPipeline {
             // SimpleEngine: the engine's own solver.
             #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
             if integration_parameters.grouped_solver
-                && self.joint_constraint_indices.is_empty()
+                && (self.joint_constraint_indices.iter()).all(|i| {
+                    crate::dynamics::solver::supports_joint(
+                        &impulse_joints.joints_mut()[*i].weight.data,
+                    )
+                })
                 && narrow_phase.solver_graph().generic().is_empty()
                 && multibody_joints.iter().next().is_none()
                 && soft_bodies.is_empty()
@@ -423,6 +427,8 @@ impl PhysicsPipeline {
                     bodies,
                     narrow_phase.solver_graph(),
                     &manifold_store,
+                    impulse_joints.joints_mut(),
+                    &self.joint_constraint_indices,
                 );
                 self.staged_solver.post_solve_ccd_active = Some(fast);
                 self.counters.stages.solver_time.pause();
