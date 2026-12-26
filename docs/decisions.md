@@ -3449,3 +3449,22 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'usure | Un composant `Wear` par objet : six faces de 4 × 4 cases, douze rayures au plus, moins de 1 Ko dans une sauvegarde | « Le bas des portes » ou « l'aile gauche » se disent en 96 cases ; le grain fin vient du shader et ne se stocke pas |
+| Corrosion | Équations de l'ISO 9223:2012 pour la première année, puissances de l'ISO 9224 ensuite (acier 0,523, zinc 0,813, cuivre 0,667) | La norme donne la perte d'après la température, l'humidité, le soufre et le sel, donc d'après le lieu |
+| Temps vécu ou rattrapé | On additionne une dose, et la perte vaut `dose^b` ; poussière et pluie se calculent jour par jour avec des formules exactes | Vingt ans d'un coup ou jour après jour donnent le même objet : aucun écart mesuré |
+| Rayures | Il faut être 1,2 fois plus dur (Tabor) ; largeur `√(8F/πH)` ; peinture de 105 µm et 150 MPa | Une clé marque la peinture et l'aluminium, pas le verre, sans liste d'exceptions |
+| Saleté | Poussière 0,02 g/m² par jour loin des sources, 0,06 à 0,1 près d'elles ; 6,8 % de lumière perdue par g/m² ; 23 kg de boue en 650 m de piste ; un jet en retire 83 % | Agence danoise de l'environnement ; PMC6469610 ; armée américaine, ERDC/CERL TN-08-1 |
+| Quand le composant change | Seulement si la différence se voit (2 %) ou tous les 30 jours de jeu ; quatre objets regardés par tick | Le composant voyage vers les joueurs et la carte vers la carte graphique : un objet que rien ne touche ne coûte rien |
+| Image | Une petite carte par objet, dans le tampon des matériaux d'instance ; taches, coulures et gouttes tirées de la position | Aucune texture de plus, et les taches gardent leur vraie taille sur un objet agrandi |
+| Vitres, pneus, cuir | Reconnus au nom de leur matière dans le modèle ou à leur transparence : ils se salissent sans rouiller | Un modèle de voiture est un seul objet ; sa carte d'usure est commune à toutes ses matières |
+| Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
+| Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
+
+**Choix faits sans mesure publiée** : durée de vie d'une peinture selon le lieu (7 à 60 ans) et cadence où elle cloque, poids d'un jour de pluie, corrosion deux fois moindre sous un toit ouvert, seuils où la rouille se voit, cône de 20° d'une pointe, cinq aspérités sous un objet qui glisse, boue emportée par la pluie, lustre d'une main, air marin à moins de 1 000 m d'un océan. L'exposant de l'aluminium (0,728) et l'usure du bois (6 mm par siècle) viennent de la mémoire de l'auteur : la source n'a pas pu être relue.
+
+**Limites.** Les reflets par rayons et l'image de référence montrent l'objet neuf. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.

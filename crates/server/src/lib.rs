@@ -253,6 +253,8 @@ impl GameServer {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 206 : rouille, poussière, boue et rayures, d'après ce que les objets vivent.
+        se_wear::install_wear(&mut engine);
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.

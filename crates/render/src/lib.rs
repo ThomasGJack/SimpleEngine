@@ -149,6 +149,7 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
+pub use three::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 #[cfg(not(target_arch = "wasm32"))]
 pub use three::{limit_shader_threads, use_pipeline_cache};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};

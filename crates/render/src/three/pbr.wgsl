@@ -1550,6 +1550,201 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
     return clamp(coat, 0.0, 1.0);
 }
 
+// Usure (phase 206) : carte de l'objet, onze entrées par place après l'entrée 0 (voir wear.rs).
+// 0 : coin bas de la boîte, nombre de rayures ; 1 : inverse de sa taille, mètres par unité ;
+// 2 : couleur de la corrosion, peint ; 3 : matière sous la peinture, peinture ternie ;
+// 4 : couleur de la boue, coulures ; 5 à 52 : 96 cases, deux par vec4 ; 53 à 76 : rayures.
+struct WornCell {
+    // Peinture partie, corrosion, poussière.
+    a: vec3<f32>,
+    // Boue, lustre.
+    b: vec2<f32>,
+};
+
+fn worn_cell(first: u32, face: u32, at: vec2<u32>) -> WornCell {
+    let i = face * 16u + min(at.y, 3u) * 4u + min(at.x, 3u);
+    let row = overrides[first + 5u + i / 2u];
+    let pair = select(row.xy, row.zw, (i & 1u) == 1u);
+    let a = u32(pair.x + 0.5);
+    let b = u32(pair.y + 0.5);
+    return WornCell(
+        vec3<f32>(f32(a & 255u), f32((a >> 8u) & 255u), f32(a >> 16u)) / 255.0,
+        vec2<f32>(f32(b & 255u), f32((b >> 8u) & 255u)) / 255.0,
+    );
+}
+
+// Case adoucie : `uv` de 0 à 1 sur la face.
+fn worn_at(first: u32, face: u32, uv: vec2<f32>) -> WornCell {
+    let t = clamp(uv * 4.0 - 0.5, vec2<f32>(0.0), vec2<f32>(3.0));
+    let c = vec2<u32>(t);
+    let f = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), t - vec2<f32>(c));
+    let p = worn_cell(first, face, c);
+    let q = worn_cell(first, face, c + vec2<u32>(1u, 0u));
+    let r = worn_cell(first, face, c + vec2<u32>(0u, 1u));
+    let s = worn_cell(first, face, c + vec2<u32>(1u, 1u));
+    return WornCell(
+        mix(mix(p.a, q.a, f.x), mix(r.a, s.a, f.x), f.y),
+        mix(mix(p.b, q.b, f.x), mix(r.b, s.b, f.x), f.y),
+    );
+}
+
+// Taches qui couvrent la part `share` de la surface, là où le bruit `noise` (de moyenne 0,5) est
+// le plus haut. De loin (`blur` 1), les taches se fondent en leur moyenne.
+fn worn_patches(share: f32, noise: f32, soft: f32, blur: f32) -> f32 {
+    let c = clamp(share, 0.0, 1.0);
+    let edge = 0.5 - 0.1 * log(max(c, 1e-4) / max(1.0 - c, 1e-4));
+    let sharp = smoothstep(edge - soft, edge + soft, noise) * step(0.004, c);
+    return mix(sharp, c, blur);
+}
+
+// `face` : normale de la face, vers l'œil, dans le repère de l'objet ; `up` : hauteur de la normale
+// du monde ; `grain` : taille du pixel sur la surface (m) ; `curv` : courbure à l'écran ; `soils` :
+// vitre ou pneu, qui se salit seulement. Renvoie le vernis qui reste.
+fn apply_wear(s: ptr<function, Surface>, slot: u32, p: vec3<f32>, face: vec3<f32>, up: f32, grain: f32, curv: f32, below: f32, soils: bool) -> f32 {
+    let first = 7u + 77u * slot;
+    let low = overrides[first];
+    let inverse = overrides[first + 1u];
+    let tarnish = overrides[first + 2u];
+    let under = overrides[first + 3u];
+    let mud = overrides[first + 4u];
+    let part = clamp((p - low.xyz) * inverse.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
+    // Mètres, pour que les taches aient leur vraie taille sur un objet agrandi.
+    let q = (p - low.xyz) * inverse.w;
+    // Ce qui regarde vers le dedans (sièges, planchers, murs d'une pièce) reste propre.
+    let outside = smoothstep(-0.05, 0.15, dot(face, 2.0 * part - 1.0));
+
+    // Trois faces de la boîte, chacune selon ce que la surface lui montre.
+    var w = face * face;
+    w = w * w;
+    w /= max(w.x + w.y + w.z, 1e-6);
+    var cell = WornCell(vec3<f32>(0.0), vec2<f32>(0.0));
+    var sides = array<vec2<f32>, 3>(part.zy, part.xz, part.xy);
+    for (var k = 0u; k < 3u; k++) {
+        if w[k] > 0.03 {
+            let c = worn_at(first, 2u * k + select(0u, 1u, face[k] > 0.0), sides[k]);
+            cell.a += c.a * w[k];
+            cell.b += c.b * w[k];
+        }
+    }
+
+    let painted = tarnish.w > 0.5 && !soils;
+    var coat = below;
+    let blur = smoothstep(0.004, 0.05, grain);
+    let coarse = se_fbm(q * 5.3 + vec3<f32>(4.7));
+    let fine = se_noise(q * 61.0);
+    let grit = se_noise(q * 210.0);
+    let edges = clamp(curv, 0.0, 1.0);
+    if painted {
+        // Peinture cuite par le soleil : plus pâle, plus mate, sans vernis.
+        let old = under.w * outside;
+        let luma = dot((*s).base_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let pale = mix((*s).base_color.rgb, vec3<f32>(luma * 0.85 + 0.06), 0.4 * old * (0.7 + 0.6 * coarse));
+        (*s).base_color = vec4<f32>(pale, (*s).base_color.a);
+        (*s).roughness = mix((*s).roughness, 0.62, old * 0.8);
+        coat *= 1.0 - 0.85 * old;
+    } else if !soils {
+        // Le lustre des mains et des pas.
+        let k = cell.b.y * (1.0 - cell.a.z);
+        (*s).roughness *= 1.0 - 0.55 * k;
+        (*s).base_color = vec4<f32>((*s).base_color.rgb * (1.0 - 0.12 * k), (*s).base_color.a);
+    }
+
+    // Peinture partie, d'abord sur les arêtes, puis corrosion de ce qui est nu.
+    var bare = select(1.0, 0.0, soils);
+    if painted {
+        bare = outside * worn_patches(cell.a.x, 0.75 * coarse + 0.25 * fine + 0.16 * edges, 0.025, blur);
+        (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, under.rgb, bare), (*s).base_color.a);
+        (*s).metallic = mix((*s).metallic, 0.9, bare);
+        (*s).roughness = mix((*s).roughness, 0.45, bare);
+        coat *= 1.0 - bare;
+    }
+    let scale = se_fbm(q * 13.0 + vec3<f32>(9.1));
+    let rot = bare * worn_patches(cell.a.y, 0.6 * scale + 0.4 * fine, 0.09, blur);
+    // Croûte sombre, poudre claire au bord des taches.
+    let tone = 0.55 + 0.9 * scale * (0.6 + 0.8 * grit) + 0.5 * (1.0 - smoothstep(0.3, 1.0, rot));
+    var crust = tarnish.rgb * tone;
+    if mud.w < 0.0 {
+        // Bois grisé : le soleil lui prend sa couleur, pas son veinage, et ses fibres se creusent.
+        let grey = dot((*s).base_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        crust = tarnish.rgb * clamp(0.25 + 1.6 * grey, 0.3, 1.7) * (0.82 + 0.36 * coarse) * (0.9 + 0.2 * grit);
+    }
+    (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, crust, rot), (*s).base_color.a);
+    (*s).metallic = mix((*s).metallic, 0.03, rot);
+    (*s).roughness = mix((*s).roughness, 0.93, rot);
+
+    // Coulures sous les taches, sur ce qui est debout : l'eau emporte la rouille vers le bas.
+    let wall = 1.0 - smoothstep(0.35, 0.75, abs(up));
+    let source = cell.a.x * cell.a.y * max(mud.w, 0.0) * wall * outside;
+    if source > 0.004 && painted {
+        let line = se_fbm(vec3<f32>(q.x * 23.0, q.y * 0.7, q.z * 23.0));
+        let run = worn_patches(0.7 * source, line, 0.12, blur) * (1.0 - bare) * (0.35 + 0.4 * coarse);
+        (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, tarnish.rgb * 1.5, run), (*s).base_color.a);
+        (*s).metallic *= 1.0 - run;
+        (*s).roughness = mix((*s).roughness, 0.75, run);
+        coat *= 1.0 - run;
+    }
+
+    // Rayures : la distance se mesure à plat sur leur face, et un trait plus fin que le pixel
+    // n'en couvre que sa part.
+    let count = select(u32(low.w + 0.5), 0u, soils);
+    for (var i = 0u; i < min(count, 12u); i++) {
+        let a = overrides[first + 53u + 2u * i];
+        let b = overrides[first + 54u + 2u * i];
+        let kind = u32(b.w);
+        let axis = kind & 3u;
+        if w[min(axis, 2u)] < 0.2 {
+            continue;
+        }
+        var flat_out = vec3<f32>(1.0);
+        flat_out[min(axis, 2u)] = 0.0;
+        let gap = p - a.xyz;
+        let deep = (gap * inverse.xyz)[min(axis, 2u)];
+        let line = (b.xyz - a.xyz) * flat_out;
+        let to = gap * flat_out;
+        let long = max(dot(line, line), 1e-8);
+        let t = clamp(dot(to, line) / long, 0.0, 1.0);
+        // La main tremble : quelques millimètres d'écart le long du trait.
+        let along = t * sqrt(long) * inverse.w;
+        let shake = 0.004 * (se_noise(vec3<f32>(along * 9.0, f32(i) * 7.3, 0.5)) - 0.5);
+        let d = abs(length(to - line * t) * inverse.w + shake);
+        let width = a.w * (0.55 + 0.9 * se_noise(vec3<f32>(along * 60.0, f32(i), 2.5)));
+        let share = min(width / max(grain, 1e-6), 1.0);
+        let k = clamp((0.5 * (width + grain) - d) / max(grain, 1e-6), 0.0, share)
+            * step(abs(deep), 0.3) * smoothstep(0.0, 0.06, min(t, 1.0 - t) + 0.01);
+        if k <= 0.0 {
+            continue;
+        }
+        let through = (kind & 4u) != 0u;
+        let rusty = fract(b.w);
+        // Vernis éraflé : blanchâtre. Métal : à vif, puis rouillé.
+        // Sur une surface nue, le sillon se voit parce qu'il ne renvoie plus la lumière droit.
+        let raw = select((*s).base_color.rgb * 0.3, under.rgb, painted);
+        let metal = mix(raw, tarnish.rgb, rusty);
+        let shown = select(mix((*s).base_color.rgb, vec3<f32>(0.6), 0.55), metal, through);
+        (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, shown, k), (*s).base_color.a);
+        (*s).metallic = mix((*s).metallic, select((*s).metallic, 0.9 * (1.0 - rusty), through), k);
+        (*s).roughness = mix((*s).roughness, 0.5 + 0.4 * rusty, k);
+        (*s).opacity = max((*s).opacity, 0.7 * k);
+        coat *= 1.0 - k;
+    }
+
+    // Poussière : voile mat, plus épais dans les creux que sur les arêtes.
+    let veil = clamp(cell.a.z * outside * (0.8 + 0.4 * coarse) * (1.0 - 0.35 * edges), 0.0, 0.97);
+    cover_matte(s, vec3<f32>(0.36, 0.31, 0.245) * (0.9 + 0.2 * fine), 0.95, veil);
+    coat *= 1.0 - veil;
+
+    // Boue : plaques et gouttes.
+    if cell.b.x > 0.004 {
+        let blot = 0.5 * se_fbm(q * 4.1 + vec3<f32>(7.7)) + 0.2 * fine + 0.3 * se_fbm(q * 17.0);
+        var k = worn_patches(cell.b.x, blot, 0.05, blur);
+        k = max(k, splash_drops(q, 41.0, cell.b.x * 1.2) * (1.0 - blur));
+        k = clamp(k * outside, 0.0, 0.98);
+        cover_matte(s, mud.rgb * (0.6 + 0.45 * fine + 0.4 * grit), 0.92, k);
+        coat *= 1.0 - k;
+    }
+    return clamp(coat, 0.0, 1.0);
+}
+
 // Phase 76 (Trait) : rendu stylisé par objet, appliqué à la couleur éclairée. `lit` :
 // couleur PBR, `base` : couleur de base, `px` : pixel, `n_dot_v` : bords (silhouettes).
 // Le résultat reste dans l'échelle HDR de la scène (un objet bien éclairé ≈ base × 1,5).
@@ -2001,6 +2196,20 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
             coat = top;
             s.opacity = select(clear, s.opacity, shading == 4u);
             // Entre les gouttes, le verre reste poli.
+            s.roughness = select(s.roughness, polish, shading == 4u);
+        }
+        if LAYERS_AND_STYLE && extras >= 32u {
+            let clear = s.opacity;
+            let polish = s.roughness;
+            s.opacity = select(1.0, clear, shading == 4u);
+            let seen = cross(footprint[0], footprint[1]);
+            let side = cross(own_step[0], own_step[1]) * select(-1.0, 1.0, dot(seen, in.normal) > 0.0);
+            let top = apply_wear(
+                &s, (extras >> 5u) - 1u, in.local_pos, side / max(length(side), 1e-20), n.y,
+                sqrt(max(length(seen), 1e-12)), curv, coat, abs(material.params.z - 0.5) > 1.0,
+            );
+            coat = top;
+            s.opacity = select(clear, s.opacity, shading == 4u);
             s.roughness = select(s.roughness, polish, shading == 4u);
         }
         if (extras & 16u) != 0u {

@@ -165,6 +165,30 @@ entity.set(id, "Rope", corde)
 
 Le pont se creuse sous les charges et se balance sous les pas et le vent. Trop chargé, ses câbles lâchent et le tablier tombe. Essaie le projet `demos/pont-suspendu`.
 
+## Usure : rouille, saleté et rayures
+
+Demande simplement : « vieillis cette grange de vingt ans », « une vieille voiture rouillée », « lave cette voiture ».
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `wear_age` | Vieillit un objet et ce qui y est attaché, d'après une phrase ou un nombre d'années, et montre l'avant et l'après |
+| `wear_scratch` | Raye avec une clé, un clou, un caillou… si l'objet est assez tendre |
+| `wear_clean` | Lave au jet, essuie, ponce ou repeint |
+| `wear_dirty` | Ajoute de la boue ou de la poussière |
+| `wear_state` | Donne la part rouillée, l'épaisseur perdue, la saleté et la résistance restante |
+| `wear_settings` | Arrête l'usure, l'accélère, choisit l'air du lieu |
+| `wear_trial` | Compare la rouille du moteur à la norme ISO 9223 |
+
+Pendant le jeu, l'usure vit seule. Le calendrier fait rouiller ce qui est dehors, les chocs et les frottements rayent, les roues lèvent la boue, la pluie lave. L'air change tout : un acier nu perd quelques microns par an à la campagne, dix fois plus au bord de la mer, presque rien dans une pièce.
+
+```lua
+wear.age({ id = grange, text = "abandonnée depuis vingt ans au bord de la mer" })
+wear.clean({ id = voiture, method = "jet" })
+wear.settings({ speed = 365 }) -- un an d'usure par jour de jeu
+```
+
+Une matière réelle (`matter_apply`) dit comment l'objet s'use. Sans elle, le moteur devine d'après son nom : « tracteur » est une tôle peinte, « cabane » est en bois. Dans un modèle, les matières dont le nom contient « vitre », « glass », « pneu », « rubber » ou « cuir » se salissent sans rouiller.
+
 ## Gaz et pression
 
 `gas_volume` crée l'air d'une pièce (`room`), un réservoir (`tank`), un ballon d'hélium (`balloon`) ou une cabine (`cabin`). `gas_link` les relie par une vanne, `gas_piston` pousse un vérin.

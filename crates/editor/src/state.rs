@@ -349,6 +349,8 @@ impl EditorState {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 206 : rouille, poussière, boue et rayures, d'après ce que les objets vivent.
+        se_wear::install_wear(&mut engine);
         if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
             detail.set_target(1000.0 / 60.0);
         }

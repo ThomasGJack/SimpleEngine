@@ -25,6 +25,7 @@ se_rope.workspace = true
 se_trials.workspace = true
 se_vcs.workspace = true
 se_vehicle.workspace = true
+se_wear.workspace = true
 se_wind.workspace = true
 glam.workspace = true
 serde.workspace = true

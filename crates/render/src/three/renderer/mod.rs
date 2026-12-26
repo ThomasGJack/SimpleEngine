@@ -176,6 +176,8 @@ pub struct Renderer3d {
     custom: HashMap<ShaderId, CustomShader>,
     overrides: wgpu::Buffer,
     override_capacity: usize,
+    /// Cartes d'usure des objets (phase 206), au début de `overrides`.
+    wear: super::wear::WearArena,
     effects: EffectsRenderer,
     /// Phase 144 : créé au premier panneau d'interface placé dans la scène.
     panels: Option<crate::three::PanelRenderer>,
@@ -419,6 +421,20 @@ impl Renderer3d {
         self.myriade.write_profile(&gpu.queue, id, &profile.table);
         self.light_profiles.push(profile);
         Some(id)
+    }
+
+    /// Numéro de ce moteur de rendu : celui qui le remplace après une panne de la carte graphique
+    /// n'a plus aucune carte d'usure.
+    #[must_use]
+    pub fn wear_id(&self) -> u64 {
+        self.wear.id
+    }
+
+    /// Écrit la carte d'usure de la place `slot` (phase 206), que
+    /// [`crate::MaterialOverride::wear`] désigne. Une place est gardée jusqu'à la prochaine
+    /// écriture ; les numéros se suivent depuis 0 et se réutilisent.
+    pub fn set_wear(&mut self, slot: u32, skin: &super::wear::WearSkin) {
+        self.wear.set(slot, skin);
     }
 
     /// Remplace un profil déjà chargé (fichier modifié).

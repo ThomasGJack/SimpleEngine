@@ -325,6 +325,9 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Power>("Power");
         let _ = registry.register::<crate::Shock>("Shock");
         let _ = registry.register::<crate::Bolt>("Bolt");
+        // Phase 206 : usure.
+        let _ = registry.register::<crate::Wear>("Wear");
+        let _ = registry.register::<crate::WearSettings>("WearSettings");
         // Phase 205 : cordes, câbles et ponts suspendus.
         let _ = registry.register::<crate::Rope>("Rope");
         registry.link_entities("Rope", rope_links);

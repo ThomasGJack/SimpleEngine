@@ -15,6 +15,7 @@ mod scene;
 mod sound;
 mod trials;
 mod vehicle;
+mod wear;
 
 use std::time::Instant;
 
@@ -33,6 +34,7 @@ pub use scene::{Install, Scenes};
 pub use sound::Sounds;
 pub use trials::Trials;
 pub use vehicle::Vehicles;
+pub use wear::Wear;
 
 use crate::file::Tolerance;
 use crate::probe::Probe;
@@ -57,6 +59,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Cloths),
         Box::new(Sounds),
         Box::new(Rain),
+        Box::new(Wear),
         Box::new(Gait),
         Box::new(Scenes::default()),
     ]

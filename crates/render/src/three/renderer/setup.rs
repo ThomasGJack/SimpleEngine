@@ -514,6 +514,7 @@ impl Renderer3d {
             custom: HashMap::new(),
             overrides,
             override_capacity,
+            wear: super::super::wear::WearArena::default(),
             effects,
             style_target: None,
             panels: None,

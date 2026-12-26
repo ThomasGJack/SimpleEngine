@@ -186,6 +186,8 @@ pub struct MaterialOverride {
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
     /// Objet chaud ou brûlé (phase 154).
     pub heat: Option<HeatLook>,
+    /// Phase 206 : place de la carte d'usure de l'objet ([`super::Renderer3d::set_wear`]).
+    pub wear: Option<u32>,
     /// Phase 121 : surface d'une lampe (panneau, tube) dont une [`crate::PointLight`] calcule déjà
     /// la lumière ; elle n'éclaire que du côté de ses normales.
     pub lamp: bool,
@@ -263,6 +265,7 @@ impl Default for MaterialOverride {
             glow: 1.0,
             layers: [None; MAX_SURFACE_LAYERS],
             heat: None,
+            wear: None,
             lamp: false,
         }
     }
@@ -333,6 +336,7 @@ impl MaterialOverride {
         self.keep_model_color
             || self.npr != NprStyle::None
             || self.heat.is_some()
+            || self.wear.is_some()
             || self.layers.iter().any(Option::is_some)
     }
 }
@@ -487,8 +491,11 @@ impl OverrideGpu {
             rows[12].copy_from_slice(low);
             rows[13].copy_from_slice(high);
         }
+        // Un `f32` garde exactement les entiers jusqu'à 2²⁴ : 500 000 objets usés.
+        let worn = m.wear.map_or(0, |slot| 32 * (slot as usize + 1));
         base.outline[3] =
-            (1 + count + if styled { 8 } else { 0 } + if m.heat.is_some() { 16 } else { 0 }) as f32;
+            (1 + count + if styled { 8 } else { 0 } + if m.heat.is_some() { 16 } else { 0 } + worn)
+                as f32;
         out.push(base);
         out.extend_from_slice(bytemuck::cast_slice(&rows));
     }

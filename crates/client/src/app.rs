@@ -830,6 +830,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     );
     // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
     se_rope::install_ropes(&mut engine);
+    // Phase 206 : rouille, poussière, boue et rayures, d'après ce que les objets vivent.
+    se_wear::install_wear(&mut engine);
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
     engine

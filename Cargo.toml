@@ -11,6 +11,7 @@ members = [
     "crates/liquid",
     "crates/grains",
     "crates/space",
+    "crates/wear",
     "crates/wind",
     "crates/loading",
     "crates/look",
@@ -194,6 +195,7 @@ se_detail = { path = "crates/detail" }
 se_grains = { path = "crates/grains" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
+se_wear = { path = "crates/wear" }
 se_wind = { path = "crates/wind" }
 se_trials = { path = "crates/trials" }
 se_loading = { path = "crates/loading" }
@@ -398,6 +400,10 @@ opt-level = 2
 # Phase 205 : les cordes se calculent à chaque sous-pas ; sans optimisation, leurs tests durent
 # des minutes.
 [profile.dev.package.se_rope]
+opt-level = 2
+
+# Phase 206 : vingt ans se calculent jour par jour.
+[profile.dev.package.se_wear]
 opt-level = 2
 
 [profile.dev.package.se_terrain]

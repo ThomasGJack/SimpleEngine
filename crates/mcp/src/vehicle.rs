@@ -739,6 +739,14 @@ impl ToolContext<'_> {
             let ai = VehicleAi::new(seed, centre - half, centre + half);
             components.insert("VehicleAi".into(), to_value(&ai)?);
         }
+        // « Une vieille voiture rouillée » naît vieille et rouillée.
+        let worn = args.get("text").and_then(Value::as_str).and_then(|text| {
+            let at = glam::Vec3::from(state.position.to_array()).as_dvec3();
+            se_wear::request::described(&self.engine.world, &vehicle.params, at, text)
+        });
+        if let Some((wear, _)) = &worn {
+            components.insert("Wear".into(), to_value(wear)?);
+        }
         commands.push(Command::CreateEntity {
             id: None,
             components,
@@ -753,7 +761,7 @@ impl ToolContext<'_> {
             },
         )?;
         let id = out["id"].clone();
-        let value = json!({
+        let mut value = json!({
             "id": id,
             "kind": kind.name(),
             "type": ty.name,
@@ -762,6 +770,9 @@ impl ToolContext<'_> {
             "seats": vehicle.seat_count(),
             "summary": out["summary"],
         });
+        if let Some((wear, story)) = &worn {
+            value["wear"] = json!({ "read": story, "state": se_wear::state::summary(wear) });
+        }
         let summary = format!("{} « {name} » créé (entité {id})", kind.name());
         Ok((vec![json_text(&value)], summary))
     }
