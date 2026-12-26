@@ -3462,7 +3462,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
 | Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
 
-Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`. Sous Windows, elle emporte en plus la table des fuseaux horaires (`jiff-tzdb`), que ce système n'a pas : sans elle, le nom portait l'heure d'UTC.
 
 ## Rapports de plantage et usage du moteur (phase 226) — 2026-12-26
 
