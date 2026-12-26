@@ -77,7 +77,7 @@ fn a_sentence_becomes_a_portrait_compared_with_the_reference() {
             "light": "contre-jour",
             "width": width,
             "height": width * 5 / 4,
-            "samples": asked("SE_PORTRAIT_SAMPLES", 4),
+            "samples": asked("SE_PORTRAIT_SAMPLES", 32),
         }),
     );
     let reply = match shot {
@@ -103,8 +103,9 @@ fn a_sentence_becomes_a_portrait_compared_with_the_reference() {
     if gaps["note"].is_null() {
         assert!(gaps["zones"].as_array().unwrap().len() >= 2, "{gaps}");
         let gap = gaps["ecart_visage_pourcent"].as_f64().unwrap();
-        // Quatre tirages par pixel : le bruit domine, l'ordre de grandeur suffit ici.
-        assert!(gap < 40.0, "{gaps}");
+        // Cas le plus dur : cheveux blancs à contre-jour sur une peau foncée. Avec 4 tirages par
+        // pixel, le bruit de la référence ajoutait 16 points ; à 96, l'écart est de 24,6 %.
+        assert!(gap < 30.0, "{gaps}");
     }
     let wrong = ia.call("character_portrait", json!({ "id": id, "light": "néon" }));
     assert!(wrong.unwrap_err().contains("contre-jour"));
