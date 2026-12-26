@@ -1,0 +1,64 @@
+version = 1
+id = "rivieres"
+title = "Rivières"
+order = 62
+
+[[line]]
+id = "longueur-meandre"
+title = "Longueur d'un méandre, en largeurs du lit"
+expected = 10.9
+unit = "largeurs"
+tolerance = "30 %"
+source = "Leopold et Wolman 1960 : L = 10,9 × largeur (cinquante rivières libres de 1 à 3 000 m³/s)"
+probe = "river"
+measure = "meander.length"
+
+[[line]]
+id = "longueur-rayon"
+title = "Longueur d'un méandre, en rayons du virage"
+expected = 4.7
+unit = "rayons"
+tolerance = "30 %"
+source = "Leopold et Wolman 1960 : L = 4,7 × rayon"
+probe = "river"
+measure = "meander.length_on_radius"
+
+[[line]]
+id = "rayon"
+title = "Rayon d'un virage, en largeurs du lit"
+expected = 2.7
+accept = [1.5, 4.3]
+unit = "largeurs"
+source = "Leopold et Wolman 1960 : médiane 2,7, deux rivières sur trois entre 1,5 et 4,3"
+probe = "river"
+measure = "meander.radius"
+
+[[line]]
+id = "rayons-courants"
+title = "Part des rivières entre 1,5 et 4,3 largeurs"
+expected = 0.667
+accept = [0.66, 1.0]
+unit = "part"
+source = "Leopold et Wolman 1960 : deux rivières sur trois au moins"
+probe = "river"
+measure = "meander.usual"
+
+[[line]]
+id = "hack"
+title = "Longueur des ruisseaux selon leur bassin : exposant"
+expected = 0.535
+accept = [0.50, 0.57]
+unit = "exposant"
+source = "Hack 1957, Rigon et al. 1996 : de 0,50 à 0,57 (moyenne de quatre pays nés d'une phrase)"
+probe = "river"
+measure = "streams.hack"
+
+[[line]]
+id = "matiere"
+title = "Matière perdue par la rivière en mille ans"
+expected = 0.0
+accept = [0.0, 1.0]
+unit = "%"
+source = "conservation : tout ce qui est creusé se retrouve déposé ou en suspension"
+probe = "river"
+measure = "millennium.lost"

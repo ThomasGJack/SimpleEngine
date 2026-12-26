@@ -3449,3 +3449,20 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Rivières et érosion vérifiées (phase 197) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Montagne | Soulèvement et creusement par la puissance du courant, résolus ensemble (Braun et Willett 2013), 70 pas | Vallées, crêtes et ruisseaux sortent du calcul ; la loi de Hack (exposant 0,50 à 0,57) se vérifie dessus |
+| Taille du lit | Hey et Thorne 1986 pour la largeur et la profondeur, 1,5 m³/s par km² à pleins bords (Dunne et Leopold 1978), Manning 0,040 (Chow 1959) | Mesures publiées ; le débit fait la rivière, rien n'est réglé pour l'image |
+| Méandres | Ikeda, Parker et Sawai 1981 ; recul le plus rapide à 2,5 largeurs de rayon (Hickin et Nanson 1975) ; vitesse moyenne de Hooke 1980 | La longueur des méandres n'est écrite nulle part. Le rayon, lui, est guidé par le relevé de Hickin et Nanson : ce n'est pas une prédiction pure |
+| Temps long | Même cause que le jeu (le courant pousse le sable vers l'intérieur du virage), sous sa forme moyennée dans le temps : pente en travers de Johannesson et Parker, 4,82 × profondeur ÷ rayon | Calculer l'eau pendant mille ans prendrait des jours. Les deux donnent un lit creux dehors et un banc dedans, mais ce n'est pas le même programme |
+| En jeu | L'eau de la phase 161, plus la dérive des grains dans un virage : 11 × profondeur ÷ rayon (Rozovskii 1957), selon la part des grains qui roulent au fond | Partie d'un fond plat, la rivière creuse dehors et dépose dedans toute seule |
+| Crue | `LiquidSurge` : montée, plein, décrue. Le sol y change 60 fois plus vite que nature (`wear`), et un grain dans l'eau compte pour 60 au sol | Une vraie berge recule en heures ou en jours. Le compte de matière reste exact : ce qui part, ce qui flotte et ce qui se dépose s'annulent |
+| Rivière calme | Après trois examens de 5 s sans changement, elle est figée : elle coule à l'écran sans être recalculée. Une crue, un corps ou un réglage la réveille | Une rivière stable ne doit coûter que son dessin |
+| Jeunesse | Tant qu'elle n'a pas trouvé son cours (10 minutes au plus), la rivière n'use pas son lit | Sinon l'eau versée au départ se trouble et creuse sans raison |
+| Eau trouble | Une part de grains par quart de carreau, sur une échelle logarithmique d'un octet, envoyée avec l'eau | Une crue brunit chez tout le monde pour 16 octets par carré |
+| Calcul pareil partout | `libm` pour les puissances, sinus et exponentielles de `se_terrain` (déjà présente dans l'arbre, tout en Rust) | Celles du système changent au dernier chiffre d'une machine à l'autre : le même pays doit naître sur Windows et sur Linux |
+
+**Limites.** Les galets ne sont pas encore triés par taille : un sol garde une seule grosseur de grain (à reprendre avec les roches de la phase 198). Un ruisseau de moins de trois cases de large reste dessiné, sans être calculé. Une berge cède en s'éboulant à son angle, sans bloc qui bascule. Après mille ans, les cascades se sont usées : aucune couche de roche dure ne les retient encore.

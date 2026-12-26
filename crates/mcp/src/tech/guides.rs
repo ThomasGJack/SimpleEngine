@@ -223,7 +223,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "fontaine",
             "verser",
         ],
-        use_first: "liquid_surface pour une étendue calme (mer, lac), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
+        use_first: "river_create pour une rivière (« une rivière qui descend de la montagne à la mer »), river_flood pour sa crue ; liquid_surface pour une étendue calme (mer, lac), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
         recipe: &[
             step(
                 "liquid_surface",
@@ -246,6 +246,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Choisir le vrai liquide (« eau de mer », « huile de tournesol », « lave ») : densité, viscosité et couleur viennent de mesures.",
             "Plage avec des vagues qui se brisent : liquid_flow avec un bord `swell` {level, height, period}.",
             "`cell`, la finesse du calcul, se choisit seule : 0,25 m pour 100 m de côté, 2 m pour 1 km.",
+            "Rivière : ne pas la dessiner à la main, river_create lui donne la largeur de son débit et de vrais méandres.",
             "Laisser `erosion` à 0 sauf si l'eau doit creuser le terrain.",
         ],
         cost: &[
@@ -291,6 +292,8 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "liquid_tank",
             "liquid_state",
             "liquid_gate",
+            "river_create",
+            "river_flood",
             "liquid_pour",
             "liquid_optics",
             "terrain_add_spline",

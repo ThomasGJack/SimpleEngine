@@ -48,6 +48,21 @@ end
 
 Les couleurs et les reflets viennent aussi de mesures réelles ; `liquid_optics` les donne pour chaque liquide.
 
+## Une rivière d'une phrase
+
+Dis « crée une rivière qui descend de la montagne à la mer ». Tu obtiens un pays entier : la montagne, ses ruisseaux, des cascades, des méandres et un delta. Il n'y a aucun point à placer, et l'eau coule dès que tu lances le jeu.
+
+| Tu dis | L'IA utilise |
+|---|---|
+| « Un petit torrent avec trois cascades » | `river_create` |
+| « Fais une crue » | `river_flood` |
+| « Avance de mille ans » | `river_age` |
+| « La rivière est-elle réaliste ? » | `river_check` |
+
+Pendant une crue, l'eau se trouble et emporte la berge à l'extérieur des virages. Elle dépose le sable à l'intérieur. Les personnages, les voitures et les plantes suivent le nouveau sol. Un `wear` de 1 donne la vitesse réelle ; la valeur ordinaire, 60, montre en une minute ce qui prend une heure.
+
+Quand la rivière est calme, le moteur ne la recalcule plus. Chaque geste s'annule avec Ctrl+Z.
+
 ## De l'eau qui coule
 
 `LiquidFlow` calcule une eau qui suit le terrain, contourne les murs et ne disparaît pas.

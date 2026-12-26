@@ -1,5 +1,7 @@
 //! Phase 197 : une rivière née du relief, comparée aux lois mesurées sur le terrain.
 
+#![allow(clippy::unwrap_used)]
+
 use glam::Vec2;
 use se_terrain::river::drain::Drainage;
 use se_terrain::river::net::Role;

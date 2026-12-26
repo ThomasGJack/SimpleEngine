@@ -69,7 +69,6 @@ fn country(dir: &Folder) -> (Engine, Entity, Entity, Entity, Terrain) {
     recipe.seed = 3;
     let mut terrain = recipe.generate().unwrap();
     terrain.make_live(2.0).unwrap();
-    let (min, max) = (Vec2::from(live.min), Vec2::from(live.max));
     let (mut engine, land) = world(dir, &terrain);
     let mut made = Vec::new();
     for (name, parts) in river_pieces(&terrain).unwrap() {
@@ -151,6 +150,18 @@ fn a_river_settles_then_floods_then_settles_again() {
     println!("crue : {:?} par tick", start.elapsed() / 1600);
     let high = depth(&engine);
     println!("profondeur {quiet} puis {high}");
+    let field = engine.world.get::<FlowField>(flow).unwrap();
+    let origin = field.view().origin();
+    let mut shares: Vec<f32> = (main.line[from..].iter())
+        .map(|p| (*p - Vec2::new(origin.x, origin.z)) / field.grid().cell())
+        .map(|c| se_liquid::murk_share(field.grid().murk(c.x as u32, c.y as u32)))
+        .collect();
+    shares.sort_by(f32::total_cmp);
+    println!(
+        "part de grains dans l'eau : {:e} au milieu, {:e} au plus",
+        shares[shares.len() / 2],
+        shares[shares.len() - 1]
+    );
     assert!(
         high > quiet * 1.5 && !wet(&engine).2,
         "{high} contre {quiet}"
@@ -206,7 +217,6 @@ fn a_bend_digs_outside_and_builds_a_bar_inside() {
         FlowEdge::Wall,
         FlowEdge::Wall,
     ];
-    flow.river = true;
     let flow = engine.world.spawn((flow, Transform3d::default())).id();
     let mut source = LiquidSource::new(14.0);
     source.radius = 5.0;

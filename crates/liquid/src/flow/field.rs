@@ -18,7 +18,7 @@ use se_terrain::TerrainSolids;
 use super::bed::{Bounds, read_bed, region_of};
 use super::erode;
 use super::grid::{Edge, FlowGrid, Flowing, Ints, Swell, UNITS};
-use super::silt::{Silt, SiltVolumes};
+use super::silt::{Silt, SiltVolumes, wash_load};
 use super::wake;
 use crate::drops::{LiquidDrops, MAX_DROPS};
 use crate::flow_authoring::{plate_height, plates_of};
@@ -92,6 +92,10 @@ struct Steady {
     calm: u32,
     /// Ce qui l'alimentait quand elle s'est figée.
     frozen: Option<Vec<u32>>,
+    /// Ticks depuis qu'elle est versée : tant qu'elle prend sa place, elle n'use pas son lit.
+    young: u32,
+    /// Elle a trouvé son cours.
+    settled: bool,
 }
 
 /// Ticks entre deux examens d'une rivière.
@@ -102,6 +106,8 @@ const LEVEL: f32 = 0.01;
 const RIPPLES: usize = 12;
 /// Examens calmes avant de la figer.
 const PATIENCE: u32 = 3;
+/// Ticks après lesquels une rivière que la pluie ou les marées agitent use quand même son lit.
+const YOUTH: u32 = 12_000;
 
 impl Steady {
     /// Après un tick calculé : faut-il figer la rivière, alimentée par `fed` ?
@@ -123,6 +129,7 @@ impl Steady {
         }
         *self = Self {
             frozen: Some(fed.to_vec()),
+            settled: true,
             ..Self::default()
         };
         true
@@ -431,6 +438,15 @@ impl FlowField {
         false
     }
 
+    /// `true` si la rivière a trouvé son cours : elle peut user son lit.
+    pub(super) fn has_settled(&self) -> bool {
+        self.steady.settled
+    }
+
+    pub(super) fn set_settled(&mut self, settled: bool) {
+        self.steady.settled = settled;
+    }
+
     /// `true` si la rivière coule sans être calculée.
     #[must_use]
     pub fn is_steady(&self) -> bool {
@@ -703,20 +719,22 @@ fn fed_by(
 }
 
 /// Fait avancer les crues et donne à leurs sources le débit du moment. Renvoie leur place et
-/// l'accélération de l'usure.
+/// l'accélération de l'usure et leur débit, en nombre de fois l'ordinaire.
 fn surge(
     world: &mut World,
     sources: &mut [(Entity, Option<EntityId>, LiquidSource, Vec3)],
     dt: f32,
-) -> Vec<(Vec3, f32)> {
+) -> Vec<(Vec3, f32, f32)> {
     let mut any = Vec::new();
     for (entity, _, source, at) in sources {
         let Some(mut surge) = world.get_mut::<LiquidSurge>(*entity) else {
             continue;
         };
         surge.age += dt;
-        source.rate = surge.rate(source.rate);
-        any.push((*at, surge.wear.max(f32::MIN_POSITIVE)));
+        let usual = source.rate;
+        source.rate = surge.rate(usual);
+        let times = source.rate / usual.max(1e-3);
+        any.push((*at, surge.wear.max(f32::MIN_POSITIVE), times));
         if surge.is_over() {
             world.entity_mut(*entity).remove::<LiquidSurge>();
         }
@@ -901,9 +919,12 @@ pub(crate) fn step_flows(
         } else {
             Vec::new()
         };
-        let rush = (surging.iter())
-            .filter(|(at, _)| field.view.cell_at(*at).is_some())
-            .fold(0.0, |m: f32, (_, wear)| m.max(*wear));
+        let (rush, times) = (surging.iter())
+            .filter(|(at, ..)| field.view.cell_at(*at).is_some())
+            .fold((0.0f32, 0.0f32), |m, (_, wear, times)| {
+                (m.0.max(*wear), m.1.max(*times))
+            });
+        field.silt.wash = if flow.river { wash_load(times) } else { 0.0 };
         let resting = flow.river && field.is_resting(&fed);
         for (source, id, settings, at) in sources.iter().filter(|_| !resting) {
             run_source(
@@ -939,8 +960,11 @@ pub(crate) fn step_flows(
         // Un corps a pu réveiller une rivière figée.
         if !(resting && field.is_resting(&fed)) {
             field.step(flow, flowing, sky, dt);
+            let steady = &mut field.steady;
+            steady.young = steady.young.saturating_add(1);
+            steady.settled |= !flow.river || rush > 0.0 || steady.young > YOUTH;
             let wear = flow.erosion.max(rush);
-            if wear > 0.0 {
+            if wear > 0.0 && steady.settled {
                 erode::step(world, &mut field, (flow, wear), &flowing, dt);
             }
             let mut steady = std::mem::take(&mut field.steady);

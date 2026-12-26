@@ -186,6 +186,22 @@ const MURK_SPAN: usize = TILE / MURK_SIDE;
 /// Part de grains à peine visible.
 const CLEAREST: f32 = 2e-6;
 
+/// Vase fine d'une rivière à son débit ordinaire, en part du volume d'eau (environ 13 mg/L).
+const HAZE: f32 = 5e-6;
+/// Au plus : 2,6 g/L, un torrent de montagne en grande crue.
+const MUDDY: f32 = 1e-3;
+
+/// Vase fine que la pluie arrache aux versants et que la rivière porte sans la déposer, en part
+/// du volume d'eau : elle croît comme le carré du débit (`rate`, en nombre de fois l'ordinaire),
+/// au milieu des courbes relevées sur de vraies rivières (exposants de 1,5 à 2,5).
+#[must_use]
+pub(super) fn wash_load(rate: f32) -> f32 {
+    if rate <= 1.0 {
+        return 0.0;
+    }
+    (HAZE * rate * rate).min(MUDDY)
+}
+
 /// Part de grains → 1 (claire) à 255 : échelle logarithmique, seize pas par doublement.
 fn murk_code(share: f32) -> u8 {
     if share <= CLEAREST {
@@ -259,6 +275,9 @@ pub(super) struct Silt {
     /// Révision de l'usure laissée au dernier tick.
     pub left_at: u64,
     pub clock: u32,
+    /// Vase fine venue des versants (voir [`wash_load`]). Elle ne se dépose pas : elle n'entre pas
+    /// dans le compte de ce que le lit perd et gagne.
+    pub wash: f32,
     /// Accélération du sol au dernier tick : un grain dans l'eau en vaut autant au sol.
     pub(super) hurry: f32,
 }
@@ -291,10 +310,23 @@ impl Silt {
             held[block] += known.load[c];
             water[block] += grid.depth[tile][c] as f32 / UNITS;
         }
-        for (out, (held, water)) in out.iter_mut().zip(held.iter().zip(water)) {
-            if water > 0.0 {
-                *out = murk_code(held / water);
+        let corner = [tile % grid.tiles[0], tile / grid.tiles[0]].map(|t| (t * TILE) as u32);
+        for (block, out) in out.iter_mut().enumerate() {
+            if water[block] <= 0.0 {
+                continue;
             }
+            let mut share = held[block] / water[block];
+            if self.wash > 0.0 {
+                // La vase suit le courant ; la mer et les trous d'eau restent clairs.
+                let half = MURK_SPAN / 2;
+                let at = |b: usize| (b * MURK_SPAN + half) as u32;
+                let [vx, vz] = grid.velocity(
+                    corner[0] + at(block % MURK_SIDE),
+                    corner[1] + at(block / MURK_SIDE),
+                );
+                share += self.wash * (vx.hypot(vz) / 0.3).min(1.0);
+            }
+            *out = murk_code(share);
         }
         out
     }

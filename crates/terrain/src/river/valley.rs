@@ -37,7 +37,7 @@ pub struct Country {
     pub seed: u32,
 }
 
-pub(super) fn smooth(low: f32, high: f32, x: f32) -> f32 {
+pub(crate) fn smooth(low: f32, high: f32, x: f32) -> f32 {
     let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -201,7 +201,7 @@ fn soften_slopes(z: &mut [f32], cols: usize, rows: usize, share: f32) {
 }
 
 /// Hauteur lissée par une courbe (Catmull-Rom) : pas de facettes entre deux points éloignés.
-fn cubic(map: &Heightmap, p: Vec2) -> f32 {
+pub(crate) fn cubic(map: &Heightmap, p: Vec2) -> f32 {
     let g = map.grid_coords(p.x, p.y);
     let (i, j) = (g.x.floor(), g.y.floor());
     let (tx, ty) = (g.x - i, g.y - j);

@@ -38,7 +38,7 @@ const AROUND: [(isize, isize, f32); 8] = [
 ];
 
 /// Voisins de `at` dans une grille, avec leur distance en pas.
-pub(super) fn around(at: usize, cols: usize, rows: usize) -> impl Iterator<Item = (usize, f32)> {
+pub(crate) fn around(at: usize, cols: usize, rows: usize) -> impl Iterator<Item = (usize, f32)> {
     let (i, j) = ((at % cols) as isize, (at / cols) as isize);
     AROUND.into_iter().filter_map(move |(di, dj, far)| {
         let (x, y) = (i + di, j + dj);
@@ -185,7 +185,7 @@ impl Drainage {
 }
 
 /// Distance entre deux points voisins, en pas de la grille.
-pub(super) fn stride(a: usize, b: usize, cols: usize) -> f32 {
+pub(crate) fn stride(a: usize, b: usize, cols: usize) -> f32 {
     if a % cols != b % cols && a / cols != b / cols {
         std::f32::consts::SQRT_2
     } else {

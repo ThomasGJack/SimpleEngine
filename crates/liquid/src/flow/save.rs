@@ -38,6 +38,9 @@ struct Saved {
     /// Accélération du sol quand la partie a été enregistrée.
     #[serde(default)]
     silt_hurry: f32,
+    /// La rivière avait trouvé son cours.
+    #[serde(default)]
+    settled: bool,
     /// Carreaux mouillés : `zstd` puis base64.
     water: String,
 }
@@ -169,6 +172,7 @@ impl Serialize for FlowField {
             silt: pack_silt(&self.silt).map_err(serde::ser::Error::custom)?,
             silt_gone: self.silt.gone,
             silt_hurry: self.silt.hurry,
+            settled: self.has_settled(),
             water: pack(self.grid()).map_err(serde::ser::Error::custom)?,
         }
         .serialize(serializer)
@@ -206,6 +210,7 @@ impl<'de> Deserialize<'de> for FlowField {
         silt.hurry = saved.silt_hurry;
         let mut field = Self::restored(grid, saved.origin, saved.filled);
         field.silt = silt;
+        field.set_settled(saved.settled);
         Ok(field)
     }
 }

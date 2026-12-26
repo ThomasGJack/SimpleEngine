@@ -114,7 +114,11 @@ fn a_sentence_a_flood_and_a_thousand_years() {
     // Chaque geste s'annule d'un coup.
     for _ in 0..3 {
         rig.history
-            .undo(&mut rig.engine.world, &rig.engine.registry, CommandSource::Editor)
+            .undo(
+                &mut rig.engine.world,
+                &rig.engine.registry,
+                CommandSource::Editor,
+            )
             .unwrap();
     }
     assert!(!assets.join("terrains/riviere.seterrain").exists());

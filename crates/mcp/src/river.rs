@@ -72,7 +72,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "river_age",
-            description: "Laisse passer `years` années (défaut 1000, de 1 à 100 000) sur la vallée : les méandres se déplacent et se coupent en bras morts, les cascades reculent, les versants s'adoucissent, le delta avance. Même loi que l'eau du jeu, à plus grands pas ; ce que les crues ont usé en jeu est gardé. Renvoie le volume arraché, déposé et parti au large (rien ne se perd), les mesures et une vue de dessus. Annulable d'un coup.",
+            description: "Laisse passer `years` années (défaut 1000, de 1 à 100 000) sur la vallée : les méandres se déplacent et se coupent en bras morts, les cascades s'usent, les versants s'adoucissent, le delta avance. Même loi que l'eau du jeu, à plus grands pas ; ce que les crues ont usé en jeu est gardé. Renvoie le volume arraché, déposé et parti au large (rien ne se perd), les mesures et une vue de dessus. Annulable d'un coup.",
             schema: object(
                 json!({
                     "path": path,

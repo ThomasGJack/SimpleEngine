@@ -783,7 +783,9 @@ fn section(
         let depth = regime::depth(channel.flows[k]);
         let level = channel.levels[k];
         let h = map.data()[at];
-        let target = if d <= half {
+        // La berge tient sur un pas de la carte : plus raide, sa ligne d'eau serait en dents de scie.
+        let verge = (map.spacing() * 0.75).min((half - map.spacing()).max(0.0));
+        let bed = |d: f32| {
             let p = map.sample_pos(at % cols, at / cols);
             let side = (p - channel.line[k]).dot(channel.left(k)).signum();
             let across = side * d;
@@ -795,7 +797,6 @@ fn section(
             } else {
                 1.0
             };
-            mine.push(at);
             // Entre deux échantillons d'un torrent, le fond monte d'un demi-pas de pente.
             let bed = level - depth * flat * lean * pool - steep[k].min(1.0) * finest;
             if role == Role::Main && !wet[at] {
@@ -803,13 +804,25 @@ fn section(
             } else {
                 bed.min(h)
             }
-        } else {
+        };
+        let bank = |d: f32| {
             let e = d - half;
             // Terre d'un côté, roche de l'autre : la gorge tient presque debout.
             let stand = 0.45 + 1.3 * smooth(0.02, 0.12, steep[k]);
             let wall = h.min(level + depth * 0.1 + e * stand);
             // Au bout de la portée, le versant reprend sa forme sans marche.
             wall + (h - wall) * smooth(0.55, 1.0, e / walls)
+        };
+        if d <= half {
+            mine.push(at);
+        }
+        let target = if d <= half - verge {
+            bed(d)
+        } else if d >= half + verge {
+            bank(d)
+        } else {
+            let (low, high) = (bed(half - verge), bank(half + verge));
+            low + (high - low) * (d - half + verge) / (2.0 * verge)
         };
         if wet[at] && target > h {
             continue;
