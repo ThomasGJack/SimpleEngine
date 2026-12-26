@@ -68,6 +68,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un luxmètre.** « Donne-moi les lux sur la table » : outil `light_measure`, panneau **Affichage > Luxmètre** de l'éditeur, `light.measure` en Luau. Il donne la lumière reçue, la part directe, celle des rebonds, et la luminance vue de la caméra.
 - **Moins de grain dans les pièces éclairées par une fenêtre.** Avec `path_aimed`, la lumière exacte retient d'où vient le jour (la fenêtre, la tache de soleil au sol) et vise par là : les murs portent moins de nuages. Coupé d'office, car les rayons coûtent jusqu'à 40 % de plus dans les autres scènes.
 - **Couleur des murs plus juste en qualité ultra.** La mémoire de la lumière tient compte de l'endroit d'où une surface est regardée : dans la pièce de référence, un mur vert rendu 3 % trop clair ne l'est plus. À l'arrêt, l'image continue aussi de s'affiner plus longtemps.
+- **Lumière ultra sans traînées au bord de l'image.** Quand la caméra bougeait, la lumière du bord s'étirait vers l'intérieur : la flaque d'une lampe ou l'ombre d'une boule s'allongeait sur le sol. Ce qui entre dans l'image est maintenant éclairé pour lui-même.
 - **Un œil qui s'habitue.** À la vraie échelle, l'exposition automatique passe d'une rue au soleil à une chambre éclairée par une lampe ; elle met plus longtemps à s'habituer au noir.
 - **Lampes choisies en watts** : `watts` de `light_add` (ampoule LED). Une lampe neuve d'un projet à la vraie échelle donne ses vrais lumens.
 - **Météo `cloudless`** : un ciel sans aucun nuage. `clear` en garde 15 %.
