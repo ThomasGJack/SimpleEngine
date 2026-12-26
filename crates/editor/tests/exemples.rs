@@ -91,6 +91,32 @@ fn a_car_finishes_a_lap() {
     panic!("tour non terminé : {}", b.component("course", "Data"));
 }
 
+/// Vu sur un téléphone : la voiture sortie du terrain roulait dans le vide, et la consigne parlait
+/// du clavier.
+#[test]
+fn a_car_off_the_ground_comes_back_and_fingers_get_their_own_hint() {
+    const T: &str = "Transform3d";
+    let mut b = Bench::example("circuit");
+    b.press(&[], 5);
+    let mut far = false;
+    let mut back = false;
+    for _ in 0..80 {
+        b.press(&["move_up"], 5);
+        far |= b.at("voiture", T, 2) < -45.0;
+        back |= far && b.at("voiture", T, 2) > -10.0;
+    }
+    assert!(far && back, "sortie : {far}, retour : {back}");
+
+    let hint = |b: &mut Bench| b.component("consigne", "UiLabel")["text"].to_string();
+    assert!(hint(&mut b).contains("ZQSD"));
+    b.tool(
+        "touch_play",
+        json!({ "fingers": [{ "at": [0.15, 0.75], "to": [0.15, 0.6] }], "ticks": 5 }),
+    );
+    let text = hint(&mut b);
+    assert!(text.contains("Manche"), "{text}");
+}
+
 #[test]
 fn a_survivor_eats_cuts_wood_and_lights_a_fire() {
     const T: &str = "Transform";

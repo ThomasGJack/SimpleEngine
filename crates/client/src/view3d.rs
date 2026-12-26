@@ -897,9 +897,10 @@ impl SceneModels {
                 .next()
                 .is_some(),
         };
+        let screen = renderer.size();
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         let chosen = (settings.as_ref(), quality.as_ref());
-        let post = prepare_post(world, gpu, three, &self.asset_root, chosen);
+        let post = prepare_post(world, gpu, three, &self.asset_root, chosen, screen);
         Ok(Some((post, liquids)))
     }
 
@@ -2769,13 +2770,31 @@ pub fn resolve_post(
     serde_json::from_value(base).map_err(|e| format!("réglages de rendu invalides : {e}"))
 }
 
+/// Lignes calculées en 3D sur un téléphone, avant agrandissement. Un écran de 15 cm en a 1080 ou
+/// plus : la différence s'y voit à peine, et le calcul est divisé par deux.
+const PHONE_LINES: f32 = 720.0;
+/// Temps d'image visé sur un téléphone (40 FPS) : 30 FPS restent tenus quand il chauffe.
+const PHONE_FRAME_MS: f32 = 25.0;
+/// Échelle la plus basse de la qualité automatique : 486 lignes sur 1080.
+const PHONE_LEAST_SCALE: f32 = 0.45;
+
 /// Réglages d'une scène sur un téléphone (phase 147) : le préréglage choisi pour un PC devient
-/// « bas » ; les effets réglés un à un par le créateur restent.
-fn phone_settings(settings: &RenderSettings) -> RenderSettings {
-    RenderSettings {
+/// « bas » ; les effets réglés un à un par le créateur restent. La 3D se calcule sur
+/// [`PHONE_LINES`] lignes au plus, l'interface sur toutes celles de l'écran (`screen`), et la
+/// qualité baisse toute seule si le téléphone ne suit pas, ou chauffe.
+fn phone_settings(settings: &RenderSettings, screen: (u32, u32)) -> RenderSettings {
+    let mut out = RenderSettings {
         quality: Some(RenderQuality::Low),
         ..settings.clone()
-    }
+    };
+    let lines = screen.0.min(screen.1).max(1) as f32;
+    out.render_scale
+        .get_or_insert((PHONE_LINES / lines).min(1.0));
+    let budget = out.budget.get_or_insert_default();
+    budget.enabled.get_or_insert(true);
+    budget.target_ms.get_or_insert(PHONE_FRAME_MS);
+    budget.min_render_scale.get_or_insert(PHONE_LEAST_SCALE);
+    out
 }
 
 fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
@@ -2802,6 +2821,7 @@ pub(crate) fn prepare_post(
     three: &mut Renderer3d,
     asset_root: &Path,
     (settings, quality): (Option<&RenderSettings>, Option<&se_ecs::AdvancedRendering>),
+    screen: (u32, u32),
 ) -> PostSettings {
     let on_phone = world
         .get_resource::<se_platform::Platform>()
@@ -2812,7 +2832,8 @@ pub(crate) fn prepare_post(
         three.detected_quality()
     };
     let mut error = None;
-    let for_phone = settings.filter(|_| on_phone).map(phone_settings);
+    let for_phone =
+        on_phone.then(|| phone_settings(settings.unwrap_or(&RenderSettings::default()), screen));
     let settings = for_phone.as_ref().or(settings);
     // Le préréglage choisi par le joueur passe devant celui du jeu ; ses effets réglés un à un
     // restent. L'éditeur peut imposer le sien à sa vue.
@@ -3314,6 +3335,7 @@ pub fn extract_window(
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
+        (w, h),
     );
     // En écran partagé, chaque joueur garde une image nette.
     if scene.views.is_empty()
@@ -3815,6 +3837,7 @@ fn offscreen_frame<T>(
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
+        size,
     );
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
@@ -4033,8 +4056,22 @@ mod tests {
     fn a_phone_starts_from_the_low_preset() {
         let scene: RenderSettings =
             serde_json::from_str(r#"{"quality": "ultra", "bloom": {"intensity": 0.5}}"#).unwrap();
-        let post = resolve_post(Some(&phone_settings(&scene)), Quality::Low).unwrap();
-        assert!(!post.ssao.enabled);
-        assert_eq!(post.bloom.intensity, 0.5);
+        let post = |scene: &RenderSettings, screen| {
+            resolve_post(Some(&phone_settings(scene, screen)), Quality::Low).unwrap()
+        };
+        let full = post(&scene, (2340, 1080));
+        assert!(!full.ssao.enabled);
+        assert_eq!(full.bloom.intensity, 0.5);
+        assert!((full.render_scale - 720.0 / 1080.0).abs() < 1e-3);
+        assert!(full.budget.enabled);
+        // Téléphone tenu droit, puis petit écran.
+        assert_eq!(post(&scene, (1080, 2340)).render_scale, full.render_scale);
+        assert_eq!(post(&scene, (1280, 720)).render_scale, 1.0);
+        // Le créateur a le dernier mot.
+        let own: RenderSettings =
+            serde_json::from_str(r#"{"render_scale": 0.9, "budget": {"enabled": false}}"#).unwrap();
+        let own = post(&own, (2340, 1080));
+        assert_eq!(own.render_scale, 0.9);
+        assert!(!own.budget.enabled);
     }
 }
