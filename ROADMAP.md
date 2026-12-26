@@ -17,7 +17,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 3 | 7 | 0 |
+| C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 2 | 4 |
@@ -29,7 +29,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|---|
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
 | [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms. |
-| [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
 **Codé, reste une mesure ou un essai**
@@ -1081,7 +1080,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **Ligne rouge :** la pièce à fenêtre, caméra immobile, dépasse sa tolérance de 0,28 % (0,0501 pour 0,05). Elle reste rouge jusqu'à ce que la lumière soit corrigée (phases 121 et 151).
   - **Pas encore branché :** 64 références, qui attendent leur phase (181 à 183, 187 à 189, 191…).
 
-### [ ] Phase 193 — Peau, yeux et cheveux de référence
+### [x] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)
 - **Pourquoi :** c'est sur un visage que l'œil voit le faux en premier. La peau du moteur reçoit une lumière adoucie par une formule simple, la même pour toute matière translucide.
 - **Référence :**
@@ -1112,6 +1111,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, en « haute » 1080p, un visage en gros plan coûte moins de 0,8 ms de plus qu'aujourd'hui, et cinquante personnages à plus de 10 m moins de 0,3 ms ;
   - **débutant :** un personnage créé d'une phrase a cette peau, ces yeux et ces cheveux sans rien régler, y compris les personnages déjà créés ;
   - par MCP, « fais son portrait à contre-jour et compare-le à la référence » rend la capture et le tableau.
+- **État (2026-12-26) :** fait. Les 28 lignes du sujet « visage » du tableau de fidélité sont dans leur tolérance ; l'écart avec l'image de référence va de 2,2 à 4,8 % selon le teint et la lumière, contre-jour compris (le plus serré : peau foncée à la lampe, 4,79 pour 5). RTX 5070 Ti, « haute » 1080p, médiane de trois passages : un visage en gros plan coûte 0,46 ms de plus qu'avant la phase, cinquante personnages à plus de 10 m 0,21 ms de moins. `character_portrait` (MCP) rend la capture et le tableau. Limites : les écarts sont mesurés sur des têtes sans cheveux ; sur l'essai le plus dur, des cheveux blancs à contre-jour sur une peau foncée, il atteint 23 %. La foule prend 0,9 ms de plus au processeur. Il reste des fentes claires au bord des cheveux longs, et ils traversent l'épaule.
 
 ### [ ] Phase 194 — Pluie, orages et surfaces mouillées de référence
 - **Vague :** feuille de route 3 (après les phases 184 et 192)

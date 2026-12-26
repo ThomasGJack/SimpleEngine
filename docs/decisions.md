@@ -3347,6 +3347,43 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
 
+## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Têtes et yeux | Refaits depuis le corps de base de MakeHuman (CC0) ; noms des pièces, armature et expressions gardés | Les anciennes têtes étaient des ellipsoïdes : aucune loi de la peau ne s'y voyait. Les personnages déjà créés s'ouvrent sans changement. Aucune photo de personne n'a servi |
+| Étalement sous la peau | Profil de Burley avec les distances mesurées par Weyrich, appliqué à l'écran sur la lumière directe seule | Une passe qui n'existe que devant un visage proche : une scène sans gros plan ne paie rien |
+| Image de référence | Marche au hasard dans la peau, sans approximation | Il faut un juge plus exact que ce qu'il juge |
+| Couleur d'une seule diffusion | Courbe recalée sur la solution exacte de Chandrasekhar, à moins de 1 % | La formule publiée la plus courante éclaircissait les peaux foncées de 4 % |
+| Joues, tempes, nez | Lumière corrigée par la courbure moyenne de la peau, gardée dans chaque sommet | Une bosse perd de la lumière par ses côtés, un creux en reçoit. Sans cela, l'écart dépassait 5 % sur les peaux foncées |
+| Peau trop claire | Une couleur de peau plus claire que toute peau mesurée est ramenée au bord des peaux possibles | Une couleur choisie à la main donnait un visage de craie. Les matières qui ne sont pas de la peau gardent leur couleur |
+| Ombre des lampes sur un visage | Le rayon part vers la lampe, au lieu de s'écarter de la surface | Le nez perdait le bord de son ombre |
+| Cheveux | Fibre de Marschner ; la lumière qui les traverse est atténuée par le nombre réel de mèches croisées | Une coiffure crépue ou rase n'a pas la même densité qu'une coiffure longue |
+| Finesse des mèches | Trois niveaux, à 3 et 10 m ; au loin, les chevelures semblables sont partagées | Le volume et la couleur restent les mêmes : le passage ne se voit pas |
+| Pendant que les mèches poussent | La pièce « cheveux » du catalogue reste à l'écran | Personne n'attend et personne n'apparaît chauve |
+| Pupille | Watson et Yellott, sur la lumière que reçoit le visage, sans attendre la carte graphique ; mise à jour à moins de 10 m | Au loin, elle ne se voit pas |
+| Points des mèches | Courbe lisse par les points tracés, réduite aux endroits où la mèche tourne | Des segments égaux cassaient les boucles et gaspillaient des triangles sur les parties droites |
+| Mèches éclairées une fois par pixel | Rangées d'abord (direction, distance, place sur le cheveu), puis éclairées par un triangle plein écran | Une mèche est plus fine qu'un carré de quatre pixels : dessinée directement, elle faisait éclairer le même pixel plusieurs fois. Avec MSAA ou sans profondeur d'abord, l'ancien dessin direct reste |
+| Mèches cachées sous les autres | Remplacées par une mèche sur trois, plus large ; seulement hors du niveau le plus fin | Un cinquième de triangles en moins. Les retirer tout à fait laissait voir le jour à travers les longueurs |
+| Peau et vêtements en profondeur d'abord | Tout le corps d'un personnage passe d'abord en profondeur seule, visage à expressions compris | Les faces arrière de la tête et la peau sous les vêtements étaient éclairées, puis recouvertes |
+| Peau proche dessinée une seule fois | Surface et lumière à étaler sont écrites ensemble, dans six cibles de 48 octets par pixel ; sinon la peau est redessinée | La seconde passe refaisait tout le calcul de la peau et de ses ombres. Même image |
+| Reflet d'une peau sèche ou d'un cheveu | Pas de rayon quand il compterait pour moins de 1,6 % de la lumière ; œil, lèvres mouillées, sueur et peau rasante gardent le leur | Un rayon de 48 pas par pixel pour un niveau d'écart sur 255, sur 88 pixels de l'image d'essai |
+| Ombre d'un visage | Dessinée avec les mêmes blend shapes que le visage | L'ombre d'un autre visage tombait sur la bouche et le menton |
+| Dents | Lumière du ciel selon l'ouverture de la bouche (`LivingLook::mouth`) | Une fente claire se voyait entre des lèvres fermées |
+| Distance d'un personnage | Mesurée jusqu'à sa boîte, sans la marge gardée pour ses mouvements | Sa sphère arrivait à 27 cm de la caméra quand il était à 50 : un gros plan dessinait un million de triangles de cheveux au lieu de 170 000, pour la même image |
+| Longueur près de la mâchoire | La forme simplifiée de la tête est corrigée à la racine de chaque mèche | Une barbe de 6 mm était étirée jusqu'à 3 cm |
+| Sourcils et cils | Même teinte que les cheveux, avec plus de pigment | Des cils blonds comme les cheveux donnaient un regard sans contour |
+| Qualité du portrait comparé | Haute, tête entière, carreaux d'un trentième de la hauteur ; ceux que touche le fond uni sont écartés | La qualité moyenne simplifie la lumière à l'ombre ; à contre-jour, un bord de ciel pèse plus que la peau |
+| « Femme noire », « homme blanc » | La couleur dite juste après une personne est celle de sa peau ; cheveux et yeux non dits suivent une peau foncée | La phrase donnait une peau tirée au sort |
+| « Sans chapeau », « sans barbe » | Retirés après le tirage au sort | La phrase a toujours le dernier mot |
+| Réseau | Protocole 34 (31 : phase 183, 32 : phase 189, 33 : phase 176) | Un client d'avant n'a pas les nouvelles pièces |
+
+**Mesuré.** Écart moyen entre le jeu et l'image de référence, sur une tête sans cheveux, claire, moyenne et foncée : soleil 2,2, 2,5 et 4,0 % ; ombre 3,2, 3,5 et 4,2 % ; lampe 2,4, 2,8 et 4,8 % ; contre-jour 3,0, 3,4 et 4,2 %. Toutes les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médianes de trois passages (`--example banc_visages`), avant puis après la phase : visage en gros plan 3,05 et 3,51 ms, cinquante personnages 4,27 et 4,05 ms. Au processeur : 1,04 et 1,23 ms, 2,21 et 3,12 ms.
+
+**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.
+
 ## Se déplacer dans la vue de l'éditeur — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
