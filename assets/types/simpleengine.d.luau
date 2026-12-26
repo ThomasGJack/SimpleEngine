@@ -56,6 +56,8 @@ declare entity: {
     parent: (id: EntityId) -> EntityId?,
     -- Entités attachées directement à celle-ci.
     children: (id: EntityId) -> {EntityId},
+    -- Partie d'un objet posé depuis un prefab, par son nom, ou nil. S'appelle depuis l'objet ou depuis n'importe laquelle de ses parties ; chaque objet posé trouve les siennes.
+    part: (id: EntityId, name: string) -> EntityId?,
     -- Vrai si l'entité existe.
     exists: (id: EntityId) -> boolean,
 }

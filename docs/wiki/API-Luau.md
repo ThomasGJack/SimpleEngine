@@ -6,7 +6,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 
 ## Modules
 
-- [entity](#entity) : Entités et composants (11)
+- [entity](#entity) : Entités et composants (12)
 - [world](#world) : Requêtes sur le monde (4)
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
@@ -457,6 +457,17 @@ Entités attachées directement à celle-ci.
 for _, objet in entity.children(self) do
     log.info("porte", objet)
 end
+```
+
+### entity.part
+
+`entity.part(id: EntityId, name: string): EntityId?`
+
+Partie d'un objet posé depuis un prefab, par son nom, ou nil. S'appelle depuis l'objet ou depuis n'importe laquelle de ses parties ; chaque objet posé trouve les siennes.
+
+```lua
+local lampe = entity.part(self, "lampe")
+if lampe ~= nil then entity.patch(lampe, "PointLight", { intensity = 5 }) end
 ```
 
 ### entity.exists

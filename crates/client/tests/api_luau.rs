@@ -194,11 +194,21 @@ impl Fixture {
                 "Name": "Héros", "Transform3d": { "translation": [0, 0.4, 0] },
                 "RigidBody3d": {}, "Collider3d": { "shape": { "capsule": { "radius": 0.4, "half_height": 0.5 } } },
                 "Zone": { "radius": 3.0 }, "Data": { "vie": 100 },
+                "PrefabLink": { "path": "prefabs/heros.seprefab", "part": "héros" },
                 "Senses": {},
                 "Perception": {
                     "mood": "searching", "search": [1, 0, 2],
                     "percepts": [{ "entity": 3, "position": [1, 0, 0], "notice": 1, "seen": true }],
                 },
+            }),
+        );
+        // Sa lampe, partie du même objet posé, pour `entity.part`.
+        spawn(
+            &mut engine,
+            &json!({
+                "Name": "Héros/lampe", "Transform3d": {}, "PointLight": {},
+                "Parent": { "id": hero, "local": { "translation": [0, 1, 0] } },
+                "PrefabLink": { "part": "lampe" },
             }),
         );
         let entity = se_command::entity_by_id(&mut engine.world, hero).unwrap();
