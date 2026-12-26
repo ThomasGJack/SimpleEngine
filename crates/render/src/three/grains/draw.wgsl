@@ -48,6 +48,8 @@ fn vs_grain(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: 
     let luck = fract(sin(dot(floor(g.at.xyz * 400.0), vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
     out.middle = grain_look.corner.xyz + g.at.xyz;
     out.own = vec2<f32>(grain_look.corner.w * (0.85 + 0.3 * luck), luck);
+    // Un grain resté longtemps immobile s'efface.
+    out.own.x *= clamp((4.0 - g.rest.z) * 2.0, 0.0, 1.0);
     out.disc = vec2<f32>(f32(vertex & 1u), f32(vertex >> 1u)) * 2.0 - 1.0;
     let axes = grain_axes(out.middle);
     let place = out.middle + (axes[0] * out.disc.x + axes[1] * out.disc.y) * out.own.x;
@@ -64,7 +66,8 @@ fn fs_grain(in: GrainOut) -> FragmentOut {
     let ball = grain_axes(in.middle) * vec3<f32>(in.disc, sqrt(1.0 - far));
     var v: VertexOut;
     v.clip = in.clip;
-    v.world_pos = in.middle + ball * in.own.x;
+    // Un peu relevé : sinon un grain à demi enfoui serait dans l'ombre du sol qui le porte.
+    v.world_pos = in.middle + (ball + vec3<f32>(0.0, 2.0, 0.0)) * in.own.x;
     v.normal = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), ball, grain_look.skin.w));
     v.uv = grain_look.skin.xy + (in.middle.xz - grain_look.corner.xz) / grain_look.skin.z;
     v.tint = vec4<f32>(vec3<f32>(0.9 + 0.12 * in.own.y), 1.0);

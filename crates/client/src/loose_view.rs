@@ -11,6 +11,8 @@ use se_ecs::{LooseGround, SoilKind, Transform3d};
 use se_grains::{Bed, GroundBed, Matter, Nature, is_bare};
 use se_physics::Physics3d;
 use se_render::grains::{GrainLaw, GrainMatter};
+
+use crate::grain_view::{Mover, Movers, Opened, Zone};
 use se_render::{
     DetailVertex, GpuContext, ImageData, MaterialData, MaterialMaps, MeshData, ModelData, ModelId,
     ModelInstance, Renderer3d, Skeleton, TextureMap, UvPlace, Vertex3d,
@@ -23,7 +25,7 @@ const REBUILT: usize = 24;
 /// Distance, en côtés de morceau, où la maille double de taille.
 const NEAR: f32 = 8.0;
 /// Côté réel d'une image de matière (m), et en pixels.
-const PATCH: f32 = 1.6;
+pub(crate) const PATCH: f32 = 1.6;
 const PIXELS: usize = 512;
 /// Une colonne vide passe sous le décor (m).
 const UNDER: f32 = 0.03;
@@ -31,6 +33,8 @@ const UNDER: f32 = 0.03;
 struct Piece {
     revision: u64,
     step: i32,
+    /// Creusé pour laisser la place à des grains.
+    open: bool,
     /// `None` : rien à montrer.
     model: Option<ModelId>,
 }
@@ -41,6 +45,8 @@ struct Shown {
     corner: DVec3,
     kind: SoilKind,
     size: IVec2,
+    /// Grains autour de ce qui remue le sol.
+    zone: Option<Zone>,
 }
 
 /// Sols dessinés (ressource non-`Send` du monde côté client).
@@ -53,6 +59,7 @@ pub struct LooseView {
     free: HashMap<usize, Vec<ModelId>>,
     /// Sols d'une scène qui ne tourne pas : montrés sans rien ajouter à la scène.
     still: HashMap<Entity, GroundBed>,
+    movers: Movers,
 }
 
 /// Ajoute à l'image les sols meubles de `world`. `eye` et les instances sont mesurés depuis
@@ -62,6 +69,7 @@ pub(crate) fn draw(
     gpu: &GpuContext,
     renderer: &mut Renderer3d,
     (eye, origin): (Vec3, DVec3),
+    (instant, alpha): (f64, f32),
     all: bool,
     out: &mut Vec<ModelInstance>,
 ) {
@@ -72,6 +80,7 @@ pub(crate) fn draw(
         return;
     }
     let mut view = known.unwrap_or_default();
+    let movers = view.movers.read(world, eye.as_dvec3() + origin, alpha);
     let owner = std::ptr::from_ref::<Renderer3d>(renderer) as usize;
     let physics = world.get_resource::<Physics3d>();
     let mut alive = Vec::new();
@@ -95,7 +104,14 @@ pub(crate) fn draw(
             };
             bed
         };
-        if let Err(e) = view.show(gpu, renderer, (owner, entity), bed, (eye, origin), all, out) {
+        let seen = Seen {
+            eye,
+            origin,
+            instant,
+            movers: &movers,
+            all,
+        };
+        if let Err(e) = view.show(gpu, renderer, (owner, entity), bed, &seen, out) {
             eprintln!("[rendu] sol meuble : {e:#}");
         }
     }
@@ -107,13 +123,30 @@ pub(crate) fn draw(
         .collect();
     for id in gone {
         if let Some(old) = view.shown.remove(&id) {
+            renderer.drop_grains(id.1.to_bits());
             view.drop_pieces(owner, old);
         }
     }
     world.insert_non_send(view);
 }
 
+/// Ce qui change d'une image à l'autre.
+struct Seen<'a> {
+    eye: Vec3,
+    origin: DVec3,
+    instant: f64,
+    movers: &'a [Mover],
+    all: bool,
+}
+
 impl LooseView {
+    /// Grains qui habillent en ce moment les sols remués, toutes vues confondues.
+    #[must_use]
+    pub fn grains(&self) -> u32 {
+        let zones = self.shown.values().filter_map(|s| s.zone.as_ref());
+        zones.map(Zone::grains).sum()
+    }
+
     /// Le GPU a été perdu (phase 120) : tout se recrée.
     pub fn gpu_lost(&mut self) {
         self.shown.clear();
@@ -126,17 +159,16 @@ impl LooseView {
         free.extend(old.pieces.into_values().filter_map(|p| p.model));
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn show(
         &mut self,
         gpu: &GpuContext,
         renderer: &mut Renderer3d,
         id: (usize, Entity),
         ground: &GroundBed,
-        (eye, origin): (Vec3, DVec3),
-        all: bool,
+        seen: &Seen<'_>,
         out: &mut Vec<ModelInstance>,
     ) -> Result<()> {
+        let (eye, origin, all) = (seen.eye, seen.origin, seen.all);
         let bed = &ground.bed;
         let (owner, kind) = (id.0, bed.kind());
         if self
@@ -160,6 +192,17 @@ impl LooseView {
             self.drop_pieces(owner, std::mem::take(&mut shown));
             (shown.corner, shown.kind, shown.size) = (ground.corner, kind, bed.size());
         }
+        let zone = shown.zone.get_or_insert_with(|| Zone::new(id.1.to_bits()));
+        zone.advance(
+            gpu,
+            renderer,
+            ground,
+            look,
+            (eye, origin),
+            seen.instant,
+            seen.movers,
+        );
+        let opened = zone.opened();
         let count = (bed.size() - 1 + PIECE - 1) / PIECE;
         let side = bed.cell() * PIECE as f32;
         let place = |piece: IVec2| {
@@ -167,7 +210,7 @@ impl LooseView {
             (ground.corner - origin).as_vec3() + Vec3::new(at.x, 0.0, at.y)
         };
         // Les plus proches d'abord : ce sont eux qu'on regarde changer.
-        let mut due: Vec<(f32, IVec2, i32, u64)> = Vec::new();
+        let mut due: Vec<(f32, IVec2, i32, u64, bool)> = Vec::new();
         for z in 0..count.y {
             for x in 0..count.x {
                 let piece = IVec2::new(x, z);
@@ -176,8 +219,12 @@ impl LooseView {
                 let away = (eye - middle).length();
                 let old = shown.pieces.get(&piece);
                 let step = coarseness(away / side, old.map(|p| p.step));
-                if old.is_none_or(|p| p.revision != revision || p.step != step) {
-                    due.push((away, piece, step, revision));
+                let open = opened.any(piece * PIECE, (piece + 1) * PIECE);
+                let stale = |p: &Piece| p.revision != revision || p.step != step;
+                if old.is_none_or(|p| stale(p) || p.open || open) {
+                    // La place laissée aux grains ne peut pas attendre.
+                    let away = if open { 0.0 } else { away };
+                    due.push((away, piece, step, revision, open));
                 }
             }
         }
@@ -185,8 +232,10 @@ impl LooseView {
         if !all && !shown.pieces.is_empty() {
             due.truncate(REBUILT);
         }
-        let meshes = se_core::par_map(&due, 2, |_, (_, piece, step, _)| mesh(bed, *piece, *step));
-        for ((_, piece, step, revision), mesh) in due.into_iter().zip(meshes) {
+        let meshes = se_core::par_map(&due, 2, |_, (_, piece, step, ..)| {
+            mesh(bed, &opened, *piece, *step)
+        });
+        for ((_, piece, step, revision, open), mesh) in due.into_iter().zip(meshes) {
             let old = shown.pieces.remove(&piece).and_then(|p| p.model);
             let model = if let Some(mesh) = mesh {
                 let slot = old.or_else(|| self.free.get_mut(&owner).and_then(Vec::pop));
@@ -199,6 +248,7 @@ impl LooseView {
             let new = Piece {
                 revision,
                 step,
+                open,
                 model,
             };
             shown.pieces.insert(piece, new);
@@ -244,7 +294,7 @@ fn blotch(p: Vec2) -> f32 {
 
 /// Maillage d'un morceau, depuis le coin du sol : deux morceaux voisins ont au bit près les mêmes
 /// sommets sur leur bord, sans fente entre eux. `None` : rien n'y est posé.
-fn mesh(bed: &Bed, piece: IVec2, step: i32) -> Option<MeshData> {
+fn mesh(bed: &Bed, opened: &Opened<'_>, piece: IVec2, step: i32) -> Option<MeshData> {
     let from = piece * PIECE;
     let to = (from + PIECE).min(bed.size() - 1);
     let cell = bed.cell();
@@ -254,7 +304,18 @@ fn mesh(bed: &Bed, piece: IVec2, step: i32) -> Option<MeshData> {
     let bare = |c: IVec2| is_bare(bed, c);
     let top = |c: IVec2| {
         let c = c.clamp(IVec2::ZERO, bed.size() - 1);
-        bed.top(c).unwrap_or(0.0) - if bare(c) { UNDER } else { 0.0 }
+        let lower = if bare(c) { UNDER } else { 0.0 };
+        bed.top(c).unwrap_or(0.0) - lower
+    };
+    // Plus bas là où des grains prennent la place ; la lumière reste celle de la vraie surface.
+    let shown = |c: IVec2| {
+        let dug = opened.at(c);
+        let deep = || bed.stack(c).map_or(0.0, |s| s.deep()) + UNDER;
+        if dug > 0.0 {
+            bed.top(c).unwrap_or(0.0) - dug.min(deep())
+        } else {
+            top(c)
+        }
     };
     let kind = bed.kind();
     let vertex = |c: IVec2, lower: f32| {
@@ -265,7 +326,7 @@ fn mesh(bed: &Bed, piece: IVec2, step: i32) -> Option<MeshData> {
         ) / (2.0 * step as f32 * cell);
         let normal = Vec3::new(-slope.x, 1.0, -slope.y).normalize();
         let place = Vertex3d {
-            position: [all.x, top(c) - lower, all.y],
+            position: [all.x, shown(c) - lower, all.y],
             normal: normal.to_array(),
             uv: (all / PATCH).to_array(),
         };
@@ -302,7 +363,7 @@ fn mesh(bed: &Bed, piece: IVec2, step: i32) -> Option<MeshData> {
             }
             let a = x as u32 + z as u32 * row;
             // La diagonale suit le pli : une crête reste une ligne nette.
-            let h = |(x, z): (i32, i32)| top(column(x, z));
+            let h = |(x, z): (i32, i32)| shown(column(x, z));
             let folded =
                 (h(corners[0]) - h(corners[3])).abs() < (h(corners[1]) - h(corners[2])).abs();
             if folded {
@@ -319,15 +380,17 @@ fn mesh(bed: &Bed, piece: IVec2, step: i32) -> Option<MeshData> {
     let deep = 0.5 * step as f32 * cell;
     // Elle s'écarte un peu : le coin commun à quatre morceaux ne laisse pas voir au travers.
     let flare = 0.25 * step as f32 * cell;
-    let mut skirt = |along: &mut dyn Iterator<Item = (i32, i32)>, flip: bool, out: [f32; 2]| {
+    let outward = |i: i32, last: i32| f32::from(i8::from(i == last) - i8::from(i == 0));
+    let mut skirt = |along: &mut dyn Iterator<Item = (i32, i32)>, flip: bool| {
         let mut last: Option<(u32, u32, bool)> = None;
         for (x, z) in along {
             let upper = x as u32 + z as u32 * row;
             let c = column(x, z);
             let lower = vertices.len() as u32;
             let (mut place, more) = vertex(c, deep);
-            place.position[0] += out[0] * flare;
-            place.position[2] += out[1] * flare;
+            // Aux coins, en biais : deux jupes s'y rejoignent.
+            place.position[0] += outward(x, count.x - 1) * flare;
+            place.position[2] += outward(z, count.y - 1) * flare;
             vertices.push(place);
             detail.push(more);
             let empty = bare(c);
@@ -343,18 +406,10 @@ fn mesh(bed: &Bed, piece: IVec2, step: i32) -> Option<MeshData> {
             last = Some((upper, lower, empty));
         }
     };
-    skirt(&mut (0..count.x).map(|x| (x, 0)), true, [0.0, -1.0]);
-    skirt(
-        &mut (0..count.x).map(|x| (x, count.y - 1)),
-        false,
-        [0.0, 1.0],
-    );
-    skirt(&mut (0..count.y).map(|z| (0, z)), false, [-1.0, 0.0]);
-    skirt(
-        &mut (0..count.y).map(|z| (count.x - 1, z)),
-        true,
-        [1.0, 0.0],
-    );
+    skirt(&mut (0..count.x).map(|x| (x, 0)), true);
+    skirt(&mut (0..count.x).map(|x| (x, count.y - 1)), false);
+    skirt(&mut (0..count.y).map(|z| (0, z)), false);
+    skirt(&mut (0..count.y).map(|z| (count.x - 1, z)), true);
     Some(MeshData {
         name: "sol meuble".to_owned(),
         vertices,
@@ -402,7 +457,7 @@ fn sample(kind: SoilKind) -> Result<ModelData> {
     for i in 0..4 {
         bed.lay(IVec2::new(i % 2, i / 2), 0.1);
     }
-    let mesh = mesh(&bed, IVec2::ZERO, 1).context("échantillon de sol vide")?;
+    let mesh = mesh(&bed, &Opened::NONE, IVec2::ZERO, 1).context("échantillon de sol vide")?;
     Ok(model(mesh, kind, images(kind)?))
 }
 
@@ -551,14 +606,14 @@ mod tests {
                 bed.lay(IVec2::new(x, z), 0.3);
             }
         }
-        let fine = mesh(&bed, IVec2::ZERO, 1).map(|m| m.indices.len());
-        let coarse = mesh(&bed, IVec2::ONE, 4).map(|m| m.indices.len());
+        let fine = mesh(&bed, &Opened::NONE, IVec2::ZERO, 1).map(|m| m.indices.len());
+        let coarse = mesh(&bed, &Opened::NONE, IVec2::ONE, 4).map(|m| m.indices.len());
         // 32 × 32 cases, puis 8 × 8, et quatre jupes.
         assert_eq!(fine, Some((32 * 32 + 4 * 32) * 6));
         assert_eq!(coarse, Some((8 * 8 + 4 * 8) * 6));
         assert!((1..4).all(|i| coarseness(8.5 * f32::from(1u8 << i), None) == 1 << i));
         let empty = Bed::new(SoilKind::Sand, 0.1, IVec2::splat(33));
-        assert!(mesh(&empty, IVec2::ZERO, 1).is_none());
+        assert!(mesh(&empty, &Opened::NONE, IVec2::ZERO, 1).is_none());
     }
 
     #[test]

@@ -46,6 +46,8 @@ struct Sim {
     shift: vec4<f32>,
     // Relief du fond : points par axe, écart (m), place des naissances dans `feed`.
     floor: vec4<f32>,
+    // Décalage de la grille (cellules) : les grains d'une pâte se rangeraient sinon en couches.
+    offset: vec4<f32>,
 }
 
 struct Step {
@@ -130,7 +132,7 @@ fn key_of(block: u32) -> vec3<i32> {
 
 // Carreau d'un grain.
 fn home(at: vec3<f32>) -> vec3<i32> {
-    return vec3<i32>(floor((at / sim.scale.x - 0.5) / f32(TILE)));
+    return vec3<i32>(floor((at / sim.scale.x + sim.offset.xyz - 0.5) / f32(TILE)));
 }
 
 fn alive(g: Grain) -> bool {
@@ -277,7 +279,7 @@ struct Seat {
 
 fn seat(at: vec3<f32>, key: vec3<i32>) -> Seat {
     var s: Seat;
-    let x = at / sim.scale.x - vec3<f32>(key * TILE - 1);
+    let x = at / sim.scale.x + sim.offset.xyz - vec3<f32>(key * TILE - 1);
     let base = clamp(floor(x - 0.5), vec3<f32>(0.0), vec3<f32>(f32(SPAN - 3)));
     s.first = vec3<u32>(base);
     // Hors de la fenêtre, les poids resteraient justes mais pas la place : borné.
@@ -451,16 +453,16 @@ fn floor_at(p: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(mix(mix(a, b, f.x), mix(d, e, f.x), f.y), slope);
 }
 
-// Efforts, pesanteur, décor et solides, nœud par nœud.
-@compute @workgroup_size(64)
-fn cs_resolve(
-    @builtin(workgroup_id) group: vec3<u32>,
-    @builtin(local_invocation_index) i: u32,
-) {
-    let key = key_of(book.keys[sim.limits.x + group.x]);
-    let l = vec3<i32>(node_in(i, 4u));
-    var push = vec4<f32>(0.0);
-    var kick = vec4<f32>(0.0);
+struct Load {
+    push: vec4<f32>,
+    kick: vec4<f32>,
+}
+
+// Ce que les paquets ont posé sur un nœud de la zone.
+fn load_at(node: vec3<i32>) -> Load {
+    let key = node >> vec3<u32>(2u);
+    let l = node - key * TILE;
+    var sum: Load;
     // Par axe, seuls deux paquets voisins écrivent sur un nœud.
     for (var n = 0; n < 8; n++) {
         let side = vec3<i32>(n & 1, n >> 1 & 1, n >> 2);
@@ -470,12 +472,67 @@ fn cs_resolve(
             continue;
         }
         let batch = atomicLoad(&blocks[block].batch);
-        if batch == 0u {
+        if batch == 0u || batch > sim.limits.x {
             continue;
         }
         let start_at = ((batch - 1u) * WINDOW + slot(vec3<u32>(l - away * TILE + 1))) * 2u;
-        push += windows[start_at];
-        kick += windows[start_at + 1u];
+        sum.push += windows[start_at];
+        sum.kick += windows[start_at + 1u];
+    }
+    return sum;
+}
+
+// Une pâte colle au fond : elle y est prolongée par son reflet, qui va en sens inverse. Voir
+// `Heap::reflect` ; ici le reflet se prend à la verticale, le fond étant un relief.
+fn ghost_of(node: vec3<i32>, gap: f32) -> Load {
+    let across = f32(node.y) - 2.0 * gap;
+    let low = floor(across);
+    let f = across - low;
+    let shares = vec4<f32>(
+        f * (f - 1.0) * (2.0 - f) / 6.0,
+        (f * f - 1.0) * (f - 2.0) * 0.5,
+        f * (f + 1.0) * (2.0 - f) * 0.5,
+        f * (f * f - 1.0) / 6.0,
+    );
+    var sum: Load;
+    for (var n = 0; n < 4; n++) {
+        if abs(shares[n]) < 1e-3 {
+            continue;
+        }
+        let one = load_at(vec3<i32>(node.x, i32(low) + n - 1, node.z));
+        sum.push += one.push * shares[n];
+        sum.kick += one.kick * shares[n];
+    }
+    if sum.push.w <= 0.0 {
+        sum.push = vec4<f32>(0.0);
+        sum.kick = vec4<f32>(0.0);
+    }
+    return sum;
+}
+
+// Efforts, pesanteur, décor et solides, nœud par nœud.
+@compute @workgroup_size(64)
+fn cs_resolve(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_index) i: u32,
+) {
+    let node = key_of(book.keys[sim.limits.x + group.x]) * TILE + vec3<i32>(node_in(i, 4u));
+    let cell = sim.scale.x;
+    let p = (vec3<f32>(node) - sim.offset.xyz) * cell;
+    let ground = floor_at(p.xz);
+    let up = normalize(vec3<f32>(-ground.y, 1.0, -ground.z));
+    let gap = (p.y - ground.x) * up.y / cell;
+    let load = load_at(node);
+    var push = load.push;
+    var kick = load.kick;
+    var pull = push.w;
+    let glued = sim.stiff.w < 0.0 && abs(gap) < 1.5;
+    if glued {
+        let ghost = ghost_of(node, (p.y - ground.x) / cell);
+        let back = vec4<f32>(-1.0, -1.0, -1.0, 1.0);
+        push += ghost.push * back;
+        kick += ghost.kick * back;
+        pull -= ghost.push.w;
     }
     let out = (group.x * NODES + i) * 2u;
     let mass = push.w;
@@ -484,11 +541,9 @@ fn cs_resolve(
         flows[out + 1u] = vec4<f32>(0.0);
         return;
     }
-    let cell = sim.scale.x;
     let before_v = push.xyz / mass;
     var v = before_v + kick.xyz / mass;
-    v.y -= sim.scale.z * sim.scale.y;
-    let p = vec3<f32>(key * TILE + l) * cell;
+    v.y -= sim.scale.z * sim.scale.y * pull / mass;
     for (var s = 0u; s < sim.limits.z; s++) {
         let solid = solids[s];
         let away = p - solid.at.xyz - solid.velocity.xyz * now.time;
@@ -513,11 +568,8 @@ fn cs_resolve(
         let own = solid.velocity.xyz + cross(solid.spin.xyz, away);
         v = own + slide(v - own, normal, solid.velocity.w);
     }
-    let ground = floor_at(p.xz);
-    let up = normalize(vec3<f32>(-ground.y, 1.0, -ground.z));
-    let gap = (p.y - ground.x) * up.y / cell;
-    let room = open(gap);
-    if gap <= 0.0 {
+    let room = select(open(gap), 1.0, glued);
+    if gap <= 0.0 && !glued {
         v = slide(v, up, sim.stiff.w);
     }
     let dense = select(mass / (PER_CELL * room), 1.0, room < 0.3);
@@ -681,6 +733,13 @@ fn cs_scatter(
         let moved = fresh.xyz * dt;
         let most = 0.2 * cell;
         var at = g.at.xyz + moved * min(1.0, most / max(length(moved), 1e-9));
+        let buried = at.y < floor_at(at.xz).x - 0.75 * cell;
+        if sim.stiff.w < 0.0 {
+            // La grille ne tombe pas juste sur le fond : le grain y rebondit.
+            let under = floor_at(at.xz);
+            let up = normalize(vec3<f32>(-under.y, 1.0, -under.z));
+            at -= up * min(2.0 * (at.y - under.x) * up.y, 0.0);
+        }
         // Densité vue là où est la matière : un bord n'y paraît pas creux.
         let dense = select(max(before_v.w, 1e-3), thick / max(counted, 1e-3), counted > 1e-3);
         var swell = g.at.w;
@@ -710,8 +769,8 @@ fn cs_scatter(
         follow(&g, r0, r1, r2, dt);
         // Au repos, le temps passe ; en mouvement, il repart de zéro.
         g.rest.z = select(g.rest.z + dt, 0.0, dot(fresh.xyz, fresh.xyz) > 0.0025);
-        // Recouvert par le sol qui remonte : il est redevenu du sol.
-        if at.y < floor_at(at.xz).x - 0.75 * cell {
+        // Oublié au repos, ou recouvert par le sol qui remonte : il est redevenu du sol.
+        if g.rest.z > 4.0 || buried {
             g.rest.w = -1.0;
         }
         grains[start + i] = g;

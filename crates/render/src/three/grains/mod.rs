@@ -39,6 +39,8 @@ const NODES: u64 = 64 * 32;
 const GRAIN: u64 = 112;
 /// Traction qu'une pâte supporte, en part de son seuil : voir `se_grains::Matter::pressure`.
 const STICKY: f32 = 3.0;
+/// Images entre deux déplacements de la grille d'une pâte.
+const WANDER: u32 = 6;
 /// Part de la durée limite prise pour un pas.
 const COURANT: f32 = 0.4;
 /// Écart entre deux numéros de pas dans leur tampon.
@@ -173,6 +175,7 @@ struct SimUniform {
     law_end: [f32; 4],
     shift: [f32; 4],
     floor: [f32; 4],
+    offset: [f32; 4],
 }
 
 #[repr(C)]
@@ -232,6 +235,8 @@ pub struct GrainPool {
     groups: [wgpu::BindGroup; 2],
     order_group: wgpu::BindGroup,
     current: usize,
+    /// Images calculées.
+    images: u32,
 }
 
 impl GrainPool {
@@ -343,6 +348,7 @@ impl GrainPool {
             groups,
             order_group,
             current: 0,
+            images: 0,
         }
     }
 
@@ -382,6 +388,7 @@ impl GrainPool {
         let steps = self.steps_for(frame.dt.min(0.05), speed);
         let step = frame.dt.min(0.05) / steps as f32;
         self.upload(gpu, frame, (solids, births), step, steps);
+        self.images = self.images.wrapping_add(1);
 
         if !births.is_empty() {
             let groups = (births.len() as u32).div_ceil(256);
@@ -487,6 +494,17 @@ impl GrainPool {
                 0.01,
             ),
         };
+        // Comme `Heap::wander`, mais à intervalles réguliers.
+        let draw = |ratio: f64| (f64::from(self.images / WANDER) * ratio).fract() as f32;
+        let offset = match m.law {
+            GrainLaw::Paste { .. } => [
+                draw(0.754_877_666),
+                draw(0.569_840_29),
+                draw(0.438_579_02),
+                0.0,
+            ],
+            GrainLaw::Dry { .. } | GrainLaw::Snow { .. } => [0.0; 4],
+        };
         let sim = SimUniform {
             tiles: [room.tiles[0], room.tiles[1], room.tiles[2], room.grains],
             limits: [BATCHES, TILES, solids.len() as u32, births.len() as u32],
@@ -502,6 +520,7 @@ impl GrainPool {
                 room.floor_step,
                 points as f32,
             ],
+            offset,
         };
         let queue = &gpu.queue;
         queue.write_buffer(&self.sim, 0, bytemuck::bytes_of(&sim));

@@ -1,5 +1,6 @@
 //! Sols meubles de la scène : relief posé sur le décor, objets et personnages qui s'y enfoncent.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -42,6 +43,8 @@ const HEEL: f32 = 1.15;
 const SOLE: f32 = 4.0 * SHOE.x * SHOE.y;
 /// Côté des carrés où l'allure des marcheurs est relevée (colonnes).
 const QUARTER: i32 = 4;
+/// Enfoncement le plus profond cherché pour un objet qui tombe (cm).
+const DEEPEST: i32 = 60;
 /// Enfoncement à partir duquel la jambe entière fait son trou (m).
 const LEG: f32 = 0.06;
 
@@ -267,6 +270,8 @@ pub(crate) fn columns(size: IVec2) -> impl Iterator<Item = IVec2> {
 struct Upkeep {
     beds: Vec<Kept>,
     feet: Vec<Feet>,
+    /// Vitesse de chute de chaque objet au tick d'avant : le choc l'a déjà arrêté quand on le voit.
+    falls: HashMap<Entity, f32>,
     tick: u64,
 }
 
@@ -413,7 +418,7 @@ pub(crate) fn keep_beds(world: &mut World, live: Option<f32>) {
         let kept = &mut upkeep.beds[at];
         read_floor(&mut bed, kept, &physics, upkeep.tick);
         if let Some(dt) = live {
-            press_bodies(&mut bed, kept.entity, &physics, dt);
+            press_bodies(&mut bed, kept.entity, &physics, dt, &mut upkeep.falls);
             press_feet(&mut bed, &walkers, &mut upkeep.feet);
             bed.bed.settle(dt);
         }
@@ -434,6 +439,7 @@ pub(crate) fn keep_beds(world: &mut World, live: Option<f32>) {
                 as se_physics::SoilMap
         }));
     }
+    upkeep.falls.retain(|e, _| physics.mass_of(*e).is_some());
     upkeep
         .feet
         .retain(|f| walkers.binary_search_by_key(&f.entity, |w| w.0).is_ok());
@@ -533,7 +539,13 @@ fn underside(solid: &NearSolid, p: Vec3, reach: f32) -> Option<f32> {
 }
 
 /// Objets posés ou tombés sur le sol : ils s'y enfoncent jusqu'à ce qu'il les porte.
-fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) {
+fn press_bodies(
+    bed: &mut GroundBed,
+    own: Entity,
+    physics: &Physics3d,
+    dt: f32,
+    falls: &mut HashMap<Entity, f32>,
+) {
     let soil = Soil::of(bed.bed.kind());
     let (low, high) = bed.bounds();
     let filter = QueryFilter3d {
@@ -557,6 +569,8 @@ fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) 
         if f64::from(from.y) > top + 1.0 {
             continue;
         }
+        let falling = (-solid.velocity_at(0.5 * (from + to)).y).max(0.0);
+        let before = falls.insert(solid.entity, falling).unwrap_or(0.0);
         // Dessous de l'objet, colonne par colonne.
         let first = (bed.bed.column(a) - 1).max(IVec2::ZERO);
         let last = (bed.bed.column(b) + 1).min(bed.bed.size() - 1);
@@ -565,6 +579,7 @@ fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) 
         }
         let count = last - first + 1;
         let mut under = vec![None; (count.x * count.y) as usize];
+        let mut tops = vec![0.0; under.len()];
         let (mut touched, mut sunk) = (0.0f32, 0.0f32);
         for c in columns(count) {
             let at = first + c;
@@ -578,7 +593,8 @@ fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) 
                 continue;
             };
             let gap = bottom - world.y;
-            under[(c.x + c.y * count.x) as usize] = Some(height + gap);
+            let slot = (c.x + c.y * count.x) as usize;
+            (under[slot], tops[slot]) = (Some(height + gap), height);
             if gap < 0.02 {
                 touched += 1.0;
                 sunk += bed.bed.stack(at).map_or(0.0, |s| f32::from(s.sunk) * 1e-4);
@@ -587,11 +603,20 @@ fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) 
         if touched == 0.0 {
             continue;
         }
-        let area = touched * cell * cell;
-        let fall = (-solid.velocity_at(0.5 * (from + to)).y).max(0.0);
-        let load = mass * (GRAVITY + (fall - GRAVITY * dt).max(0.0) / dt);
-        let want = soil.sink(load / area, area.sqrt());
-        let deeper = (want - sunk / touched).min(PLUNGE.max(fall * dt));
+        // Il s'arrête où le sol a pris son poids et son élan ; plus il entre, plus il porte.
+        let fall = (before.max(falling) - 2.0 * GRAVITY * dt).max(0.0);
+        let already = sunk / touched;
+        let holds = |deeper: f32| {
+            let columns = under.iter().zip(&tops);
+            let inside = columns.filter(|(u, t)| u.is_some_and(|u| u - **t < 0.02 + deeper));
+            let area = inside.count().max(1) as f32 * cell * cell;
+            let stop = 0.5 * mass * fall * fall / deeper.max(0.01);
+            soil.sink((mass * GRAVITY + stop) / area, area.sqrt()) <= already + deeper
+        };
+        let depths = (0..=DEEPEST).map(|k| k as f32 * 0.01);
+        let want = depths.into_iter().find(|d| holds(*d));
+        let deeper = want.unwrap_or(DEEPEST as f32 * 0.01);
+        let deeper = deeper.min(PLUNGE.max(fall * dt));
         if deeper < 2e-3 {
             for c in columns(count) {
                 let bottom = under[(c.x + c.y * count.x) as usize];

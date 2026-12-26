@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use client::capture::Capturer;
+use client::loose_view::LooseView;
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_mcp::{
@@ -21,6 +22,7 @@ struct Session {
     log: McpLog,
     capturer: Option<Capturer>,
     root: PathBuf,
+    size: [u32; 2],
 }
 
 impl Session {
@@ -41,6 +43,7 @@ impl Session {
             log: McpLog::default(),
             capturer: Some(Capturer::new(root.clone(), TextureFilter::Linear)),
             root,
+            size: [960, 540],
         };
         let tiny = json!({ "width": 64, "height": 64 });
         if let Err(e) = session.call("screenshot", tiny) {
@@ -91,7 +94,8 @@ impl Session {
     /// `None` sans GPU.
     fn shot(&mut self, name: &str, eye: Value, at: Value) -> Option<ImageData> {
         self.capturer.as_ref()?;
-        let args = json!({ "width": 960, "height": 540, "eye": eye, "look_at": at });
+        let args =
+            json!({ "width": self.size[0], "height": self.size[1], "eye": eye, "look_at": at });
         let png = self
             .call("screenshot", args)
             .unwrap()
@@ -208,4 +212,64 @@ fn a_car_made_by_mcp_gets_stuck_in_deep_snow() {
     let state = s.json("loose_state", json!({}));
     assert!(state["grounds"][0]["deepest_print"].as_f64().unwrap() > 0.15);
     s.shot("neige", json!([5.5, 2.6, 2.5]), json!([0.0, 0.2, -4.5]));
+}
+
+/// Roue et objet qui remuent le sol : des grains prennent la place de la surface, puis s'effacent.
+#[test]
+fn grains_dress_what_stirs_the_ground() {
+    let mut s = Session::new("grains");
+    s.floor_and_sun();
+    for (soil, x, depth) in [("sand", -4.0, 0.3), ("neige", 4.0, 0.35)] {
+        s.json(
+            "loose_ground",
+            json!({ "position": [x, 0, 0], "size": [6, 14], "depth": depth, "soil": soil }),
+        );
+    }
+    s.step(2);
+    // Peu de petites images suffisent pour compter ; un film se regarde.
+    let seen = std::env::var("SE_SHOT_DIR").is_ok();
+    let (size, ticks, fields) = if seen {
+        ([640, 360], 40, 2)
+    } else {
+        ([64, 36], 12, 1)
+    };
+    s.size = size;
+    for (name, x) in [("sable", -4.0), ("neige", 4.0)].into_iter().take(fields) {
+        s.create(json!({ "Name": "Boulet",
+            "Transform3d": { "translation": [x - 0.8, 1.4, 1.0], "scale": [0.5, 0.5, 0.5] },
+            "Model3d": { "model": "@sphere", "tint": [0.25, 0.27, 0.3, 1.0] },
+            "RigidBody3d": { "kind": "dynamic", "velocity": [2.5, -2.0, 0.0] },
+            "Collider3d": { "shape": { "sphere": { "radius": 0.25 } }, "density": 2700.0 } }));
+        let mass = |s: &mut Session| {
+            let state = s.json("loose_state", json!({}));
+            let grounds = state["grounds"].as_array().unwrap();
+            grounds
+                .iter()
+                .map(|g| g["mass_kg"].as_f64().unwrap())
+                .sum::<f64>()
+        };
+        let before = mass(&mut s);
+        let mut most = 0;
+        for i in 0..ticks {
+            s.step(1);
+            if s.capturer.is_none() {
+                continue;
+            }
+            let eye = json!([x + 0.75, 0.75, 1.75]);
+            let file = format!("grains-{name}-{i:02}");
+            s.shot(&file, eye, json!([x + 0.05, 0.3, 1.0]));
+            most = most.max(grains(&s));
+        }
+        println!(
+            "{name} : {most} grains au plus fort, {} à la fin",
+            grains(&s)
+        );
+        assert!(s.capturer.is_none() || (5_000..200_000).contains(&most));
+        assert_eq!(before, mass(&mut s), "{name} : aucune perte");
+    }
+}
+
+fn grains(s: &Session) -> u32 {
+    let view = s.engine.world.get_non_send::<LooseView>();
+    view.map_or(0, LooseView::grains)
 }

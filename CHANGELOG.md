@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Des grains sous les roues, les pieds et les objets (phase 176).** Là où quelque chose remue le sable, la neige ou la boue, de vrais grains sont poussés, retombent, puis redeviennent du sol. Rien à régler. Un objet qui tombe s'enfonce maintenant selon son poids et sa vitesse.
 - **Des sols de sable, de neige et de boue dans les jeux (phase 176).** Une roue y creuse son ornière, une bille lourde s'y enfonce, les pas marquent, une dune s'éboule à son vrai angle sans perdre un gramme. Une voiture lancée dans la neige profonde ralentit, s'enlise, et passe dans quelques centimètres ; un marcheur y avance plus lentement, puis profite du chemin qu'il a tassé ; une pelleteuse y remplit son godet ; un tout-terrain passe là où une propulsion patine. Tous les joueurs voient le même sol, même arrivés en cours de partie.
 - **« Mets une dune », « creuse un trou »** : outils MCP `loose_ground`, `loose_shape` et `loose_state`, annulables. Composant `LooseGround` dans l'éditeur.
 - **Sable, neige et boue en volume : le calcul (phase 176, première partie).** Le sable s'arrête à son vrai angle, la neige tient debout et se tasse comme mesuré, la boue coule à la vitesse attendue, et chaque objet reçoit l'effort de la matière qu'il pousse. Sept essais la comparent aux mesures publiées. Pas encore utilisable dans une scène.
