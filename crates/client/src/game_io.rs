@@ -196,6 +196,8 @@ impl GameIo {
         self.messages.extend(error);
         self.messages
             .extend(crate::player_options::set_user_dir(world, &dir));
+        self.messages
+            .extend(crate::auto_tune::set_dir(world, &dir, true));
         let chosen = dir.join(USER_TOUCH_FILE);
         if chosen.exists() {
             match TouchSettings::load(&chosen) {

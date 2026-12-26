@@ -314,34 +314,94 @@ fn hyab(a: [f32; 3], b: [f32; 3]) -> f32 {
     (a[0] - b[0]).abs() + (a[1] - b[1]).hypot(a[2] - b[2])
 }
 
-/// Écart perceptuel de chaque pixel entre deux images linéaires (0 à 1).
-fn flip(reference: &[[f32; 3]], test: &[[f32; 3]], size: (usize, usize), ppd: f32) -> Vec<f32> {
-    const COLOR_EXPONENT: f32 = 0.7;
-    const FEATURE_EXPONENT: f32 = 0.5;
-    const KNEE: f32 = 0.4;
-    const KNEE_VALUE: f32 = 0.95;
-    let side = |pixels: &[[f32; 3]]| {
+/// Image telle que l'œil la reçoit : couleurs filtrées, contours et points de chaque pixel.
+struct Seen {
+    lab: Vec<[f32; 3]>,
+    features: Vec<[f32; 2]>,
+}
+
+impl Seen {
+    fn new(pixels: &[[f32; 3]], size: (usize, usize), ppd: f32) -> Self {
         let opponent: Vec<[f32; 3]> = pixels.iter().map(|c| to_opponent(*c)).collect();
         let lab: Vec<[f32; 3]> = eye_filter(&opponent, size, ppd)
             .into_iter()
             .map(|o| to_hunt_lab(from_opponent(o).map(|v| v.clamp(0.0, 1.0))))
             .collect();
         let gray: Vec<f32> = opponent.iter().map(|o| (o[0] + 16.0) / 116.0).collect();
-        (lab, features(&gray, size, ppd))
-    };
-    let ((lab_ref, feat_ref), (lab_test, feat_test)) = std::thread::scope(|s| {
-        let other = s.spawn(|| side(test));
-        let first = side(reference);
+        Self {
+            lab,
+            features: features(&gray, size, ppd),
+        }
+    }
+}
+
+/// Image de départ à laquelle beaucoup d'autres se comparent : ce que l'œil en voit n'est calculé
+/// qu'une fois.
+pub struct CompareTarget {
+    size: (u32, u32),
+    ppd: f32,
+    seen: Seen,
+}
+
+impl CompareTarget {
+    /// Prépare `reference` (image finale sRGB).
+    #[must_use]
+    pub fn new(reference: &ImageData, settings: CompareSettings) -> Self {
+        let size = (reference.width(), reference.height());
+        let ppd = settings.pixels_per_degree.clamp(5.0, 200.0);
+        let shape = (size.0 as usize, size.1 as usize);
+        Self {
+            size,
+            ppd,
+            seen: Seen::new(&linear_pixels(reference), shape, ppd),
+        }
+    }
+
+    /// Écart perceptuel moyen de `test`, le même que [`Comparison::mean`].
+    ///
+    /// # Errors
+    /// [`RenderError::Reference`] si les tailles diffèrent.
+    pub fn difference(&self, test: &ImageData) -> Result<f32, RenderError> {
+        let size = (test.width(), test.height());
+        if size != self.size {
+            return Err(RenderError::Reference(format!(
+                "images de tailles différentes : référence {}×{}, image testée {}×{}",
+                self.size.0, self.size.1, size.0, size.1
+            )));
+        }
+        let shape = (size.0 as usize, size.1 as usize);
+        let errors = errors(
+            &self.seen,
+            &Seen::new(&linear_pixels(test), shape, self.ppd),
+        );
+        let sum: f64 = errors.iter().map(|e| f64::from(*e)).sum();
+        Ok((sum / errors.len().max(1) as f64) as f32)
+    }
+}
+
+/// Écart perceptuel de chaque pixel entre deux images linéaires (0 à 1).
+fn flip(reference: &[[f32; 3]], test: &[[f32; 3]], size: (usize, usize), ppd: f32) -> Vec<f32> {
+    let (reference, test) = std::thread::scope(|s| {
+        let other = s.spawn(|| Seen::new(test, size, ppd));
+        let first = Seen::new(reference, size, ppd);
         // La seconde moitié est refaite ici si son fil n'a pas pu finir.
-        (first, other.join().unwrap_or_else(|_| side(test)))
+        let second = other.join();
+        (first, second.unwrap_or_else(|_| Seen::new(test, size, ppd)))
     });
+    errors(&reference, &test)
+}
+
+/// Écart de chaque pixel entre deux images telles que l'œil les reçoit.
+fn errors(reference: &Seen, test: &Seen) -> Vec<f32> {
+    const COLOR_EXPONENT: f32 = 0.7;
+    const FEATURE_EXPONENT: f32 = 0.5;
+    const KNEE: f32 = 0.4;
+    const KNEE_VALUE: f32 = 0.95;
     let largest =
         hyab(to_hunt_lab([0.0, 1.0, 0.0]), to_hunt_lab([0.0, 0.0, 1.0])).powf(COLOR_EXPONENT);
     let knee = KNEE * largest;
-    lab_ref
-        .iter()
-        .zip(&lab_test)
-        .zip(feat_ref.iter().zip(&feat_test))
+    (reference.lab.iter().zip(&test.lab))
+        .zip(reference.features.iter().zip(&test.features))
         .map(|((a, b), (fa, fb))| {
             let d = hyab(*a, *b).powf(COLOR_EXPONENT);
             let color = if d < knee {
@@ -508,6 +568,15 @@ mod tests {
         assert_eq!(c.rmse, 0.0);
         assert!((c.luminance_ratio - 1.0).abs() < 1e-6);
         assert!(c.regions.is_empty());
+    }
+
+    #[test]
+    fn a_prepared_reference_gives_the_same_difference() {
+        let a = image(64, 48, |x, y| [(x * 4) as u8, (y * 5) as u8, 90]);
+        let b = image(64, 48, |x, y| [(x * 3) as u8, (y * 5) as u8, 120]);
+        let target = CompareTarget::new(&a, CompareSettings::default());
+        assert_eq!(target.difference(&b).unwrap(), mean(&a, &b));
+        assert!(target.difference(&image(8, 8, |_, _| [0; 3])).is_err());
     }
 
     #[test]

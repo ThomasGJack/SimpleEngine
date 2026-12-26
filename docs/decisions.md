@@ -3449,3 +3449,22 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Réglage automatique par la mesure (phase 175) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où l'on mesure | Dans un second moteur de rendu, hors écran, à la taille de la fenêtre ; la partie est en pause | L'interface du jeu et la synchronisation verticale ne faussent rien. Prix : la mémoire des modèles est prise deux fois pendant la recherche |
+| Une mesure | La caméra marche 24 images puis s'arrête 12 images, dans la vue de la scène et une autre tournée d'un tiers de tour. Temps : la vue la plus lourde, sans les 10 % d'images les plus longues. Écart : FLIP à l'image « ultra », moyenne du mouvement et de l'arrêt | Un réglage peut être juste à l'arrêt et laisser des traînées. L'ultra est prise après le même nombre d'images : seule la différence de réglage compte |
+| La recherche | Les quatre préréglages, puis chaque réglage changé seul autour du meilleur qui tient, puis le meilleur ensemble calculé d'un coup et mesuré en vrai, et ainsi de suite | Le résultat n'est jamais moins bon que le meilleur préréglage. Deux économies ne s'ajoutent pas toujours : l'ensemble est toujours vérifié |
+| Marge | 7 % du temps d'une image pendant la recherche, 3 % à la vérification de 120 images | L'interface et les moments chargés doivent y tenir |
+| Le créateur | Ce qu'il a réglé lui-même ne change pas, sauf le préréglage | L'allure du jeu est son choix |
+| Le joueur | Son préréglage passe devant les réglages trouvés. Lancer le réglage automatique oublie ses choix de préréglage, d'échelle, d'ombres et de distance ; « Rétablir par défaut » oublie les réglages trouvés | Le dernier geste gagne |
+| Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
+| Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
+| Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
+| Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
+| Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
+| Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
+
+**Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.

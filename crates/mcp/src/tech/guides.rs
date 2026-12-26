@@ -1661,7 +1661,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             ),
         ],
         not_measured: "Les cartes dédiées de milieu de gamme et les vrais téléphones.",
-        lighter: "Dans l'ordre : set_upscaling, qualité, ombres et portée des lampes, puis nombre d'objets.",
+        lighter: "D'abord auto_tune : il essaie chaque réglage sur la machine présente et garde la plus belle image qui tient la cadence. S'il ne suffit pas, ou pour alléger le jeu de tous, dans l'ordre : set_upscaling, qualité, ombres et portée des lampes, puis nombre d'objets.",
         avoid: &[
             "Ne pas juger sur une compilation de développement ni sur une seule image : prendre la médiane.",
             "Un script lent se voit avec script_budget avant d'être réécrit.",
@@ -1676,6 +1676,8 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "sim_lod_config",
             "get_memory_report",
             "set_frame_pacing",
+            "auto_tune",
+            "auto_tune_status",
             "perf_baseline",
             "perf_check",
         ],

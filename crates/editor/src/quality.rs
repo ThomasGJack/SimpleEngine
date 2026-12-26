@@ -4,13 +4,16 @@
 //! Ce sont des préférences de la personne sur cet ordinateur : ni le projet ni le jeu exporté
 //! ne changent, et les captures de l'IA gardent la qualité du jeu.
 
+use std::path::{Path, PathBuf};
+
+use client::auto_tune::Tuned;
 use client::player_options::PlayerOptions;
-use client::view_quality::ViewQuality;
-use se_ecs::RenderQuality;
+use client::view_quality::{ViewQuality, at_game_quality};
+use se_ecs::{AutoTune, RenderQuality};
 use serde::{Deserialize, Serialize};
 
 use crate::prefs::Prefs;
-use crate::state::{EditorState, PlayMode};
+use crate::state::{EditorState, PlayMode, Severity};
 
 /// Choix proposés : valeur (`None` : celle du jeu), nom dans l'outil MCP, nom affiché.
 pub const CHOICES: [(Option<RenderQuality>, &str, &str); 5] = [
@@ -86,12 +89,56 @@ impl EditorState {
         self.follow_quality();
     }
 
+    /// Relit les réglages trouvés pour ce projet sur cet ordinateur. Ils restent hors du projet :
+    /// ils ne valent que pour cette machine.
+    pub(crate) fn open_tuning(&mut self, project: &Path) {
+        let dir = tuning_dir(&self.recent_file, project);
+        if let Some(e) = client::auto_tune::set_dir(&mut self.engine.world, &dir, false) {
+            self.say(Severity::Warn, e);
+        }
+    }
+
+    /// Avance le réglage automatique d'une mesure, si l'on en a demandé un.
+    pub(crate) fn tune_step(&mut self) {
+        if !self.tuner.called(&self.engine.world) {
+            return;
+        }
+        let scene = (self.scene_path.as_deref())
+            .and_then(|p| p.strip_prefix(&self.assets_root).ok())
+            .map(|p| p.to_string_lossy().replace('\\', "/"));
+        if let Some(mut tune) = self.engine.world.get_resource_mut::<AutoTune>() {
+            tune.scene = scene;
+        }
+        let was = self.tuner.running();
+        let tuner = &mut self.tuner;
+        at_game_quality(&mut self.engine, |engine| tuner.step(engine, None));
+        if was && !self.tuner.running() {
+            let report =
+                (self.engine.world.get_resource::<AutoTune>()).and_then(|t| t.report.clone());
+            match report {
+                Some(Ok(report)) => {
+                    let lines = client::auto_tune::lines(&report);
+                    self.say(Severity::Info, lines.join("\n"));
+                }
+                Some(Err(e)) => self.say(Severity::Warn, format!("réglage automatique : {e}")),
+                None => {}
+            }
+        }
+    }
+
     /// Donne au rendu la qualité du moment : celle de la scène, ou celle de l'essai.
     pub(crate) fn follow_quality(&mut self) {
         let chosen = self.quality();
         let playing = self.mode() != PlayMode::Edit;
         let quality = if playing { chosen.play } else { chosen.scene };
         let world = &mut self.engine.world;
+        // Phase 175 : la scène se construit avec la qualité du projet, pas celle de la machine.
+        if let Some(mut tuned) = world.get_resource_mut::<Tuned>() {
+            let active = playing && chosen.play.is_none();
+            if tuned.active != active {
+                tuned.active = active;
+            }
+        }
         match quality {
             Some(quality) => {
                 let view = ViewQuality { quality, playing };
@@ -104,4 +151,14 @@ impl EditorState {
             }
         }
     }
+}
+
+/// Dossier des réglages d'un projet, à côté des préférences de l'éditeur.
+fn tuning_dir(recent: &Path, project: &Path) -> PathBuf {
+    let name: String = (project.to_string_lossy().chars())
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    recent
+        .with_file_name("reglages")
+        .join(name.trim_matches('-'))
 }

@@ -377,6 +377,22 @@
                 "grow": 1
               },
               {
+                "type": "text",
+                "text": "Essaie chaque réglage sur ce PC et garde la plus belle image qui tient la limite d'images choisie. Environ une minute et demie.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.graphics.tune",
+                "text": "Régler pour mon PC",
+                "action": "auto_tune",
+                "width": 270,
+                "justify": "center"
+              },
+              {
                 "type": "button",
                 "id": "options.graphics.defaults",
                 "text": "Rétablir par défaut",

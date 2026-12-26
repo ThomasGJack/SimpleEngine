@@ -446,6 +446,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 42 : lumières et réglage fin des matériaux.
     defs.extend(crate::lights::defs());
     defs.extend(crate::quality::defs());
+    defs.extend(crate::auto_tune::defs());
     // Phase 62 : boutique et actualités du launcher.
     defs.extend(crate::community::defs());
     // Phase 63 : debug et performance.

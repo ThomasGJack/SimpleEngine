@@ -3442,6 +3442,7 @@ pub fn run_session(
                 &app.session.options.assets,
                 dir,
             ))
+            .chain(crate::auto_tune::set_dir(world, dir, true))
         {
             println!("{error}");
         }

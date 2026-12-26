@@ -275,6 +275,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["set_view_quality"]),
     },
     EditorAction {
+        label: "Régler pour cet ordinateur : 30, 60 ou 120 images/s, Arrêter, Oublier ces réglages",
+        place: "barre d'outils, Qualité de l'image",
+        mcp: tools(&["auto_tune", "auto_tune_status", "auto_tune_stop"]),
+    },
+    EditorAction {
         label: "(menu Aimant) grille et pas de rotation",
         place: "barre d'outils",
         mcp: tools(&["set_snap"]),

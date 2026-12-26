@@ -108,6 +108,7 @@ impl EditorState {
         {
             self.say(Severity::Warn, format!("projets récents : {e}"));
         }
+        self.open_tuning(&project.dir);
         self.project = Some(project);
         self.open_scene(&scene);
         self.announce_compat();

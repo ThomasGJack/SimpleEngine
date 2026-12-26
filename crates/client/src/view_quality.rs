@@ -21,6 +21,11 @@ pub struct ViewQuality {
 /// Exécute `draw` avec la qualité du jeu : une capture montre ce que verra le joueur, quelle que
 /// soit la vue. La simulation des liquides ne s'aperçoit de rien.
 pub fn at_game_quality<T>(engine: &mut Engine, draw: impl FnOnce(&mut Engine) -> T) -> T {
+    // Ni avec les réglages trouvés pour la machine du créateur.
+    crate::auto_tune::without(engine, |engine| at_project_quality(engine, draw))
+}
+
+fn at_project_quality<T>(engine: &mut Engine, draw: impl FnOnce(&mut Engine) -> T) -> T {
     let Some(view) = engine.world.remove_resource::<ViewQuality>() else {
         return draw(engine);
     };

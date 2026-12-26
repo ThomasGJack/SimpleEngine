@@ -58,6 +58,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::auto_tune::AutoTuner;
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
@@ -1113,8 +1114,16 @@ fn run_headless_mcp(
     let mut log_seq = 0;
     let console = start_console(options);
     let mut player = open_player_data(options, &mut engine);
+    let mut tuner = AutoTuner::new(&mut engine.world, &mcp.assets_root);
+    if options.game.is_some()
+        && let Some(error) =
+            crate::auto_tune::set_dir(&mut engine.world, &player_dir(options), true)
+    {
+        say!("{error}");
+    }
     loop {
         mcp.pump(&mut engine);
+        tuner.step(&mut engine, None);
         pump_console(console.as_ref(), &mut engine);
         while let Some(event) = streamer.and_then(AssetStreamer::try_next) {
             match event {
@@ -1133,7 +1142,7 @@ fn run_headless_mcp(
         let now = Instant::now();
         let elapsed = (now - last).min(Duration::from_millis(250));
         last = now;
-        if !mcp.run.paused {
+        if !mcp.run.paused && !tuner.running() {
             engine.advance(elapsed);
         }
         let assets = mcp.assets_root.clone();
@@ -1276,6 +1285,8 @@ struct App {
     mcp: Option<McpRuntime>,
     /// Luxmètre des scripts (phase 186), ouvert à la première demande.
     meter: Option<Capturer>,
+    /// Phase 175 : réglage automatique par la mesure.
+    tuner: AutoTuner,
     /// Streaming d'assets depuis un serveur (`--asset-server`).
     streamer: Option<AssetStreamer>,
     /// Serveur d'assets quand le MCP est éteint (sinon il est dans `mcp`).
@@ -1380,6 +1391,7 @@ impl App {
             .clone()
             .unwrap_or_else(|| find_asset_root(&options.scene));
         let now = Instant::now();
+        let tuner = AutoTuner::new(&mut engine.world, &asset_root);
         let mut game_io = crate::game_io::GameIo::load(&mut engine.world, &asset_root);
         game_io.motion = options.motion.take();
         let mut user_dir = None;
@@ -1463,6 +1475,7 @@ impl App {
             script_clicks: Vec::new(),
             options,
             meter: None,
+            tuner,
             engine,
             textures,
             models: SceneModels::beside_game(asset_root.clone()),
@@ -2034,6 +2047,8 @@ impl App {
         let goal = self.engine.tick_count() as f64;
         let ready =
             self.shown.is_some() && !self.paused && after >= goal && self.pacing.render_thread();
+        // La mesure veut la carte graphique pour elle seule.
+        let ready = ready && !self.tuner.called(&self.engine.world);
         self.ticked = None;
         if !ready {
             self.game_logic(elapsed, profiler);
@@ -2354,13 +2369,15 @@ impl App {
             mcp.pump(&mut self.engine);
             self.paused = mcp.run.paused;
         }
+        let size = self.renderer.as_ref().map(WindowRenderer::size);
+        self.tuner.step(&mut self.engine, size);
         if let Some(platform) = self.engine.world.get_resource::<Platform>() {
             platform.run_callbacks();
             for event in platform.steam_events() {
                 say!("Steam : {event}");
             }
         }
-        if !self.paused {
+        if !self.paused && !self.tuner.running() {
             let _s = profiler.scope("logique");
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
             let screen = self.renderer.as_ref().map(WindowRenderer::size);
@@ -2438,6 +2455,12 @@ impl App {
     ) -> Result<()> {
         if self.loading.covering() && self.load(event_loop, elapsed, profiler)? {
             return Ok(());
+        }
+        if let Some(renderer) = &self.renderer
+            && !self.loading.covering()
+        {
+            let size = renderer.size();
+            (self.tuner).refresh_if_old(&mut self.engine.world, renderer.gpu(), size);
         }
         self.advance_game(now, elapsed, profiler);
         self.loading.watch(&mut self.engine);
@@ -2727,6 +2750,17 @@ impl ApplicationHandler for App {
                     && back_as_escape(event.clone()).logical_key == Key::Named(NamedKey::Escape));
             if leaves {
                 event_loop.exit();
+            }
+            return;
+        }
+        // Phase 175 : Échap arrête le réglage automatique, et rien d'autre.
+        if self.tuner.running()
+            && let WindowEvent::KeyboardInput { event, .. } = &event
+            && event.state == ElementState::Pressed
+            && back_as_escape(event.clone()).logical_key == Key::Named(NamedKey::Escape)
+        {
+            if let Some(mut tune) = self.engine.world.get_resource_mut::<se_ecs::AutoTune>() {
+                tune.stop = true;
             }
             return;
         }

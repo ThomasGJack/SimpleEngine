@@ -2728,7 +2728,10 @@ fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
 }
 
 /// Échelle de lumière du projet (phase 186), lue une fois dans ses assets.
-fn project_light(world: &mut World, asset_root: &Path) -> Option<se_ecs::LightScaleMode> {
+pub(crate) fn project_light(
+    world: &mut World,
+    asset_root: &Path,
+) -> Option<se_ecs::LightScaleMode> {
     let path = se_core::asset_path(asset_root, se_ecs::RENDER_FILE);
     se_ecs::ProjectRender::load(world, &path).light_scale
 }
@@ -2846,7 +2849,13 @@ pub(crate) fn prepare_post(
         Some(view) if walking => Some(view_quality::to_walk(settings, view.quality)),
         _ => player
             .or(view.map(|v| v.quality))
-            .map(|quality| view_quality::as_player(settings, quality)),
+            .map(|quality| view_quality::as_player(settings, quality))
+            // Phase 175 : réglages trouvés en mesurant cette machine.
+            .or_else(|| {
+                let creator = settings.cloned().unwrap_or_default();
+                crate::auto_tune::settings(world)
+                    .map(|tuned| crate::auto_tune::knobs::over(&creator, tuned))
+            }),
     };
     let settings = chosen.as_ref().or(settings);
     let scaled = project_light(world, asset_root)
@@ -2888,17 +2897,9 @@ pub(crate) fn prepare_post(
     } else if wanted.is_some() && three.lut_key().is_none() {
         post.color_grading.lut = None;
     }
-    // Flou voulu par la caméra du joueur, par-dessus les réglages de la scène.
-    if let Some(se_ecs::CameraBlur(blur)) = world.get_resource().copied() {
-        post.motion_blur.enabled = blur > 0.0;
-        post.motion_blur.intensity = blur;
-    }
+    player_blur(world)(&mut post);
     // Phase 144 : accessibilité du joueur, par-dessus les réglages du jeu.
-    let access = crate::accessibility::current(world);
-    post.color_matrix = access.color_matrix();
-    if access.reduced_motion {
-        post.motion_blur.enabled = false;
-    }
+    post.color_matrix = crate::accessibility::current(world).color_matrix();
     let info = RenderInfo {
         gpu: gpu.adapter_summary(),
         detected_quality: detected.name().to_owned(),
@@ -2919,6 +2920,20 @@ pub(crate) fn prepare_post(
         world.insert_resource(info);
     }
     post
+}
+
+/// Flou voulu par la caméra du joueur, par-dessus les réglages de la scène ; aucun si le joueur a
+/// demandé moins de mouvement (phase 144).
+pub(crate) fn player_blur(world: &World) -> impl Fn(&mut PostSettings) + use<> {
+    let camera = world.get_resource::<se_ecs::CameraBlur>().copied();
+    let reduced = crate::accessibility::current(world).reduced_motion;
+    move |post| {
+        if let Some(se_ecs::CameraBlur(blur)) = camera {
+            post.motion_blur.enabled = blur > 0.0;
+            post.motion_blur.intensity = blur;
+        }
+        post.motion_blur.enabled &= !reduced;
+    }
 }
 
 /// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
@@ -2946,7 +2961,10 @@ pub(crate) fn publish_lueur(world: &mut World, gpu: &se_render::GpuContext, thre
 
 /// Phase 104 : le mode de ray tracing d'`AdvancedRendering` (outil `set_raytracing`) passe
 /// devant le préréglage ; `auto` (défaut) laisse le préréglage et les surcharges décider.
-fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::AdvancedRendering>) {
+pub(crate) fn apply_ray_tracing_mode(
+    post: &mut PostSettings,
+    quality: Option<&se_ecs::AdvancedRendering>,
+) {
     use se_ecs::RayTracing;
     let rt = &mut post.ray_tracing;
     match quality.map_or(RayTracing::Auto, |q| q.raytracing) {
@@ -3594,7 +3612,21 @@ pub fn with_offscreen_frame<T>(
         &se_render::Frame3d<'_>,
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
-    let view = (None, None);
+    with_offscreen_view(renderer, size, engine, models, (None, None), run)
+}
+
+/// Comme [`with_offscreen_frame`], vue de `eye` vers `look_at` s'ils sont donnés.
+pub(crate) fn with_offscreen_view<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    view: (Option<Vec3>, Option<Vec3>),
+    run: impl FnOnce(
+        &mut OffscreenRenderer,
+        &se_render::Frame3d<'_>,
+    ) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
     offscreen_frame(
         renderer,
         size,

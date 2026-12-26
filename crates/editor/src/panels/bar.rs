@@ -610,6 +610,9 @@ impl EditorUi {
                 quality.play = new;
             }
             ui.add_space(8.0);
+            theme::section(ui, "Régler pour cet ordinateur");
+            tune_controls(ui, state);
+            ui.add_space(8.0);
             let muted = |text: &str| RichText::new(text).color(color::muted()).small();
             ui.label(muted("Faible : l'éditeur est le plus fluide."));
             ui.label(muted(
@@ -844,5 +847,58 @@ mod tests {
         assert!(celebrated(&text));
         assert_eq!(toast_text(&text), "Scène sauvegardée : niveau1");
         assert_eq!(toast_text("rien à annuler\nsuite"), "Rien à annuler");
+    }
+}
+
+/// Phase 175 : lance le réglage automatique, montre son avancement puis son résultat.
+fn tune_controls(ui: &mut Ui, state: &mut EditorState) {
+    let muted = |text: String| RichText::new(text).color(color::muted()).small();
+    let world = &mut state.engine.world;
+    let mut tune = world.get_resource_or_insert_with(se_ecs::AutoTune::default);
+    if tune.busy() {
+        let progress = tune.running.clone().unwrap_or_default();
+        ui.add(egui::ProgressBar::new(progress.done).show_percentage());
+        if ui.button("Arrêter").clicked() {
+            tune.stop = true;
+        }
+        ui.ctx().request_repaint();
+        return;
+    }
+    ui.horizontal(|ui| {
+        for fps in [30.0, 60.0, 120.0] {
+            let button = ui.button(format!("{fps:.0} images/s")).on_hover_text(
+                "Essaie chaque réglage sur la scène ouverte et garde la plus belle image qui \
+                 tient cette cadence. Une minute et demie environ",
+            );
+            if button.clicked() {
+                // Une demande refusée laisse son explication dans le résultat.
+                let asked = tune.ask(se_ecs::TuneRequest {
+                    fps,
+                    ..se_ecs::TuneRequest::default()
+                });
+                if let Err(e) = asked {
+                    tune.report = Some(Err(e));
+                }
+            }
+        }
+    });
+    match &tune.report {
+        Some(Ok(report)) => {
+            for line in client::auto_tune::lines(report) {
+                ui.label(muted(line));
+            }
+            if ui
+                .button("Oublier ces réglages")
+                .on_hover_text("Le jeu reprend la qualité réglée dans le projet")
+                .clicked()
+            {
+                tune.report = None;
+                tune.forget = true;
+            }
+        }
+        Some(Err(e)) => {
+            ui.label(muted(e.clone()));
+        }
+        None => {}
     }
 }

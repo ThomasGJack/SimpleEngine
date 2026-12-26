@@ -1372,6 +1372,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_space(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
+            other if let Some(out) = self.call_auto_tune(other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other if let Some(out) = self.call_inputs(client, other, args) => out,

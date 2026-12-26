@@ -1,0 +1,426 @@
+//! Mesure d'un choix de réglages : la caméra marche un peu, puis s'arrête. Le temps de chaque
+//! image est relevé, et l'image d'arrivée comme l'image arrêtée sont comparées à celles de
+//! l'ultra, prises aux mêmes endroits, après le même nombre d'images.
+
+use std::sync::Arc;
+use std::thread::JoinHandle;
+
+use glam::{Quat, Vec3};
+use se_core::Engine;
+use se_ecs::{AdvancedRendering, RenderSettings, TuneView};
+use se_render::{
+    Camera3d, CompareSettings, CompareTarget, Frame3d, ImageData, OffscreenRenderer, PostSettings,
+    RenderError,
+};
+
+use super::knobs::{Choice, Space};
+use crate::view3d::{SceneModels, player_blur, project_light, with_offscreen_view};
+
+/// Images d'un pas de marche : les premières servent à remplir l'historique.
+const WARM_UP: u32 = 8;
+const WALK: u32 = 24;
+/// Images à l'arrêt avant de juger.
+const STAND: u32 = 12;
+/// Images d'une vérification.
+const LONG: u32 = 120;
+/// Durée d'une image dans le monde mesuré (s).
+const DT: f32 = 1.0 / 60.0;
+/// Vitesse de côté (m/s) et rotation (rad/s) : un joueur qui marche en regardant autour de lui.
+const SPEED: f32 = 1.5;
+const TURN: f32 = 0.5;
+/// Rotation du second point de vue.
+const SECOND_VIEW: f32 = std::f32::consts::TAU / 3.0;
+/// Écart type de la luminosité (0 à 255) sous lequel une vue ne montre rien.
+const EMPTY: f32 = 3.0;
+
+/// Temps d'une image (ms).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Times {
+    /// Carte graphique.
+    pub gpu: f32,
+    /// Processeur, pour préparer l'image.
+    pub cpu: f32,
+}
+
+impl Times {
+    /// Les deux travaillent en même temps : le plus lent fixe la cadence.
+    #[must_use]
+    pub fn frame(self) -> f32 {
+        self.gpu.max(self.cpu)
+    }
+}
+
+/// Images de l'ultra dans une vue.
+struct Target {
+    moving: CompareTarget,
+    still: CompareTarget,
+}
+
+/// Mesure d'une vue ; l'écart se calcule sur un autre fil.
+pub struct Shot {
+    pub times: Times,
+    gap: Option<JoinHandle<Result<f32, String>>>,
+}
+
+impl Shot {
+    /// Écart à l'ultra, une fois calculé.
+    ///
+    /// # Errors
+    /// Comparaison impossible.
+    pub fn gap(&mut self) -> Result<f32, String> {
+        match self.gap.take() {
+            None => Ok(0.0),
+            Some(work) => (work.join()).unwrap_or_else(|_| Err("comparaison interrompue".into())),
+        }
+    }
+
+    /// Attend la fin de la comparaison.
+    pub fn wait(&mut self) {
+        while !self.ready() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// L'écart est-il prêt ?
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        self.gap.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+}
+
+/// Banc d'une scène : ses vues et ses images de référence.
+pub struct Bench {
+    pub size: (u32, u32),
+    /// `None` : la caméra de la scène.
+    pub views: Vec<Option<TuneView>>,
+    targets: Vec<Arc<Target>>,
+    /// Le jeu dessine avec le programme de lumière taillé pour la scène.
+    pub fitted: bool,
+}
+
+fn on_path(end: &Camera3d, left: f32) -> Camera3d {
+    let look = end.target - end.position;
+    let side = look.cross(Vec3::Y).normalize_or(Vec3::X);
+    let position = end.position - side * SPEED * left;
+    Camera3d {
+        position,
+        target: position + Quat::from_rotation_y(TURN * left) * look,
+        ..*end
+    }
+}
+
+/// Réglages d'un essai : ceux du choix, avec ce que la caméra, le joueur ou le vaisseau imposent
+/// à l'image du jeu.
+fn trial_post(
+    mut post: PostSettings,
+    game: &PostSettings,
+    blur: impl Fn(&mut PostSettings),
+) -> PostSettings {
+    post.color_matrix = game.color_matrix;
+    post.color_grading = game.color_grading.clone();
+    post.exposure = game.exposure;
+    post.depth_of_field = game.depth_of_field;
+    blur(&mut post);
+    // La mesure veut le prix de ces réglages-là, pas de ceux d'une qualité qui s'adapte.
+    post.budget.enabled = false;
+    post
+}
+
+/// Temps typique d'une série : moyenne sans les 10 % les plus longs, que d'autres programmes
+/// causent.
+fn typical(times: &mut [f32]) -> f32 {
+    times.sort_by(f32::total_cmp);
+    let kept = (times.len() * 9).div_ceil(10);
+    times.iter().take(kept).sum::<f32>() / kept.max(1) as f32
+}
+
+fn steady(times: &mut [f32]) -> f32 {
+    times.sort_by(f32::total_cmp);
+    times.get(times.len() * 9 / 10).copied().unwrap_or(0.0)
+}
+
+struct Series {
+    gpu: Vec<f32>,
+    cpu: Vec<f32>,
+}
+
+impl Series {
+    fn new() -> Self {
+        Self {
+            gpu: Vec::new(),
+            cpu: Vec::new(),
+        }
+    }
+
+    /// Dessine une image et relève son temps.
+    fn draw(&mut self, r: &mut OffscreenRenderer, f: &Frame3d<'_>) -> Result<(), RenderError> {
+        let started = std::time::Instant::now();
+        r.draw_3d(f)?;
+        r.gpu().wait_idle()?;
+        let whole = started.elapsed().as_secs_f32() * 1000.0;
+        let (gpu, three) = r.gpu_and_3d()?;
+        let profile = three.collect_profile(gpu);
+        // Shader compilé en route : cette image ne dit rien des suivantes.
+        if profile.pipelines_created == 0 {
+            // Sans horodatage de la carte, le temps vu du processeur.
+            (self.gpu).push(if profile.gpu_timing {
+                profile.gpu_ms
+            } else {
+                whole
+            });
+            self.cpu.push(profile.cpu_ms);
+        }
+        Ok(())
+    }
+
+    fn times(mut self, pick: fn(&mut [f32]) -> f32) -> Times {
+        Times {
+            gpu: pick(&mut self.gpu),
+            cpu: pick(&mut self.cpu),
+        }
+    }
+}
+
+/// Marche puis arrêt : images d'arrivée et à l'arrêt, et temps d'une image.
+fn walk_and_stand(
+    r: &mut OffscreenRenderer,
+    frame: &Frame3d<'_>,
+) -> Result<(ImageData, ImageData, Times), RenderError> {
+    let mut f = frame.clone();
+    let mut series = Series::new();
+    f.camera = on_path(&frame.camera, WALK as f32 * DT);
+    f.continuous = false;
+    r.draw_3d(&f)?;
+    f.continuous = true;
+    for i in (1..WALK).rev() {
+        f.camera = on_path(&frame.camera, i as f32 * DT);
+        f.time = frame.time;
+        if i + WARM_UP > WALK {
+            r.draw_3d(&f)?;
+            r.gpu().wait_idle()?;
+        } else {
+            series.draw(r, &f)?;
+        }
+    }
+    f.camera = frame.camera;
+    let moving = r.render_3d(&f)?;
+    for _ in 0..STAND {
+        series.draw(r, &f)?;
+    }
+    let still = r.render_3d(&f)?;
+    Ok((moving, still, series.times(typical)))
+}
+
+/// Écart type de la luminosité d'une image, sur un pixel sur 64.
+fn contrast(image: &ImageData) -> f32 {
+    let light: Vec<f32> = (image.rgba().chunks_exact(4).step_by(64))
+        .map(|p| f32::from(p[0]) * 0.3 + f32::from(p[1]) * 0.6 + f32::from(p[2]) * 0.1)
+        .collect();
+    let count = light.len().max(1) as f32;
+    let mean = light.iter().sum::<f32>() / count;
+    (light.iter().map(|l| (l - mean).powi(2)).sum::<f32>() / count).sqrt()
+}
+
+/// Une scène prête à mesurer.
+pub struct Stage<'a> {
+    pub renderer: &'a mut OffscreenRenderer,
+    pub engine: &'a mut Engine,
+    pub models: &'a mut SceneModels,
+}
+
+impl Stage<'_> {
+    fn with_frame<T>(
+        &mut self,
+        size: (u32, u32),
+        view: Option<TuneView>,
+        run: impl FnOnce(&mut OffscreenRenderer, &Frame3d<'_>) -> Result<T, RenderError>,
+    ) -> Result<T, String> {
+        let view = (
+            view.map(|v| Vec3::from(v.eye)),
+            view.map(|v| Vec3::from(v.look_at)),
+        );
+        with_offscreen_view(
+            self.renderer,
+            size,
+            self.engine,
+            self.models,
+            view,
+            |r, f| {
+                let mut f = f.clone();
+                f.dt = DT;
+                // Tout est figé : rien ne laisse de traînée.
+                f.movers = &[];
+                run(r, &f)
+            },
+        )
+        .map_err(|e| format!("{e:#}"))
+    }
+
+    /// Réglages du créateur dans cette scène, échelle de lumière du projet comprise.
+    pub fn creator(&mut self) -> (RenderSettings, Option<AdvancedRendering>) {
+        let world = &mut self.engine.world;
+        let mut settings = (world.query::<&RenderSettings>().iter(world).next())
+            .cloned()
+            .unwrap_or_default();
+        let advanced = (world.query::<&AdvancedRendering>().iter(world).next()).copied();
+        if settings.light_scale.is_none() {
+            settings.light_scale = project_light(world, &self.models.asset_root);
+        }
+        (settings, advanced)
+    }
+}
+
+impl Bench {
+    /// Prend les images de l'ultra dans chaque vue. Une seconde vue vide (un mur, le ciel) est
+    /// laissée de côté.
+    ///
+    /// # Errors
+    /// Scène impossible à dessiner.
+    pub fn new(
+        stage: &mut Stage<'_>,
+        space: &Space,
+        size: (u32, u32),
+        views: &[TuneView],
+        fitted: bool,
+    ) -> Result<Self, String> {
+        let mut bench = Self {
+            size,
+            views: views.iter().copied().map(Some).collect(),
+            targets: Vec::new(),
+            fitted,
+        };
+        if bench.views.is_empty() {
+            // Le premier rendu charge aussi les modèles et les shaders.
+            let (camera, origin) = stage.with_frame(size, None, |r, f| {
+                r.draw_3d(f)?;
+                Ok((f.camera, f.origin))
+            })?;
+            let turned = Quat::from_rotation_y(SECOND_VIEW) * (camera.target - camera.position);
+            let place = |p: Vec3| (p.as_dvec3() + origin).as_vec3().to_array();
+            bench.views = vec![
+                None,
+                Some(TuneView {
+                    eye: place(camera.position),
+                    look_at: place(camera.position + turned),
+                }),
+            ];
+        }
+        let ultra = space.post(&space.preset(0));
+        let blur = player_blur(&stage.engine.world);
+        let mut kept = Vec::new();
+        for view in std::mem::take(&mut bench.views) {
+            let (moving, still) = stage.with_frame(size, view, |r, f| {
+                r.renderer_3d()?.fit_light_now = fitted;
+                let mut f = f.clone();
+                f.post = trial_post(ultra.clone(), &f.post, &blur);
+                walk_and_stand(r, &f).map(|(moving, still, _)| (moving, still))
+            })?;
+            if views.is_empty() && !kept.is_empty() && contrast(&still) < EMPTY {
+                continue;
+            }
+            let compare = CompareSettings::default();
+            bench.targets.push(Arc::new(Target {
+                moving: CompareTarget::new(&moving, compare),
+                still: CompareTarget::new(&still, compare),
+            }));
+            kept.push(view);
+        }
+        bench.views = kept;
+        Ok(bench)
+    }
+
+    /// Mesure un choix dans la vue `view`.
+    ///
+    /// # Errors
+    /// Scène impossible à dessiner.
+    pub fn shoot(
+        &self,
+        stage: &mut Stage<'_>,
+        space: &Space,
+        choice: &Choice,
+        view: usize,
+    ) -> Result<Shot, String> {
+        let (Some(at), Some(target)) = (self.views.get(view), self.targets.get(view)) else {
+            return Err(format!("point de vue {view} absent"));
+        };
+        let post = space.post(choice);
+        let blur = player_blur(&stage.engine.world);
+        let (moving, still, times) = stage.with_frame(self.size, *at, |r, f| {
+            let mut f = f.clone();
+            f.post = trial_post(post, &f.post, &blur);
+            walk_and_stand(r, &f)
+        })?;
+        let target = target.clone();
+        let gap = std::thread::spawn(move || {
+            let moving = target
+                .moving
+                .difference(&moving)
+                .map_err(|e| e.to_string())?;
+            let still = target.still.difference(&still).map_err(|e| e.to_string())?;
+            Ok((moving + still) * 0.5)
+        });
+        Ok(Shot {
+            times,
+            gap: Some(gap),
+        })
+    }
+
+    /// Temps d'une image sur un essai long, dans la vue `view`.
+    ///
+    /// # Errors
+    /// Scène impossible à dessiner.
+    pub fn verify(
+        &self,
+        stage: &mut Stage<'_>,
+        space: &Space,
+        choice: &Choice,
+        view: usize,
+    ) -> Result<Times, String> {
+        let at = self.views.get(view).copied().flatten();
+        let post = space.post(choice);
+        let blur = player_blur(&stage.engine.world);
+        stage.with_frame(self.size, at, |r, f| {
+            let mut f = f.clone();
+            f.post = trial_post(post, &f.post, &blur);
+            let end = f.camera;
+            let mut series = Series::new();
+            f.continuous = false;
+            r.draw_3d(&f)?;
+            f.continuous = true;
+            for i in 0..WARM_UP + LONG {
+                // Aller et retour devant la scène.
+                f.camera = on_path(&end, (i as f32 * DT * 2.0).sin() * 0.25);
+                if i < WARM_UP {
+                    r.draw_3d(&f)?;
+                    r.gpu().wait_idle()?;
+                } else {
+                    series.draw(r, &f)?;
+                }
+            }
+            Ok(series.times(steady))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_few_slow_frames_do_not_change_the_typical_time() {
+        let mut times = vec![5.0; 27];
+        times.extend([40.0, 60.0, 80.0]);
+        assert_eq!(typical(&mut times), 5.0);
+        assert_eq!(steady(&mut times), 40.0);
+        assert_eq!(typical(&mut []), 0.0);
+    }
+
+    #[test]
+    fn the_walk_ends_at_the_camera() {
+        let end = Camera3d::look_at(Vec3::new(1.0, 2.0, 3.0), Vec3::ZERO);
+        let last = on_path(&end, 0.0);
+        assert!((last.position - end.position).length() < 1e-6);
+        assert!((last.target - end.target).length() < 1e-5);
+        assert!((on_path(&end, 1.0).position - end.position).length() > 1.4);
+    }
+}
