@@ -7,6 +7,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,7 +39,7 @@ pub struct DeviceInfo {
 
 /// Accès aux périphériques : cpal en vrai, [`SimulatedOutput`] dans les tests et les
 /// vérifications MCP.
-pub trait OutputSystem {
+pub trait OutputSystem: Send {
     /// Périphérique de sortie par défaut du moment.
     ///
     /// # Errors
@@ -57,7 +58,7 @@ pub trait OutputSystem {
 }
 
 /// Flux ouvert ; le détruire l'arrête.
-pub trait OutputStream {
+pub trait OutputStream: Send {
     /// Panne du flux (casque débranché…), `None` s'il va bien.
     fn failure(&self) -> Option<String>;
 }
@@ -128,12 +129,14 @@ pub(crate) struct SupervisedSettings {
 }
 
 /// Backend kira qui confie le mixage au fil surveillant.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct SupervisedBackend {
     to_thread: Sender<Renderer>,
     status: Arc<Mutex<DeviceStatus>>,
     suspended: Arc<AtomicBool>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl SupervisedBackend {
     pub(crate) fn status(&self) -> DeviceStatus {
         lock(&self.status).clone()
@@ -145,6 +148,7 @@ impl SupervisedBackend {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Backend for SupervisedBackend {
     type Settings = SupervisedSettings;
     type Error = AudioError;
@@ -198,6 +202,7 @@ impl Backend for SupervisedBackend {
 }
 
 /// Flux en service.
+#[cfg(not(target_arch = "wasm32"))]
 struct Running {
     stream: Box<dyn OutputStream>,
     device: DeviceInfo,
@@ -206,6 +211,7 @@ struct Running {
     last_alive: Instant,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct Supervisor {
     system: Box<dyn OutputSystem>,
     renderer: Arc<Mutex<Renderer>>,
@@ -218,6 +224,7 @@ struct Supervisor {
     stop: Receiver<Renderer>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Supervisor {
     /// Attend ; `false` si le moteur audio a disparu.
     fn wait(&self, time: Duration) -> bool {
@@ -353,6 +360,60 @@ impl Supervisor {
             renderer.process(&mut block[..n * 2], 2);
             frames -= n;
         }
+    }
+}
+
+/// Backend kira d'une page web, qui n'a qu'un fil : le navigateur garde sa sortie ouverte d'un
+/// casque à l'autre, et la page elle-même la met en pause en arrière-plan.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct SupervisedBackend {
+    system: Box<dyn OutputSystem>,
+    status: DeviceStatus,
+    stream: Option<Mutex<Box<dyn OutputStream>>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl SupervisedBackend {
+    pub(crate) fn status(&self) -> DeviceStatus {
+        self.status.clone()
+    }
+
+    #[allow(clippy::unused_self)]
+    pub(crate) fn set_suspended(&self, _suspended: bool) {}
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Backend for SupervisedBackend {
+    type Settings = SupervisedSettings;
+    type Error = AudioError;
+
+    fn setup(settings: Self::Settings, _block: usize) -> Result<(Self, u32), AudioError> {
+        let mut system = (settings.factory)();
+        let device = system.default_device().map_err(AudioError::Device)?;
+        let rate = device.sample_rate;
+        let status = DeviceStatus {
+            device: Some(device),
+            ..DeviceStatus::default()
+        };
+        let backend = Self {
+            system,
+            status,
+            stream: None,
+        };
+        Ok((backend, rate))
+    }
+
+    fn start(&mut self, renderer: Renderer) -> Result<(), AudioError> {
+        let Some(device) = &self.status.device else {
+            return Ok(());
+        };
+        let source = MixSource {
+            renderer: Arc::new(Mutex::new(renderer)),
+            calls: Arc::default(),
+        };
+        let stream = self.system.open(device, source);
+        self.stream = Some(Mutex::new(stream.map_err(AudioError::Device)?));
+        Ok(())
     }
 }
 

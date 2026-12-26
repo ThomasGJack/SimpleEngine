@@ -5,6 +5,7 @@
 
 mod animation;
 mod asset_ids;
+pub mod beside;
 pub mod blades;
 mod cell_map;
 mod ecs_bench;

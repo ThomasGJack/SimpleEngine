@@ -83,6 +83,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
+#[cfg(not(target_arch = "wasm32"))]
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{Window, WindowId};
 
@@ -3449,7 +3450,14 @@ pub fn run_session(
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
+    #[cfg(not(target_arch = "wasm32"))]
     let played = event_loop.run_app_on_demand(&mut app);
+    // Une page qui joue en ligne est celle de `se_web`.
+    #[cfg(target_arch = "wasm32")]
+    let played: Result<()> = {
+        let _ = event_loop;
+        Err(anyhow::anyhow!("ce jeu se joue en ligne : il lui faut un serveur"))
+    };
     if hosted {
         crate::online_menu::release_server();
     }

@@ -278,6 +278,24 @@ pub(crate) fn write_assets(
     result
 }
 
+/// Phase 214 : archive d'un jeu joué dans une page, écrite dans `pak_path`. Les images y restent
+/// en PNG : un téléphone ne lit pas les textures compressées des PC, et le fichier est plus léger.
+///
+/// # Errors
+/// Projet invalide, scène de départ absente, écriture impossible.
+pub fn pack_for_page(
+    project: &Path,
+    workspace: &Path,
+    pak_path: &Path,
+) -> Result<(ProjectFile, PakReport), BuildError> {
+    let (mut file, assets) = load_project(project)?;
+    file.pipeline.textures = "png".to_owned();
+    let out = pak_path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(out).map_err(|e| BuildError::io(out, &e))?;
+    let (report, _) = write_assets(&file, &assets, workspace, out, pak_path, TextureTarget::Pc)?;
+    Ok((file, report))
+}
+
 /// Construit le dossier de distribution.
 ///
 /// # Errors

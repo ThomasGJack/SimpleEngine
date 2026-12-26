@@ -109,11 +109,7 @@ pub(crate) enum Fit {
 }
 
 /// Prépare le programme de certaines parties.
-#[cfg(not(target_arch = "wasm32"))]
 type Make = dyn Fn(Features) -> Later<ComputePipeline> + Send + Sync;
-/// Le navigateur n'a qu'un fil, et ses objets de rendu n'en changent pas.
-#[cfg(target_arch = "wasm32")]
-type Make = dyn Fn(Features) -> Later<ComputePipeline>;
 
 /// Programmes taillés pour les scènes déjà montrées.
 pub(crate) struct Fitted {

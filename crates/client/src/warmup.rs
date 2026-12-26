@@ -12,7 +12,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -21,6 +20,7 @@ use se_ecs::world::World;
 use se_loading::{Loading, Unit, Wait, steps};
 use se_render::{GpuContext, Renderer3d, ShaderCount, WindowRenderer};
 
+use se_core::beside;
 use crate::shader_cache::ShaderCache;
 use crate::view3d::{self, SceneModels, Sent, WindowFrame};
 
@@ -45,10 +45,10 @@ pub fn like_a_phone() -> bool {
 }
 
 /// Moteur 3D prêt, et temps passé à compiler ses shaders avant de dessiner.
-type Job = JoinHandle<Result<(Renderer3d, Duration)>>;
+type Job = beside::Job<Result<(Renderer3d, Duration)>>;
 
 /// Moteur 3D rendu avec les modèles qu'il vient de recevoir.
-type Sending = JoinHandle<Result<(Renderer3d, Vec<Sent>)>>;
+type Sending = beside::Job<Result<(Renderer3d, Vec<Sent>)>>;
 
 /// `true` tant que l'image hors écran occupe le GPU. Le verrou est tenu le temps de dessiner la
 /// barre : aucune ne part juste après cette image, pour attendre derrière elle.
@@ -133,6 +133,7 @@ impl Warmup {
         self.step = match std::mem::take(&mut self.step) {
             Step::Waiting => {
                 let (gpu, format) = (renderer.gpu().clone(), renderer.format());
+                #[cfg(not(target_arch = "wasm32"))]
                 if like_a_phone() {
                     se_render::limit_shader_threads(PHONE_SHADERS);
                 }
@@ -243,16 +244,14 @@ impl Warmup {
             return Ok(());
         }
         let kept = Arc::clone(&self.kept);
-        std::thread::Builder::new()
-            .name("shaders gardés".to_owned())
-            .spawn(move || {
-                if let Some(Some(shaders)) = kept.get() {
-                    shaders.save();
-                    std::thread::sleep(LATE_SHADERS);
-                    shaders.save();
-                }
-            })
-            .context("fil d'enregistrement des shaders impossible à créer")?;
+        beside::spawn("shaders gardés", move || {
+            if let Some(Some(shaders)) = kept.get() {
+                shaders.save();
+                std::thread::sleep(LATE_SHADERS);
+                shaders.save();
+            }
+        })
+        .context("fil d'enregistrement des shaders impossible à créer")?;
         Ok(())
     }
 
@@ -336,14 +335,12 @@ fn taken_3d(renderer: &mut WindowRenderer) -> Result<Renderer3d> {
 
 fn spawn<T: Send + 'static>(
     job: impl FnOnce() -> Result<T> + Send + 'static,
-) -> Result<JoinHandle<Result<T>>> {
-    std::thread::Builder::new()
-        .name("préparation 3D".to_owned())
-        .spawn(job)
+) -> Result<beside::Job<Result<T>>> {
+    beside::spawn("préparation 3D", job)
         .context("fil de préparation du moteur 3D impossible à créer")
 }
 
-fn finish<T>(job: JoinHandle<Result<T>>) -> Result<T> {
+fn finish<T>(job: beside::Job<Result<T>>) -> Result<T> {
     job.join()
         .map_err(|_| anyhow!("la préparation du moteur 3D s'est arrêtée"))?
 }

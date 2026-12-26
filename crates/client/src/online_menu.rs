@@ -14,7 +14,9 @@
 //! la fenêtre de la partie. Quand elle se ferme, plante ou est tuée, le système ferme le tube,
 //! sous Windows comme sous Linux : le serveur enregistre et s'arrête seul.
 
-use std::io::{Read, Seek, SeekFrom, Write};
+#[cfg(any(unix, windows))]
+use std::io::Write;
+use std::io::{Read, Seek, SeekFrom};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};

@@ -1104,6 +1104,7 @@ dependencies = [
  "serde_json",
  "taffy",
  "toml",
+ "wasm-bindgen-futures",
  "wgpu",
  "winit",
 ]
@@ -6734,6 +6735,31 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_publish"
+version = "0.2.3"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "qrcodegen",
+ "se_access",
+ "se_assetpipe",
+ "se_build",
+ "se_core",
+ "se_creator",
+ "se_input",
+ "se_starter",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "ureq",
+ "zip",
 ]
 
 [[package]]

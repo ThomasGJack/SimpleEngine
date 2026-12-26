@@ -125,6 +125,15 @@ impl WindowRenderer {
         }
     }
 
+    /// Comme [`Self::new`], sans bloquer : dans une page web, attendre arrêterait le navigateur.
+    ///
+    /// # Errors
+    /// Voir [`Self::new`].
+    #[cfg(target_arch = "wasm32")]
+    pub async fn open(window: Arc<Window>) -> Result<Self, RenderError> {
+        Self::new_async(window, HdrRequest::default()).await
+    }
+
     async fn new_async(window: Arc<Window>, hdr: HdrRequest) -> Result<Self, RenderError> {
         let instance = GpuContext::create_instance();
         let surface = instance

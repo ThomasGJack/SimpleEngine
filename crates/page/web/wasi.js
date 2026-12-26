@@ -412,7 +412,20 @@ export const environ_get = () => OK;
 export const args_sizes_get = environ_sizes_get;
 export const args_get = () => OK;
 export const sched_yield = () => OK;
-export const poll_oneoff = () => NOSYS;
+/** Une seule attente possible : l'horloge (`thread::sleep`). La page n'a qu'un fil. */
+export function poll_oneoff(sub, event, count, done) {
+  const v = view();
+  if (count !== 1 || v.getUint8(sub + 8) !== 0) return NOSYS;
+  const wanted = Number(v.getBigUint64(sub + 24, true)) / 1e6;
+  const absolute = v.getUint16(sub + 40, true) & 1;
+  const end = absolute ? wanted : performance.now() + wanted;
+  while (performance.now() < end);
+  v.setBigUint64(event, v.getBigUint64(sub, true), true);
+  v.setUint16(event + 8, OK, true);
+  v.setUint8(event + 10, 0);
+  v.setUint32(done, 1, true);
+  return OK;
+}
 export function proc_exit(code) {
   throw new Error(`le jeu s'est arrêté (code ${code})`);
 }

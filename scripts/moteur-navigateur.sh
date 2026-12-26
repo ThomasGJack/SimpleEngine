@@ -57,5 +57,8 @@ mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
   --out-dir "$out" "$CARGO_TARGET_DIR/wasm32-wasip1/$profile/se_page.wasm"
 sed -i 's#from "wasi_snapshot_preview1"#from "./wasi.js"#' "$out/se_page.js"
+# Compressé une fois pour toutes : la page le décompresse elle-même, chez n'importe quel hébergeur.
+gzip -9 -n -c "$out/se_page_bg.wasm" >"$out/se_page.wasm.gz"
+rm "$out/se_page_bg.wasm"
 cp "$page"/web/* "$out/"
 du -sh "$out"

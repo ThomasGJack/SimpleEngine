@@ -40,6 +40,10 @@ pub(crate) struct ShaderCache {
 impl ShaderCache {
     /// Relit les shaders gardés et les donne au moteur 3D. À appeler avant de le créer.
     pub(crate) fn open(gpu: &GpuContext) -> Option<Self> {
+        // Un navigateur garde lui-même les shaders compilés.
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
         let opener = OPENER.get()?;
         if !gpu
             .device
@@ -51,6 +55,7 @@ impl ShaderCache {
         let file = se_platform::paths::cache_dir("client").join(FILE);
         let kept = take(&file);
         let cache = opener(&gpu.device, kept.as_deref())?;
+        #[cfg(not(target_arch = "wasm32"))]
         se_render::use_pipeline_cache(&gpu.device, cache.clone());
         println!(
             "shaders gardés : {} Ko relus",

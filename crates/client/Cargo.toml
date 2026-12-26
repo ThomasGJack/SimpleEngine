@@ -88,6 +88,10 @@ anyhow.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { workspace = true, features = ["android-native-activity"] }
 
+# Phase 214 : le jeu solo dans une page web, sans serveur. Ouvrir la carte graphique y est asynchrone.
+[target.'cfg(target_os = "wasi")'.dependencies]
+wasm-bindgen-futures = "0.4"
+
 [features]
 # Build de développement : le serveur MCP peut être démarré (`--mcp`). Le build de
 # distribution (sebuild) compile avec `--no-default-features` : `--mcp` y est refusé, et

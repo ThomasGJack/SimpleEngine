@@ -166,6 +166,7 @@ fn programs() -> BTreeMap<String, BTreeSet<Package>> {
     let android = linked(ANDROID, &ANDROID_TARGETS);
     let mut all = BTreeMap::from([
         ("web".to_owned(), linked(&["-p", "se_web"], &BROWSER)),
+        ("page".to_owned(), linked(GAME, &["wasm32-wasip1"])),
         ("demos".to_owned(), linked(&["-p", "se_demos"], &BROWSER)),
         ("equipe".to_owned(), linked(TEAM, &TEAM_TARGET)),
     ]);

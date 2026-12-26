@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' {{FRAME_HASH}} 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="{{IMAGE_URL}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="robots" content="{{ROBOTS}}">
+  <link rel="icon" href="data:,">
+  <link rel="license" href="./LICENCES.txt">
+  <link rel="stylesheet" href="./jeu.css">
+</head>
+<body>
+  <main>
+    <section id="ecran" aria-label="{{TITLE}}">
+      <img id="affiche" src="{{IMAGE}}" alt="">
+      <div id="depart">
+        <button id="jouer" type="button">Jouer</button>
+        <div id="attente" hidden>
+          <div id="barre" role="progressbar" aria-label="Chargement du jeu" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          <p id="etat" role="status">Téléchargement…</p>
+        </div>
+        <p id="probleme" role="alert" hidden></p>
+      </div>
+    </section>
+    <div id="boutons">
+      <button id="plein" type="button">Plein écran</button>
+      <button id="partager" type="button">Partager</button>
+      <a id="telecharger" class="bouton" hidden download>Télécharger</a>
+      <button id="signaler" type="button" class="discret" hidden>Signaler ce jeu</button>
+    </div>
+    <h1>{{TITLE}}</h1>
+    <p id="fiche"><span id="age">{{AGE}}</span><span>Version {{VERSION}}</span><span id="poids"></span></p>
+    <p id="texte">{{DESCRIPTION_HTML}}</p>
+    <section id="touches">{{KEYS}}</section>
+    <p id="pied">Créé avec <a href="https://se.simplegames.fr" rel="noopener">SimpleEngine</a> · <a href="./LICENCES.txt">Licences</a> · <button id="effacer" type="button" class="lien">Effacer mes parties</button></p>
+  </main>
+  <dialog id="partage" aria-labelledby="partage-titre">
+    <h2 id="partage-titre">Partager ce jeu</h2>
+    <img id="code" src="./qr.svg" alt="Code à photographier avec un téléphone" hidden>
+    <p><input id="adresse" readonly aria-label="Lien du jeu"></p>
+    <form method="dialog"><button id="copier" type="button">Copier le lien</button> <button>Fermer</button></form>
+  </dialog>
+  <dialog id="signalement" aria-labelledby="signalement-titre">
+    <h2 id="signalement-titre">Signaler ce jeu</h2>
+    <form id="formulaire">
+      <label>Motif
+        <select name="motif" required>
+          <option value="contenu">Contenu choquant ou interdit</option>
+          <option value="copie">Copie d'un autre jeu ou d'une marque</option>
+          <option value="tromperie">Arnaque ou demande d'informations</option>
+          <option value="autre">Autre</option>
+        </select>
+      </label>
+      <label>Précisions
+        <textarea name="texte" maxlength="1000" rows="4"></textarea>
+      </label>
+      <p id="reponse" role="status"></p>
+      <button>Envoyer</button> <button type="button" id="annuler">Annuler</button>
+    </form>
+  </dialog>
+  <script type="module" src="./jeu.js"></script>
+</body>
+</html>

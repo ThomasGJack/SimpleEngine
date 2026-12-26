@@ -35,6 +35,8 @@ pub enum Program {
     Server(DistPlatform),
     /// Jeu dans le navigateur.
     Web,
+    /// Phase 214 : jeu solo publié, joué dans une page sans serveur.
+    Page,
     /// Page des démos du site.
     Demos,
     /// Serveur d'équipe (Linux).
@@ -56,6 +58,7 @@ impl Program {
             Self::Server(platform) => ("serveur", platform),
             Self::Editor(platform) => ("editeur", platform),
             Self::Web => return "web".to_owned(),
+            Self::Page => return "page".to_owned(),
             Self::Demos => return "demos".to_owned(),
             Self::Team => return "equipe".to_owned(),
         };
@@ -220,7 +223,7 @@ mod tests {
     #[test]
     fn every_program_has_its_list() {
         let list = ThirdParty::load().unwrap();
-        let mut programs = vec![Program::Web, Program::Demos];
+        let mut programs = vec![Program::Web, Program::Page, Program::Demos];
         for platform in DistPlatform::ALL {
             programs.push(Program::Game {
                 platform,
