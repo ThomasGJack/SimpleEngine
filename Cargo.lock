@@ -7465,6 +7465,7 @@ dependencies = [
  "se_starter",
  "se_terrain",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vehicle",

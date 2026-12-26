@@ -133,7 +133,7 @@ const PRINTS: [(&str, Detail, &str); 4] = [
     (
         "un bouleau penché par le vent",
         Detail::Mass,
-        "f4dbfa136f274c79",
+        "bcd3c67b211f9180",
     ),
     ("un palmier", Detail::Mass, "a1ed13a1327df54f"),
 ];

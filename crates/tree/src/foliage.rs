@@ -230,7 +230,14 @@ fn clumps(growth: &Growth, cards: &[Card], most: usize) -> Part {
     let kind = growth.kind;
     let mut part = Part::new("feuillage", [1.0; 3], 0.8);
     let (_, turned) = calendar(growth);
-    let green: [f32; 3] = std::array::from_fn(|i| mix(kind.green[i], kind.autumn[0][i], turned));
+    // Mêmes teintes que l'image des rameaux vus de près : aucun changement de couleur au loin.
+    let spring = growth.recipe.season == Season::Spring && !kind.evergreen;
+    let white = 0.72 * smooth(0.0, 18.0, growth.recipe.snow);
+    let petals = if spring && kind.name == "apple" {
+        0.25
+    } else {
+        0.0
+    };
     let step = cards.len().div_ceil(most).max(1);
     let kept = cards.len().div_ceil(step);
     let needles = matches!(kind.leaf, Leaf::Comb | Leaf::Brush | Leaf::Tuft);
@@ -243,7 +250,17 @@ fn clumps(growth: &Growth, cards: &[Card], most: usize) -> Part {
         let side = card.along.cross(card.up);
         let round = unit(card.base - middle, Vec3::Y);
         let start = part.vertices.len() as u32;
-        let tint = std::array::from_fn(|i| card.tint[i] * green[i]);
+        let mixed = dice.next();
+        let covered = white * (0.8 + 0.2 * round.y) + petals;
+        let tint = std::array::from_fn(|i| {
+            let green = kind.green[i] * if spring { [1.5, 1.35, 0.9][i] } else { 1.0 };
+            let old = mix(kind.autumn[0][i], kind.autumn[1][i], mixed);
+            mix(
+                card.tint[i] * mix(green, old, turned),
+                [0.8, 0.84, 0.9][i],
+                covered,
+            )
+        });
         let mut push = |at: Vec3| {
             part.vertices.push(Vertex {
                 at,

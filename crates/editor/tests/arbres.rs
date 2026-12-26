@@ -190,6 +190,11 @@ fn every_species_is_right_at_three_distances() {
         "city": "Paris", "date": "2026-06-21", "hour": 16.0, "day_length": 0
     });
     bench.tool("place_sky", day);
+    // Des nuages qui avancent entre deux images fausseraient la mesure.
+    bench.tool(
+        "set_sky",
+        serde_json::json!({ "cumulus": 0.0, "cirrus": 0.0 }),
+    );
     let ground = serde_json::json!({ "components": {
         "Transform3d": { "translation": [0.0, 0.0, 0.0], "scale": [400.0, 1.0, 400.0] },
         "Model3d": { "model": "@plan", "tint": [0.16, 0.2, 0.08, 1.0] }

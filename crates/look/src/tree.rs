@@ -118,27 +118,42 @@ pub fn tree_model(shape: &Shape, detail: Detail, origin: &str) -> Result<ModelDa
     let sway: Arc<[Sway]> = mesh.sway.clone().into();
     let mut model = tree_mesh_model(mesh, origin)?;
     let levels: Vec<(Detail, f32)> = match detail {
-        Detail::Near => (1..=STEPS)
-            .map(|step| (Detail::Step(step), growth.step_error(step)))
-            .collect(),
+        // Tout au loin, une feuille découpée tient dans moins d'un pixel et disparaîtrait : des
+        // touffes pleines prennent la suite.
+        Detail::Near => {
+            let last = growth.step_error(STEPS);
+            (1..=STEPS)
+                .map(|step| (Detail::Step(step), growth.step_error(step)))
+                .chain([
+                    (Detail::Mass, (growth.height * 0.012).max(last * 1.5)),
+                    (Detail::MassFar, (growth.height * 0.02).max(last * 2.5)),
+                ])
+                .collect()
+        }
         Detail::Mass => vec![(Detail::MassFar, growth.height * 0.02)],
         _ => Vec::new(),
     };
-    model.lods = (levels.into_iter())
-        .map(|(detail, error)| LodLevel {
-            error,
-            meshes: (growth.mesh(detail).parts.into_iter())
-                .filter_map(|part| {
-                    // Même matière que l'arbre complet : son image, sa découpe, ses teintes.
-                    let same = |m: &MaterialData| {
-                        m.name == part.name && (m.maps.alpha != AlphaMode::Plain) == part.cut
-                    };
-                    let material = model.materials.iter().position(same)?;
-                    Some(part_mesh(part, material, model.is_skinned()))
-                })
-                .collect(),
-        })
-        .collect();
+    let bends = model.is_skinned();
+    for (level, error) in levels {
+        let mut meshes = Vec::new();
+        for part in growth.mesh(level).parts {
+            // Même matière que l'arbre complet : son image, sa découpe, ses teintes. Une touffe n'a
+            // pas d'image, sa couleur est dans ses sommets.
+            let plain =
+                level != detail && detail == Detail::Near && !matches!(level, Detail::Step(_));
+            let same = |m: &MaterialData| {
+                m.name == part.name
+                    && (m.maps.alpha != AlphaMode::Plain) == part.cut
+                    && (!plain || m.base_color_texture.is_none())
+            };
+            let material = model.materials.iter().position(same).unwrap_or_else(|| {
+                model.materials.push(material_of(&part, [None; 3]));
+                model.materials.len() - 1
+            });
+            meshes.push(part_mesh(part, material, bends));
+        }
+        model.lods.push(LodLevel { error, meshes });
+    }
     remember(origin, sway);
     Ok(model)
 }
@@ -188,44 +203,51 @@ pub fn tree_mesh_model(mesh: TreeMesh, origin: &str) -> Result<ModelData, Render
         };
         let [color, normal, surface] = std::mem::take(&mut part.pictures);
         let (color, normal, surface) = (image(color)?, image(normal)?, image(surface)?);
-        let map = |image| TextureMap {
-            image,
-            place: se_render::UvPlace::default(),
-        };
-        model.materials.push(MaterialData {
-            name: part.name.to_owned(),
-            base_color: [
-                part.color[0] * BRIGHTEST,
-                part.color[1] * BRIGHTEST,
-                part.color[2] * BRIGHTEST,
-                1.0,
-            ],
-            base_color_texture: color,
-            metallic: 0.0,
-            roughness: if surface.is_some() {
-                1.0
-            } else {
-                part.roughness
-            },
-            emissive: [0.0; 3],
-            maps: MaterialMaps {
-                normal: normal.map(map),
-                surface: surface.map(map),
-                has_roughness: surface.is_some(),
-                occlusion: if surface.is_some() { 1.0 } else { 0.0 },
-                alpha: if part.cut {
-                    AlphaMode::Cut(0.45)
-                } else {
-                    AlphaMode::Plain
-                },
-                leaf: part.thin,
-                ..MaterialMaps::default()
-            },
-        });
+        model
+            .materials
+            .push(material_of(&part, [color, normal, surface]));
         let material = model.materials.len() - 1;
         model.meshes.push(part_mesh(part, material, bends));
     }
     Ok(model)
+}
+
+/// Matière d'une partie, avec ses images : couleur, relief, surface.
+fn material_of(part: &Part, [color, normal, surface]: [Option<usize>; 3]) -> MaterialData {
+    let map = |image| TextureMap {
+        image,
+        place: se_render::UvPlace::default(),
+    };
+    MaterialData {
+        name: part.name.to_owned(),
+        base_color: [
+            part.color[0] * BRIGHTEST,
+            part.color[1] * BRIGHTEST,
+            part.color[2] * BRIGHTEST,
+            1.0,
+        ],
+        base_color_texture: color,
+        metallic: 0.0,
+        roughness: if surface.is_some() {
+            1.0
+        } else {
+            part.roughness
+        },
+        emissive: [0.0; 3],
+        maps: MaterialMaps {
+            normal: normal.map(map),
+            surface: surface.map(map),
+            has_roughness: surface.is_some(),
+            occlusion: if surface.is_some() { 1.0 } else { 0.0 },
+            alpha: if part.cut {
+                AlphaMode::Cut(0.45)
+            } else {
+                AlphaMode::Plain
+            },
+            leaf: part.thin,
+            ..MaterialMaps::default()
+        },
+    }
 }
 
 /// Une matière et ses triangles, pour le moteur de rendu.
