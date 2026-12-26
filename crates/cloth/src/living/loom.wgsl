@@ -23,6 +23,8 @@ struct Pass {
 @group(0) @binding(5) var<storage, read_write> tracks: array<u32>;
 @group(0) @binding(6) var<storage, read_write> grid: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read> bones: array<mat4x4<f32>>;
+// La grille, seulement lue : une lecture atomique ne passe pas par la mémoire proche de la carte.
+@group(0) @binding(6) var<storage, read> sorted: array<u32>;
 // La mémoire de `state`, seulement lue : les pièces montrées ne s'attendent pas l'une l'autre.
 @group(0) @binding(4) var<storage, read> laid: array<vec4<f32>>;
 @group(1) @binding(0) var<storage, read_write> vertices: array<f32>;
@@ -1138,18 +1140,18 @@ struct Nodes {
 fn visit(points: u32, at: vec4<u32>, p: vec3<f32>) -> Nodes {
     let none = at == vec4(NONE);
     let to = points + select(at, vec4(0u), none) * NODE;
-    let x = vec4(atomicLoad(&grid[to.x]), atomicLoad(&grid[to.y]), atomicLoad(&grid[to.z]), atomicLoad(&grid[to.w]));
+    let x = vec4(sorted[to.x], sorted[to.y], sorted[to.z], sorted[to.w]);
     let y = vec4(
-        atomicLoad(&grid[to.x + 1u]), atomicLoad(&grid[to.y + 1u]),
-        atomicLoad(&grid[to.z + 1u]), atomicLoad(&grid[to.w + 1u]),
+        sorted[to.x + 1u], sorted[to.y + 1u],
+        sorted[to.z + 1u], sorted[to.w + 1u],
     );
     let z = vec4(
-        atomicLoad(&grid[to.x + 2u]), atomicLoad(&grid[to.y + 2u]),
-        atomicLoad(&grid[to.z + 2u]), atomicLoad(&grid[to.w + 2u]),
+        sorted[to.x + 2u], sorted[to.y + 2u],
+        sorted[to.z + 2u], sorted[to.w + 2u],
     );
     let after = vec4(
-        atomicLoad(&grid[to.x + 3u]), atomicLoad(&grid[to.y + 3u]),
-        atomicLoad(&grid[to.z + 3u]), atomicLoad(&grid[to.w + 3u]),
+        sorted[to.x + 3u], sorted[to.y + 3u],
+        sorted[to.z + 3u], sorted[to.w + 3u],
     );
     let dx = bitcast<vec4<f32>>(x) - p.x;
     let dy = bitcast<vec4<f32>>(y) - p.y;
@@ -1172,9 +1174,36 @@ fn stranger(s: Search, i: u32) -> bool {
     return distance(vec(s.rest + select(i, 0u, i == NONE) * s.stride), s.here) > s.apart;
 }
 
+/// `closest`, une case après l'autre.
+fn closest_in_turn(s: Search, p: vec3<f32>, reach: f32) -> u32 {
+    let points = s.base + s.mask + 1u;
+    var best = reach;
+    var found = NONE;
+    for (var k = 0; k < 27; k++) {
+        let c = cell_around(p, k);
+        if cell_away(p, c) > best { continue; }
+        var i = sorted[s.base + bucket(c, s.mask)];
+        for (var turns = 0; i != NONE && turns < 256; turns++) {
+            let to = points + i * NODE;
+            let there = vec3(sorted[to], sorted[to + 1u], sorted[to + 2u]);
+            let after = sorted[to + 3u];
+            let d = distance(bitcast<vec3<f32>>(there), p);
+            if (d < best || (d <= best && i < found)) && (s.apart <= 0.0 || stranger(s, i)) {
+                best = d;
+                found = i;
+            }
+            i = after;
+        }
+    }
+    return found;
+}
+
+const FOUR_CELLS: bool = true;
+
 /// Point rangé le plus proche de `p`, à moins de `reach` (au plus `CELL`) ; à égalité, le premier.
 /// Quatre cases se lisent à la fois : la carte attend une lecture bien plus qu'elle ne calcule.
 fn closest(s: Search, p: vec3<f32>, reach: f32) -> u32 {
+    if !FOUR_CELLS { return closest_in_turn(s, p, reach); }
     let points = s.base + s.mask + 1u;
     var best = reach;
     var found = NONE;
@@ -1191,7 +1220,7 @@ fn closest(s: Search, p: vec3<f32>, reach: f32) -> u32 {
         if any(opened) {
             let to = select(vec4(s.base), doors, opened);
             let heads = vec4(
-                atomicLoad(&grid[to.x]), atomicLoad(&grid[to.y]), atomicLoad(&grid[to.z]), atomicLoad(&grid[to.w]),
+                sorted[to.x], sorted[to.y], sorted[to.z], sorted[to.w],
             );
             at = select(at, heads, opened);
         }

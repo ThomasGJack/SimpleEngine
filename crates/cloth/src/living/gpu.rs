@@ -414,6 +414,17 @@ enum Stage {
     Show,
 }
 
+impl Stage {
+    /// Mémoires que voit l'étape : toutes ; la grille seulement lue ; les sommets à montrer.
+    const fn bindings(self) -> usize {
+        match self {
+            Self::LookAround => 1,
+            Self::Show => 2,
+            _ => 0,
+        }
+    }
+}
+
 const STAGES: [(Stage, &str); 14] = [
     (Stage::PoseBody, "pose_body"),
     (Stage::PosePiece, "pose_piece"),
@@ -499,6 +510,7 @@ type Speeds = Arc<Mutex<HashMap<OutfitId, Vec<f32>>>>;
 /// Calcul de tous les tissus d'un moteur de rendu.
 pub struct GpuLoom {
     layout0: wgpu::BindGroupLayout,
+    layout_seek: wgpu::BindGroupLayout,
     layout_shown: wgpu::BindGroupLayout,
     layout1: wgpu::BindGroupLayout,
     pipelines: Vec<wgpu::ComputePipeline>,
@@ -603,6 +615,18 @@ impl GpuLoom {
                 storage(7, true),
             ],
         });
+        let layout_seek = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_cloth.seek"),
+            entries: &[
+                entry(0, wgpu::BufferBindingType::Uniform, true),
+                storage(1, true),
+                storage(2, true),
+                storage(3, true),
+                storage(4, false),
+                storage(5, false),
+                storage(6, true),
+            ],
+        });
         let layout_shown = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_cloth.shown"),
             entries: &[
@@ -630,6 +654,11 @@ impl GpuLoom {
                 immediate_size: 0,
             }),
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_cloth.loom_seek"),
+                bind_group_layouts: &[Some(&layout_seek)],
+                immediate_size: 0,
+            }),
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_cloth.loom_show"),
                 bind_group_layouts: &[Some(&layout_shown), Some(&layout1)],
                 immediate_size: 0,
@@ -640,7 +669,7 @@ impl GpuLoom {
             .map(|(stage, name)| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(name),
-                    layout: Some(&layouts[usize::from(*stage == Stage::Show)]),
+                    layout: Some(&layouts[stage.bindings()]),
                     module: match stage {
                         Stage::TightenWide => &wide,
                         _ => &module,
@@ -665,6 +694,7 @@ impl GpuLoom {
         let storage = wgpu::BufferUsages::STORAGE;
         Self {
             layout0,
+            layout_seek,
             layout_shown,
             layout1,
             pipelines,
@@ -1244,12 +1274,17 @@ impl GpuLoom {
             layout: &self.layout0,
             entries: &entries,
         });
+        let seek = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_cloth.seek"),
+            layout: &self.layout_seek,
+            entries: &entries[..7],
+        });
         let shown = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_cloth.shown"),
             layout: &self.layout_shown,
             entries: &entries[..5],
         });
-        let groups = [&group, &shown];
+        let groups = [&group, &seek, &shown];
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1276,7 +1311,7 @@ impl GpuLoom {
                     pass.set_pipeline(&self.pipelines[k]);
                     current = Some(*stage);
                 }
-                let common = groups[usize::from(*stage == Stage::Show)];
+                let common = groups[stage.bindings()];
                 pass.set_bind_group(0, common, &[*settings]);
                 if let Some((id, k)) = output {
                     let shown = (self.outfits.get(id)).and_then(|o| o.pieces[*k].output.as_ref());
@@ -1312,7 +1347,7 @@ impl GpuLoom {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         plan: &Plan,
-        groups: [&wgpu::BindGroup; 2],
+        groups: [&wgpu::BindGroup; 3],
     ) -> Vec<StageCost> {
         let mut costs: Vec<StageCost> = (STAGES.iter())
             .map(|(_, name)| StageCost {
@@ -1352,7 +1387,7 @@ impl GpuLoom {
                     }),
                 });
                 pass.set_pipeline(&self.pipelines[k]);
-                let common = groups[usize::from(*stage == Stage::Show)];
+                let common = groups[stage.bindings()];
                 pass.set_bind_group(0, common, &[*settings]);
                 if let Some((id, k)) = output {
                     let shown = (self.outfits.get(id)).and_then(|o| o.pieces[*k].output.as_ref());
