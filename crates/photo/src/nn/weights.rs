@@ -55,6 +55,15 @@ impl Weights {
     /// # Errors
     /// [`PhotoError`] si le fichier manque, est abîmé ou d'un autre format.
     pub fn open(path: &Path) -> Result<Self, PhotoError> {
+        Self::open_from(path, 0)
+    }
+
+    /// Comme [`Weights::open`], pour un `.safetensors` dont on n'a gardé que l'en-tête et les
+    /// données à partir de l'octet `first` : les tenseurs d'avant sont ignorés.
+    ///
+    /// # Errors
+    /// Comme [`Weights::open`].
+    pub fn open_from(path: &Path, first: u64) -> Result<Self, PhotoError> {
         let mut file = File::open(path).map_err(|e| PhotoError::io(path, e))?;
         let len = file.metadata().map_err(|e| PhotoError::io(path, e))?.len();
         let mut magic = [0u8; 4];
@@ -63,7 +72,7 @@ impl Weights {
         let entries = if magic == *b"PK\x03\x04" {
             torch_entries(&mut file, len)
         } else {
-            safetensors_entries(&mut file, len)
+            safetensors_entries(&mut file, len, first)
         }
         .map_err(|m| PhotoError::weights(path, m))?;
         for (name, e) in &entries {
@@ -148,7 +157,7 @@ impl Weights {
 }
 
 /// Demi-précision (IEEE 754 binary16) → `f32`.
-fn half_to_f32(h: u16) -> f32 {
+pub(crate) fn half_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 == 0 { 1.0 } else { -1.0 };
     let exp = i32::from((h >> 10) & 0x1f);
     let frac = f32::from(h & 0x3ff);
@@ -164,7 +173,11 @@ fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn safetensors_entries(file: &mut File, len: u64) -> Result<BTreeMap<String, Entry>, String> {
+fn safetensors_entries(
+    file: &mut File,
+    len: u64,
+    first: u64,
+) -> Result<BTreeMap<String, Entry>, String> {
     file.seek(SeekFrom::Start(0)).map_err(text)?;
     let mut n = [0u8; 8];
     file.read_exact(&mut n).map_err(text)?;
@@ -198,6 +211,9 @@ fn safetensors_entries(file: &mut File, len: u64) -> Result<BTreeMap<String, Ent
             .collect::<Option<Vec<_>>>()
             .ok_or_else(bad)?;
         let start = v["data_offsets"][0].as_u64().ok_or_else(bad)?;
+        let Some(start) = start.checked_sub(first) else {
+            continue;
+        };
         out.insert(
             name,
             Entry {

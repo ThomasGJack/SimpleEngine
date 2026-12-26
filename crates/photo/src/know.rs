@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 
 use crate::PhotoError;
+use crate::nn::weights::half_to_f32;
 
 const DIM: usize = 768;
 /// Échelle des ressemblances de SigLIP 2 (`logit_scale` du modèle publié).
@@ -17,6 +18,9 @@ pub struct Matter {
     pub id: String,
     /// Nom à proposer.
     pub name: String,
+    /// Épaisseur courante, en mètres, quand un objet creux est fait de cette matière.
+    #[serde(default)]
+    pub wall: Option<f64>,
     texts: Vec<String>,
 }
 
@@ -35,6 +39,9 @@ pub struct Kind {
     /// A le plus souvent des portes ou des tiroirs.
     #[serde(default)]
     pub doors: bool,
+    /// Le plus souvent creux et fermé : son poids suit l'épaisseur de sa matière.
+    #[serde(default)]
+    pub cased: bool,
     texts: Vec<String>,
 }
 
@@ -70,13 +77,6 @@ pub struct Seen {
     pub warnings: Vec<String>,
 }
 
-/// Demi-précision → simple.
-fn half(b: u16) -> f32 {
-    let sign = if b >> 15 == 1 { -1.0 } else { 1.0 };
-    let (e, m) = (i32::from(b >> 10 & 31), f32::from(b & 1023) / 1024.0);
-    sign * if e == 0 { m * 2f32.powi(-14) } else { (1.0 + m) * 2f32.powi(e - 15) }
-}
-
 impl Knowledge {
     /// Les phrases livrées avec le moteur.
     ///
@@ -91,7 +91,7 @@ impl Knowledge {
                 .as_chunks::<2>()
                 .0
                 .iter()
-                .map(|b| half(u16::from_le_bytes(*b)))
+                .map(|b| half_to_f32(u16::from_le_bytes(*b)))
                 .collect();
             let n: usize = book.material.iter().map(|m| m.texts.len()).sum::<usize>()
                 + book.kind.iter().map(|m| m.texts.len()).sum::<usize>()

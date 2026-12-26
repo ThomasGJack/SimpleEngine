@@ -26,6 +26,8 @@ pub enum Scale {
     Length(f64),
     /// Plus grande dimension donnée, en mètres.
     Largest(f64),
+    /// Rien n'est donné : la feuille A4 si elle est là, sinon cette plus grande dimension courante.
+    Usual(f64),
 }
 
 /// Ce qu'on demande.
@@ -73,12 +75,21 @@ pub struct Object {
     pub notes: Vec<String>,
 }
 
+/// Ce qu'on dit quand la taille n'est pas connue.
+pub(crate) fn usual(v: f64) -> String {
+    format!(
+        "taille supposée : {:.0} cm pour le plus grand côté, la taille courante d'un tel objet ; \
+         donnez une mesure (« il fait 80 cm de haut ») ou posez une feuille A4 à côté pour la vraie",
+        v * 100.0
+    )
+}
+
 pub(crate) fn factor(scale: Scale, size: &Size) -> f64 {
     let (want, have) = match scale {
         Scale::Height(v) => (v, size.height),
         Scale::Width(v) => (v, size.width),
         Scale::Length(v) => (v, size.length),
-        Scale::Largest(v) => (v, size.largest()),
+        Scale::Largest(v) | Scale::Usual(v) => (v, size.largest()),
         Scale::Beside(_) => (1.0, 1.0),
     };
     want / have.max(1e-9)
@@ -175,13 +186,20 @@ pub fn measured(
                     .into(),
             })
         })?),
+        Scale::Usual(v) => {
+            let sheet = measure(pictures, &layout, Yardstick::Sheet);
+            if sheet.is_none() {
+                notes.push(usual(v));
+            }
+            sheet
+        }
         _ => None,
     };
     if !tick("échelle", 0.25) {
         return Err(PhotoError::Cancelled);
     }
     let light = found.and_then(|f| match order.scale {
-        Scale::Beside(Yardstick::Sheet) => white(pictures, &layout, &f),
+        Scale::Beside(Yardstick::Sheet) | Scale::Usual(_) => white(pictures, &layout, &f),
         _ => None,
     });
     let slots: Vec<usize> =

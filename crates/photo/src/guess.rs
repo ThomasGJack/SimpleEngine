@@ -3,13 +3,15 @@
 use glam::{DMat3, DVec3, Vec2, Vec3};
 use rayon::prelude::*;
 
-use crate::chain::{Level, Object, Order, Scale, factor, levels, stand};
+use crate::chain::{Level, Object, Order, Scale, factor, levels, stand, usual};
 use crate::geom::{Bvh, Camera, Surface, depth_map};
 use crate::nets::{Guesser, RADIUS, SURFACE, Triplane};
 use crate::nn::Compute;
 use crate::shape::grid::Grid;
 use crate::shape::hull::biggest;
+use crate::shape::ground::Yardstick;
 use crate::shape::view::View;
+use crate::sheet::alone;
 use crate::skin::decimate::decimate;
 use crate::skin::paint::Paint;
 use crate::skin::unwrap::unwrap;
@@ -227,12 +229,25 @@ pub fn guessed<C: Compute>(
     order: &Order,
     tick: &mut dyn FnMut(&str, f32) -> bool,
 ) -> Result<Object, PhotoError> {
-    if let Scale::Beside(_) = order.scale {
-        return Err(PhotoError::Request(
-            "avec une seule photo, donnez une mesure (« il fait 80 cm de haut ») ; la feuille A4 \
-             et la pièce servent à partir de trois photos"
-                .into(),
-        ));
+    let (mask, sheet) = alone(picture, mask);
+    let mask = &mask[..];
+    match order.scale {
+        Scale::Beside(Yardstick::Coin(_)) => {
+            return Err(PhotoError::Request(
+                "avec une seule photo, une pièce est trop petite pour être sûre : posez une \
+                 feuille A4 à côté, ou donnez une mesure (« il fait 80 cm de haut »)"
+                    .into(),
+            ));
+        }
+        Scale::Beside(Yardstick::Sheet) if sheet.is_none() => {
+            return Err(PhotoError::Photo(
+                "la feuille A4 n'a pas été reconnue : posez-la à plat à côté de l'objet, sans le \
+                 toucher ni passer derrière lui, entière sur la photo ; ou donnez une mesure \
+                 (« il fait 80 cm de haut »)"
+                    .into(),
+            ));
+        }
+        _ => {}
     }
     let w = picture.size[0] as usize;
     let (at, span) = frame(mask, w)
@@ -322,7 +337,27 @@ pub fn guessed<C: Compute>(
         return Err(PhotoError::Cancelled);
     }
     let raw = fine.size().ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
-    let k = factor(order.scale, &raw);
+    // La feuille est sur la même table que le bas de l'objet.
+    let foot = fine.bounds().map_or(DVec3::ZERO, |(a, b)| {
+        ((a + b) * 0.5).with_z(a.z).as_dvec3()
+    });
+    let read = match order.scale {
+        Scale::Beside(_) | Scale::Usual(_) => {
+            sheet.and_then(|c| crate::sheet::scale(&c, &camera, foot))
+        }
+        _ => None,
+    };
+    let k = match (read, order.scale) {
+        (Some(k), _) => k,
+        (None, Scale::Beside(_)) => {
+            return Err(PhotoError::Photo(
+                "la feuille A4 est vue de trop près du bord ou pliée : posez-la bien à plat, ou \
+                 donnez une mesure (« il fait 80 cm de haut »)"
+                    .into(),
+            ));
+        }
+        (None, scale) => factor(scale, &raw),
+    };
     let shift = stand(&mut fine, k);
     for p in &mut low.points {
         *p = (*p - shift) * k as f32;
@@ -336,6 +371,9 @@ pub fn guessed<C: Compute>(
         "une seule photo : {:.0} % de la surface est inventée ; dix photos ou plus la mesureraient",
         invented * 100.0
     )];
+    if let (None, Scale::Usual(v)) = (read, order.scale) {
+        notes.push(usual(v));
+    }
     if like < 0.8 {
         notes.push(format!(
             "la forme devinée ne recouvre la photo qu'à {:.0} % : prenez une photo de trois \

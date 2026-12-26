@@ -4,7 +4,7 @@
 
 pub(crate) mod cpu;
 mod gpu;
-mod weights;
+pub(crate) mod weights;
 
 pub use cpu::{Array, Cpu};
 pub use gpu::Gpu;

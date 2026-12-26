@@ -14,6 +14,7 @@ image.workspace = true
 nalgebra = "0.35"
 pollster.workspace = true
 rayon.workspace = true
+se_matter.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -23,7 +24,6 @@ ureq = { workspace = true, features = ["rustls"] }
 wgpu.workspace = true
 
 [dev-dependencies]
-se_matter.workspace = true
 anyhow.workspace = true
 
 [lints]

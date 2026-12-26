@@ -2,7 +2,8 @@
 # leurs nombres sont dans phrases.bin (tools/photo/phrases.py, à relancer après un changement).
 version = 1
 
-# --- Matières : `id` est celui de la bibliothèque se_matter. -------------------------------------
+# --- Matières : `id` est celui de la bibliothèque se_matter ; `wall`, l'épaisseur courante (m) d'un
+# objet creux fait de cette matière.
 [[material]]
 id = "wood_english_oak"
 name = "bois, chêne"
@@ -33,10 +34,12 @@ name = "liège"
 texts = ["an object made of cork"]
 [[material]]
 id = "stainless_steel_304"
+wall = 0.001
 name = "métal, acier inoxydable"
 texts = ["an object made of shiny stainless steel", "a polished chrome metal object"]
 [[material]]
 id = "steel"
+wall = 0.001
 name = "métal peint, acier"
 texts = ["an object made of painted metal", "a metal tin box", "a steel tool"]
 [[material]]
@@ -45,34 +48,42 @@ name = "métal noir, fonte"
 texts = ["an object made of black cast iron"]
 [[material]]
 id = "aluminium_alloy"
+wall = 0.0015
 name = "métal, aluminium"
 texts = ["an object made of brushed aluminium", "an enamelled aluminium kitchen tool"]
 [[material]]
 id = "brass"
+wall = 0.0015
 name = "métal jaune, laiton"
 texts = ["an object made of brass", "a golden metal object"]
 [[material]]
 id = "copper"
+wall = 0.001
 name = "cuivre"
 texts = ["an object made of copper"]
 [[material]]
 id = "glass"
+wall = 0.003
 name = "verre"
 texts = ["a transparent glass object", "a glass bottle"]
 [[material]]
 id = "ceramic_tile"
+wall = 0.004
 name = "céramique émaillée"
 texts = ["an object made of glazed ceramic", "a white porcelain object", "a glossy ceramic pot"]
 [[material]]
 id = "clay_tile"
+wall = 0.007
 name = "terre cuite"
 texts = ["an object made of terracotta clay", "an unglazed brown clay pot"]
 [[material]]
 id = "polypropylene"
+wall = 0.0025
 name = "plastique"
 texts = ["an object made of plastic", "a colorful plastic toy", "a plastic container"]
 [[material]]
 id = "abs"
+wall = 0.0025
 name = "plastique dur"
 texts = ["a hard plastic electronic device", "a plastic game console"]
 [[material]]
@@ -81,6 +92,7 @@ name = "caoutchouc"
 texts = ["an object made of rubber", "a rubber tire"]
 [[material]]
 id = "paperboard"
+wall = 0.001
 name = "carton"
 texts = ["a printed cardboard box", "a product packaging box made of paperboard", "a board game box"]
 [[material]]
@@ -118,7 +130,8 @@ texts = ["an object made of white plaster"]
 
 # --- Genres d'objets. `hollow` : récipient ouvert. `fill` : part du volume visible qui est de la
 # matière (une boîte est presque vide). `size` : taille courante du plus grand côté, en mètres,
-# proposée quand aucune mesure n'est donnée.
+# proposée quand aucune mesure n'est donnée. `cased` : creux et fermé, il pèse le poids de sa paroi si
+# sa matière a une épaisseur `wall`. `doors` : a souvent des portes ou des tiroirs.
 [[kind]]
 id = "chaise"
 texts = ["a photo of a chair", "a photo of an armchair"]
@@ -152,6 +165,7 @@ size = 1.2
 doors = true
 [[kind]]
 id = "lampe"
+cased = true
 texts = ["a photo of a lamp"]
 fill = 0.2
 size = 0.45
@@ -198,11 +212,13 @@ size = 0.35
 hollow = true
 [[kind]]
 id = "théière"
+cased = true
 texts = ["a photo of a teapot", "a photo of a kettle"]
 fill = 0.3
 size = 0.24
 [[kind]]
 id = "bouteille"
+cased = true
 texts = ["a photo of a bottle", "a photo of a jar"]
 fill = 0.9
 size = 0.28
@@ -251,16 +267,19 @@ fill = 0.3
 size = 0.3
 [[kind]]
 id = "figurine"
+cased = true
 texts = ["a photo of a figurine", "a photo of a toy dinosaur", "a photo of an action figure"]
 fill = 0.8
 size = 0.15
 [[kind]]
 id = "jouet"
+cased = true
 texts = ["a photo of a toy", "a photo of a toy car", "a photo of a wooden toy"]
 fill = 0.7
 size = 0.2
 [[kind]]
 id = "ballon"
+cased = true
 texts = ["a photo of a ball"]
 fill = 0.08
 size = 0.22
@@ -276,6 +295,7 @@ fill = 1.0
 size = 0.5
 [[kind]]
 id = "appareil"
+cased = true
 texts = ["a photo of an electronic device", "a photo of a game console", "a photo of a computer keyboard", "a photo of a circuit board"]
 fill = 0.5
 size = 0.3
