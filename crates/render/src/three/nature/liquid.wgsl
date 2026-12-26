@@ -701,7 +701,16 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             // part. Un fond de terre moyen, à la profondeur de l'étendue ; recopier un autre endroit
             // de l'image y montrerait les objets deux fois.
             let path = liquid.size.y / max(-down.y, 0.05) + liquid.size.y;
-            body += 0.25 * light * transmission(layer, path);
+            let far_bottom = body + 0.25 * light * transmission(layer, path);
+            // Près d'une berge, le rayon passe derrière elle : ce qui est dessiné juste sous l'eau à
+            // ce pixel, la berge noyée, est alors le vrai fond. Au large, il est trop loin.
+            let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
+            let gap = drawn_at(straight) - here;
+            let bank = textureSampleLevel(background, linear_sampler, straight, 0.0).rgb;
+            let drowned = max(gap, 0.0) * max(v.y, 0.05);
+            let shallow = bank * transmission(layer, max(gap, 0.0) + drowned) + glow(layer, drowned) * light;
+            let reach = 2.0 * path;
+            body = mix(shallow, far_bottom, max(smoothstep(0.5 * reach, reach, gap), step(gap, 0.0)));
         }
         color += body * (1.0 - f);
         // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de

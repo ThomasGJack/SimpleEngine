@@ -29,6 +29,7 @@ mod brain;
 mod cine;
 mod code;
 mod collab;
+mod crash;
 mod deploy;
 mod destruction;
 mod detail;

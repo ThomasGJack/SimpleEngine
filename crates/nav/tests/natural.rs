@@ -473,3 +473,38 @@ fn a_wall_known_only_by_physics_is_a_cover() {
     assert!(found.position.x < -14.3 && !found.low, "{found:?}");
     assert!(found.peek.is_some());
 }
+
+/// Ceux qui arrivent restent sur place, au milieu du passage de ceux qui viennent d'en face.
+#[test]
+fn a_crowd_that_stays_where_it_arrives_lets_the_others_through() {
+    let mut engine = street(200.0, 12.0);
+    let mut seed = 12_345_u64;
+    let mut between = move |a: f32, b: f32| {
+        seed =
+            (seed.wrapping_mul(6_364_136_223_846_793_005)).wrapping_add(1_442_695_040_888_963_407);
+        a + (b - a) * ((seed >> 40) as f32 / (1_u64 << 24) as f32)
+    };
+    for side in [-1.0_f32, 1.0] {
+        for _ in 0..500 {
+            let from = Vec2::new(side * between(8.0, 60.0), between(-5.0, 5.0));
+            let to = Vec2::new(-side * 75.0 + between(-22.0, 22.0), between(-5.0, 5.0));
+            walker(&mut engine, from, to, between(1.2, 1.6));
+        }
+    }
+    assign_ids(&mut engine.world, &engine.registry);
+    let mut seconds = 0;
+    while seconds < 300 && engine.world.resource::<NavWorld>().stats.arrivals < 1000 {
+        engine.run_ticks(20);
+        seconds += 1;
+    }
+    let stats = engine.world.resource::<NavWorld>().stats;
+    let min = closest(&spots(&mut engine));
+    println!(
+        "{} arrivés en {seconds} s, {} abandons, écart {min:.3} m",
+        stats.arrivals, stats.gave_up
+    );
+    assert_eq!(stats.arrivals, 1000, "tout le monde arrive");
+    // Plus de cent quand personne ne s'écartait.
+    assert!(stats.gave_up < 20, "{} blocages de 10 s", stats.gave_up);
+    assert!(min > TOUCH, "chevauchement : {min} m");
+}

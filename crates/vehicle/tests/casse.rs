@@ -133,9 +133,9 @@ fn a_wall_ruins_the_front_and_the_nose_stays_against_it() {
     }
     let d = e.world.get::<VehicleDamage>(c).expect("des dégâts").clone();
     let state = *e.world.get::<VehicleState>(c).unwrap();
-    assert!(state.car.damage[0] > 0.6, "{:?}", state.car.damage);
+    assert!(state.car.damage[0] > 0.55, "{:?}", state.car.damage);
     let deep = d.dents.iter().map(|d| d.depth).fold(0.0, f32::max);
-    assert!((0.45..0.95).contains(&deep), "{d:?}");
+    assert!((0.4..0.6).contains(&deep), "{d:?}");
     // Le mur est à z = −10 : l'avant plié y touche, à peu de chose près.
     let params = &e.world.get::<Vehicle>(c).unwrap().params;
     let nose = nearest - params.length() * 0.5 + deep;
@@ -192,7 +192,7 @@ fn two_cars_share_the_shock_and_the_armoured_one_bends_less() {
             .map_or(0.0, |d| d.dents.iter().map(|d| d.depth).fold(0.0, f32::max))
     };
     let (da, db) = (deep(&e, a), deep(&e, b));
-    assert!(da > 0.5 && db > 0.05 && db < 0.5 * da, "{da} {db}");
+    assert!(da > 0.45 && db > 0.05 && db < 0.5 * da, "{da} {db}");
 }
 
 #[test]

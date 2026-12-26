@@ -823,6 +823,26 @@ impl Viewer<'_> {
                         edit = Some(json!({ "do": "settings", "meters": meters }));
                     }
                 });
+                let id = ui.scope_id().with("patine-depth");
+                let start = open.document.depth * 100.0;
+                let mut depth = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(start);
+                let deepest = open.document.meters * se_patine::document::DEEPEST * 100.0;
+                let slider = ui
+                    .add(
+                        egui::Slider::new(&mut depth, 0.0..=deepest)
+                            .logarithmic(true)
+                            .smallest_positive(0.01)
+                            .suffix(" cm")
+                            .max_decimals(2)
+                            .text("Creux"),
+                    )
+                    .on_hover_text(
+                        "Vrai relief entre le haut des pierres et le fond des joints, visible de près. 0 : aucun.",
+                    );
+                if let Some(depth) = finished(ui, id, &slider, depth) {
+                    let depth = depth.min(deepest) / 100.0;
+                    edit = Some(json!({ "do": "settings", "depth": depth }));
+                }
                 let mut size = open.document.resolution;
                 egui::ComboBox::from_label("finesse")
                     .selected_text(format!("{size} px"))
