@@ -43,8 +43,8 @@ etat = "cours"
 reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
 
 [189]
-etat = "mesure"
-reste = "Remesurer le coût de dix coureurs habillés après la correction de la peau sous le short (1,96 ms avant, 2 demandées)."
+etat = "cours"
+reste = "Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms."
 
 [191]
 etat = "mesure"
