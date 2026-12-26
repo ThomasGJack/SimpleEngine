@@ -2071,5 +2071,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         return scene_out(color, base.a, n, roughness);
     }
     let sunlight = (diffuse + specular * shadow) * scene.light_color.rgb * under;
-    return scene_out_lit(color, sunlight, base.a, n, m, indirect, under);
+    var out = scene_out_lit(color, sunlight, base.a, n, m, indirect, under);
+    // Un métal le dit par un alpha juste au-dessus de 1 : il garde son reflet sous l'eau, un fond
+    // de lac vu de biais le perd, même s'il brille autant (`liquid_copy.wgsl`).
+    out.color.a += select(0.0, 0.0098 * metallic, base.a == 1.0);
+    return out;
 }
