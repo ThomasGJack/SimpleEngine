@@ -192,7 +192,8 @@ fn ai_drives_weather_time_and_season_through_mcp() {
             .sum::<f32>()
             / (img.rgba().len() / 4) as f32
     };
-    assert!(spread(fog) < spread(&shots[0].1) * 0.7);
+    let (veiled, sharp) = (spread(fog), spread(&shots[0].1));
+    assert!(veiled < sharp * 0.7, "brouillard {veiled}, clair {sharp}");
     // Neige : image plus claire.
     let snow = mean(&shots[5].1);
     assert!(snow.iter().sum::<f32>() > mean(&shots[2].1).iter().sum::<f32>());

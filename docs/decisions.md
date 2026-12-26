@@ -171,7 +171,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Hôte | `ScriptHost` stocké comme ressource non-Send, exécuté par le système exclusif `run_scripts` dans la logique à pas fixe | Fonctionne en headless comme en fenêtre |
 | Rechargement | `notify` sur le dossier ; rechargé seulement si le texte change ; en cas d'erreur l'ancienne version reste active | Pas de coupure en cours d'édition |
 | Erreurs | Fichier + ligne extraits du message Luau, une même erreur d'exécution n'est notée qu'une fois | Console lisible, `get_logs` (phase 5) |
-| Boucle infinie | Interruption Luau après 250 ms par appel (`set_budget`) | Un script ne gèle pas le serveur |
+| Boucle infinie | Interruption Luau après 250 ms par appel, 2 s au chargement et dans `on_start` (`set_budget`) | Un script ne gèle pas le serveur |
 | JSON ↔ Luau | Conversion manuelle | `serde_json` utilise `arbitrary_precision`, incompatible avec le serde de `mlua` |
 
 ## MCP (phase 5)

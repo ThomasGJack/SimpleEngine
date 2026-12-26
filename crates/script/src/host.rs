@@ -31,6 +31,11 @@ use crate::{LogLevel, Script, ScriptError, ScriptLogs};
 /// Temps maximal accordé à un appel de script avant de l'interrompre (boucle infinie).
 pub const DEFAULT_TICK_BUDGET: Duration = Duration::from_millis(250);
 
+/// Le chargement d'un script et son `on_start` ont huit fois ce temps : ils préparent la partie et
+/// ne tournent qu'une fois. Coupés par une machine occupée, ils laissaient un jeu en ligne sans
+/// règles (aucun point compté) jusqu'au rechargement du script.
+const START_BUDGET_FACTOR: u32 = 8;
+
 /// Mémoire maximale de la machine Luau (tous les scripts et mods d'un même hôte) : au-delà,
 /// l'allocation échoue avec une erreur de script lisible au lieu de faire tomber le
 /// processus. Surchargeable par [`MEMORY_LIMIT_ENV`] ou [`ScriptHost::set_memory_limit`].
@@ -836,7 +841,7 @@ impl ScriptHost {
 
     fn arm(&self) {
         #[allow(clippy::cast_possible_truncation)]
-        let limit = (self.epoch.elapsed() + self.budget).as_nanos() as u64;
+        let limit = (self.epoch.elapsed() + self.budget * START_BUDGET_FACTOR).as_nanos() as u64;
         self.deadline.store(limit, Ordering::Relaxed);
     }
 
@@ -1620,6 +1625,13 @@ impl ScriptHost {
                     {
                         continue;
                     }
+                    let budget = match &call {
+                        Pending::Fresh(CallKind::Start | CallKind::EntityStart(_), ..)
+                        | Pending::Resume(CallKind::Start | CallKind::EntityStart(_), ..) => {
+                            budget * START_BUDGET_FACTOR
+                        }
+                        _ => budget,
+                    };
                     #[allow(clippy::cast_possible_truncation)]
                     deadline.store(
                         (epoch.elapsed() + budget).as_nanos() as u64,
