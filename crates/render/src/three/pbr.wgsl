@@ -1306,9 +1306,27 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     return Indirect(ambient_diffuse, env);
 }
 
+// Gouttes d'une éclaboussure : au plus une par case de `1 / cells` mètre, à bord net, présente avec
+// la chance `chance` (0 à 1). Chacune tient dans sa case : une seule lecture suffit.
+fn splash_drops(p: vec3<f32>, cells: f32, chance: f32) -> f32 {
+    // Le contour ondule un peu : une goutte de boue n'est pas un disque.
+    let q = p * cells + 0.35 * (vec3<f32>(se_noise(p * cells * 1.7), se_noise(p * cells * 1.7 + vec3<f32>(5.3)), se_noise(p * cells * 1.7 + vec3<f32>(9.7))) - vec3<f32>(0.5));
+    let cell = floor(q);
+    let pick = se_hash(cell);
+    // Beaucoup de petites gouttes, peu de grosses.
+    let size = se_hash(cell + vec3<f32>(17.0, 3.0, 29.0));
+    let radius = mix(0.13, 0.42, size * size * size);
+    let room = 0.48 - radius;
+    let center = vec3<f32>(0.5) + room * (2.0 * vec3<f32>(se_hash(cell + vec3<f32>(1.0, 7.0, 13.0)), se_hash(cell + vec3<f32>(23.0, 5.0, 2.0)), se_hash(cell + vec3<f32>(11.0, 31.0, 19.0))) - vec3<f32>(1.0));
+    let d = distance(fract(q), center);
+    return step(pick, chance) * (1.0 - smoothstep(radius * 0.72, radius, d));
+}
+
 // Masque d'une couche (phase 74) : 0 = absente, 1 = pleine. `p` en coordonnées du modèle,
-// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle.
-fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec2<f32>) -> f32 {
+// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle, puis
+// distance de ses bords à son axe (X, Z),
+// `outward` 1 si la face regarde vers le dehors de l'objet.
+fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec4<f32>, outward: f32) -> f32 {
     let s = max(soft, 0.02);
     // Hauteur relative dans le modèle : 0 en bas, 1 en haut.
     let h = (p.y - extent.x) / max(extent.y - extent.x, 1e-3);
@@ -1333,6 +1351,29 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
         case 5u: {
             let edge = s * 0.5;
             return smoothstep(scale - edge, scale + edge, h + wobble);
+        }
+        // Éclaboussures : serrées près du sol, puis des gouttes de plus en plus rares.
+        case 6u: {
+            let fall = clamp(1.0 - p.y / scale, 0.0, 1.0);
+            // Un voile sale en bas, puis des gouttes : les grosses restent près du sol.
+            let film = smoothstep(0.52, 1.0 + 0.3 * s, fall + 0.7 * (se_fbm(p * 7.0) - 0.5));
+            var mud = 0.96 * film;
+            // Tout à fait douce, la couche n'est qu'un voile (poussière) : pas de gouttes.
+            if s < 0.95 {
+                // Le bord du voile est court et grenu : une boue à demi transparente n'existe pas.
+                let grit = 0.5 * (se_noise(p * 47.0) + se_noise(p * 113.0));
+                mud = 0.97 * smoothstep(0.22, 0.52, mud + 0.4 * (grit - 0.5));
+                // Les projections viennent par gerbes, pas en semis régulier.
+                let gust = smoothstep(0.25, 0.7, se_fbm(p * 3.1 + vec3<f32>(2.0))) * 1.3;
+                let big = splash_drops(p, 17.0, fall * fall * 0.8 * gust);
+                let medium = splash_drops(p + vec3<f32>(3.7), 46.0, fall * 1.4 * gust);
+                let small = splash_drops(p + vec3<f32>(8.1), 120.0, sqrt(fall) * 0.8 * gust);
+                mud = 1.0 - (1.0 - mud) * (1.0 - big) * (1.0 - medium) * (1.0 - 0.9 * small);
+            }
+            // Le dedans de l'objet reste propre : seul ce qui approche de ses bords est touché.
+            let near = abs(p.xz) / max(extent.zw, vec2<f32>(1e-3));
+            let skin = smoothstep(0.62, 0.68, max(near.x, near.y));
+            return outward * skin * mud * smoothstep(0.0, 0.05, fall);
         }
         default: {
             return 1.0;
@@ -1370,18 +1411,36 @@ fn apply_heat(s: ptr<function, Surface>, index: u32, p: vec3<f32>) {
     (*s).emissive += heat_glow(mix(a, b, at - f32(i)));
 }
 
+// Pose une matière mate sur la part `k` d'une surface. Le reflet coloré d'un métal et la couleur
+// mate de la couche s'ajoutent, chacun selon sa part : mélanger couleur et métal séparément
+// donnerait à une boue mince sur une peinture métallisée la couleur de la rouille.
+// Un verre propre n'a pas de couleur mate : seule compte sa part déjà opaque.
+fn cover_matte(s: ptr<function, Surface>, color: vec3<f32>, roughness: f32, k: f32) {
+    let old = (*s).base_color.rgb;
+    let shiny = old * (*s).metallic * (1.0 - k);
+    let solid = clamp((*s).opacity, 0.0, 1.0) * (1.0 - k);
+    let matte = (old * (1.0 - (*s).metallic) * solid + color * k) / max(solid + k, 1e-4);
+    let sum = shiny + matte;
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    (*s).base_color = vec4<f32>(sum, (*s).base_color.a);
+    (*s).metallic = clamp(dot(shiny, luma) / max(dot(sum, luma), 1e-5), 0.0, 1.0);
+    (*s).roughness = mix((*s).roughness, roughness, k);
+    (*s).opacity = solid + k;
+}
+
 // Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
-// quantité. Renvoie la force du vernis (clear coat) qui reste visible en haut de la pile.
-fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
-    var coat = 0.0;
-    let extent = override_extra(index, 8u).xy;
+// quantité. `below` : vernis du modèle, sous la pile. Renvoie la force du vernis (clear coat)
+// qui reste visible en haut : la boue ou la poussière cachent aussi celui du modèle.
+fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, outward: f32, below: f32) -> f32 {
+    var coat = below;
+    let extent = override_extra(index, 8u);
     for (var i = 0u; i < min(count, 4u); i++) {
         let look = override_extra(index, 2u * i);
         let info = override_extra(index, 2u * i + 1u);
         let kind = u32(info.x + 0.5);
         let scale = info.z;
         let soft = info.w;
-        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, extent);
+        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, extent, outward);
         let amount = clamp(look.w, 0.0, 1.0);
         let color = look.rgb;
         let fine = se_noise(p * 37.0 + vec3<f32>(f32(i) * 13.1));
@@ -1409,9 +1468,7 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
                 let up = 0.4 + 0.6 * clamp(n.y, 0.0, 1.0);
                 let k = m * amount * up * 0.7 * (0.75 + 0.5 * se_fbm(p * 9.0));
                 let dust = color * (0.85 + 0.3 * fine);
-                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, dust, clamp(k, 0.0, 1.0)), (*s).base_color.a);
-                (*s).roughness = mix((*s).roughness, 0.95, k);
-                (*s).metallic = mix((*s).metallic, 0.0, k);
+                cover_matte(s, dust, 0.95, clamp(k, 0.0, 1.0));
                 coat = coat * (1.0 - clamp(k * 1.3, 0.0, 1.0));
             }
             // Neige : blanche, mate, quelques paillettes.
@@ -1441,10 +1498,10 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
             }
             // Boue : brune, mate, par taches.
             case 7u: {
-                let k = m * amount * smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m);
-                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (0.8 + 0.4 * fine), k), (*s).base_color.a);
-                (*s).roughness = mix((*s).roughness, 0.9, k);
-                (*s).metallic = mix((*s).metallic, 0.0, k);
+                // Les éclaboussures ont déjà leur dessin de gouttes.
+                let spots = select(smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m), 1.0, u32(info.y + 0.5) == 6u);
+                let k = m * amount * spots;
+                cover_matte(s, color * (0.55 + 0.45 * fine + 0.45 * se_noise(p * 150.0)), 0.9, k);
                 coat = coat * (1.0 - k);
             }
             // Peinture.
@@ -1749,8 +1806,16 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
     let own_step = mat2x3<f32>(dpdx(in.local_pos), dpdy(in.local_pos));
     var curv = 0.0;
+    var outward = 0.0;
     if LAYERS_AND_STYLE {
         curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
+        // Normale de la face dans le repère de l'objet, du côté de sa normale monde.
+        let face = cross(own_step[0], own_step[1]);
+        let side = dot(cross(footprint[0], footprint[1]), in.normal);
+        let away = dot(face.xz, in.local_pos.xz) * sign(side);
+        outward = smoothstep(0.1, 0.5, away / max(length(face) * length(in.local_pos.xz), 1e-12));
+        // Un dessous (bas de porte, bas de caisse) reçoit aussi ce qui vient du sol.
+        outward = max(outward, smoothstep(0.15, 0.5, -face.y * sign(side) / max(length(face), 1e-12)));
     }
     // `base_tex` est échantillonné hors de toute branche : WebGPU (Tint) exige un flot de
     // contrôle uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.
@@ -1855,11 +1920,18 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         }
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
-            let painted = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
-            if !DETAIL || painted > coat {
-                coat = painted;
+            // Boue et poussière bouchent le verre ; ailleurs, l'opacité ne change pas.
+            let clear = s.opacity;
+            let polish = s.roughness;
+            s.opacity = select(1.0, clear, shading == 4u);
+            let top = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv, outward, coat);
+            if !DETAIL || top > coat {
                 coat_roughness = 0.06;
             }
+            coat = top;
+            s.opacity = select(clear, s.opacity, shading == 4u);
+            // Entre les gouttes, le verre reste poli.
+            s.roughness = select(s.roughness, polish, shading == 4u);
         }
         if (extras & 16u) != 0u {
             apply_heat(&s, in.material_index, in.local_pos);
