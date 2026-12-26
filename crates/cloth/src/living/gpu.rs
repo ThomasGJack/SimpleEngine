@@ -9,8 +9,8 @@ use glam::{Mat4, Vec3};
 use se_render::{GpuContext, GpuTimer};
 
 use super::cpu::{
-    APART, CELL, CREASE, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, SPREAD,
-    WAKE, WAKE_REACH, bend_limit, neighbours,
+    APART, CELL, CREASE, DEEPEST, FACING, FAR, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST,
+    SLACK, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -489,6 +489,8 @@ pub struct GpuLoom {
     reading: Arc<std::sync::atomic::AtomicU32>,
     /// Temps de chaque étape, quand on le demande.
     costs: Option<Vec<StageCost>>,
+    /// Étapes sautées, pour savoir ce qu'elles coûtent.
+    left_out: Vec<String>,
 }
 
 /// Sommets qu'un groupe garde dans sa mémoire.
@@ -510,6 +512,7 @@ fn constants(near: u32) -> String {
         ("APART", APART),
         ("FACING", FACING),
         ("PART", PART),
+        ("FAR", FAR),
         ("CREASE", CREASE),
         ("SPREAD", SPREAD),
         ("DEEPEST", DEEPEST),
@@ -520,6 +523,7 @@ fn constants(near: u32) -> String {
         let _ = writeln!(out, "const {name}: f32 = {value:?};");
     }
     let _ = writeln!(out, "const GROUPS_WIDE: u32 = {GROUPS_WIDE}u;");
+    let _ = writeln!(out, "const SEARCH: u32 = {SEARCH}u;");
     let _ = writeln!(out, "const NEAR: u32 = {near}u;");
     out
 }
@@ -630,6 +634,7 @@ impl GpuLoom {
             speeds: Speeds::default(),
             reading: Arc::default(),
             costs: None,
+            left_out: Vec::new(),
         }
     }
 
@@ -814,6 +819,12 @@ impl GpuLoom {
                 None
             }
         }
+    }
+
+    /// Saute les étapes de ces noms jusqu'au prochain appel. Bancs : l'horodatage de chaque étape ne
+    /// dit pas toujours vrai, le temps qu'une image gagne sans elle, si.
+    pub fn leave_out(&mut self, stages: &[&str]) {
+        self.left_out = stages.iter().map(|s| (*s).to_string()).collect();
     }
 
     /// Relève désormais le temps de chaque étape. Bancs : chaque image attend la carte.
@@ -1176,6 +1187,9 @@ impl GpuLoom {
             });
             let mut current = None;
             for (stage, settings, blocks, output) in &plan.steps {
+                if self.skips(*stage) {
+                    continue;
+                }
                 if current != Some(*stage) {
                     let k = STAGES.iter().position(|(s, _)| s == stage).unwrap_or(0);
                     pass.set_pipeline(&self.pipelines[k]);
@@ -1203,6 +1217,11 @@ impl GpuLoom {
             read();
         }
         let _ = gpu.device.poll(wgpu::PollType::Poll);
+    }
+
+    fn skips(&self, stage: Stage) -> bool {
+        let name = STAGES.iter().find(|(s, _)| *s == stage).map(|(_, n)| *n);
+        !self.left_out.is_empty() && self.left_out.iter().any(|n| Some(n.as_str()) == name)
     }
 
     /// Joue les étapes une à une, chacune entre deux horodatages, et attend leurs temps.

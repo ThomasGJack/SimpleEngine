@@ -12,6 +12,31 @@ use se_render::GpuContext;
 /// Pas d'une image à 60 images par seconde.
 const STEPS: u32 = 15;
 
+/// Images relevées sans chaque étape.
+const REPEATS: usize = 15;
+
+/// Étapes retirées ensemble.
+const WITHOUT: [(&str, &[&str]); 6] = [
+    ("prévoir", &["predict"]),
+    ("tendre", &["tighten", "tighten_near"]),
+    ("séparer", &["hold_apart"]),
+    ("chercher les voisins", &["look_around"]),
+    (
+        "aucun pas",
+        &["predict", "tighten", "tighten_near", "hold_apart"],
+    ),
+    ("rien d'autre que les pas", &NOT_STEPS),
+];
+
+const NOT_STEPS: [&str; 6] = [
+    "pose_body",
+    "pose_piece",
+    "clear",
+    "insert_seeds",
+    "insert_cloth",
+    "look_around",
+];
+
 fn main() -> Result<()> {
     let args: Vec<usize> = (std::env::args().skip(1))
         .map(|a| {
@@ -60,8 +85,36 @@ fn main() -> Result<()> {
         middle(|t| t.1),
         middle(|t| t.0)
     );
+    // Ce que gagne une image à qui il manque une étape ; trois images entières entre deux pour que
+    // le tissu revienne à lui.
+    let mut n = images;
+    for (name, stages) in WITHOUT {
+        let mut found = Vec::new();
+        for _ in 0..REPEATS {
+            loom.leave_out(&[]);
+            for k in 0..3 {
+                advance(&mut loom, n + k);
+            }
+            let whole = advance(&mut loom, n + 3).1;
+            loom.leave_out(stages);
+            let less = advance(&mut loom, n + 4).1;
+            found.push((whole, less));
+            n += 5;
+        }
+        let half = |of: fn(&(f64, f64)) -> f64| {
+            let mut all: Vec<f64> = found.iter().map(of).collect();
+            all.sort_by(f64::total_cmp);
+            all[all.len() / 2]
+        };
+        println!(
+            "    sans {name:28} {:.3} ms au lieu de {:.3}",
+            half(|t| t.1),
+            half(|t| t.0)
+        );
+    }
+    loom.leave_out(&[]);
     loom.profile(true);
-    advance(&mut loom, images);
+    advance(&mut loom, n);
     for c in loom.costs().context("carte sans horodatage")? {
         println!(
             "    {:13} {:8.3} ms, {:4} lancements, {:6} groupes",

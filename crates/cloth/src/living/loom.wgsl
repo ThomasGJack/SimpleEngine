@@ -691,6 +691,27 @@ fn walk_cloth(p: vec3<f32>, face: u32, mesh: u32, base: u32) -> Close {
     return out;
 }
 
+/// Pendant un pas, loin de tout contact, chercher parmi les voisins un pas sur SEARCH suffit.
+fn follow_skin(p: vec3<f32>, face: u32, body: u32, t: f32) -> Close {
+    if pass_.step % SEARCH != 0u {
+        let at = recs[body + B_FACES] + face * 3u;
+        let c = nearest(
+            p, skin_at(body, data[at], t), skin_at(body, data[at + 1u], t), skin_at(body, data[at + 2u], t),
+        );
+        if distance(p, c.at) > FAR { return Close(face, c.at, c.bary); }
+    }
+    return walk_skin(p, face, body, t);
+}
+
+fn follow_cloth(p: vec3<f32>, face: u32, mesh: u32, base: u32) -> Close {
+    if pass_.step % SEARCH != 0u {
+        let ids = panel_ids(mesh, face);
+        let c = nearest(p, state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
+        if distance(p, c.at) > FAR { return Close(face, c.at, c.bary); }
+    }
+    return walk_cloth(p, face, mesh, base);
+}
+
 fn rub(slide: vec3<f32>, normal: vec3<f32>, push: f32, grip: f32) -> vec3<f32> {
     let along = slide - normal * dot(slide, normal);
     let size = length(along);
@@ -710,7 +731,7 @@ struct Neighbour {
 fn against(p: vec3<f32>, face: u32, other: u32, own: u32) -> Neighbour {
     let mesh = mesh_now(other);
     let base = slot(other, S_P, 0u);
-    let c = walk_cloth(p, face, mesh, base);
+    let c = follow_cloth(p, face, mesh, base);
     let ids = panel_ids(mesh, c.face);
     let a = state[base + ids.x].xyz;
     let n = cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a);
@@ -763,7 +784,7 @@ struct Touch {
 };
 
 fn feel(p: vec3<f32>, face: u32, body: u32, thickness: f32) -> Touch {
-    let c = walk_skin(p, face, body, pass_.to_t);
+    let c = follow_skin(p, face, body, pass_.to_t);
     let at = recs[body + B_FACES] + c.face * 3u;
     let ids = vec3(data[at], data[at + 1u], data[at + 2u]);
     let cap = recs[body + B_CAP];
