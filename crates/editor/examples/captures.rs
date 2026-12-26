@@ -184,6 +184,7 @@ fn stroll(shots: &Shots, path: &str) -> Result<()> {
     editor.state.selected = None;
     let rect = editor.ui.viewport_rect;
     let center = rect.center();
+    println!("vue : {rect:?}");
     let mut film = Film {
         editor,
         out: std::io::BufWriter::new(std::fs::File::create(path)?),
@@ -199,33 +200,36 @@ fn stroll(shots: &Shots, path: &str) -> Result<()> {
     let left = egui::PointerButton::Primary;
     let still = (None, None);
     part(&mut film, "départ", 12, center, still)?;
-    let at = center + egui::vec2(110.0, 20.0);
+    let at = center + egui::vec2(60.0, -55.0);
     part(
         &mut film,
         "clic droit : regarder",
-        30,
+        36,
         at,
         (Some(right), None),
     )?;
     let walk = (Some(right), Some(egui::Key::W));
-    let at = at - egui::vec2(80.0, 10.0);
-    part(&mut film, "clic droit + Z : avancer", 45, at, walk)?;
+    let at = at + egui::vec2(-90.0, 0.0);
+    part(&mut film, "clic droit + Z : avancer", 34, at, walk)?;
     let back = (Some(right), Some(egui::Key::S));
-    part(&mut film, "clic droit + S : reculer", 45, at, back)?;
-    let at = center - egui::vec2(150.0, 0.0);
-    part(
-        &mut film,
-        "glisser dans le vide : tourner",
-        40,
-        at,
-        (Some(left), None),
-    )?;
+    part(&mut film, "clic droit + S : reculer", 42, at, back)?;
     let chest = film.crate_on_screen()?;
-    part(&mut film, "vers la caisse", 14, chest, still)?;
+    part(&mut film, "vers la caisse", 16, chest, still)?;
     film.editor
         .click_at(chest, left, 2)
         .map_err(|e| anyhow!(e))?;
-    part(&mut film, "double-clic : aller à l'objet", 30, chest, still)?;
+    part(&mut film, "double-clic : aller à l'objet", 36, chest, still)?;
+    // Le vide, au-dessus de l'objet.
+    let empty = center - egui::vec2(0.0, 0.4 * rect.height());
+    part(&mut film, "vers le vide", 10, empty, still)?;
+    let at = empty + egui::vec2(170.0, 0.0);
+    part(
+        &mut film,
+        "glisser dans le vide : tourner",
+        50,
+        at,
+        (Some(left), None),
+    )?;
     for name in ["Vue du dessus", "Tout voir"] {
         let widget = film.editor.widgets().iter().find(|w| w.label == name);
         let at = widget.context("bouton absent")?.rect.center();
@@ -267,22 +271,27 @@ impl Film {
         Ok(())
     }
 
-    fn crate_on_screen(&self) -> Result<Pos2> {
-        let view = &self.editor.viewport;
+    /// Objet proche du milieu de la vue que rien ne cache.
+    fn crate_on_screen(&mut self) -> Result<Pos2> {
         let rect = self.editor.ui.viewport_rect;
-        view.last_models
-            .iter()
-            .filter_map(|(_, model)| {
-                let corners = model.corners();
-                let small = (corners[7] - corners[0]).length() < 2.5;
-                let at = view.project(rect, (corners[0] + corners[7]) * 0.5)?;
-                (small && rect.shrink(80.0).contains(at)).then_some(at)
-            })
-            .min_by(|a, b| {
-                let far = |p: &Pos2| p.distance(rect.center());
-                far(a).total_cmp(&far(b))
-            })
-            .context("aucun objet à l'écran")
+        let boxes = self.editor.viewport.last_models.clone();
+        let mut found: Vec<Pos2> = Vec::new();
+        for (id, model) in &boxes {
+            let corners = model.corners();
+            let size = (corners[7] - corners[0]).length();
+            let middle = (corners[0] + corners[7]) * 0.5;
+            let Some(at) = self.editor.viewport.project(rect, middle) else {
+                continue;
+            };
+            let ray = self.editor.viewport.ray(rect, at);
+            let first = self.editor.state.pick_solid(&boxes, ray).map(|(id, _)| id);
+            if (0.5..4.0).contains(&size) && rect.shrink(40.0).contains(at) && first == Some(*id) {
+                found.push(at);
+            }
+        }
+        let far = |p: &Pos2| p.distance(rect.center());
+        let nearest = found.into_iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        nearest.context("aucun objet à l'écran")
     }
 }
 

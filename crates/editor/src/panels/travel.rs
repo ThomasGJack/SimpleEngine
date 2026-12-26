@@ -318,7 +318,7 @@ impl Viewer<'_> {
         if by != Vec3::ZERO
             && let Some(orbit) = &mut self.viewport.orbit
         {
-            let pace = (orbit.distance * 0.7).clamp(2.0, 60.0);
+            let pace = (orbit.distance * 0.35).clamp(3.0, 40.0);
             let [right, up, forward] = orbit.axes();
             // Aux flèches seules, on marche à plat : la vue ne s'enfonce pas dans le sol.
             let (up, forward) = if looking {
