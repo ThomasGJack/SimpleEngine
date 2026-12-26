@@ -556,7 +556,7 @@ impl Sweep {
                     "surface de la gomme (°C)",
                     "adhérence",
                     plot(10.0, 130.0, &read),
-                    along(48.0, 125.0).map(|t| [t, law(t)]).collect(),
+                    along(58.0, 118.0).map(|t| [t, law(t)]).collect(),
                     "205/65 R15, 4 000 N, 60 km/h : Sensors 2022, 22, 6380, équation 8",
                 )
             }
@@ -679,8 +679,12 @@ mod tests {
         };
         let run = heat_up(&p, &at, 20.0, 1.0);
         let (first, last) = (run[0], run[run.len() - 1]);
-        // L'essai publié part de 0,7 à froid et finit vers 1,05 : même hausse.
-        close(last.grip / first.grip, 1.05 / 0.7, 0.15, "hausse");
+        // Du bitume ordinaire (0,9) au sommet mesuré (1,1), que la gomme atteint presque.
+        close(last.grip / first.grip, 1.08 / 0.9, 0.05, "hausse");
+        for h in run.iter().filter(|h| h.warmth.skin > 60.0) {
+            let law = (2.1 - ((h.warmth.skin - 88.0) / 50.0).cosh()) / 1.1;
+            close(h.grip / last.grip, law, 0.05, "adhérence à chaud");
+        }
         assert!(last.warmth.skin > last.warmth.core + 30.0);
     }
 

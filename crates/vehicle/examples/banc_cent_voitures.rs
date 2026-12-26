@@ -19,7 +19,7 @@ const NEAR: u64 = 20;
 
 /// Millisecondes par tick, et empreinte de l'état final : elle ne doit pas changer avec le nombre
 /// de fils de calcul.
-fn run(name: &str, hills: bool, parked: bool, shaped: bool) -> Result<(), Box<dyn Error>> {
+fn run(name: &str, [hills, parked, shaped, measured]: [bool; 4]) -> Result<(), Box<dyn Error>> {
     let mut engine = Engine::new(20.0)?;
     se_vehicle::install(&mut engine)?;
     let ground = if hills {
@@ -27,7 +27,10 @@ fn run(name: &str, hills: bool, parked: bool, shaped: bool) -> Result<(), Box<dy
     } else {
         SimpleGround::flat()
     };
-    let params = VehicleParams::RealCar(RealCarParams::preset("berline")?);
+    let params = VehicleParams::RealCar(RealCarParams {
+        tyre_measured: f32::from(measured),
+        ..RealCarParams::preset("berline")?
+    });
     engine.world.insert_resource(SimLodConfig::default());
     engine.world.spawn((SimViewer {}, Transform3d::IDENTITY));
     let mut cars = Vec::new();
@@ -117,14 +120,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Un numéro n'en lance qu'un, pour un profil.
     let only: Option<usize> = std::env::args().nth(1).map(|a| a.parse()).transpose()?;
     let cases = [
-        ("roulent, sol plat", false, false, true),
-        ("roulent, collines", true, false, true),
-        ("garées", false, true, true),
-        ("roulent, sans modèle", false, false, false),
+        ("roulent, sol plat", [false, false, true, false]),
+        ("roulent, collines", [true, false, true, false]),
+        ("garées", [false, true, true, false]),
+        ("roulent, sans modèle", [false, false, false, false]),
+        ("sol plat, pneus mesurés", [false, false, true, true]),
+        ("collines, pneus mesurés", [true, false, true, true]),
+        ("garées, pneus mesurés", [false, true, true, true]),
     ];
-    for (i, (name, hills, parked, shaped)) in cases.into_iter().enumerate() {
+    for (i, (name, case)) in cases.into_iter().enumerate() {
         if only.is_none_or(|o| o == i) {
-            run(name, hills, parked, shaped)?;
+            run(name, case)?;
         }
     }
     Ok(())

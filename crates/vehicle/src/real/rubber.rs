@@ -194,8 +194,10 @@ pub struct Effort {
 const BEST: f32 = 88.0;
 const SPREAD: f32 = 50.0;
 const MOST: f32 = 1.1;
-/// Adhérence au départ de cet essai, pneu froid : la formule n'est pas prolongée en dessous.
-const COLD: f32 = 0.7;
+/// Adhérence d'un pneu ordinaire sur bitume sec, haut de la fourchette publiée (0,8 à 0,9, Wong) :
+/// la formule n'est pas prolongée en dessous. Son essai, sur tapis roulant, part de 0,7 à froid :
+/// aucune voiture en bon état ne freine aussi mal sur une vraie route.
+const COLD: f32 = 0.9;
 
 /// Adhérence d'une gomme à `skin` °C, relative à la meilleure.
 #[must_use]
@@ -260,6 +262,9 @@ const SKIN_OUT: (f32, f32) = (8.0, 2.16);
 const SIDE_OUT: (f32, f32) = (6.0, 0.72);
 /// Part de la chaleur du glissement qui reste dans le pneu ; la route prend l'autre.
 const KEPT: f32 = 0.5;
+/// Au-delà, la gomme fond et part en fumée avec sa chaleur ; plus rien ne reste à la seconde (°C).
+/// Choix, sans mesure en face.
+const MELTS: (f32, f32) = (150.0, 260.0);
 
 /// Températures (°C) d'un pneu : surface, cœur, air enfermé.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -299,7 +304,7 @@ impl Warmth {
         let skin = settle(
             self.skin,
             SKIN_HEAT * area,
-            KEPT * e.slip,
+            KEPT * e.slip * ((MELTS.1 - self.skin) / (MELTS.1 - MELTS.0)).clamp(0.0, 1.0),
             [(out, outside), (through, self.core), (0.0, 0.0)],
         );
         let core = settle(
