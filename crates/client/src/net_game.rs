@@ -1165,6 +1165,21 @@ impl NetSession {
         world.insert_resource(se_core::Tick(tick.max(0.0) as u64));
         world.insert_resource(se_core::FixedStep((1.0 / rate) as f32));
         world.insert_resource(crate::flag_view::DisplayClock(tick / rate));
+        // La voiture conduite est montrée en avance sur les autres.
+        let own = self
+            .net
+            .control()
+            .and_then(|c| self.net.mirror_entity(c.state.net_id))
+            .zip(self.net.predicted_tick());
+        match own {
+            Some((entity, now)) => world.insert_resource(crate::damage_view::OwnCar {
+                entity,
+                ahead: ((now - tick) / rate).max(0.0),
+            }),
+            None => {
+                world.remove_resource::<crate::damage_view::OwnCar>();
+            }
+        }
     }
 
     /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient

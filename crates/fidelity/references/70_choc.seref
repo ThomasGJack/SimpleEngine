@@ -6,39 +6,183 @@ sheet = "docs/references-calculees/docs/12_choc.md"
 
 [[line]]
 id = "pic"
-title = "Mur à 56 km/h : décélération la plus forte"
+title = "Mur à 50 km/h : décélération la plus forte"
 expected = 38.0
 accept = [28.0, 48.0]
 unit = "g"
 source = "essais réels de la fiche 12"
-phase = 187
+probe = "crash"
+measure = "berline/wall_50/peak_deceleration"
 
 [[line]]
 id = "instant"
-title = "Mur à 56 km/h : instant du pic"
+title = "Mur à 50 km/h : instant du pic"
 expected = 51.0
 accept = [40.0, 62.0]
 unit = "ms"
 source = "essais réels de la fiche 12"
-phase = 187
+probe = "crash"
+measure = "berline/wall_50/peak_time"
 
 [[line]]
 id = "duree"
-title = "Mur à 56 km/h : durée du choc"
+title = "Mur à 50 km/h : durée du choc"
 expected = 98.0
 accept = [83.0, 113.0]
 unit = "ms"
 source = "essais réels de la fiche 12"
-phase = 187
+probe = "crash"
+measure = "berline/wall_50/pulse_duration"
+
+[[line]]
+id = "vitesse"
+title = "Mur à 50 km/h : changement de vitesse"
+expected = 56.5
+unit = "km/h"
+tolerance = "10 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_50/speed_change"
 
 [[line]]
 id = "restitution"
-title = "Mur à 56 km/h : restitution"
+title = "Mur à 50 km/h : restitution"
 expected = 0.12
 accept = [0.1, 0.22]
 unit = ""
 source = "essais réels de la fiche 12"
-phase = 187
+probe = "crash"
+measure = "berline/wall_50/rebound"
+
+[[line]]
+id = "arriere"
+title = "Mur à 50 km/h : déplacement derrière le pied milieu"
+expected = 0.0
+accept = [0.0, 0.01]
+unit = "m"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_50/moved_behind_pillar"
+
+[[line]]
+id = "energie"
+title = "Mur à 50 km/h : énergie retrouvée dans la tôle, les pièces et le sol"
+expected = 1.0
+unit = ""
+tolerance = "5 %"
+source = "conservation de l'énergie"
+probe = "crash"
+measure = "berline/wall_50/energy_accounted"
+
+[[line]]
+id = "mur-c1"
+title = "Mur à 56 km/h : enfoncement au point C1"
+expected = 0.37
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_56/crush_c1"
+
+[[line]]
+id = "mur-c2"
+title = "Mur à 56 km/h : enfoncement au point C2"
+expected = 0.47
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_56/crush_c2"
+
+[[line]]
+id = "mur-c3"
+title = "Mur à 56 km/h : enfoncement au point C3"
+expected = 0.45
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_56/crush_c3"
+
+[[line]]
+id = "mur-c4"
+title = "Mur à 56 km/h : enfoncement au point C4"
+expected = 0.44
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_56/crush_c4"
+
+[[line]]
+id = "mur-c5"
+title = "Mur à 56 km/h : enfoncement au point C5"
+expected = 0.42
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_56/crush_c5"
+
+[[line]]
+id = "mur-c6"
+title = "Mur à 56 km/h : enfoncement au point C6"
+expected = 0.34
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/wall_56/crush_c6"
+
+[[line]]
+id = "porte-221"
+title = "Poteau de côté : enfoncement de la porte à 221 mm du sol"
+expected = 0.305
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/pole_side_32/crush_door_221mm"
+
+[[line]]
+id = "porte-493"
+title = "Poteau de côté : enfoncement de la porte à 493 mm du sol"
+expected = 0.318
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/pole_side_32/crush_door_493mm"
+
+[[line]]
+id = "porte-594"
+title = "Poteau de côté : enfoncement de la porte à 594 mm du sol"
+expected = 0.33
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/pole_side_32/crush_door_594mm"
+
+[[line]]
+id = "porte-895"
+title = "Poteau de côté : enfoncement de la porte à 895 mm du sol"
+expected = 0.293
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/pole_side_32/crush_door_895mm"
+
+[[line]]
+id = "porte-vitre"
+title = "Poteau de côté : enfoncement en haut de la vitre"
+expected = 0.101
+unit = "m"
+tolerance = "20 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/pole_side_32/crush_window_top"
 
 [[line]]
 id = "poteau-g"
@@ -47,7 +191,18 @@ expected = 17.5
 unit = "g"
 tolerance = "25 %"
 source = "essais réels de la fiche 12"
-phase = 187
+probe = "crash"
+measure = "berline/pole_side_32/peak_deceleration"
+
+[[line]]
+id = "poteau-instant"
+title = "Poteau de côté : instant du pic"
+expected = 34.0
+unit = "ms"
+tolerance = "25 %"
+source = "essais réels de la fiche 12"
+probe = "crash"
+measure = "berline/pole_side_32/peak_time"
 
 [[line]]
 id = "poteau-rebond"
@@ -56,4 +211,5 @@ expected = 0.169
 accept = [0.12, 0.22]
 unit = ""
 source = "essais réels de la fiche 12"
-phase = 187
+probe = "crash"
+measure = "berline/pole_side_32/rebound"

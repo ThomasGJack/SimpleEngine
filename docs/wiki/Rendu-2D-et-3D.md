@@ -56,6 +56,8 @@ Le moteur lit les modèles `.glb`, le format que Blender exporte directement. Gl
 
 Un modèle Blender garde toutes ses images : couleur, relief, rugosité et métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe. Branche-les sur le nœud *Principled BSDF*, puis exporte en *glTF Binary*. Ce qui n'est pas affiché (velouté, irisation, images du vernis) est signalé dans la console, et l'IA le voit avec `inspect_model`.
 
+Un sol ou un mur peut aussi avoir un [vrai creux](Creer-des-matieres#du-vrai-creux) entre ses pierres.
+
 La lumière a sa propre page : [Lumière](Lumiere).
 
 ## Les matériaux

@@ -29,7 +29,7 @@ use crate::damage::crush::absorbed;
 use crate::damage::{Crash, crushed};
 use crate::ground::{AtLevel, Ground, Wall, water_depth};
 use crate::hull::{Placed, VehicleHull};
-use crate::impact::hit_wall;
+use crate::impact::{Obstacle, approach as approach_of, hit_wall};
 use crate::land::drive::{step_bike, step_train};
 use crate::land::trailer::Trailer;
 use crate::machine::Core;
@@ -117,8 +117,9 @@ pub fn step_hull(
         crash_on_walls(params, state, &mut next, ground);
     } else if params.kind() != VehicleKind::Train {
         // Un train reste sur sa voie, tracée hors des murs.
-        let met = stop_at_walls(params, hull, state, &mut next, ground);
-        hit_walls(params, hull, &mut next, met, ground);
+        let met = stop_at_walls(params, hull, state, &mut next, ground)
+            .map(|(share, wall)| ((1.0 - share) * dt, wall));
+        hit_walls(params, hull, &mut next, met, dt, ground);
     }
     next.placed_from(origin)
 }
@@ -185,18 +186,32 @@ fn lose_speed_into(state: &mut VehicleState, normal: Vec2) -> f32 {
     (-into).max(0.0)
 }
 
-/// Un mur arrête le véhicule au point `at` : vitesse perdue, dégâts, tôle à plier. La face
-/// touchée reste contre le mur : la caisse avance de ce que la tôle vient de perdre.
+/// Un mur arrête le véhicule : vitesse perdue, dégâts, tôle à plier. La face touchée reste
+/// contre le mur : la caisse avance de ce que la tôle vient de perdre. `late` : temps entre le
+/// contact et la fin du pas (s).
 fn meet_wall(
     params: &VehicleParams,
+    hull: &VehicleHull,
     state: &mut VehicleState,
-    at: Vec2,
-    normal: Vec2,
+    wall: Wall,
+    late: f32,
     ground: &dyn Ground,
 ) {
-    let (energy, jolt) = if params.breaks() {
+    let (at, normal) = (wall.at, wall.push.normalize_or_zero());
+    let mut crash = if params.breaks() {
+        // Appuyée contre le mur, la voiture n'en cherche pas les bords à chaque pas.
+        let reach = if approach_of(params, state, at, normal) > NOTED_JOLT {
+            obstacle(at, normal, ground)
+        } else {
+            (-2.0, 2.0)
+        };
         let before = crushed(params, state);
-        let hit = hit_wall(params, state, at, normal);
+        let wall = Obstacle {
+            point: at,
+            normal,
+            reach,
+        };
+        let mut hit = hit_wall(params, state, hull.bounds(), wall);
         let after = crushed(params, state);
         let (ahead, _) = heading(state.yaw);
         let facing = -(ahead.x * normal.x + ahead.z * normal.y);
@@ -204,38 +219,50 @@ fn meet_wall(
             (after.0 - before.0) * facing.max(0.0) + (after.1 - before.1) * (-facing).max(0.0);
         state.position.x -= normal.x * lost;
         state.position.z -= normal.y * lost;
-        hit
+        if let Some(told) = &mut hit.told {
+            told.late = late;
+        }
+        Crash {
+            energy: hit.energy,
+            jolt: hit.jolt,
+            reach,
+            closing: hit.closing,
+            told: hit.told,
+            ..Crash::default()
+        }
     } else {
         let lost = lose_speed_into(state, normal);
-        (absorbed(lost, 1.0 / params.mass().max(1.0)), lost)
+        Crash {
+            energy: absorbed(lost, 1.0 / params.mass().max(1.0)),
+            jolt: lost,
+            closing: lost,
+            ..Crash::default()
+        }
     };
-    if let Some(log) = ground.crash_log()
-        && jolt > NOTED_JOLT
-    {
-        log.push(wall_crash(state, at, normal, (energy, jolt), ground));
+    let Some(log) = ground.crash_log().filter(|_| crash.jolt > NOTED_JOLT) else {
+        return;
+    };
+    if crash.told.is_none() {
+        crash.reach = obstacle(at, normal, ground);
     }
+    let back = state.rotation().inverse();
+    crash.at = back * (Vec3::new(at.x, state.position.y, at.y) - state.position);
+    crash.push = back * Vec3::new(normal.x, 0.0, normal.y);
+    log.push(crash);
 }
 
-/// Choc noté dans le repère du véhicule, avec la largeur de l'obstacle autour du contact.
-fn wall_crash(
-    state: &VehicleState,
-    at: Vec2,
-    normal: Vec2,
-    (energy, jolt): (f32, f32),
-    ground: &dyn Ground,
-) -> Crash {
-    /// Pas et portée de la recherche des bords de l'obstacle (m).
+/// Bouts d'un obstacle à gauche et à droite du contact (m), le long de la face touchée : dans
+/// le même sens que les bandes de tôle ([`crate::damage::crush::Strips`]).
+fn obstacle(at: Vec2, normal: Vec2, ground: &dyn Ground) -> (f32, f32) {
+    /// Pas et portée de la recherche (m).
     const STEP: f32 = 0.12;
     const FAR: usize = 20;
-    let back = state.rotation().inverse();
-    let push = back * Vec3::new(normal.x, 0.0, normal.y);
-    // Même sens que la bande de l'enfoncement (`strike::dent_of`).
     let side = Vec3::new(normal.x, 0.0, normal.y).cross(Vec3::Y);
     let side = Vec2::new(side.x, side.z);
     let solid = |s: f32| {
         [0.08, 0.3].into_iter().any(|deep| {
             let p = at + side * s - normal * deep;
-            ground.push_out(p, 0.04).distance_squared(p) > 1e-8
+            ground.push_out(p, 0.01).distance_squared(p) > 1e-8
         })
     };
     let edge = |way: f32| {
@@ -249,16 +276,19 @@ fn wall_crash(
                 break;
             }
         }
-        way * (last + 0.5 * STEP)
+        // Le bord exact, au centimètre : un poteau est plus étroit qu'un pas.
+        let mut out = last + STEP;
+        for _ in 0..4 {
+            let middle = 0.5 * (last + out);
+            if solid(way * middle) {
+                last = middle;
+            } else {
+                out = middle;
+            }
+        }
+        way * out
     };
-    Crash {
-        at: back * (Vec3::new(at.x, state.position.y, at.y) - state.position),
-        push,
-        energy,
-        jolt,
-        reach: (edge(-1.0), edge(1.0)),
-        band: None,
-    }
+    (edge(-1.0), edge(1.0))
 }
 
 /// Changement de vitesse (m/s) sous lequel un frottement ne compte pas comme un choc.
@@ -285,15 +315,15 @@ const BITE: (f32, f32, f32) = (0.02, 0.12, 0.008);
 const TURN_STEP: f32 = 0.15;
 
 /// Un véhicule rapide franchit plusieurs mètres par pas : sa caisse est balayée sur tout le
-/// trajet pour qu'elle ne passe pas à travers un mur mince (phase 114). Renvoie le mur
-/// rencontré.
+/// trajet pour qu'elle ne passe pas à travers un mur mince (phase 114). Renvoie la part du
+/// trajet parcourue et le mur rencontré.
 fn stop_at_walls(
     params: &VehicleParams,
     hull: &VehicleHull,
     before: &VehicleState,
     next: &mut VehicleState,
     ground: &dyn Ground,
-) -> Option<Wall> {
+) -> Option<(f32, Wall)> {
     let delta = next.position - before.position;
     let length = Vec2::new(delta.x, delta.z).length();
     let mut met = None;
@@ -306,7 +336,7 @@ fn stop_at_walls(
         let share = (fraction + bite / length).min(1.0);
         next.position.x = before.position.x + delta.x * share;
         next.position.z = before.position.z + delta.z * share;
-        met = Some(wall);
+        met = Some((fraction, wall));
     }
     // Une voiture en toupie balaie large : ses bouts vont plus vite qu'elle.
     let turn = wrap_angle(next.yaw - before.yaw);
@@ -318,7 +348,7 @@ fn stop_at_walls(
         there.yaw = wrap_angle(before.yaw + turn * t);
         if let Some(wall) = ground.touch(&placed(params, hull, &there)) {
             (next.position, next.yaw) = (there.position, there.yaw);
-            return Some(wall);
+            return Some((t, wall));
         }
     }
     met
@@ -344,15 +374,18 @@ fn crash_on_walls(
 }
 
 /// Murs (phase 65) : la caisse est repoussée hors des obstacles de [`Ground::touch`] et perd
-/// la vitesse qui l'y enfonçait. `met` : mur rencontré pendant le trajet.
+/// la vitesse qui l'y enfonçait. `met` : mur rencontré pendant le trajet, et le temps qui
+/// restait alors dans le pas `dt`.
 fn hit_walls(
     params: &VehicleParams,
     hull: &VehicleHull,
     state: &mut VehicleState,
-    met: Option<Wall>,
+    met: Option<(f32, Wall)>,
+    dt: f32,
     ground: &dyn Ground,
 ) {
-    let mut met = met;
+    let late = met.map_or(0.5 * dt, |m| m.0);
+    let mut met = met.map(|m| m.1);
     // Un coin entre deux murs demande quelques passes.
     for _ in 0..4 {
         let found = ground.touch(&placed(params, hull, state));
@@ -365,13 +398,7 @@ fn hit_walls(
             state.position.x += wall.push.x;
             state.position.z += wall.push.y;
         }
-        meet_wall(
-            params,
-            state,
-            wall.at,
-            wall.push.normalize_or_zero(),
-            ground,
-        );
+        meet_wall(params, hull, state, wall, late, ground);
         if found.is_none() {
             break;
         }

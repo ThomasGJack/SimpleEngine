@@ -36,6 +36,7 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod floors;
 mod furniture;
 mod gltf_material;
 mod hlod;
@@ -148,8 +149,9 @@ pub use pipelines::ShaderCount;
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode, MotionBlur, Myriade,
-    PostSettings, Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect,
-    SkyVault, Ssao, Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    PostSettings, Quality, RayTracingSettings, Reflections, Relief, ShadowFilter, Shadows,
+    SimpleEffect, SkyVault, Ssao, Ssr, Streaming, Tonemap, Transparency, TransparencyMode,
+    Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use rain::{MAX_WET_WHEELS, WetWheel};

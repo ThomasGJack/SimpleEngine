@@ -4,6 +4,7 @@ use std::sync::{Mutex, PoisonError, Weak};
 
 use super::*;
 use crate::texture::{ImageKey, MapRole};
+use crate::three::floors::Floors;
 use crate::three::{
     AverageMaterial, MaterialData, MaterialMaps, MaterialOverride, MeshData, ShadingModel,
     TextureMap,
@@ -56,7 +57,7 @@ impl MaterialUniform {
         let textured = f32::from(u8::from(m.base_color_texture.is_some()));
         Self {
             base_color: m.base_color,
-            emissive: [r, g, b, 0.0],
+            emissive: [r, g, b, maps.hollow()],
             params: [average.metallic, average.roughness, textured, maps.ground],
             factors: [
                 m.metallic,
@@ -151,6 +152,8 @@ pub(super) struct GpuMesh {
     pub(super) skin: Option<wgpu::Buffer>,
     /// Tangentes et couleurs des sommets ; `None` : matière simple.
     pub(super) detail: Option<wgpu::Buffer>,
+    /// Matière au relief creusé ([`MaterialMaps::hollow`]).
+    pub(super) relief: bool,
     /// Dessiné avec les transparents (verre ou matière mélangée du modèle).
     pub(super) see_through: bool,
     /// Matière découpée par l'alpha de sa texture.
@@ -202,6 +205,8 @@ pub(super) struct GpuModel {
     pub(super) morph_names: Vec<String>,
     pub(super) materials: Vec<wgpu::BindGroup>,
     pub(super) bounds: (Vec3, Vec3),
+    /// Sols du modèle, pour ne pas poser la sonde de réflexion dessous.
+    pub(super) floors: Option<Floors>,
     /// Sommets écrits à chaque image par un calcul (tissu simulé).
     pub(super) live: bool,
     /// Le modèle remplit sa boîte (voir [`ModelData::fills_its_box`]).
@@ -275,6 +280,8 @@ pub struct ModelPrep {
     lods: Vec<LodLevel>,
     /// Phase 70 : champ de distance (scène simplifiée de Lueur).
     field: Option<MeshField>,
+    /// Sols du modèle (place de la sonde de réflexion).
+    floors: Option<Floors>,
 }
 
 impl ModelPrep {
@@ -284,6 +291,7 @@ impl ModelPrep {
         Self {
             lods: build_lods(model, LodBuild::default()),
             field: MeshField::from_model(model),
+            floors: Floors::new(model),
         }
     }
 }
@@ -765,6 +773,7 @@ impl RaySurfaces {
             material: mesh.material,
             skin: None,
             detail: detail_buffer(device, mesh),
+            relief: maps.hollow() > 0.0,
             see_through,
             cut,
             open: mesh.is_open(),
@@ -1113,6 +1122,7 @@ impl Renderer3d {
         };
         let device = &gpu.device;
         self.detail_used |= model.meshes.iter().any(|m| !m.detail.is_empty());
+        self.relief_used |= model.materials.iter().any(|m| m.maps.hollow() > 0.0);
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
             return Err(RenderError::Model {
@@ -1184,11 +1194,20 @@ impl Renderer3d {
                 }
             }
         }
-        if normal {
-            let ModelPrep { lods, field } = prep.unwrap_or_else(|| ModelPrep::new(model));
+        let floors = if normal {
+            let ModelPrep {
+                lods,
+                field,
+                floors,
+            } = prep.unwrap_or_else(|| ModelPrep::new(model));
             self.lueur.add_model(id.0, model, field);
             levels = lods;
-        }
+            floors
+        } else if merged.is_none() {
+            Floors::new(model)
+        } else {
+            None
+        };
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
@@ -1257,6 +1276,7 @@ impl Renderer3d {
             morph_names,
             materials,
             bounds,
+            floors,
             see_through: model.meshes.iter().any(|m| maps_of(model, m).see_through()),
             solid: normal && !model.is_skinned() && model.fills_its_box(),
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
@@ -1319,6 +1339,7 @@ impl Renderer3d {
         model.live = true;
         model.lods.clear();
         model.hlod_source = None;
+        model.floors = None;
         // Rayons et champ de Lueur aussi : la carte d'ombre prend le relais, comme pour un
         // personnage.
         self.lueur.forget_model(id.0);

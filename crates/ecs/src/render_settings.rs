@@ -549,6 +549,18 @@ overrides!(
 );
 
 overrides!(
+    /// Relief creusé des matières à carte de hauteur.
+    ReliefOverride {
+        /// Actif (sinon le relief n'est que dans la lumière).
+        enabled: bool,
+        /// Au plus tant de pas par pixel (4 à 128).
+        steps: u32,
+        /// Ombre du soleil dans le creux.
+        shadows: bool,
+    }
+);
+
+overrides!(
     /// Tamis (phase 97) : travail du GPU réparti dans le temps.
     CadenceOverride {
         /// Lueur et la TLAS soumis au GPU avant le tri des vues (calcul asynchrone portable).
@@ -623,6 +635,8 @@ overrides!(
         cadence: CadenceOverride,
         /// Ciel et nuages repris d'une image à l'autre (phase 106).
         sky: SkyVaultOverride,
+        /// Relief creusé des matières à carte de hauteur.
+        relief: ReliefOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
         /// SSAO et SSR en demi-résolution (phase 96).

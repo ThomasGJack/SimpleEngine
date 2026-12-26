@@ -21,6 +21,7 @@ use se_net::{ControlHook, ControlState, FLAG_AVATAR, MoveInput, NetClient, NetId
 use crate::collide::{Car, bump};
 use crate::components::{DriverLink, InputEdge, ScriptedMotion, Seated, Vehicle, VehicleControls};
 use crate::controls::BUTTON_USE;
+use crate::damage::VehicleDamage;
 use crate::ground::{Ground, GroundResource};
 use crate::hull::VehicleHull;
 use crate::land::{LandState, Rigging, ShownLand, refresh};
@@ -199,6 +200,11 @@ struct Known {
     shape: Option<serde_json::Value>,
     params: VehicleParams,
     hull: VehicleHull,
+    /// Ses dégâts répliqués, tels que reçus.
+    damage: Option<serde_json::Value>,
+    /// Part de l'avant et de l'arrière déjà écrasée : d'après le dernier choc prédit, puis
+    /// d'après les dégâts du serveur dès qu'ils arrivent.
+    lost: [f32; 2],
 }
 
 /// Véhicules assez proches pour être touchés pendant la prédiction.
@@ -272,12 +278,25 @@ impl Neighbours {
                     shape: shape.cloned(),
                     params: vehicle.params,
                     hull,
+                    damage: None,
+                    lost: [0.0; 2],
                 };
                 self.known.insert(*net_id, known);
             }
-            let Some(known) = self.known.get(net_id) else {
+            let Some(known) = self.known.get_mut(net_id) else {
                 continue;
             };
+            let foreseen = foreseen.iter().find(|f| f.net_id == *net_id);
+            if let Some(f) = foreseen.filter(|f| f.seq == f.struck) {
+                known.lost = [f.state.car.damage[0], f.state.car.damage[1]];
+            }
+            let damage = remote.components.get("VehicleDamage");
+            if known.damage.as_ref() != damage {
+                known.damage = damage.cloned();
+                known.lost = damage
+                    .and_then(|v| serde_json::from_value::<VehicleDamage>(v.clone()).ok())
+                    .map_or([0.0; 2], |d| d.lost);
+            }
             let yaw = motion.pose.rotation.y.to_radians();
             let mut state = VehicleState::at(Vec3::ZERO, yaw);
             state.set_exact(motion.pose.position());
@@ -287,6 +306,7 @@ impl Neighbours {
             state.yaw_rate = motion.yaw_rate;
             state.speed = motion.velocity.dot(Vec3::new(-yaw.sin(), 0.0, -yaw.cos()));
             state.flags = FLAG_GROUNDED;
+            [state.car.damage[0], state.car.damage[1]] = known.lost;
             let car = Car::new(
                 Entity::PLACEHOLDER,
                 known.params.clone(),
@@ -304,7 +324,7 @@ impl Neighbours {
                 parked,
                 struck: None,
             };
-            if let Some(f) = foreseen.iter().find(|f| f.net_id == *net_id)
+            if let Some(f) = foreseen
                 && (f.state.exact() - near.car.state.exact()).length() < f64::from(FORESEEN)
             {
                 let at = near.car.state.exact();

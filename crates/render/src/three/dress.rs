@@ -26,6 +26,8 @@ pub struct SurfaceImages {
     pub normal_strength: f32,
     /// L'alpha de la couleur rend transparent.
     pub transparent: bool,
+    /// Vrai creux, en part du côté de l'image : l'alpha de `surface` donne la hauteur (0 : aucun).
+    pub relief: f32,
 }
 
 /// Façon de poser les images.
@@ -87,6 +89,7 @@ impl ModelData {
             has_roughness: surface.is_some(),
             occlusion: if surface.is_some() { 1.0 } else { 0.0 },
             emissive,
+            relief: look.relief,
             alpha: if look.transparent {
                 AlphaMode::Blend
             } else {
