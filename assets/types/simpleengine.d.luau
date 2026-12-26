@@ -300,6 +300,22 @@ declare destruction: {
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
 }
 
+-- Sable, neige et boue : sols, dunes, traces, force du sol, essais
+declare soil: {
+    -- Pose une étendue de sable, de neige ou de boue où l'on s'enfonce (soil : sand, snow, mud), ou change celle de id.
+    ground: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, soil: string?, depth: number?, cell: number?, mounds: {any}?, reset: boolean?}) -> EntityId,
+    -- Façonne un sol meuble : dune, hole (un trou) ou heap (un tas versé).
+    shape: (args: {shape: string, position: {number}, soil: string?, radius: {number}?, height: number?, liters: number?, yaw: number?, leave: boolean?}) -> EntityId,
+    -- Masse, relief et traces des sols meubles, surface à chaque point, et force reçue par tout ce qui les touche.
+    state: (args: {id: EntityId?, points: {{number}}?}) -> {grounds: {any}, points: {any}, felt: {any}},
+    -- Ce que le sol meuble rend à une entité : force (N), enfoncement (m), vitesse (m/s) et part de l'allure gardée (pace). Rien si elle ne touche ni sable, ni neige, ni boue.
+    felt: (args: {id: EntityId}) -> {by: string, soil: string, force: number, peak_force: number?, sink: number, speed: number, pace: number?, drag: number?}?,
+    -- Pose un banc où un essai se rejoue en vrais grains (trial : cylinder, step, wheel, slope), ou change celui de id.
+    bench: (args: {id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, trial: string?, soil: string?, load: number?, slope: number?, speed: number?, at: number?}) -> EntityId,
+    -- Résultat d'un essai de sable, de neige ou de boue : forces, enfoncement, écart avec la valeur attendue. Le premier appel lance le calcul et rend progress (0 à 1) ; rappeler jusqu'à verdict.
+    trial: (args: {of: EntityId?, trial: string?, soil: string?, load: number?, slope: number?}) -> any,
+}
+
 -- Budget de temps : limiter une simulation, voir ce qui est allégé
 declare detail: {
     -- Limite le temps d'une image (frame_ms), des règles du jeu (game_ms) ou d'une famille de simulations (system et ms) ; 0 retire la limite. eased dit ce qui est allégé et l'erreur que cela coûte.

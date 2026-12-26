@@ -59,6 +59,7 @@ pub mod loose_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 pub mod plants_view;
+pub mod soil_bench_view;
 mod study_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 mod loading;

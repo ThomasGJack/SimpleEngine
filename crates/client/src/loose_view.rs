@@ -23,7 +23,7 @@ const REBUILT: usize = 24;
 /// Distance, en côtés de morceau, où la maille double de taille.
 const NEAR: f32 = 8.0;
 /// Côté réel d'une image de matière (m), et en pixels.
-const PATCH: f32 = 1.6;
+pub(crate) const PATCH: f32 = 1.6;
 const PIXELS: usize = 512;
 /// Une colonne vide passe sous le décor (m).
 const UNDER: f32 = 0.03;
@@ -397,7 +397,7 @@ fn model(mesh: MeshData, kind: SoilKind, images: Vec<ImageData>) -> ModelData {
 }
 
 /// Petit carré caché qui porte les images d'une matière.
-fn sample(kind: SoilKind) -> Result<ModelData> {
+pub(crate) fn sample(kind: SoilKind) -> Result<ModelData> {
     let mut bed = Bed::new(kind, 0.1, IVec2::splat(2));
     for i in 0..4 {
         bed.lay(IVec2::new(i % 2, i / 2), 0.1);

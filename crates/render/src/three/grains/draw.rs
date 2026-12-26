@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 
-use super::{Engine, GrainFrame, GrainMatter, GrainPool, GrainRoom};
+use super::{Engine, GRAIN, GrainFrame, GrainMatter, GrainPool, GrainRoom};
 use crate::GpuContext;
 use crate::three::ModelId;
 use crate::three::pipelines::{Job, Later, RenderPipeline};
@@ -46,6 +46,15 @@ struct Seen {
     look: ModelId,
 }
 
+/// Grains placés par le processeur : un essai enregistré.
+struct Still {
+    grains: wgpu::Buffer,
+    count: u32,
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    look: ModelId,
+}
+
 /// Grains de toutes les zones, et de quoi les dessiner.
 pub(crate) struct GrainRenderer {
     shader: wgpu::ShaderModule,
@@ -54,6 +63,7 @@ pub(crate) struct GrainRenderer {
     engine: Later<Arc<Engine>>,
     pipelines: Vec<(u32, Later<RenderPipeline>)>,
     pools: BTreeMap<u64, Seen>,
+    stills: BTreeMap<u64, Still>,
 }
 
 impl GrainRenderer {
@@ -111,6 +121,7 @@ impl GrainRenderer {
             engine: Later::new(move || Arc::new(Engine::new(&maker))),
             pipelines: Vec::new(),
             pools: BTreeMap::new(),
+            stills: BTreeMap::new(),
         }
     }
 
@@ -236,9 +247,96 @@ impl GrainRenderer {
         true
     }
 
+    /// Montre des grains déjà placés, de volume `volume` (m³). `None` : les mêmes qu'avant.
+    pub(crate) fn place(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        volume: f32,
+        view: &GrainView,
+        places: Option<&[Vec3]>,
+    ) {
+        if let Some(places) = places {
+            if places.is_empty() {
+                self.stills.remove(&key);
+                return;
+            }
+            // La disposition d'un grain calculé : place, le reste à zéro.
+            let mut raw = vec![[0.0f32; GRAIN as usize / 4]; places.len()];
+            for (row, p) in raw.iter_mut().zip(places) {
+                row[..3].copy_from_slice(&p.to_array());
+            }
+            let bytes: &[u8] = bytemuck::cast_slice(raw.as_flattened());
+            let known = self.stills.get_mut(&key);
+            match known.filter(|s| s.grains.size() >= bytes.len() as u64) {
+                Some(still) => {
+                    gpu.queue.write_buffer(&still.grains, 0, bytes);
+                    still.count = places.len() as u32;
+                }
+                None => {
+                    let still = self.still(gpu, bytes, places.len() as u32, view.look);
+                    self.stills.insert(key, still);
+                }
+            }
+        }
+        let Some(still) = self.stills.get_mut(&key) else {
+            return;
+        };
+        still.look = view.look;
+        let ball = (0.75 / std::f32::consts::PI * volume).cbrt();
+        let look = LookUniform {
+            corner: view.corner.extend(COVER * ball).to_array(),
+            skin: [view.uv.x, view.uv.y, view.patch, view.relief],
+        };
+        gpu.queue
+            .write_buffer(&still.uniform, 0, bytemuck::bytes_of(&look));
+    }
+
+    fn still(&self, gpu: &GpuContext, bytes: &[u8], count: u32, look: ModelId) -> Still {
+        // Un peu de marge : le nombre de grains visibles change d'une image à l'autre.
+        let size = (bytes.len() as u64 * 5 / 4).next_multiple_of(GRAIN);
+        let buffer = |label, size, usage| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let grains = buffer("grains.placed", size, wgpu::BufferUsages::STORAGE);
+        gpu.queue.write_buffer(&grains, 0, bytes);
+        let uniform = buffer(
+            "grains.placed_look",
+            size_of::<LookUniform>() as u64,
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("grains.placed"),
+            layout: &self.own,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: grains.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        });
+        Still {
+            grains,
+            count,
+            uniform,
+            group,
+            look,
+        }
+    }
+
     /// Oublie la zone `key`.
     pub(crate) fn drop_pool(&mut self, key: u64) {
         self.pools.remove(&key);
+        self.stills.remove(&key);
     }
 
     /// Zone `key`, pour les essais et les mesures.
@@ -255,7 +353,9 @@ impl GrainRenderer {
         samples: u32,
     ) {
         let found = self.pipelines.iter().find(|(n, _)| *n == samples);
-        let Some((_, pipeline)) = found.filter(|_| !self.pools.is_empty()) else {
+        let Some((_, pipeline)) =
+            found.filter(|_| !self.pools.is_empty() || !self.stills.is_empty())
+        else {
             return;
         };
         pass.set_pipeline(pipeline.get());
@@ -267,6 +367,14 @@ impl GrainRenderer {
             pass.set_bind_group(1, material, &[]);
             pass.set_bind_group(2, &seen.groups[seen.pool.current], &[]);
             pass.draw_indirect(&seen.pool.orders, 48);
+        }
+        for still in self.stills.values() {
+            let Some(material) = material(still.look) else {
+                continue;
+            };
+            pass.set_bind_group(1, material, &[]);
+            pass.set_bind_group(2, &still.group, &[]);
+            pass.draw(0..4, 0..still.count);
         }
     }
 }

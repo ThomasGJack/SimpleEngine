@@ -73,6 +73,8 @@ const REVIEW: f32 = 0.02;
 const TURN: f32 = 0.3;
 /// Densité sous laquelle un grain écarté des autres est en vol.
 const FLYING: f32 = 0.5;
+/// Plus grande dilatation d'un grain de pâte, dans les deux sens (logarithme).
+const APART: f32 = 1.0;
 /// Part des ondes de pression amortie : les grains se choquent sans rebondir.
 const DAMPING: f32 = 0.2;
 
@@ -789,6 +791,7 @@ impl Heap {
         let loose = matter.parting().max(LOOSE);
         let toward = |time: f32| 1.0 - (-dt / time).exp();
         let (keep, level, join) = (1.0 - toward(blend), toward(evening), toward(join));
+        let fall = (2.0 * self.gravity.length() * cell).sqrt();
         let glued = self.ground_friction.is_none();
         let mut work: Vec<(&Batch, &mut [Grain], [f32; 2])> =
             Vec::with_capacity(self.batches.len());
@@ -868,8 +871,9 @@ impl Heap {
                     Vec3::new(cx.y, cy.y, cz.y),
                     Vec3::new(cx.z, cy.z, cz.z),
                 ];
-                g.velocity = new.xyz() + (g.velocity - old.xyz()) * keep;
                 let before = g.at;
+                let own = (g.velocity - old.xyz()) * keep;
+                g.velocity = new.xyz() + own;
                 g.at += new.xyz() * dt;
                 if steady {
                     let rate = g.spin.iter().map(|r| r.length_squared()).sum::<f32>();
@@ -881,6 +885,12 @@ impl Heap {
                     let gap = gap + (g.at - before).dot(normal);
                     if gap < 0.0 {
                         g.at -= normal * (2.0 * gap);
+                    }
+                    if gap < cell {
+                        // Pincé contre la paroi, un grain gagnerait sans fin de la vitesse propre :
+                        // pas plus que celle de la matière autour et d'une chute d'une cellule.
+                        let most = new.xyz().length() + fall;
+                        g.velocity = new.xyz() + own.clamp_length_max(most);
                     }
                 }
                 // Densité vue là où est la matière : un bord n'y paraît pas creux.
@@ -911,6 +921,11 @@ impl Heap {
                 let most = Vec3::splat(LOOSE + shared.abs());
                 g.lean = (Vec3::new(turn[0].w, turn[1].w, turn[2].w) * 4.0).clamp(-most, most);
                 matter.follow(&mut g.strain, &g.spin, dt);
+                if steady {
+                    // Coincé entre un pied et le fond, il ne se comprime pas sans fin ; projeté, sa
+                    // place, donc ses efforts, ne grandissent pas sans fin.
+                    g.strain.swell = g.strain.swell.clamp(-APART, APART);
+                }
                 top = top
                     .max(new.length_squared())
                     .max(g.velocity.length_squared());

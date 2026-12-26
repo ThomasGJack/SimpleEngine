@@ -1431,6 +1431,8 @@ impl Scene3d {
         let eye = self.camera.as_ref().map_or(Vec3::ZERO, |c| c.position);
         let instances = &mut self.instances;
         crate::loose_view::draw(world, gpu, renderer, (eye, self.origin), capture, instances);
+        let now = (self.instant, self.origin);
+        crate::soil_bench_view::draw(world, gpu, renderer, now, instances);
         self.entities
             .resize(self.instances.len(), Entity::PLACEHOLDER);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();

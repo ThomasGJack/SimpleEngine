@@ -1278,6 +1278,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),
     (
+        "soil",
+        "Sable, neige et boue : sols, dunes, traces, force du sol, essais",
+    ),
+    (
         "detail",
         "Budget de temps : limiter une simulation, voir ce qui est allégé",
     ),

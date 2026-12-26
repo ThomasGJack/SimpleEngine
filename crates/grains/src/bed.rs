@@ -638,7 +638,10 @@ mod tests {
         let angle = ((height(0.2) - height(0.7)) / 0.5).atan().to_degrees();
         assert!((angle - 34.0).abs() < 2.0, "{angle}°");
         // En diagonale aussi : le tas est rond.
-        let slant = |d: f32| bed.height(MIDDLE + Vec2::splat(d * 0.7071)).unwrap_or(0.0);
+        let slant = |d: f32| {
+            bed.height(MIDDLE + Vec2::splat(d * std::f32::consts::FRAC_1_SQRT_2))
+                .unwrap_or(0.0)
+        };
         let angle = ((slant(0.2) - slant(0.7)) / 0.5).atan().to_degrees();
         assert!((angle - 34.0).abs() < 3.0, "{angle}°");
         assert!((bed.mass() / (f64::from(poured) * 1700.0) - 1.0).abs() < 1e-4);

@@ -1,4 +1,4 @@
-//! Phase 176 par MCP : « mets une dune », « une pelle creuse un trou », une voiture qui s'enlise dans
+//! Phases 176 et 188 par MCP : « mets une dune », « une pelle creuse un trou », une voiture qui s'enlise dans
 //! la neige, puis les images. Demande un GPU ; sans GPU : images ignorées, sauf si
 //! `SE_REQUIRE_GPU=1`. `SE_SHOT_DIR=dossier` enregistre les captures.
 #![allow(clippy::unwrap_used)]
@@ -208,4 +208,196 @@ fn a_car_made_by_mcp_gets_stuck_in_deep_snow() {
     let state = s.json("loose_state", json!({}));
     assert!(state["grounds"][0]["deepest_print"].as_f64().unwrap() > 0.15);
     s.shot("neige", json!([5.5, 2.6, 2.5]), json!([0.0, 0.2, -4.5]));
+}
+
+/// Critère de la phase 188 : « fais marcher ce personnage dans la neige et donne la force du sol »
+/// rend des valeurs et une image, sans aucun réglage physique.
+#[test]
+fn a_character_walks_in_snow_and_the_ground_force_is_given() {
+    let mut s = Session::new("marche");
+    let models = s.root.join("models");
+    std::fs::create_dir_all(&models).unwrap();
+    let person = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/personnage.glb"
+    );
+    std::fs::copy(person, models.join("personnage.glb")).unwrap();
+    se_anim::install_anim(&mut s.engine, s.root.clone(), true).unwrap();
+    s.floor_and_sun();
+    let mut walk = |z: f32, soil: Option<&str>| {
+        if let Some(soil) = soil {
+            let ground = json!({ "position": [0, 0, z], "size": [12, 4], "soil": soil });
+            s.json("loose_ground", ground);
+        }
+        let who = s.create(json!({ "Name": "Marcheuse",
+            "Transform3d": { "translation": [-3.0, 0.5, z] },
+            "Model3d": { "model": "models/personnage.glb" },
+            "CharacterController": { "config": { "mass": 80.0 } } }));
+        s.json("anim_stride", json!({ "id": who }));
+        s.step(20);
+        let shot = s.capturer.is_some();
+        let args = json!({ "id": who, "direction": [1, 0], "meters": 4, "image": false });
+        let mut args = args;
+        args["image"] = json!(shot);
+        let reply = s.call("soil_walk", args);
+        let content = match reply {
+            Ok(content) => content,
+            Err(e) => return Err(e),
+        };
+        if let (Some(ToolContent::Png(png)), Ok(dir)) =
+            (content.get(1), std::env::var("SE_SHOT_DIR"))
+        {
+            std::fs::create_dir_all(&dir).unwrap();
+            let name = format!("marche-{}.png", soil.unwrap_or("dalle"));
+            std::fs::write(PathBuf::from(dir).join(name), png).unwrap();
+        }
+        assert_eq!(content.len(), if shot { 2 } else { 1 });
+        let ToolContent::Text(text) = &content[0] else {
+            let ToolContent::Json(v) = &content[0] else {
+                panic!("réponse sans mesure");
+            };
+            return Ok(v.clone());
+        };
+        Ok(serde_json::from_str::<Value>(text).unwrap())
+    };
+    let snow = walk(0.0, Some("snow")).unwrap();
+    let sand = walk(-6.0, Some("sand")).unwrap();
+    let mud = walk(-12.0, Some("mud")).unwrap();
+    // Sur la dalle nue, l'outil dit quoi poser.
+    let bare = walk(-18.0, None).unwrap_err();
+    assert!(bare.contains("loose_ground"), "{bare}");
+    for (name, v) in [("neige", &snow), ("sable", &sand), ("boue", &mud)] {
+        let mut short = v.clone();
+        short["curve"] = json!(v["curve"].as_array().unwrap().len());
+        println!("{name} : {short}");
+        let value = |key: &str| v[key].as_f64().unwrap();
+        assert!((value("force") - 785.0).abs() < 2.0, "{name}");
+        assert!(value("peak_force") > value("force"), "{name}");
+        assert!(value("sink") > 0.005, "{name}");
+        assert!(
+            value("speed") < 0.95 * value("wanted_speed"),
+            "{name} : le sol ralentit"
+        );
+    }
+    let sink = |v: &Value| v["sink"].as_f64().unwrap();
+    assert!(sink(&snow) > sink(&sand), "la neige porte moins");
+    // La mesure se lit aussi dans l'état des sols.
+    let state = s.json("loose_state", json!({}));
+    assert!(!state["felt"].as_array().unwrap().is_empty(), "{state}");
+}
+
+/// « Lâche trois cylindres de sable, de neige et de boue » : trois bancs, sans réglage.
+#[test]
+fn soil_benches_are_placed_and_measured_by_mcp() {
+    let mut s = Session::new("bancs");
+    s.floor_and_sun();
+    let until = |s: &mut Session, tool: &str, args: Value| loop {
+        let out = s.json(tool, args.clone());
+        if out.get("progress").is_none() {
+            return out;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    let trial = json!({ "trial": "cylinder", "soil": "sand" });
+    let report = until(&mut s, "soil_trial", trial.clone());
+    println!("{}", report["verdict"]);
+    let measures = report["measures"].as_array().unwrap();
+    assert!(measures.iter().any(|m| m["expected"].is_number()));
+    assert!(measures.iter().all(|m| m["ok"] != json!(false)), "{report}");
+
+    // Le banc reprend le calcul déjà fait.
+    let bench = json!({ "trial": "cylinder", "soil": "sable", "position": [0, 0, 0] });
+    let made = until(&mut s, "soil_bench", bench);
+    assert_eq!(made["result"]["verdict"], report["verdict"]);
+    let id = made["id"].as_u64().unwrap();
+    // Le regarder ne change rien.
+    s.json("soil_bench", json!({ "id": id }));
+    let eye = json!([0.45, 0.4, 0.75]);
+    let look = json!([0.0, 0.05, 0.0]);
+    let ends: Vec<_> = [0.0, 0.9]
+        .into_iter()
+        .filter_map(|at| {
+            s.json("soil_bench", json!({ "id": id, "at": at, "image": false }));
+            s.shot(&format!("banc-{at}"), eye.clone(), look.clone())
+        })
+        .collect();
+    if let [start, end] = &ends[..] {
+        let changed = (start.rgba().iter().zip(end.rgba()))
+            .filter(|(a, b)| a.abs_diff(**b) > 24)
+            .count();
+        assert!(changed > 20_000, "le cylindre s'est effondré : {changed}");
+    }
+    let error = s
+        .call("soil_trial", json!({ "trial": "step", "load": 5000 }))
+        .unwrap_err();
+    assert!(error.contains("250"), "{error}");
+    s.call("undo", json!({})).unwrap();
+}
+
+/// Les trois scènes prêtes de `demos/sable-neige-boue` : elles s'ouvrent, se calculent et tiennent
+/// leurs valeurs attendues.
+#[test]
+#[ignore = "neuf essais en vrais grains, 4 minutes sur 4 cœurs : cargo test -p client --test sols_meubles_mcp -- --ignored"]
+fn the_three_ready_scenes_hold() {
+    ready_scenes(true);
+}
+
+#[test]
+fn the_three_ready_scenes_open() {
+    ready_scenes(false);
+}
+
+fn ready_scenes(measured: bool) {
+    let mut s = Session::new(if measured { "mesures" } else { "scenes" });
+    let demo = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../demos/sable-neige-boue/assets/scenes"
+    );
+    std::fs::create_dir_all(s.root.join("scenes")).unwrap();
+    for (name, telling) in [("01_cylindres", 0.9), ("02_pas", 0.4), ("03_roue", 0.6)] {
+        let file = format!("{name}.sescene");
+        std::fs::copy(
+            PathBuf::from(demo).join(&file),
+            s.root.join("scenes").join(&file),
+        )
+        .unwrap();
+        let path = format!("scenes/{file}");
+        s.call("load_scene", json!({ "path": path })).unwrap();
+        let mut query = (s.engine.world).query::<(&se_command::EntityId, &se_ecs::SoilBench)>();
+        let benches: Vec<u64> = query.iter(&s.engine.world).map(|(id, _)| id.0).collect();
+        assert_eq!(benches.len(), 3, "{name}");
+        if !measured {
+            // Le bac et le calcul qui part suffisent : l'image ne l'attend pas.
+            s.call("screenshot", json!({ "width": 64, "height": 64 }))
+                .map(|_| ())
+                .or_else(|e| if s.capturer.is_none() { Ok(()) } else { Err(e) })
+                .unwrap();
+            continue;
+        }
+        for id in benches {
+            let args = json!({ "id": id, "at": telling, "image": false });
+            let result = loop {
+                let out = s.json("soil_bench", args.clone());
+                if out.get("progress").is_none() {
+                    break out["result"].clone();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            };
+            println!("{name} : {}", result["verdict"]);
+            for m in result["measures"].as_array().unwrap() {
+                assert_ne!(m["ok"], json!(false), "{name} : {m}");
+            }
+        }
+        if s.capturer.is_some() {
+            let png = s.call("screenshot", json!({ "width": 1280, "height": 720 }));
+            let png = png.unwrap().into_iter().find_map(|c| match c {
+                ToolContent::Png(bytes) => Some(bytes),
+                _ => None,
+            });
+            if let (Some(png), Ok(dir)) = (png, std::env::var("SE_SHOT_DIR")) {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(PathBuf::from(dir).join(format!("{name}.png")), png).unwrap();
+            }
+        }
+    }
 }

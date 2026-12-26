@@ -616,6 +616,24 @@ impl Renderer3d {
         grains.advance(gpu, (key, wait), (matter, room), view, frame)
     }
 
+    /// Phase 188 : montre des grains déjà placés (un essai enregistré), de volume `volume` (m³),
+    /// jusqu'à [`Self::drop_grains`]. `places` part de `view.corner` ; `None` : rien n'a bougé.
+    pub fn place_grains(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        volume: f32,
+        view: &GrainView,
+        places: Option<&[Vec3]>,
+    ) {
+        let samples = self.prepared_msaa.unwrap_or(1);
+        let grains = self.grains.get_or_insert_with(|| {
+            GrainRenderer::new(&gpu.device, &self.scene_layout, &self.material_layout)
+        });
+        grains.ensure_samples(&gpu.device, samples);
+        grains.place(gpu, key, volume, view, places);
+    }
+
     /// Oublie les grains de la zone `key`.
     pub fn drop_grains(&mut self, key: u64) {
         if let Some(grains) = &mut self.grains {
