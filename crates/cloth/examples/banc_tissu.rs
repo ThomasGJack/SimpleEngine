@@ -1,12 +1,14 @@
 //! Coût du tissu vivant sur la carte graphique, étape par étape : des coureurs en t-shirt et
-//! short, sans le reste du moteur.
+//! short, écrits dans des tampons de sommets comme dans le jeu, sans le reste du moteur.
 //!
 //! `cargo run --release -p se_cloth --example banc_tissu -- [corps] [finesse] [images]`
+
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use glam::Vec3;
 use se_cloth::living::trial::{Air, Runner};
-use se_cloth::living::{Drive, GpuLoom};
+use se_cloth::living::{Drive, GpuLoom, Output};
 use se_render::GpuContext;
 
 /// Pas d'une image à 60 images par seconde.
@@ -16,11 +18,12 @@ const STEPS: u32 = 15;
 const REPEATS: usize = 15;
 
 /// Étapes retirées ensemble.
-const WITHOUT: [(&str, &[&str]); 6] = [
+const WITHOUT: [(&str, &[&str]); 7] = [
     ("prévoir", &["predict"]),
     ("tendre", &["tighten", "tighten_near"]),
     ("séparer", &["hold_apart"]),
     ("chercher les voisins", &["look_around"]),
+    ("montrer", &["refine", "lay", "show"]),
     (
         "aucun pas",
         &["predict", "tighten", "tighten_near", "hold_apart"],
@@ -52,9 +55,31 @@ fn main() -> Result<()> {
     let wears = runner.outfit(1)?;
     let air = Runner::breeze(Air::Headwind);
     let mut loom = GpuLoom::new(&gpu);
+    // Deux faces par vêtement : chaque sommet du tissu est montré deux fois.
+    let maps: Vec<Arc<Vec<u32>>> = (wears.iter())
+        .map(|w| {
+            Arc::new(
+                (0..w.shape.rest.len() as u32)
+                    .flat_map(|i| [i, i])
+                    .collect(),
+            )
+        })
+        .collect();
+    let shown = |map: &Arc<Vec<u32>>| {
+        Some(Output {
+            buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("banc_tissu"),
+                size: map.len() as u64 * 32,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            }),
+            map: Arc::clone(map),
+        })
+    };
     let ids = (0..bodies)
         .map(|_| {
-            let id = loom.add(&gpu, Some(runner.body()), &wears, vec![None, None])?;
+            let outputs = maps.iter().map(shown).collect();
+            let id = loom.add(&gpu, Some(runner.body()), &wears, outputs)?;
             id.context("plus de place sur la carte")
         })
         .collect::<Result<Vec<_>>>()?;

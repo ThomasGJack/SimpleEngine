@@ -23,6 +23,8 @@ struct Pass {
 @group(0) @binding(5) var<storage, read_write> tracks: array<u32>;
 @group(0) @binding(6) var<storage, read_write> grid: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read> bones: array<mat4x4<f32>>;
+// La mémoire de `state`, seulement lue : les pièces montrées ne s'attendent pas l'une l'autre.
+@group(0) @binding(4) var<storage, read> laid: array<vec4<f32>>;
 @group(1) @binding(0) var<storage, read_write> vertices: array<f32>;
 
 const NONE: u32 = 0xffffffffu;
@@ -844,20 +846,23 @@ fn against(p: vec3<f32>, face: u32, other: u32, own: u32) -> Neighbour {
     return out;
 }
 
-/// Ce qu'il y a en face de `p` sur le tissu `other` à la fin de l'image. `lost` : on part d'un
-/// triangle voisin.
-fn facing_layer(p: vec3<f32>, face: u32, other: u32, lost: bool) -> Neighbour {
+/// Ce qu'il y a en face de `p` sur le tissu `other` à la fin de l'image, `side` : 1 si `p` est
+/// dessus, -1 dessous. Au-dessus d'une arête, la vraie direction est celle du point le plus proche.
+fn facing_layer(p: vec3<f32>, face: u32, other: u32, side: f32) -> Neighbour {
     let mesh = mesh_now(other);
     let base = at_x(other, 0u);
-    var c = walk_cloth(p, face, mesh, base);
-    if lost { c = walk_cloth(p, c.face, mesh, base); }
+    let c = walk_cloth(p, face, mesh, base);
     let ids = panel_ids(mesh, c.face);
     let a = state[base + ids.x].xyz;
-    let n = unit_or(cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a), vec3(0.0));
-    let height = dot(p - c.at, n);
+    let n = unit_or(cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a), vec3(0.0)) * side;
+    let d = p - c.at;
+    let height = dot(d, n);
+    let size = length(d);
     let outside = data[data[mesh + M_BORDER] + c.face] != 0u && min(min(c.bary.x, c.bary.y), c.bary.z) <= 0.0;
-    let aside = length(p - c.at - n * height) > rec_num(other + R_FABRIC + 5u);
-    return Neighbour(c.face, !outside && !aside && any(n != vec3(0.0)), n, height, vec3(0.0));
+    let on = !outside && any(n != vec3(0.0));
+    if height > 0.0 && size > 1e-5 { return Neighbour(c.face, on, d / size, size, vec3(0.0)); }
+    let aside = length(d - n * height) > rec_num(other + R_FABRIC + 5u);
+    return Neighbour(c.face, on && !aside, n, height, vec3(0.0));
 }
 
 struct Parted {
@@ -932,6 +937,7 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
     let grip = rec_num(rec + R_FABRIC + 6u);
     let own_at = track(rec, T_OWN, u.i);
     let own = tracks[own_at];
+    let faced = state[slot(rec, S_FACING, u.i)].xyz;
     var lift = vec3(0.0);
     if own != NONE {
         let side = select(1.0, -1.0, (own & BEHIND) != 0u);
@@ -957,7 +963,8 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
         let side = select(1.0, -1.0, (k & 1u) == 1u);
         let near = against(p, known, other, NONE);
         tracks[at] = near.face;
-        if near.on && near.height * side > -DEEPEST {
+        // Un pli retourné, dont le dessus regarde la peau, pousserait du mauvais côté.
+        if near.on && near.height * side > -DEEPEST && dot(near.normal, faced) >= 0.0 {
             let away = part(near, p - start, side, thickness, grip);
             p += away.go;
             lift += away.lift;
@@ -1215,12 +1222,12 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
 /// Écart montré avec la peau, et moitié de celui entre deux couches (m).
 const SHOWN_APART: f32 = 0.003;
 
-/// Écrit positions et normales dans le tampon de sommets de la pièce (32 octets par sommet).
+/// Place et normale montrées de chaque sommet du tissu, rangées là où rien ne sert plus de l'image.
 @compute @workgroup_size(64)
-fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+fn lay(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let u = unit(g, l);
     if !u.on { return; }
-    let i = data[recs[u.rec + R_RENDER] + u.i];
+    let i = u.i;
     let mesh = mesh_of(u.rec, recs[u.rec + R_FINEST]);
     var p = state[at_x(u.rec, i)].xyz;
     let n = unit_or(fan(mesh, i, at_x(u.rec, 0u), p), vec3(0.0, 1.0, 0.0));
@@ -1228,6 +1235,13 @@ fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l:
     // tissu est grossier : à l'image seulement, chacune s'écarte un peu plus. Les sommets que le
     // calcul ne suit pas cherchent eux-mêmes ce qu'ils touchent.
     let followed = i < data[mesh_now(u.rec) + M_COUNT];
+    let body = recs[u.rec + R_BODY];
+    var skin = state[slot(u.rec, S_FACING, i)];
+    if body != NONE && !followed {
+        let near = feel(p, tracks[track(u.rec, T_SKIN, i)], body, 0.0, 0u);
+        tracks[track(u.rec, T_SKIN, i)] = near.face;
+        skin = vec4(near.normal, near.away);
+    }
     var under = 0.0;
     var away = vec3(0.0);
     for (var k = 0u; k < LAYERS; k++) {
@@ -1236,26 +1250,30 @@ fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l:
         let known = tracks[track(u.rec, T_LAYER + k, i)];
         if known == NONE { continue; }
         let side = select(1.0, -1.0, (k & 1u) == 1u);
-        let near = facing_layer(p, known, other, !followed);
-        let height = near.height * side;
-        if !near.on || height < -DEEPEST { continue; }
-        away += near.normal * side * max(2.0 * SHOWN_APART - height, 0.0);
+        let near = facing_layer(p, known, other, side);
+        let height = near.height;
+        if !near.on || height < -DEEPEST || dot(near.normal, skin.xyz) * side < 0.0 { continue; }
+        away += near.normal * max(2.0 * SHOWN_APART - height, 0.0);
         if side > 0.0 && height < DEEPEST { under += 1.0; }
     }
-    if recs[u.rec + R_BODY] != NONE {
-        var skin = state[slot(u.rec, S_FACING, i)];
-        if !followed {
-            let body = recs[u.rec + R_BODY];
-            let first = feel(p, tracks[track(u.rec, T_SKIN, i)], body, 0.0, 0u);
-            let near = feel(p, first.face, body, 0.0, 0u);
-            tracks[track(u.rec, T_SKIN, i)] = near.face;
-            skin = vec4(near.normal, near.away);
-        }
+    if body != NONE {
         // Au-dessus d'une autre couche, sa place compte aussi.
         let room = SHOWN_APART * (1.0 + 2.0 * under) - skin.w - dot(away, skin.xyz);
         if skin.w > -DEEPEST { away += skin.xyz * max(room, 0.0); }
     }
     p += away;
+    state[slot(u.rec, S_SAVED, i)] = vec4(p, 0.0);
+    state[at_next(u.rec, i)] = vec4(n, 0.0);
+}
+
+/// Écrit positions et normales dans le tampon de sommets de la pièce (32 octets par sommet).
+@compute @workgroup_size(64)
+fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+    let u = unit(g, l);
+    if !u.on { return; }
+    let i = data[recs[u.rec + R_RENDER] + u.i];
+    let p = laid[slot(u.rec, S_SAVED, i)].xyz;
+    let n = laid[at_next(u.rec, i)].xyz;
     let at = u.i * 8u;
     vertices[at] = p.x;
     vertices[at + 1u] = p.y;

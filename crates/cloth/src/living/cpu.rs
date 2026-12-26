@@ -953,9 +953,11 @@ impl Loom {
                 }
                 let (face, d) = against(p, (layer[i][slot], step), other, |_| false);
                 layer[i][slot] = face;
-                // Plus loin dessous, les deux couches ne se touchent pas : c'est un autre pli.
+                // Plus loin dessous, les deux couches ne se touchent pas : c'est un autre pli. Un pli
+                // retourné, dont le dessus regarde la peau, pousserait du mauvais côté.
                 if let Some(near) = d
                     && near.height * side > -DEEPEST
+                    && near.normal.dot(facing[i].0) >= 0.0
                 {
                     let (go, lift) = near.part(p - start, side, fabric);
                     p += go;
@@ -1047,8 +1049,9 @@ pub(super) const CREASE: f32 = 0.001;
 /// Vitesse (m/s) à laquelle un tissu trop près de la peau s'en écarte, au plus.
 pub(super) const PART: f32 = 0.3;
 
-/// Même chose pour deux couches.
-pub(super) const SPREAD: f32 = 0.1;
+/// Même chose pour deux couches. Bien plus vif : trop lentes à se séparer, elles se traversent, et
+/// le short passe par-dessus le bas du t-shirt.
+pub(super) const SPREAD: f32 = 1.0;
 
 /// Autre tissu tout près.
 struct Neighbour {
