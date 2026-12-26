@@ -33,6 +33,7 @@ pub mod reader;
 pub mod scenes;
 pub mod selection;
 pub mod state;
+pub mod team;
 pub mod theme;
 pub mod thumbs;
 pub mod tutorial;

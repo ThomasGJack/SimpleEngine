@@ -287,6 +287,14 @@ impl EditorUi {
                 self.players.open(state);
                 ui.close();
             }
+            if ui
+                .button("Serveur d'équipe…")
+                .on_hover_text("Les projets partagés avec ton équipe, sur ton propre serveur")
+                .clicked()
+            {
+                self.team.open = true;
+                ui.close();
+            }
             if ui.button("Collaboration…").clicked() {
                 self.collab.open = true;
                 ui.close();

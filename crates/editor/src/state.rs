@@ -201,6 +201,8 @@ pub struct EditorState {
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
     pub collab_token: Option<String>,
+    /// Phase 221 : lien avec le serveur d'équipe (voir [`crate::team`]).
+    pub team: crate::team::TeamLink,
     /// État de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
     /// différent de [`CommandHistory::state`] = modifications non enregistrées.
     saved_state: u64,
@@ -254,6 +256,9 @@ pub enum ObjectKind {
     Light,
 }
 
+/// Attente d'une réponse du serveur d'équipe par un appel interne.
+const ONLINE_ANSWER: Duration = Duration::from_secs(15);
+
 /// Intervalle par défaut de la sauvegarde automatique de la scène.
 pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
 
@@ -278,6 +283,9 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        let mcp_config_path = mcp_config_path.into();
+        // À côté de la configuration MCP : dans le dossier de la personne, jamais dans le projet.
+        let team_file = mcp_config_path.with_file_name(crate::team::CONNECTION_FILE);
         se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
@@ -355,7 +363,6 @@ impl EditorState {
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
         se_script::share_registry(&mut engine.world, &engine.registry);
-        let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let link_dir = mcp_config_path
             .parent()
@@ -399,6 +406,7 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
+            team: crate::team::TeamLink::new(team_file),
             saved_state: 0,
             outline: Outline::default(),
             outline_read: false,
@@ -1555,9 +1563,23 @@ impl EditorState {
         let (request, mut reply) = se_mcp::McpRequest::new("editeur", tool, args);
         // Outils propres à l'éditeur (sélection, collaboration…) d'abord.
         let Some(request) = self.handle_editor_tool(request) else {
-            return reply
-                .try_recv()
-                .unwrap_or_else(|_| Err(format!("outil « {tool} » sans réponse")));
+            let mut left = if crate::team::ONLINE_TOOLS.contains(&tool) {
+                ONLINE_ANSWER
+            } else {
+                Duration::ZERO
+            };
+            const STEP: Duration = Duration::from_millis(5);
+            loop {
+                match reply.try_recv() {
+                    Ok(answer) => return answer,
+                    // Le serveur d'équipe répond depuis un autre fil.
+                    Err(_) if !left.is_zero() && !reply.is_terminated() => {
+                        std::thread::sleep(STEP);
+                        left = left.saturating_sub(STEP);
+                    }
+                    Err(_) => return Err(format!("outil « {tool} » sans réponse")),
+                }
+            }
         };
         self.dispatch_tool(request);
         reply

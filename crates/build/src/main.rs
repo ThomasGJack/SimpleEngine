@@ -37,7 +37,7 @@ use se_build::{
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
                      [--platform windows|linux|macos|steamdeck|android|mobile] [--mobile-textures astc|etc2] [--target CIBLE] [--runtime FICHIER] \
                      [--no-optimize] [--sync-assets] [--upgrade [--dry-run]] [--rollback [--force]] [--web [--server PARAMS]]\n        \
-                     sebuild --cargo ARGUMENTS…\n        sebuild --android-runtime DOSSIER [--target CIBLE]\n        sebuild --licences editeur|jeu|serveur|demos FICHIER\n        sebuild --check FICHIER…";
+                     sebuild --cargo ARGUMENTS…\n        sebuild --android-runtime DOSSIER [--target CIBLE]\n        sebuild --licences editeur|jeu|serveur|demos|equipe FICHIER\n        sebuild --check FICHIER…";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
@@ -220,7 +220,7 @@ fn export_android_runtime(workspace: &std::path::Path, args: Vec<String>) -> Res
 /// `--licences` : les briques d'autres auteurs dans ce que nous publions nous-mêmes.
 fn write_third_party(args: Vec<String>) -> Result<()> {
     let [program, file] = args.as_slice() else {
-        bail!("usage : sebuild --licences editeur|jeu|serveur|demos FICHIER");
+        bail!("usage : sebuild --licences editeur|jeu|serveur|demos|equipe FICHIER");
     };
     let program = match program.as_str() {
         "editeur" => Program::Editor(DistPlatform::current()),
@@ -230,7 +230,10 @@ fn write_third_party(args: Vec<String>) -> Result<()> {
         },
         "serveur" => Program::Server(DistPlatform::current()),
         "demos" => Program::Demos,
-        other => bail!("programme « {other} » inconnu ; acceptés : editeur, jeu, serveur, demos"),
+        "equipe" => Program::Team,
+        other => {
+            bail!("programme « {other} » inconnu ; acceptés : editeur, jeu, serveur, demos, equipe")
+        }
     };
     std::fs::write(file, third_party_text(program)?)
         .with_context(|| format!("écriture de {file} impossible"))?;

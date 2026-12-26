@@ -97,6 +97,7 @@ mod photo;
 mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
+pub mod team;
 mod tutorial;
 mod unsaved;
 mod welcome;
@@ -469,6 +470,8 @@ pub struct EditorUi {
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
+    /// Fenêtre « Serveur d'équipe ».
+    pub team: team::TeamWindow,
     /// Panneau cinématique.
     pub cine: CinePanel,
     /// Panneau « Réflexion IA » (phase 44).
@@ -631,6 +634,7 @@ impl Default for EditorUi {
             fidelity: FidelityPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
+            team: team::TeamWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
@@ -779,6 +783,7 @@ impl EditorUi {
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
+        self.team.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());

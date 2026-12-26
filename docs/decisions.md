@@ -3410,3 +3410,22 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Revenir au jeu | Un clic dans la vue ou le même raccourci ; ce clic ne tire pas | Comme dans le jeu exporté |
 | Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
 | Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |
+
+## Serveur d'équipe (phase 221) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Données | Des fichiers JSON dans un seul dossier, sans base de données | Une équipe, ce sont quelques dizaines de comptes. Une sauvegarde est une archive que l'on peut ouvrir et lire |
+| Un seul programme à la fois | Fichier `serveur.lock` tenu par le serveur ; les commandes d'administration l'arrêtent puis le relancent | Deux programmes qui écrivent les mêmes comptes en perdraient |
+| Chiffrement | Un certificat propre au serveur, toujours là, dont l'empreinte est dans le lien d'invitation ; en plus, un certificat public automatique (Let's Encrypt), même pour une simple adresse IP | L'éditeur vérifie le serveur sans dépendre de personne. Le navigateur, lui, demande un certificat public pour ne pas afficher d'avertissement |
+| Cryptographie | `aws-lc-rs`, déjà livré avec l'éditeur | `rustls` abandonne son autre fournisseur, `ring` |
+| Programme Linux | Lié à musl, sans bibliothèque du système | Le même fichier marche sur Debian, Ubuntu, Fedora, Alpine |
+| Droits | Vérifiés par le serveur seul, à chaque demande. Un projet non partagé répond « inconnu » | Cacher un bouton ne protège rien, et le nom d'un projet peut être un secret |
+| IA | Au plus les droits de la personne, qui peut réduire à la lecture ou couper. Jamais les comptes, la sécurité ni le serveur | Une IA qui se trompe ne doit pas pouvoir enfermer l'équipe dehors |
+| Mot de passe et clé SSH | Aucun outil MCP n'en reçoit. L'assistant ouvre un terminal avec le `ssh` de la personne | Ce qui n'est pas lu ne peut pas fuir |
+| Double authentification | En option, sauf si un administrateur l'exige des administrateurs | Un débutant doit pouvoir commencer sans |
+| Commande d'installation | Le script est un fichier de chaque version publiée, avec l'archive et ses empreintes | Rien d'autre à héberger, et le script va avec la version qu'il installe |
+
+Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `argon2` (mots de passe), `instant-acme` (certificat public), `x509-parser` (date d'expiration), `qrcodegen` (code à scanner avec le téléphone), `sha1` (imposé par les applications de double authentification). Toutes en Rust.
+
+**Limites.** Le certificat public a été essayé avec un serveur d'essai de l'autorité (Pebble), pas encore avec Let's Encrypt. Un certificat pour une adresse IP dure six jours et se renouvelle seul : le port 443 doit rester ouvert.

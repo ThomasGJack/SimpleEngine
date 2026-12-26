@@ -37,6 +37,8 @@ pub enum Program {
     Web,
     /// Page des démos du site.
     Demos,
+    /// Serveur d'équipe (Linux).
+    Team,
     /// Moteur installé : éditeur, client, serveur, installeur et runtimes des jeux.
     Editor(DistPlatform),
 }
@@ -55,6 +57,7 @@ impl Program {
             Self::Editor(platform) => ("editeur", platform),
             Self::Web => return "web".to_owned(),
             Self::Demos => return "demos".to_owned(),
+            Self::Team => return "equipe".to_owned(),
         };
         // Le Steam Deck reçoit le binaire Linux.
         let platform = match platform {

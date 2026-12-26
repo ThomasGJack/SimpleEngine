@@ -89,6 +89,40 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::SET.online(),
         },
         ToolDef {
+            name: "team_status",
+            description: "Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun. Erreur si la personne n'est pas connectée.",
+            schema: object(json!({})),
+            permission: Permission::Read,
+            hints: ToolHints::READ.online(),
+        },
+        ToolDef {
+            name: "team_connect",
+            description: "Ouvre la fenêtre « Serveur d'équipe » de l'éditeur, remplie avec `link` : le lien d'invitation reçu, ou l'adresse du serveur (ex. 51.15.1.2:8443). La personne y tape elle-même son mot de passe : ne jamais le lui demander.",
+            schema: object(json!({ "link": { "type": "string" } })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "team_project_create",
+            description: "Crée un projet partagé sur le serveur d'équipe : `name`, `description`. Renvoie son identifiant. Demande un compte administrateur qui laisse tous ses droits à son IA.",
+            schema: json!({ "type": "object", "properties": {
+                "name": { "type": "string" },
+                "description": { "type": "string" }
+            }, "required": ["name"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_install_command",
+            description: "Commande qui installe un serveur d'équipe sur un serveur Linux. Avec `host` (IP ou nom) et `user` (défaut root) : la commande ssh complète, et l'assistant de l'éditeur s'ouvre rempli. C'est la personne qui la lance ; ne jamais demander sa clé SSH ni son mot de passe.",
+            schema: object(json!({
+                "host": { "type": "string" },
+                "user": { "type": "string" }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
             name: "restore_autosave",
             description: "Recharge la sauvegarde automatique de la scène ouverte (`<scène>.autosave`, écrite toutes les 2 min ou laissée par un plantage) à la place de la scène. La scène reste « non enregistrée » jusqu'à save_scene. Erreur si aucune sauvegarde automatique n'existe.",
             schema: object(json!({})),
@@ -960,6 +994,32 @@ impl EditorState {
                     Err("aucune session de collaboration ouverte".into())
                 }
             }
+            "team_connect" => {
+                let link = args.get("link").and_then(Value::as_str);
+                self.team.open = Some(crate::team::OpenTeam {
+                    link: link.map(str::to_owned),
+                    install: None,
+                });
+                Ok("fenêtre « Serveur d'équipe » ouverte : la personne y tape son mot de passe. team_status dira quand elle est connectée".into())
+            }
+            "team_install_command" => {
+                let text = |k: &str| args.get(k).and_then(Value::as_str);
+                let command = match text("host") {
+                    None => crate::team::install_command(),
+                    Some(host) => {
+                        let user = text("user").unwrap_or("root");
+                        let command = crate::team::InstallTarget::new(user, host)?.command();
+                        self.team.open = Some(crate::team::OpenTeam {
+                            link: None,
+                            install: Some((user.to_owned(), host.to_owned())),
+                        });
+                        command
+                    }
+                };
+                Ok(format!(
+                    "{command}\nLa commande affiche ensuite le lien du panneau, où la personne crée le compte administrateur."
+                ))
+            }
             "restore_autosave" => {
                 // Celle d'un plantage, encore proposée, a pu être mise de côté.
                 let offered = self.autosave_offer.clone().filter(|p| p.exists());
@@ -1302,6 +1362,24 @@ impl EditorState {
             });
             self.mcp_log
                 .push(&client, &tool, Value::Object(args), started);
+            return None;
+        }
+        if crate::team::ONLINE_TOOLS.contains(&tool.as_str()) {
+            // La réponse arrive du serveur : l'éditeur ne l'attend pas.
+            let asked = match understood {
+                Ok(()) => {
+                    self.team.answer(&tool, &args, move |result| {
+                        let _ = reply.send(result.map(|s| vec![se_mcp::ToolContent::Text(s)]));
+                    });
+                    Ok("demandé au serveur d'équipe".to_owned())
+                }
+                Err(e) => {
+                    let _ = reply.send(Err(e.clone()));
+                    Err(e)
+                }
+            };
+            self.mcp_log
+                .push(&client, &tool, Value::Object(args), asked);
             return None;
         }
         let result = understood.and_then(|()| self.editor_tool(&tool, &args));

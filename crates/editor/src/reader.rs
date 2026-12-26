@@ -45,12 +45,13 @@ pub fn name_controls(update: &mut TreeUpdate) {
                 before = label.or(text).or(before);
                 continue;
             }
-            Role::TextInput | Role::MultilineTextInput if label.is_none() => node
-                .placeholder()
-                .filter(|t| readable(t))
-                .map(str::to_owned)
-                .or_else(|| before.clone())
-                .unwrap_or_else(|| "Texte".to_owned()),
+            Role::TextInput | Role::MultilineTextInput | Role::PasswordInput if label.is_none() => {
+                node.placeholder()
+                    .filter(|t| readable(t))
+                    .map(str::to_owned)
+                    .or_else(|| before.clone())
+                    .unwrap_or_else(|| "Texte".to_owned())
+            }
             Role::SpinButton | Role::Slider | Role::ColorWell | Role::ComboBox | Role::CheckBox
                 if label.is_none() && !labelled(node, update, &index) =>
             {

@@ -41,6 +41,7 @@ se_script_api.workspace = true
 se_vcs.workspace = true
 se_fidelity.workspace = true
 se_collab.workspace = true
+se_team.workspace = true
 se_mcp.workspace = true
 se_build.workspace = true
 se_starter = { workspace = true, features = ["course"] }
@@ -87,6 +88,7 @@ se_populate.workspace = true
 se_resources.workspace = true
 se_shard.workspace = true
 se_store.workspace = true
+se_team = { workspace = true, features = ["server"] }
 se_world.workspace = true
 se_tilemap.workspace = true
 se_trail.workspace = true
