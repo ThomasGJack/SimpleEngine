@@ -376,7 +376,7 @@ impl View<'_> {
         let far = if around > b.radius + 0.006 {
             around
         } else {
-            self.mesh.distance(at, b.radius + 0.03)
+            self.mesh.clearance(at, b.radius + 0.03)
         };
         far - (b.radius - squash)
     }

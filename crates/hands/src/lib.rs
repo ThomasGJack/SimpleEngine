@@ -10,6 +10,7 @@ pub mod force;
 pub mod live;
 pub mod mesh;
 pub mod order;
+mod pick;
 pub mod plan;
 pub mod poles;
 mod rank;

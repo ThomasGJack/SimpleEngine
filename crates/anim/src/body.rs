@@ -134,6 +134,54 @@ pub struct BodyState {
     lost: bool,
     /// De combien le corps se baisse, 0 à 1 ([`crate::stoop`]).
     stoop: Spring,
+    /// Ticks passés sans que rien ne change : les mains dorment ([`hands_rest`]).
+    rest: u32,
+}
+
+impl BodyState {
+    /// `true` si chaque main tient sa place par rapport au corps, ressorts arrêtés.
+    fn settled(
+        &self,
+        own: Option<EntityId>,
+        wanted: &[Option<HandTarget>; 2],
+        clasps: &[Option<se_ecs::HandGrip>; 2],
+    ) -> bool {
+        self.gaze.goal == 0.0
+            && self.gaze.still()
+            && self.stoop.still()
+            && self.hands.iter().enumerate().all(|(i, hand)| {
+                let held = f32::from(u8::from(wanted[i].is_some()));
+                hand.before.is_none()
+                    && wanted[i].is_none_or(|w| {
+                        hand.target == Some(w) && w.target.is_some_and(|t| own == Some(EntityId(t)))
+                    })
+                    && hand.weight.goal == held
+                    && hand.weight.still()
+                    && hand.clasp.goal == f32::from(u8::from(clasps[i].is_some()))
+                    && hand.clasp.still()
+                    && hand.slide.iter().chain(&hand.twist).all(|s| s.still())
+                    && hand.fingers.iter().flatten().all(|s| s.still())
+                    && clasps[i].is_none_or(|g| {
+                        let posture = crate::fingers::posture_of(&g.fingers);
+                        hand.fingers
+                            .iter()
+                            .flatten()
+                            .zip(posture.as_flattened())
+                            .all(|(s, goal)| s.goal == *goal)
+                    })
+            })
+    }
+}
+
+/// Une main endormie est revue de temps en temps : l'épaule bouge avec l'animation. L'image,
+/// elle, suit toujours la pose affichée.
+const RECHECK: u32 = 64;
+
+/// `true` quand les mains gardent leur place par rapport au corps : ce qu'elles tiennent aussi,
+/// et rien n'est à recalculer.
+#[must_use]
+pub fn hands_rest(world: &World, entity: Entity) -> bool {
+    world.get::<BodyState>(entity).is_some_and(|s| s.rest > 3)
 }
 
 /// Bras d'un squelette et repère de sa main.
@@ -382,8 +430,31 @@ pub(crate) fn step_body(world: &mut World, dt: f32, authority: bool) {
         let look = world.get::<LookAt>(entity).copied();
         let grasp = world.get::<Grasp>(entity).copied().unwrap_or_default();
         let clasps = [grasp.right, grasp.left];
-        let mut state = world.get::<BodyState>(entity).cloned().unwrap_or_default();
         let wanted = [reach.right, reach.left];
+        let own = world.get::<EntityId>(entity).copied();
+        let asleep = look.is_none()
+            && wanted != [None, None]
+            && world
+                .get::<crate::ActiveRagdoll>(entity)
+                .is_none_or(|r| !r.drives_pose())
+            && world
+                .get::<BodyState>(entity)
+                .is_some_and(|s| s.settled(own, &wanted, &clasps));
+        let mut review = true;
+        if let Some(mut state) = world.get_mut::<BodyState>(entity) {
+            // Deux personnages ne sont pas revus au même tick.
+            state.rest = match (asleep, state.rest) {
+                (false, _) => 0,
+                (true, 0) => 1,
+                (true, 3) => 4 + own.map_or(0, |id| id.0 % 59) as u32,
+                (true, n) => n.checked_add(1).unwrap_or(4),
+            };
+            review = state.rest <= 3 || state.rest.is_multiple_of(RECHECK);
+        }
+        if !review {
+            continue;
+        }
+        let mut state = world.get::<BodyState>(entity).cloned().unwrap_or_default();
         let mut entities = [None; 2];
         for (found, hand) in entities.iter_mut().zip(&wanted) {
             *found = hand
@@ -915,6 +986,16 @@ pub fn check_bone(skeleton: &Skeleton, bone: &str) -> Result<(), String> {
 
 /// Place le repère des objets tenus sur leur os, puis les objets eux-mêmes.
 pub fn step_sockets(world: &mut World) {
+    follow_bones(world, true);
+}
+
+/// La même chose dans un tick, qui se termine par `propagate_attachments` : un objet qui dort
+/// dans une main y sera de toute façon replacé si le personnage a bougé.
+pub(crate) fn tick_sockets(world: &mut World) {
+    follow_bones(world, false);
+}
+
+fn follow_bones(world: &mut World, refresh: bool) {
     let mut query = world.query::<(Entity, &Parent, &BoneSocket)>();
     let mut held: Vec<Entity> = query.iter(world).map(|(e, ..)| e).collect();
     if held.is_empty() {
@@ -925,9 +1006,17 @@ pub fn step_sockets(world: &mut World) {
         let Some(parent) = se_ecs::parent_of(world, entity) else {
             continue;
         };
-        let Some(bone) = world.get::<BoneSocket>(entity).map(|s| s.bone.clone()) else {
+        let Some(socket) = world.get::<BoneSocket>(entity) else {
             continue;
         };
+        let hand = BONE_ALIASES[..2].contains(&socket.bone.as_str());
+        if hand && socket.frame != Transform3d::IDENTITY && hands_rest(world, parent) {
+            if refresh {
+                se_ecs::refresh_attachments(world, entity);
+            }
+            continue;
+        }
+        let bone = socket.bone.clone();
         let Some(frame) = socket_frame(world, parent, &bone, 0.0, None) else {
             continue;
         };

@@ -135,7 +135,7 @@ pub fn install_anim(
     engine.add_fixed_systems(crate::cohue::cohue_step);
     // Après le temps des `Animator` et tout ce qui change une pose.
     engine.add_fixed_systems(
-        crate::body::step_sockets
+        crate::body::tick_sockets
             .after(crate::cohue::cohue_step)
             .after(se_core::advance_animators),
     );

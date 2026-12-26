@@ -2,6 +2,7 @@
 
 use glam::{Quat, Vec3};
 use se_ecs::component::Component;
+use se_ecs::entity::Entity;
 use se_ecs::{Grip, HandGrip};
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +13,7 @@ use crate::plan::Touch;
 pub const HANDS: &str = "Hands";
 
 /// Une main.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     /// Droite.
@@ -190,6 +191,19 @@ pub struct Hold {
     /// Dernière place et vitesse de l'objet, pour connaître son élan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<(glam::DVec3, Vec3)>,
+    /// Rien ne bouge : l'objet dort dans la main.
+    #[serde(skip)]
+    pub(crate) quiet: Option<Quiet>,
+}
+
+/// Ce qui réveillerait un objet endormi dans une main.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Quiet {
+    pub(crate) item: Entity,
+    pub(crate) at: glam::DVec3,
+    pub(crate) turn: Vec3,
+    pub(crate) wet: bool,
+    pub(crate) strength: f32,
 }
 
 /// Trajet d'un récipient plein : le bras absorbe les à-coups du corps.
@@ -246,6 +260,9 @@ pub struct Work {
     /// Place de départ : l'objet qui tourne, la main qui s'écarte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<(glam::DVec3, Quat)>,
+    /// Le choix de la prise est lancé.
+    #[serde(skip)]
+    pub(crate) picking: bool,
 }
 
 impl Work {
@@ -256,6 +273,7 @@ impl Work {
             time: 0.0,
             plan: None,
             from: None,
+            picking: false,
         }
     }
 }

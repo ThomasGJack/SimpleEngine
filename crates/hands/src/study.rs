@@ -1,12 +1,10 @@
 //! Étude des objets, une fois par modèle, taille et main, dans un fil à part.
 //!
-//! Le résultat est attendu à un tick fixe ([`THINK`]) : la partie se déroule de la même façon
-//! quelle que soit la vitesse de la machine.
+//! Le résultat sert [`THINK`] secondes plus tard, ou dès qu'il est prêt si la machine est lente.
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::sync::{Arc, OnceLock};
 
 use glam::{Quat, Vec3};
 use se_anim::AnimAssets;
@@ -70,14 +68,22 @@ struct Key {
 
 type Studied = Result<Arc<Study>, String>;
 
-enum Slot {
-    Thinking(JoinHandle<Studied>),
-    Ready(Studied),
+/// Une étude, faite par le premier fil qui en a besoin ; les autres l'attendent.
+#[derive(Clone)]
+pub(crate) struct Pending {
+    done: Arc<OnceLock<Studied>>,
+    job: Arc<dyn Fn() -> Studied + Send + Sync>,
+}
+
+impl Pending {
+    pub(crate) fn wait(&self) -> Studied {
+        self.done.get_or_init(|| (self.job)()).clone()
+    }
 }
 
 /// Objets déjà étudiés.
 #[derive(Resource, Default)]
-pub struct Studies(HashMap<Key, Slot>);
+pub struct Studies(HashMap<Key, Pending>);
 
 impl Studies {
     /// Nombre d'études gardées.
@@ -140,33 +146,41 @@ fn source(world: &World, item: Entity) -> Result<(String, Source), String> {
     ))
 }
 
-fn work(source: Source, scale: Vec3, need: Need, shape: &HandShape) -> Studied {
-    let mesh = match source {
+fn mesh(source: &Source, scale: Vec3) -> Result<Mesh, String> {
+    match source {
         Source::File(path) => {
-            let bytes = std::fs::read(&path)
+            let bytes = std::fs::read(path)
                 .map_err(|e| format!("modèle « {} » illisible : {e}", path.display()))?;
-            Mesh::from_glb(&bytes, scale)?
+            Mesh::from_glb(&bytes, scale)
         }
-        Source::Shape(shape) => Mesh::new(shape.into_iter().map(|t| t.map(|p| p * scale)))?,
-    };
+        Source::Shape(shape) => Mesh::new(shape.iter().map(|t| t.map(|p| p * scale))),
+    }
+}
+
+/// Triangles d'un objet, dans son repère, sans échelle.
+pub(crate) fn own_shape(world: &World, item: Entity) -> Result<Vec<[Vec3; 3]>, String> {
+    let (_, source) = source(world, item)?;
+    Ok(mesh(&source, Vec3::ONE)?.triangles().to_vec())
+}
+
+fn work(source: &Source, scale: Vec3, need: Need, shape: &HandShape) -> Studied {
+    let mesh = mesh(source, scale)?;
     let item = Item::new(mesh, need);
     let plans = plans(&item, shape);
     Ok(Arc::new(Study { item, plans }))
 }
 
-/// Lance l'étude de `item` pour une main de `who`, ou rend celle qui existe. `wait` : attendre
-/// la fin.
+/// Étude de `item` pour une main de `who` : celle qui existe, ou une nouvelle, encore à faire.
 ///
 /// # Errors
-/// Objet sans forme, ou modèle illisible.
-pub fn study(
+/// Objet sans forme.
+pub(crate) fn study(
     world: &mut World,
     who: Entity,
     side: Side,
     item: Entity,
     need: Need,
-    wait: bool,
-) -> Result<Option<Arc<Study>>, String> {
+) -> Result<Pending, String> {
     let (shape_name, source) = source(world, item)?;
     let size = |e: Entity| world.get::<Transform3d>(e).map_or(Vec3::ONE, |t| t.scale);
     let scale = size(item) / size(who).x.abs().max(1e-3);
@@ -183,25 +197,9 @@ pub fn study(
     };
     let hand = hand_shape(world, who, side);
     let mut studies = world.get_resource_or_insert_with(Studies::default);
-    let slot = studies.0.remove(&key).unwrap_or_else(|| {
-        let job = move || work(source, scale, need, &hand);
-        if cfg!(target_arch = "wasm32") {
-            return Slot::Ready(job());
-        }
-        Slot::Thinking(std::thread::spawn(job))
+    let pending = studies.0.entry(key).or_insert_with(|| Pending {
+        done: Arc::default(),
+        job: Arc::new(move || work(&source, scale, need.clone(), &hand)),
     });
-    let slot = match slot {
-        Slot::Thinking(job) if wait => Slot::Ready(
-            job.join()
-                .unwrap_or_else(|_| Err("étude de l'objet interrompue".to_owned())),
-        ),
-        other => other,
-    };
-    let out = match &slot {
-        Slot::Ready(Ok(study)) => Ok(Some(study.clone())),
-        Slot::Ready(Err(e)) => Err(e.clone()),
-        Slot::Thinking(_) => Ok(None),
-    };
-    studies.0.insert(key, slot);
-    out
+    Ok(pending.clone())
 }

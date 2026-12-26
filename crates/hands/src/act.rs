@@ -7,8 +7,8 @@
 use std::collections::VecDeque;
 
 use glam::{Affine3A, DVec3, EulerRot, Quat, Vec3};
-use se_anim::fingers::{Bead, encode, posture_of};
-use se_anim::{HandPlace, hand_place};
+use se_anim::fingers::{Bead, posture_of};
+use se_anim::{HandPlace, hand_place, hands_rest};
 use se_command::MatterLibrary;
 use se_core::{Engine, FixedStep, Tick};
 use se_ecs::entity::Entity;
@@ -25,10 +25,12 @@ use se_physics::{
 
 use crate::choice::Need;
 use crate::force::{self, Squeeze};
-use crate::live::{Act, Gentle, HANDS, HandEvent, Hands, Hold, Order, Side, Step, What, Work};
-use crate::plan::Plan;
-use crate::rank::{self, Scene};
-use crate::study::{BuiltinShapes, Studies, Study, THINK, hand_shape, study};
+use crate::live::{
+    Act, Gentle, HANDS, HandEvent, Hands, Hold, Order, Quiet, Side, Step, What, Work,
+};
+use crate::pick::{Pick, Picks};
+use crate::rank;
+use crate::study::{BuiltinShapes, Studies, hand_shape, own_shape, study};
 
 /// Recul de la main avant d'aller au contact (m).
 const BACK: f32 = 0.07;
@@ -42,6 +44,8 @@ const TOUCHING: f32 = 0.008;
 const STRAIGHT: f32 = 0.035;
 /// Un récipient pivote d'autant entre les doigts pour rester droit (radians).
 const PIVOT: f32 = 0.35;
+/// En marchant, son aplomb est revu tous les tant de ticks.
+const REVIEW: u64 = 8;
 /// Un récipient plein ne tourne pas plus vite (radians par seconde), et le bras absorbe jusqu'à
 /// cette avance du corps (m).
 const GENTLE_TURN: f32 = 1.2;
@@ -93,12 +97,16 @@ pub fn install_hands(engine: &mut Engine, shapes: BuiltinShapes) -> Result<(), s
     engine.world.insert_resource(shapes);
     engine.world.init_resource::<HandEvents>();
     engine.world.init_resource::<Studies>();
-    engine
+    engine.world.init_resource::<Picks>();
+    let mut hooks = engine
         .world
-        .get_resource_or_insert_with(se_core::SessionHooks::default)
-        .reset("mains", |world, _| {
-            world.insert_resource(HandEvents::default());
-        });
+        .get_resource_or_insert_with(se_core::SessionHooks::default);
+    hooks.channel("mains", Picks::read, Picks::write);
+    hooks.reset("mains", |world, _| {
+        world.insert_resource(HandEvents::default());
+        world.insert_resource(Studies::default());
+        world.insert_resource(Picks::default());
+    });
     engine.add_fixed_systems(hands_step.before(se_physics::physics3d_step));
     Ok(())
 }
@@ -141,9 +149,11 @@ pub fn hands_step(world: &mut World) {
     let mut all: Vec<(EntityId, Entity)> = query
         .iter(world)
         .filter(|(.., h)| !h.at_rest() || h.posed != [false; 2])
+        .filter(|(e, id, h)| !sleeps(world, *e, **id, h))
         .map(|(e, id, _)| (*id, e))
         .collect();
     if all.is_empty() {
+        Picks::end_tick(world);
         return;
     }
     all.sort_unstable();
@@ -171,6 +181,32 @@ pub fn hands_step(world: &mut World) {
             *own = hands;
         }
     }
+    Picks::end_tick(world);
+}
+
+/// L'objet est-il mouillé ?
+fn wet(world: &World, item: Entity) -> bool {
+    world.get::<RealMaterial>(item).is_some_and(|m| m.wet) || world.get::<WetFilm>(item).is_some()
+}
+
+/// `true` si ce que tiennent ces mains dort : rien n'a changé, rien n'est à faire.
+fn sleeps(world: &World, entity: Entity, id: EntityId, hands: &Hands) -> bool {
+    if !hands.orders.is_empty() || hands.work.iter().any(Option::is_some) {
+        return false;
+    }
+    let mut holds = [&hands.right, &hands.left].into_iter().flatten().peekable();
+    holds.peek().is_some()
+        && holds.all(|hold| {
+            hold.quiet.is_some_and(|q| {
+                world
+                    .get::<Transform3d>(q.item)
+                    .is_some_and(|t| t.position() == q.at && t.rotation == q.turn)
+                    && world.get::<Parent>(q.item).is_some_and(|p| p.id == id)
+                    && wet(world, q.item) == q.wet
+                    && hands.strength == q.strength
+            })
+        })
+        && hands_rest(world, entity)
 }
 
 /// Pose d'une main pour ce tick.
@@ -191,6 +227,19 @@ struct Actor<'w> {
 }
 
 type Done<T> = Result<T, String>;
+
+/// Forme d'un objet qui n'en avait pas, prise sur son modèle.
+fn collider(world: &World, item: Entity) -> Option<Collider3d> {
+    let triangles = own_shape(world, item).ok()?;
+    let faces: Vec<[u32; 3]> = (0..triangles.len() as u32)
+        .map(|i| [3 * i, 3 * i + 1, 3 * i + 2])
+        .collect();
+    let points = triangles.as_flattened();
+    let (shape, offset) = fit_shape(FitKind::Auto, points, &faces, true, 32, 16).ok()?;
+    let mut collider = Collider3d::new(shape);
+    collider.offset = offset;
+    Some(collider)
+}
 
 impl Actor<'_> {
     fn step(&mut self, hands: &mut Hands) {
@@ -417,30 +466,26 @@ impl Actor<'_> {
             .is_ok_and(|h| h.weight > 0.96 && h.off + self.far[side.index()] < within)
     }
 
-    fn mass(&self, item: Entity, study: Option<&Study>) -> f32 {
+    fn mass(&self, item: Entity) -> f32 {
         let weighed = self
             .world
             .get_resource::<Physics3d>()
             .and_then(|p| p.mass_of(item));
-        let dry = weighed.or_else(|| {
-            // Sans corps physique : la matière et le volume du modèle.
-            let volume = study.map(|s| s.item.mesh.volume())?;
-            let scale = self.body().scale.x.abs().powi(3);
-            Some(volume * scale * self.density(item))
-        });
-        let liquid = self.world.get::<LiquidTank>(item).map_or(0.0, |tank| {
+        (weighed.unwrap_or(0.3) + self.liquid(item)).max(0.001)
+    }
+
+    /// Masse du liquide contenu (kg).
+    fn liquid(&self, item: Entity) -> f32 {
+        self.world.get::<LiquidTank>(item).map_or(0.0, |tank| {
             let library = self.library();
-            tank.layers
-                .iter()
-                .map(|l| {
-                    let density = library
-                        .and_then(|lib| lib.fluid(&l.liquid).ok())
-                        .map_or(1000.0, |f| f.density);
-                    l.volume * density
-                })
-                .sum::<f64>()
-        });
-        (dry.unwrap_or(0.3) + liquid as f32).max(0.001)
+            let mass = tank.layers.iter().map(|l| {
+                let density = library
+                    .and_then(|lib| lib.fluid(&l.liquid).ok())
+                    .map_or(1000.0, |f| f.density);
+                l.volume * density
+            });
+            mass.sum::<f64>() as f32
+        })
     }
 
     fn library(&self) -> Option<&se_matter::Library> {
@@ -464,7 +509,7 @@ impl Actor<'_> {
     /// Frottement de la peau sur cet objet, sec ou mouillé.
     fn friction(&self, item: Entity) -> f32 {
         let real = self.world.get::<RealMaterial>(item);
-        let wet = real.is_some_and(|m| m.wet) || self.world.get::<WetFilm>(item).is_some();
+        let wet = wet(self.world, item);
         let family = real
             .and_then(|m| self.library()?.material(&m.material).ok())
             .map(|m| m.family.as_str());
@@ -505,50 +550,31 @@ impl Actor<'_> {
         Some((parent, hold))
     }
 
-    fn plan(
+    /// Relève tout ce qu'il faut pour choisir une prise ; le choix se fait dans un fil à part.
+    fn pick(
         &mut self,
         hands: &Hands,
         side: Side,
-        item: (u64, Entity),
+        (id, item): (u64, Entity),
         grip: Option<Grip>,
-        wait: bool,
-    ) -> Done<Option<Hold>> {
-        let (id, item) = item;
-        let mut mass = self.mass(item, None);
+    ) -> Done<Pick> {
+        let mass = self.mass(item);
         let given = self.holder(hands, item, id);
         // Celui qui reçoit prend ce qui reste libre : l'usage ne compte plus.
         let mut need = self.need(item, grip, mass);
         if given.is_some() && grip.is_none() {
             need.wanted = None;
         }
-        let Some(study) = study(self.world, self.entity, side, item, need.clone(), wait)? else {
-            return Ok(None);
-        };
-        if self
+        let weighed = self
             .world
             .get_resource::<Physics3d>()
             .and_then(|p| p.mass_of(item))
-            .is_none()
-        {
-            mass = self.mass(item, Some(&study));
-        }
+            .is_some();
         let place = self.place(item)?;
         let body = self.body();
         let hand = self.hand(side)?;
         let scale = body.scale.x.abs().max(1e-3);
-        let shape = hand_shape(self.world, self.entity, side);
         let turn = body.quat().inverse() * place.quat();
-        let seat = Affine3A::from_rotation_translation(turn, self.own(place.position()));
-        let floor = given.is_none().then(|| {
-            study
-                .item
-                .mesh
-                .triangles()
-                .iter()
-                .flatten()
-                .map(|p| seat.transform_point3(*p * scale).y)
-                .fold(f32::INFINITY, f32::min)
-        });
         let avoid: Vec<Bead> = given.as_ref().map_or_else(Vec::new, |(giver, hold)| {
             let other = self
                 .world
@@ -565,107 +591,28 @@ impl Actor<'_> {
                 })
                 .collect()
         });
-        let scene = Scene {
-            side,
-            shoulder: hand.shoulder,
-            item: seat,
-            scale,
-            floor,
-            avoid: &avoid,
-        };
-        let level = self.level(item, need.wanted, study.item.hollow, place.quat());
-        let down = place.quat().inverse() * self.gravity().normalize_or(Vec3::NEG_Y);
-        let load = mass * self.gravity().length();
-        let friction = self.friction(item);
-        let given_cost = |p: &Plan, most: f32| {
-            let mut extra = 0.0;
-            if need.wanted.is_some_and(|w| w != p.grip) {
-                // Un poignet un peu tordu vaut mieux qu'un marteau pris par la tête.
-                extra += 3.0;
-            }
-            let support = force::support(&p.touches, friction, p.turn.inverse() * down);
-            if support * force::strength(p.grip) * hands.strength < 1.2 * load {
-                // Trop faible pour ce poids : seulement s'il n'y a rien de mieux.
-                extra += 30.0;
-            }
-            if level {
-                // Porté droit, le poignet doit rester à l'aise.
-                let up = p.turn.inverse() * Vec3::Y;
-                let along = Vec3::new(0.0, -0.1, -1.0).normalize();
-                extra += 0.8 * rank::effort(rank::carried(Some(up), along), along);
-            }
-            extra + rank::cost(&scene, &shape, p, most - extra)
-        };
-        let mut best: Option<(f32, Plan)> = None;
-        let allowed = study
-            .plans
-            .iter()
-            .filter(|p| grip.is_none_or(|g| p.grip == g));
-        for plan in allowed.flat_map(|p| study.around(p)) {
-            let most = best.as_ref().map_or(f32::INFINITY, |b| b.0);
-            let cost = given_cost(&plan, most);
-            if cost < most {
-                best = Some((cost, plan));
-            }
-        }
-        let Some((_, p)) = best else {
-            let tried: Vec<String> = study.plans.iter().map(|p| label(p.grip)).collect();
-            return Err(match grip {
-                Some(g) if !tried.is_empty() => format!(
-                    "prise « {} » impossible sur cet objet ; possibles : {}",
-                    label(g),
-                    unique(tried).join(", ")
-                ),
-                _ => "aucune prise : objet trop gros ou trop fin pour une main".to_owned(),
-            });
-        };
-        let grip_of = |fingers| HandGrip {
-            grip: p.grip,
-            fingers: encode(fingers),
-        };
-        let long = p
-            .touches
-            .iter()
-            .flat_map(|a| p.touches.iter().map(|b| a.at.distance(b.at)))
-            .fold(0.0, f32::max);
-        Ok(Some(Hold {
+        Ok(Pick {
             item: id,
-            grip: p.grip,
-            at: p.at * scale,
-            turn: p.turn,
-            open: grip_of(&p.open),
-            closed: grip_of(&p.closed),
-            touches: p.touches.clone(),
-            length: (0.5 * long * scale).clamp(0.02, 0.08),
+            side,
+            grip,
+            wanted: need.wanted,
+            shape: hand_shape(self.world, self.entity, side),
+            shoulder: hand.shoulder,
+            seat: Affine3A::from_rotation_translation(turn, self.own(place.position())),
+            scale,
+            resting: given.is_none(),
+            avoid,
+            standing: (place.quat() * Vec3::Y).y > 0.94,
+            liquid: self.liquid(item),
+            full: self.world.get::<LiquidTank>(item).is_some(),
+            down: place.quat().inverse() * self.gravity().normalize_or(Vec3::NEG_Y),
+            gravity: self.gravity().length(),
             mass,
-            level,
-            squeeze: Squeeze::default(),
-            drift: Vec3::ZERO,
-            settle: 0.0,
-            carry: None,
-            gentle: None,
-            upright: false,
-            last: None,
-        }))
-    }
-
-    /// Un récipient plein, un plateau ou ce qui se tenait debout reste droit une fois pris.
-    fn level(&self, item: Entity, wanted: Option<Grip>, hollow: bool, turn: Quat) -> bool {
-        let standing = (turn * Vec3::Y).y > 0.94;
-        let vessel = matches!(
-            wanted,
-            Some(
-                Grip::LargeWrap
-                    | Grip::SmallWrap
-                    | Grip::LateralTripod
-                    | Grip::Hook
-                    | Grip::PrecisionDisk
-                    | Grip::PlateEdge
-                    | Grip::Tray
-            )
-        );
-        self.world.get::<LiquidTank>(item).is_some()
-            || (standing && (hollow || vessel || wanted.is_none()))
+            density: (!weighed).then(|| self.density(item)),
+            friction: self.friction(item),
+            strength: hands.strength,
+            study: study(self.world, self.entity, side, item, need)?,
+        })
     }
 
     // --- Objet en main -------------------------------------------------------------------
@@ -771,10 +718,7 @@ impl Actor<'_> {
         if self.world.get::<RigidBody3d>(item).is_none() && falls {
             // Rien ne le faisait tomber : il devient un corps, à la forme de son modèle.
             if self.world.get::<Collider3d>(item).is_none() {
-                let need = self.need(item, None, hold.mass);
-                if let Ok(Some(study)) = study(self.world, self.entity, side, item, need, true)
-                    && let Some(collider) = self.collider(&study, item)
-                {
+                if let Some(collider) = collider(self.world, item) {
                     self.world.entity_mut(item).insert(collider);
                 }
             }
@@ -787,25 +731,6 @@ impl Actor<'_> {
             body.angular_velocity = Vec3::ZERO;
         }
         Some(hold)
-    }
-
-    fn collider(&self, study: &Study, item: Entity) -> Option<Collider3d> {
-        let back = Vec3::splat(self.body().scale.x) / safe(self.place(item).ok()?.scale);
-        let points: Vec<Vec3> = study
-            .item
-            .mesh
-            .triangles()
-            .iter()
-            .flatten()
-            .map(|p| *p * back)
-            .collect();
-        let faces: Vec<[u32; 3]> = (0..points.len() as u32 / 3)
-            .map(|i| [3 * i, 3 * i + 1, 3 * i + 2])
-            .collect();
-        let (shape, offset) = fit_shape(FitKind::Auto, &points, &faces, true, 32, 16).ok()?;
-        let mut collider = Collider3d::new(shape);
-        collider.offset = offset;
-        Some(collider)
     }
 
     /// Main au repos : elle porte ce qu'elle tient, ou revient à l'animation.
@@ -826,7 +751,7 @@ impl Actor<'_> {
             // Une valise ou un objet lourd pend au bout du bras.
             let hangs = hold.grip == Grip::Hook || hold.mass > 6.0;
             let (palm, along) = if hangs {
-                let drop = Vec3::new(0.10 * out * hand.scale, -0.97 * hand.reach, -0.04);
+                let drop = Vec3::new(0.10 * out * hand.scale, -0.95 * hand.reach, -0.04);
                 (hand.shoulder + drop, Vec3::NEG_Y)
             } else {
                 let s = hand.scale;
@@ -947,13 +872,14 @@ impl Actor<'_> {
         let smooth = speed + (velocity - speed) / 3.0;
         hold.last = Some((at, if fresh { velocity } else { smooth }));
         if self.world.get::<LiquidTank>(item).is_some() {
-            hold.mass = self.mass(item, None);
+            hold.mass = self.mass(item);
         }
         let load = (self.gravity() - push) * hold.mass;
         let along = (place.quat() * hold.turn).inverse() * load.normalize_or(Vec3::NEG_Y);
         let support = force::support(&hold.touches, self.friction(item), along);
         let most = force::strength(hold.grip) * strength;
-        let slid = hold.squeeze.slid;
+        let (slid, force) = (hold.squeeze.slid, hold.squeeze.force);
+        hold.quiet = None;
         hold.squeeze
             .step(load.length(), support, hold.mass, most, self.dt);
         if hold.squeeze.slid > slid {
@@ -975,6 +901,27 @@ impl Actor<'_> {
             return;
         }
         let settling = hold.settle > 0.0;
+        // La main n'a pas bougé par rapport au corps : l'objet non plus.
+        let review =
+            hold.level && velocity.length() > 0.05 && (self.tick + self.id).is_multiple_of(REVIEW);
+        let asleep = !settling
+            && !review
+            && hold.squeeze.slid <= slid
+            && hands_rest(self.world, self.entity);
+        if asleep {
+            let steady = velocity.length() < 1e-4
+                && speed.length() < 1e-3
+                && (hold.squeeze.force - force).abs() < 0.002 * force
+                && self.world.get::<LiquidTank>(item).is_none();
+            hold.quiet = steady.then(|| Quiet {
+                item,
+                at,
+                turn: place.rotation,
+                wet: wet(self.world, item),
+                strength,
+            });
+            return;
+        }
         let askew = hold.level && self.hand(side).is_ok_and(|h| h.askew > 0.25 * STRAIGHT);
         let Some(hold) = hands.slot(side).as_mut() else {
             return;
@@ -1044,11 +991,6 @@ impl Actor<'_> {
     ) -> Done<Option<Pose>> {
         let item = self.find(id)?;
         if work.step == Step::Think {
-            if !self.face(hands, self.place(item)?.position()) {
-                work.time = work.time.min(THINK - self.dt);
-            }
-            // Le résultat sert toujours au même tick, que l'étude soit neuve ou déjà faite.
-            let ready = work.time + 1e-4 >= THINK;
             let hand = self.hand(side)?;
             let at = self.own(self.place(item)?.position());
             let flat = (at - hand.shoulder).with_y(0.0).length();
@@ -1058,10 +1000,28 @@ impl Actor<'_> {
                     hand.reach
                 ));
             }
-            let plan = self.plan(hands, side, (id, item), grip, ready)?;
-            if let (Some(plan), true) = (plan, ready) {
-                work.plan = Some(Box::new(plan));
-                (work.step, work.time) = (Step::Approach, 0.0);
+            if !self.face(hands, self.place(item)?.position()) {
+                work.time = 0.0;
+                return Ok(Some(Pose::default()));
+            }
+            if !work.picking {
+                if !Picks::room(self.world, self.tick, self.dt) {
+                    // Trop de monde réfléchit déjà : au tick suivant.
+                    work.time = 0.0;
+                    return Ok(Some(Pose::default()));
+                }
+                let pick = self.pick(hands, side, (id, item), grip)?;
+                Picks::start(self.world, (self.id, side), self.tick, pick);
+                work.picking = true;
+            }
+            match Picks::take(self.world, (self.id, side), self.tick, self.dt) {
+                Ok(None) => {}
+                Ok(Some(plan)) => {
+                    work.plan = Some(Box::new(plan?));
+                    (work.step, work.time) = (Step::Approach, 0.0);
+                }
+                // Oublié par une remise à zéro : on recommence.
+                Err(()) => work.picking = false,
             }
             return Ok(Some(Pose::default()));
         }
@@ -1644,7 +1604,7 @@ pub fn label(grip: Grip) -> String {
         .unwrap_or_default()
 }
 
-fn unique(mut names: Vec<String>) -> Vec<String> {
+pub(crate) fn unique(mut names: Vec<String>) -> Vec<String> {
     names.sort_unstable();
     names.dedup();
     names

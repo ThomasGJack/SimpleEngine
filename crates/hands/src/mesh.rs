@@ -4,6 +4,9 @@
 //! verre ouvert ou un modèle troué. La main ne traverse pas parce qu'elle avance toujours de
 //! moins que la distance mesurée.
 
+use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering::Relaxed;
+
 use glam::{Mat4, Vec3};
 
 /// Triangles d'une feuille de l'arbre au plus.
@@ -35,6 +38,59 @@ pub struct Hit {
 pub struct Mesh {
     triangles: Vec<[Vec3; 3]>,
     nodes: Vec<Node>,
+    field: Field,
+}
+
+/// Distances à la surface aux nœuds d'une grille, calculées à la première lecture. Loin de
+/// l'objet, elles suffisent ; près de lui, seule la distance exacte compte.
+#[derive(Debug, Default)]
+struct Field {
+    low: Vec3,
+    /// Nœuds par mètre.
+    per_meter: f32,
+    size: [u32; 3],
+    /// Distance (m), en bits ; [`UNKNOWN`] : pas encore calculée.
+    nodes: Vec<AtomicU32>,
+}
+
+const UNKNOWN: u32 = u32::MAX;
+/// Écart entre deux nœuds de la grille au moins (m).
+const PITCH: f32 = 0.004;
+/// Nœuds de la grille au plus, à peu près.
+const NODES: f32 = 60_000.0;
+/// Marge autour de l'objet (m) : les doigts en approche y passent.
+const MARGIN: f32 = 0.05;
+/// Au-delà de cette distance (m), la grille répond.
+const FAR: f32 = 0.018;
+/// Plus grande distance rangée dans la grille (m).
+const MOST: f32 = 0.08;
+
+impl Clone for Field {
+    fn clone(&self) -> Self {
+        let nodes = self.nodes.iter();
+        Self {
+            nodes: nodes.map(|n| n.load(Relaxed).into()).collect(),
+            ..*self
+        }
+    }
+}
+
+impl Field {
+    fn new(low: Vec3, high: Vec3) -> Self {
+        let (low, high) = (low - MARGIN, high + MARGIN);
+        let edge = high - low;
+        let per_meter = (NODES / edge.element_product()).cbrt().min(1.0 / PITCH);
+        let size = (edge * per_meter).ceil().as_uvec3() + 2;
+        let count = size.x as usize * size.y as usize * size.z as usize;
+        // Trop lâche, elle ne dirait plus rien de juste.
+        let count = if per_meter > 50.0 { count } else { 0 };
+        Self {
+            low,
+            per_meter,
+            size: size.to_array(),
+            nodes: (0..count).map(|_| UNKNOWN.into()).collect(),
+        }
+    }
 }
 
 impl Mesh {
@@ -60,6 +116,7 @@ impl Mesh {
         let count = kept.len();
         build(&mut kept, &mut nodes, 0, 0, count);
         Ok(Self {
+            field: Field::new(nodes[0].low, nodes[0].high),
             triangles: kept,
             nodes,
         })
@@ -195,6 +252,50 @@ impl Mesh {
     #[must_use]
     pub fn distance(&self, p: Vec3, within: f32) -> f32 {
         self.closest(p, within).map_or(within, |h| h.distance)
+    }
+
+    /// Distance de `p` à la surface, lue dans la grille : `None` hors d'elle.
+    fn roughly(&self, p: Vec3) -> Option<f32> {
+        let field = &self.field;
+        let at = (p - field.low) * field.per_meter;
+        if at.min_element() < 0.0 {
+            return None;
+        }
+        let cell = at.as_uvec3();
+        let [w, h, d] = field.size;
+        if cell.x + 1 >= w || cell.y + 1 >= h || cell.z + 1 >= d {
+            return None;
+        }
+        let part = at - cell.as_vec3();
+        let mut sum = 0.0;
+        for i in 0..8u32 {
+            let step = glam::UVec3::new(i & 1, (i >> 1) & 1, i >> 2);
+            let node = cell + step;
+            let known = field
+                .nodes
+                .get(((node.z * h + node.y) * w + node.x) as usize)?;
+            let mut bits = known.load(Relaxed);
+            if bits == UNKNOWN {
+                // Deux fils qui le calculent ensemble trouvent la même valeur.
+                let at = field.low + node.as_vec3() / field.per_meter;
+                bits = self.distance(at, MOST).to_bits();
+                known.store(bits, Relaxed);
+            }
+            let side = Vec3::select(step.cmpeq(glam::UVec3::ONE), part, 1.0 - part);
+            sum += f32::from_bits(bits) * side.element_product();
+        }
+        Some(sum)
+    }
+
+    /// Distance de `p` à la surface pour une main qui avance : exacte à moins de deux
+    /// centimètres, approchée au-delà (quelques dixièmes de millimètre).
+    #[must_use]
+    pub fn clearance(&self, p: Vec3, within: f32) -> f32 {
+        match self.roughly(p) {
+            Some(far) if far > FAR => far.min(within),
+            Some(near) => self.distance(p, within.min(near + 2.0 / self.field.per_meter)),
+            None => self.distance(p, within),
+        }
     }
 
     /// Premier triangle touché depuis `from` vers `dir` (unitaire), entre `after` et `before`.
