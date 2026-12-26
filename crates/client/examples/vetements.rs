@@ -2,12 +2,12 @@
 //!
 //! ```text
 //! cargo run --release -p client --example vetements -- film dossier [--people 0,1,2,3] [--away 4] [--eye 1.5] [--seconds 4] [--size 1280x720]
-//! cargo run --release -p client --example vetements -- cost [--bodies 10,100] [--size 1920x1080]
+//! cargo run --release -p client --example vetements -- cost [--bodies 10,100] [--size 1920x1080] [--stages]
 //! ```
 //!
 //! `film` écrit les images d'une petite scène : corps réaliste qui court, marche et s'arrête,
 //! personnages du catalogue, drapeau. `cost` donne le prix des tenues (deux vêtements par corps)
-//! de près, en foule et au repos.
+//! de près, en foule et au repos ; avec `--stages`, le temps de chaque étape du calcul.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -39,6 +39,8 @@ struct Options {
     size: (u32, u32),
     seconds: f32,
     quality: Quality,
+    /// Détaille le coût étape par étape.
+    stages: bool,
 }
 
 fn parse() -> Result<Options> {
@@ -53,6 +55,7 @@ fn parse() -> Result<Options> {
         size: (1280, 720),
         seconds: 4.0,
         quality: Quality::High,
+        stages: false,
     };
     match mode.as_str() {
         "film" => o.folder = Some(args.next().context("film : dossier attendu")?.into()),
@@ -60,6 +63,10 @@ fn parse() -> Result<Options> {
         _ => bail!("mode « {mode} » inconnu ; modes : film, cost"),
     }
     while let Some(arg) = args.next() {
+        if arg == "--stages" {
+            o.stages = true;
+            continue;
+        }
         let value = args
             .next()
             .with_context(|| format!("{arg} attend une valeur"))?;
@@ -92,7 +99,7 @@ fn parse() -> Result<Options> {
                     .with_context(|| format!("qualité « {value} » inconnue"))?;
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --bodies, --people, --away, --eye, --size, --seconds, --quality"
+                "option « {other} » inconnue ; options : --bodies, --people, --away, --eye, --size, --seconds, --quality, --stages"
             ),
         }
     }
@@ -139,11 +146,14 @@ fn person(
 ) -> Result<()> {
     let mut place = Transform3d::at(DVec3::from(at));
     place.rotation = Vec3::new(0.0, yaw, 0.0);
-    let animator = json!({ "clip": clip });
     let entity = engine.world.spawn((place, Clothes { pieces })).id();
     let mut entity = engine.world.entity_mut(entity);
     entity.insert(Model3d::new(BODY));
-    engine.registry.insert(&mut entity, "Animator", animator)?;
+    // Sans clip, le corps garde sa pose de repos.
+    if !clip.is_empty() {
+        let animator = json!({ "clip": clip });
+        engine.registry.insert(&mut entity, "Animator", animator)?;
+    }
     Ok(())
 }
 
@@ -318,7 +328,45 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options, assets: &Path) -> Result<
             println!(
                 "{bodies} corps {name}, deux vêtements : carte graphique {gpu:.3} ms (pire {gpu_most:.3}), processeur {cpu:.3} ms (pire {cpu_most:.3}) ; {states:?}"
             );
+            if o.stages {
+                stages(renderer, o, &mut engine, &mut models)?;
+            }
         }
+    }
+    Ok(())
+}
+
+/// Temps de chaque étape du tissu, en moyenne sur dix images.
+fn stages(
+    renderer: &mut OffscreenRenderer,
+    o: &Options,
+    engine: &mut Engine,
+    models: &mut SceneModels,
+) -> Result<()> {
+    const IMAGES: u32 = 10;
+    let mut sum = std::collections::BTreeMap::new();
+    for _ in 0..IMAGES {
+        if let Some(mut clothes) = engine.world.get_non_send_mut::<LivingClothes>() {
+            clothes.profile(true);
+        }
+        engine.advance(Duration::from_secs_f64(1.0 / 60.0));
+        with_offscreen_frame(renderer, o.size, engine, models, |r, f| r.draw_3d(f))?;
+        let clothes = engine.world.get_non_send::<LivingClothes>();
+        for c in clothes.map(LivingClothes::stage_costs).unwrap_or_default() {
+            let all = sum.entry(c.name).or_insert((0, 0, 0.0));
+            *all = (all.0 + c.launches, all.1 + c.groups, all.2 + c.ms);
+        }
+    }
+    if let Some(mut clothes) = engine.world.get_non_send_mut::<LivingClothes>() {
+        clothes.profile(false);
+    }
+    for (name, (launches, groups, ms)) in sum {
+        println!(
+            "    {name:13} {:7.3} ms, {:4} lancements, {:6} groupes",
+            ms / f64::from(IMAGES),
+            launches / IMAGES,
+            groups / IMAGES
+        );
     }
     Ok(())
 }

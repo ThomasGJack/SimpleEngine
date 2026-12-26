@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Vec3};
-use se_cloth::living::{Breeze, DRESSING, Drive, GpuLoom, OutfitId, Output, STEP};
+use se_cloth::living::{Breeze, DRESSING, Drive, GpuLoom, OutfitId, Output, STEP, StageCost};
 use se_detail::{Detail, Eye, Law, Need, Pool, Spec, SystemId, ZoneId};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
@@ -451,6 +451,22 @@ impl LivingClothes {
             .values()
             .filter_map(|r| r.loom.gpu_ms())
             .reduce(f32::max)
+    }
+
+    /// Relève désormais le temps de chaque étape du tissu. Bancs : chaque image attend la carte.
+    pub fn profile(&mut self, on: bool) {
+        for room in self.rooms.values_mut() {
+            room.loom.profile(on);
+        }
+    }
+
+    /// Temps des étapes de la dernière image relevée.
+    #[must_use]
+    pub fn stage_costs(&self) -> Vec<StageCost> {
+        (self.rooms.values().filter_map(|r| r.loom.costs()))
+            .flatten()
+            .copied()
+            .collect()
     }
 
     /// Temps de processeur (ms) de la dernière image.

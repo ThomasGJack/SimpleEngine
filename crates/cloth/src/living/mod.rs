@@ -19,7 +19,7 @@ mod wear;
 
 pub use body::{Body, bone_of, nearest};
 pub use cpu::{Breeze, Loom, Piece, Pose, STEP};
-pub use gpu::{Drive, GpuLoom, OutfitId, Output, PieceState};
+pub use gpu::{Drive, GpuLoom, OutfitId, Output, PieceState, StageCost};
 pub use se_ecs::{FABRICS, Fabric, FabricInfo};
 pub use shape::{BLOCK, BUCKLED, Cut, Fold, Links, Mesh, Panel, Shape, sheet};
 pub use tailor::{DRESSING, Fitting, Mannequin, tailor};

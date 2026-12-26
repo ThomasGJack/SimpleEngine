@@ -411,6 +411,19 @@ impl Plan {
     }
 }
 
+/// Coût d'une étape sur une image, relevé par [`GpuLoom::profile`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StageCost {
+    /// Fonction de `loom.wgsl`.
+    pub name: &'static str,
+    /// Lancements.
+    pub launches: u32,
+    /// Groupes de 64 éléments.
+    pub groups: u32,
+    /// Temps de carte graphique (ms).
+    pub ms: f64,
+}
+
 /// Vitesses relues, dès que la carte les donne.
 type Speeds = Arc<Mutex<HashMap<OutfitId, Vec<f32>>>>;
 
@@ -431,6 +444,8 @@ pub struct GpuLoom {
     timer: Option<GpuTimer>,
     speeds: Speeds,
     reading: Arc<std::sync::atomic::AtomicU32>,
+    /// Temps de chaque étape, quand on le demande.
+    costs: Option<Vec<StageCost>>,
 }
 
 fn constants() -> String {
@@ -562,6 +577,7 @@ impl GpuLoom {
             timer: GpuTimer::new(gpu),
             speeds: Speeds::default(),
             reading: Arc::default(),
+            costs: None,
         }
     }
 
@@ -746,6 +762,18 @@ impl GpuLoom {
                 None
             }
         }
+    }
+
+    /// Relève désormais le temps de chaque étape. Bancs : chaque image attend la carte.
+    pub fn profile(&mut self, on: bool) {
+        let can = (self.timer.is_some()).then(Vec::new);
+        self.costs = if on { can } else { None };
+    }
+
+    /// Temps des étapes de la dernière image relevée ; `None` sans relevé.
+    #[must_use]
+    pub fn costs(&self) -> Option<&[StageCost]> {
+        self.costs.as_deref()
     }
 
     /// Avance les tenues de `drives` d'une image de `steps` pas.
@@ -1155,7 +1183,9 @@ impl GpuLoom {
             timer.poll(gpu, false);
             timer.begin(&mut encoder);
         }
-        {
+        if self.costs.is_some() {
+            self.costs = Some(self.time_stages(gpu, &mut encoder, plan, &group));
+        } else {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("tissus"),
                 timestamp_writes: None,
@@ -1189,6 +1219,84 @@ impl GpuLoom {
             read();
         }
         let _ = gpu.device.poll(wgpu::PollType::Poll);
+    }
+
+    /// Joue les étapes une à une, chacune entre deux horodatages, et attend leurs temps.
+    fn time_stages(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        plan: &Plan,
+        group: &wgpu::BindGroup,
+    ) -> Vec<StageCost> {
+        let mut costs: Vec<StageCost> = (STAGES.iter())
+            .map(|(_, name)| StageCost {
+                name,
+                launches: 0,
+                groups: 0,
+                ms: 0.0,
+            })
+            .collect();
+        let period = f64::from(gpu.queue.get_timestamp_period()) * 1e-6;
+        // Une série de requêtes en compte 4096 au plus.
+        for steps in plan.steps.chunks(2048) {
+            let count = steps.len() as u32 * 2;
+            let set = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("se_cloth.stages"),
+                ty: wgpu::QueryType::Timestamp,
+                count,
+            });
+            let buffer = |usage| {
+                gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("se_cloth.stages"),
+                    size: u64::from(count) * 8,
+                    usage,
+                    mapped_at_creation: false,
+                })
+            };
+            let resolved = buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
+            let read = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+            for (n, (stage, settings, blocks, output)) in steps.iter().enumerate() {
+                let k = STAGES.iter().position(|(s, _)| s == stage).unwrap_or(0);
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some(STAGES[k].1),
+                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+                        query_set: &set,
+                        beginning_of_pass_write_index: Some(n as u32 * 2),
+                        end_of_pass_write_index: Some(n as u32 * 2 + 1),
+                    }),
+                });
+                pass.set_pipeline(&self.pipelines[k]);
+                pass.set_bind_group(0, group, &[*settings]);
+                if let Some((id, k)) = output {
+                    let shown = (self.outfits.get(id)).and_then(|o| o.pieces[*k].output.as_ref());
+                    let Some((_, group)) = shown else { continue };
+                    pass.set_bind_group(1, group, &[]);
+                }
+                let wide = (*blocks).min(GROUPS_WIDE);
+                pass.dispatch_workgroups(wide, blocks.div_ceil(GROUPS_WIDE), 1);
+            }
+            encoder.resolve_query_set(&set, 0..count, &resolved, 0);
+            encoder.copy_buffer_to_buffer(&resolved, 0, &read, 0, resolved.size());
+            let done = std::mem::replace(
+                encoder,
+                gpu.device.create_command_encoder(&Default::default()),
+            );
+            gpu.queue.submit([done.finish()]);
+            read.map_async(wgpu::MapMode::Read, .., |_| {});
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            let Ok(view) = read.get_mapped_range(..) else {
+                continue;
+            };
+            let times: Vec<u64> = bytemuck::pod_collect_to_vec(&view[..]);
+            for ((stage, _, blocks, _), t) in steps.iter().zip(times.chunks(2)) {
+                let k = STAGES.iter().position(|(s, _)| s == stage).unwrap_or(0);
+                costs[k].launches += 1;
+                costs[k].groups += blocks;
+                costs[k].ms += t[1].saturating_sub(t[0]) as f64 * period;
+            }
+        }
+        costs
     }
 
     /// Demande les vitesses de l'image, sauf si deux lectures attendent déjà.
