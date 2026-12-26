@@ -29,6 +29,9 @@ pub struct ModelInstance {
     pub morph_weights: Option<[u32; 2]>,
     /// Phase 181 : chair déformée. Demande [`Self::joints`] ; `None` = peau au repos.
     pub flesh: Option<FleshCells>,
+    /// Phase 193 : place de l'aspect de la peau, des yeux et des cheveux dans
+    /// [`Frame3d::living`] ; `None` = aspect par défaut. Sans effet sous [`Self::material`].
+    pub living: Option<u32>,
 }
 
 /// Phase 181 : chair d'un personnage, rangée dans [`Frame3d::flesh`] par
@@ -104,6 +107,7 @@ impl ModelInstance {
             material: None,
             morph_weights: None,
             flesh: None,
+            living: None,
         }
     }
 }
@@ -165,6 +169,8 @@ pub struct Frame3d<'a> {
     pub crowd: &'a [CrowdAgent],
     /// Poids de blend shapes désignés par [`ModelInstance::morph_weights`].
     pub morph_weights: &'a [f32],
+    /// Peaux, yeux et cheveux désignés par [`ModelInstance::living`] (phase 193).
+    pub living: &'a [LivingLook],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
     /// Nuages du ciel vivant (phase 159), avec un `sky` dont `living` est vrai.
@@ -220,6 +226,11 @@ impl<'a> Frame3d<'a> {
         Some((cells, f.look))
     }
 
+    /// Aspect vivant demandé par l'instance.
+    pub(super) fn living_look(&self, instance: &ModelInstance) -> Option<&'a LivingLook> {
+        self.living.get(instance.living? as usize)
+    }
+
     /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
     /// celle du milieu des yeux en stéréo, sinon la caméra.
     pub(in crate::three) fn shared_camera(&self) -> &Camera3d {
@@ -263,6 +274,7 @@ impl<'a> Frame3d<'a> {
             continuous: false,
             joint_palette: &[],
             flesh: &[],
+            living: &[],
             crowd: &[],
             morph_weights: &[],
             sky: None,

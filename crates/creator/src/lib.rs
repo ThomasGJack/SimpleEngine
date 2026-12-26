@@ -11,23 +11,33 @@
 //! Côté créateur : [`server`] (feature `server`, chez soi ou à côté du portail de mods) range
 //! ces données dans des fichiers lisibles, [`group`] réunit les plantages identiques en une
 //! fiche et [`dashboard`] calcule le tableau de bord. [`CreatorApi`] les relit.
+//!
+//! Phase 226 : le même serveur reçoit les rapports de l'éditeur du moteur
+//! ([`CreatorLink::open_engine`]), nettoyés par [`strict`].
 
 pub mod anonymize;
 mod api;
 mod consent;
 pub mod dashboard;
+mod engine;
 mod error;
+#[cfg(feature = "server")]
+mod github;
 pub mod group;
 mod link;
 mod saves;
 #[cfg(feature = "server")]
 pub mod server;
 mod session;
+mod strict;
 #[cfg(feature = "server")]
 pub mod studio;
 
 pub use api::{CreatorApi, check_url};
 pub use consent::{CONSENT_FILE, Consent};
+pub use engine::{
+    ENGINE_ERASE_DAYS, ENGINE_GAME, ENGINE_KEEP_DAYS, ENGINE_REPORTS_URL, Preview, engine_config,
+};
 pub use error::CreatorError;
 pub use link::{CreatorConfig, CreatorLink, Sent};
 pub use saves::{
@@ -35,6 +45,7 @@ pub use saves::{
     check_slot,
 };
 pub use session::{Fps, LevelVisit, Machine, PlaySession, SESSION_VERSION};
+pub use strict::{strict, strict_names};
 
 /// Secondes depuis 1970.
 #[must_use]

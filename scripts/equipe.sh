@@ -15,7 +15,7 @@
 # Relancer la commande met à jour. Rien n'est écrit hors de :
 #   /opt/simpleengine-equipe       programme (root)
 #   /var/lib/simpleengine-equipe   données (utilisateur simpleengine-equipe, sans mot de passe)
-#   /etc/systemd/system/simpleengine-equipe*  et  /usr/local/bin/se_team
+#   /etc/systemd/system/simpleengine*  et  /usr/local/bin/se_team
 #
 # Tout est dans des fonctions lancées à la dernière ligne : un téléchargement coupé n'exécute rien.
 set -eu
@@ -23,9 +23,13 @@ set -eu
 umask 022
 
 NAME=simpleengine-equipe
+# Sans tiret : un tiret la rangerait sous une autre tranche, où sa priorité ne compterait plus.
+SLICE=simpleengine_essais.slice
 PREFIX=/opt/simpleengine-equipe
 DATA=/var/lib/simpleengine-equipe
 UNITS=/etc/systemd/system
+# Ports des serveurs de test, si `trial_ports` n'est pas dans equipe.toml.
+TRIAL_PORTS="27100 27109"
 RELEASES="${SE_EQUIPE_DEPOT:-https://github.com/ThomasGJack/SimpleEngine/releases}"
 
 say() { printf '%s\n' "$*"; }
@@ -99,11 +103,17 @@ download() { # dossier : y pose le programme vérifié
   tar -xzf "$1/equipe.tar.gz" -C "$1" --no-same-owner
   chmod 0755 "$1/se_team"
   "$1/se_team" version >/dev/null || die "ce programme ne se lance pas sur cette machine"
+  if have ldd && ldd "$1/server" 2>&1 | grep -q 'not found'; then
+    say "Attention : il manque à ce Linux de quoi lancer des serveurs de test (Ubuntu 22.04 ou"
+    say "Debian 12 au moins, avec le paquet libstdc++6). Tout le reste fonctionne."
+  fi
 }
 
 put_files() { # dossier
-  if [ -f "$PREFIX/se_team" ]; then cp -p "$PREFIX/se_team" "$PREFIX/se_team.precedent"; fi
-  for f in se_team equipe.sh; do
+  for f in se_team server; do
+    if [ -f "$PREFIX/$f" ]; then cp -p "$PREFIX/$f" "$PREFIX/$f.precedent"; fi
+  done
+  for f in se_team server equipe.sh; do
     install -o root -g root -m 0755 "$1/$f" "$PREFIX/$f.nouveau"
     mv -f "$PREFIX/$f.nouveau" "$PREFIX/$f"
   done
@@ -121,6 +131,7 @@ Wants=network-online.target
 User=$NAME
 Group=$NAME
 Environment=SE_TEAM_MISE_A_JOUR=1
+Environment=SE_TEAM_ESSAIS=/run/$NAME-essai.sock
 ExecStart=$PREFIX/se_team --donnees $DATA servir
 Restart=always
 RestartSec=2
@@ -168,6 +179,72 @@ Description=Mise à jour du serveur d'équipe SimpleEngine
 Type=oneshot
 ExecStart=$PREFIX/equipe.sh --mise-a-jour
 EOF
+  # Serveurs de test : chaque connexion à cette prise lance un service neuf, avec un utilisateur
+  # jetable. Un jeu fou n'y voit ni les projets, ni les comptes, et ne prend pas toute la machine.
+  cat > "$UNITS/$NAME-essai.socket" <<EOF
+[Unit]
+Description=Lancement des serveurs de test SimpleEngine
+
+[Socket]
+ListenStream=/run/$NAME-essai.sock
+SocketUser=$NAME
+SocketMode=0600
+Accept=yes
+MaxConnections=50
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+EOF
+  cat > "$UNITS/$SLICE" <<EOF
+[Unit]
+Description=Serveurs de test SimpleEngine, tous ensemble
+
+[Slice]
+CPUWeight=20
+MemoryMax=75%
+EOF
+  cat > "$UNITS/$NAME-essai@.service" <<EOF
+[Unit]
+Description=Serveur de test SimpleEngine
+CollectMode=inactive-or-failed
+
+[Service]
+Slice=$SLICE
+DynamicUser=yes
+ExecStart=$PREFIX/se_team essai
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Environment=TMPDIR=/var/tmp
+Nice=10
+CPUQuota=200%
+MemorySwapMax=0
+TasksMax=256
+LimitNOFILE=4096
+LimitCORE=0
+OOMScoreAdjust=800
+TimeoutStopSec=10
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+InaccessiblePaths=-$DATA
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+UMask=0077
+EOF
   cat > /usr/local/bin/se_team <<'EOF'
 #!/bin/sh
 # Commandes du serveur d'équipe, lancées avec son utilisateur. Écrit par equipe.sh.
@@ -190,27 +267,44 @@ case "${1:-}" in
 esac
 EOF
   # Un fichier déjà là garderait ses anciens droits.
-  chmod 0644 "$UNITS/$NAME.service" "$UNITS/$NAME-maj.path" "$UNITS/$NAME-maj.service"
+  chmod 0644 "$UNITS/$NAME.service" "$UNITS/$NAME-maj.path" "$UNITS/$NAME-maj.service" \
+    "$UNITS/$NAME-essai.socket" "$UNITS/$NAME-essai@.service" "$UNITS/$SLICE"
   chmod 0755 /usr/local/bin/se_team
 }
 
 start() { # port ; revient au programme précédent si le nouveau ne répond pas
   systemctl daemon-reload
-  systemctl enable -q "$NAME.service" "$NAME-maj.path"
+  systemctl enable -q "$NAME.service" "$NAME-maj.path" "$NAME-essai.socket"
+  systemctl start "$NAME-essai.socket" \
+    || say "Attention : les serveurs de test ne pourront pas se lancer (journalctl -u $NAME-essai.socket)."
   systemctl restart "$NAME.service"
   if responds "$1"; then
     systemctl start "$NAME-maj.path"
-    rm -f /opt/simpleengine-equipe/se_team.precedent
+    rm -f /opt/simpleengine-equipe/se_team.precedent /opt/simpleengine-equipe/server.precedent
     return
   fi
   journalctl -u "$NAME" -n 15 --no-pager 2>/dev/null >&2 || true
   if [ -f "$PREFIX/se_team.precedent" ]; then
     mv -f "$PREFIX/se_team.precedent" "$PREFIX/se_team"
+    if [ -f "$PREFIX/server.precedent" ]; then mv -f "$PREFIX/server.precedent" "$PREFIX/server"; fi
     systemctl restart "$NAME.service"
     systemctl start "$NAME-maj.path"
     die "la nouvelle version ne démarre pas : l'ancienne est remise en service"
   fi
   die "le serveur ne démarre pas ; détail ci-dessus et dans : journalctl -u $NAME"
+}
+
+open_trial_ports() { # les joueurs entrent par là ; rouvrir un port déjà ouvert ne change rien
+  # `trial_ports = [27100, 27109]`, s'il est dans les réglages.
+  # shellcheck disable=SC2046,SC2086 # deux nombres à séparer
+  set -- $(sed -n 's/^trial_ports = \[ *\([0-9]*\), *\([0-9]*\) *\].*/\1 \2/p' "$DATA/equipe.toml") $TRIAL_PORTS
+  [ "$1" != 0 ] || return 0
+  if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    ufw allow "$1:$2/udp" >/dev/null && say "Pare-feu : ports $1 à $2 (UDP) ouverts pour les serveurs de test (ufw)"
+  elif have firewall-cmd && firewall-cmd -q --state 2>/dev/null; then
+    firewall-cmd -q --permanent --add-port="$1-$2/udp" && firewall-cmd -q --reload \
+      && say "Pare-feu : ports $1 à $2 (UDP) ouverts pour les serveurs de test (firewalld)"
+  fi
 }
 
 open_firewall() { # port
@@ -223,11 +317,15 @@ open_firewall() { # port
 }
 
 uninstall() {
-  systemctl disable -q --now "$NAME.service" "$NAME-maj.path" 2>/dev/null || true
+  systemctl disable -q --now "$NAME.service" "$NAME-maj.path" "$NAME-essai.socket" 2>/dev/null || true
+  systemctl stop "$SLICE" 2>/dev/null || true
   # Chemins écrits en entier : aucune variable vide ne peut élargir ces suppressions.
   rm -f /etc/systemd/system/simpleengine-equipe.service \
     /etc/systemd/system/simpleengine-equipe-maj.path \
     /etc/systemd/system/simpleengine-equipe-maj.service \
+    /etc/systemd/system/simpleengine-equipe-essai.socket \
+    /etc/systemd/system/simpleengine-equipe-essai@.service \
+    /etc/systemd/system/simpleengine_essais.slice \
     /usr/local/bin/se_team
   rm -rf /opt/simpleengine-equipe
   systemctl daemon-reload
@@ -270,6 +368,7 @@ install_all() {
   port=$(setting port)
   put_files "$work"
   start "$port"
+  open_trial_ports
   [ "$UPDATE" = 0 ] || { say "Serveur d'équipe à jour : $("$PREFIX/se_team" version)"; return; }
   open_firewall "$port"
 
