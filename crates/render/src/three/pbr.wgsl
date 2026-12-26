@@ -1305,6 +1305,22 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     return Indirect(ambient_diffuse, env);
 }
 
+// Gouttes d'une éclaboussure : au plus une par case de `1 / cells` mètre, à bord net, présente avec
+// la chance `chance` (0 à 1). Chacune tient dans sa case : une seule lecture suffit.
+fn splash_drops(p: vec3<f32>, cells: f32, chance: f32) -> f32 {
+    // Le contour ondule un peu : une goutte de boue n'est pas un disque.
+    let q = p * cells + 0.35 * (vec3<f32>(se_noise(p * cells * 1.7), se_noise(p * cells * 1.7 + vec3<f32>(5.3)), se_noise(p * cells * 1.7 + vec3<f32>(9.7))) - vec3<f32>(0.5));
+    let cell = floor(q);
+    let pick = se_hash(cell);
+    // Beaucoup de petites gouttes, peu de grosses.
+    let size = se_hash(cell + vec3<f32>(17.0, 3.0, 29.0));
+    let radius = mix(0.13, 0.42, size * size * size);
+    let room = 0.48 - radius;
+    let center = vec3<f32>(0.5) + room * (2.0 * vec3<f32>(se_hash(cell + vec3<f32>(1.0, 7.0, 13.0)), se_hash(cell + vec3<f32>(23.0, 5.0, 2.0)), se_hash(cell + vec3<f32>(11.0, 31.0, 19.0))) - vec3<f32>(1.0));
+    let d = distance(fract(q), center);
+    return step(pick, chance) * (1.0 - smoothstep(radius * 0.72, radius, d));
+}
+
 // Masque d'une couche (phase 74) : 0 = absente, 1 = pleine. `p` en coordonnées du modèle,
 // `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle, puis
 // distance de ses bords à son axe (X, Z),
@@ -1338,12 +1354,22 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
         // Éclaboussures : serrées près du sol, puis des gouttes de plus en plus rares.
         case 6u: {
             let fall = clamp(1.0 - p.y / scale, 0.0, 1.0);
-            let drops = 0.3 * se_noise(p * 9.0) + 0.35 * se_noise(p * 31.0) + 0.35 * se_noise(p * 83.0);
-            let edge = 0.06 + 0.3 * s;
+            // Un voile sale en bas, puis des gouttes : les grosses restent près du sol.
+            let film = smoothstep(0.34, 0.92 + 0.3 * s, fall + 0.7 * (se_fbm(p * 7.0) - 0.5));
+            var mud = 0.96 * film;
+            // Tout à fait douce, la couche n'est qu'un voile (poussière) : pas de gouttes.
+            if s < 0.95 {
+                // Les projections viennent par gerbes, pas en semis régulier.
+                let gust = smoothstep(0.25, 0.7, se_fbm(p * 3.1 + vec3<f32>(2.0))) * 1.3;
+                let big = splash_drops(p, 17.0, fall * fall * 0.8 * gust);
+                let medium = splash_drops(p + vec3<f32>(3.7), 46.0, fall * 1.4 * gust);
+                let small = splash_drops(p + vec3<f32>(8.1), 120.0, sqrt(fall) * 0.8 * gust);
+                mud = 1.0 - (1.0 - mud) * (1.0 - big) * (1.0 - medium) * (1.0 - 0.9 * small);
+            }
             // Le dedans de l'objet reste propre : seul ce qui approche de ses bords est touché.
             let near = abs(p.xz) / max(extent.zw, vec2<f32>(1e-3));
             let skin = smoothstep(0.70, 0.78, max(near.x, near.y));
-            return outward * skin * smoothstep(0.5 - edge, 0.5 + edge, fall + 1.9 * (drops - 0.5));
+            return outward * skin * mud * smoothstep(0.0, 0.05, fall);
         }
         default: {
             return 1.0;
@@ -1453,7 +1479,9 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
             }
             // Boue : brune, mate, par taches.
             case 7u: {
-                let k = m * amount * smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m);
+                // Les éclaboussures ont déjà leur dessin de gouttes.
+                let spots = select(smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m), 1.0, u32(info.y + 0.5) == 6u);
+                let k = m * amount * spots;
                 (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (0.8 + 0.4 * fine), k), (*s).base_color.a);
                 (*s).roughness = mix((*s).roughness, 0.9, k);
                 (*s).metallic = mix((*s).metallic, 0.0, k);
