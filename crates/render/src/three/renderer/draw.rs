@@ -154,7 +154,11 @@ impl Renderer3d {
                 motion: rt_light
                     || (settings.ray_tracing.wants_hybrid() && self.rt.is_some())
                     || settings.anti_aliasing == AntiAliasing::Taa
-                    || settings.motion_blur.enabled,
+                    || settings.motion_blur.enabled
+                    || settings.camera.is_some_and(|c| c.motion_blur),
+                pose: settings.camera.is_some_and(|c| c.motion_blur),
+                lens: settings.camera.is_some_and(|c| c.depth_blur),
+                zones: settings.camera.is_some_and(|c| c.shadow_lift > 0.0),
             },
         );
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
@@ -448,6 +452,7 @@ impl Renderer3d {
             } else {
                 1
             };
+            let moves = rt.tracer.tlas().is_some_and(|t| t.any_moving);
             gpu.queue.write_buffer(
                 &rt.shadow_params,
                 0,
@@ -457,7 +462,7 @@ impl Renderer3d {
                     self.post.frame_index() as f32,
                     f32::from(u8::from(animated)),
                     lod_gap(&settings, focal),
-                    0.0,
+                    f32::from(u8::from(moves)),
                     0.0,
                     0.0,
                 ]),
@@ -563,8 +568,9 @@ impl Renderer3d {
             // w : 0 pour la caméra principale, 1 pendant la capture d'une sonde.
             camera_pos: frame.camera.position.extend(0.0).to_array(),
             light_dir: plan.uniform.sun_dir,
+            // w : lumière des couleurs dessinées telles quelles.
             light_color: (light.color * light.intensity.max(0.0))
-                .extend(1.0)
+                .extend(frame.drawn_light)
                 .to_array(),
             // w : éclair en cours (ciel vivant).
             ambient: light
@@ -572,7 +578,7 @@ impl Renderer3d {
                 .extend(
                     frame
                         .sky
-                        .map_or(0.0, |s| if s.living { s.glow } else { 0.0 }),
+                        .map_or(0.0, |s| if s.living { s.glow * s.scale() } else { 0.0 }),
                 )
                 .to_array(),
             shadow: [
@@ -835,6 +841,7 @@ impl Renderer3d {
                 view_proj: main_view_proj,
                 size,
                 time: frame.time,
+                drawn_light: frame.drawn_light,
                 continuous: frame.continuous,
                 particles: frame.particles,
                 decals: frame.decals,
@@ -855,9 +862,11 @@ impl Renderer3d {
             self.mark_pass(gpu, encoder, "pré-passe et occlusion (Hi-Z)");
         }
         let rt_frame = RtFrame {
+            daylight: frame.drawn_light.max(1.0),
             lod_gap: lod_gap(&settings, focal),
             view_proj: jitter_ndc * proj * view,
             steady_view_proj: proj * view,
+            lens: settings.camera.and_then(|c| c.thin_lens(proj.x_axis.x)),
             camera: frame.camera.position,
             sun_dir: light.direction,
             sun_color: light.color * light.intensity.max(0.0),
@@ -925,7 +934,12 @@ impl Renderer3d {
                     focal,
                     tolerance: settings.culling.lod_error_px,
                 },
-                frame.continuous && (rt_light || rt_hybrid || taa || settings.motion_blur.enabled),
+                frame.continuous
+                    && (rt_light
+                        || rt_hybrid
+                        || taa
+                        || settings.motion_blur.enabled
+                        || settings.camera.is_some_and(|c| c.motion_blur)),
             ),
         );
         self.mark_pass(gpu, encoder, "vitesse des objets");
@@ -1077,6 +1091,12 @@ impl Renderer3d {
             );
         }
         self.post.set_ray_traced(hybrid_out, path_done);
+        // Phase 210 : l'image calculée a déjà le flou de l'objectif.
+        if let (true, true, Some(camera)) =
+            (path_done, rt_frame.lens.is_some(), settings.camera.as_mut())
+        {
+            camera.depth_blur = false;
+        }
 
         let post_frame = PostFrame {
             view,
@@ -1086,6 +1106,8 @@ impl Renderer3d {
             reset: !frame.continuous,
             jitter_uv: [jitter_px[0] / size.0 as f32, jitter_px[1] / size.1 as f32],
             light_dir: light.direction,
+            drawn_light: frame.drawn_light,
+            nits: scene_nits(settings.light_scale, light.intensity),
             // Avec les ombres par rayons, un objet posé touche déjà son ombre : l'écran ne
             // complète que les objets animés, que les rayons ne voient pas.
             contact_shadows: (settings.contact_shadows.enabled
@@ -1196,6 +1218,18 @@ impl Renderer3d {
             spheres,
         };
         Ok(())
+    }
+}
+
+/// Phase 210 : cd/m² par unité de lumière. À l'échelle d'origine, le soleil et les lampes n'ont pas
+/// la même (phase 186) : le soleil décide dès qu'il éclaire vraiment.
+fn scene_nits(scale: crate::LightScale, sun: f32) -> f32 {
+    match scale {
+        crate::LightScale::Real => crate::CANDELA_PER_UNIT,
+        crate::LightScale::Classic => {
+            let day = (sun.max(0.0) / 3.4).sqrt().min(1.0);
+            crate::CANDELA_PER_UNIT * crate::REAL_DAYLIGHT.powf(day)
+        }
     }
 }
 

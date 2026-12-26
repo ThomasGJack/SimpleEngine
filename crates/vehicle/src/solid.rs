@@ -397,7 +397,7 @@ impl Ground for WorldGround<'_> {
             };
         }
         only::<Environment>(self.world).map_or(0.0, |e| match e.weather {
-            Weather::Clear | Weather::Cloudy => 0.0,
+            Weather::Cloudless | Weather::Clear | Weather::Cloudy => 0.0,
             Weather::Fog => 0.4,
             Weather::Snow => 0.6,
             Weather::Rain | Weather::Storm => 1.0,

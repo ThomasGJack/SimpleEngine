@@ -89,7 +89,7 @@ use crate::three::raytrace::{
 };
 use crate::three::reference::{
     Background, MeshMaps, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight,
-    SceneMaps, SceneMesh, SkyTable, TracePrograms,
+    SceneMaps, SceneMesh, SkyTable, TracePrograms, TraceRequest,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
@@ -516,6 +516,13 @@ impl Renderer3d {
         self.panels
             .get_or_insert_with(|| crate::three::PanelRenderer::new(&gpu.device, format))
             .update(gpu, renderer, id, size, content)
+    }
+
+    /// Phase 210 : ouverture, pose, sensibilité et mise au point de la dernière image, si elle a
+    /// été prise par un appareil réel ([`PostSettings::camera`]). Attend la carte graphique.
+    #[must_use]
+    pub fn camera_reading(&self, gpu: &GpuContext) -> Option<crate::CameraReading> {
+        self.post.camera_reading(gpu)
     }
 
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage

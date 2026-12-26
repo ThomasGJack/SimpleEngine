@@ -348,7 +348,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         let kept = exp(-sigma * dt);
         let part = out.transmit * (1.0 - kept);
         out.color += part * light;
-        out.flash += part * bright * FLASH;
+        out.flash += part * bright * FLASH * nature.tint.w;
         out.distance += part * here;
         weight += part;
         out.transmit *= kept;
@@ -429,7 +429,7 @@ fn bolts(ro: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
         }
         glow += flash.w * (40.0 * exp(-pow(nearest / 0.0012, 2.0)) + 0.6 * exp(-nearest / 0.012));
     }
-    return FLASH * glow;
+    return FLASH * glow * nature.tint.w;
 }
 
 // Ciel sans nuage dans la direction `dir` : même physique que `atmosphere`, avec des tronçons serrés
@@ -481,7 +481,7 @@ fn clear_air_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
 fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, disk: bool) -> vec3<f32> {
     var sky = air;
     if disk {
-        sky = celestial(rd, sky, 60.0);
+        sky = celestial(rd, sky, SUN_DISK * nature.tint.w);
     }
     sky = sky * veil.a + veil.rgb;
     // Sous l'horizon : sol sombre, en général caché par le terrain.

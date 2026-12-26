@@ -16,7 +16,7 @@ struct Params {
     // Lumière ambiante sans Lueur.
     ambient: vec4<f32>,
     // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution,
-    // 8 reflets des seules surfaces lisses, 16 reflets des autres, 32 lumière des rebonds).
+    // 8 reflets des seules surfaces lisses, 16 reflets des autres, 32 lumière des rebonds, 64 des objets bougent).
     opts: vec4<u32>,
     // x : portée AO (m), y : rugosité max des reflets, z : rayons AO,
     // w : écart d'un modèle simplifié affiché, en part de la distance.
@@ -26,6 +26,12 @@ struct Params {
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
+
+// Phase 186 : plafonds des rayons relevés quand le jour garde sa vraie force à côté des lampes.
+fn bright_day() -> f32 {
+    let light = max(params.sun_color.rgb, params.sky.rgb);
+    return max(max(light.r, max(light.g, light.b)) / 10.0, 1.0);
+}
 //#tlas_binding
 struct HitMaterial {
     color: vec3<f32>,
@@ -113,7 +119,7 @@ fn trace_static(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     out.t = h.t;
     // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
     //#hit_normal
-    out.material = materials[h.instance_custom_data];
+    out.material = materials[h.instance_custom_data + h.geometry_index];
     return out;
 }
 
@@ -131,13 +137,16 @@ fn trace_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     out.t = h.t;
     // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
     //#hit_normal
-    out.material = materials[h.instance_custom_data];
+    out.material = materials[h.instance_custom_data + h.geometry_index];
     return out;
 }
 
 // Point touché le plus proche, décor immobile et objets qui bougent confondus.
 fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     let still = trace_static(origin, dir, t_max);
+    if !anything_moves() {
+        return still;
+    }
     let moving = trace_moving(origin, dir, max(select(t_max, still.t, still.found), 0.002));
     if moving.found && (!still.found || moving.t < still.t) {
         return moving;
@@ -153,6 +162,9 @@ fn mask_blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> boo
     if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
         return true;
     }
+    if !anything_moves() {
+        return false;
+    }
     var moving: RAY_QUERY_TYPE;
     rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, mask, 0.001, t_max, origin, dir));
     rayQueryProceed(&moving);
@@ -161,6 +173,10 @@ fn mask_blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> boo
 
 fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
     return mask_blocked(origin, dir, t_max, 0x01u);
+}
+
+fn anything_moves() -> bool {
+    return (params.opts.w & 64u) != 0u;
 }
 
 //#transmission
@@ -386,7 +402,7 @@ fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rays: u3
     if read.a > 0.0 {
         out.probes = read.rgb * lueur.settings.w / PI;
     }
-    out.light = min(sum / f32(rays), vec3<f32>(1000.0));
+    out.light = min(sum / f32(rays), vec3<f32>(1000.0 * bright_day()));
     return out;
 }
 
@@ -487,7 +503,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                 } else {
                     radiance = sky(d);
                 }
-                out += vec4<f32>(min(radiance, vec3<f32>(64.0)) * fade, fade);
+                out += vec4<f32>(min(radiance, vec3<f32>(64.0 * bright_day())) * fade, fade);
             }
             out /= f32(rays);
         }
@@ -542,7 +558,7 @@ fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
             radiance += seen_or_shaded(origin + d * hit.t, d, hit, full, GLASS_SHINE) / f32(rays);
         }
     }
-    textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0)), dist));
+    textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0 * bright_day())), dist));
 }
 
 // L'image contient des rebonds approchés (`lueur_ambient`) : ce qu'il faut leur ajouter pour un

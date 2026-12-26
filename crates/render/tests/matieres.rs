@@ -12,9 +12,9 @@ use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    AnimationPose, AntiAliasing, Camera3d, DirectionalLight, Frame3d, ImageData, ModelData,
-    ModelInstance, OffscreenRenderer, PathTraceSettings, PostSettings, Quality, RenderError,
-    Tonemap,
+    AnimationPose, AntiAliasing, Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride,
+    ModelData, ModelInstance, OffscreenRenderer, PathTraceSettings, PostSettings, Quality,
+    RenderError, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, Tonemap,
 };
 
 fn save(name: &str, image: &ImageData) {
@@ -143,6 +143,50 @@ fn every_map_shows_on_screen() {
         println!("{what} : {part:.4}");
         assert!(part > least, "{what} ne se voit pas : {part}");
     }
+}
+
+/// Des éclaboussures salissent le bas d'une caisse vernie et laissent le haut.
+#[test]
+fn mud_splashes_stay_low_and_hide_the_varnish() {
+    let mut renderer = OffscreenRenderer::new(240, 136).unwrap();
+    let mut varnished = ModelData::cube(2.0, [0.6, 0.1, 0.1, 1.0]);
+    for m in &mut varnished.materials {
+        m.maps.coat = 1.0;
+    }
+    let id = renderer.load_model(&varnished).unwrap();
+    let mut shot = |mud: f32| {
+        let mut dirty = MaterialOverride {
+            keep_model_color: true,
+            base_color: [1.0; 4],
+            ..MaterialOverride::default()
+        };
+        dirty.layers[0] = Some(SurfaceLayer {
+            kind: SurfaceLayerKind::Dirt,
+            color: [0.07, 0.045, 0.026],
+            amount: mud,
+            mask: SurfaceLayerMask::Splash,
+            scale: 0.8,
+            softness: 0.25,
+        });
+        let mut case = ModelInstance::new(id, Mat4::IDENTITY);
+        case.material = Some(dirty);
+        renderer.render_3d(&blender_view(&[case])).unwrap()
+    };
+    let (clean, muddy) = (shot(0.0), shot(1.0));
+    save("boue", &muddy);
+    let rows = |image: &ImageData, from: usize, to: usize| -> ImageData {
+        let row = 240 * 4;
+        ImageData::from_rgba(
+            240,
+            (to - from) as u32,
+            image.rgba()[from * row..to * row].to_vec(),
+        )
+        .unwrap()
+    };
+    let part = |from, to| changed(&rows(&clean, from, to), &rows(&muddy, from, to));
+    let (high, low) = (part(0, 45), part(68, 136));
+    println!("haut {high:.4}, bas {low:.4}");
+    assert!(low > 0.03 && high < low * 0.2, "haut {high}, bas {low}");
 }
 
 /// Le relief suit les os : plié, le bras montre encore ses bosses, éclairées par le même côté.

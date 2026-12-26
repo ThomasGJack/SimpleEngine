@@ -193,11 +193,11 @@ fn celestial(rd: vec3<f32>, sky: vec3<f32>, disk: f32) -> vec3<f32> {
         }
     }
     behind += sun_disk(rd) * disk / max(through, vec3<f32>(1e-6));
-    let power = max(nature.sun_look.r, max(nature.sun_look.g, nature.sun_look.b));
+    let power = max(nature.sun_look.r, max(nature.sun_look.g, nature.sun_look.b)) / nature.tint.w;
     if power < 0.02 {
         // Éclipse totale : la couronne du soleil, un million de fois plus pâle que lui.
         let r = max(length(rd - nature.sun.xyz) / nature.sun_look.w, 1.0);
-        behind += vec3<f32>(0.6, 0.63, 0.68) * pow(r, -4.5) * (1.0 - power * 50.0);
+        behind += vec3<f32>(0.6, 0.63, 0.68) * pow(r, -4.5) * (1.0 - power * 50.0) * nature.tint.w;
     }
     for (var i = 0; i < 2; i++) {
         let moon = moon_at(heavens.moons[i], rd);

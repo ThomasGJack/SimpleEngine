@@ -1182,17 +1182,21 @@ impl Renderer3d {
         };
         if let Some(rt) = self.rt.as_mut() {
             // Maillages statiques seulement : squelette et blend shapes gardent la carte d'ombre.
+            // Les opaques ensemble ; un verre a son propre masque.
+            let mut groups = vec![Vec::new()];
             for (index, mesh) in model.meshes.iter().enumerate() {
                 if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
                 {
-                    rt.tracer.add_mesh(
-                        &gpu.device,
-                        (id.0, index),
-                        mesh.vertices.len() as u32,
-                        mesh.indices.len() as u32,
-                    );
+                    let (vertices, indices) = (mesh.vertices.len(), mesh.indices.len());
+                    let part = (index, vertices as u32, indices as u32);
+                    if meshes.get(index).is_some_and(|m| m.glass.is_some()) {
+                        groups.push(vec![part]);
+                    } else {
+                        groups[0].push(part);
+                    }
                 }
             }
+            rt.tracer.set_meshes(id.0, &groups);
         }
         let floors = if normal {
             let ModelPrep {

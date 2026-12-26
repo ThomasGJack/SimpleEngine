@@ -13,6 +13,7 @@ mod lamp;
 mod living;
 mod material;
 mod patine;
+mod photo;
 #[cfg(feature = "rubble")]
 mod rubble;
 mod scene;
@@ -20,12 +21,13 @@ mod scene;
 pub use blades::{blade_haze, blade_pose, blade_tint, take_blades};
 pub use fire::{Hearth, HeatFires, volume_system};
 pub use image::{BUILTIN_WHITE, MISSING_IMAGE, builtin_image};
-pub use lamp::{lamp, push_surface};
+pub use lamp::{flux_kept, lamp, push_surface};
 pub use living::{LivingView, glow_at, weather_at};
 pub use material::{
     decal_instance, material_override, particle_system, style_settings, surface_layers,
 };
 pub use patine::{PATINE_MAPS, patine_images, patine_scale};
+pub use photo::{photo_reading, physical_camera};
 #[cfg(feature = "rubble")]
 pub use rubble::{RubbleScene, RubbleViews};
 pub use scene::{grass_patch, sky_from_environment, sun, to_render_camera};

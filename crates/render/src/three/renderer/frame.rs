@@ -1,6 +1,7 @@
 //! Ce que l'appelant demande d'afficher : instances, poses et description de l'image.
 
 use super::*;
+use crate::{LightScale, REAL_DAYLIGHT};
 
 /// Identifiant d'un modèle chargé dans un [`Renderer3d`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -144,6 +145,9 @@ pub struct Frame3d<'a> {
     pub instances: &'a [ModelInstance],
     /// Couleur du fond (ciel), RGBA linéaire. Ignorée si `sky` est donné.
     pub clear_color: [f64; 4],
+    /// Phase 186 : lumière d'un blanc dessiné sans éclairage (aplats, étiquettes,
+    /// particules) : il reste lisible à toute heure. 1 à l'échelle d'origine.
+    pub drawn_light: f32,
     /// Réglages HDR et post-traitement (phase 19).
     pub post: PostSettings,
     /// Temps écoulé depuis l'image précédente, en secondes (exposition auto, flou).
@@ -222,6 +226,28 @@ impl<'a> Frame3d<'a> {
         self.stereo.as_ref().map_or(&self.camera, |s| &s.center)
     }
 
+    /// Phase 186 : la même image à l'échelle de lumière de ses réglages. À la vraie échelle, le
+    /// soleil, le ciel et le fond sont ramenés à l'unité des lampes ; le reste ne change pas.
+    #[must_use]
+    pub fn in_light_scale(mut self) -> Self {
+        if self.post.light_scale == LightScale::Classic {
+            return self;
+        }
+        if let Some(sky) = &mut self.sky {
+            sky.daylight = REAL_DAYLIGHT;
+            self.light = sky.light();
+            self.drawn_light = sky.scale();
+        } else if self.light.intensity > 0.0 {
+            self.light.intensity *= REAL_DAYLIGHT;
+            self.light.ambient *= REAL_DAYLIGHT;
+            let [r, g, b, a] = self.clear_color;
+            let day = f64::from(REAL_DAYLIGHT);
+            self.clear_color = [r * day, g * day, b * day, a];
+            self.drawn_light = REAL_DAYLIGHT;
+        }
+        self
+    }
+
     /// Image avec la lumière et le fond par défaut.
     #[must_use]
     pub fn new(camera: Camera3d, instances: &'a [ModelInstance]) -> Self {
@@ -231,6 +257,7 @@ impl<'a> Frame3d<'a> {
             light: DirectionalLight::default(),
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],
+            drawn_light: 1.0,
             post: PostSettings::default(),
             dt: 1.0 / 60.0,
             continuous: false,

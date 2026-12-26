@@ -2,7 +2,7 @@
 
 mod reference;
 
-pub use reference::{ReferenceImage, ReferenceReport};
+pub use reference::{MeterSettings, ReferenceImage, ReferenceReport};
 
 use crate::{
     Camera2d, Frame3d, GpuContext, GpuTimer, ImageData, ModelData, ModelId, RenderError,

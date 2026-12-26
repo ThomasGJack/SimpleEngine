@@ -3077,6 +3077,27 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 
 Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, puis avec `RAYON_NUM_THREADS=1`.
 
+## Break Cévenne, version 2 — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dessin | Entièrement original, sans photo ni plan d'une voiture existante | Demande du mainteneur : le genre du break sportif, aucun droit d'un constructeur |
+| État | Neuve au départ : ni usure, ni rayure. La boue et la poussière viennent en roulant, le gué les lave | Demande du mainteneur, puis essai routier demandé après le premier film |
+| Tracé de la caisse | Lignes de caractère (courbes à courbure continue) reliées par des sections aux arêtes arrondies | Un pli se règle à un seul endroit et les reflets restent lisses |
+| Fond des jours de tôle | Teinte de la caisse à l'ombre, au lieu du noir | Un jour de 4 mm fait moins d'un pixel à quelques mètres : le noir se hachait en pointillés |
+| Peinture | Le vernis porte seul les reflets nets ; la base à paillettes est satinée (rugosité 0,46) | Une base lisse doublait chaque reflet d'un second bord, haché par les paillettes |
+| Couleur | Cuivre métallisé : base métallique (0,92), rugosité 0,40, vernis net | L'orange opaque aplatissait les volumes et donnait un air de jouet |
+| Reflets de la carrosserie | `ReflectionProbe` posée à 1,2 m au-dessus du goudron de départ | Placée d'office au milieu de la scène, sous le sol, la sonde renvoyait de la brume claire : le bas de la voiture paraissait éclairé de l'intérieur |
+| Rétroviseurs | Coque sculptée sur un vrai pied, dessous noir, répétiteur, miroir bombé | Retour du mainteneur : la première forme paraissait posée sur la porte |
+| Salissure | Couche de matière au masque `splash`, calculée par le script d'après la distance roulée dans la boue. Le reflet du métal et la couleur de la boue s'ajoutent chacun selon leur part ; une vitre salie devient opaque là où la boue la couvre | Aucune texture de plus, et la même couche sert à tout objet d'un jeu. Mélanger couleur et métal séparément donnait une couleur de rouille |
+| Décor du centre d'essai | Bureaux peints derrière les vitres, atelier meublé avec les modèles de Dernier Virage, joints de bitume et traces de gomme découpés dans le goudron | Le décor nu paraissait en plastique à côté de la voiture ; aucun modèle ni image venu d'ailleurs |
+| Herbe au bord des voies | Plaques de gazon à brins fins (`ScatterField`), et non `GrassField` | Les brins de `GrassField` font plusieurs centimètres de large : vus au ras du sol, ce sont des piquants |
+| Fond de l'eau près d'une rive | Ce qui est dessiné juste sous l'eau, tant que ce fond est proche (`liquid.wgsl`, `bank`) | Le fond était remplacé par une couleur moyenne, d'où une bande grise. À la fusion avec `feat/graphismes-reference`, `bank` doit lire `rgb * min(a, 1.0)` : l'alpha y porte la part de reflet du ciel |
+| Habitacle sombre | Exposition plus claire de 1,1 IL dans les vues intérieures (`essai.luau`), cuirs anthracite | La lumière calculée est juste (écart de 2 % avec la référence par lancer de rayons) : c'est l'œil qui doit s'habituer à l'ombre |
+| Coutures | Un maillage par point, avec son trou dans le cuir | Une image de couture se voit dès que l'on approche la caméra |
+| Allègement | `blender/alleger.py` retire du `.glb` les coordonnées de texture inutiles ; les niveaux de détail restent ceux du moteur | 18,6 à 16,3 Mo, image identique ; une seconde voiture simplifiée à la main ferait double entretien |
+| Noms des pièces, cotes, fiche du véhicule | Identiques à la version 1 | Animations, scripts, conduite et collisions ne changent pas |
+
 ## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
 
 | Sujet | Décision | Raison |
@@ -3119,3 +3140,45 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 **Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau. Le pilote logiciel des conteneurs (lavapipe) n'applique pas l'anisotropie aux images lues au fond du relief : au loin, un mur vu en rasant y paraît lisse, même sans aucun creux. Sur une vraie carte, ces murs restent détaillés.
 
 **Coût.** RTX 5070 Ti, Vulkan, 1920x1080, ruelle pavée où presque tout l'écran est creusé (`--example creux`, médiane de 180 images) : temps GPU par image, relief coupé puis complet avec ombres. Moyen : 1,62 puis 1,79 ms ; haut : 4,70 puis 4,93 ms ; ultra : 8,41 puis 8,66 ms. Au ras du sol, le surcoût va jusqu'à 0,30 ms. Les préréglages restent donc à 16, 32 et 64 pas.
+
+## Des rayons moins chers — 2026-12-26
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
+| Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
+| Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
+
+## Pièce de référence et échelle de lumière (phase 186) — 2026-12-26
+
+| Sujet | Décision | Raison |
+| Unité commune | À la vraie échelle, 1 unité = 100 cd/m² pour tout ; soleil, ciel et ambiance sont multipliés par 294,1 | Les lampes en lumens et les écrans étaient déjà dans cette unité. Le jour seul change |
+| Projets existants | Échelle d'origine tant que rien ne la demande ; `render.toml` (`light_scale = "real"`) est écrit dans chaque projet neuf | Aucune scène déjà réglée ne change d'allure |
+| Lumière de nuit | La lune et le ciel de nuit gardent leur niveau d'avant, bien plus fort que le vrai (0,25 lux) : le facteur 294 s'éteint quand le soleil passe de l'horizon à 6° dessous | Une vraie pleine lune ne montrerait qu'une image noire. Le luxmètre n'est donc pas juste dehors, la nuit |
+| Exposition automatique | Clarté visée d'après Krawczyk et al. (2005), de −4 à 16 EV, et 0,3 fois la vitesse vers le noir | Une pièce sombre reste un peu sombre, comme pour un œil ; l'ancienne ne remontait que d'un cran |
+| Qualité « haute » à la vraie échelle | Lumière exacte (`path_lighting`, 32 rebonds), comme en « ultra » | Les sondes de Lueur laissent passer la lumière du dehors à travers les murs : pièce de jour trop claire de 33 % |
+| Plafonds du calcul exact | Comptés dans l'unité du jour | En valeur absolue, ils retiraient jusqu'à 37 % de la lumière au bord de la tache de soleil |
+| Lampes neuves | 800 lumens (une ampoule de salon) à la vraie échelle, dans l'éditeur, par MCP et pour un appareil électrique | L'ancienne valeur par défaut vaut environ 10 000 lumens |
+
+**Écart gardé.** En qualité « moyenne », la pièce de jour reste trop claire de 30 % (18,7 % en médiane des 576 zones), avec des taches près de la fenêtre : la lumière du dehors traverse les murs dans les sondes. Rien n'a été réglé pour le cacher.
+
+## Caméra réelle (phase 210) — 2026-12-26
+
+| Sujet | Décision | Raison |
+| Où vivent les réglages | Composant `PhotoCamera` sur l'entité qui porte `Camera3d` ; un réglage absent est automatique | Un débutant ne règle rien, et les scènes sans ce composant gardent leur image au bit près |
+| Exposition | Mesure en EV à 100 ISO avec K = 12,5, puis norme ISO 12232 (gris à 18 % à la sortie, quelle que soit la courbe de tons) | Les mêmes nombres qu'un vrai posemètre |
+| Œil ou appareil | `adaptation = "eye"` garde l'exposition d'avant ; `"camera"` suit le posemètre, avec une zone morte de 0,25 EV | Une lumière qui tremble ne fait plus pomper l'image |
+| Poids du ciel dans la mesure | Un cinquième de celui du reste | Un ciel gris clair faisait poser trop court, et le sol sortait sombre |
+| Lumière sous la pluie | À l'échelle réelle, un ciel fixe de pluie laisse passer 16 % du beau temps (nimbostratus, Kasten et Czeplak, 1980), un orage moins encore | Le moteur donnait 38 000 lux sous la pluie. L'échelle d'origine et les ciels vivants ne changent pas |
+| Essai de la maison | Pièce de référence avec une ampoule de 806 lm | Son plafonnier de 3 000 lm donne 7,1 EV, comme le calcul indépendant : plus clair qu'une maison ordinaire |
+| Pleine lumière à grande ouverture | Un filtre gris s'ajoute et s'affiche dans les réglages | C'est ce que fait un chef opérateur ; sinon l'image serait blanche |
+| Flou | Lentille mince, premier plan et fond calculés à part, à demi-taille, puis réunis | Un objet flou devant un sujet net doit déborder sur lui |
+| Flou de mouvement | Nouvelle reconstruction : des instants de même poids pendant la pose. Elle sert à tous les flous de mouvement du moteur | L'ancienne donnait un filé trop court. Les scènes qui en ont un changent un peu |
+| Zones sombres | `shadow_lift` éclaircit par grandes zones ; à zéro par défaut | Le bas d'un habitacle en plein soleil est juste mais presque noir. Changer l'image de tous sans demander serait une surprise |
+| Accessibilité | « Image nette » coupe flous, défauts et bruit ; « Réduire les animations » coupe le flou de mouvement et la respiration | Le confort du joueur passe avant le choix du créateur |
+| Capture en mouvement | Une photo avec flou de mouvement calcule aussi l'instant d'avant | Une image isolée n'a pas de vitesse, donc pas de filé |
+| Navigateur | Même exposition et mêmes objectifs, sans mise au point sur un objet nommé | La page ne reçoit pas le nom du sujet dans son dessin ; l'autofocus prend le relais |
+
+**Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
+
+**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.

@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "name": "rapport",
+ "root": {
+  "type": "panel",
+  "children": [
+   {
+    "type": "text",
+    "text": "{}",
+    "size": 52,
+    "color": "#ff8a2b",
+    "bind": "Jeu.Data.gear_text"
+   }
+  ],
+  "width": "100%",
+  "height": "100%",
+  "align": "center",
+  "justify": "center"
+ },
+ "transition": "none"
+}

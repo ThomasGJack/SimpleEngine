@@ -115,6 +115,8 @@ pub enum PaletteAction {
     Collisions,
     /// Zones de la simulation à détail variable dans la vue.
     DetailZones,
+    /// Luxmètre : un clic dans la vue 3D mesure la lumière.
+    LightMeter,
     /// Charge portée par chaque roue des voitures.
     WheelLoads,
     /// Panneau « Apprendre ».
@@ -285,6 +287,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Cadrer la sélection", "Scène", A::FrameSelection),
         entry("Montrer les collisions", "Scène", A::Collisions),
         entry("Montrer le détail des simulations", "Scène", A::DetailZones),
+        entry("Luxmètre", "Scène", A::LightMeter),
         entry("Montrer la charge des roues", "Scène", A::WheelLoads),
         entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),

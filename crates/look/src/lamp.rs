@@ -49,6 +49,18 @@ pub fn lamp(light: &se_ecs::PointLight, transform: &Transform3d) -> PointLight {
     }
 }
 
+/// Ce qui rend à une lampe tout son flux, quelle que soit sa couleur : une ampoule jaune de
+/// 800 lumens éclaire autant qu'une blanche. 1 pour une lampe sans lumens. Phase 186 : à la vraie
+/// échelle seulement, les autres scènes gardent leur lumière.
+#[must_use]
+pub fn flux_kept(light: &se_ecs::PointLight) -> f32 {
+    let clear = Vec3::from(light.color).dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    match light.lumens {
+        Some(_) if clear > 1e-3 => 1.0 / clear,
+        _ => 1.0,
+    }
+}
+
 /// Ajoute aux instances la surface lumineuse d'un panneau (et son boîtier) ou d'un tube.
 ///
 /// # Errors

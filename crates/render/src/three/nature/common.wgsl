@@ -26,7 +26,7 @@ struct Nature {
     // xy : vent (X, Z) en m/s ; z : 1 s'il neige ; w : éclair d'un ciel simple (0..1),
     // ou, en négatif, lueur des éclairs d'un ciel vivant.
     wind: vec4<f32>,
-    // rgb : teinte saisonnière du feuillage.
+    // rgb : teinte saisonnière du feuillage ; w : échelle de la lumière du ciel (`Sky::scale`).
     tint: vec4<f32>,
     // rgb : couleur du brouillard (horizon) ; w : hauteur caractéristique du brouillard.
     fog_color: vec4<f32>,
@@ -313,7 +313,7 @@ fn planet_view(rd: vec3<f32>, behind: vec3<f32>) -> vec3<f32> {
     let alive = nature.planet_air.z;
     let sun = nature.sun.xyz;
     // Le soleil sans air (3,4) sur une surface mate.
-    let power = 1.08;
+    let power = 1.08 * nature.tint.w;
     let b = dot(center, rd);
     // `b² − (|c|² − R²)`, écrit avec l'altitude pour rester juste tout près du sol.
     let near = h * (2.0 * radius + h);
@@ -375,9 +375,12 @@ fn planet_view(rd: vec3<f32>, behind: vec3<f32>) -> vec3<f32> {
     return color;
 }
 
+// Luminance du disque du soleil, avant l'échelle de la lumière.
+const SUN_DISK: f32 = 60.0;
+
 // Ciel complet vu dans la direction `rd` (HDR, avant tonemapping).
 fn sky_radiance(rd: vec3<f32>) -> vec3<f32> {
-    return sky_parts(rd, 60.0);
+    return sky_parts(rd, SUN_DISK * nature.tint.w);
 }
 
 // Même ciel sans le disque du soleil (phase 149 : image de référence).
@@ -422,7 +425,7 @@ fn sky_over(rd: vec3<f32>, disk: f32, air: vec3<f32>, c: vec4<f32>) -> vec3<f32>
     // Pluie / orage : ciel délavé, gris.
     let gray = dot(sky, vec3<f32>(0.3, 0.5, 0.2));
     sky = mix(sky, vec3<f32>(gray), nature.params.z * 0.6);
-    sky += vec3<f32>(max(nature.wind.w, 0.0) * 3.0);
+    sky += vec3<f32>(max(nature.wind.w, 0.0) * 3.0 * nature.tint.w);
     if vacuum > 0.0 && nature.planet.w > 0.0 {
         sky = mix(sky, planet_view(rd, sky), smoothstep(0.0, 0.5, vacuum));
     }

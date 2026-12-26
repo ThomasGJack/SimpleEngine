@@ -92,6 +92,8 @@ pub enum SurfaceLayerMask {
     Edges,
     /// Au-dessus de la part `scale` (0 à 1) de la hauteur de l'objet.
     Above,
+    /// Éclaboussures sur les faces du dehors, jusqu'à `scale` mètres au-dessus de l'origine.
+    Splash,
 }
 
 /// Une couche d'un matériau en couches (phase 74).
@@ -105,7 +107,8 @@ pub struct SurfaceLayer {
     pub amount: f32,
     /// Masque.
     pub mask: SurfaceLayerMask,
-    /// Part de la hauteur (`Bottom`, `Above`, 0 à 1) ou fréquence (par m) du masque.
+    /// Part de la hauteur (`Bottom`, `Above`, 0 à 1), hauteur en mètres (`Splash`) ou fréquence
+    /// (par m) du masque.
     pub scale: f32,
     /// Douceur du bord (0 à 1).
     pub softness: f32,
@@ -428,6 +431,7 @@ fn layer_mask_code(mask: SurfaceLayerMask) -> f32 {
         SurfaceLayerMask::Noise => 3.0,
         SurfaceLayerMask::Edges => 4.0,
         SurfaceLayerMask::Above => 5.0,
+        SurfaceLayerMask::Splash => 6.0,
     }
 }
 
@@ -459,7 +463,8 @@ impl OverrideGpu {
             count += 1;
         }
         let (min, max) = extent();
-        rows[8] = [min.y, max.y.max(min.y + 1e-3), 0.0, 0.0];
+        let reach = min.abs().max(max.abs());
+        rows[8] = [min.y, max.y.max(min.y + 1e-3), reach.x, reach.z];
         let [r, g, b] = m.npr_color;
         rows[9] = [r, g, b, m.npr_scale.clamp(0.1, 10.0)];
         rows[10] = [

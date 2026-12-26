@@ -29,6 +29,7 @@ impl Viewer<'_> {
         }
         let painter = ui.painter_at(rect);
         self.draw_selection_3d(&painter, rect);
+        self.draw_light_meter(&painter, rect);
     }
 
     fn camera_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
@@ -88,6 +89,10 @@ impl Viewer<'_> {
     }
 
     fn edit_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
+        if self.ui_state.light_meter.on() {
+            self.measure_click(response, rect);
+            return;
+        }
         let hand = Hand::read(ui);
         if response.clicked()
             && let Some(pos) = response.interact_pointer_pos()
