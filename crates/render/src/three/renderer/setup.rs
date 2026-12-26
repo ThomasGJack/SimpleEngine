@@ -1040,18 +1040,26 @@ impl Renderer3d {
                 }),
                 (wgpu::DepthBiasState::default(), true, None),
             );
-            // Mèches de cheveux : des dizaines se recouvrent dans chaque pixel.
-            let strands = make_pipeline(
-                device,
-                "se_render.depth_first_strands",
-                &self.pbr_layout,
-                (&self.base_module, "vs_detail_skinned"),
-                (true, samples),
-                None,
-                (wgpu::DepthBiasState::default(), true, None),
-            );
+            // Mèches et peau : des dizaines de mèches se recouvrent dans chaque pixel, et chaque
+            // point du visage caché par un autre était éclairé pour rien. Puis les vêtements.
+            let [strands, face, clothes] = [
+                ("vs_detail_skinned", &self.pbr_layout),
+                ("vs_detail_morph_skinned", &self.pbr_morph_layout),
+                ("vs_skinned", &layout),
+            ]
+            .map(|(vs, layout)| {
+                make_pipeline(
+                    device,
+                    "se_render.depth_first_bodies",
+                    layout,
+                    (&self.base_module, vs),
+                    (true, samples),
+                    None,
+                    (wgpu::DepthBiasState::default(), true, None),
+                )
+            });
             self.depth_pipelines
-                .push((samples, [pipeline, cut, strands]));
+                .push((samples, [pipeline, cut, strands, face, clothes]));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache

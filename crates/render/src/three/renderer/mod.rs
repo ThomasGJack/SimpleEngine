@@ -328,8 +328,9 @@ pub struct Renderer3d {
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, RenderPipeline)>,
     /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
-    /// La deuxième découpe les feuillages (`fs_cut`), la troisième pose peau et mèches sur leurs os.
-    depth_pipelines: Vec<(u32, [RenderPipeline; 3])>,
+    /// Dans l'ordre : objets pleins, feuillages découpés (`fs_cut`), peau et mèches sur leurs os, visages
+    /// à expressions, vêtements.
+    depth_pipelines: Vec<(u32, [RenderPipeline; 5])>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.

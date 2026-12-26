@@ -873,7 +873,8 @@ impl Renderer3d {
         pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
-        // Pipeline en place : 0 plein, 1 découpé, 2 mèches.
+        // Pipeline en place : 0 plein, 1 découpé, 2 mèches et corps, 3 visage à expressions,
+        // 4 vêtement d'un personnage.
         let mut current = 0;
         for (index, g) in groups.iter().enumerate() {
             // Un shader de matériau peut jeter des pixels.
@@ -893,24 +894,23 @@ impl Renderer3d {
                     && !g.layers_and_style
                     && mesh.skin.is_none()
                     && mesh.morph.is_none();
-                // Peau ou mèches portées par des os, sans expression : même sommet que la scène.
-                let bones = mesh
-                    .skin
-                    .as_ref()
-                    .filter(|_| mesh.living && !g.layers_and_style && mesh.morph.is_none());
-                let kind = if holes {
-                    1
-                } else if bones.is_some() {
-                    2
-                } else {
-                    0
+                // Peau, mèches et vêtements d'un personnage : mêmes sommets que dans la scène.
+                let solid = mesh.living || (mesh.opaque && mesh.opaque_texture);
+                let bones =
+                    (mesh.skin.as_ref()).filter(|_| model.living && solid && !g.layers_and_style);
+                let kind = match (bones, &mesh.detail, &mesh.morph) {
+                    _ if holes => 1,
+                    (Some(_), Some(_), None) => 2,
+                    (Some(_), Some(_), Some(_)) => 3,
+                    (Some(_), None, None) => 4,
+                    _ => 0,
                 };
                 let own = mesh
                     .detail
                     .as_ref()
                     .filter(|_| kind > 0)
                     .zip(model.materials.get(mesh.material));
-                if own.is_some() || (kind == 0 && hides(g, mesh)) {
+                if own.is_some() || kind == 4 || (kind == 0 && hides(g, mesh)) {
                     if current != kind {
                         current = kind;
                         if let Some(pipeline) = pipelines.get(kind) {
@@ -923,6 +923,9 @@ impl Renderer3d {
                     }
                     if let Some(skin) = bones {
                         pass.set_vertex_buffer(2, skin.slice(..));
+                    }
+                    if let Some(morph) = mesh.morph.as_ref().filter(|_| kind == 3) {
+                        pass.set_bind_group(2, morph, &[]);
                     }
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);

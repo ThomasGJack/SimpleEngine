@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run --release -p client --example banc_visages -- [--size 1920x1080] [--quality high]
 //!     [--frames 240] [--warmup 180] [--only visage|foule] [--png dossier]
-//!     [--phrase "femme chauve"]
+//!     [--phrase "femme brune"] [--hair no]
 //! ```
 //!
 //! Ce fichier ne se sert que de composants anciens : copié dans une version précédente du moteur,
@@ -38,7 +38,7 @@ const PEOPLE: [&str; 10] = [
     "homme aux cheveux gris, moustache",
 ];
 
-fn scene(close: bool, phrase: Option<&str>, assets: &Path) -> Result<Engine> {
+fn scene(close: bool, (phrase, hair): (Option<&str>, bool), assets: &Path) -> Result<Engine> {
     let mut engine = Engine::new(20.0)?;
     se_character::register_character_components(&mut engine.registry)?;
     let catalog = Catalog::load(assets)?;
@@ -52,7 +52,10 @@ fn scene(close: bool, phrase: Option<&str>, assets: &Path) -> Result<Engine> {
     });
     for i in 0..if close { 1 } else { 50 } {
         let text = phrase.unwrap_or(PEOPLE[i % PEOPLE.len()]);
-        let (figure, _) = Figure::from_description(text, i as u64, &catalog);
+        let (mut figure, _) = Figure::from_description(text, i as u64, &catalog);
+        if !hair {
+            figure.hair.style = "chauve".to_owned();
+        }
         let mut character = figure.to_character(&catalog);
         character.parts.remove("chapeau");
         let at = if close {
@@ -87,6 +90,7 @@ fn main() -> Result<()> {
     let (mut size, mut quality) = ((1920u32, 1080u32), Quality::High);
     let (mut frames, mut warmup) = (240u32, WARMUP);
     let (mut png, mut only, mut phrase) = (None::<PathBuf>, None::<String>, None::<String>);
+    let mut hair = true;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -104,8 +108,10 @@ fn main() -> Result<()> {
             "--frames" => frames = value.parse()?,
             "--warmup" => warmup = value.parse()?,
             "--only" => only = Some(value),
-            // Le même aspect pour tous : chauve, le prix des cheveux se lit par différence.
+            // Le même aspect pour tous.
             "--phrase" => phrase = Some(value),
+            // Mêmes personnages, même cadre, sans cheveux : leur prix se lit par différence.
+            "--hair" => hair = value != "no",
             "--png" => png = Some(value.into()),
             other => bail!("option inconnue : {other}"),
         }
@@ -124,7 +130,7 @@ fn main() -> Result<()> {
         if only.as_ref().is_some_and(|o| o != name) {
             continue;
         }
-        let mut engine = scene(close, phrase.as_deref(), &assets)?;
+        let mut engine = scene(close, (phrase.as_deref(), hair), &assets)?;
         let mut models = SceneModels::new(assets.clone());
         let (mut cpu, mut gpu) = (Vec::new(), Vec::new());
         for frame in 0..warmup + frames {
