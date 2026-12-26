@@ -158,3 +158,51 @@ fn a_loose_tshirt_a_jacket_and_he_runs() {
     let error = s.call("clothes_state", json!({ "id": id })).unwrap_err();
     assert!(error.contains("ne porte pas"), "{error}");
 }
+
+/// Un corps arrêté dans l'air calme : ses vêtements se posent, puis ne coûtent plus rien. Un pas,
+/// et ils repartent.
+#[test]
+fn clothes_at_rest_fall_asleep_and_wake_up() {
+    let mut s = Session::new();
+    let id = s.create(json!({
+        "Transform3d": { "translation": [0, 0, 0] },
+        "Model3d": { "model": "models/corps_reference.glb" }
+    }));
+    s.json(
+        "clothes_dress",
+        json!({ "id": id, "pieces": ["tshirt", "short"] }),
+    );
+    s.capturer = Some(Capturer::new(s.root.clone(), TextureFilter::Linear));
+    let view = json!({ "width": 64, "height": 64, "eye": [0, 1.4, 3], "look_at": [0, 1, 0] });
+    let mut state = String::new();
+    for _ in 0..200 {
+        s.step(1);
+        if let Err(e) = s.call("screenshot", view.clone()) {
+            assert!(
+                std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1"),
+                "GPU requis (SE_REQUIRE_GPU=1) : {e}"
+            );
+            eprintln!("rendu ignoré : {e}");
+            return;
+        }
+        let seen = s.json("clothes_state", json!({ "id": id }));
+        state = seen["screen"].to_string();
+        if seen["screen"]["state"] == "dort" {
+            break;
+        }
+    }
+    assert!(state.contains("dort"), "{state}");
+    s.step(1);
+    s.call("screenshot", view.clone()).unwrap();
+    let clothes = s.engine.world.get_non_send::<LivingClothes>().unwrap();
+    // Une carte sans horodatage ne dit rien.
+    assert_eq!(clothes.gpu_ms().unwrap_or(0.0), 0.0);
+    s.json(
+        "set_component",
+        json!({ "id": id, "name": "Transform3d", "value": { "translation": [0.2, 0, 0] } }),
+    );
+    s.step(1);
+    s.call("screenshot", view).unwrap();
+    let seen = s.json("clothes_state", json!({ "id": id }));
+    assert_eq!(seen["screen"]["state"], "simule", "{seen}");
+}

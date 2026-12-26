@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 use se_render::{GpuContext, GpuTimer};
 
 use super::cpu::{
-    APART, CELL, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST, SLACK, SPREAD,
+    APART, CELL, CREASE, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, SPREAD,
     WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
@@ -18,18 +18,23 @@ use crate::ClothError;
 /// Groupes de calcul sur une ligne de la grille.
 const GROUPS_WIDE: u32 = 1024;
 /// Mots d'une fiche.
-const RECORD: usize = 75;
+const RECORD: usize = 77;
 /// Mots de la description d'un niveau.
-const MESH: usize = 17;
+const MESH: usize = 18;
 /// Finesses décrites dans une fiche.
 const LEVELS: usize = 4;
 /// Régions de l'état d'une pièce, d'un corps, et de ses triangles suivis.
-const PIECE_REGIONS: u32 = 8;
+const PIECE_REGIONS: u32 = 9;
 const BODY_REGIONS: u32 = 4;
 const TRACKS: u32 = 7;
 const SHADER: &str = include_str!("loom.wgsl");
 /// Taille d'un réglage de passe (alignement des décalages dynamiques).
 const SLOT: usize = 256;
+/// Images sur lesquelles se fait la place moyenne d'un tissu qui se pose.
+const SETTLING: u32 = 15;
+/// Images de repos après lesquelles les frottements internes de l'étoffe finissent de l'arrêter,
+/// durée (images) de cette montée et freinage atteint (1/s).
+const EASING: (f32, f32, f32) = (45.0, 60.0, 8.0);
 /// Place perdue (mots) avant de resserrer les données fixes.
 const WASTE: usize = 1 << 22;
 
@@ -62,6 +67,8 @@ pub struct Drive<'a> {
     pub reset: bool,
     /// Part (0 à 1) du chemin vers le corps que le tissu fait en 1/60 s : 1, il y est collé.
     pub pull: f32,
+    /// Images depuis que ni le corps ni l'air ne bougent : le tissu se pose. 0 : ils bougent.
+    pub quiet: u32,
 }
 
 /// Mémoire découpée en morceaux rendus et repris.
@@ -172,6 +179,28 @@ struct Fixed {
     lists: HashMap<usize, (Arc<Vec<u32>>, u32)>,
 }
 
+/// Triangles à tendre, avec tout ce qu'il faut pour le faire : coins, inverse de repos, inverses
+/// des masses, souplesses (chaîne, trame, entre les deux, biais).
+fn spans(shape: &Shape, mesh: &super::shape::Mesh) -> Vec<u32> {
+    let f = &shape.fabric;
+    let [warp, weft] = f.stretch;
+    let det = warp * weft - f.coupling * f.coupling;
+    let inverse = |i: u32| match shape.held[i as usize] {
+        held if held >= 1.0 => 0.0,
+        _ => 1.0 / (mesh.area[i as usize] * f.density),
+    };
+    (mesh.panels.iter())
+        .flat_map(|p| {
+            let scale = 1.0 / (p.area * STEP * STEP);
+            let [a, b, c] = p.corners;
+            let [m0, m1, m2, m3] = p.inverse;
+            let soft = [weft / det, warp / det, f.coupling / det, 1.0 / f.shear].map(|s| s * scale);
+            let numbers = [m0, m1, m2, m3, inverse(a), inverse(b), inverse(c)];
+            ([a, b, c].into_iter()).chain(numbers.into_iter().chain(soft).map(f32::to_bits))
+        })
+        .collect()
+}
+
 fn key<T>(of: &Arc<T>) -> usize {
     Arc::as_ptr(of) as *const () as usize
 }
@@ -224,6 +253,7 @@ impl Fixed {
                     }
                 })
                 .collect();
+            let spans = spans(shape, mesh);
             let head = [
                 mesh.count as u32,
                 panels,
@@ -245,8 +275,9 @@ impl Fixed {
                 self.push(mesh.batches.iter().copied()),
                 mesh.batches.len() as u32 - 1,
                 self.push(fans),
+                self.push(spans),
             ];
-            const { assert!(MESH == 17) };
+            const { assert!(MESH == 18) };
             at.meshes[level] = self.push(head);
         }
         self.shapes.insert(key(shape), (Arc::clone(shape), at));
@@ -353,11 +384,12 @@ enum Stage {
     LookAround,
     Predict,
     Tighten,
+    TightenNear,
     HoldApart,
     Show,
 }
 
-const STAGES: [(Stage, &str); 11] = [
+const STAGES: [(Stage, &str); 12] = [
     (Stage::PoseBody, "pose_body"),
     (Stage::PosePiece, "pose_piece"),
     (Stage::Refine, "refine"),
@@ -367,6 +399,7 @@ const STAGES: [(Stage, &str); 11] = [
     (Stage::LookAround, "look_around"),
     (Stage::Predict, "predict"),
     (Stage::Tighten, "tighten"),
+    (Stage::TightenNear, "tighten_near"),
     (Stage::HoldApart, "hold_apart"),
     (Stage::Show, "show"),
 ];
@@ -449,6 +482,8 @@ pub struct GpuLoom {
     frame: [wgpu::Buffer; 4],
     outfits: HashMap<OutfitId, Outfit>,
     next: u64,
+    /// Sommets qu'un groupe garde dans sa mémoire.
+    near: u32,
     timer: Option<GpuTimer>,
     speeds: Speeds,
     reading: Arc<std::sync::atomic::AtomicU32>,
@@ -456,7 +491,12 @@ pub struct GpuLoom {
     costs: Option<Vec<StageCost>>,
 }
 
-fn constants() -> String {
+/// Sommets qu'un groupe garde dans sa mémoire.
+fn near(gpu: &GpuContext) -> u32 {
+    gpu.device.limits().max_compute_workgroup_storage_size / 12
+}
+
+fn constants(near: u32) -> String {
     let mut out = String::new();
     for (name, value) in [
         ("STEP", STEP),
@@ -470,15 +510,17 @@ fn constants() -> String {
         ("APART", APART),
         ("FACING", FACING),
         ("PART", PART),
+        ("CREASE", CREASE),
         ("SPREAD", SPREAD),
         ("DEEPEST", DEEPEST),
         ("BUCKLED", BUCKLED),
         ("TURN", std::f32::consts::TAU),
+        ("SETTLING", SETTLING as f32 / 60.0),
     ] {
         let _ = writeln!(out, "const {name}: f32 = {value:?};");
     }
     let _ = writeln!(out, "const GROUPS_WIDE: u32 = {GROUPS_WIDE}u;");
-    let _ = writeln!(out, "const SEARCH: u32 = {SEARCH}u;");
+    let _ = writeln!(out, "const NEAR: u32 = {near}u;");
     out
 }
 
@@ -527,7 +569,7 @@ impl GpuLoom {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_cloth.loom"),
-            source: wgpu::ShaderSource::Wgsl((constants() + SHADER).into()),
+            source: wgpu::ShaderSource::Wgsl((constants(near(gpu)) + SHADER).into()),
         });
         let layouts = [
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -583,6 +625,7 @@ impl GpuLoom {
             ],
             outfits: HashMap::new(),
             next: 0,
+            near: near(gpu),
             timer: GpuTimer::new(gpu),
             speeds: Speeds::default(),
             reading: Arc::default(),
@@ -926,6 +969,13 @@ impl GpuLoom {
                 r.extend(floats.iter().map(|v| v.to_bits()));
                 r.push(outfit.flip);
                 r.extend(&neighbours[2..]);
+                let weight = match drive.quiet {
+                    0 => 0.0,
+                    n => 1.0 / n.min(SETTLING) as f32,
+                };
+                let (after, rise, most) = EASING;
+                let slowing = ((drive.quiet as f32 - after) / rise).clamp(0.0, 1.0) * most;
+                r.extend([weight.to_bits(), (1.0 - slowing * STEP).to_bits()]);
                 debug_assert_eq!(r.len(), RECORD);
                 records.extend(r);
                 let last = shape.levels.len().min(LEVELS) - 1;
@@ -988,7 +1038,13 @@ impl GpuLoom {
         plan.stage(Stage::InsertCloth, moving, base);
         plan.stage(Stage::LookAround, moving, base);
         // Un groupe par pièce : elle se tend en entier, lot après lot.
-        let whole = plan.span(tasks.iter().map(|t| [t.rec, 0, 1]), 0);
+        let fits = |t: &&Task| {
+            let moved = t.level.checked_sub(1).map_or(0, |l| count(t, l));
+            count(t, t.level) + moved <= self.near
+        };
+        let whole = |t: &Task| [t.rec, 0, 1];
+        let near = plan.span(tasks.iter().filter(fits).map(whole), 0);
+        let large = plan.span(tasks.iter().filter(|t| !fits(t)).map(whole), 0);
         for n in 0..steps {
             let at = Pass {
                 from_t: n as f32 / steps as f32,
@@ -999,7 +1055,8 @@ impl GpuLoom {
                 ..base
             };
             plan.stage(Stage::Predict, moving, at);
-            plan.stage(Stage::Tighten, whole, at);
+            plan.stage(Stage::TightenNear, near, at);
+            plan.stage(Stage::Tighten, large, at);
             plan.stage(Stage::HoldApart, moving, at);
         }
         let end = Pass {

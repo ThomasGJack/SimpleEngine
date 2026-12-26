@@ -254,6 +254,7 @@ fn play(loom: &mut GpuLoom, gpu: &GpuContext, pulls: &[Pull], steps: u32) {
             shift: p.shift,
             reset: p.reset,
             pull: 0.0,
+            quiet: 0,
         })
         .collect();
     loom.frame(gpu, &drives, steps);

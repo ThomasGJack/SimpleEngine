@@ -128,6 +128,11 @@ impl GpuContext {
             .limits()
             .max_storage_buffers_per_shader_stage
             .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
+        // Phase 189 : un groupe de calcul garde une pièce de tissu entière dans sa mémoire.
+        base_limits.max_compute_workgroup_storage_size = adapter
+            .limits()
+            .max_compute_workgroup_storage_size
+            .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 15);
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.

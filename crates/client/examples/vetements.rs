@@ -308,7 +308,7 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options, assets: &Path) -> Result<
                 }
                 calm += 1;
                 // Au repos, le temps de s'endormir.
-                let wait = if clip.is_empty() { 600 } else { 120 };
+                let wait = if clip.is_empty() { 240 } else { 120 };
                 if calm < wait {
                     continue;
                 }

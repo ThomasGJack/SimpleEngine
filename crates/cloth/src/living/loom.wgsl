@@ -64,6 +64,8 @@ const R_SHIFT: u32 = 68u;
 const R_TURN: u32 = 71u; // avance du battement par pas
 const R_FLIP: u32 = 72u; // région des positions au début de l'image
 const R_NEXT: u32 = 73u; // couches d'après : deux rangs dessous, deux rangs dessus
+const R_QUIET: u32 = 75u; // poids de cette image dans la place moyenne ; 0 : le corps bouge
+const R_CALM: u32 = 76u; // part de vitesse gardée à chaque pas
 
 /// Couches voisines suivies : dessous, dessus, puis un rang plus loin.
 const LAYERS: u32 = 4u;
@@ -102,6 +104,7 @@ const M_MIDDLES: u32 = 13u;
 const M_BATCHES: u32 = 14u;
 const M_BATCH_COUNT: u32 = 15u;
 const M_FANS: u32 = 16u;
+const M_SPANS: u32 = 17u;
 
 // Régions de l'état d'une pièce, puis d'un porteur.
 const S_X: u32 = 0u;
@@ -110,6 +113,7 @@ const S_V: u32 = 3u;
 const S_HOME: u32 = 4u;
 const S_FACING: u32 = 6u;
 const S_SAVED: u32 = 7u;
+const S_MEAN: u32 = 8u;
 const SKIN_AT: u32 = 0u;
 const SKIN_NORMAL: u32 = 2u;
 
@@ -295,71 +299,70 @@ fn strains(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, m: vec4<f32>) -> Strain {
 
 fn both(a: f32, s: f32) -> f32 { return a + s - 0.5 * min(a, s); }
 
-fn stretch_panel(rec: u32, mesh: u32, f: u32, taut: bool) {
-    let panel = data[mesh + M_PANELS] + f * 8u;
-    let ids = vec3(data[panel], data[panel + 1u], data[panel + 2u]);
-    let base = slot(rec, S_P, 0u);
-    let a = state[base + ids.x].xyz;
-    let b = state[base + ids.y].xyz;
-    let c = state[base + ids.z].xyz;
-    let w = vec3(
-        inverse_mass(rec, mesh, ids.x), inverse_mass(rec, mesh, ids.y), inverse_mass(rec, mesh, ids.z),
-    );
-    let area = num(panel + 7u);
-    var s = strains(a, b, c, vec4(vec(panel + 3u), num(panel + 6u)));
+/// Mots d'un triangle à tendre : coins, inverse de repos, inverses des masses, souplesses.
+const SPAN: u32 = 14u;
+
+/// Déplacements des coins `p` du triangle rangé en `at`.
+fn settle(at: u32, p: mat3x3<f32>, taut: bool) -> mat3x3<f32> {
+    let still = mat3x3(vec3(0.0), vec3(0.0), vec3(0.0));
+    var s = strains(p[0], p[1], p[2], vec4(vec(at + 3u), num(at + 6u)));
     if taut {
         if s.e.x <= 0.0 { s.e.x = 0.0; s.gb[0] = vec3(0.0); s.gc[0] = vec3(0.0); }
         if s.e.y <= 0.0 { s.e.y = 0.0; s.gb[1] = vec3(0.0); s.gc[1] = vec3(0.0); }
         s.e.z = 0.0;
         s.gb[2] = vec3(0.0);
         s.gc[2] = vec3(0.0);
-        if all(s.e == vec3(0.0)) { return; }
+        if all(s.e == vec3(0.0)) { return still; }
     }
+    let w = vec(at + 7u);
     let ga = mat3x3(-(s.gb[0] + s.gc[0]), -(s.gb[1] + s.gc[1]), -(s.gb[2] + s.gc[2]));
     let grams = transpose(ga) * ga * w.x + transpose(s.gb) * s.gb * w.y + transpose(s.gc) * s.gc * w.z;
-    let softer = sqrt(BUCKLED);
+    let softer = 1.0 / sqrt(BUCKLED);
     let su = select(1.0, softer, s.e.x < 0.0);
     let sv = select(1.0, softer, s.e.y < 0.0);
-    let fabric = rec + R_FABRIC;
-    let k11 = rec_num(fabric + 1u) * su * su;
-    let k22 = rec_num(fabric + 2u) * sv * sv;
-    let k12 = rec_num(fabric + 3u) * su * sv;
-    let det_k = k11 * k22 - k12 * k12;
-    let scale = 1.0 / (area * STEP * STEP);
-    let s01 = -scale * k12 / det_k;
+    let soft = vec(at + 10u);
+    let s01 = -soft.z * su * sv;
     var m = grams;
-    m[0][0] = both(grams[0][0], scale * k22 / det_k);
-    m[1][1] = both(grams[1][1], scale * k11 / det_k);
-    m[2][2] = both(grams[2][2], scale / rec_num(fabric + 4u));
+    m[0][0] = both(grams[0][0], soft.x * su * su);
+    m[1][1] = both(grams[1][1], soft.y * sv * sv);
+    m[2][2] = both(grams[2][2], num(at + 13u));
     m[0][1] += s01;
     m[1][0] += s01;
     let size = max(max(m[0][0], m[1][1]), m[2][2]);
-    if size <= 0.0 { return; }
+    if size <= 0.0 { return still; }
     m = m * (1.0 / size);
     let c0 = cross(m[1], m[2]);
     let c1 = cross(m[2], m[0]);
     let c2 = cross(m[0], m[1]);
     let det = dot(m[0], c0);
-    if det < 1e-9 { return; }
+    if det < 1e-9 { return still; }
     let pull = vec3(dot(c0, s.e), dot(c1, s.e), dot(c2, s.e)) * (-1.0 / (det * size));
-    if w.x > 0.0 { state[base + ids.x] = vec4(a + ga * pull * w.x, 0.0); }
-    if w.y > 0.0 { state[base + ids.y] = vec4(b + s.gb * pull * w.y, 0.0); }
-    if w.z > 0.0 { state[base + ids.z] = vec4(c + s.gc * pull * w.z, 0.0); }
+    return mat3x3(ga * pull * w.x, s.gb * pull * w.y, s.gc * pull * w.z);
 }
 
 /// Lots d'un niveau, dans l'ordre : ceux d'un même lot ne partagent aucun sommet.
-fn sweep(rec: u32, mesh: u32, taut: bool, l: u32) {
+fn sweep(base: u32, mesh: u32, taut: bool, l: u32) {
     let batches = data[mesh + M_BATCHES];
     let count = data[mesh + M_BATCH_COUNT];
+    let spans = data[mesh + M_SPANS];
     for (var b = 0u; b < count; b++) {
         let end = data[batches + b + 1u];
-        for (var f = data[batches + b] + l; f < end; f += TEAM) { stretch_panel(rec, mesh, f, taut); }
+        for (var f = data[batches + b] + l; f < end; f += TEAM) {
+            let at = spans + f * SPAN;
+            let ids = vec3(data[at], data[at + 1u], data[at + 2u]);
+            let p = mat3x3(state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
+            let d = settle(at, p, taut);
+            state[base + ids.x] = vec4(p[0] + d[0], 0.0);
+            state[base + ids.y] = vec4(p[1] + d[1], 0.0);
+            state[base + ids.z] = vec4(p[2] + d[2], 0.0);
+        }
         storageBarrier();
     }
 }
 
 /// Tend une pièce, du maillage grossier au plus fin. Un seul groupe la mène d'un bout à l'autre :
-/// attendre entre deux lots coûte bien moins qu'un lancement par lot.
+/// attendre entre deux lots coûte bien moins qu'un lancement par lot. Pour les pièces trop grandes
+/// pour `tighten_near`.
 @compute @workgroup_size(TEAM)
 fn tighten(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let rec = blocks[pass_.first_block + g.x + g.y * GROUPS_WIDE].x;
@@ -373,7 +376,7 @@ fn tighten(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index)
         let count = data[mesh + M_COUNT];
         for (var i = l; i < count; i += TEAM) { state[saved + i] = state[base + i]; }
         storageBarrier();
-        sweep(rec, mesh, true, l);
+        sweep(base, mesh, true, l);
         for (var i = l; i < count; i += TEAM) { state[saved + i] = state[base + i] - state[saved + i]; }
         storageBarrier();
         for (var finer = level + 1u; finer <= own; finer++) {
@@ -390,11 +393,96 @@ fn tighten(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index)
         }
     }
     let mesh = mesh_of(rec, own);
-    sweep(rec, mesh, false, l);
+    sweep(base, mesh, false, l);
     let leashes = recs[rec + R_LEASH];
     if leashes == NONE { return; }
     let count = data[mesh + M_COUNT];
     for (var i = l; i < count; i += TEAM) { leash(rec, base, leashes + i * 6u, i); }
+}
+
+/// Sommets de la pièce que tend le groupe, puis ce que le maillage plus grossier vient de déplacer.
+var<workgroup> near: array<f32, NEAR * 3u>;
+
+fn near_at(i: u32) -> vec3<f32> { return vec3(near[i * 3u], near[i * 3u + 1u], near[i * 3u + 2u]); }
+fn put_near(i: u32, p: vec3<f32>) {
+    near[i * 3u] = p.x;
+    near[i * 3u + 1u] = p.y;
+    near[i * 3u + 2u] = p.z;
+}
+
+fn sweep_near(mesh: u32, taut: bool, l: u32) {
+    let batches = data[mesh + M_BATCHES];
+    let count = data[mesh + M_BATCH_COUNT];
+    let spans = data[mesh + M_SPANS];
+    for (var b = 0u; b < count; b++) {
+        let end = data[batches + b + 1u];
+        for (var f = data[batches + b] + l; f < end; f += TEAM) {
+            let at = spans + f * SPAN;
+            let ids = vec3(data[at], data[at + 1u], data[at + 2u]);
+            let p = mat3x3(near_at(ids.x), near_at(ids.y), near_at(ids.z));
+            let d = settle(at, p, taut);
+            put_near(ids.x, p[0] + d[0]);
+            put_near(ids.y, p[1] + d[1]);
+            put_near(ids.z, p[2] + d[2]);
+        }
+        workgroupBarrier();
+    }
+}
+
+/// `tighten`, les sommets gardés dans la mémoire du groupe : un lot n'attend plus celle de la carte.
+@compute @workgroup_size(TEAM)
+fn tighten_near(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+    let k = g.x + g.y * GROUPS_WIDE;
+    if k >= pass_.blocks { return; }
+    let rec = blocks[pass_.first_block + k].x;
+    let own = recs[rec + R_LEVEL];
+    let base = slot(rec, S_P, 0u);
+    let mesh = mesh_of(rec, own);
+    let all = data[mesh + M_COUNT];
+    for (var i = l; i < all; i += TEAM) { put_near(i, state[base + i].xyz); }
+    workgroupBarrier();
+    for (var level = 0u; level < own; level++) {
+        let coarse = mesh_of(rec, level);
+        let count = data[coarse + M_COUNT];
+        for (var i = l; i < count; i += TEAM) { put_near(all + i, near_at(i)); }
+        workgroupBarrier();
+        sweep_near(coarse, true, l);
+        for (var i = l; i < count; i += TEAM) { put_near(all + i, near_at(i) - near_at(all + i)); }
+        workgroupBarrier();
+        for (var finer = level + 1u; finer <= own; finer++) {
+            let first = data[mesh_of(rec, finer - 1u) + M_COUNT];
+            let end = data[mesh_of(rec, finer) + M_COUNT];
+            let middles = data[mesh_of(rec, finer) + M_MIDDLES];
+            for (var i = first + l; i < end; i += TEAM) {
+                let at = middles + (i - first) * 2u;
+                let d = (near_at(all + data[at]) + near_at(all + data[at + 1u])) * 0.5;
+                if finer < own { put_near(all + i, d); }
+                if rest_of(rec, i).w < 1.0 { put_near(i, near_at(i) + d); }
+            }
+            workgroupBarrier();
+        }
+    }
+    sweep_near(mesh, false, l);
+    let leashes = recs[rec + R_LEASH];
+    for (var i = l; i < all; i += TEAM) {
+        var p = near_at(i);
+        if leashes != NONE && rest_of(rec, i).w < 1.0 {
+            // Les sommets tenus, qui servent d'attaches, ne bougent pas ici.
+            let at = leashes + i * 6u;
+            for (var k = 0u; k < 3u; k++) {
+                p = held_by(p, near_at(data[at + k * 2u]), num(at + k * 2u + 1u) * SLACK);
+            }
+        }
+        state[base + i] = vec4(p, 0.0);
+    }
+}
+
+/// Ramène `p` à `reach` de `anchor` ; 0 : pas de laisse.
+fn held_by(p: vec3<f32>, anchor: vec3<f32>, reach: f32) -> vec3<f32> {
+    let d = p - anchor;
+    let away = length(d);
+    if reach > 0.0 && away > reach { return anchor + d * (reach / away); }
+    return p;
 }
 
 /// Retient un sommet à portée des points tenus par le corps.
@@ -402,13 +490,7 @@ fn leash(rec: u32, base: u32, at: u32, i: u32) {
     if rest_of(rec, i).w >= 1.0 { return; }
     var p = state[base + i].xyz;
     for (var k = 0u; k < 3u; k++) {
-        let reach = num(at + k * 2u + 1u) * SLACK;
-        if reach > 0.0 {
-            let anchor = state[base + data[at + k * 2u]].xyz;
-            let d = p - anchor;
-            let away = length(d);
-            if away > reach { p = anchor + d * (reach / away); }
-        }
+        p = held_by(p, state[base + data[at + k * 2u]].xyz, num(at + k * 2u + 1u) * SLACK);
     }
     state[base + i] = vec4(p, 0.0);
 }
@@ -562,20 +644,12 @@ fn skin_at(body: u32, i: u32, t: f32) -> vec3<f32> {
 }
 
 /// Avance d'un cran vers le triangle de peau le plus proche de `p`, ou reste sur `face`.
-fn walk_skin(p: vec3<f32>, face: u32, body: u32, t: f32, around: bool) -> Close {
+fn walk_skin(p: vec3<f32>, face: u32, body: u32, t: f32) -> Close {
     var best = 1e30;
     var out: Close;
     out.face = face;
     let starts = recs[body + B_RING_START] + face;
     let faces = recs[body + B_FACES];
-    if !around {
-        let at = faces + face * 3u;
-        let c = nearest(
-            p, skin_at(body, data[at], t), skin_at(body, data[at + 1u], t), skin_at(body, data[at + 2u], t),
-        );
-        // Sur une arête, le voisin est peut-être plus près.
-        if min(min(c.bary.x, c.bary.y), c.bary.z) > 0.0 { return Close(face, c.at, c.bary); }
-    }
     for (var k = data[starts]; k < data[starts + 1u]; k++) {
         let f = data[recs[body + B_RINGS] + k];
         let at = faces + f * 3u;
@@ -598,17 +672,11 @@ fn panel_ids(mesh: u32, f: u32) -> vec3<u32> {
 }
 
 /// Même chose sur un tissu, lu dans la région qui commence à `base`.
-fn walk_cloth(p: vec3<f32>, face: u32, mesh: u32, base: u32, around: bool) -> Close {
+fn walk_cloth(p: vec3<f32>, face: u32, mesh: u32, base: u32) -> Close {
     var best = 1e30;
     var out: Close;
     out.face = face;
     let starts = data[mesh + M_RING_START] + face;
-    if !around {
-        let ids = panel_ids(mesh, face);
-        let c = nearest(p, state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
-        // Sur une arête, le voisin est peut-être plus près.
-        if min(min(c.bary.x, c.bary.y), c.bary.z) > 0.0 { return Close(face, c.at, c.bary); }
-    }
     for (var k = data[starts]; k < data[starts + 1u]; k++) {
         let f = data[data[mesh + M_RINGS] + k];
         let ids = panel_ids(mesh, f);
@@ -642,7 +710,7 @@ struct Neighbour {
 fn against(p: vec3<f32>, face: u32, other: u32, own: u32) -> Neighbour {
     let mesh = mesh_now(other);
     let base = slot(other, S_P, 0u);
-    let c = walk_cloth(p, face, mesh, base, pass_.step % SEARCH == 0u);
+    let c = walk_cloth(p, face, mesh, base);
     let ids = panel_ids(mesh, c.face);
     let a = state[base + ids.x].xyz;
     let n = cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a);
@@ -695,7 +763,7 @@ struct Touch {
 };
 
 fn feel(p: vec3<f32>, face: u32, body: u32, thickness: f32) -> Touch {
-    let c = walk_skin(p, face, body, pass_.to_t, pass_.step % SEARCH == 0u);
+    let c = walk_skin(p, face, body, pass_.to_t);
     let at = recs[body + B_FACES] + c.face * 3u;
     let ids = vec3(data[at], data[at + 1u], data[at + 2u]);
     let cap = recs[body + B_CAP];
@@ -803,16 +871,32 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
                 p += rub(p - start - t.carried, t.normal, t.push, grip);
             }
         }
+        if near.push > CREASE {
+            let again = feel(p, tracks[skin_track], body, thickness);
+            tracks[skin_track] = again.face;
+            let push = again.normal * min(again.push, near.push);
+            lift += push;
+            p += push;
+        }
     }
     var v = (p - start - lift) / STEP;
     let speed = length(v);
     let most = num(mesh + M_EDGE) / STEP;
     if speed > most { v *= most / speed; }
-    state[speed_at] = vec4(v, 0.0);
+    state[speed_at] = vec4(v * rec_num(rec + R_CALM), 0.0);
     state[at_next(rec, u.i)] = vec4(p, 0.0);
     if pass_.last != 0u {
-        // Vitesse par rapport au porteur, pour savoir quand dormir.
-        let slip = length(v - rec_vec(rec + R_CARRIED));
+        // Vitesse par rapport au porteur, pour savoir quand dormir. Un pli serré tremble d'un pas
+        // à l'autre sans aller nulle part : sur un corps arrêté, c'est l'écart à la place moyenne
+        // des dernières images qui dit si le tissu bouge encore.
+        var slip = length(v - rec_vec(rec + R_CARRIED));
+        let weight = rec_num(rec + R_QUIET);
+        if weight > 0.0 {
+            let mean_at = slot(rec, S_MEAN, u.i);
+            let mean = mix(state[mean_at].xyz, p, weight);
+            state[mean_at] = vec4(mean, 0.0);
+            slip = distance(p, mean) / SETTLING;
+        }
         atomicMax(&grid[recs[rec + R_STAT]], bitcast<u32>(slip));
     }
 }
@@ -887,7 +971,7 @@ fn seek_skin(p: vec3<f32>, body: u32, other: bool, far_from: vec3<f32>) -> Found
     if found == NONE { return Found(NONE, 0.0); }
     var c2: Close;
     c2.face = data[seeds + found * 2u + 1u];
-    for (var k = 0; k < 3; k++) { c2 = walk_skin(p, c2.face, body, 0.0, true); }
+    for (var k = 0; k < 3; k++) { c2 = walk_skin(p, c2.face, body, 0.0); }
     return Found(c2.face, distance(c2.at, p));
 }
 
@@ -952,7 +1036,7 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
         if found == NONE { continue; }
         let theirs = mesh_now(other);
         let base = at_x(other, 0u);
-        let c = walk_cloth(p, first_panel(theirs, found), theirs, base, true);
+        let c = walk_cloth(p, first_panel(theirs, found), theirs, base);
         let layer = track(rec, T_LAYER + k, u.i);
         let known = tracks[layer];
         if known != NONE {
@@ -978,7 +1062,7 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
         }
     }
     let base = at_x(rec, 0u);
-    let c = walk_cloth(p, first_panel(mesh, found), mesh, base, true);
+    let c = walk_cloth(p, first_panel(mesh, found), mesh, base);
     let ids = panel_ids(mesh, c.face);
     let a = state[base + ids.x].xyz;
     let n = cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a);

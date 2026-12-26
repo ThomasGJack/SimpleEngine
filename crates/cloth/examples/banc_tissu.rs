@@ -42,6 +42,7 @@ fn main() -> Result<()> {
                 shift: Vec3::ZERO,
                 reset: false,
                 pull: 0.0,
+                quiet: 0,
             })
             .collect();
         let start = std::time::Instant::now();

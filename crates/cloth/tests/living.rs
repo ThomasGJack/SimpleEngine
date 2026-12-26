@@ -158,6 +158,7 @@ fn drive(id: se_cloth::living::OutfitId, bones: &[Mat4], level: usize, air: Bree
         shift: Vec3::ZERO,
         reset: false,
         pull: 0.0,
+        quiet: 0,
     }
 }
 

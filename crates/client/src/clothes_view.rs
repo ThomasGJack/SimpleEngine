@@ -34,10 +34,17 @@ pub(crate) const REPLAY: f64 = 1.2;
 pub(crate) const MAX_SPEED: f32 = 100.0;
 /// Au-delà (m), la tenue change de point de mesure.
 pub(crate) const REACH: f32 = 32.0;
+/// Travail que tous les vêtements d'une image ne dépassent pas, en tenues fines (une tenue
+/// grossière compte pour 0,3) : au-delà, les plus lointaines s'allègent.
+const CEILING: f32 = 16.0;
 /// Images de repos avant de dormir, vitesse (m/s) et changement de vent (m/s) qui réveillent.
 pub(crate) const CALM: u32 = 30;
 pub(crate) const STILL: f32 = 0.03;
 pub(crate) const BREATH: f32 = 0.15;
+/// Air (m/s) sous lequel un tissu peut se poser : il ne pousse plus rien.
+const LIGHT_AIR: f32 = 0.5;
+/// Tenues endormies réveillées à la fois pour s'affiner.
+const AT_ONCE: usize = 4;
 /// Images pour ramener le tissu contre le corps avant de ne plus le calculer.
 const FOLDING: u32 = 20;
 
@@ -82,7 +89,16 @@ struct Worn {
     wind: Vec3,
     level: usize,
     calm: u32,
+    /// Images depuis que ni le corps ni l'air ne bougent.
+    quiet: u32,
     zone: ZoneId,
+}
+
+impl Worn {
+    /// Posée : plus calculée tant que ni le corps ni l'air ne bougent.
+    fn asleep(&self) -> bool {
+        self.stage == Stage::Free && self.calm >= CALM
+    }
 }
 
 /// Ce qui appartient à un moteur de rendu.
@@ -95,6 +111,8 @@ struct Room {
     glued: HashMap<(String, usize), ModelId>,
     /// Instant (s) atteint par le tissu.
     time: Option<f64>,
+    /// La dernière image a calculé quelque chose.
+    busy: bool,
 }
 
 /// Tenues en cours (ressource non-`Send` du monde côté client).
@@ -114,6 +132,7 @@ fn join(detail: &mut Detail) -> SystemId {
         detail.join(
             Spec::new("clothes", "vêtements", Pool::Gpu, law)
                 .group("bodies")
+                .ceiling(CEILING)
                 .eases("finesse des vêtements"),
         )
     })
@@ -287,7 +306,15 @@ impl Room {
             free: HashMap::new(),
             glued: HashMap::new(),
             time: None,
+            busy: false,
         }
+    }
+
+    /// Temps de carte graphique (ms) : rien quand tout dort.
+    fn gpu_ms(&self) -> Option<f32> {
+        self.loom
+            .gpu_ms()
+            .map(|ms| if self.busy { ms } else { 0.0 })
     }
 
     fn undress(&mut self, entity: Entity, zones: &mut se_detail::Zones) {
@@ -365,6 +392,7 @@ impl Room {
             }
             plans.push((id, m, pieces));
         }
+        self.busy |= !plans.is_empty();
         let drives: Vec<Drive> = (plans.into_iter())
             .map(|(id, m, pieces)| Drive {
                 id,
@@ -373,6 +401,7 @@ impl Room {
                 shift: m.shift,
                 reset: m.reset,
                 pull: m.pull,
+                quiet: m.quiet,
             })
             .collect();
         self.loom.frame(gpu, &drives, steps);
@@ -387,6 +416,7 @@ struct Move {
     shift: Vec3,
     reset: bool,
     pull: f32,
+    quiet: u32,
 }
 
 /// Image à montrer.
@@ -449,7 +479,7 @@ impl LivingClothes {
     pub fn gpu_ms(&self) -> Option<f32> {
         self.rooms
             .values()
-            .filter_map(|r| r.loom.gpu_ms())
+            .filter_map(Room::gpu_ms)
             .reduce(f32::max)
     }
 
@@ -529,12 +559,17 @@ impl LivingClothes {
         self.own = own;
         if let Some(room) = self.rooms.get_mut(&owner) {
             let steps = moment.steps(&mut room.time);
+            room.busy = false;
             let wearers: Vec<&Wearer> = (wearers.iter())
                 .filter(|w| room.worn.contains_key(&w.entity))
                 .collect();
+            let awake = (room.worn.values())
+                .filter(|w| w.stage != Stage::Glued && !w.asleep())
+                .count();
+            let mut refined = AT_ONCE.saturating_sub(awake);
             for wearer in &wearers {
                 let wanted = levels.get(&wearer.entity).copied().unwrap_or(0);
-                if let Err(e) = room.choose(gpu, renderer, wearer, wanted) {
+                if let Err(e) = room.choose(gpu, renderer, wearer, wanted, &mut refined) {
                     self.last_error = Some(format!("vêtements : {e:#}"));
                 }
             }
@@ -629,6 +664,7 @@ impl LivingClothes {
                     wind: Vec3::ZERO,
                     level: 0,
                     calm: 0,
+                    quiet: 0,
                     zone: zones.add(),
                 };
                 room.worn.insert(wearer.entity, worn);
@@ -639,7 +675,7 @@ impl LivingClothes {
             let size = wearer.figure.scale.max_element();
             let middle = wearer.at(origin) + DVec3::Y * f64::from(size);
             let seen = (moment.eyes.iter()).map(|e| e.pixels(middle, size, ASIDE * size));
-            let asleep = worn.stage == Stage::Free && worn.calm >= CALM;
+            let asleep = worn.asleep();
             zones.set(
                 worn.zone,
                 Need {
@@ -656,7 +692,8 @@ impl LivingClothes {
         let Some(room) = self.rooms.get(&owner) else {
             return HashMap::new();
         };
-        if let Some(ms) = room.loom.gpu_ms() {
+        // Des tenues endormies n'apprennent rien sur le coût de celles qui bougent.
+        if let Some(ms) = room.gpu_ms().filter(|_| room.busy) {
             detail.spent_late(system, ms, 1);
         }
         detail.plan_system(system, 1.0 / 60.0);
@@ -701,10 +738,19 @@ impl Room {
         renderer: &mut Renderer3d,
         wearer: &Wearer,
         wanted: usize,
+        refined: &mut usize,
     ) -> anyhow::Result<()> {
         let Some(mut worn) = self.worn.remove(&wearer.entity) else {
             return Ok(());
         };
+        // Endormie, une tenue ne coûte rien : elle ne s'allège pas, et s'affine à son tour.
+        if worn.asleep() {
+            if wanted <= worn.level + 1 || *refined == 0 {
+                self.worn.insert(wearer.entity, worn);
+                return Ok(());
+            }
+            *refined -= 1;
+        }
         let mut done = Ok(());
         match worn.stage {
             Stage::Glued if wanted > 0 => {
@@ -726,7 +772,7 @@ impl Room {
                 }
                 if worn.level != wanted - 1 {
                     worn.level = wanted - 1;
-                    worn.calm = 0;
+                    (worn.calm, worn.quiet) = (0, 0);
                 }
             }
         }
@@ -788,6 +834,7 @@ impl Room {
                     shift: Vec3::ZERO,
                     reset: n == 0,
                     pull: 0.0,
+                    quiet: 0,
                 });
             }
             if moves.is_empty() {
@@ -868,19 +915,27 @@ impl Room {
                 let mut air = breeze(moment.wind, at, worn.anchor, size, worn.level > 0);
                 air.carried = worn.velocity;
                 let wind = air.wind.iter().sum::<Vec3>() / 8.0;
-                let quiet = n == 1 && shift == Vec3::ZERO && same(&body, &worn.bones);
+                let quiet = (n > 1 || shift == Vec3::ZERO) && same(&body, &worn.bones);
                 let steady = wind.distance(worn.wind) < BREATH;
-                if quiet && steady && worn.stage == Stage::Free && !moment.capture {
+                if quiet && steady && worn.stage == Stage::Free {
                     if worn.calm >= CALM {
                         continue;
                     }
-                    if speeds(&self.loom, worn.outfit) < STILL {
-                        worn.calm += 1;
-                    } else {
-                        worn.calm = 0;
+                    // La vitesse relue date de l'appel d'avant : une seule fois par appel, et pas
+                    // pendant qu'une capture rejoue l'instant qui la précède.
+                    if n == 1 && images <= MOST_STEPS / IMAGE {
+                        worn.quiet = match wind.length() < LIGHT_AIR {
+                            true => worn.quiet.saturating_add(1),
+                            false => 0,
+                        };
+                        if speeds(&self.loom, worn.outfit) < STILL {
+                            worn.calm += 1;
+                        } else {
+                            worn.calm = 0;
+                        }
                     }
                 } else {
-                    worn.calm = 0;
+                    (worn.calm, worn.quiet) = (0, 0);
                     worn.wind = wind;
                 }
                 let mut pull = 0.0;
@@ -899,6 +954,7 @@ impl Room {
                     shift: if n == 1 { shift } else { Vec3::ZERO },
                     reset: jumped && n == 1,
                     pull,
+                    quiet: worn.quiet,
                 });
             }
             if !moves.is_empty() {
@@ -966,7 +1022,7 @@ impl Room {
                 });
             }
         }
-        let asleep = worn.stage == Stage::Free && worn.calm >= CALM;
+        let asleep = worn.asleep();
         let shape = worn.cutting.wears.first().map(|w| &w.shape);
         let cell = shape
             .and_then(|s| s.levels.get(worn.level))

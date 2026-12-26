@@ -420,7 +420,7 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/detail/src/lib.rs` | | Mode d'emploi pour brancher un système |
-| `plan` | `crates/detail/src/plan.rs` | `Detail` (ressource : `join`, `find`, `zones`, `zones_mut`, `law`, `plan`, `plan_system`, `spent`, `spent_late`, `measured`, `set_target`, `tolerance`, `tolerance_of`), `Pool` (`Game`, `Cpu`, `Gpu`), `Spec`, `SystemId` | Partage du temps : une seule tolérance pour tous les systèmes d'une part |
+| `plan` | `crates/detail/src/plan.rs` | `Detail` (ressource : `join`, `find`, `zones`, `zones_mut`, `law`, `plan`, `plan_system`, `spent`, `spent_late`, `measured`, `set_target`, `tolerance`, `tolerance_of`), `Pool` (`Game`, `Cpu`, `Gpu`), `Spec` (`group`, `eases`, `reference`, `ceiling`), `SystemId` | Partage du temps : une seule tolérance pour tous les systèmes d'une part |
 | `zones` | `crates/detail/src/zones.rs` | `Zones` (`add`, `remove`, `clear`, `link`, `set`, `place`, `placed`, `raise`, `level`, `fade`, `ids`, `error`), `ZoneId`, `Need`, `FADE` | Demande et niveau de chaque zone, sans clignotement, un niveau d'écart au plus entre voisines |
 | `law` | `crates/detail/src/law.rs` | `Law` (`new`, `table`, `levels`, `finest`, `work`, `error`), `MAX_LEVELS` | Ce qu'un niveau de plus gagne et coûte |
 | `eye` | `crates/detail/src/eye.rs` | `Eye` (`new`, `pixels`, `place`, `alike`), `touch_error` | Erreur en pixels (client) ou en part d'un seuil physique (serveur) |
