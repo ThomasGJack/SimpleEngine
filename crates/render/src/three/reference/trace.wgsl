@@ -1167,8 +1167,20 @@ fn cache_size(p: vec3<f32>) -> f32 {
     return exp2(ceil(log2(max(distance(p, params.camera.xyz), 0.5) * params.cache.y)));
 }
 
+<<<<<<< Updated upstream
 // Case de `p` sur une surface de normale `n`, `kind` 1 pour une case large,
 // `CACHE_SIDES` et suivants pour un quart d'espace (place dans la table, clé jamais nulle).
+=======
+// Sorte d'une case ordinaire : une par quart de tour du regard `v`. Un sol au soleil brille bien plus
+// face à la fenêtre que de dos ; une seule moyenne assombrissait de 8 % ce qu'il éclaire.
+fn cache_facing(v: vec3<f32>) -> u32 {
+    return 4u + dot(vec3<u32>(v > vec3<f32>(0.0)), vec3<u32>(1u, 2u, 4u));
+}
+
+// Case de `p` sur une surface de normale `n`, de sorte `kind` : 1 pour une case large, 2 et 3 pour les
+// directions visées, à partir de 4 pour une case ordinaire (`cache_facing`). Rend la place dans la
+// table et la clé, jamais nulle.
+>>>>>>> Stashed changes
 fn cache_place(p: vec3<f32>, n: vec3<f32>, size: f32, kind: u32) -> vec2<u32> {
     let cell = vec3<u32>(vec3<i32>(floor(p / size)));
     let a = abs(n);
@@ -1574,8 +1586,13 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
             if cached && bounce > 0u && !is_glass(s) && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
+<<<<<<< Updated upstream
                 let size = cache_size(s.position) * CACHE_SIDED;
                 let side = CACHE_SIDES + cache_side(s.geometric, v);
+=======
+                let size = cache_size(s.position);
+                let facing = cache_facing(v);
+>>>>>>> Stashed changes
                 let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
                 let gain = through * albedo;
                 // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
@@ -1587,7 +1604,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                     let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                     let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
+<<<<<<< Updated upstream
                     let at = cache_find(cache_place(near, s.geometric, size, side), false);
+=======
+                    let at = cache_find(cache_place(near, s.geometric, size, facing), false);
+>>>>>>> Stashed changes
                     if at != CACHE_NONE {
                         let known = cache_read(at);
                         if known.w >= CACHE_ENOUGH {
@@ -1604,7 +1625,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     }
                 }
                 if deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
+<<<<<<< Updated upstream
                     let at = cache_find(cache_place(s.position, s.geometric, size, side), true);
+=======
+                    let at = cache_find(cache_place(s.position, s.geometric, size, facing), true);
+>>>>>>> Stashed changes
                     if at != CACHE_NONE {
                         deposits[deposit_count] = Deposit(at, radiance, gain);
                         deposit_count += 1u;

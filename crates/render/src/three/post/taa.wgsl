@@ -56,6 +56,20 @@ fn tone_weight(c: vec3<f32>) -> f32 {
     return select(1.0 / (1.0 + luma(c) / post.grading_highlights.w), 1.0, post.exposure2.w != 0.0);
 }
 
+// Arrondi au hasard, juste en moyenne, vers une valeur que l'historique à 16 bits sait ranger. Le GPU
+// arrondit toujours dans le même sens : répétée à chaque image, cette perte minuscule assombrissait
+// peu à peu une vue immobile (1,7 % en une seconde).
+fn round_fairly(c: vec3<f32>, at: vec2<f32>) -> vec3<f32> {
+    let step = exp2(max(floor(log2(max(c, vec3<f32>(1e-9)))), vec3<f32>(-14.0)) - 10.0);
+    // Mélange pcg3d.
+    var h = vec3<u32>(vec2<u32>(at), u32(post.frame.z)) * 1664525u + 1013904223u;
+    h += h.yzx * h.zxy;
+    h ^= h >> vec3<u32>(16u);
+    h += h.yzx * h.zxy;
+    let dice = vec3<f32>(h >> vec3<u32>(8u)) / 16777216.0;
+    return floor(c / step + dice) * step;
+}
+
 // Ramène `h` vers le centre de la boîte [lo, hi] (au lieu d'écrêter chaque canal).
 fn clip_to_box(h: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {
     let center = 0.5 * (hi + lo);
@@ -171,7 +185,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
         let contrast = sqrt(max(m2.x / 9.0 - average * average, 0.0)) / max(average, 1e-4);
         let edge = smoothstep(0.05, 0.2, contrast) * f32(max(out_per_in.x, out_per_in.y) < 1.01);
         let now = mix(current, own_sample, edge);
-        return vec4<f32>(mix(kept, now, post.exposure2.w), alpha);
+        return vec4<f32>(round_fairly(mix(kept, now, post.exposure2.w), in.pos.xy), alpha);
     }
     let mean = m1 / 9.0;
     let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
@@ -193,5 +207,5 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     blend = mix(blend, 1.0, revealed(own, prev, in_size));
     let wc = blend * tone_weight(current);
     let wh = (1.0 - blend) * tone_weight(history);
-    return vec4<f32>((current * wc + history * wh) / (wc + wh), alpha);
+    return vec4<f32>(round_fairly((current * wc + history * wh) / (wc + wh), in.pos.xy), alpha);
 }
