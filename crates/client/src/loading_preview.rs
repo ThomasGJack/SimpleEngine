@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::thread::JoinHandle;
 use std::time::SystemTime;
 
 use glam::Vec2;
@@ -104,9 +105,14 @@ impl LoadingPainter {
     }
 }
 
-/// Aperçus dessinés dans un thread à part : l'éditeur ne s'arrête jamais pour eux.
+type Order = (PathBuf, LoadingPreview, Reading);
+
+/// Aperçus dessinés dans un thread à part : l'éditeur ne s'arrête jamais pour eux, sauf en se
+/// fermant.
 pub struct LoadingStudio {
-    ask: Sender<(PathBuf, LoadingPreview, Reading)>,
+    /// `None` : le thread doit finir.
+    ask: Option<Sender<Order>>,
+    thread: Option<JoinHandle<()>>,
     images: Receiver<Result<ImageData, String>>,
     waiting: bool,
 }
@@ -117,9 +123,9 @@ impl LoadingStudio {
     /// # Errors
     /// Thread refusé par le système.
     pub fn new(size: (u32, u32)) -> std::io::Result<Self> {
-        let (ask, asked) = channel::<(PathBuf, LoadingPreview, Reading)>();
+        let (ask, asked) = channel::<Order>();
         let (send, images) = channel();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("aperçu du chargement".to_owned())
             .spawn(move || {
                 let mut renderer = None;
@@ -138,7 +144,8 @@ impl LoadingStudio {
                 }
             })?;
         Ok(Self {
-            ask,
+            ask: Some(ask),
+            thread: Some(thread),
             images,
             waiting: false,
         })
@@ -152,10 +159,8 @@ impl LoadingStudio {
 
     /// Demande une image ; à appeler quand rien n'est en cours ([`Self::busy`]).
     pub fn draw(&mut self, assets: &Path, preview: LoadingPreview, reading: Reading) {
-        self.waiting = self
-            .ask
-            .send((assets.to_path_buf(), preview, reading))
-            .is_ok();
+        let order = (assets.to_path_buf(), preview, reading);
+        self.waiting = (self.ask.as_ref()).is_some_and(|ask| ask.send(order).is_ok());
     }
 
     /// Image terminée depuis le dernier appel.
@@ -170,6 +175,17 @@ impl LoadingStudio {
                 let stopped = std::mem::take(&mut self.waiting);
                 stopped.then(|| Err(failed(&"le dessin de l'aperçu s'est arrêté")))
             }
+        }
+    }
+}
+
+impl Drop for LoadingStudio {
+    /// Attend la fin du thread : il rend sa carte graphique en partant, et un pilote retiré de la
+    /// mémoire pendant que le programme se termine le fait planter.
+    fn drop(&mut self) {
+        self.ask = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
         }
     }
 }
