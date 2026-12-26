@@ -14,6 +14,7 @@ use super::sim::{brake_heat_factor, current_mass};
 use super::state::{CarState, ENGINE_CUT, WHEELS};
 use super::tyre::{FLAT_DROP, Tyre, UnderWheel, flatness};
 use crate::ground::Ground;
+use crate::mechanics::{OPEN_DRIVELINE, STOPPED};
 use crate::physics::GRAVITY;
 use crate::state::VehicleState;
 
@@ -389,13 +390,27 @@ impl Motor {
         let wheel_rpm = driven * ratio * RPM;
         let launch = if p.electric > 0.5 {
             0.0
-        } else if car.asked == ENGINE_CUT {
+        } else if car.asked == ENGINE_CUT || car.health.has(STOPPED) {
             // Contact coupé : le moteur s'arrête en un instant.
             (car.rpm - 2500.0 * h).max(0.0)
-        } else if car.gear == 0 {
-            p.idle_rpm + car.gas * (0.92 * p.redline_rpm - p.idle_rpm).max(0.0)
         } else {
             p.idle_rpm + car.gas * (p.launch_rpm() - p.idle_rpm).max(0.0)
+        };
+        let thermal = p.electric < 0.5;
+        let stopped = car.asked == ENGINE_CUT || car.health.has(STOPPED);
+        if thermal && !stopped && (car.gear == 0 || car.health.has(OPEN_DRIVELINE)) {
+            let work = free(p, car, powered, health, h);
+            return Self {
+                work,
+                ..Self::default()
+            };
+        }
+        car.fill = if stopped { 1.0 } else { car.gas };
+        // Un pignon ébréché ne passe qu'une part du couple.
+        let share = if stopped {
+            0.0
+        } else {
+            car.health.through(car.gear)
         };
         let slipping = wheel_rpm < launch;
         if p.flywheel > 0.5 && !slipping && car.gear != 0 && car.shift != 0.0 {
@@ -413,13 +428,13 @@ impl Motor {
         if car.shift <= 0.0 && !slipping {
             torque -= (1.0 - car.gas) * p.engine_brake * wheel_rpm / p.redline_rpm;
         }
-        let torque = torque.clamp(-p.clutch_torque, p.clutch_torque) * ratio;
+        let torque = torque.clamp(-p.clutch_torque, p.clutch_torque) * ratio * share;
         let torque = if torque * ratio > 0.0 {
             torque * p.driveline_efficiency
         } else {
             torque
         };
-        let carried = if slipping || car.shift > 0.0 {
+        let carried = if slipping || car.shift > 0.0 || share == 0.0 {
             0.0
         } else {
             p.engine_inertia * ratio * ratio
@@ -430,6 +445,74 @@ impl Motor {
             work,
         }
     }
+}
+
+/// Moteur débrayé : frottements à l'arrêt et par tour (part du frein moteur), relevés avec les
+/// quatre constantes suivantes sur les coups de gaz de la fiche 17a.
+const FREE_DRAG: (f32, f32) = (0.175, 0.82);
+/// Papillon : fuite au ralenti, et air qu'il laisse passer grand ouvert (part du régime maximal).
+const THROTTLE: (f32, f32) = (0.0045, 4.77);
+/// Remplissage du collecteur (s), et vidage : temps à un tour par minute, puis au plus vite.
+const MANIFOLD: (f32, f32, f32) = (0.28, 640.0, 0.125);
+/// Sous ce remplissage, pied levé, l'injection se coupe.
+const NO_FUEL: f32 = 0.235;
+/// Démarreur : montée (tr/min par seconde), puis régime où le moteur prend.
+const STARTER: (f32, f32) = (900.0, 400.0);
+/// Ralenti tenu un peu au-dessus de la consigne (tr/min), et vivacité du régulateur (1/s).
+const IDLE: (f32, f32) = (11.0, 2.43);
+
+/// Moteur qui ne pousse rien : point mort, ou transmission ouverte. Rend son travail (J).
+fn free(p: &RealCarParams, car: &mut CarState, powered: bool, health: f32, h: f32) -> f32 {
+    let inertia = p.engine_inertia.max(0.01);
+    // Le pas du serveur est long pour un coup de gaz.
+    let steps = (h / 0.004).ceil().clamp(1.0, 64.0);
+    let h = h / steps;
+    let mut work = 0.0;
+    for _ in 0..steps as u32 {
+        if powered && car.rpm < STARTER.1 {
+            car.rpm += STARTER.0 * h;
+            // Le collecteur d'un moteur arrêté est plein d'air : il part d'un petit bond.
+            car.fill = 0.42;
+            continue;
+        }
+        let drag =
+            p.engine_brake * (FREE_DRAG.0 + FREE_DRAG.1 * car.rpm / p.redline_rpm).min(FLAT_DRAG);
+        let full = full_torque(p, car.rpm) + drag;
+        let foot = car.gas > 0.02;
+        let wanted = if !powered {
+            0.0
+        } else if !foot && car.rpm < 1.53 * p.idle_rpm {
+            let hold = (p.idle_rpm + IDLE.0 - car.rpm) * IDLE.1 * inertia / RPM;
+            (drag + hold) / full.max(1.0)
+        } else {
+            let open = THROTTLE.0 + car.gas.powf(1.6);
+            open * THROTTLE.1 * p.redline_rpm / car.rpm.max(300.0)
+        };
+        let wanted = wanted.clamp(0.0, 1.0);
+        let lag = if wanted > car.fill {
+            MANIFOLD.0
+        } else {
+            MANIFOLD.1 / car.rpm.max(600.0) + MANIFOLD.2
+        };
+        car.fill += (wanted - car.fill) * (h / lag).min(1.0);
+        let cut = !foot && car.rpm > 1.53 * p.idle_rpm && car.fill < NO_FUEL;
+        let burnt = if cut { 0.0 } else { car.fill * full * health };
+        // Le limiteur coupe à la zone rouge.
+        let torque = if car.rpm < 0.99 * p.redline_rpm {
+            burnt
+        } else {
+            0.0
+        };
+        car.rpm = (car.rpm + (torque - drag) / inertia * RPM * h).max(0.0);
+        work += torque * car.rpm / RPM * h;
+    }
+    work
+}
+
+/// Fait tourner le moteur débrayé d'une voiture pendant `dt` secondes, pied à `car.gas` ;
+/// `powered` : contact mis, le démarreur le lance s'il est arrêté.
+pub fn rev(p: &RealCarParams, car: &mut CarState, powered: bool, dt: f32) {
+    free(p, car, powered, car.health.power(), dt);
 }
 
 /// Embrayage pendant un passage de rapport, en part de sa durée : ouvert jusqu'à la première,
@@ -615,4 +698,98 @@ pub fn readings(
             contact: body.com + arm,
         }
     })
+}
+
+#[cfg(test)]
+mod free_tests {
+    use super::*;
+
+    const SHEET: &str = include_str!(
+        "../../../../docs/references-calculees/csv/17a_demarrage_ralenti_coups_de_gaz.csv"
+    );
+
+    /// Temps, pédale (0 à 1) et régime relevés.
+    fn sheet() -> Vec<[f32; 3]> {
+        let mut lines = SHEET.lines();
+        let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
+        let (t, foot, rpm) = (at("t_s"), at("pedale_deg"), at("regime_tr_min"));
+        lines
+            .map(|l| {
+                let cells: Vec<f32> = l.split(',').map(|c| c.parse().unwrap_or(0.0)).collect();
+                [cells[t], cells[foot] / 84.0, cells[rpm]]
+            })
+            .collect()
+    }
+
+    /// Sommet et temps de retour sous 950 tr/min après lui.
+    fn blip(rows: &[(f32, f32)]) -> (f32, f32) {
+        let top = rows
+            .iter()
+            .copied()
+            .fold((0.0, 0.0), |m, r| if r.1 > m.1 { r } else { m });
+        let back = rows.iter().find(|r| r.0 > top.0 && r.1 < 950.0).unwrap();
+        (top.1, back.0 - top.0)
+    }
+
+    #[test]
+    fn the_reference_engine_starts_idles_and_blips_as_measured() {
+        let p = RealCarParams::preset("propulsion").unwrap();
+        // Au pas du serveur, un coup de 0,3 s tient en six pas : un peu moins fin.
+        for (dt, near) in [(1.0 / 60.0, 0.05), (0.05_f32, 0.09)] {
+            let mut car = CarState {
+                gear: 0,
+                ..CarState::default()
+            };
+            let sheet = sheet();
+            let mut shown = Vec::new();
+            let mut time = 0.0_f32;
+            while time < 16.5 {
+                // Pédale moyenne du pas : à 20 Hz, un relevé isolé manquerait un bord du coup.
+                let from = (time * 60.0).round() as usize;
+                let rows = &sheet[from..from + (dt * 60.0).round() as usize];
+                car.gas = rows.iter().map(|r| r[1]).sum::<f32>() / rows.len() as f32;
+                free(&p, &mut car, time > 0.3, 1.0, dt);
+                time += dt;
+                shown.push((time, car.rpm));
+            }
+            let during = |from: f32, to: f32| -> Vec<(f32, f32)> {
+                let rows = shown.iter().filter(|r| r.0 >= from && r.0 < to);
+                rows.copied().collect()
+            };
+            let idle = during(5.0, 6.5);
+            let mean = idle.iter().map(|r| r.1).sum::<f32>() / idle.len() as f32;
+            assert!((mean - 861.0).abs() < 20.0, "ralenti {mean}");
+            let flare = during(0.0, 3.0).iter().map(|r| r.1).fold(0.0, f32::max);
+            assert!((1100.0..1900.0).contains(&flare), "démarrage {flare}");
+            for (from, to, top, back) in [
+                (6.6, 9.3, 3540.0, 1.85),
+                (9.4, 12.5, 4215.0, 2.03),
+                (13.2, 16.5, 5890.0, 2.48),
+            ] {
+                let got = blip(&during(from, to));
+                assert!((got.0 / top - 1.0).abs() < near, "{dt} : {top}, {got:?}");
+                assert!((got.1 - back).abs() < 0.5, "{dt} : {back} s, {got:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_engine_restarts_with_its_starter() {
+        let p = RealCarParams::default();
+        let mut car = CarState {
+            gear: 0,
+            ..CarState::default()
+        };
+        let mut seconds = 0.0;
+        while car.rpm < 0.85 * p.idle_rpm {
+            free(&p, &mut car, true, 1.0, 0.05);
+            seconds += 0.05;
+        }
+        assert!((0.3..1.2).contains(&seconds), "{seconds}");
+        for _ in 0..100 {
+            free(&p, &mut car, false, 1.0, 0.05);
+        }
+        assert_eq!(car.rpm, 0.0);
+    }
 }

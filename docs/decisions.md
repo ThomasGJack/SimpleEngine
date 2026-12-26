@@ -2970,6 +2970,42 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 
 **Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). Sur le PC fixe (Ryzen 7 9800X3D, 345f74eb) : 0,93 à 0,95 ms en cinq mesures, pour 1 ms permise ; la marge est mince. Refaire la mesure : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.
 
+## Monde de référence du rendu — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Une seule scène | `demos/lac-de-montagne`, un travelling de 30 s en clés serrées (`.secine`), ciel figé à la même heure et à la même graine | Deux vidéos ne se comparent que si seul le moteur a changé |
+| Ordre des trois vidéos | Moteur actuel, puis graphismes améliorés, puis optimisé à image identique | Demande de Thomas du 2026-12-25 |
+| Modèles hors du dépôt | Scripts et images de départ versionnés (33 Mo), 240 Mo de `.glb` à fabriquer par `tout.py` | Le dépôt est public : le cloner doit rester rapide |
+| Textures | Images générées avec Higgsfield, relief et rugosité déduits de la clarté | Accord de Thomas ; aucune image reprise d'ailleurs |
+| Montagnes | Loi d'incision des rivières, deux passes (19 m puis 9 m) | Les crêtes et les ravins sortent de l'érosion, pas d'un bruit |
+
+## Feuilles, herbe, brume et reflets de l'eau — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Feuille mince | La face éclairée renvoie la couleur, l'autre laisse ressortir presque autant, plus jaune | Une vraie feuille renvoie et laisse passer des parts voisines de lumière verte ; sans cela un arbre à contre-jour est noir |
+| Quelles matières | `se_leaf` dans les `extras`, sinon nom de plante + image découpée + deux faces | Un grillage est aussi une image découpée à deux faces : le nom évite de le rendre translucide |
+| Normale d'une feuille | Rabattue vers l'œil, jamais retournée | Les plantes portent souvent la normale de leur couronne : la retourner éclairait une feuille sur deux à l'envers |
+| Lampes et feuilles | Seule la face éclairée répond aux lampes | Leur lumière qui traverse ne se voit guère ; à revoir si une scène le montre |
+| Brins d'herbe | Trois par place de la grille, 8 à 14 mm, jamais sous un pixel | Avant, un brin faisait 7 à 11 cm de large. L'éclairage est calculé aux sommets |
+| Brume de temps clair | Rayleigh et poussières sur la vraie longueur d'air, 40 km de visibilité | L'ancienne brume, d'une seule couleur, cachait la roche à 2 km |
+| Reflet hors de l'image | Sonde de réflexion, dont l'alpha dit s'il y a un objet ; ailleurs le vrai ciel | Redessiner la scène à l'envers doublerait le coût d'une image |
+| Sonde au-dessus d'un lac | Au milieu de l'eau, 2 m plus haut, si aucune n'est posée | Le point d'office tombait sous l'eau |
+| Rayon caché derrière un objet | Prend la couleur de cet objet | Il prenait celle du ciel : points blancs dans les arbres reflétés |
+| Champ d'un grand modèle | Voxels de 50 cm au mieux, un million au plus (4 Mo), au lieu de 32 par côté | Un terrain de 512 m avait des voxels de 16 m : fleurs et murs se croyaient dans le sol, sans lumière du ciel |
+| Hauteur d'un terrain dans ce champ | Distance signée là où la surface est presque plane, coque épaisse ailleurs | Exact pour un sol ; un mur mince plus petit qu'un voxel ne disparaît pas |
+| Rive vue par la sonde du lac | Direction corrigée par la boîte de l'étendue d'eau | Vus du milieu, les arbres d'une rive proche étaient trop bas : bande de ciel pâle au bord de l'image |
+| Soleil caché | Le scintillement de l'eau s'éteint si la sonde voit un objet devant le soleil ; au-delà des cartes d'ombre, une face dos au soleil reste sombre | Une colonne blanche brillait sur le lac alors que le soleil était derrière la montagne |
+| Reflets par rayons et eau | La part de reflet laissée aux rayons est rangée dans l'alpha de la cible `specular` ; la copie que relisent les liquides la remet | Elle n'est ajoutée qu'après les liquides : les arbres se reflétaient presque noirs dès que les rayons étaient actifs |
+| Air dans un reflet | `haze.wgsl`, le même calcul que pour l'image, sur la distance entre l'eau et l'objet | L'image relue n'a pas encore son air : une montagne pâle se reflétait noire |
+| Lac à l'ombre d'une montagne | La sonde dit si le soleil est caché ; l'eau n'est alors éclairée que par le ciel | Les cartes d'ombre ne vont pas si loin : l'eau restait bleu vif au soleil couché |
+| Feuillage caché | Pré-passe de profondeur découpée (`fs_cut`), puis éclairage des seuls pixels visibles | Dans une forêt, chaque pixel était éclairé plusieurs fois. Le verre découpé, les couches, le style, la peau et les morphes gardent l'ancien chemin |
+| Herbe hors du champ | Grille en carreaux de 32 × 32 places, un dessin par suite de carreaux visibles | Un pré envoyait un million de places à chaque image, même derrière la caméra. Le test `grass_tiles_keep_every_visible_blade` vérifie qu'aucun brin visible ne manque |
+| Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
+| Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
+| Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
+| Fond vu sous l'eau | L'alpha de l'image relue dit quelle part de la couleur est un reflet ; elle est retirée du fond, sauf pour un métal, signalé par un alpha entre 1 et 1,0098 | Mouillée, une surface mate ne reflète presque plus le ciel. Le fond gardait son reflet rasant du soir : tache cyan sur le lac |
 ## Dérapages : son, fumée et traces selon le sol
 
 | Sujet | Choix | Pourquoi |
@@ -3027,6 +3063,28 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
 
+## Mécanique visible (phase 183) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| D'où viennent les pièces | Calculées d'après les réglages de la voiture (alésage, course, dents) ; un modèle qui a déjà son vilebrequin garde ses pièces tant qu'aucune vue, aucun choix ni aucune panne n'est demandé | Un débutant n'assemble rien, et le break garde son moteur modelé |
+| Dessin | Une instance par pièce, modèles partagés entre voitures semblables, pose calculée au dessin | Les rendus existants (ombres, reflets, tri) servent tels quels |
+| Pièces qui tournent vite | Volume de révolution ; pistons et bielles : trois positions fondues | Une pièce nette semblerait tourner à l'envers |
+| Coupe | Les demi-carters du côté de l'œil disparaissent, l'intérieur reste entier | On veut voir les pièces travailler, pas les pièces sciées |
+| En ligne | `VehicleMechanics` (réglages et pannes) et `VehicleGears` (rapport, gaz, régime : 3 octets) sont répliqués ; protocole 31 | Le serveur n'envoie aucune pièce, chaque client les déduit |
+| Pannes | Le serveur en tire `Health` (couple restant, rapports perdus) dans l'état de la voiture | La conduite prédite et celle du serveur restent les mêmes |
+| Moteur choisi | Change l'image et le son, pas la puissance | La puissance a déjà ses réglages (`power_kw`, `torque_nm`) |
+| Vue ouverte sans conducteur | Le moteur tourne au banc et les roues motrices tournent à l'image seulement (`bench`), au ralenti 0,035 | Sinon il n'y a rien à voir |
+| Bascule du bloc | 1° pour 56 N·m au point mort, au lieu de 70 dans le calcul 17 | Il montre 2,3 à 3,2°, la vidéo du mainteneur 2,6 à 2,9° : c'est elle qu'on vise |
+| Débit d'un choc | Le capot et les roues du modèle simple sont devenus des pièces qui s'arrachent : sept voitures qui cassent tout passaient de 18,9 à 21 Ko/s. Une liste d'objets n'envoie plus que ses éléments changés, la forme d'une pièce que personne ne touche reste au serveur, et l'orientation d'un objet à plus de 20 m part un tick sur deux, sauf s'il tourne vite. Au pire 19,6 Ko/s sur sept départs | La limite est de 20 Ko/s par joueur ; la relever aurait caché le problème |
+| Carrosserie transparente | Un voile (`ShadingModel::Veil`) éclairé par le ciel et le soleil seulement, avec son propre dessin ; il ne lance pas les reflets tracés des vitres | Chaque couche était éclairée en entier, pour une part invisible de l'image |
+| Un voile ne dessine que ses faces avant | Chacune compte pour deux ; pistons lancés, gaz et ventilateur sont des voiles aussi | Deux fois moins de couches à trier pour la même image, et plus aucun reflet tracé dans cette vue |
+| Voiture simple au repos | À plus de 8 m, droite et posée depuis 0,5 s, elle redevient un seul modèle : ses roues toutes rondes ne montrent pas leur tour | Les roues à part faisaient refaire les ombres à chaque image : +5,6 % sur cent voitures |
+| Pièces regroupées | Celles qui ne bougent pas depuis 20 images dans leur moteur sont réunies en un modèle par groupe et par matière, calculé hors de l'image ; une pièce lancée qui tourne sur place compte comme immobile, une chaîne ou un roulement lancés sont dessinés deux fois, à mi-pas | 198 objets dans la vue transparente, 79 ensuite : le GPU attendait 0,6 ms que le processeur les envoie |
+| Tubes d'échappement en vue transparente | Un voile, comme les carters | Leur ancien mélange dépendait de l'ordre de dessin, et cachait les gaz |
+| Petits maillages de même matière | Réunis à l'envoi au GPU (`ModelData::joined`), jusqu'à 8 000 sommets et 12 m | Un dessin par matière au lieu d'un par objet |
+| Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
+
 ## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25
 
 | Sujet | Décision | Raison |
@@ -3054,6 +3112,27 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Vingt voitures intactes qui roulent, cassables puis incassables | 0,068 à 0,069 et 0,067 à 0,069 ms | 0,077 et 0,077 ms | aucun écart |
 
 Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, puis avec `RAYON_NUM_THREADS=1`.
+
+## Break Cévenne, version 2 — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dessin | Entièrement original, sans photo ni plan d'une voiture existante | Demande du mainteneur : le genre du break sportif, aucun droit d'un constructeur |
+| État | Neuve au départ : ni usure, ni rayure. La boue et la poussière viennent en roulant, le gué les lave | Demande du mainteneur, puis essai routier demandé après le premier film |
+| Tracé de la caisse | Lignes de caractère (courbes à courbure continue) reliées par des sections aux arêtes arrondies | Un pli se règle à un seul endroit et les reflets restent lisses |
+| Fond des jours de tôle | Teinte de la caisse à l'ombre, au lieu du noir | Un jour de 4 mm fait moins d'un pixel à quelques mètres : le noir se hachait en pointillés |
+| Peinture | Le vernis porte seul les reflets nets ; la base à paillettes est satinée (rugosité 0,46) | Une base lisse doublait chaque reflet d'un second bord, haché par les paillettes |
+| Couleur | Cuivre métallisé : base métallique (0,92), rugosité 0,40, vernis net | L'orange opaque aplatissait les volumes et donnait un air de jouet |
+| Reflets de la carrosserie | `ReflectionProbe` posée à 1,2 m au-dessus du goudron de départ | Placée d'office au milieu de la scène, sous le sol, la sonde renvoyait de la brume claire : le bas de la voiture paraissait éclairé de l'intérieur |
+| Rétroviseurs | Coque sculptée sur un vrai pied, dessous noir, répétiteur, miroir bombé | Retour du mainteneur : la première forme paraissait posée sur la porte |
+| Salissure | Couche de matière au masque `splash`, calculée par le script d'après la distance roulée dans la boue. Le reflet du métal et la couleur de la boue s'ajoutent chacun selon leur part ; une vitre salie devient opaque là où la boue la couvre | Aucune texture de plus, et la même couche sert à tout objet d'un jeu. Mélanger couleur et métal séparément donnait une couleur de rouille |
+| Décor du centre d'essai | Bureaux peints derrière les vitres, atelier meublé avec les modèles de Dernier Virage, joints de bitume et traces de gomme découpés dans le goudron | Le décor nu paraissait en plastique à côté de la voiture ; aucun modèle ni image venu d'ailleurs |
+| Herbe au bord des voies | Plaques de gazon à brins fins (`ScatterField`), et non `GrassField` | Les brins de `GrassField` font plusieurs centimètres de large : vus au ras du sol, ce sont des piquants |
+| Fond de l'eau près d'une rive | Ce qui est dessiné juste sous l'eau, tant que ce fond est proche (`liquid.wgsl`, `bank`) | Le fond était remplacé par une couleur moyenne, d'où une bande grise. À la fusion avec `feat/graphismes-reference`, `bank` doit lire `rgb * min(a, 1.0)` : l'alpha y porte la part de reflet du ciel |
+| Habitacle sombre | Exposition plus claire de 1,1 IL dans les vues intérieures (`essai.luau`), cuirs anthracite | La lumière calculée est juste (écart de 2 % avec la référence par lancer de rayons) : c'est l'œil qui doit s'habituer à l'ombre |
+| Coutures | Un maillage par point, avec son trou dans le cuir | Une image de couture se voit dès que l'on approche la caméra |
+| Allègement | `blender/alleger.py` retire du `.glb` les coordonnées de texture inutiles ; les niveaux de détail restent ceux du moteur | 18,6 à 16,3 Mo, image identique ; une seconde voiture simplifiée à la main ferait double entretien |
+| Noms des pièces, cotes, fiche du véhicule | Identiques à la version 1 | Animations, scripts, conduite et collisions ne changent pas |
 
 ## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
 
@@ -3098,16 +3177,45 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 **Coût.** RTX 5070 Ti, Vulkan, 1920x1080, ruelle pavée où presque tout l'écran est creusé (`--example creux`, médiane de 180 images) : temps GPU par image, relief coupé puis complet avec ombres. Moyen : 1,62 puis 1,79 ms ; haut : 4,70 puis 4,93 ms ; ultra : 8,41 puis 8,66 ms. Au ras du sol, le surcoût va jusqu'à 0,30 ms. Les préréglages restent donc à 16, 32 et 64 pas.
 
+## Des rayons moins chers — 2026-12-26
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
+| Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
+| Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
+
 ## Pièce de référence et échelle de lumière (phase 186) — 2026-12-26
 
 | Sujet | Décision | Raison |
-|---|---|---|
 | Unité commune | À la vraie échelle, 1 unité = 100 cd/m² pour tout ; soleil, ciel et ambiance sont multipliés par 294,1 | Les lampes en lumens et les écrans étaient déjà dans cette unité. Le jour seul change |
 | Projets existants | Échelle d'origine tant que rien ne la demande ; `render.toml` (`light_scale = "real"`) est écrit dans chaque projet neuf | Aucune scène déjà réglée ne change d'allure |
 | Lumière de nuit | La lune et le ciel de nuit gardent leur niveau d'avant, bien plus fort que le vrai (0,25 lux) : le facteur 294 s'éteint quand le soleil passe de l'horizon à 6° dessous | Une vraie pleine lune ne montrerait qu'une image noire. Le luxmètre n'est donc pas juste dehors, la nuit |
 | Exposition automatique | Clarté visée d'après Krawczyk et al. (2005), de −4 à 16 EV, et 0,3 fois la vitesse vers le noir | Une pièce sombre reste un peu sombre, comme pour un œil ; l'ancienne ne remontait que d'un cran |
 | Qualité « haute » à la vraie échelle | Lumière exacte (`path_lighting`, 32 rebonds), comme en « ultra » | Les sondes de Lueur laissent passer la lumière du dehors à travers les murs : pièce de jour trop claire de 33 % |
 | Plafonds du calcul exact | Comptés dans l'unité du jour | En valeur absolue, ils retiraient jusqu'à 37 % de la lumière au bord de la tache de soleil |
+| Tirage des rebonds en « ultra » et « haute » exacte | 30 % visent le ciel et 30 % les surfaces éclairées, d'après la direction moyenne retenue par case du cache ; le reste suit le matériau | La moyenne reste exacte (la densité compte toutes les façons de viser), avec un quart de grain large en moins par image. Lire aussi le cache au premier rebond en retirait davantage, mais éclaircissait un mur de 3 % : écarté |
 | Lampes neuves | 800 lumens (une ampoule de salon) à la vraie échelle, dans l'éditeur, par MCP et pour un appareil électrique | L'ancienne valeur par défaut vaut environ 10 000 lumens |
 
 **Écart gardé.** En qualité « moyenne », la pièce de jour reste trop claire de 30 % (18,7 % en médiane des 576 zones), avec des taches près de la fenêtre : la lumière du dehors traverse les murs dans les sondes. Rien n'a été réglé pour le cacher.
+
+## Caméra réelle (phase 210) — 2026-12-26
+
+| Sujet | Décision | Raison |
+| Où vivent les réglages | Composant `PhotoCamera` sur l'entité qui porte `Camera3d` ; un réglage absent est automatique | Un débutant ne règle rien, et les scènes sans ce composant gardent leur image au bit près |
+| Exposition | Mesure en EV à 100 ISO avec K = 12,5, puis norme ISO 12232 (gris à 18 % à la sortie, quelle que soit la courbe de tons) | Les mêmes nombres qu'un vrai posemètre |
+| Œil ou appareil | `adaptation = "eye"` garde l'exposition d'avant ; `"camera"` suit le posemètre, avec une zone morte de 0,25 EV | Une lumière qui tremble ne fait plus pomper l'image |
+| Poids du ciel dans la mesure | Un cinquième de celui du reste | Un ciel gris clair faisait poser trop court, et le sol sortait sombre |
+| Lumière sous la pluie | À l'échelle réelle, un ciel fixe de pluie laisse passer 16 % du beau temps (nimbostratus, Kasten et Czeplak, 1980), un orage moins encore | Le moteur donnait 38 000 lux sous la pluie. L'échelle d'origine et les ciels vivants ne changent pas |
+| Essai de la maison | Pièce de référence avec une ampoule de 806 lm | Son plafonnier de 3 000 lm donne 7,1 EV, comme le calcul indépendant : plus clair qu'une maison ordinaire |
+| Pleine lumière à grande ouverture | Un filtre gris s'ajoute et s'affiche dans les réglages | C'est ce que fait un chef opérateur ; sinon l'image serait blanche |
+| Flou | Lentille mince, premier plan et fond calculés à part, à demi-taille, puis réunis | Un objet flou devant un sujet net doit déborder sur lui |
+| Flou de mouvement | Nouvelle reconstruction : des instants de même poids pendant la pose. Elle sert à tous les flous de mouvement du moteur | L'ancienne donnait un filé trop court. Les scènes qui en ont un changent un peu |
+| Zones sombres | `shadow_lift` éclaircit par grandes zones ; à zéro par défaut | Le bas d'un habitacle en plein soleil est juste mais presque noir. Changer l'image de tous sans demander serait une surprise |
+| Accessibilité | « Image nette » coupe flous, défauts et bruit ; « Réduire les animations » coupe le flou de mouvement et la respiration | Le confort du joueur passe avant le choix du créateur |
+| Capture en mouvement | Une photo avec flou de mouvement calcule aussi l'instant d'avant | Une image isolée n'a pas de vitesse, donc pas de filé |
+| Navigateur | Même exposition et mêmes objectifs, sans mise au point sur un objet nommé | La page ne reçoit pas le nom du sujet dans son dessin ; l'autofocus prend le relais |
+
+**Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
+
+**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.

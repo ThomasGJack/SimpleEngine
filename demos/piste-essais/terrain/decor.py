@@ -11,8 +11,8 @@ from pathlib import Path
 import numpy as np
 import relief as R
 from glb import Glb, Matiere
-from matieres import cartes
-from PIL import Image, ImageDraw, ImageFont
+from matieres import cartes, matiere
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from shapely import Point
 
 DECORS = Path(__file__).resolve().parents[2] / "dernier-virage/assets/models/decors"
@@ -24,6 +24,7 @@ PANNEAUX = [
     ("ville", "VILLE", "dos-d'âne, coussins, plateau"), ("alternees", "BOSSES ALTERNÉES", "torsion de la caisse"),
     ("paves", "PAVÉS ET TÔLE", "vibrations, nids-de-poule"), ("sauts", "TREMPLINS", "50 puis 70 km/h"),
     ("pente", "PENTE 30 %", "montée, descente à 20 %"), ("gue", "GUÉ ET GRAVIER", "eau : 32 cm"),
+    ("terre", "TERRE ET BOUE", "ornières, vagues, trous"),
     ("cercle", "CERCLE DE DÉRAPAGE", "rayons 14, 24 et 37 m"), ("anneau", "ANNEAU", "virage relevé à 24°")]
 
 
@@ -42,6 +43,56 @@ def enseignes():
     d.rectangle([0, 768, 1024, 928], fill=(200, 78, 22))
     d.text((512, 848), "CENTRE D'ESSAI", (250, 246, 240), ImageFont.truetype(POLICE, 96), anchor="mm")
     return np.asarray(im)
+
+
+@matiere("bac_acier", 1.0, taille=512)
+def _bac_acier(n, r):
+    """Bardage en acier laqué anthracite : nervures verticales de 20 cm, un peu de poussière."""
+    from matieres import bruit
+    u = np.tile((np.arange(n) + .5) / n * 5 % 1, (n, 1))
+    haut = np.clip((np.abs(u - .5) - .18) / .08, 0, 1)
+    sale = bruit(n, r, 2, 40, 1.0)
+    c = np.array([.17, .185, .20]) * (.88 + .18 * haut + .16 * sale)[..., None]
+    return c, haut * .022, .42 + .22 * sale
+
+
+@matiere("enduit_net", 3.0, taille=1024)
+def _enduit_net(n, r):
+    """Enduit gris clair entretenu : grain fin, nuances larges, à peine sali au pied."""
+    from matieres import bruit
+    large, fin = bruit(n, r, 1, 10, 1.1), bruit(n, r, 40, None, .4)
+    v = np.tile(((np.arange(n) + .5) / n)[:, None], (1, n))
+    pied = np.clip(1 - np.minimum(v, 1 - v) / .10, 0, 1) * (.4 + .6 * bruit(n, r, 6, 60, .9))
+    c = np.array([.66, .655, .63]) * (.90 + .12 * large + .08 * fin - .16 * pied)[..., None]
+    return c, fin * .003, .88 - .05 * large
+
+
+def interieurs():
+    """Quatre bureaux vus à travers la vitre : sombres, avec plafonniers, stores et mobilier."""
+    rnd = random.Random(5)
+    im = Image.new("RGB", (2048, 512))
+    d = ImageDraw.Draw(im)
+    for k in range(4):
+        x0 = 512 * k
+        for y in range(512):                                   # la pièce s'assombrit vers le fond
+            c = 20 + 26 * abs(y - 215) / 300
+            d.line([(x0, y), (x0 + 511, y)], fill=(int(c), int(c * 1.05), int(c * 1.08)))
+        d.rectangle([x0 + 90, 120, x0 + 420, 330], fill=(40, 42, 42))                      # mur du fond
+        d.rectangle([x0 + 120 + 60 * (k % 3), 160, x0 + 200 + 60 * (k % 3), 330], fill=(27, 28, 30))
+        for j in range(3):                                     # plafonniers en fuite
+            e, y = 1 - .27 * j, 40 + 26 * j
+            d.polygon([(x0 + 256 - 120 * e, y), (x0 + 256 + 120 * e, y), (x0 + 256 + 105 * e, y + 9), (x0 + 256 - 105 * e, y + 9)],
+                      fill=(212, 214, 200))
+        for _ in range(3):                                     # bureaux, écrans et sièges
+            x, y = x0 + rnd.randrange(20, 380), rnd.randrange(330, 380)
+            d.rectangle([x, y, x + 130, y + 12], fill=(96, 82, 66))
+            d.rectangle([x + 34, y - 46, x + 96, y - 8], fill=(14, 16, 20))
+            d.rectangle([x + 38, y - 42, x + 92, y - 12], fill=(44, 66, 92))
+            d.rounded_rectangle([x + 46, y + 14, x + 88, y + 90], 10, fill=(18, 18, 20))
+        if k % 2:                                              # store à moitié baissé
+            for y in range(0, 150 + 60 * (k % 3), 9):
+                d.rectangle([x0, y, x0 + 511, y + 6], fill=(134, 134, 128))
+    return np.asarray(im.filter(ImageFilter.GaussianBlur(1.2)))
 
 
 def boite(g, m, centre, taille, yaw=0., pente=0.):
@@ -67,41 +118,77 @@ def image(g, m, centre, large, haut, cadre, yaw=0.):
 
 def poser(assets, entite, place, forme, colline, occupe):
     g = Glb()
-    blanc = Matiere("bardage", (.78, .79, .80), .45)
+    murs = Matiere("murs", cartes=cartes("enduit_net", 1024))
+    acier = Matiere("bardage", cartes=cartes("bac_acier", 512))
+    dedans = Matiere("vitrage", rugosite=.05, image=interieurs())
+    jaune = Matiere("protection", (.80, .50, .03), .5)
     gris = Matiere("structure", (.16, .17, .18), .5, .3)
     zinc = Matiere("zinc", (.62, .64, .66), .38, .9)
-    verre = Matiere("vitrage", (.03, .05, .06), .06)
     orange = Matiere("orange", (.60, .17, .03), .45)
     dalle = Matiere("dalle", cartes=cartes("beton", 512))
     planche = Matiere("enseignes", rugosite=.5, image=enseignes())
     durs = []
 
     # Bâtiment de contrôle : deux niveaux vitrés, casquette orange et enseigne, face à la piste.
+    def baie(x, y, z, large, haut, k):
+        """Fenêtre en retrait dans son cadre, avec ce qu'on voit derrière la vitre."""
+        image(g, dedans, (x, y, z - .02), large, haut, (512 * (k % 4), 0, 512 * (k % 4) + 512, 512), 180)
+        for s in (-1, 1):
+            boite(g, gris, (x + s * (large / 2 + .03), y, z - .04), (.07, haut + .13, .13))
+            boite(g, gris, (x, y + s * (haut / 2 + .03), z - .04), (large + .13, .07, .13))
+        boite(g, gris, (x, y + haut * .28, z - .035), (large, .045, .07))
+        boite(g, zinc, (x, y - haut / 2 - .08, z - .10), (large + .2, .03, .24), pente=-6)
+
     bx, bz = -22., 166.
-    durs.append(boite(g, blanc, (bx, 2.0, bz), (30, 4.0, 10)))
-    durs.append(boite(g, blanc, (bx + 6, 5.5, bz + .5), (14, 3.0, 8)))
+    durs.append(boite(g, murs, (bx, 2.0, bz), (30, 4.0, 10)))
+    durs.append(boite(g, acier, (bx + 6, 5.5, bz + .5), (14, 3.0, 8)))
+    boite(g, dalle, (bx, .16, bz), (30.1, .5, 10.1))                    # soubassement
+    boite(g, dalle, (bx, .04, bz - 7.2), (33, .14, 4.4))                # trottoir
     boite(g, orange, (bx, 4.15, bz - .6), (31, .35, 11.6))
+    boite(g, zinc, (bx, 4.35, bz - .6), (31.1, .05, 11.7))              # couvertine
+    boite(g, gris, (bx, 3.95, bz - 5.7), (30.6, .05, 1.3))              # sous-face
     boite(g, gris, (bx + 6, 7.1, bz), (15.2, .25, 10))
+    boite(g, zinc, (bx + 6, 7.24, bz), (15.3, .05, 10.1))
     for k in range(9):
-        boite(g, verre, (bx - 13 + 3 * k, 1.75, bz - 5.01), (2.7, 2.6, .06))
+        if k != 4:
+            baie(bx - 13 + 3 * k, 2.0, bz - 5.0, 2.45, 2.1, k)
     for k in range(6):
-        boite(g, verre, (bx + .3 + 2.28 * k, 5.6, bz - 3.52), (2.1, 2.1, .06))
-    for x, z in ((bx - 7.01, 0),):
-        boite(g, gris, (bx - 1, 1.2, bz - 5.06), (1.8, 2.4, .05))
+        baie(bx + .3 + 2.28 * k, 5.6, bz - 3.5, 1.95, 1.9, k + 2)
+    image(g, dedans, (bx - 1, 1.32, bz - 5.03), 1.8, 2.4, (512, 0, 1024, 512), 180)   # entrée vitrée
+    for x in (-.93, 0, .93):
+        boite(g, gris, (bx - 1 + x, 1.32, bz - 5.07), (.08, 2.5, .10))
+    boite(g, gris, (bx - 1, 2.58, bz - 5.07), (1.95, .09, .10))
+    for x in (-.12, .12):
+        boite(g, zinc, (bx - 1 + x, 1.2, bz - 5.15), (.03, .7, .03))
+    boite(g, gris, (bx - 1, 2.95, bz - 5.9), (3.0, .10, 1.8))           # auvent
+    for x in (-14.7, 14.7):                                    # descentes d'eau
+        boite(g, zinc, (bx + x, 2.0, bz - 5.07), (.09, 3.9, .09))
+    for x in (-10, -3.4, 1.4, 11):                             # appliques
+        boite(g, gris, (bx + x + .5, 3.45, bz - 5.1), (.16, .26, .18))
+    for x, large in ((-9, 1.6), (-5.5, 1.1), (-12.5, 1.1)):    # climatiseurs et sortie de toit
+        boite(g, zinc, (bx + x, 4.95, bz + 1), (large, 1.0, .9))
+        for k in range(5):
+            boite(g, gris, (bx + x, 4.65 + .15 * k, bz + .54), (large - .16, .05, .03))
+    boite(g, zinc, (bx + 11, 8.7, bz + 2), (.05, 3.2, .05))             # mât d'antenne
+    for k in range(4):
+        boite(g, zinc, (bx + 11, 9.0 + .35 * k, bz + 2), (.9 - .15 * k, .025, .025))
     image(g, planche, (bx + 6, 7.95, bz - 4.4), 9.6, 1.5, (0, 768, 1024, 928), 180)
     boite(g, gris, (bx + 6, 7.95, bz - 4.36), (9.8, 1.6, .06))
+    for x in (-4, 0, 4):
+        boite(g, gris, (bx + 6 + x, 7.6, bz - 4.2), (.08, 1.2, .30))
     # Atelier ouvert à trois places.
     ax, az = 33., 156.
     for x in (-13.5, -4.5, 4.5, 13.5):
         durs.append(boite(g, gris, (ax + x, 2.3, az - 5), (.28, 4.6, .28)))
-    durs.append(boite(g, blanc, (ax, 2.3, az + 5), (27.4, 4.6, .2)))
-    durs.append(boite(g, blanc, (ax - 13.6, 2.3, az), (.2, 4.6, 10.2)))
-    durs.append(boite(g, blanc, (ax + 13.6, 2.3, az), (.2, 4.6, 10.2)))
+        boite(g, jaune, (ax + x, .6, az - 5), (.30, 1.2, .30))
+    durs.append(boite(g, acier, (ax, 2.3, az + 5), (27.4, 4.6, .2)))
+    durs.append(boite(g, acier, (ax - 13.6, 2.3, az), (.2, 4.6, 10.2)))
+    durs.append(boite(g, acier, (ax + 13.6, 2.3, az), (.2, 4.6, 10.2)))
     boite(g, gris, (ax, 4.72, az), (28.4, .24, 11.6))
     boite(g, orange, (ax, 4.72, az - 5.85), (28.4, .5, .12))
+    for k in range(7):                                         # poutres du toit
+        boite(g, gris, (ax - 13.2 + 4.4 * k, 4.45, az), (.14, .32, 10))
     boite(g, dalle, (ax, .005, az), (27.2, .03, 10))
-    for k in range(3):                                         # établis
-        durs.append(boite(g, zinc, (ax - 9 + 9 * k, .45, az + 4.3), (4.5, .9, .8)))
 
     # Panneaux à l'entrée de chaque voie.
     lieux = {n: (x + d + .9, R.SUD - 1.5) for n, (x, d) in R.VOIES.items()}
@@ -151,6 +238,20 @@ def poser(assets, entite, place, forme, colline, occupe):
     lampe = modele("lampadaire_parking")
     for x in (-100, -60, 10, 60, 100):
         entite("Lampadaire", Transform3d=place(x, 0, 151, 180), Model3d=lampe)
+    # Atelier équipé, abords du bâtiment.
+    for nom, x, z, yaw in (
+            ("pont_elevateur", ax - 9, az, 0), ("pont_elevateur", ax, az, 0),
+            ("etabli", ax - 9, az + 4.5, 180), ("etabli", ax + 9, az + 4.5, 180), ("rayonnage_garage", ax - 1.2, az + 4.6, 180),
+            ("rayonnage_garage", ax + 1.2, az + 4.6, 180), ("servante_outils", ax - 6.2, az + 2, 200), ("servante_outils", ax + 5.6, az + 1, 160),
+            ("compresseur", ax + 12.4, az + 3.6, 90), ("fut_huile", ax + 12.9, az + 1.6, 0), ("fut_huile", ax + 12.9, az + .9, 40),
+            ("pile_pneus", ax - 12.7, az + 3, 90), ("pile_pneus", ax - 12.7, az + 1.4, 70), ("cric_rouleur", ax + 7, az - 1.5, 30),
+            ("vie_presentoir_pneus", ax + 6.4, az + 4.4, 180),
+            ("banc", bx + 3.4, bz - 5.7, 180), ("banc", bx - 6, bz - 5.7, 180), ("poubelle_bois", bx + 1.6, bz - 5.6, 180),
+            ("vie_distributeur", bx + 7.4, bz - 5.6, 0), ("bac_fleurs", bx - 3.2, bz - 6.2, 0), ("bac_fleurs", bx + .2 + .8, bz - 6.9, 0),
+            ("vie_borne_recharge", 24.6, 148.2, 180), ("vie_borne_recharge", 30.6, 148.2, 180),
+            ("pile_pneus", R.VOIES["sauts"][0] - 6.4, 47, 0), ("pile_pneus", R.VOIES["sauts"][0] - 6.4, 45.8, 30),
+            ("projecteur_chantier", R.VOIES["terre"][0] + 6.6, 60, 200)):
+        entite(nom.replace("_", " ").capitalize(), Transform3d=place(x, .0 if z > 100 else .02, z, yaw), Model3d=modele(nom))
     cone = modele("cone")
     for k in range(12):                                        # slalom sur la ligne droite
         entite(f"Cône {k + 1}", Transform3d=place(R.RAYON, .0, 90 - 18 * k), Model3d=cone,
@@ -202,11 +303,15 @@ def voiture(entite, place):
     fiche = tomllib.loads((assets / "vehicles/cevenne.sevehicle").read_text())
     brut = (assets / fiche["model"]).read_bytes()
     noeuds = json.loads(brut[20:20 + struct.unpack("<I", brut[12:16])[0]])["nodes"]
-    ecran = next(n for n in noeuds if n.get("name") == "interior.screen")
-    tour = _tourner(ecran["rotation"])
-    # L'écran du modèle regarde vers son +Y ; un panneau regarde vers son +Z.
-    pose = np.stack([tour[:, 0], -tour[:, 2], tour[:, 1]], 1)
-    centre = np.array(ecran["translation"]) + tour[:, 1] * .0016
+
+    def devant(nom, ecart):
+        """Pose d'un panneau devant la pièce `nom` : elle regarde vers son +Y, lui vers son +Z."""
+        piece = next(n for n in noeuds if n.get("name") == nom)
+        tour = _tourner(piece["rotation"])
+        pose = np.stack([tour[:, 0], -tour[:, 2], tour[:, 1]], 1)
+        centre = np.array(piece["translation"]) + tour[:, 1] * ecart
+        return {"translation": [round(float(k), 4) for k in centre], "rotation": _angles(pose)}
+
     depart = place(0, fiche["params"]["real_car"]["ride_height"], 128)
     auto = entite("Cévenne", Transform3d=depart, Model3d={"model": fiche["model"]},
                   Vehicle={"type_name": fiche["name"], "seats": fiche["seats"], "params": fiche["params"],
@@ -215,9 +320,10 @@ def voiture(entite, place):
                   Seats={"occupants": [None] * fiche["seats"]},
                   VehicleEquipment={"gearbox": "manual", "gear": 0, "engine": True},
                   MapMarker={"label": "Cévenne", "shape": "arrow", "color": [.95, .35, .08, 1], "size": 12})
-    entite("Écran central", Transform3d=place(0, 0, 128), Parent={"id": auto, "local": {
-        "translation": [round(float(k), 4) for k in centre], "rotation": _angles(pose)}},
+    entite("Écran central", Transform3d=place(0, 0, 128), Parent={"id": auto, "local": devant("interior.screen", .0016)},
         WorldPanel={"screen": "ecran", "size": [.264, .1486], "height": 360, "range": 6})
+    entite("Rapport engagé", Transform3d=place(0, 0, 128), Parent={"id": auto, "local": devant("interior.gear", .0008)},
+           WorldPanel={"screen": "rapport", "size": [.018, .013], "height": 72, "range": 4})
     entite("Caméra de recul", Transform3d=place(0, 0, 130),
            Parent={"id": auto, "local": {"translation": [0, .40, 2.44], "rotation": [-24, 180, 0]}})
     entite("Caméra", Transform3d=place(0, 2, 136), Camera3d={"fov": 55, "near": .05, "far": 1500})

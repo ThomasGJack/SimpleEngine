@@ -9,7 +9,7 @@
 use std::f32::consts::{PI, TAU};
 
 use super::design::{EngineSound, MAX_CYLINDERS};
-use super::drive::TyreGround;
+use super::drive::{MotorFaults, TyreGround};
 use super::tyres::{TYRES, TyreNoise, Tyres};
 
 /// Échantillons entre deux mises à jour des réglages.
@@ -27,6 +27,8 @@ const SHAPE_LENGTH: f32 = 4.0;
 const OPEN: f32 = 245.0;
 /// Niveau efficace visé à pleine charge, aux trois quarts du régime maximal.
 const FULL_RMS: f32 = 0.2;
+/// Régime du démarreur, en part du ralenti.
+const CRANKING: f32 = 0.2;
 
 /// Ce que l'oreille reçoit du véhicule à cet instant.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +55,8 @@ pub struct MotorState {
     pub inside: f32,
     /// Oreille devant (1) ou derrière (−1) le véhicule.
     pub front: f32,
+    /// Pannes de la mécanique.
+    pub faults: MotorFaults,
 }
 
 impl Default for MotorState {
@@ -69,6 +73,7 @@ impl Default for MotorState {
             contact: 1.0,
             inside: 0.0,
             front: 0.0,
+            faults: MotorFaults::default(),
         }
     }
 }
@@ -228,6 +233,7 @@ struct Phases {
     gear: f32,
     turbo: f32,
     flutter: f32,
+    chip: f32,
     electric: [f32; 4],
 }
 
@@ -258,6 +264,8 @@ pub struct Synth {
     cabin: [Low; 2],
     dash: Low,
     boom: Ring,
+    /// Coup du moteur dans la caisse quand son support est mort.
+    thud: Ring,
     phases: Phases,
     spool: f32,
     release: f32,
@@ -302,6 +310,9 @@ struct Mix {
     turbo_step: f32,
     electric_step: f32,
     flutter_step: f32,
+    /// Coups d'une dent cassée, et du moteur dans la caisse.
+    chip_step: f32,
+    thud: f32,
 }
 
 #[inline]
@@ -387,6 +398,7 @@ impl Synth {
             cabin: [Low::default(); 2],
             dash: Low::default(),
             boom: Ring::default(),
+            thud: Ring::default(),
             phases: Phases::default(),
             spool: 0.0,
             release: 0.0,
@@ -439,6 +451,7 @@ impl Synth {
             Ring::at(3400.0, 1.8, rate),
         ];
         self.boom = Ring::at(82.0, 1.4, rate);
+        self.thud = Ring::at(46.0, 2.2, rate);
         self.hiss = Ring::at(2300.0, 0.9, rate);
         self.turbo_low = Low::at(4500.0, rate);
         self.roll = Ring::at(950.0, 0.7, rate);
@@ -476,6 +489,10 @@ impl Synth {
             contact: within(state.contact, 0.0, 1.0),
             inside: within(state.inside, 0.0, 1.0),
             front: within(state.front, -1.0, 1.0),
+            faults: MotorFaults {
+                chip_hz: within(state.faults.chip_hz, 0.0, 400.0),
+                ..state.faults
+            },
         };
     }
 
@@ -491,7 +508,8 @@ impl Synth {
         let d = &self.design;
         let dt = STEP as f32 / self.rate;
         let rpm = if t.running {
-            t.rpm.max(d.idle_rpm)
+            // Plus lent que le ralenti : le démarreur l'entraîne.
+            t.rpm.max(d.idle_rpm * CRANKING)
         } else {
             0.0
         };
@@ -565,6 +583,8 @@ impl Synth {
         let rolling = l.contact * (l.speed / 30.0).powf(1.5).min(3.0);
         self.tyres.update(&t.tyres, l.wet, dt);
         let out = 1.0 - near;
+        // Sans courroie, les accessoires ne tournent plus.
+        let quiet = if t.faults.belt { 0.45 } else { 1.0 };
         self.now = Mix {
             turn: turning * 6.0 / self.rate,
             inverse_pulse: SHAPE as f32 / SHAPE_LENGTH / (pulse * (turning * 6.0).max(1.0)),
@@ -573,8 +593,9 @@ impl Synth {
             breath: 0.10 * l.load * revs * (0.3 + open),
             intake: 1.5 * d.intake * (0.06 + 0.94 * l.load) * (0.4 + 0.8 * revs),
             steep: 1.7 * open * gas,
-            mechanical: d.mechanical * (0.25 + 0.6 * revs) + 1.6 * d.diesel * (0.55 + 0.6 * l.load),
-            chatter: 0.05 * d.mechanical * revs,
+            mechanical: d.mechanical * quiet * (0.25 + 0.6 * revs)
+                + 1.6 * d.diesel * (0.55 + 0.6 * l.load),
+            chatter: 0.05 * d.mechanical * quiet * revs,
             whine: 0.09 * d.gear_whine * (0.25 + l.load) * (l.speed / 15.0).min(1.0),
             whistle: 0.10 * d.turbo * self.spool.powi(2),
             electric: if d.electric() {
@@ -593,6 +614,12 @@ impl Synth {
             turbo_step: (1800.0 + 7000.0 * self.spool) / self.rate,
             electric_step: l.rpm / 60.0 / self.rate,
             flutter_step: 31.0 / self.rate,
+            chip_step: t.faults.chip_hz / self.rate,
+            thud: if t.faults.mount {
+                1.6 * gas * (0.35 + 0.65 * near)
+            } else {
+                0.0
+            },
         };
         let shut = |outside: f32, inside: f32| outside * (inside / outside).powf(near);
         self.cabin[0].tune(shut(19_000.0, 520.0), self.rate);
@@ -612,6 +639,11 @@ impl Synth {
         }
         if self.pops > 0.0 && self.noise.next().abs() < self.pops {
             strength *= 5.0 + 5.0 * self.noise.next().abs();
+        }
+        // Un cylindre mort ne fait que pomper de l'air.
+        if self.target.faults.dead >> i & 1 != 0 {
+            self.cylinders[i].strength = 0.05 * strength;
+            return;
         }
         self.cylinders[i].strength = strength;
         self.knock += 0.6 + 0.4 * self.noise.next().abs();
@@ -672,6 +704,12 @@ impl Synth {
         // Un bout de tuyau rayonne mieux l'aigu que le grave.
         let gas = 0.42 * gas + 1.5 * (gas - self.body.run(gas));
 
+        if m.chip_step > 0.0 {
+            let before = self.phases.chip;
+            if advance(&mut self.phases.chip, m.chip_step) < before {
+                self.knock += 14.0;
+            }
+        }
         // À l'avant : admission, mécanique, pignons, turbo.
         let air = suck * m.intake * (1.0 + 0.10 * hiss);
         let air = self.intake[0].run(air) * 1.6 + self.intake[1].run(air) * 1.5;
@@ -679,6 +717,9 @@ impl Synth {
         let hit = hiss * (self.knock * m.mechanical + m.chatter);
         let metal = self.ticking[0].run(hit) * 1.3 + self.ticking[1].run(hit) * 0.8;
         let mut front = air + metal;
+        if m.thud > 0.0 {
+            front += self.thud.run(flow[0] + flow[1]) * m.thud;
+        }
         if m.whine > 1e-5 {
             let p = advance(&mut self.phases.gear, m.gear_step);
             front += m.whine * (wave(p) + 0.35 * wave(2.0 * p));

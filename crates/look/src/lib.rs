@@ -13,6 +13,7 @@ mod lamp;
 mod living;
 mod material;
 mod patine;
+mod photo;
 #[cfg(feature = "rubble")]
 mod rubble;
 mod scene;
@@ -26,6 +27,7 @@ pub use material::{
     decal_instance, material_override, particle_system, style_settings, surface_layers,
 };
 pub use patine::{PATINE_MAPS, patine_images, patine_scale};
+pub use photo::{photo_reading, physical_camera};
 #[cfg(feature = "rubble")]
 pub use rubble::{RubbleScene, RubbleViews};
 pub use scene::{grass_patch, sky_from_environment, sun, to_render_camera};

@@ -28,7 +28,7 @@ use super::lamp::{LAMP_WGSL, RayLamps};
 use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::material::OverrideGpu;
-use super::post::{AntiAliasing, PostSettings};
+use super::post::{AntiAliasing, PostSettings, ThinLens};
 use super::raytrace::SceneTlas;
 use super::renderer::MaterialUniform;
 use crate::GpuContext;
@@ -218,6 +218,8 @@ pub(crate) struct TraceRequest {
     pub reuse: Option<Reuse>,
     /// Phase 151 : sources proches et puissantes tirées en priorité (`cs_light` seulement).
     pub guided: bool,
+    /// Phase 210 : objectif réel (`cs_trace` seulement).
+    pub lens: Option<ThinLens>,
 }
 
 /// Vues nécessaires au réemploi des tirages (`reuse.wgsl`).
@@ -336,6 +338,7 @@ struct ParamsRaw {
     prev_view_proj: [[f32; 4]; 4],
     prev_camera: [f32; 4],
     rays: [u32; 4],
+    lens: [[f32; 4]; 3],
     brdf_table: [[u32; 4]; 264],
 }
 
@@ -797,6 +800,7 @@ impl ReferenceTracer {
             prev_view_proj: [[0.0; 4]; 4],
             prev_camera: [0.0; 4],
             rays: [0, 0, light.drawn_light.to_bits(), 0],
+            lens: [[0.0; 4]; 3],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -944,6 +948,21 @@ impl ReferenceTracer {
             params.prev_view_proj = reuse.prev_view_proj.to_cols_array_2d();
             let known = if reuse.known { 2.0 } else { 1.0 };
             params.prev_camera = reuse.prev_camera.extend(known).to_array();
+        }
+        if let Some(lens) = &request.lens {
+            // Axes de la caméra, lus sur la matrice : la droite et le bas de l'image.
+            let back = request.view_proj.inverse();
+            let at = |x, y| back.project_point3(Vec3::new(x, y, 0.5));
+            let right = (at(1.0, 0.0) - at(-1.0, 0.0)).normalize_or(Vec3::X);
+            let down = (at(0.0, -1.0) - at(0.0, 1.0)).normalize_or(Vec3::NEG_Y);
+            let forward = right.cross(down).normalize_or(Vec3::NEG_Z);
+            params.lens = [
+                (right * lens.radius * lens.squeeze)
+                    .extend(lens.focus)
+                    .to_array(),
+                (down * lens.radius).extend(lens.blades as f32).to_array(),
+                forward.extend(0.0).to_array(),
+            ];
         }
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -1250,7 +1269,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 12 * 16 + 7 * 16);
         assert_eq!(
             std::mem::size_of::<ParamsRaw>(),
-            64 + 8 * 16 + 2 * 64 + 2 * 16 + 264 * 16
+            64 + 8 * 16 + 2 * 64 + 2 * 16 + 3 * 16 + 264 * 16
         );
     }
 

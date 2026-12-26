@@ -591,6 +591,7 @@ impl PathLight {
                 cached,
                 reuse,
                 guided: req.guided,
+                lens: None,
             },
             req.still,
             &LightTargets {

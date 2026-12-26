@@ -231,6 +231,7 @@ impl Renderer3d {
             cached: false,
             reuse: None,
             guided: true,
+            lens: None,
         };
         reference.dispatch_meter(gpu, encoder, tlas, &request, probes, out);
         true
