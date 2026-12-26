@@ -180,14 +180,8 @@ impl Capturer {
             .and_then(|(_, _, r)| r.gpu().health.lost())
     }
 
-    /// `steps` : étapes à chronométrer quand la capture suit une perte du GPU.
-    fn capture_once(
-        &mut self,
-        engine: &mut Engine,
-        request: &ScreenshotRequest,
-        steps: Option<&mut crate::gpu_recovery::Steps>,
-    ) -> Result<Vec<u8>, String> {
-        let size = (request.width, request.height);
+    /// Rendu prêt à la taille `size`.
+    fn open(&mut self, size: (u32, u32)) -> Result<(), String> {
         if self
             .renderer
             .as_ref()
@@ -210,6 +204,41 @@ impl Capturer {
                 let _ = self.textures.apply_sync(report, &mut none);
             }
         }
+        Ok(())
+    }
+
+    /// Phase 186 : répond aux demandes du luxmètre ([`se_ecs::LightMeter`]). Sans demande, ne
+    /// coûte rien. Une raison lisible va dans le relevé si la mesure est impossible.
+    pub fn measure_light(&mut self, engine: &mut Engine) {
+        if !se_ecs::LightMeter::waiting(&engine.world) {
+            return;
+        }
+        let size = self.renderer.as_ref().map_or((64, 36), |r| (r.0, r.1));
+        let done = self.open(size).and_then(|()| {
+            let Some((_, _, renderer)) = self.renderer.as_mut() else {
+                return Err("pas de rendu".to_owned());
+            };
+            if !view3d::has_3d(&mut engine.world) {
+                return Err("la scène n'a pas d'objet 3D".to_owned());
+            }
+            crate::light_meter::answer(renderer, engine, &mut self.models)
+        });
+        if let (Err(e), Some(mut meter)) =
+            (done, engine.world.get_resource_mut::<se_ecs::LightMeter>())
+        {
+            meter.give_up(&format!("mesure de lumière impossible : {e}"));
+        }
+    }
+
+    /// `steps` : étapes à chronométrer quand la capture suit une perte du GPU.
+    fn capture_once(
+        &mut self,
+        engine: &mut Engine,
+        request: &ScreenshotRequest,
+        steps: Option<&mut crate::gpu_recovery::Steps>,
+    ) -> Result<Vec<u8>, String> {
+        let size = (request.width, request.height);
+        self.open(size)?;
         if let Some(preview) = loading_shown(&mut engine.world) {
             return self.capture_loading(&engine.world, &preview);
         }
@@ -222,6 +251,10 @@ impl Capturer {
                 .insert_resource(gpu_capabilities(renderer.gpu()));
         }
         let is_3d = view3d::has_3d(&mut engine.world);
+        if is_3d && se_ecs::LightMeter::waiting(&engine.world) {
+            crate::light_meter::answer(renderer, engine, &mut self.models)
+                .map_err(|e| format!("mesure de lumière impossible : {e}"))?;
+        }
         if let Some(steps) = steps {
             steps.done("carte graphique rouverte");
             if is_3d {

@@ -243,8 +243,13 @@ impl GrainPool {
     /// Prépare un calcul vide. `None` : la carte graphique n'a pas ce qu'il faut.
     #[must_use]
     pub fn new(gpu: &GpuContext, matter: GrainMatter, room: GrainRoom) -> Option<Self> {
-        Self::fits(gpu, &room)
-            .then(|| Self::on(gpu, Arc::new(Engine::new(&gpu.device)), matter, room))
+        if !Self::fits(gpu, &room) {
+            return None;
+        }
+        // Dans le navigateur, wgpu reste sur un seul fil : ses types n'y sont pas `Send`.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+        let engine = Arc::new(Engine::new(&gpu.device));
+        Some(Self::on(gpu, engine, matter, room))
     }
 
     /// Vrai si cette carte graphique peut calculer une zone de cette taille.

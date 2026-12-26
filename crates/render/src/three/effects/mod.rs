@@ -383,6 +383,8 @@ pub(crate) struct EffectsInput<'a> {
     pub(crate) view_proj: Mat4,
     pub(crate) size: (u32, u32),
     pub(crate) time: f32,
+    /// Voir [`crate::Frame3d::drawn_light`].
+    pub(crate) drawn_light: f32,
     /// `false` : image isolée, les gerbes repartent de leur départ.
     pub(crate) continuous: bool,
     pub(crate) particles: &'a [ParticleSystem],
@@ -1394,7 +1396,12 @@ impl EffectsRenderer {
                     },
                     p.radius,
                     p.turbulence,
-                    p.intensity,
+                    // Une particule qui ne reçoit pas de lumière est dessinée telle quelle.
+                    if p.lit {
+                        p.intensity
+                    } else {
+                        p.intensity * input.drawn_light
+                    },
                 ],
                 size: [
                     p.size[0],

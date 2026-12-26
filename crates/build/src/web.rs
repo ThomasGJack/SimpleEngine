@@ -220,7 +220,7 @@ fn write_ui_files(src: &Path, dst: &Path) -> Result<(), BuildError> {
         write(file, &content)?;
     }
     // Écran de chargement : ses réglages, et les traductions de ses textes.
-    let mut texts = vec!["loading.toml".to_owned()];
+    let mut texts = vec!["loading.toml".to_owned(), "render.toml".to_owned()];
     let locales = std::fs::read_dir(src.join("i18n")).into_iter().flatten();
     texts.extend(
         (locales

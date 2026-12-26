@@ -2,6 +2,7 @@
 
 use super::OffscreenRenderer;
 use crate::compare::{CompareSettings, Comparison, HdrImage, compare_images};
+use crate::three::{LightProbe, ProbeLight, meter};
 use crate::{Frame3d, ImageData, PathTraceSettings, ReferenceStats, RenderError};
 
 /// Images dessinées avant de juger le rendu temps réel : ce que voit un joueur immobile, une
@@ -32,6 +33,27 @@ pub struct ReferenceReport {
     pub realtime: ImageData,
     /// Écarts entre les deux.
     pub comparison: Comparison,
+}
+
+/// Réglages d'une mesure de lumière.
+#[derive(Debug, Clone, Copy)]
+pub struct MeterSettings<'a> {
+    /// Nombres de rebonds à mesurer, chacun à part ; 0 : lumière directe seule.
+    pub bounces: &'a [u32],
+    /// Erreur type visée, en part de la valeur.
+    pub precision: f32,
+    /// Tirages par point au plus.
+    pub max_samples: u32,
+}
+
+impl Default for MeterSettings<'_> {
+    fn default() -> Self {
+        Self {
+            bounces: &[0, 32],
+            precision: 0.005,
+            max_samples: 1 << 20,
+        }
+    }
 }
 
 impl OffscreenRenderer {
@@ -110,6 +132,159 @@ impl OffscreenRenderer {
         })
     }
 
+    /// Phase 186 : mesure la lumière de `frame` en `probes`, après chacun des nombres de rebonds
+    /// de `bounces` (0 : lumière directe seule). Une rangée de résultats par nombre de rebonds.
+    ///
+    /// Les tirages continuent jusqu'à une erreur type de `precision` (0,005 : 0,5 %) ou
+    /// [`MeterSettings::max_samples`].
+    ///
+    /// # Errors
+    /// Celles de [`Self::render_reference`].
+    pub fn measure_light(
+        &mut self,
+        frame: &Frame3d<'_>,
+        probes: &[LightProbe],
+        settings: &MeterSettings<'_>,
+    ) -> Result<Vec<Vec<ProbeLight>>, RenderError> {
+        let support = self.gpu.ray_tracing();
+        if !support.ray_query {
+            return Err(RenderError::RayTracingUnavailable(support.reason));
+        }
+        let path = PathTraceSettings {
+            samples: 1,
+            bounces: 0,
+        };
+        let frame = Frame3d {
+            post: crate::three::reference_post(&frame.post, path),
+            continuous: false,
+            upscaling: crate::Upscaling::default(),
+            ray_traced_shadows: false,
+            ..frame.clone()
+        };
+        self.renderer_3d()?.hold_reference(true);
+        let drawn = self.draw_3d(&frame);
+        self.renderer_3d()?.hold_reference(false);
+        drawn?;
+        (self.renderer_3d()?)
+            .reference_stats()
+            .map_err(RenderError::Reference)?;
+        let mut out = Vec::with_capacity(settings.bounces.len());
+        for bounces in settings.bounces {
+            let mut row = Vec::with_capacity(probes.len());
+            for some in probes.chunks(meter::MAX_PROBES) {
+                row.extend(self.measure_some(some, *bounces, settings)?);
+            }
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    /// Phase 186 : place et normale de ce que `eye` voit vers `toward` ; `None` si c'est le ciel.
+    ///
+    /// # Errors
+    /// Celles de [`Self::measure_light`].
+    pub fn aim(
+        &mut self,
+        frame: &Frame3d<'_>,
+        eye: glam::Vec3,
+        toward: glam::Vec3,
+    ) -> Result<Option<(glam::Vec3, glam::Vec3)>, RenderError> {
+        let probes = [
+            LightProbe::Hit { toward, eye },
+            LightProbe::HitNormal { toward, eye },
+        ];
+        let once = MeterSettings {
+            bounces: &[0],
+            max_samples: 1,
+            ..MeterSettings::default()
+        };
+        let read = self.measure_light(frame, &probes, &once)?;
+        let Some([place, normal]) = read.first().map(Vec::as_slice) else {
+            return Ok(None);
+        };
+        let normal = glam::Vec3::from(normal.color).try_normalize();
+        Ok(normal.map(|n| (eye + glam::Vec3::from(place.color), n)))
+    }
+
+    fn measure_some(
+        &mut self,
+        probes: &[LightProbe],
+        bounces: u32,
+        settings: &MeterSettings<'_>,
+    ) -> Result<Vec<ProbeLight>, RenderError> {
+        let size = meter::target_size(probes.len() as u32);
+        let device = &self.gpu.device;
+        let read = |some: &[LightProbe]| {
+            meter::probe_texture(&self.gpu.device, &self.gpu.queue, some)
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let mut input = read(probes);
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.meter"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let samples = crate::three::reference_batch(size).min(16);
+        let texels = meter::TILE * meter::TILE;
+        // Un capteur mat reçoit π fois la luminance moyenne ; vue de l'œil, elle est déjà juste.
+        let scale = |p: &LightProbe| match p {
+            LightProbe::Received { .. } => std::f64::consts::PI,
+            _ => 1.0,
+        };
+        let mut tallies = vec![meter::Tally::default(); probes.len()];
+        // Une mesure déjà assez sûre laisse sa place : le calcul va aux points difficiles.
+        let mut left: Vec<usize> = (0..probes.len()).collect();
+        let mut done = 0;
+        while !left.is_empty() {
+            let count = left.len() as u32;
+            let mut encoder =
+                self.gpu
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("se_render.meter"),
+                    });
+            let sent = self.three.as_ref().is_some_and(|t| {
+                let how = (done, samples, bounces);
+                t.measure_probes(&self.gpu, &mut encoder, (&input, count), how, &view)
+            });
+            if !sent {
+                return Err(RenderError::Reference("scène vide".to_owned()));
+            }
+            self.gpu.queue.submit([encoder.finish()]);
+            let pixels = self.read_hdr(&target)?.pixels;
+            for (slot, probe) in left.iter().enumerate() {
+                tallies[*probe].add(slot as u32, &pixels, size.0);
+            }
+            done += samples;
+            if done * texels >= settings.max_samples {
+                break;
+            }
+            left.retain(|probe| {
+                let light = tallies[*probe].light(1.0);
+                light.error > light.value() * settings.precision
+            });
+            if !left.is_empty() && left.len() < count as usize {
+                let some: Vec<LightProbe> = left.iter().map(|probe| probes[*probe]).collect();
+                input = read(&some);
+            }
+        }
+        Ok(tallies
+            .iter()
+            .zip(probes)
+            .map(|(t, p)| t.light(scale(p)))
+            .collect())
+    }
+
     /// Premier dessin (scène et premiers échantillons), envois successifs, puis dessin final
     /// qui reprend l'accumulation et applique le post-traitement.
     fn accumulate_reference(
@@ -145,7 +320,8 @@ impl OffscreenRenderer {
         let hdr = self.read_hdr(&texture)?;
         let exposure = &mut frame.post.exposure;
         if exposure.auto {
-            exposure.compensation += auto_exposure(&hdr, exposure.min_ev, exposure.max_ev);
+            let eye = frame.post.light_scale == crate::LightScale::Real;
+            exposure.compensation += auto_exposure(&hdr, exposure.min_ev, exposure.max_ev, eye);
             exposure.auto = false;
         }
         let exposure_ev = frame.post.exposure.compensation;
@@ -254,8 +430,9 @@ impl OffscreenRenderer {
 
 /// Exposition automatique d'une image, en EV : même règle que `post/exposure.wgsl` (moyenne
 /// géométrique, le centre compte plus), calculée sur tous les pixels.
-fn auto_exposure(hdr: &HdrImage, min_ev: f32, max_ev: f32) -> f32 {
+fn auto_exposure(hdr: &HdrImage, min_ev: f32, max_ev: f32, eye: bool) -> f32 {
     const KEY: f32 = 0.45;
+    let floor = if eye { 1e-6 } else { 1e-4 };
     let (mut sum, mut weight) = (0.0f64, 0.0f64);
     for (i, p) in hdr.pixels.iter().enumerate() {
         let (x, y) = (i as u32 % hdr.width, i as u32 / hdr.width);
@@ -263,10 +440,16 @@ fn auto_exposure(hdr: &HdrImage, min_ev: f32, max_ev: f32) -> f32 {
         let v = (y as f32 + 0.5) / hdr.height as f32 - 0.5;
         let w = f64::from(1.0 - 0.6 * u.hypot(v));
         let l = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-        sum += f64::from(l.max(1e-4).log2()) * w;
+        sum += f64::from(l.max(floor).log2()) * w;
         weight += w;
     }
     let average = (sum / weight.max(1e-6)) as f32;
     let key = KEY.log2();
-    key - average.clamp(min_ev + key, (max_ev + key).max(min_ev + key))
+    let average = average.clamp(min_ev + key, (max_ev + key).max(min_ev + key));
+    if eye {
+        let nits = average.exp2() * crate::CANDELA_PER_UNIT;
+        (KEY * (1.03 - 2.0 / (2.0 + (nits + 1.0).log10())) / 0.679).log2() - average
+    } else {
+        key - average
+    }
 }

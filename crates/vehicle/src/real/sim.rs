@@ -17,6 +17,7 @@ use super::tyre::{BURST_TEMPERATURE, heat_and_wear, leak, over_inflated};
 use crate::controls::BUTTON_HANDBRAKE;
 use crate::ground::{Ground, water_depth};
 use crate::land::trailer::{Convoy, Pull, Trailer};
+use crate::mechanics::{HEAVY_STEERING, LOOSE_MOUNT, STOPPED};
 use crate::physics::{GRAVITY, wrap_angle};
 use crate::soft;
 use crate::state::{FLAG_AIDS_OFF, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
@@ -91,7 +92,13 @@ fn driver(
     } else {
         (gas, brake, reverse)
     };
-    car.gas = approach(car.gas, gas, PEDAL_RATE);
+    // Sur un silentbloc mort, le moteur bascule avant de pousser.
+    let soft = if car.health.has(LOOSE_MOUNT) {
+        0.35
+    } else {
+        1.0
+    };
+    car.gas = approach(car.gas, gas, PEDAL_RATE * soft);
     car.brake = approach(car.brake, brake, PEDAL_RATE);
     if manual {
         shift_by_hand(p, car, forward, dt);
@@ -126,7 +133,13 @@ fn driver(
     let free = wish * p.max_steer;
     let target =
         (free + (helped - free) * p.steer_help.clamp(0.0, 1.0)).clamp(-p.max_steer, p.max_steer);
-    n.steer = approach(n.steer, target, p.steer_rate);
+    // Sans assistance, le volant est lourd, surtout à l'arrêt.
+    let light = if n.car.health.has(HEAVY_STEERING) {
+        0.3 + 0.5 * (forward.abs() / 20.0).min(1.0)
+    } else {
+        1.0
+    };
+    n.steer = approach(n.steer, target, p.steer_rate * light);
 
     // Correcteur de trajectoire : freine une roue et réduit les gaz quand la voiture tourne
     // trop, pas assez, ou que l'arrière dérive au-delà de son maximum.
@@ -335,7 +348,7 @@ fn advance(
 
     let inertia = inertia(p, mass);
     let ratio = total_ratio(p, car.gear);
-    let engine_health = 1.0 - 0.7 * car.damage[0];
+    let engine_health = (1.0 - 0.7 * car.damage[0]) * car.health.power();
     let empty = car.fuel_used >= p.fuel_capacity;
 
     let body = Body {
@@ -363,7 +376,7 @@ fn advance(
     let mut brake_energy = [0.0f32; WHEELS];
     let mut work = 0.0f32;
     let mut loaded = false;
-    let powered_now = !drowned && !empty && car.asked != ENGINE_CUT;
+    let powered_now = !drowned && !empty && car.asked != ENGINE_CUT && !car.health.has(STOPPED);
     let mut motor = Motor::default();
     let mut held = [Held::default(); WHEELS];
     for beat in Beat::over(fastest) {

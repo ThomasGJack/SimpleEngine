@@ -1,4 +1,4 @@
-// Après les objets (phase 22) : brouillard de hauteur + neige + éclair. La pluie est dans
+// Après les objets (phase 22) : air et brume jusqu'au décor + neige + éclair. La pluie est dans
 // `rain.wgsl` (phase 194).
 // Couleur prémultipliée, mélangée par-dessus l'image (One, OneMinusSrcAlpha).
 
@@ -75,24 +75,13 @@ fn fs_post(in: PostOut) -> Veil {
     let cam = nature.camera.xyz;
     let rd = normalize(far.xyz / far.w - near.xyz / near.w);
     var scene_dist = 1e9;
-    var fog = 0.0;
+    var air = Air(vec3<f32>(0.0), 0.0);
     if depth < 1.0 {
         let wp = nature.inv_view_proj * vec4<f32>(in.ndc, depth, 1.0);
         let p = wp.xyz / wp.w;
         scene_dist = distance(p, cam);
-        // Brouillard de hauteur : densité qui décroît avec l'altitude.
-        let hscale = nature.fog_color.w;
-        let dy = p.y - cam.y;
-        let high = cam.y + nature.origin.y;
-        var height_factor = exp(-max(high, 0.0) / hscale);
-        if abs(dy) > 0.01 {
-            height_factor = (exp(-max(high, 0.0) / hscale) - exp(-max(high + dy, 0.0) / hscale))
-                / (dy / hscale);
-        }
-        fog = 1.0 - exp(-nature.params.y * scene_dist * max(height_factor, 0.05));
+        air = air_between(cam.y + nature.origin.y, p.y - cam.y, scene_dist, rd);
     }
-    let inscatter = pow(max(dot(rd, nature.sun.xyz), 0.0), 8.0) * (1.0 - nature.sun.w);
-    let fog_rgb = tonemap(nature.fog_color.rgb + nature.sun_color.rgb * nature.sun_color.w * inscatter * 0.15);
 
     var pa = 0.0;
     if nature.params.z > 0.0 && nature.wind.z > 0.5 {
@@ -103,16 +92,16 @@ fn fs_post(in: PostOut) -> Veil {
         }
         pa = clamp(pa, 0.0, 0.85);
     }
-    var precip_rgb = vec3<f32>(0.95);
+    var precip_rgb = vec3<f32>(0.95 * nature.tint.w);
     // Les flocons renvoient la lumière du ciel et des éclairs : presque rien la nuit.
     let around = dot(nature.fog_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    precip_rgb *= clamp((around + 0.7 * max(-nature.wind.w, 0.0)) / 0.3, 0.0, 1.0);
+    precip_rgb *= clamp((around / nature.tint.w + 0.7 * max(-nature.wind.w, 0.0)) / 0.3, 0.0, 1.0);
     // Éclair d'un ciel simple : flash blanc sur toute l'image.
     let flash = max(nature.wind.w, 0.0) * 0.5;
-    let f = clamp(fog, 0.0, 1.0);
-    var rgb = precip_rgb * pa + fog_rgb * f * (1.0 - pa);
+    let f = air.hidden;
+    var rgb = precip_rgb * pa + tonemap(air.light) * (1.0 - pa);
     var a = 1.0 - (1.0 - f) * (1.0 - pa);
-    rgb = rgb * (1.0 - flash) + vec3<f32>(flash);
+    rgb = rgb * (1.0 - flash) + vec3<f32>(flash * nature.tint.w);
     a = 1.0 - (1.0 - a) * (1.0 - flash);
     return Veil(vec4<f32>(rgb, a), vec4<f32>(a), vec4<f32>(a));
 }

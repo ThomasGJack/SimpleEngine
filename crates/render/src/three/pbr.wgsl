@@ -68,7 +68,8 @@ struct Lights {
 
 struct Material {
     base_color: vec4<f32>,
-    // rgb : émission, w : creux du relief, en part du côté de l'image (`hollow.wgsl`).
+    // rgb : émission ; w : creux du relief, en part du côté de l'image (`hollow.wgsl`) ; négatif :
+    // feuille mince, part de lumière qui la traverse (`leaf.wgsl`). Un relief demande l'opaque.
     emissive: vec4<f32>,
     // x : metallic, y : roughness, z : 1 si texture de couleur. Avec des cartes, moyennes de
     // la matière (captures de sondes). w : grain du sol vu de près (`ground.wgsl`).
@@ -667,7 +668,19 @@ fn sun_shadow_over(
         }
         return traced * cascade_shadow(world_pos, n, n_dot_l, pixel, i32(lights.main_cam_pos.w));
     }
-    return cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos, n);
+    let mapped = cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos, n);
+    if dot(world_pos - lights.main_cam_pos.xyz, lights.main_cam_fwd.xyz) < last_cascade_far() {
+        return mapped;
+    }
+    // Au-delà des cartes, une face dos au soleil reste au moins dans sa propre ombre : le relief de
+    // sa texture y allumait des éclats sur le versant sombre d'une montagne.
+    let face = cross(footprint[0], footprint[1]);
+    let toward = dot(face, normalize(-scene.light_dir.xyz)) * sign(dot(face, n) + 1e-20);
+    return mapped * smoothstep(0.0, 0.15, toward / max(length(face), 1e-20));
+}
+
+fn last_cascade_far() -> f32 {
+    return lights.cascade_far[max(i32(lights.main_cam_pos.w) - 1, 0)];
 }
 
 // Phase 121 : teinte prise par le soleil dans les objets transparents (cartes d'ombre).
@@ -861,7 +874,7 @@ fn varnished(in: VertexOut, cn: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f3
     let kept = reflection_kept(coat_roughness);
     var out = scene_out(below + env * fc * kept, alpha, cn, coat_roughness);
     out.indirect = vec4<f32>(diffuse, dot(env, LUMA) * kept);
-    out.specular = vec4<f32>(vec3<f32>(fc), 1.0);
+    out.specular = vec4<f32>(vec3<f32>(fc), reflection_left(dot(env, LUMA) * (1.0 - kept)));
     out.normal = vec4<f32>(cn * (1.0 + sun_share(sunlight * under, out.color.rgb)), coat_roughness);
     return out;
 }
@@ -1095,6 +1108,12 @@ fn reflection_kept(roughness: f32) -> f32 {
     return select(smoothstep(limit * 0.75, limit, roughness), 0.0, limit >= 1.0);
 }
 
+// Luminance du reflet laissé aux rayons, sur 8 bits et jamais nulle. Il n'est ajouté qu'après les
+// liquides : `liquid_copy.wgsl` le remet dans l'image qu'ils reflètent.
+fn reflection_left(luminance: f32) -> f32 {
+    return (1.0 + 254.0 * sqrt(luminance / (1.0 + luminance))) / 255.0;
+}
+
 // Vrai si l'éclairage « ultra » dessine lui-même le verre, réfraction comprise.
 fn glass_is_traced() -> bool {
     return lights.gi_counts.w > 0.5 && scene.camera_pos.w < 0.5;
@@ -1109,7 +1128,7 @@ fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32
     var out = scene_out(direct + light.env * specular * kept + diffuse, alpha, n, m.roughness);
     let luminance = dot(light.env, vec3<f32>(0.2126, 0.7152, 0.0722));
     out.indirect = vec4<f32>(diffuse, luminance * kept);
-    out.specular = vec4<f32>(specular, 1.0);
+    out.specular = vec4<f32>(specular, reflection_left(luminance * (1.0 - kept)));
     out.normal = vec4<f32>(n * (1.0 + sun_share(sunlight, out.color.rgb)), m.roughness);
     return out;
 }
@@ -1121,6 +1140,7 @@ fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32
 
 //#pattern
 //#ground
+//#leaf
 
 // Une lampe à carte d'ombre vue d'un point : sa lumière sans ombre et sa force.
 struct MappedLamp {
@@ -1255,6 +1275,19 @@ struct Indirect {
 
 // Lumière indirecte d'une surface (objets et foules) : Lueur, sondes de GI ou ambiante, et
 // lumière du reflet.
+/// Voile presque transparent (phase 183) : ciel, soleil et reflet des bords, d'une formule.
+fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, glow: vec3<f32>, roughness: f32) -> FragmentOut {
+    let v = normalize(scene.camera_pos.xyz - world_pos);
+    let n = select(normal, -normal, dot(normal, v) < 0.0);
+    let sun = max(dot(n, normalize(-scene.light_dir.xyz)), 0.0) / PI;
+    // Un gaz ou une matière tout à fait mate n'a pas de reflet au bord.
+    let shine = select(1.0, 0.0, roughness >= 1.0);
+    let edge = shine * (0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0));
+    let sky = scene.ambient.rgb * (0.75 + 0.25 * n.y);
+    let light = base.rgb * (sky + scene.light_color.rgb * sun) + sky * edge + glow;
+    return scene_out(light, base.a, n, roughness);
+}
+
 fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
@@ -1306,9 +1339,27 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     return Indirect(ambient_diffuse, env);
 }
 
+// Gouttes d'une éclaboussure : au plus une par case de `1 / cells` mètre, à bord net, présente avec
+// la chance `chance` (0 à 1). Chacune tient dans sa case : une seule lecture suffit.
+fn splash_drops(p: vec3<f32>, cells: f32, chance: f32) -> f32 {
+    // Le contour ondule un peu : une goutte de boue n'est pas un disque.
+    let q = p * cells + 0.35 * (vec3<f32>(se_noise(p * cells * 1.7), se_noise(p * cells * 1.7 + vec3<f32>(5.3)), se_noise(p * cells * 1.7 + vec3<f32>(9.7))) - vec3<f32>(0.5));
+    let cell = floor(q);
+    let pick = se_hash(cell);
+    // Beaucoup de petites gouttes, peu de grosses.
+    let size = se_hash(cell + vec3<f32>(17.0, 3.0, 29.0));
+    let radius = mix(0.13, 0.42, size * size * size);
+    let room = 0.48 - radius;
+    let center = vec3<f32>(0.5) + room * (2.0 * vec3<f32>(se_hash(cell + vec3<f32>(1.0, 7.0, 13.0)), se_hash(cell + vec3<f32>(23.0, 5.0, 2.0)), se_hash(cell + vec3<f32>(11.0, 31.0, 19.0))) - vec3<f32>(1.0));
+    let d = distance(fract(q), center);
+    return step(pick, chance) * (1.0 - smoothstep(radius * 0.72, radius, d));
+}
+
 // Masque d'une couche (phase 74) : 0 = absente, 1 = pleine. `p` en coordonnées du modèle,
-// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle.
-fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec2<f32>) -> f32 {
+// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle, puis
+// distance de ses bords à son axe (X, Z),
+// `outward` 1 si la face regarde vers le dehors de l'objet.
+fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec4<f32>, outward: f32) -> f32 {
     let s = max(soft, 0.02);
     // Hauteur relative dans le modèle : 0 en bas, 1 en haut.
     let h = (p.y - extent.x) / max(extent.y - extent.x, 1e-3);
@@ -1333,6 +1384,29 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
         case 5u: {
             let edge = s * 0.5;
             return smoothstep(scale - edge, scale + edge, h + wobble);
+        }
+        // Éclaboussures : serrées près du sol, puis des gouttes de plus en plus rares.
+        case 6u: {
+            let fall = clamp(1.0 - p.y / scale, 0.0, 1.0);
+            // Un voile sale en bas, puis des gouttes : les grosses restent près du sol.
+            let film = smoothstep(0.52, 1.0 + 0.3 * s, fall + 0.7 * (se_fbm(p * 7.0) - 0.5));
+            var mud = 0.96 * film;
+            // Tout à fait douce, la couche n'est qu'un voile (poussière) : pas de gouttes.
+            if s < 0.95 {
+                // Le bord du voile est court et grenu : une boue à demi transparente n'existe pas.
+                let grit = 0.5 * (se_noise(p * 47.0) + se_noise(p * 113.0));
+                mud = 0.97 * smoothstep(0.22, 0.52, mud + 0.4 * (grit - 0.5));
+                // Les projections viennent par gerbes, pas en semis régulier.
+                let gust = smoothstep(0.25, 0.7, se_fbm(p * 3.1 + vec3<f32>(2.0))) * 1.3;
+                let big = splash_drops(p, 17.0, fall * fall * 0.8 * gust);
+                let medium = splash_drops(p + vec3<f32>(3.7), 46.0, fall * 1.4 * gust);
+                let small = splash_drops(p + vec3<f32>(8.1), 120.0, sqrt(fall) * 0.8 * gust);
+                mud = 1.0 - (1.0 - mud) * (1.0 - big) * (1.0 - medium) * (1.0 - 0.9 * small);
+            }
+            // Le dedans de l'objet reste propre : seul ce qui approche de ses bords est touché.
+            let near = abs(p.xz) / max(extent.zw, vec2<f32>(1e-3));
+            let skin = smoothstep(0.62, 0.68, max(near.x, near.y));
+            return outward * skin * mud * smoothstep(0.0, 0.05, fall);
         }
         default: {
             return 1.0;
@@ -1370,18 +1444,36 @@ fn apply_heat(s: ptr<function, Surface>, index: u32, p: vec3<f32>) {
     (*s).emissive += heat_glow(mix(a, b, at - f32(i)));
 }
 
+// Pose une matière mate sur la part `k` d'une surface. Le reflet coloré d'un métal et la couleur
+// mate de la couche s'ajoutent, chacun selon sa part : mélanger couleur et métal séparément
+// donnerait à une boue mince sur une peinture métallisée la couleur de la rouille.
+// Un verre propre n'a pas de couleur mate : seule compte sa part déjà opaque.
+fn cover_matte(s: ptr<function, Surface>, color: vec3<f32>, roughness: f32, k: f32) {
+    let old = (*s).base_color.rgb;
+    let shiny = old * (*s).metallic * (1.0 - k);
+    let solid = clamp((*s).opacity, 0.0, 1.0) * (1.0 - k);
+    let matte = (old * (1.0 - (*s).metallic) * solid + color * k) / max(solid + k, 1e-4);
+    let sum = shiny + matte;
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    (*s).base_color = vec4<f32>(sum, (*s).base_color.a);
+    (*s).metallic = clamp(dot(shiny, luma) / max(dot(sum, luma), 1e-5), 0.0, 1.0);
+    (*s).roughness = mix((*s).roughness, roughness, k);
+    (*s).opacity = solid + k;
+}
+
 // Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
-// quantité. Renvoie la force du vernis (clear coat) qui reste visible en haut de la pile.
-fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
-    var coat = 0.0;
-    let extent = override_extra(index, 8u).xy;
+// quantité. `below` : vernis du modèle, sous la pile. Renvoie la force du vernis (clear coat)
+// qui reste visible en haut : la boue ou la poussière cachent aussi celui du modèle.
+fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, outward: f32, below: f32) -> f32 {
+    var coat = below;
+    let extent = override_extra(index, 8u);
     for (var i = 0u; i < min(count, 4u); i++) {
         let look = override_extra(index, 2u * i);
         let info = override_extra(index, 2u * i + 1u);
         let kind = u32(info.x + 0.5);
         let scale = info.z;
         let soft = info.w;
-        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, extent);
+        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, extent, outward);
         let amount = clamp(look.w, 0.0, 1.0);
         let color = look.rgb;
         let fine = se_noise(p * 37.0 + vec3<f32>(f32(i) * 13.1));
@@ -1409,9 +1501,7 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
                 let up = 0.4 + 0.6 * clamp(n.y, 0.0, 1.0);
                 let k = m * amount * up * 0.7 * (0.75 + 0.5 * se_fbm(p * 9.0));
                 let dust = color * (0.85 + 0.3 * fine);
-                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, dust, clamp(k, 0.0, 1.0)), (*s).base_color.a);
-                (*s).roughness = mix((*s).roughness, 0.95, k);
-                (*s).metallic = mix((*s).metallic, 0.0, k);
+                cover_matte(s, dust, 0.95, clamp(k, 0.0, 1.0));
                 coat = coat * (1.0 - clamp(k * 1.3, 0.0, 1.0));
             }
             // Neige : blanche, mate, quelques paillettes.
@@ -1441,10 +1531,10 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
             }
             // Boue : brune, mate, par taches.
             case 7u: {
-                let k = m * amount * smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m);
-                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (0.8 + 0.4 * fine), k), (*s).base_color.a);
-                (*s).roughness = mix((*s).roughness, 0.9, k);
-                (*s).metallic = mix((*s).metallic, 0.0, k);
+                // Les éclaboussures ont déjà leur dessin de gouttes.
+                let spots = select(smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m), 1.0, u32(info.y + 0.5) == 6u);
+                let k = m * amount * spots;
+                cover_matte(s, color * (0.55 + 0.45 * fine + 0.45 * se_noise(p * 150.0)), 0.9, k);
                 coat = coat * (1.0 - k);
             }
             // Peinture.
@@ -1552,6 +1642,19 @@ fn fs_detail(in: DetailOut, @builtin(front_facing) front: bool) -> FragmentOut {
     return shade(plain_vertex(in), front, detail_color(in, hollow), read_detail(in, front, hollow));
 }
 
+// Pré-passe de profondeur d'un feuillage : la même découpe que `shade`, sans rien éclairer.
+@fragment
+fn fs_cut(in: DetailOut) {
+    var alpha = material.base_color.a * in.tint.a;
+    let read = textureSample(base_texture, base_sampler, place_uv(in, 0u)).a;
+    if material.params.z > 0.5 {
+        alpha = alpha * read;
+    }
+    if alpha * in.color.a < material.finish.w {
+        discard;
+    }
+}
+
 // Phase 75 (Vitrail) : transparence sans tri. Les objets transparents passent par
 // `fs_oit` : profondeur opaque testée à la main (pas d'attache de profondeur), puis le
 // fragment est ajouté à la liste de son pixel (mode exact) ou mélangé de façon pondérée
@@ -1615,6 +1718,22 @@ fn fs_oit_detail(in: DetailOut, @builtin(front_facing) front: bool) -> OitOut {
     }
     let vertex = plain_vertex(in);
     return add_transparent(vertex, shade(vertex, front, detail_color(in, no_hollow()), read_detail(in, front, no_hollow())));
+}
+
+/// Voile (phase 183) : couleur unie de l'objet, aucune carte ni lumière à chercher.
+@fragment
+fn fs_veil(in: VertexOut) -> OitOut {
+    // Aucune dérivée ici : le pixel caché s'arrête tout de suite, sans regarder ses voisins.
+    if in.clip.z > textureLoad(oit_depth, vec2<i32>(in.clip.xy), 0).r + 1e-6 {
+        discard;
+    }
+    let o = load_override(in.material_index);
+    // La face de devant compte aussi pour celle de derrière, qui n'est pas dessinée : deux fois
+    // moins de couches à trier, pour la même opacité.
+    var base = o.base_color * in.tint;
+    let through = 1.0 - clamp(base.a, 0.0, 1.0);
+    base.a = 1.0 - through * through;
+    return add_transparent(in, veil(in.world_pos, normalize(in.normal), base, o.emissive.rgb, o.params.y));
 }
 
 fn add_transparent(in: VertexOut, shaded: FragmentOut) -> OitOut {
@@ -1737,7 +1856,8 @@ fn read_detail(in: DetailOut, front: bool, hollow: Hollow) -> Detail {
     let spread = min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18);
     let r2 = d.roughness * d.roughness;
     d.roughness = select(d.roughness, sqrt(sqrt(clamp(r2 * r2 + spread, 0.0, 1.0))), spread > 1e-5);
-    let facing = select(-1.0, 1.0, front);
+    // Une feuille garde sa normale : `leaf_normal` la tourne vers l'œil.
+    let facing = select(-1.0, 1.0, front || material.emissive.w < 0.0);
     d.smooth_normal = n * facing;
     d.normal = normalize(mapped) * facing;
     return d;
@@ -1749,8 +1869,16 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
     let own_step = mat2x3<f32>(dpdx(in.local_pos), dpdy(in.local_pos));
     var curv = 0.0;
+    var outward = 0.0;
     if LAYERS_AND_STYLE {
         curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
+        // Normale de la face dans le repère de l'objet, du côté de sa normale monde.
+        let face = cross(own_step[0], own_step[1]);
+        let side = dot(cross(footprint[0], footprint[1]), in.normal);
+        let away = dot(face.xz, in.local_pos.xz) * sign(side);
+        outward = smoothstep(0.1, 0.5, away / max(length(face) * length(in.local_pos.xz), 1e-12));
+        // Un dessous (bas de porte, bas de caisse) reçoit aussi ce qui vient du sol.
+        outward = max(outward, smoothstep(0.15, 0.5, -face.y * sign(side) / max(length(face), 1e-12)));
     }
     // `base_tex` est échantillonné hors de toute branche : WebGPU (Tint) exige un flot de
     // contrôle uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.
@@ -1769,6 +1897,13 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         } else if material.finish.w == 0.0 {
             base.a = material.base_color.a * in.tint.a;
         }
+    } else if scene.camera_pos.w > 0.5 && material.finish.w > 0.0 {
+        // Sonde : un feuillage se découpe aussi, sinon le ciel se voit à travers l'arbre reflété.
+        // Son image est petite et l'opacité y est moyennée : le seuil baisse.
+        if base.a < 0.6 * material.finish.w {
+            discard;
+        }
+        base.a = 1.0;
     }
     var n = normalize(in.normal);
     if !front {
@@ -1855,11 +1990,18 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         }
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
-            let painted = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
-            if !DETAIL || painted > coat {
-                coat = painted;
+            // Boue et poussière bouchent le verre ; ailleurs, l'opacité ne change pas.
+            let clear = s.opacity;
+            let polish = s.roughness;
+            s.opacity = select(1.0, clear, shading == 4u);
+            let top = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv, outward, coat);
+            if !DETAIL || top > coat {
                 coat_roughness = 0.06;
             }
+            coat = top;
+            s.opacity = select(clear, s.opacity, shading == 4u);
+            // Entre les gouttes, le verre reste poli.
+            s.roughness = select(s.roughness, polish, shading == 4u);
         }
         if (extras & 16u) != 0u {
             apply_heat(&s, in.material_index, in.local_pos);
@@ -1900,6 +2042,12 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
     let myriade_on = myriade_active();
+    // Une matière posée sur l'objet remplace celle du modèle : ce n'est plus une feuille.
+    let leaf = select(0.0, max(-material.emissive.w, 0.0), DETAIL && in.material_index == 0u);
+    let leaf_n = n;
+    if leaf > 0.0 {
+        n = leaf_normal(n, normalize(scene.camera_pos.xyz - in.world_pos));
+    }
     var myriade_light = vec3<f32>(0.0);
     if myriade_on {
         let mv = normalize(scene.camera_pos.xyz - in.world_pos);
@@ -1914,9 +2062,8 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         if styled {
             flat_color = trait_style(flat_color * 1.5, base.rgb, in.material_index, in.clip.xy, in.local_pos, 1.0) / 1.5;
         }
-        return scene_out(flat_color, base.a, n, roughness);
+        return scene_out(flat_color * scene.light_color.w, base.a, n, roughness);
     }
-
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
     let snow = scene.shadow.y * open * smoothstep(0.55, 0.9, n.y);
     base = vec4<f32>(mix(base.rgb, vec3<f32>(0.92, 0.94, 0.97), snow), base.a);
@@ -1927,7 +2074,10 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     var n_dot_l = max(n_dot_l_raw, 0.0);
     let n_dot_v = max(dot(n, v), 1e-4);
     let m = brdf_view(base.rgb, metallic, roughness, n_dot_v);
-    let sun_parts = brdf_eval(m, n, v, l);
+    var sun_parts = brdf_eval(m, n, v, l);
+    if leaf > 0.0 {
+        sun_parts.diffuse = leaf_sun(base.rgb * m.diffuse_scale * PI, leaf_n, v, l, leaf);
+    }
     if toon {
         // Aplats : trois niveaux de lumière aux bords nets.
         n_dot_l = smoothstep(0.0, 0.04, n_dot_l) * 0.55 + smoothstep(0.45, 0.5, n_dot_l) * 0.45;
@@ -1942,8 +2092,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Dos au soleil, l'ombre ne change rien et n'est pas cherchée. Le tissu prend la lumière un peu
     // au-delà, le vernis suit une autre normale.
     var shadow = vec3<f32>(0.0);
-    if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) {
-        shadow = sun_shadow_over(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy, footprint)
+    if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) || leaf > 0.0 {
+        // Une feuille éclairée par derrière cherche son ombre du côté du soleil.
+        let lit_n = select(n, leaf_n * sign(dot(leaf_n, l) + 1e-6), leaf > 0.0);
+        let lit = select(max(n_dot_l_raw, 0.0), abs(dot(leaf_n, l)), leaf > 0.0);
+        shadow = sun_shadow_over(in.world_pos, lit_n, lit, in.clip.xy, footprint)
             * cloud_shadow(in.world_pos);
         if RELIEF {
             shadow *= d.sun;
@@ -2008,6 +2161,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         indirect.diffuse *= d.occlusion;
         indirect.env *= clamp(pow(n_dot_v + d.occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + d.occlusion, 0.0, 1.0);
     }
+    if leaf > 0.0 {
+        indirect.diffuse *= leaf_ambient(base.rgb, leaf);
+    }
     let ambient_diffuse = indirect.diffuse;
     let env = indirect.env;
     let ambient_specular = env * m.specular_albedo;
@@ -2063,9 +2219,15 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
             + brdf_eval(varnish, n, v, l).specular * coat * shadow * scene.light_color.rgb;
     }
     if LAYERS_AND_STYLE && styled {
-        color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);
+        // Le trait se règle sur un blanc de 1.
+        color = trait_style(color / scene.light_color.w, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v)
+            * scene.light_color.w;
         return scene_out(color, base.a, n, roughness);
     }
     let sunlight = (diffuse + specular * shadow) * scene.light_color.rgb * under;
-    return scene_out_lit(color, sunlight, base.a, n, m, indirect, under);
+    var out = scene_out_lit(color, sunlight, base.a, n, m, indirect, under);
+    // Un métal le dit par un alpha juste au-dessus de 1 : il garde son reflet sous l'eau, un fond
+    // de lac vu de biais le perd, même s'il brille autant (`liquid_copy.wgsl`).
+    out.color.a += select(0.0, 0.0098 * metallic, base.a == 1.0);
+    return out;
 }

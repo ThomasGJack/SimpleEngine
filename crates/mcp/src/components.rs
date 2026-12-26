@@ -37,6 +37,10 @@ const USUAL: &[(&str, &str)] = &[
     ),
     ("Material3d", "Couleur et matière d'un Model3d."),
     ("Camera3d", "Vue 3D ; target = point regardé."),
+    (
+        "PhotoCamera",
+        "Appareil photo réel d'une Camera3d : objectif, ouverture, pose, sensibilité, mise au point (plus simple : photo_camera).",
+    ),
     ("DirectionalLight", "Soleil."),
     ("PointLight", "Lampe."),
     ("Environment", "Ciel, brouillard et lumière d'ambiance."),

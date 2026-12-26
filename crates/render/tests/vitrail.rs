@@ -273,3 +273,38 @@ fn thousand_crossing_transparent_objects_have_no_order_errors() {
         );
     }
 }
+
+/// Phase 183 : le voile laisse voir ce qui est derrière lui, dans les deux modes, et ne se voit
+/// pas à travers un objet opaque.
+#[test]
+fn a_veil_tints_what_is_behind_and_hides_behind_solid_objects() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 180) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let solid = pane(cube, 0.0, 0.0, glass([0.8, 0.1, 0.1], 1.0));
+    let veil = MaterialOverride {
+        shading: ShadingModel::Veil,
+        base_color: [0.1, 0.1, 0.8, 0.3],
+        ..MaterialOverride::default()
+    };
+    for mode in [TransparencyMode::Exact, TransparencyMode::Weighted] {
+        let alone = render(&mut renderer, std::slice::from_ref(&solid), mode);
+        let front = [solid, pane(cube, 0.0, 1.0, veil)];
+        let front = render(&mut renderer, &front, mode);
+        let (bare, tinted) = (pixel(&alone, 160, 90), pixel(&front, 160, 90));
+        assert!(
+            tinted[2] > bare[2] + 5 && tinted[0] < bare[0] && tinted[0] > 60,
+            "{mode:?} : {bare:?} puis {tinted:?}"
+        );
+        let behind = [solid, pane(cube, 0.0, -1.0, veil)];
+        let behind = render(&mut renderer, &behind, mode);
+        assert!(
+            close(bare, pixel(&behind, 160, 90), 1),
+            "{mode:?} : voile caché visible"
+        );
+    }
+}

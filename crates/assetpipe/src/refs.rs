@@ -34,6 +34,7 @@ pub const ENGINE_FILES: &[&str] = &[
     "characters/catalog.json",
     "crowd.toml",
     "loading.toml",
+    "render.toml",
     "materials/",
     "vehicles/",
     se_core::ASSET_INDEX_FILE,

@@ -298,7 +298,7 @@ fn sky_shown(in: Full, disk: bool) -> vec4<f32> {
             color = mix(color, sky_radiance(rd), smoothstep(0.3, 0.85, nature.origin.w));
         }
     } else {
-        color = sky_over(rd, 60.0, table_air(rd), clouds);
+        color = sky_over(rd, SUN_DISK * nature.tint.w, table_air(rd), clouds);
     }
     // Brouillard épais : le ciel disparaît aussi.
     let fog = 1.0 - exp(-nature.params.y * 400.0);

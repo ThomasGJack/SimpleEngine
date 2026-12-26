@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 788 outils, en 74 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 790 outils, en 74 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -205,6 +205,7 @@ Elle est produite à partir du moteur : 788 outils, en 74 groupes. La colonne «
 | `cine_export_video` | scenes | Exporte la cinématique en vidéo AVI MJPEG (`output`, ex. videos/survol.avi), rendue image par image hors écran : `width`×`height` (défaut 640×360), `fps` (défaut celle de la cinématique), `quality` JPEG 1-100 (défaut 85), filtres photo |
 | `cine_list` | read | Sans `path` : liste les cinématiques (.secine) et replays (.sereplay) du dossier assets |
 | `cine_preview` | read | Image PNG de la cinématique à l'instant `t` (secondes), vue par sa caméra de capture, avec les filtres photo éventuels |
+| `photo_camera` | scenes | Règle la caméra de la scène comme un vrai appareil photo (composant PhotoCamera) : ouverture, pose, sensibilité, focale, capteur, mise au point, flous, objectif, bruit |
 | `photo_capture` | read | Mode photo : capture PNG avec caméra libre (3D `eye`/`look_at`, 2D `center`/`view_height`), résolution au choix (`width`×`height`, défaut 1920×1080) et filtres (exposition, contraste, saturation, vignette, grain, noir et blanc) |
 | `photo_save` | scenes | Comme photo_capture, puis enregistre le PNG dans `output` (ex. photos/village.png) |
 | `replay_play` | scenes | Place le monde dans l'état d'un replay à un instant : `tick` (absolu) ou `seconds` depuis le début (défaut : début) |
@@ -1134,6 +1135,7 @@ Elle est produite à partir du moteur : 788 outils, en 74 groupes. La colonne «
 | `vehicle_equip` | scenes | Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture |
 | `vehicle_exit` | scenes | Fait descendre l'entité `passenger` de son véhicule ; elle est posée au sol à côté |
 | `vehicle_leak` | scenes | Voie d'eau d'un bateau ou d'un sous-marin `id` : perce la coque (`hole_cm2`, 50 par défaut, 0 bouche le trou), remplit ou vide (`water_percent`) le compartiment `compartment` (0 à l'avant ; sans numéro : tous) |
+| `vehicle_mechanics` | scenes | Montre et règle la mécanique visible de la voiture `id` : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages ; toute voiture en a une, rien à assembler |
 | `vehicle_part` | scenes | Change, ajoute ou retire une pièce du véhicule `id` de la scène, même pendant la partie : `part` = nom, `set` = champs et réglages ({"power_kw": 200}, {"position": [0, 0.1, -1.2]}, {"material": "cfrp"}) ; un nom nouveau avec `kind` et `size` ajoute la pièce ; `remove: true` la retire |
 | `vehicle_rails` | scenes | Trace une voie ferrée courbe et lisse par `points` : [x, z] posés sur le terrain (bosses adoucies, ballast compris) ou [x, y, z] avec y = dessus du rail |
 | `vehicle_repair` | scenes | Répare le véhicule `id` : toutes ses pièces, sa tôle et le plein, ou seulement `part` : une pièce de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français (hood, door_fl, « portière avant gauche », « vitres », body pour la tôle) |

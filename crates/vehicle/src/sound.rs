@@ -17,8 +17,10 @@ use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::{Ref, World};
 
+use crate::VehicleMechanics;
 use crate::components::{Seats, Vehicle, VehicleAi, VehicleControls};
 use crate::machine::Core;
+use crate::mechanics::{STOPPED, VehicleGears, heard_faults};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::real::RealCarParams;
 use crate::skid::{TyreEffects, Tyres, update_tyres};
@@ -47,7 +49,7 @@ pub struct VehicleHush(pub bool);
 #[derive(Component, Debug, Clone)]
 struct EngineMemory {
     sound: Arc<EngineSound>,
-    seen: [Option<Tick>; 2],
+    seen: [Option<Tick>; 3],
     gearbox: EarGearbox,
     position: DVec3,
     speed: f32,
@@ -240,9 +242,11 @@ fn drive_of(
 ) -> Option<EngineDrive> {
     let vehicle = world.entity(entity).get_ref::<Vehicle>()?;
     let explicit: Option<Ref<EngineSound>> = world.entity(entity).get_ref();
+    let mechanics: Option<Ref<VehicleMechanics>> = world.entity(entity).get_ref();
     let seen = [
         Some(vehicle.last_changed()),
         explicit.as_ref().map(DetectChanges::last_changed),
+        mechanics.as_ref().map(DetectChanges::last_changed),
     ];
     let position = world.get::<Transform3d>(entity)?.position();
     let mut memory = match world.get::<EngineMemory>(entity) {
@@ -251,6 +255,11 @@ fn drive_of(
             let sound = match explicit {
                 Some(s) => Some(s.safe()),
                 None => engine_sound_of(&vehicle),
+            };
+            // Le moteur choisi pour l'image est aussi celui qu'on entend.
+            let sound = match &mechanics {
+                Some(m) => sound.map(|s| m.sound(s)),
+                None => sound,
             };
             match (sound, old) {
                 (Some(sound), Some(old)) => EngineMemory {
@@ -300,7 +309,9 @@ fn drive_of(
     let cut = world
         .get::<crate::VehicleEquipment>(entity)
         .is_some_and(|e| !e.engine);
-    let stopped = cut || state.is_some_and(|s| s.has(FLAG_ENGINE_OFF));
+    let stopped = cut
+        || crate::mechanics::health_of(world, entity).has(STOPPED)
+        || state.is_some_and(|s| s.has(FLAG_ENGINE_OFF));
     let running = hint.running.unwrap_or(memory.awake > 0.0) && !stopped;
 
     let real = state.filter(|_| vehicle.params.real_car().is_some());
@@ -313,7 +324,28 @@ fn drive_of(
         let car = &s.car;
         memory.gearbox.rpm = car.rpm;
         let load = if car.shift > 0.0 { 0.0 } else { car.gas };
-        (car.rpm.max(sound.idle_rpm), load, car.gear)
+        // Sous le ralenti, le démarreur l'entraîne ; à zéro, l'état ne sait encore rien.
+        let rpm = if car.rpm > 1.0 {
+            car.rpm
+        } else {
+            sound.idle_rpm
+        };
+        (rpm, load, car.gear)
+    } else if let (None, false, Some(sent), Some(p)) = (
+        state,
+        hint.held,
+        world.get::<VehicleGears>(entity),
+        vehicle.params.real_car(),
+    ) {
+        // Voiture d'un autre, dont le serveur dit le rapport : le régime de l'image.
+        let own = crate::real::engine::total_ratio(p, sent.gear).abs() * speed / p.wheel_radius;
+        let rpm = if sent.gear == 0 {
+            sent.rpm()
+        } else {
+            own * 60.0 / std::f32::consts::TAU
+        };
+        memory.gearbox.rpm = rpm.max(sound.idle_rpm);
+        (memory.gearbox.rpm, sent.gas(), sent.gear)
     } else {
         let throttle = hint.throttle.or_else(|| match (state, &vehicle.params) {
             (Some(s), VehicleParams::Plane(_)) => Some(s.throttle),
@@ -333,6 +365,11 @@ fn drive_of(
         (g.rpm, g.load, i8::try_from(g.gear).unwrap_or(1))
     };
 
+    let faults = world
+        .get::<VehicleMechanics>(entity)
+        .filter(|m| m.touches())
+        .map(|m| heard_faults(m, &sound, vehicle.params.real_car(), (rpm, gear)))
+        .unwrap_or_default();
     let felt = world.get::<Tyres>(entity).filter(|_| wheels);
     let tyres = felt.map_or_else(Default::default, |t| {
         t.wheels.map(|w| TyreNoise {
@@ -375,6 +412,7 @@ fn drive_of(
         ground,
         wet,
         contact,
+        faults,
         cabin: cabin(&vehicle.params),
         ..EngineDrive::idle(sound)
     };

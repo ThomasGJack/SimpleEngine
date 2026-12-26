@@ -576,7 +576,7 @@ impl EditorState {
             ObjectKind::Light => json!({
                 "Name": "lumière",
                 "Transform3d": place,
-                "PointLight": {},
+                "PointLight": self.new_bulb(json!({})),
             }),
         };
         let serde_json::Value::Object(map) = components else {
@@ -588,6 +588,16 @@ impl EditorState {
             scene_order: None,
         }) {
             self.selected = out.entity;
+        }
+    }
+
+    /// Ampoule neuve : de vrais lumens (une ampoule de salon) dans une scène à la vraie échelle,
+    /// `classic` ailleurs.
+    pub(crate) fn new_bulb(&self, classic: serde_json::Value) -> serde_json::Value {
+        if se_ecs::real_light(&self.engine.world) {
+            serde_json::json!({ "lumens": 800 })
+        } else {
+            classic
         }
     }
 
@@ -1453,6 +1463,27 @@ impl EditorState {
             };
             self.dispatch_tool(request);
         }
+    }
+
+    /// Mesure la lumière tout de suite (phase 186).
+    ///
+    /// # Errors
+    /// Raison lisible : pas de surface visée, carte graphique sans ray tracing…
+    pub fn measure_light(
+        &mut self,
+        request: se_ecs::LightProbeRequest,
+    ) -> Result<se_ecs::LightReading, String> {
+        const NAME: &str = "éditeur";
+        let world = &mut self.engine.world;
+        world
+            .get_resource_or_insert_with(se_ecs::LightMeter::default)
+            .ask(NAME, request)?;
+        self.capturer.measure_light(&mut self.engine);
+        self.engine
+            .world
+            .get_resource_mut::<se_ecs::LightMeter>()
+            .and_then(|mut m| m.read.remove(NAME))
+            .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
     }
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,

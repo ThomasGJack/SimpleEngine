@@ -392,6 +392,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["detail_show"]),
     },
     EditorAction {
+        label: "Luxmètre",
+        place: "Affichage",
+        mcp: tools(&["light_measure"]),
+    },
+    EditorAction {
         label: "Tout calculer",
         place: "Profileur",
         mcp: tools(&["detail_settings", "detail_state"]),
@@ -713,6 +718,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Déblayer les débris",
         place: "Objets",
         mcp: tools(&["debris_clear"]),
+    },
+    EditorAction {
+        label: "Jeu, Portrait, Paysage et Cinéma",
+        place: "Inspecteur (Appareil photo)",
+        mcp: tools(&["photo_camera"]),
+    },
+    EditorAction {
+        label: "Revenir à la caméra ordinaire",
+        place: "Inspecteur (Appareil photo)",
+        mcp: tools(&["remove_component"]),
     },
     EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
@@ -1436,6 +1451,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Comparer à la référence",
         place: "Atelier",
         mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Tout remonter et réparer",
+        place: "Atelier",
+        mcp: tools(&["vehicle_mechanics"]),
     },
     EditorAction {
         label: "Réparer tout",

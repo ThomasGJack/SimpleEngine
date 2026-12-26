@@ -297,6 +297,34 @@ pub(crate) const FUNCTIONS: Functions = &[
     (
         api(
             "vehicle",
+            "show_mechanics",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "settings",
+                    "{view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?}",
+                ),
+            ],
+            "",
+            "Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit \"all\" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.show_mechanics(auto, { view = \"exploded\", gear = 3, slow_motion = 0.02 })\nvehicle.show_mechanics(auto, { faults = { dead_cylinders = { 3 } } })",
+        ),
+        show_mechanics,
+    ),
+    (
+        api(
+            "vehicle",
+            "mechanics",
+            &[("vehicle", "EntityId"), ("parts", "string?")],
+            "{engine: any, gearbox: any, rpm: {crankshaft: number, camshaft: number, input: number, countershaft: number, output: number, wheels: {number}}, health: {running: boolean, torque_percent: number, power_steering: boolean, driveline: boolean, mounts: boolean}, view: any, faults: any, removed: {string}, replaced: {[string]: string}, part_names: {[string]: {string}}?, parts: {{name: string, group: string, state: string, rpm: number?}}?}",
+            "État de la mécanique d'une voiture : cylindrée et ordre d'allumage, dents et démultiplications, vitesse de chaque arbre (tr/min), pannes et noms des pièces. parts : engine, gearbox, differential, exhaust, bearings ou all, donne l'état de chaque pièce (ok, removed, replaced, dead, broken) et sa vitesse.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlocal etat = vehicle.mechanics(auto, \"engine\")\nlog.info(etat.rpm.crankshaft, \"tr/min\")\nfor _, piece in etat.parts or {} do\n    if piece.state ~= \"ok\" then\n        log.info(piece.name, piece.state)\n    end\nend",
+        ),
+        mechanics,
+    ),
+    (
+        api(
+            "vehicle",
             "wheels",
             &[("vehicle", "EntityId")],
             "{{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}}",
@@ -341,6 +369,25 @@ fn equip(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resul
 
 fn equipment(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     tools::report(world, a.id("vehicle")?)
+}
+
+fn show_mechanics(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let command = se_vehicle::mechanics::tools::mechanics_command(
+        world,
+        a.id("vehicle")?,
+        &table(a, "settings"),
+    )?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
+}
+
+fn mechanics(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let parts = a.value("parts").and_then(Value::as_str);
+    se_vehicle::mechanics::tools::mechanics_report(world, a.id("vehicle")?, parts)
 }
 
 fn wheels(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {

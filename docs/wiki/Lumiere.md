@@ -109,6 +109,21 @@ Les qualités `high` et `ultra` l'activent seules. Tu peux choisir avec `set_ray
 
 Sans carte compatible, le jeu garde ses ombres et ses reflets classiques. `get_ray_tracing` explique alors ce qui manque.
 
+## Mesurer la lumière
+
+Combien de lumière tombe sur ta table ? Ouvre **Affichage > Luxmètre** et clique dans la vue 3D, ou demande à ton IA : « donne-moi les lux sur la table ». Tu obtiens la lumière reçue, ce qui vient tout droit d'une lampe ou du ciel, et ce qui a rebondi sur les murs.
+
+| Endroit | Lumière habituelle |
+|---|---|
+| Salon le soir | 50 à 200 lux |
+| Bureau | 300 à 500 lux |
+| Près d'une fenêtre, le jour | 1 000 à 5 000 lux |
+| Dehors au soleil | 100 000 lux |
+
+Dans un projet neuf, le soleil et les lampes sont à la même échelle, comme en vrai : une ampoule de 10 W se voit à peine en plein soleil, et suffit le soir. L'image s'adapte toute seule. Un projet plus ancien garde son allure ; pour changer, dis « mets la vraie échelle de lumière » ou écris `light_scale = "real"` dans `assets/render.toml`.
+
+Cette mesure demande une carte avec ray tracing.
+
 ## Vérifier que la lumière est juste
 
 Le moteur sait calculer une image de **référence**, en suivant des milliers de chemins de lumière par pixel, sans raccourci. Dis « vérifie que la lumière de ma scène est juste » : `compare_with_reference` rend la même vue des deux façons et montre où elles diffèrent.

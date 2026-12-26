@@ -340,7 +340,7 @@ impl Renderer3d {
                     source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
                 });
                 RtState {
-                    tracer: RayTracer::new(support.vertex_return),
+                    tracer: RayTracer::new(device.clone(), support.vertex_return),
                     module,
                     layouts: (plain, morph, glass),
                     pipelines: Vec::new(),
@@ -1010,7 +1010,22 @@ impl Renderer3d {
                 None,
                 (wgpu::DepthBiasState::default(), true, None),
             );
-            self.depth_pipelines.push((samples, pipeline));
+            // Sans elle, chaque feuille cachée par une autre était éclairée pour rien.
+            let cut = make_pipeline(
+                device,
+                "se_render.depth_first_cut",
+                &self.pbr_layout,
+                (&self.base_module, "vs_detail"),
+                (false, samples),
+                Some(wgpu::FragmentState {
+                    module: &self.base_module,
+                    entry_point: Some("fs_cut"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[],
+                }),
+                (wgpu::DepthBiasState::default(), true, None),
+            );
+            self.depth_pipelines.push((samples, [pipeline, cut]));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache

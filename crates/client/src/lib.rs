@@ -55,10 +55,13 @@ pub mod hud;
 pub mod key_labels;
 pub mod keys;
 pub mod lamp_view;
+pub mod light_meter;
 mod liquid_view;
 pub mod loose_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+mod part_labels;
+mod photo_camera;
 pub mod plants_view;
 mod study_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.

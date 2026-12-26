@@ -83,6 +83,13 @@ fn executable_name(name: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+/// Un projet neuf a la vraie échelle de lumière (phase 186) ; un ancien garde la sienne.
+const RENDER_SETTINGS: &[u8] = "# Lumière du projet : \"real\" donne au soleil, au ciel, aux lampes et aux écrans leur force\n\
+     # réelle, et l'image s'habitue comme un œil. \"classic\" est l'ancienne échelle du moteur.\n\
+     version = 1\n\
+     light_scale = \"real\"\n"
+    .as_bytes();
+
 /// Texte du `.seproj` d'un projet créé depuis `template`.
 fn project_text(name: &str, template: &Template) -> String {
     let quoted = |s: &str| toml::Value::String(s.to_owned()).to_string();
@@ -140,6 +147,7 @@ pub fn create_project(
     for file in template.files {
         write(&dir.join(file.path), file.content)?;
     }
+    write(&dir.join("assets/render.toml"), RENDER_SETTINGS)?;
     write(&dir.join(".gitignore"), b".simpleengine/\ndist/\n")?;
     let file = dir.join(format!("{}.seproj", folder_name(name)?));
     // Écrit en dernier : un projet interrompu en route n'est pas pris pour un projet complet.

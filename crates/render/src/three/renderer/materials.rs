@@ -10,6 +10,9 @@ pub(super) struct PbrSet {
     skinned: Later<RenderPipeline>,
     glass: Later<RenderPipeline>,
     glass_skinned: Later<RenderPipeline>,
+    /// Voiles (`ShadingModel::Veil`), créés au premier qui se montre.
+    veil: Later<RenderPipeline>,
+    veil_skinned: Later<RenderPipeline>,
     /// Maillages à blend shapes (phase 32), opaques seulement.
     morph: Later<RenderPipeline>,
     morph_skinned: Later<RenderPipeline>,
@@ -19,6 +22,16 @@ impl PbrSet {
     /// Pipeline d'un maillage ; le verre ignore les blend shapes.
     pub(super) fn get(&self, transparent: bool, skinned: bool, morph: bool) -> &RenderPipeline {
         self.slot(transparent, skinned, morph).get()
+    }
+
+    /// Pipeline d'un voile.
+    pub(super) fn veil(&self, skinned: bool) -> &RenderPipeline {
+        if skinned {
+            &self.veil_skinned
+        } else {
+            &self.veil
+        }
+        .get()
     }
 
     pub(super) fn slot(
@@ -158,7 +171,7 @@ pub(super) fn make_pipeline(
 }
 
 /// Pipeline transparent de Vitrail (phase 75) : un échantillon, sans profondeur attachée,
-/// faces arrière comprises.
+/// faces arrière comprises si `cull_mode` ne les écarte pas.
 pub(super) fn make_oit_pipeline(
     device: &wgpu::Device,
     label: &str,
@@ -166,6 +179,7 @@ pub(super) fn make_oit_pipeline(
     (shader, vs_entry): (&wgpu::ShaderModule, &str),
     skinned: bool,
     fragment: Option<wgpu::FragmentState<'_>>,
+    cull_mode: Option<wgpu::Face>,
 ) -> RenderPipeline {
     let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
     let buffers = &vertex_buffers(skinned, detail);
@@ -183,7 +197,7 @@ pub(super) fn make_oit_pipeline(
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
+                cull_mode,
                 ..Default::default()
             },
             depth_stencil: None,
@@ -250,6 +264,9 @@ pub(super) type PbrLayouts<'a> = (
     &'a wgpu::PipelineLayout,
 );
 
+/// Début du nom des pipelines des voiles.
+const VEIL: &str = "se_render.veil";
+
 /// Ajoute à `sets` les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes)
 /// d'un shader pour une variante, vers les cibles HDR + normales. Sans effet s'ils y sont.
 pub(super) fn add_pbr_set(
@@ -269,14 +286,16 @@ pub(super) fn add_pbr_set(
         relief,
     } = variant;
     let make = |label: &'static str, vs: &'static str, skinned: bool, transparent: bool| {
+        let veil = label.starts_with(VEIL);
         let vs = match vs {
-            _ if !detail => vs,
+            _ if !detail || veil => vs,
             "vs_main" => "vs_detail",
             "vs_skinned" => "vs_detail_skinned",
             "vs_morph" => "vs_detail_morph",
             _ => "vs_detail_morph_skinned",
         };
         let entry_point = Some(match (transparent, detail) {
+            _ if veil => "fs_veil",
             (true, false) => "fs_oit",
             (true, true) => "fs_oit_detail",
             (false, false) => "fs_main",
@@ -310,7 +329,17 @@ pub(super) fn add_pbr_set(
                     compilation_options,
                     targets: &crate::three::vitrail::oit_targets(),
                 });
-                make_oit_pipeline(&device, label, &layout, (&shader, vs), skinned, fragment)
+                // La face avant d'un voile vaut pour les deux : voir `fs_veil`.
+                let cull = veil.then_some(wgpu::Face::Back);
+                make_oit_pipeline(
+                    &device,
+                    label,
+                    &layout,
+                    (&shader, vs),
+                    skinned,
+                    fragment,
+                    cull,
+                )
             } else {
                 let targets =
                     scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
@@ -333,7 +362,7 @@ pub(super) fn add_pbr_set(
         })
     };
     // Le verre ne dépend pas du nombre d'échantillons : il sert à toutes les variantes.
-    let (glass, glass_skinned) = sets
+    let (glass, glass_skinned, veil, veil_skinned) = sets
         .iter()
         .find(|(v, _)| (v.layers_and_style, v.detail) == (layers_and_style, detail))
         .map_or_else(
@@ -341,15 +370,26 @@ pub(super) fn add_pbr_set(
                 (
                     make("se_render.pbr_glass", "vs_main", false, true),
                     make("se_render.pbr_glass_skinned", "vs_skinned", true, true),
+                    make(VEIL, "vs_main", false, true),
+                    make("se_render.veil_skinned", "vs_skinned", true, true),
                 )
             },
-            |(_, set)| (set.glass.clone(), set.glass_skinned.clone()),
+            |(_, set)| {
+                (
+                    set.glass.clone(),
+                    set.glass_skinned.clone(),
+                    set.veil.clone(),
+                    set.veil_skinned.clone(),
+                )
+            },
         );
     let set = PbrSet {
         opaque: make("se_render.pbr", "vs_main", false, false),
         skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
         glass,
         glass_skinned,
+        veil,
+        veil_skinned,
         morph: make("se_render.pbr_morph", "vs_morph", false, false),
         morph_skinned: make(
             "se_render.pbr_morph_skinned",

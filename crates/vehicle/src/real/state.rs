@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::mechanics::Health;
+
 /// Nombre de roues : avant gauche, avant droite, arrière gauche, arrière droite.
 pub const WHEELS: usize = 4;
 
@@ -59,6 +61,10 @@ pub struct CarState {
     pub tyre_air: [f32; WHEELS],
     /// Trou de chaque pneu, en dixièmes de millimètre (0 = intact).
     pub tyre_hole: [u8; WHEELS],
+    /// Air dans le collecteur du moteur (0 à 1) : au point mort, il suit la pédale avec retard.
+    pub fill: f32,
+    /// Pannes et pièces démontées, écrites par le serveur d'après [`crate::VehicleMechanics`].
+    pub health: Health,
 }
 
 impl Default for CarState {
@@ -84,14 +90,16 @@ impl Default for CarState {
             burst: 0,
             tyre_air: [1.0; WHEELS],
             tyre_hole: [0; WHEELS],
+            fill: 0.0,
+            health: Health::default(),
         }
     }
 }
 
-const FLOATS: usize = 2 + 5 * WHEELS + 4 + 8;
+const FLOATS: usize = 2 + 5 * WHEELS + 4 + 9;
 
 /// Taille de [`CarState::encode`] (octets).
-pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 3 + WHEELS;
+pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 7 + WHEELS;
 
 impl CarState {
     /// `true` si le pneu `wheel` est éclaté.
@@ -141,6 +149,7 @@ impl CarState {
                 self.snow,
             ])
             .chain(self.tyre_air)
+            .chain([self.fill])
     }
 
     /// Ajoute l'encodage exact à `out`.
@@ -152,6 +161,7 @@ impl CarState {
         out.push(self.burst);
         out.extend_from_slice(&self.tyre_hole);
         out.push(self.asked.to_le_bytes()[0]);
+        out.extend_from_slice(&self.health.bytes());
     }
 
     /// Relit [`Self::encode`]. `None` si la taille ne correspond pas.
@@ -183,10 +193,12 @@ impl CarState {
             wet: one(),
             snow: one(),
             tyre_air: [one(), one(), one(), one()],
+            fill: one(),
             gear: i8::from_le_bytes([bytes[FLOATS * 4]]),
             burst: bytes[FLOATS * 4 + 1],
             tyre_hole: std::array::from_fn(|i| bytes[FLOATS * 4 + 2 + i]),
             asked: i8::from_le_bytes([bytes[FLOATS * 4 + 2 + WHEELS]]),
+            health: Health::of_bytes(std::array::from_fn(|i| bytes[FLOATS * 4 + 3 + WHEELS + i])),
         })
     }
 }
@@ -218,6 +230,13 @@ mod tests {
             burst: 0b0101,
             tyre_air: [1.0, 0.5, 0.25, 1.2],
             tyre_hole: [0, 12, 3, 255],
+            fill: 0.3,
+            health: Health {
+                lost: 64,
+                flags: 5,
+                missing: 0b100,
+                chipped: -1,
+            },
         };
         let mut bytes = Vec::new();
         s.encode(&mut bytes);

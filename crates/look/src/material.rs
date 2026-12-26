@@ -102,6 +102,7 @@ pub fn surface_layers(
                 LayerMask::Noise => SurfaceLayerMask::Noise,
                 LayerMask::Edges => SurfaceLayerMask::Edges,
                 LayerMask::Above => SurfaceLayerMask::Above,
+                LayerMask::Splash => SurfaceLayerMask::Splash,
             },
             scale: l.scale.clamp(1e-3, 1000.0),
             softness: l.softness.clamp(0.0, 1.0),

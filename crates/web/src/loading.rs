@@ -63,6 +63,8 @@ pub(crate) struct LoadingPage {
     automatic: bool,
     input: UiInput,
     pub messages: Vec<String>,
+    /// Le projet a la vraie échelle de lumière (phase 186).
+    pub real_light: bool,
 }
 
 impl LoadingPage {
@@ -107,9 +109,11 @@ impl LoadingPage {
             automatic,
             input: UiInput::default(),
             messages: Vec::new(),
+            real_light: false,
         };
         page.loading.start(steps::CONNECT);
         page.ask(CONFIG_FILE);
+        page.ask(se_ecs::RENDER_FILE);
         page.ask(DEFAULT_FONT);
         Ok(page)
     }
@@ -169,6 +173,11 @@ impl LoadingPage {
             if own.into_iter().any(|text| text.starts_with('@')) {
                 self.ask(&format!("i18n/{}.json", self.tr.language()));
             }
+            return Ok(());
+        }
+        if path == se_ecs::RENDER_FILE {
+            let scale = se_ecs::ProjectRender::from_toml(&text)?.light_scale;
+            self.real_light = scale == Some(se_ecs::LightScaleMode::Real);
             return Ok(());
         }
         let locale: LocaleFile =

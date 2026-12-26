@@ -49,6 +49,9 @@ pub struct AccessibilitySettings {
     pub subtitle_background: bool,
     /// Mouvement réduit : pas de secousses d'écran, clignotements ni animations décoratives.
     pub reduced_motion: bool,
+    /// Image nette : ni flou, ni défauts d'objectif, ni grain, même si le jeu en demande
+    /// (phase 210).
+    pub clear_image: bool,
 }
 
 /// Début des identifiants de l'écran d'options livré avec le moteur.
@@ -82,6 +85,7 @@ impl AccessibilitySettings {
             ),
             ("contrast", UiValue::Bool(self.high_contrast)),
             ("motion", UiValue::Bool(self.reduced_motion)),
+            ("clear_image", UiValue::Bool(self.clear_image)),
             ("subtitles", UiValue::Bool(self.subtitles)),
             ("captions", UiValue::Bool(self.sound_captions)),
             ("subtitle_bg", UiValue::Bool(self.subtitle_background)),
@@ -121,6 +125,7 @@ impl AccessibilitySettings {
             }
             ("contrast", UiValue::Bool(v)) => self.high_contrast = *v,
             ("motion", UiValue::Bool(v)) => self.reduced_motion = *v,
+            ("clear_image", UiValue::Bool(v)) => self.clear_image = *v,
             ("subtitles", UiValue::Bool(v)) => self.subtitles = *v,
             ("captions", UiValue::Bool(v)) => self.sound_captions = *v,
             ("subtitle_bg", UiValue::Bool(v)) => self.subtitle_background = *v,
@@ -148,6 +153,7 @@ impl Default for AccessibilitySettings {
             subtitle_scale: 1.0,
             subtitle_background: true,
             reduced_motion: false,
+            clear_image: false,
         }
     }
 }

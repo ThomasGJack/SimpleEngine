@@ -104,11 +104,14 @@ impl GrainRenderer {
             immediate_size: 0,
         });
         let maker = device.clone();
+        // Dans le navigateur, wgpu reste sur un seul fil : ses types n'y sont pas `Send`.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+        let engine = Later::new(move || Arc::new(Engine::new(&maker)));
         Self {
             shader,
             layout,
             own,
-            engine: Later::new(move || Arc::new(Engine::new(&maker))),
+            engine,
             pipelines: Vec::new(),
             pools: BTreeMap::new(),
         }
