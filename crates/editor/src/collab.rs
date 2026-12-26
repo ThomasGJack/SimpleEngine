@@ -13,6 +13,7 @@ use se_ecs::world::World;
 use serde_json::{Value, json};
 
 use crate::state::{EditorState, Severity};
+use crate::team_live::Order;
 
 /// Les pièces, plantes et parcelles posées par un autre arrivent sans leur apparence : elle se
 /// calcule ici, comme chez celui qui les a posées.
@@ -42,11 +43,7 @@ impl EditorState {
     /// # Errors
     /// Session déjà ouverte, port pris.
     pub fn collab_host(&mut self, port: u16, lan: bool, name: &str) -> Result<String, String> {
-        if self.collab.is_some() {
-            return Err(
-                "une session de collaboration est déjà ouverte (collab_leave d'abord)".into(),
-            );
-        }
+        self.collab_free()?;
         // Les invités reçoivent la scène, pas la partie en cours.
         self.stop();
         let ip = if lan { "0.0.0.0" } else { "127.0.0.1" };
@@ -74,11 +71,7 @@ impl EditorState {
         name: &str,
         kind: PeerKind,
     ) -> Result<String, String> {
-        if self.collab.is_some() {
-            return Err(
-                "une session de collaboration est déjà ouverte (collab_leave d'abord)".into(),
-            );
-        }
+        self.collab_free()?;
         // La scène de l'hôte va remplacer celle-ci : ses modifications restent récupérables.
         self.stop();
         if self.has_unsaved_changes() {
@@ -95,8 +88,26 @@ impl EditorState {
         Ok(msg)
     }
 
-    /// Quitte la session. Renvoie `false` s'il n'y en avait pas.
+    fn collab_free(&self) -> Result<(), String> {
+        match &self.collab {
+            None => Ok(()),
+            Some(c) if c.is_room() => Err(
+                "cette scène est déjà partagée en direct par le serveur d'équipe : rien à \
+                 héberger ni à rejoindre"
+                    .into(),
+            ),
+            Some(_) => {
+                Err("une session de collaboration est déjà ouverte (collab_leave d'abord)".into())
+            }
+        }
+    }
+
+    /// Quitte la session. Renvoie `false` s'il n'y en avait pas ; une scène partagée par le
+    /// serveur d'équipe n'en est pas une.
     pub fn collab_leave(&mut self) -> bool {
+        if self.collab.as_ref().is_some_and(CollabSession::is_room) {
+            return false;
+        }
         let had = self.collab.take().is_some();
         self.collab_token = None;
         self.history.set_record_applied(false);
@@ -109,7 +120,7 @@ impl EditorState {
     /// État de la session (outil `collab_status`, fenêtre Collaboration).
     #[must_use]
     pub fn collab_status(&self) -> Value {
-        match &self.collab {
+        match self.collab.as_ref().filter(|c| !c.is_room()) {
             None => json!({ "active": false }),
             Some(s) => json!({
                 "active": true,
@@ -128,12 +139,26 @@ impl EditorState {
         let Some(mut session) = self.collab.take() else {
             return;
         };
+        let orders = self.team.live.take_orders();
+        let deliver = |session: &mut CollabSession,
+                       world: &mut World,
+                       registry: &ComponentRegistry| {
+            let mut events = Vec::new();
+            for order in orders {
+                events.extend(match order {
+                    Order::Do(who, command) => session.room_apply(world, registry, who, command),
+                    Order::No(why) => session.room_refuse(world, registry, why),
+                });
+            }
+            events.extend(session.pump(world, registry));
+            events
+        };
         // Partie en cours : les autres continuent sur la scène partagée, que Stop remettra.
         let events = if let Some(snapshot) = &mut self.snapshot
             && let Some(shared) = &mut snapshot.shared
         {
             session.after_play(&self.engine.world, &mut self.history);
-            let mut events = session.pump(shared, &self.engine.registry);
+            let mut events = deliver(&mut session, shared, &self.engine.registry);
             show_buildings(
                 &mut events,
                 shared,
@@ -144,7 +169,7 @@ impl EditorState {
         } else {
             let world = &mut self.engine.world;
             session.after_local(world, &mut self.history);
-            let mut events = session.pump(world, &self.engine.registry);
+            let mut events = deliver(&mut session, world, &self.engine.registry);
             show_buildings(
                 &mut events,
                 world,
@@ -161,6 +186,7 @@ impl EditorState {
             .map(|p| (p.id, p.name.clone()))
             .collect();
         let connected = session.connected();
+        let room = session.is_room();
         self.collab = Some(session);
         let name_of = |id: u32| {
             names
@@ -181,6 +207,18 @@ impl EditorState {
                         Severity::Info,
                         format!("collaboration : {} est parti", p.name),
                     );
+                }
+                CollabEvent::Synced { entities } if room => self.live_opened(entities),
+                CollabEvent::Undone { reason, serial, ai } => {
+                    self.history.forget(serial);
+                    if let Some(snapshot) = &mut self.snapshot {
+                        snapshot.history.forget(serial);
+                    }
+                    self.changed_by_a_peer();
+                    let whose = if ai { "de l'IA " } else { "" };
+                    let text = format!("modification {whose}défaite : {reason}");
+                    self.team.live.note_refusal(text.clone());
+                    self.say(Severity::Warn, text);
                 }
                 CollabEvent::Synced { entities } => {
                     self.detach_from_file();

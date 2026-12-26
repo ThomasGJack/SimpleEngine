@@ -550,7 +550,8 @@ impl CollabSession {
                 .unwrap_or(0)
                 + 1
         });
-        world.insert_resource(IdAllocator::starting_at(next));
+        let end = (next / ID_RANGE + 1) * ID_RANGE;
+        world.insert_resource(IdAllocator::within(next, end));
         self.local_open = true;
     }
 

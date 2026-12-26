@@ -98,6 +98,7 @@ mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
 pub mod team;
+pub mod team_work;
 mod tutorial;
 mod unsaved;
 mod welcome;

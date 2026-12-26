@@ -189,6 +189,9 @@ pub struct Hold {
     pub id: u64,
     /// Ce qui est réservé.
     pub target: Target,
+    /// Nom de l'objet, quand il n'y en a qu'un.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Par qui.
     pub who: Who,
     /// Ce qu'il y fait.
@@ -223,6 +226,16 @@ impl Hold {
         }
     }
 
+    /// Ce qui est réservé, avec le nom de l'objet quand il en a un.
+    #[must_use]
+    pub fn label(&self) -> String {
+        if self.name.is_empty() {
+            return self.target.label();
+        }
+        let scene = self.target.path.rsplit('/').next().unwrap_or_default();
+        format!("l'objet « {} » de {scene}", self.name)
+    }
+
     /// Phrase de refus : qui, quoi, depuis quand, et que faire.
     #[must_use]
     pub fn refusal(&self, now: u64) -> String {
@@ -240,7 +253,7 @@ impl Hold {
         format!(
             "{} : réservé par {} {since}{note}. Travailler sur autre chose, ou demander la place \
              (réservation n° {})",
-            self.target.label(),
+            self.label(),
             self.who.label(),
             self.id
         )
@@ -303,6 +316,12 @@ fn place_of(components: &Map<String, Value>) -> Option<[f64; 2]> {
     ["Transform3d", "Transform"]
         .iter()
         .find_map(|n| place_in(n, components.get(*n)?))
+}
+
+/// Nom d'un objet, raccourci pour tenir dans une liste.
+fn name_in(value: Option<&Value>) -> String {
+    let name = value.and_then(Value::as_str).unwrap_or_default();
+    name.chars().take(60).collect()
 }
 
 /// Ajoute ceux qui portent `id`, et renvoie celui qui est tout en haut.
@@ -402,10 +421,11 @@ fn touch_into(view: &impl SceneView, command: &Value, depth: usize, out: &mut To
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct Light {
     parent: Option<u64>,
     place: Option<[f64; 2]>,
+    name: String,
 }
 
 /// Ce que le serveur retient d'une scène ouverte : qui porte quoi, et où. Il ne connaît pas les
@@ -451,6 +471,12 @@ impl Mirror {
         self.all.contains_key(&id)
     }
 
+    /// Nom de cet objet, ou vide.
+    #[must_use]
+    pub fn name(&self, id: u64) -> &str {
+        self.all.get(&id).map_or("", |l| l.name.as_str())
+    }
+
     /// Objets dont la place est dans `zone`.
     pub fn inside(&self, zone: Zone) -> impl Iterator<Item = u64> {
         self.all
@@ -472,7 +498,9 @@ impl Mirror {
 
     /// Ajoute un objet.
     pub fn insert(&mut self, id: u64, components: &Map<String, Value>) {
-        self.all.entry(id).or_default().place = place_of(components);
+        let light = self.all.entry(id).or_default();
+        light.place = place_of(components);
+        light.name = name_in(components.get("Name"));
         self.link(id, components.get("Parent").and_then(|p| p["id"].as_u64()));
     }
 
@@ -503,6 +531,8 @@ impl Mirror {
                 let name = command["name"].as_str().unwrap_or_default();
                 if name == "Parent" {
                     self.link(id, command["value"]["id"].as_u64());
+                } else if name == "Name" {
+                    self.all.entry(id).or_default().name = name_in(command.get("value"));
                 } else if matches!(name, "Transform" | "Transform3d") {
                     self.all.entry(id).or_default().place = place_in(name, &command["value"]);
                 }
@@ -734,6 +764,7 @@ mod tests {
         let mut h = Hold {
             id: 1,
             target: Target::file("a.luau"),
+            name: String::new(),
             who: mine,
             note: "la porte".into(),
             since: 0,

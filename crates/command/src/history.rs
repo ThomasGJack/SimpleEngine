@@ -74,6 +74,12 @@ pub struct HistoryStacks {
 }
 
 impl HistoryStacks {
+    /// Voir [`CommandHistory::forget`].
+    pub fn forget(&mut self, serial: u64) {
+        self.undo.retain(|d| d.serial != serial);
+        self.redo.retain(|d| d.serial != serial);
+    }
+
     /// Plus rien à annuler ni à rétablir.
     pub fn clear(&mut self) {
         self.undo.clear();

@@ -381,6 +381,15 @@ fn router(app: App) -> Router {
             }),
         )
         .route(
+            "/travail.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/travail.js"),
+                )
+            }),
+        )
+        .route(
             "/manrope.ttf",
             get(|| {
                 page(

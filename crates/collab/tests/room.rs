@@ -232,3 +232,29 @@ fn the_guard_refuses_first() {
 }
 
 const ID: u64 = se_collab::ID_RANGE + 1;
+
+/// Enregistrer relit les IDs de la scène : ceux des autres ne doivent pas nous faire sortir de
+/// notre plage, sinon deux éditeurs donneraient le même numéro à deux objets.
+#[test]
+fn saving_keeps_each_editor_in_its_own_ids() {
+    let mut a = Editor::new(1, Some(Vec::new()));
+    a.run(thing("À nous"));
+    let theirs = Command::CreateEntity {
+        id: Some(EntityId(2 * se_collab::ID_RANGE + 7)),
+        components: std::iter::once(("Name".to_owned(), json!("À eux"))).collect(),
+        scene_order: None,
+    };
+    a.session.room_apply(&mut a.world, &a.registry, 2, theirs);
+    a.session.after_local(&mut a.world, &mut a.history);
+    a.session.before_local(&mut a.world);
+    se_ecs::assign_ids(&mut a.world, &a.registry);
+    a.run(thing("Encore à nous"));
+    let mut ids: Vec<u64> = a
+        .world
+        .query::<&EntityId>()
+        .iter(&a.world)
+        .map(|i| i.0 / se_collab::ID_RANGE)
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 1, 2]);
+}

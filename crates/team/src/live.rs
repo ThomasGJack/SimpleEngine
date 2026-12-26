@@ -545,7 +545,7 @@ impl Hall {
             .iter()
             .map(|h| {
                 json!({
-                    "id": h.id, "what": h.target.label(), "target": h.target,
+                    "id": h.id, "what": h.label(), "name": h.name, "target": h.target,
                     "who": h.who.name, "ai": h.who.ai, "note": h.note, "since": h.since,
                     "until": h.until(), "auto": h.auto, "answer": h.answer,
                     "mine": h.who.account == viewer.account && h.who.session == viewer.session,
@@ -1377,7 +1377,7 @@ impl Team {
         hall.tell_board(minutes, now);
         let hold = hall.board.holds.iter().find(|h| h.id == kept);
         Ok(json!({
-            "id": kept, "what": target.label(),
+            "id": kept, "what": hold.map(Hold::label),
             "until": hold.map(Hold::until), "minutes": minutes,
         }))
     }
@@ -1418,11 +1418,7 @@ impl Team {
                 }
                 let h = hall.board.holds.remove(at);
                 if h.who.account != who.account {
-                    let what = format!(
-                        "réservation de {} libérée : {}",
-                        h.who.label(),
-                        h.target.label()
-                    );
+                    let what = format!("réservation de {} libérée : {}", h.who.label(), h.label());
                     self.note(Some(caller), Some(id), what);
                 }
                 1
@@ -1652,10 +1648,16 @@ impl Hall {
         idle: u64,
         auto: bool,
     ) -> u64 {
+        let mut names = target.objects.iter();
+        let name = match (names.next(), names.next(), self.rooms.get(&target.path)) {
+            (Some(id), None, Some(room)) => room.mirror.name(*id).to_owned(),
+            _ => String::new(),
+        };
         self.board.next += 1;
         self.board.holds.push(Hold {
             id: self.board.next,
             target,
+            name,
             who: who.clone(),
             note,
             since: now,

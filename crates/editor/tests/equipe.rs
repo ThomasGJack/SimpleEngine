@@ -101,8 +101,10 @@ fn until(e: &mut HeadlessEditor, what: &str, done: impl Fn(&HeadlessEditor) -> b
     while !done(e) {
         assert!(
             start.elapsed() < Duration::from_secs(20),
-            "délai dépassé : {what} ({:?})",
-            e.state.team.error
+            "délai dépassé : {what} ({:?}, {:?})\n{:?}",
+            e.state.team.error,
+            e.state.team.files.last,
+            e.state.console,
         );
         e.frame().unwrap();
         std::thread::sleep(Duration::from_millis(10));
@@ -260,6 +262,14 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// L'ouvrir ne le met alors pas à jour, ce qui ferait une version de plus.
+fn at_this_version(game: &Path) {
+    let file = game.join("attrape-etoiles.seproj");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let now = format!("engine = \"{}\"", env!("CARGO_PKG_VERSION"));
+    std::fs::write(&file, text.replace("engine = \"0.1.0\"", &now)).unwrap();
+}
+
 /// Éditeur d'une personne, sur son propre PC (son propre dossier), déjà connectée.
 fn at_home(dir: &Path, server: &TeamServer, project: Option<&Path>, name: &str) -> HeadlessEditor {
     let mut e = editor(dir);
@@ -318,6 +328,7 @@ fn a_project_goes_to_the_team_and_opens_elsewhere() {
     let game = dir.join("pc-thomas/Attrape étoiles");
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/attrape-etoiles");
     copy_dir(&example, &game);
+    at_this_version(&game);
     std::fs::write(game.join("prod.env"), "MOT_DE_PASSE=1").unwrap();
     let mut a = at_home(&dir.join("pc-thomas"), &server, Some(&game), "Thomas");
     // L'IA de Thomas lit ce qui partirait, mais ne décide pas pour un secret.
@@ -329,6 +340,8 @@ fn a_project_goes_to_the_team_and_opens_elsewhere() {
     let refused = tool(&mut a.state, "team_project_send", json!({ "send": true })).unwrap_err();
     assert!(refused.contains("seule la personne"), "{refused}");
 
+    // Sans le direct (phase 223) : seules les scènes enregistrées s'échangent.
+    a.state.live_enable(false);
     a.state.team.files.report = None;
     a.ui.team.open = true;
     a.frames(4).unwrap();
@@ -356,6 +369,7 @@ fn a_project_goes_to_the_team_and_opens_elsewhere() {
         )
         .unwrap();
     let mut b = at_home(&dir.join("pc-lea"), &server, None, "Léa");
+    b.state.live_enable(false);
     b.ui.team.open = true;
     b.frames(4).unwrap();
     click(&mut b, "Ouvrir ce projet");
@@ -388,8 +402,12 @@ fn a_project_goes_to_the_team_and_opens_elsewhere() {
             .as_ref()
             .is_some_and(|o| o.version == 2)
     });
-    exchange(&mut b);
-    assert!(shows(&mut b, "Phare de Thomas"));
+    let out = exchange(&mut b);
+    assert!(
+        shows(&mut b, "Phare de Thomas"),
+        "{out}\n{:?}",
+        b.state.console
+    );
 
     // Léa a un travail pas encore enregistré : rien ne bouge sous ses yeux.
     add(&mut b, "Barque de Léa");
@@ -456,5 +474,227 @@ fn a_project_goes_to_the_team_and_opens_elsewhere() {
     until(&mut a, "hors ligne", |e| e.state.team.files.error.is_some());
     assert!(!a.state.has_unsaved_changes());
     drop((a, b));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Une IA branchée sur l'éditeur, par le même chemin qu'un vrai client MCP.
+fn ai(e: &mut HeadlessEditor, name: &str, args: Value) -> Result<String, String> {
+    let (request, mut reply) = se_mcp::McpRequest::new("claude", name, args);
+    e.state.answer_mcp(request);
+    let start = Instant::now();
+    loop {
+        if let Ok(out) = reply.try_recv() {
+            return out.map(|out| match out.first() {
+                Some(ToolContent::Text(t)) => t.clone(),
+                _ => String::new(),
+            });
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "{name} : muet");
+        e.frame().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Fait avancer les deux éditeurs jusqu'à ce que `done` soit vrai.
+fn both(
+    a: &mut HeadlessEditor,
+    b: &mut HeadlessEditor,
+    what: &str,
+    mut done: impl FnMut(&mut HeadlessEditor, &mut HeadlessEditor) -> bool,
+) {
+    let start = Instant::now();
+    while !done(a, b) {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "délai dépassé : {what}\nA {:?}\n{:?}\nB {:?}\n{:?}",
+            a.state.team.live.json(),
+            a.state.console,
+            b.state.team.live.json(),
+            b.state.console,
+        );
+        a.frame().unwrap();
+        b.frame().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn scene_text(e: &mut HeadlessEditor) -> String {
+    let engine = &mut e.state.engine;
+    se_core::scene_to_string(&mut engine.world, &engine.registry).unwrap()
+}
+
+fn has(e: &mut HeadlessEditor, name: &str) -> bool {
+    scene_text(e).contains(name)
+}
+
+fn id_of(e: &mut HeadlessEditor, name: &str) -> u64 {
+    let list = json_of(&mut e.state, "query_entities", json!({ "name": name }));
+    let entities = list["entities"].as_array().or_else(|| list.as_array());
+    entities
+        .and_then(|l| l.iter().find(|x| x["name"] == name))
+        .and_then(|x| x["id"].as_u64())
+        .unwrap_or_else(|| panic!("{name} absent : {list}"))
+}
+
+/// Validation phase 223 dans l'éditeur : deux personnes dans la même scène en direct, une IA
+/// arrêtée par une réservation, une coupure, une partie en cours, un seul enregistrement.
+#[test]
+fn two_people_edit_the_same_scene_live() {
+    let dir = std::env::temp_dir().join(format!("se_equipe_direct_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (server, admin) = server(&dir.join("serveur"));
+    let made = post(&admin, "/accounts", json!({ "name": "Léa" }));
+    TeamClient::connect(admin.address(), server.fingerprint())
+        .unwrap()
+        .accept(made["code"].as_str().unwrap(), PASSWORD, "essai")
+        .unwrap();
+    let game = dir.join("pc-thomas/Attrape étoiles");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/attrape-etoiles");
+    copy_dir(&example, &game);
+    at_this_version(&game);
+    let mut a = at_home(&dir.join("pc-thomas"), &server, Some(&game), "Thomas");
+    json_of(&mut a.state, "team_project_send", json!({}));
+    until(&mut a, "liste", |e| e.state.team.files.report.is_some());
+    a.state
+        .team_send("Attrape étoiles", Vec::new(), false, None)
+        .unwrap();
+    until(&mut a, "scène en direct", |e| {
+        e.state.team.live.scene().is_some()
+    });
+    let id = admin.get("/projects").unwrap()["projects"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    admin
+        .call(
+            "PUT",
+            &format!("/projects/{id}/members/l%C3%A9a"),
+            Some(&json!({ "role": "developpeur" })),
+        )
+        .unwrap();
+    let mut b = at_home(&dir.join("pc-lea"), &server, None, "Léa");
+    let parent = b.state.projects_dir.clone();
+    b.state.team_open(&id, &parent, false, None).unwrap();
+    until(&mut b, "Léa dans la scène", |e| {
+        e.state.team.live.scene().is_some()
+    });
+
+    // Chacun voit aussitôt ce que fait l'autre, sans enregistrer.
+    tool(&mut a.state, "create_entity", json!({ "name": "Phare" })).unwrap();
+    tool(&mut b.state, "create_entity", json!({ "name": "Barque" })).unwrap();
+    both(&mut a, &mut b, "objets des deux côtés", |a, b| {
+        has(a, "Barque") && has(b, "Phare")
+    });
+    assert_eq!(scene_text(&mut a), scene_text(&mut b));
+
+    // L'IA de Léa réserve le phare ; celle de Thomas est refusée, et sait pourquoi.
+    let lighthouse = id_of(&mut b, "Phare");
+    let args = json!({ "objects": [lighthouse], "note": "Je peins le phare" });
+    let mine: Value = serde_json::from_str(&ai(&mut b, "team_reserve", args).unwrap()).unwrap();
+    both(&mut a, &mut b, "réservation vue", |a, _| {
+        a.state
+            .team
+            .live
+            .board
+            .as_ref()
+            .is_some_and(|b| b["holds"][0]["id"] == mine["id"])
+    });
+    let before = scene_text(&mut a);
+    let rename = json!({ "id": lighthouse, "name": "Name", "value": "Tour" });
+    let refused = ai(&mut a, "set_component", rename.clone()).unwrap_err();
+    for part in [
+        "« Phare »",
+        "l'IA de Léa",
+        "Je peins le phare",
+        "autre chose",
+        "demander la place",
+    ] {
+        assert!(refused.contains(part), "{refused}");
+    }
+    assert_eq!(before, scene_text(&mut a));
+    let again = ai(&mut a, "team_reserve", json!({ "objects": [lighthouse] })).unwrap_err();
+    assert!(again.contains("l'IA de Léa"), "{again}");
+    // Elle demande la place, et note ce qu'elle fait en attendant.
+    let ask = json!({ "id": mine["id"], "text": "Il me faut le phare" });
+    let asked: Value = serde_json::from_str(&ai(&mut a, "team_ask_place", ask).unwrap()).unwrap();
+    assert!(asked["wait_seconds"].as_u64().unwrap() <= 300, "{asked}");
+    ai(&mut a, "team_note", json!({ "text": "Je fais la plage" })).unwrap();
+    let work: Value = serde_json::from_str(&ai(&mut b, "team_work", json!({})).unwrap()).unwrap();
+    assert!(work["read_me"].as_str().unwrap().contains("jamais"));
+    assert!(work.to_string().contains("Je fais la plage"), "{work}");
+    assert_eq!(work["holds"][0]["asks"][0]["text"], "Il me faut le phare");
+    for (e, name) in [
+        (&mut a, "editeur-09-qui-fait-quoi"),
+        (&mut b, "editeur-10-place"),
+    ] {
+        e.ui.team.work.open = true;
+        e.frames(8).unwrap();
+        capture(e, name);
+    }
+    // Léa, elle, passe devant sa propre IA ; elle libère, et l'IA de Thomas peut enfin.
+    click(&mut b, "Libérer");
+    both(&mut a, &mut b, "place libre", |a, _| {
+        let board = a.state.team.live.board.as_ref().unwrap();
+        board["holds"].as_array().unwrap().is_empty()
+    });
+    ai(&mut a, "set_component", rename).unwrap();
+    both(&mut a, &mut b, "nom changé", |_, b| has(b, "Tour"));
+
+    // Ctrl+S chez Léa : une seule version, et les deux dossiers ont le même fichier.
+    b.state.save_scene();
+    both(&mut a, &mut b, "enregistré pour tous", |a, b| {
+        [a, b]
+            .iter()
+            .all(|e| e.state.team.live.all_saved() && !e.state.has_unsaved_changes())
+    });
+    let read = |e: &HeadlessEditor| std::fs::read(e.state.scene_path.as_ref().unwrap()).unwrap();
+    exchange(&mut a);
+    let out = exchange(&mut b);
+    assert!(out["conflicts"].as_array().unwrap().is_empty(), "{out}");
+    assert_eq!(read(&a), read(&b));
+    let history = admin
+        .get(&format!("/projects/{id}/versions?limit=10"))
+        .unwrap();
+    assert_eq!(
+        history["versions"].as_array().unwrap().len(),
+        2,
+        "{history}"
+    );
+
+    // Thomas joue pendant que Léa continue : sa partie n'en sait rien, sa scène oui.
+    a.state.play();
+    tool(&mut b.state, "create_entity", json!({ "name": "Mouette" })).unwrap();
+    for _ in 0..60 {
+        a.frame().unwrap();
+        b.frame().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!has(&mut a, "Mouette"));
+    a.state.stop();
+    assert!(has(&mut a, "Mouette"));
+
+    // Annuler ne défait que ses propres gestes.
+    a.state.undo();
+    both(&mut a, &mut b, "annulé chez les deux", |a, b| {
+        has(a, "Phare") && has(b, "Phare")
+    });
+    assert!(has(&mut a, "Mouette") && has(&mut b, "Barque"));
+    assert_eq!(scene_text(&mut a), scene_text(&mut b));
+
+    // Léa part : Thomas continue, et la dernière personne sortie enregistre tout.
+    drop(b);
+    tool(&mut a.state, "create_entity", json!({ "name": "Port" })).unwrap();
+    until(&mut a, "envoyé", |e| {
+        e.state.collab.as_ref().unwrap().settled() && !e.state.team.live.all_saved()
+    });
+    a.state.new_scene();
+    let scene = |n: u64| {
+        let v = admin
+            .get(&format!("/projects/{id}/versions?limit=1"))
+            .unwrap();
+        v["versions"][0]["n"].as_u64().unwrap() >= n
+    };
+    until(&mut a, "dernière version", |_| scene(3));
+    drop((a, server));
     std::fs::remove_dir_all(&dir).unwrap();
 }

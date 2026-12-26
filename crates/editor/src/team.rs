@@ -14,9 +14,10 @@ use se_team::client::{Invitation, SavedConnection, ServerAddress, TeamClient, pr
 use serde_json::{Map, Value, json};
 
 use crate::team_files::{Access, TeamFiles};
+use crate::team_live::TeamLive;
 
 /// Outils MCP dont la réponse vient du serveur d'équipe.
-pub const ONLINE_TOOLS: [&str; 8] = [
+pub const ONLINE_TOOLS: [&str; 14] = [
     "team_status",
     "team_project_create",
     "team_project_open",
@@ -25,6 +26,12 @@ pub const ONLINE_TOOLS: [&str; 8] = [
     "team_history",
     "team_restore",
     "team_version_name",
+    "team_work",
+    "team_reserve",
+    "team_release",
+    "team_ask_place",
+    "team_answer",
+    "team_note",
 ];
 /// Script d'installation, joint à chaque version publiée.
 pub const INSTALL_URL: &str =
@@ -89,6 +96,8 @@ pub struct TeamLink {
     pub open: Option<OpenTeam>,
     /// Fichiers du projet ouvert (phase 222).
     pub files: TeamFiles,
+    /// Scène en direct et « Qui fait quoi » (phase 223).
+    pub live: TeamLive,
 }
 
 fn this_device() -> String {
@@ -174,6 +183,7 @@ impl TeamLink {
             ask: Ask::Nothing,
             open: None,
             files: TeamFiles::default(),
+            live: TeamLive::default(),
         }
     }
 

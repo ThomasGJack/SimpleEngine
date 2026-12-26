@@ -936,27 +936,7 @@ impl Shared {
         options: &Options<'_>,
         folder: &mut Option<String>,
     ) -> Res<String> {
-        let folder = folder.get_or_insert_with(|| {
-            let me: String = options
-                .me
-                .chars()
-                .map(|c| {
-                    if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
-                        c
-                    } else {
-                        '-'
-                    }
-                })
-                .take(24)
-                .collect();
-            let name = format!("{CONFLICTS_DIR}/{} {}", today(), me.trim());
-            let free = |n: &String| !self.root.join(n).exists();
-            let mut numbered = (2..).map(|i| format!("{} {i}", name.trim_end()));
-            Some(name.trim_end().to_owned())
-                .filter(free)
-                .or_else(|| numbered.find(free))
-                .unwrap_or_else(|| name.clone())
-        });
+        let folder = folder.get_or_insert_with(|| aside_folder(&self.root, options.me));
         let copy = format!("{folder}/{path}");
         let to = self.root.join(&copy);
         let err = |e: std::io::Error| TeamError::file(&to, e);
@@ -1353,6 +1333,44 @@ impl Shared {
                 .ok_or_else(|| TeamError::Network("réponse du serveur illisible".to_owned()))?;
         }
     }
+}
+
+/// Dossier libre de `conflits/` pour les versions de `me` rangées aujourd'hui.
+fn aside_folder(root: &Path, me: &str) -> String {
+    let me: String = me
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(24)
+        .collect();
+    let name = format!("{CONFLICTS_DIR}/{} {}", today(), me.trim());
+    let name = name.trim_end().to_owned();
+    let free = |n: &String| !root.join(n).exists();
+    let mut numbered = (2..).map(|i| format!("{name} {i}"));
+    Some(name.clone())
+        .filter(free)
+        .or_else(|| numbered.find(free))
+        .unwrap_or(name)
+}
+
+/// Range dans `conflits/` une version de `path` qui n'est dans aucun fichier. Renvoie son chemin
+/// dans le projet.
+///
+/// # Errors
+/// Écriture impossible.
+pub fn keep_aside(root: &Path, me: &str, path: &str, bytes: &[u8]) -> Res<String> {
+    let copy = format!("{}/{path}", aside_folder(root, me));
+    let to = root.join(&copy);
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).map_err(|e| TeamError::file(&to, e))?;
+    }
+    se_core::write_atomic(&to, bytes).map_err(|e| TeamError::file(&to, e))?;
+    Ok(copy)
 }
 
 /// Lien déjà présent, s'il mène bien au même projet.

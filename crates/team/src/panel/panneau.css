@@ -109,5 +109,6 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .facts { display: flex; gap: 10px 32px; flex-wrap: wrap; margin-bottom: 6px; }
 .facts b { display: block; font-size: 17px; }
 summary { cursor: pointer; margin-bottom: 8px; }
+.ask { color: var(--warn); }
 .crumbs { margin-bottom: 14px; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .pick { grid-template-columns: 1fr; } }

@@ -67,6 +67,7 @@ impl EditorState {
     pub fn open_project(&mut self, path: &Path) -> Result<(), String> {
         let project = OpenProject::load(path)?;
         self.stop_multiplayer();
+        self.live_leave();
         self.collab_leave();
         let mut next = Self::new(project.assets(), self.mcp_config_path.clone())
             .map_err(|e| format!("{e:#}"))?;
@@ -81,6 +82,7 @@ impl EditorState {
         next.projects_dir.clone_from(&self.projects_dir);
         next.link_dir.clone_from(&self.link_dir);
         next.machine.clone_from(&self.machine);
+        next.live_enable(self.team.live.enabled());
         // Un build lancé avant le changement continue : son résultat sera annoncé ici.
         if let Some(jobs) = self.engine.world.remove_resource::<BuildJobs>() {
             next.engine.world.insert_resource(jobs);
