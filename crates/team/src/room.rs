@@ -213,6 +213,10 @@ fn send_all(
         guard.clone()
     };
     let Some(link) = link else { return };
+    let leave = || {
+        let path = format!("{base}/live/leave");
+        let _ = client.call("POST", &path, Some(&json!({ "link": link })));
+    };
     let mut next = None;
     loop {
         // Un envoi à la fois : ce qui se prépare pendant ce temps part ensemble ensuite.
@@ -240,11 +244,7 @@ fn send_all(
             }
             Out::Post { path, body } => (path, body),
             Out::Leave => {
-                let _ = client.call(
-                    "POST",
-                    &format!("{base}/live/leave"),
-                    Some(&json!({ "link": link })),
-                );
+                leave();
                 return;
             }
         };
@@ -265,6 +265,7 @@ fn send_all(
                 }
                 Err(e @ TeamError::Conflict(_)) if path.contains("/live/") => {
                     let _ = events.send(LiveEvent::Lost(e.to_string()));
+                    leave();
                     return;
                 }
                 Err(e) => {

@@ -436,7 +436,10 @@ fn une_scene_depassee_est_refusee() {
             .unwrap()
             .contains("a changé")
     );
-    drop(t);
+    let work = || s.lea.get(&format!("{JEU}/work")).unwrap();
+    while !work()["people"].as_array().unwrap().is_empty() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let (t, l, room) = both(&s);
     let hold = json!({ "target": { "path": SCENE, "objects": [3] } });
     post(&s.lea, &format!("{JEU}/work/hold"), hold).unwrap();
