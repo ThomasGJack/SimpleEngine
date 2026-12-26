@@ -36,13 +36,13 @@ impl Probe for Sea {
     fn measure(&mut self, ask: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
         let mut out = Vec::new();
         for u in [10.0f32, 15.0, 20.0] {
-            let sea = WindSea::settled(Vec2::new(u, 0.0), Limits::default());
+            let (sea, ms) = timed(|| WindSea::settled(Vec2::new(u, 0.0), Limits::default()));
+            let period = f64::from(sea.train().period);
+            out.push(Reading::new(format!("period/{u}"), period).costing(ms, "essai"));
             if ask.wants(&format!("height/{u}")) {
                 let (height, ms) = timed(|| buoy(&sea));
                 out.push(Reading::new(format!("height/{u}"), height).costing(ms, "essai"));
             }
-            let period = f64::from(sea.train().period);
-            out.push(Reading::new(format!("period/{u}"), period));
         }
         for (name, wind, fetch) in RECORDS {
             if !ask.wants(&format!("buoy/{name}")) {

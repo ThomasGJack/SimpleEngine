@@ -674,7 +674,9 @@ impl Coast {
     pub fn along(&self, slot: Slot) -> Vec<[f32; 2]> {
         let parts = slot.parts();
         self.paths
-            .chunks_exact(LAYERS)
+            .as_chunks::<LAYERS>()
+            .0
+            .iter()
             .map(|rows| {
                 let mut out = [0.0; 2];
                 for (row, late, tall) in parts {

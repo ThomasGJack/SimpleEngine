@@ -2608,6 +2608,20 @@ where
     };
     (scene.water, scene.tanks) =
         crate::liquid_view::surfaces(world, waters, tanks, clock, flows, &mut scene.point_lights);
+    if scene.water.iter().any(|w| w.sea.is_some()) {
+        let mut spray = world
+            .remove_resource::<crate::spray_view::Spray>()
+            .unwrap_or_default();
+        let wind = scene.wind.as_ref();
+        spray.show(
+            &scene.water,
+            (eye, origin),
+            |at| wind.map_or(Vec3::ZERO, |w| w.at(at)),
+            scene.instant,
+            &mut scene.particles,
+        );
+        world.insert_resource(spray);
+    }
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();

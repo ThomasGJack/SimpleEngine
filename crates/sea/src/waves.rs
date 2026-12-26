@@ -455,6 +455,14 @@ impl Patch<'_> {
         self.level(from).0
     }
 
+    /// Hauteur (m) au-dessus de l'eau calme, part de la vague qui se brise et profondeur d'eau
+    /// calme (m) : ce que demandent les embruns, sans les pentes ni les vitesses.
+    #[must_use]
+    pub fn crest(&self, from: Vec2) -> (f32, f32, f32) {
+        let (rise, breaking) = self.level(from);
+        (rise, breaking, self.form(from).depth())
+    }
+
     /// Hauteur et part qui se brise.
     fn level(&self, from: Vec2) -> (f32, f32) {
         let form = self.form(from);

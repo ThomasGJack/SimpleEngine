@@ -48,7 +48,7 @@ pub struct SeaRequest {
 
 fn sky_of(world: &mut World) -> Option<(Entity, Option<EntityId>, Environment)> {
     let mut query = world.query::<(Entity, Option<&EntityId>, &Environment)>();
-    (query.iter(world).next()).map(|(e, id, env)| (e, id.copied(), env.clone()))
+    (query.iter(world).next()).map(|(e, id, env)| (e, id.copied(), *env))
 }
 
 /// Prépare la création ou la modification d'une mer, déjà établie sous son vent.
@@ -128,7 +128,7 @@ pub fn sea_command(world: &mut World, request: SeaRequest) -> Result<Plan, Strin
     if before != Some(wind) {
         match &sky {
             Some((_, Some(id), env)) => {
-                let mut env = env.clone();
+                let mut env = *env;
                 env.wind = wind.to_array();
                 commands.push(set(*id, "Environment", json_of(&env)?));
             }
@@ -203,7 +203,7 @@ fn buoy(world: &World, entity: Entity, at: DVec2, from: f64) -> Option<(f64, f64
     // Plusieurs places à la fois : une seule demanderait des heures de mer.
     const PLACES: usize = 12;
     const COUNT: usize = 1200;
-    let mut heights = vec![Vec::with_capacity(COUNT); PLACES];
+    let mut heights = vec![Vec::new(); PLACES];
     for i in 0..COUNT {
         let now = crate::sea_now(world, entity, from + STEP * i as f64)?;
         for (k, column) in heights.iter_mut().enumerate() {
