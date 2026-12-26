@@ -76,7 +76,7 @@ fn iris_of(color: [f32; 3]) -> [f32; 3] {
 #[must_use]
 pub fn look(character: &Character, figure: Option<&Figure>) -> LivingLook {
     let color = |key: &str| character.colors.get(key).and_then(|c| linear(c));
-    let tint = color("peau").unwrap_or([0.55, 0.32, 0.22]);
+    let tint = skin::plausible(color("peau").unwrap_or([0.55, 0.32, 0.22]));
     let hair = color("cheveux").unwrap_or([0.045, 0.02, 0.01]);
     let iris = color("yeux").map_or([0.09, 0.045, 0.02], iris_of);
     let mut out = LivingLook {

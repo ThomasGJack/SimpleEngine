@@ -1,0 +1,282 @@
+version = 1
+id = "visage"
+title = "Peau, yeux et cheveux"
+order = 88
+
+[[line]]
+id = "peau-claire-rouge"
+title = "Peau claire : part de la lumière renvoyée, rouge"
+expected = 0.63
+unit = ""
+tolerance = "10 %"
+source = "Jensen et coll., A Practical Model for Subsurface Light Transport, 2001, figure 5"
+probe = "people"
+measure = "jensen/claire/rouge"
+
+[[line]]
+id = "peau-claire-vert"
+title = "Peau claire : part de la lumière renvoyée, vert"
+expected = 0.44
+unit = ""
+tolerance = "10 %"
+source = "Jensen et coll., A Practical Model for Subsurface Light Transport, 2001, figure 5"
+probe = "people"
+measure = "jensen/claire/vert"
+
+[[line]]
+id = "peau-claire-bleu"
+title = "Peau claire : part de la lumière renvoyée, bleu"
+expected = 0.34
+unit = ""
+tolerance = "10 %"
+source = "Jensen et coll., A Practical Model for Subsurface Light Transport, 2001, figure 5"
+probe = "people"
+measure = "jensen/claire/bleu"
+
+[[line]]
+id = "peau-foncee-rouge"
+title = "Peau foncée : part de la lumière renvoyée, rouge"
+expected = 0.44
+unit = ""
+tolerance = "10 %"
+source = "Jensen et coll., A Practical Model for Subsurface Light Transport, 2001, figure 5"
+probe = "people"
+measure = "jensen/foncée/rouge"
+
+[[line]]
+id = "peau-foncee-vert"
+title = "Peau foncée : part de la lumière renvoyée, vert"
+expected = 0.22
+unit = ""
+tolerance = "10 %"
+source = "Jensen et coll., A Practical Model for Subsurface Light Transport, 2001, figure 5"
+probe = "people"
+measure = "jensen/foncée/vert"
+
+[[line]]
+id = "peau-foncee-bleu"
+title = "Peau foncée : part de la lumière renvoyée, bleu"
+expected = 0.13
+unit = ""
+tolerance = "10 %"
+source = "Jensen et coll., A Practical Model for Subsurface Light Transport, 2001, figure 5"
+probe = "people"
+measure = "jensen/foncée/bleu"
+
+[[line]]
+id = "peau-etalement-rouge"
+title = "Étalement de la lumière sous la peau, rouge"
+expected = 1.82
+unit = "mm"
+tolerance = "15 %"
+source = "Weyrich et coll., Analysis of Human Faces using a Measurement-Based Skin Reflectance Model, 2006, 1/σtr moyen"
+probe = "people"
+measure = "etalement/rouge"
+
+[[line]]
+id = "peau-etalement-vert"
+title = "Étalement de la lumière sous la peau, vert"
+expected = 1.02
+unit = "mm"
+tolerance = "15 %"
+source = "Weyrich et coll., Analysis of Human Faces using a Measurement-Based Skin Reflectance Model, 2006, 1/σtr moyen"
+probe = "people"
+measure = "etalement/vert"
+
+[[line]]
+id = "peau-etalement-bleu"
+title = "Étalement de la lumière sous la peau, bleu"
+expected = 0.65
+unit = "mm"
+tolerance = "15 %"
+source = "Weyrich et coll., Analysis of Human Faces using a Measurement-Based Skin Reflectance Model, 2006, 1/σtr moyen"
+probe = "people"
+measure = "etalement/bleu"
+
+[[line]]
+id = "cheveu-decalage"
+title = "Premier reflet d'un cheveu : décalage vers la racine"
+unit = "°"
+accept = [5.0, 10.0]
+source = "Marschner et coll., Light Scattering from Human Hair Fibers, 2003, tableau 1"
+probe = "people"
+measure = "cheveu/decalage"
+
+[[line]]
+id = "cheveu-largeur"
+title = "Premier reflet d'un cheveu : largeur"
+unit = "°"
+accept = [5.0, 10.0]
+source = "Marschner et coll., Light Scattering from Human Hair Fibers, 2003, tableau 1"
+probe = "people"
+measure = "cheveu/largeur"
+
+[[line]]
+id = "cheveu-second-decalage"
+title = "Second reflet : décalage rapporté au premier"
+expected = -1.5
+unit = ""
+tolerance = "20 %"
+source = "Marschner et coll., Light Scattering from Human Hair Fibers, 2003, tableau 1"
+probe = "people"
+measure = "cheveu/second-decalage"
+
+[[line]]
+id = "cheveu-second-largeur"
+title = "Second reflet : largeur rapportée au premier"
+expected = 2.0
+unit = ""
+tolerance = "20 %"
+source = "Marschner et coll., Light Scattering from Human Hair Fibers, 2003, tableau 1"
+probe = "people"
+measure = "cheveu/second-largeur"
+
+[[line]]
+id = "pupille-1"
+title = "Pupille à 1 cd/m²"
+expected = 6.8
+unit = "mm"
+tolerance = "0.3 mm"
+source = "Watson et Yellott, A Unified Formula for Light-Adapted Pupil Size, 2012 (100 degrés carrés, deux yeux)"
+probe = "people"
+measure = "pupille/1"
+
+[[line]]
+id = "pupille-100"
+title = "Pupille à 100 cd/m²"
+expected = 4.4
+unit = "mm"
+tolerance = "0.3 mm"
+source = "Watson et Yellott, A Unified Formula for Light-Adapted Pupil Size, 2012 (100 degrés carrés, deux yeux)"
+probe = "people"
+measure = "pupille/100"
+
+[[line]]
+id = "pupille-1000"
+title = "Pupille à 1000 cd/m²"
+expected = 3.3
+unit = "mm"
+tolerance = "0.3 mm"
+source = "Watson et Yellott, A Unified Formula for Light-Adapted Pupil Size, 2012 (100 degrés carrés, deux yeux)"
+probe = "people"
+measure = "pupille/1000"
+
+[[line]]
+id = "visage-claire-soleil"
+title = "Visage à la peau claire, au soleil : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "claire/soleil"
+
+[[line]]
+id = "visage-claire-ombre"
+title = "Visage à la peau claire, à l'ombre : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "claire/ombre"
+
+[[line]]
+id = "visage-claire-lampe"
+title = "Visage à la peau claire, à la lampe : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "claire/lampe"
+
+[[line]]
+id = "visage-claire-contre-jour"
+title = "Visage à la peau claire, à contre-jour : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "claire/contre-jour"
+
+[[line]]
+id = "visage-mate-soleil"
+title = "Visage à la peau mate, au soleil : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "mate/soleil"
+
+[[line]]
+id = "visage-mate-ombre"
+title = "Visage à la peau mate, à l'ombre : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "mate/ombre"
+
+[[line]]
+id = "visage-mate-lampe"
+title = "Visage à la peau mate, à la lampe : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "mate/lampe"
+
+[[line]]
+id = "visage-mate-contre-jour"
+title = "Visage à la peau mate, à contre-jour : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "mate/contre-jour"
+
+[[line]]
+id = "visage-noire-soleil"
+title = "Visage à la peau noire, au soleil : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "noire/soleil"
+
+[[line]]
+id = "visage-noire-ombre"
+title = "Visage à la peau noire, à l'ombre : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "noire/ombre"
+
+[[line]]
+id = "visage-noire-lampe"
+title = "Visage à la peau noire, à la lampe : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "noire/lampe"
+
+[[line]]
+id = "visage-noire-contre-jour"
+title = "Visage à la peau noire, à contre-jour : écart moyen avec la référence"
+expected = 0.0
+unit = "%"
+tolerance = "5 %"
+source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
+probe = "portrait"
+measure = "noire/contre-jour"

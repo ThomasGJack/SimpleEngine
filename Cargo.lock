@@ -6019,6 +6019,7 @@ dependencies = [
  "se_detail",
  "se_ecs",
  "se_liquid",
+ "se_living",
  "se_matter",
  "se_physics",
  "se_rope",

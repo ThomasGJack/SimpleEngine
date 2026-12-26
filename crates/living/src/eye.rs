@@ -12,7 +12,7 @@ pub const IRIS_DEPTH_MM: f32 = 3.1;
 pub const CORNEA_IOR: f32 = 1.336;
 
 /// Âge moyen des mesures de la formule de Watson et Yellott (ans).
-const REFERENCE_AGE: f32 = 28.58;
+pub const REFERENCE_AGE: f32 = 28.58;
 /// Surface du champ éclairé qui compte pour une scène entière (degrés carrés) : un disque de 60°.
 pub const SCENE_FIELD_DEG2: f32 = 2827.0;
 

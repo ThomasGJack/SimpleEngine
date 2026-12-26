@@ -543,16 +543,16 @@ impl Character {
                     )
                 })
                 .collect();
+            let mut color = rgb.map(srgb_to_linear);
+            if color_key(slot) == "peau" {
+                color = se_living::skin::plausible(color);
+            }
+            let [red, green, blue] = color;
             out.push(PartDraw {
                 slot: slot.to_owned(),
                 part: part.id.clone(),
                 model: part.model_path(),
-                tint: [
-                    srgb_to_linear(rgb[0]),
-                    srgb_to_linear(rgb[1]),
-                    srgb_to_linear(rgb[2]),
-                    1.0,
-                ],
+                tint: [red, green, blue, 1.0],
                 morphs,
                 soft: part.soft,
             });

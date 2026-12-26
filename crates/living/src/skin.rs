@@ -270,6 +270,21 @@ pub fn tone(melanin: f32, blood: f32) -> [f32; 3] {
     .map(|c| c.clamp(0.002, 0.95))
 }
 
+/// Teinte de peau `color` (RVB linéaire) ramenée à ce qu'une vraie peau renvoie : une couleur choisie
+/// à l'œil pour paraître claire vaut souvent la neige, alors que la peau la plus claire renvoie la
+/// moitié de la lumière (mesures de Jensen et coll.). La nuance ne change pas, les teintes foncées
+/// non plus.
+#[must_use]
+pub fn plausible(color: [f32; 3]) -> [f32; 3] {
+    let [r, g, b] = color;
+    let bright = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if bright <= 0.2 {
+        return color;
+    }
+    let kept = 0.2 + 0.3 * (1.0 - (-(bright - 0.2) / 0.3).exp());
+    color.map(|c| c * kept / bright)
+}
+
 /// Mélanine et sang dont la teinte est la plus proche de `color` (RVB linéaire) : ce qui permet
 /// à une peau choisie par sa couleur de rougir ou de porter des taches de rousseur justes.
 #[must_use]
@@ -304,6 +319,17 @@ pub fn composition(color: [f32; 3]) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aucune_peau_n_est_plus_claire_que_la_plus_claire_des_vraies() {
+        for color in [[0.93, 0.72, 0.6], [1.0; 3]] {
+            let [_, g, _] = plausible(color);
+            assert!((0.3..0.5).contains(&g), "vert renvoyé : {g}");
+        }
+        let dark = [0.2, 0.1, 0.06];
+        assert_eq!(plausible(dark), dark);
+        assert!(plausible([0.45; 3])[0] < plausible([0.6; 3])[0]);
+    }
 
     #[test]
     fn les_peaux_de_jensen_renvoient_la_lumiere_publiee() {

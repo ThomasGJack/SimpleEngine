@@ -4,6 +4,7 @@ mod detail;
 mod gait;
 mod lab;
 mod liquid;
+mod people;
 mod physics;
 mod rain;
 mod rope;
@@ -18,6 +19,7 @@ pub use detail::SoftDetail;
 pub use gait::Gait;
 pub use lab::Lab;
 pub use liquid::Liquids;
+pub use people::People;
 pub use physics::Physics;
 pub use rain::Rain;
 pub use rope::Ropes;
@@ -46,6 +48,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Sounds),
         Box::new(Rain),
         Box::new(Gait),
+        Box::new(People),
         Box::new(Scenes::default()),
     ]
 }
