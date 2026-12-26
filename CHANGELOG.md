@@ -27,7 +27,7 @@ Notes courtes, en français et en anglais : [`docs/versions/0.2.3.md`](docs/vers
 - **Des foules un peu plus légères.** Chaque piéton lit ses voisins rangés côte à côte en mémoire, sans rien changer à sa marche.
 
 ### Interne
-- **Protocole réseau inchangé (25)** : un joueur en 0.2.2 et un serveur en 0.2.3 s'entendent, et l'inverse.
+- **Protocole réseau inchangé (25)** depuis la 0.2.2.
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
 
 ### Corrigé
