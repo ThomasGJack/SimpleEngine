@@ -3332,3 +3332,15 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Globe de la lampe cherché d'abord ; roulette sur le reflet des vitres | Essayés en ultra, retirés | Aucun gain au-delà du bruit de mesure (0,25 ms). Le premier reste utile en « haute », dont le programme est différent |
 | Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
+
+## Se déplacer dans la vue de l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Clic droit en 3D | Tourne la tête, et ZQSD avancent (touches de position : WASD en QWERTY) | C'est le geste des jeux et des autres moteurs ; tourner autour d'un point reste sur le glisser dans le vide |
+| Lettres d'outils | Q, W, E et R changent d'outil, sauf pendant que la souris tient la vue | Les deux habitudes cohabitent, comme ailleurs |
+| Molette | Va vers le point sous la souris et continue une fois arrivée | L'ancien zoom visait un point invisible et se bloquait à 20 cm de lui |
+| F et Maj+F | F va à l'objet choisi (toute la scène si rien n'est choisi), Maj+F montre toute la scène : l'inverse d'avant | F cadre la sélection dans les autres moteurs |
+| Flèches | Déplacent l'objet choisi ; sans objet, elles déplacent la vue si la souris est dessus | Se promener sans souris, sans changer l'ancien usage |
+| Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
+| Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |

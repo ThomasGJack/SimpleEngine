@@ -15,6 +15,7 @@ use se_mcp::{McpRequest, Permission, ToolContent, ToolDef, ToolHints};
 use serde_json::{Map, Value, json};
 
 use crate::journey::{BUILTIN, Journey, Step};
+use crate::orbit::Side;
 use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
 use crate::state::{EditorState, PlayMode, Severity};
 
@@ -42,8 +43,11 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "focus_view",
-            description: "Cadre la vue de l'éditeur sur une entité (`id`, qui est aussi sélectionnée) ou sur toute la scène (sans `id`), comme Affichage > Cadrer la scène.",
-            schema: object(json!({ "id": { "type": ["integer", "null"], "minimum": 1 } })),
+            description: "Cadre la vue de l'éditeur sur une entité (`id`, qui est aussi sélectionnée) ou sur toute la scène (sans `id`), comme Affichage > Cadrer la scène. `from` (scène 3D) : côté d'où regarder, front, back, left, right, top ou bottom.",
+            schema: object(json!({
+                "id": { "type": ["integer", "null"], "minimum": 1 },
+                "from": { "type": "string", "enum": Side::ALL.map(|(_, name, _, _)| name) }
+            })),
             permission: Permission::Read,
             hints: ToolHints::SET,
         },
@@ -266,7 +270,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "run_journey",
-            description: "Rejoue un parcours dans un éditeur invisible, avec une souris et un clavier simulés, sur un projet temporaire : le projet ouvert n'est pas touché. `id` d'un parcours fourni (list_journeys), ou `steps` pour en essayer un nouveau, avec `project` (modèle : plateforme-2d, collecte-3d… ; absent : écran d'accueil) et `empty_scene`. Étapes : {\"click\": cible}, {\"double_click\": …}, {\"right_click\": …}, {\"drag\": {\"from\", \"to\"}}, {\"scroll\": {\"at\", \"by\"}}, {\"type\": texte}, {\"fill\": {\"field\", \"text\"}}, {\"key\": \"Ctrl+S\"}, {\"hold\": \"Maj\"}, {\"wait\": images}, {\"expect\": {\"entity\", \"no_entity\", \"entities\", \"component\", \"path\", \"value\", \"within\", \"selected\", \"mode\", \"unsaved\", \"console\", \"widget\", \"no_widget\", \"file\", \"seconds\"}}. Cible : libellé visible, {\"entity\": nom}, {\"world\": [x, y]} ou {\"field\": libellé}. Renvoie ok, étapes réussies, première erreur, et l'image finale (`screenshot` false pour s'en passer).",
+            description: "Rejoue un parcours dans un éditeur invisible, avec une souris et un clavier simulés, sur un projet temporaire : le projet ouvert n'est pas touché. `id` d'un parcours fourni (list_journeys), ou `steps` pour en essayer un nouveau, avec `project` (modèle : plateforme-2d, collecte-3d… ; absent : écran d'accueil) et `empty_scene`. Étapes : {\"click\": cible}, {\"double_click\": …}, {\"right_click\": …}, {\"drag\": {\"from\", \"to\"}}, {\"look\": {\"from\", \"to\", \"keys\": [\"W\"], \"frames\"}} (clic droit maintenu, touches enfoncées), {\"scroll\": {\"at\", \"by\"}}, {\"type\": texte}, {\"fill\": {\"field\", \"text\"}}, {\"key\": \"Ctrl+S\"}, {\"hold\": \"Maj\"}, {\"wait\": images}, {\"expect\": {\"entity\", \"no_entity\", \"entities\", \"component\", \"path\", \"value\", \"within\", \"selected\", \"eye\", \"mode\", \"unsaved\", \"console\", \"widget\", \"no_widget\", \"file\", \"seconds\"}}. Cible : libellé visible, {\"entity\": nom}, {\"world\": [x, y]} ou {\"field\": libellé}. Renvoie ok, étapes réussies, première erreur, et l'image finale (`screenshot` false pour s'en passer).",
             schema: object(json!({
                 "id": { "type": "string" },
                 "steps": { "type": "array", "items": { "type": "object" }, "minItems": 1, "maxItems": 500 },
@@ -868,6 +872,17 @@ impl EditorState {
                     self.check_id(id)?;
                     self.select([id]);
                 }
+                let side = match text(args, "from")? {
+                    None => None,
+                    Some(name) => {
+                        let known = Side::ALL.iter().find(|(_, n, _, _)| *n == name);
+                        Some(known.map(|(side, ..)| *side).ok_or_else(|| {
+                            let names = Side::ALL.map(|(_, n, _, _)| n).join(", ");
+                            format!("côté « {name} » inconnu, côtés possibles : {names}")
+                        })?)
+                    }
+                };
+                self.side_request = side;
                 self.focus_request = Some(id);
                 Ok(id.map_or("vue cadrée sur la scène".into(), |id| {
                     format!("vue cadrée sur l'entité {id}")

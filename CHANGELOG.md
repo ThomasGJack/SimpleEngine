@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Se promener dans la scène de l'éditeur comme dans un jeu.** Clic droit maintenu et ZQSD (ou WASD) pour avancer, molette qui zoome vers la souris sans jamais bloquer, glisser dans le vide pour tourner autour de ce qu'on montre, double-clic pour aller à un objet, flèches et Espace + glisser, pincement au pavé tactile. Des boutons sur la vue font la même chose : main, + et −, tout voir, axes X, Y, Z. `focus_view` accepte `from` (de face, du dessus…), et les parcours savent se promener (`look`, `eye`).
 - **Lumière « ultra » 1,7 fois plus rapide.** Sur une RTX 5070 Ti en 1080p, elle passe de 10,5 à 6,3 ms dans une rue mouillée de nuit et de 2,9 à 1,7 ms en plein soleil. Le moteur prépare à côté du jeu un programme de lumière qui ne contient que ce que montre la scène : sans verre s'il n'y en a pas, sans neige l'été. Rien à régler ; `path_fitted` le coupe, et `get_ray_tracing` dit s'il sert déjà.
 - **Les images par seconde d'un jeu sur téléphone, à l'écran.** `show_fps = true` dans la section `[mobile]` du projet (ou `set_mobile_settings` par MCP) affiche la vitesse du moment, la moyenne, les images les plus lentes, le modèle du téléphone et sa puce graphique : une capture d'écran suffit pour rapporter un essai.
 - **Une page GitHub plus claire.** Nouvelle bannière et images récentes du moteur, boutons, accueil du wiki par parcours, et « Où on en est » en haut de la feuille de route.
