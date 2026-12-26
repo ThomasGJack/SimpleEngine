@@ -39,6 +39,7 @@ mod effects;
 mod floors;
 mod furniture;
 mod gltf_material;
+pub mod grains;
 mod hlod;
 mod ies;
 mod keyed;
