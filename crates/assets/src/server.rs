@@ -179,7 +179,12 @@ impl AssetServer {
             .build()
             .map_err(|e| server_err(e.to_string()))?;
         let listener = runtime
-            .block_on(tokio::net::TcpListener::bind(bind))
+            .block_on(async {
+                // Par `std` : ce module se compile aussi pour une page web, qui n'écoute rien.
+                let listener = std::net::TcpListener::bind(bind)?;
+                listener.set_nonblocking(true)?;
+                tokio::net::TcpListener::from_std(listener)
+            })
             .map_err(|e| server_err(e.to_string()))?;
         let addr = listener
             .local_addr()
