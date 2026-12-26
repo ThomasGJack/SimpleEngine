@@ -20,8 +20,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 3 | 7 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 0 | 6 |
-| Créer en équipe | 0 | 0 | 5 |
+| Aides pour les débutants | 1 | 1 | 5 |
+| Créer en équipe | 2 | 0 | 3 |
 
 **En cours**
 
@@ -50,6 +50,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
+| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer une capture 4K pendant une partie. |
 <!-- /avancement -->
 
 ## Règles
@@ -1818,6 +1819,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - une capture 4K pendant l'essai ne retient pas la partie plus de 100 ms sur le PC fixe, et aucun tick n'est perdu ;
   - le bouton se trouve sans aide, et marche dans un projet 2D comme 3D ;
   - par MCP, « prends une capture du jeu » range le même fichier au même endroit et rend l'image.
+- **État (26 décembre 2026) :** codée et testée sans fenêtre. Reste à mesurer la capture 4K pendant une partie sur le PC fixe.
 
 ### [ ] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
 - **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)
@@ -1875,7 +1877,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 *Version visée : 0.3. Demande et accord du mainteneur le 26 décembre 2026. Les durées et tailles sont des objectifs, pas encore mesurés. Ordre : 221, 222, 223, 224, 225.*
 
-### [ ] Phase 221 — Serveur d'équipe, panneau et comptes
+### [x] Phase 221 — Serveur d'équipe, panneau et comptes
 - **Vague :** feuille de route 3, version 0.3 (première du bloc)
 - **Pourquoi :** la collaboration de la phase 58 partage une scène entre des éditeurs ouverts en même temps, sans comptes ni chiffrement. Une équipe a besoin d'un lieu commun, toujours allumé.
 - **Déjà là, à réutiliser :** rôles et console web de `se_admin` (39), sauvegardes de `se_deploy` (40), `axum`, paquet Linux des versions (éditeur, client et serveur compilés).
@@ -1890,8 +1892,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - sur un serveur Linux neuf, on passe de la commande au panneau ouvert en moins de 5 minutes, sans modifier de fichier ;
   - chaque case du tableau des permissions est testée, y compris par des demandes envoyées sans passer par le panneau ;
   - un serveur effacé puis restauré depuis une sauvegarde retrouve ses comptes et ses projets.
+- **Fait (26 décembre 2026) :** Ubuntu 24.04 neuf avec systemd, dans un conteneur et avec l'archive sur le réseau local : 1,5 s de la commande au panneau ouvert ; sur Internet s'ajoute le téléchargement (environ 7 Mo). Chaque case du tableau est testée par des demandes directes (`crates/team/tests/permissions.rs`), la restauration sur un serveur effacé aussi (`serveur.rs`, puis avec le vrai script d'installation). Fenêtre et outils MCP essayés avec un vrai serveur (`crates/editor/tests/equipe.rs`). Certificat public obtenu d'une autorité d'essai ; reste à le voir délivré par Let's Encrypt sur un serveur en ligne.
 
-### [ ] Phase 222 — Projet partagé
+### [x] Phase 222 — Projet partagé
 - **Vague :** feuille de route 3, version 0.3 (après la phase 221)
 - **Pourquoi :** `se_collab` ne partage pas les fichiers : scripts, images, sons et modèles restent sur chaque PC.
 - **Déjà là, à réutiliser :** manifeste par empreinte, différences et cache de `se_assets` (12), fiches `.semeta` (133).
@@ -1908,6 +1911,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - un projet de 5 Go s'ouvre sur un second PC, identique fichier par fichier ;
   - une coupure pendant l'envoi reprend sans recommencer ni abîmer un fichier ;
   - deux PC modifient le même fichier hors ligne et aucune des deux versions n'est perdue.
+- **Fait (26 décembre 2026) :** un projet de 6 Go (30 045 fichiers) envoyé puis ouvert dans un second dossier, avec trois coupures à l'aller et trois au retour, est identique fichier par fichier (essai `gros_projet`, serveur et les deux copies sur la même machine : 66 s et 53 s ; le réseau s'y ajoute). Même copie par le panneau et par l'éditeur, reprise, et deux versions gardées : `crates/team/tests/projets.rs`. Panneau essayé dans Chromium avec le serveur arrêté en plein envoi ; fenêtre et outils MCP avec deux éditeurs et un vrai serveur (`crates/editor/tests/equipe.rs`). Reste à voir : deux PC réels sur Internet, et Windows.
 
 ### [ ] Phase 223 — Travail en direct, réservations et « Qui fait quoi »
 - **Vague :** feuille de route 3, version 0.3 (après la phase 222)

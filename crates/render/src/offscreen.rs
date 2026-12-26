@@ -570,30 +570,105 @@ pub(crate) fn finish_readback(
     buffer: &wgpu::Buffer,
     (width, height): (u32, u32),
 ) -> Result<ImageData, RenderError> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-        // Le récepteur peut avoir disparu si on a déjà abandonné : rien à faire.
-        let _ = sender.send(result);
-    });
+    let copy = TextureCopy::mapping(buffer.clone(), (width, height));
     gpu.device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| RenderError::Readback(e.to_string()))?;
-    receiver
+    copy.mapped
         .recv()
         .map_err(|e| RenderError::Readback(e.to_string()))?
         .map_err(|e| RenderError::Readback(e.to_string()))?;
-    let mapped = buffer
-        .get_mapped_range(..)
-        .map_err(|e| RenderError::Readback(e.to_string()))?;
-    let row_bytes = (width * 4) as usize;
-    let mut rgba = Vec::with_capacity(row_bytes * height as usize);
-    for row in mapped
-        .chunks(padded_row(width) as usize)
-        .take(height as usize)
-    {
-        rgba.extend_from_slice(row.get(..row_bytes).unwrap_or(row));
+    copy.into_image()
+}
+
+/// Copie d'une texture vers la mémoire, sans attendre le GPU : la fenêtre continue de tourner
+/// pendant ce temps (phase 220).
+pub struct TextureCopy {
+    buffer: wgpu::Buffer,
+    size: (u32, u32),
+    /// Bleu avant rouge : le format de beaucoup de fenêtres.
+    bgra: bool,
+    mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
+impl TextureCopy {
+    /// Demande la copie d'une texture RGBA ou BGRA 8 bits créée avec `COPY_SRC`, dans l'état où elle est
+    /// après les commandes déjà envoyées.
+    #[must_use]
+    pub fn start(gpu: &GpuContext, texture: &wgpu::Texture) -> Self {
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.texture_copy"),
+            });
+        let buffer = record_readback(gpu, &mut encoder, texture);
+        gpu.queue.submit([encoder.finish()]);
+        let bgra = matches!(
+            texture.format(),
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
+        Self {
+            bgra,
+            ..Self::mapping(buffer, (texture.width(), texture.height()))
+        }
     }
-    drop(mapped);
-    buffer.unmap();
-    ImageData::from_rgba(width, height, rgba)
+
+    fn mapping(buffer: wgpu::Buffer, size: (u32, u32)) -> Self {
+        let (sender, mapped) = std::sync::mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+            // Le récepteur peut avoir disparu si on a déjà abandonné : rien à faire.
+            let _ = sender.send(result);
+        });
+        Self {
+            buffer,
+            size,
+            bgra: false,
+            mapped,
+        }
+    }
+
+    /// `true` quand [`Self::into_image`] peut être appelé. Ne bloque pas.
+    ///
+    /// # Errors
+    /// GPU perdu ou lecture impossible.
+    pub fn is_ready(&self, gpu: &GpuContext) -> Result<bool, RenderError> {
+        gpu.device
+            .poll(wgpu::PollType::Poll)
+            .map_err(|e| RenderError::Readback(e.to_string()))?;
+        match self.mapped.try_recv() {
+            Ok(result) => result
+                .map(|()| true)
+                .map_err(|e| RenderError::Readback(e.to_string())),
+            Err(std::sync::mpsc::TryRecvError::Empty) => Ok(false),
+            Err(e) => Err(RenderError::Readback(e.to_string())),
+        }
+    }
+
+    /// Les pixels, une fois la copie prête ([`Self::is_ready`]). Peut se faire dans un autre fil.
+    ///
+    /// # Errors
+    /// Copie pas encore prête, ou GPU perdu.
+    pub fn into_image(self) -> Result<ImageData, RenderError> {
+        let (width, height) = self.size;
+        let mapped = self
+            .buffer
+            .get_mapped_range(..)
+            .map_err(|e| RenderError::Readback(e.to_string()))?;
+        let row_bytes = (width * 4) as usize;
+        let mut rgba = Vec::with_capacity(row_bytes * height as usize);
+        for row in mapped
+            .chunks(padded_row(width) as usize)
+            .take(height as usize)
+        {
+            rgba.extend_from_slice(row.get(..row_bytes).unwrap_or(row));
+        }
+        drop(mapped);
+        self.buffer.unmap();
+        if self.bgra {
+            for pixel in rgba.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+        }
+        ImageData::from_rgba(width, height, rgba)
+    }
 }

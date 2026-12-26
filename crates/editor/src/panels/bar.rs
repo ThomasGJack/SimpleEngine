@@ -287,6 +287,14 @@ impl EditorUi {
                 self.players.open(state);
                 ui.close();
             }
+            if ui
+                .button("Serveur d'équipe…")
+                .on_hover_text("Les projets partagés avec ton équipe, sur ton propre serveur")
+                .clicked()
+            {
+                self.team.open = true;
+                ui.close();
+            }
             if ui.button("Collaboration…").clicked() {
                 self.collab.open = true;
                 ui.close();
@@ -346,6 +354,15 @@ impl EditorUi {
             }
             if ui.button("Qualité de l'image").clicked() {
                 self.run(PaletteAction::Quality, state);
+                ui.close();
+            }
+            let shot = format!("Capture d'écran   {}", self.prefs.shot.shortcut);
+            if ui.button(shot).clicked() {
+                self.run(PaletteAction::Shot, state);
+                ui.close();
+            }
+            if ui.button("Réglages des captures d'écran").clicked() {
+                self.run(PaletteAction::ShotSettings, state);
                 ui.close();
             }
             if ui.button("Montrer la charge des roues   F4").clicked() {
@@ -484,6 +501,7 @@ impl EditorUi {
             let start = ui.cursor().left();
             self.play_buttons(ui, state, width < 420.0);
             self.quality_menu(ui, state, tight);
+            self.shots_menu(ui, state);
             self.export_menu(ui, state);
             let used = ui.min_rect().right() - start;
             if after != Some(used) {

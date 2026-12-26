@@ -3339,6 +3339,10 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Un seul rayon d'ombre par rebond, partagé entre soleil, lampes et objets lumineux | Essayé, retiré | RTX, rue / verre / extérieur / salle des lampes : 11,8 / 9,4 / 3,5 / 9,5 ms contre 10,9 / 8,4 / 3,5 / 8,5 |
 | Globe de la lampe cherché d'abord ; roulette sur le reflet des vitres | Essayés en ultra, retirés | Aucun gain au-delà du bruit de mesure (0,25 ms). Le premier reste utile en « haute », dont le programme est différent |
 | Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
+| Moyenne des images à l'anticrénelage | Vue immobile : arrondie au hasard, juste en moyenne, avant d'être rangée en 16 bits. Vue en mouvement : non, le gain est infime et la traînée derrière une voiture montait un peu | La carte graphique arrondit toujours dans le même sens : une vue immobile de la pièce à fenêtre perdait 1,3 % de sa lumière (conteneur) |
+| Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
+| Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
+| Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
 
 ## Se déplacer dans la vue de l'éditeur — 2026-12-26
@@ -3410,3 +3414,52 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Revenir au jeu | Un clic dans la vue ou le même raccourci ; ce clic ne tire pas | Comme dans le jeu exporté |
 | Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
 | Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |
+
+## Serveur d'équipe (phase 221) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Données | Des fichiers JSON dans un seul dossier, sans base de données | Une équipe, ce sont quelques dizaines de comptes. Une sauvegarde est une archive que l'on peut ouvrir et lire |
+| Un seul programme à la fois | Fichier `serveur.lock` tenu par le serveur ; les commandes d'administration l'arrêtent puis le relancent | Deux programmes qui écrivent les mêmes comptes en perdraient |
+| Chiffrement | Un certificat propre au serveur, toujours là, dont l'empreinte est dans le lien d'invitation ; en plus, un certificat public automatique (Let's Encrypt), même pour une simple adresse IP | L'éditeur vérifie le serveur sans dépendre de personne. Le navigateur, lui, demande un certificat public pour ne pas afficher d'avertissement |
+| Cryptographie | `aws-lc-rs`, déjà livré avec l'éditeur | `rustls` abandonne son autre fournisseur, `ring` |
+| Programme Linux | Lié à musl, sans bibliothèque du système | Le même fichier marche sur Debian, Ubuntu, Fedora, Alpine |
+| Droits | Vérifiés par le serveur seul, à chaque demande. Un projet non partagé répond « inconnu » | Cacher un bouton ne protège rien, et le nom d'un projet peut être un secret |
+| IA | Au plus les droits de la personne, qui peut réduire à la lecture ou couper. Jamais les comptes, la sécurité ni le serveur | Une IA qui se trompe ne doit pas pouvoir enfermer l'équipe dehors |
+| Mot de passe et clé SSH | Aucun outil MCP n'en reçoit. L'assistant ouvre un terminal avec le `ssh` de la personne | Ce qui n'est pas lu ne peut pas fuir |
+| Double authentification | En option, sauf si un administrateur l'exige des administrateurs | Un débutant doit pouvoir commencer sans |
+| Commande d'installation | Le script est un fichier de chaque version publiée, avec l'archive et ses empreintes | Rien d'autre à héberger, et le script va avec la version qu'il installe |
+
+Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `argon2` (mots de passe), `instant-acme` (certificat public), `x509-parser` (date d'expiration), `qrcodegen` (code à scanner avec le téléphone), `sha1` (imposé par les applications de double authentification). Toutes en Rust.
+
+**Limites.** Le certificat public a été essayé avec un serveur d'essai de l'autorité (Pebble), pas encore avec Let's Encrypt. Un certificat pour une adresse IP dure six jours et se renouvelle seul : le port 443 doit rester ouvert.
+
+## Projet partagé (phase 222) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Rangement | Chaque contenu une seule fois, sous son empreinte ; une ligne d'historique par version | Un fichier déjà reçu ne repart jamais, une version tient en quelques octets, et une écriture coupée ne touche rien de ce qui existe |
+| Pas de `se_assets` ici | Le manifeste de la phase 12 reste celui du jeu en ligne ; `se_team::share` a le sien | Le premier distribue des assets, dans un sens. Ici tout le projet voyage, dans les deux sens, avec un auteur et des conflits |
+| Conflits | La première version reçue reste en place ; l'autre va dans `conflits/<date> <nom>/`, partagée elle aussi | Rien à choisir dans l'urgence, rien de perdu. Hors de `assets/` et `resources/` : le jeu ne charge pas un script en double |
+| Suppression contre modification | La modification l'emporte | Un fichier de trop se retire en un geste, un travail perdu non |
+| Versions | Tout l'envoi passe, ou rien ; revenir en arrière ajoute une version | Personne ne reçoit une moitié de changement, et l'on peut toujours revenir du retour |
+| Historique jamais effacé | Aucune purge automatique. Seuls les contenus que plus aucun projet ni aucune sauvegarde gardée ne cite partent, après 7 jours | Un projet sans son passé ne permet plus de revenir en arrière. Le prix : la place prise sur le disque du serveur |
+| Ce qui n'est pas partagé | Fichiers cachés (sauf `.gitignore` et `.gitattributes`), `dist/`, `target/`, fichiers temporaires, raccourcis | Propres à un PC ou refaits tout seuls ; certains réglages d'outils lancent des programmes à l'ouverture |
+| Secrets | Repérés au nom et au contenu, signalés avant l'envoi. Un `.zip` est ouvert par le serveur : ses secrets sont signalés avant d'entrer dans le projet, mais l'archive a déjà fait le trajet | Le navigateur ne sait pas ouvrir un `.zip` sans une bibliothèque de plus. Le dossier, lui, est vérifié sur place |
+| IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
+| Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
+| Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
+| 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
+| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
+| Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
+| Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
+| Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.

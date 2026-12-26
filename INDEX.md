@@ -38,6 +38,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `script_api` (paquet `se_script_api`) | Fonctions Luau physique, caméra, interface, navigation, réseau | 136 | Phase 136 faite |
 | `senses` (paquet `se_senses`) | Sens des PNJ : vue avec obstacles, ouïe en décibels, mémoire, recherche | 138 | Phase 138 faite |
 | `collab` (paquet `se_collab`) | Édition à plusieurs (humains + IA) | 58 | Phase 58 faite |
+| `team` (paquet `se_team`, binaire `se_team` avec la feature `server`) | Serveur d'équipe : comptes, rôles par projet, panneau web chiffré, fichiers et historique des projets, sauvegardes, installation en une commande | 221, 222 | Phases 221 et 222 faites |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) ; phase 14 : 7 outils pixel art ; phase 16 : `build_game`, `build_status` |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
 | `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
@@ -1643,6 +1644,8 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels::code` | `crates/editor/src/panels/code.rs` | `CodePanel` (`open`, `buffer`, `marked_lines`, `save_if_dirty` : avant Jouer et Exporter), `GitPanel`, `highlight` | Phase 58 : onglet « Code » (scripts .luau, coloration Luau Forge Doux, gouttière + numéros de ligne, clic dans la gouttière = point d'arrêt (`ScriptHost::set_breakpoint`), barre du débogueur : ligne arrêtée ▶, Continuer, Pas à pas, pile, auto-complétion Ctrl+Espace / « . », syntaxe vérifiée en direct, Ctrl+S = `Command::WriteFile`, tests Luau) et onglet « Git » (statut, diff, commit, historique) |
 | `panels::collab` | `crates/editor/src/panels/collab.rs` | `CollabWindow` | Phase 58 : fenêtre Fichier > Collaboration… (héberger, rejoindre avec jeton, présents humain / IA, sélection, nombre de modifications) ; la hiérarchie affiche qui a sélectionné quoi |
 | `collab` | `crates/editor/src/collab.rs` | `EditorState::collab_host` / `collab_join` / `collab_leave` / `collab_status` / `collab_watchers`, `DEFAULT_PORT` | Phase 58 : édition à plusieurs (`se_collab`) branchée sur l'historique de l'éditeur ; une image = envoyer les commandes locales, appliquer celles des autres, présence |
+| `team_files` | `crates/editor/src/team_files.rs` | `TeamFiles` (`TeamLink::files` : `progress`, `linked`, `stop`, `soon`, `report`, `last`, `history`), `EditorState` (`team_tick`, `team_examine`, `team_send`, `team_open`, `team_sync`, `team_ask`, `team_unlink`), `FILE_TOOLS`, `size_text` | Phase 222 : projet ouvert partagé avec l'équipe, échanges sur un autre fil, scène rechargée si elle a changé ailleurs |
+| `team` | `crates/editor/src/team.rs` | `TeamLink` (`EditorState::team` : `probe`, `enter`, `refresh`, `sign_out`, `poll`, `answer`, `saved`, `view`), `Ask`, `Entry`, `OpenTeam`, `InstallTarget`, `install_command`, `INSTALL_URL`, `ONLINE_TOOLS` | Phase 221 : lien avec le serveur d'équipe, sur d'autres fils ; jeton gardé dans le dossier de la personne. Fenêtre : `panels/team.rs` (`TeamWindow`, **Fichier > Serveur d'équipe…**) |
 | `game_mouse` | `crates/editor/src/game_mouse.rs` | `GameMouse` (`play`, `free`, `toggle`, `click`, `window_left`, `update`, `captured`, `waiting`, `game_has_input`), `FREE_KEY` ; `EditorState::game_wants_mouse` | À qui est la souris pendant l'essai : au jeu qui vise avec elle, rendue par Maj + ² ; test `crates/editor/tests/souris.rs` |
 | `game_view` (phase 171) | `crates/editor/src/game_view.rs` | `GameView` | Écrans d'un jeu de voiture pendant la lecture ; route refaite quand un point du circuit bouge |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `egui_view`, `generation`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
@@ -1672,6 +1675,8 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` (`open_window`), `WindowGfx` (`resize`, `paint`) | GPU partagé ; chaque fenêtre (principale ou panneau détaché, phase 57) a sa surface wgpu, son contexte egui-winit et son rendu egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
 | `quality` | `crates/editor/src/quality.rs` | `PreviewQuality`, `CHOICES`, `name`, `label`, `parse` ; `EditorState::quality`, `set_quality` | Qualité de la vue de la scène et de l'essai (menu de la barre d'outils, outil MCP `set_view_quality`), gardée dans `Prefs`. Rendu : `client::view_quality`. Test : `crates/editor/tests/qualite.rs` |
+| `shot` | `crates/editor/src/shot.rs` | `Shots`, `ShotSize`, `ShotPrefs`, `Shortcut`, `Taken`, `render_view` ; `EditorState::take_shot`, `shots_dir`, `ask_tool` | Phase 220 : captures d'écran de la vue et du jeu, écrites dans `captures/` par un autre fil. La fenêtre et l'éditeur sans fenêtre dessinent tous deux la vue par `render_view`. Outil MCP `capture_view`. Test : `crates/editor/tests/captures.rs` |
+| `panels::shots` | `crates/editor/src/panels/shots.rs` | `EditorUi::take_shot`, `shot_shortcut` | Phase 220 : menu des captures, choix du raccourci, aperçu après la capture |
 | `mcp_tools` | `crates/editor/src/mcp_tools.rs` | `editor_tool_defs` | Phase 42 : outils propres à l'éditeur `stop`, `select_entity`, `focus_view` (`EditorState::focus_request`), `clear_console`, phase 58 : `collab_host`, `collab_join` (`kind` human / ai), `collab_status`, `collab_leave` ; `run_tool` passe aussi par ces outils ; `run`/`step` par MCP mémorisent la scène comme Play ; phase 145 : `select_entities`, `get_selection`, `search_assets`, `place_assets`, `duplicate_entities`, `move_entities`, `drop_entities`, `group_entities`, `ungroup_entities`, `set_snap` |
 | `theme` | `crates/editor/src/theme.rs` | `color::*` (fonctions, selon le thème), `Palette` (`DARK`, `LIGHT`), `apply`, `follow`, `bold`, `shadow`, `panel_frame`, `section`, `pill`, `accent_button` | Thèmes sombre « Forge Doux » et clair, fondu de l'un à l'autre (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts/`) |
 | `prefs` | `crates/editor/src/prefs.rs` | `Prefs` (`file`, `load`, `save`, `light`), `Look`, `ZOOM` | Affichage de la personne : thème, simple ou complet, animations, taille (`affichage.json`) |
@@ -1766,6 +1771,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `tutorial_start`, `tutorial_status`, `tutorial_skip`, `tutorial_stop`, `create_scene`, `set_start_scene`, `add_script`, `run_built_game` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 109 |
 | `search_help` ; `tutorial_start` avec `guide` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 109 |
 | `list_journeys`, `run_journey` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 146 |
+| `capture_view` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 220 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
 | `profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check` | `crates/mcp/src/debug.rs` | 63 |
 | `translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`, `get_accessibility`, `set_accessibility` ; `screenshot` + `color_vision` | `crates/mcp/src/locale.rs` | 64 |
@@ -2524,6 +2530,27 @@ Client : `GameSource::apply_mods`, `start_mod_scripts`, `finish_mods`, `prepare_
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | (racine) | `crates/native_mods/src/lib.rs` | `load_native`, `warning`, `NativeMod` (`call`, champs `id`, `api_version`), `NativeWarning`, `NativeConsent` (`open`, `is_granted`, `grant`, `revoke`), `NativeError`, `NATIVE_API_VERSION`, `CONSENT_FILE` | DLL chargée seulement après l'accord du joueur (gardé par empreinte), ABI C `se_native_mod_api_version` / `se_native_mod_init` / `se_native_mod_call` ; exception à `unsafe` limitée à ce crate. Bibliothèque de test : `crates/native_mods/fixture`. **Validation** `crates/native_mods/tests/native.rs` |
+
+### team (`se_team`) — phases 221 et 222
+
+Sans la feature `server`, seulement le client (éditeur). Données dans un dossier : `equipe.toml`, `equipe.json`, `sessions.json`, `journal.jsonl`, `sauvegardes/`, `tls/`, `serveur.lock`.
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `lib` | `crates/team/src/lib.rs` | `TeamError`, `DEFAULT_PORT` (443), `INTERNAL_NAME`, `API_VERSION`, `ACTOR_HEADER` | Erreurs lisibles et constantes communes |
+| `client` | `crates/team/src/client.rs` | `ServerAddress`, `Invitation` (`parse`), `probe`, `readable_fingerprint`, `SavedConnection`, `TeamClient` (`connect`, `resume`, `for_ai`, `sign_in`, `accept`, `needs_code`, `get`, `call`, `send_bytes`, `fetch_lot`, `open_stream`, `address`) | Accès au serveur, certificat reconnu par son empreinte |
+| `roles` | `crates/team/src/roles.rs` | `Permission`, `Role` | Dix permissions, quatre rôles fournis, rôles sur mesure limités à des dossiers ou à des types de fichier |
+| `team` | `crates/team/src/team.rs` | `Team` (`open`, `peek`, `caller`, `require`, `require_edit`, comptes, rôles, projets, membres, journal), `Caller` | Toutes les règles : le panneau et l'éditeur n'en décident aucune |
+| `store`, `config` | `crates/team/src/{store,config}.rs` | `AiAccess`, `TeamConfig` | Fichiers sur le disque, écrits d'un bloc |
+| `share` | `crates/team/src/share.rs` | `FileRef`, `Files`, `Change`, `Commit`, `CHUNK`, `check_path`, `check_engine`, `ignored`, `suspect`, `hash_file`, `pack`, `unpack` | Règles des fichiers partagés, les mêmes pour le serveur, l'éditeur et l'import |
+| `sync` | `crates/team/src/sync.rs` | `Shared` (`send`, `receive`, `open`, `accept`, `sync`), `examine`, `linked`, `unlink`, `Options`, `Outcome`, `Progress`, `Report`, `CONFLICTS_DIR` | Copie d'un projet sur ce PC : échange de ce qui a changé, reprise, versions qui se croisent gardées |
+| `repo` | `crates/team/src/repo.rs` | `Version`, `Piece`, `Team` (`project_state`, `project_files`, `project_versions`, `uploads`, `receive`, `receive_lot`, `unpack_archive`, `commit`, `restore_version`, `name_version`, `clean_objects`) | Contenus rangés par empreinte et historique d'une ligne par version |
+| `secret`, `guard`, `totp` | `crates/team/src/{secret,guard,totp}.rs` | `Guard` | Argon2id et codes, blocage après des essais ratés, code du téléphone |
+| `backup` | `crates/team/src/backup.rs` | sauvegarde, restauration entière ou d'un projet, copie S3 | Une par jour, 14 gardées |
+| `tls`, `acme` | `crates/team/src/{tls,acme}.rs` | `fingerprint` | Certificat interne et certificat public automatique, IP comprise |
+| `server` | `crates/team/src/server.rs` | `TeamServer` (`start`, `addr`, `fingerprint`, `team`) | Panneau (`src/panel/`) et interface `/v1` en HTTPS |
+
+Programme : `se_team --donnees D servir | code | reinitialiser NOM | sauvegarder | sauvegardes | restaurer FICHIER | version`. Installation : `scripts/equipe.sh` ; archive : `scripts/package-equipe.sh`. Outils MCP (dans `crates/editor/src/mcp_tools.rs`) : `team_status`, `team_connect`, `team_install_command`, `team_history` (`read`), `team_project_create`, `team_project_send`, `team_project_open`, `team_sync`, `team_restore`, `team_version_name` (`scenes`). **Validation** : `crates/team/tests/permissions.rs` (chaque case du tableau, par des demandes directes), `crates/team/tests/serveur.rs` (invitations, blocages, sauvegarde et restauration), `crates/team/tests/projets.rs` (import, coupures, conflits, historique, sauvegarde complète), `crates/editor/tests/equipe.rs` (fenêtre et outils MCP avec un vrai serveur). Mode d'emploi : `docs/wiki/Creer-en-equipe.md`.
 
 ### creator (`se_creator`) — phase 164
 

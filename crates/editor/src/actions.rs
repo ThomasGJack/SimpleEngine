@@ -270,6 +270,61 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["search_assets"]),
     },
     EditorAction {
+        label: "Capture d'écran",
+        place: "vue de la scène et du jeu, Affichage, raccourci (F12)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Captures d'écran",
+        place: "barre d'outils (menu)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Réglages des captures d'écran",
+        place: "Affichage",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Prendre la capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Changer le raccourci",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Garder l'ancien",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier des captures",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier la dernière capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier l'image",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Fermer l'aperçu",
+        place: "aperçu d'une capture",
+        mcp: Mcp::UiOnly("disposition : ferme un message"),
+    },
+    EditorAction {
         label: "Qualité de l'image",
         place: "barre d'outils et Affichage : vue de la scène, essai",
         mcp: tools(&["set_view_quality"]),
@@ -1270,6 +1325,135 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(case) Réseau local",
         place: "Collaboration",
         mcp: tools(&["collab_host"]),
+    },
+    // Serveur d'équipe (phase 221)
+    EditorAction {
+        label: "Serveur d'équipe…",
+        place: "Fichier",
+        mcp: tools(&["team_connect", "team_status"]),
+    },
+    EditorAction {
+        label: "Rejoindre l'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne tape elle-même son mot de passe"),
+    },
+    EditorAction {
+        label: "Se connecter à l'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne tape elle-même son mot de passe"),
+    },
+    EditorAction {
+        label: "C'est bien mon serveur",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne reconnaît elle-même le serveur"),
+    },
+    EditorAction {
+        label: "Ce n'est pas lui",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne reconnaît elle-même le serveur"),
+    },
+    EditorAction {
+        label: "Quitter ce serveur d'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la connexion appartient à la personne"),
+    },
+    EditorAction {
+        label: "Relire les projets",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_status"]),
+    },
+    EditorAction {
+        label: "Ouvrir le panneau web",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_status"]),
+    },
+    // Projet partagé (phase 222)
+    EditorAction {
+        label: "Ouvrir ce projet",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_open"]),
+    },
+    EditorAction {
+        label: "Envoyer ce projet…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_send"]),
+    },
+    EditorAction {
+        label: "Envoyer à l'équipe",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_send"]),
+    },
+    EditorAction {
+        label: "Ne pas envoyer",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("disposition : referme la liste, rien n'a été envoyé"),
+    },
+    EditorAction {
+        label: "Envoyer quand même",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly(
+            "sécurité : seule la personne décide de partager un fichier qui ressemble à un secret",
+        ),
+    },
+    EditorAction {
+        label: "Arrêter l'échange",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne garde la main sur ses envois"),
+    },
+    EditorAction {
+        label: "Échanger maintenant",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_sync"]),
+    },
+    EditorAction {
+        label: "Historique du projet",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_history"]),
+    },
+    EditorAction {
+        label: "Garder ce nom",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_version_name"]),
+    },
+    EditorAction {
+        label: "Revenir à cette version…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_restore"]),
+    },
+    EditorAction {
+        label: "Oui, revenir à cette version",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_restore"]),
+    },
+    EditorAction {
+        label: "Revenir aux projets",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("disposition : referme l'historique"),
+    },
+    EditorAction {
+        label: "Ne plus partager ici",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : seule la personne retire son projet du partage"),
+    },
+    EditorAction {
+        label: "Créer un serveur d'équipe…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_install_command"]),
+    },
+    EditorAction {
+        label: "Copier la commande d'installation",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_install_command"]),
+    },
+    EditorAction {
+        label: "Installer par ssh",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : seule la personne lance une commande sur son serveur"),
+    },
+    EditorAction {
+        label: "J'ai déjà un accès",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_connect"]),
     },
     // Git (phase 58)
     EditorAction {

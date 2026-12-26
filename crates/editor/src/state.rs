@@ -201,6 +201,8 @@ pub struct EditorState {
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
     pub collab_token: Option<String>,
+    /// Phase 221 : lien avec le serveur d'équipe (voir [`crate::team`]).
+    pub team: crate::team::TeamLink,
     /// État de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
     /// différent de [`CommandHistory::state`] = modifications non enregistrées.
     saved_state: u64,
@@ -237,6 +239,8 @@ pub struct EditorState {
     /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
     /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
     pub machine: crate::guides::software::Machine,
+    /// Captures d'écran (phase 220).
+    pub shots: crate::shot::Shots,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -253,6 +257,9 @@ pub enum ObjectKind {
     /// Lumière ponctuelle 3D.
     Light,
 }
+
+/// Attente d'une réponse du serveur d'équipe par un appel interne.
+const ONLINE_ANSWER: Duration = Duration::from_secs(15);
 
 /// Intervalle par défaut de la sauvegarde automatique de la scène.
 pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
@@ -278,6 +285,9 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        let mcp_config_path = mcp_config_path.into();
+        // À côté de la configuration MCP : dans le dossier de la personne, jamais dans le projet.
+        let team_file = mcp_config_path.with_file_name(crate::team::CONNECTION_FILE);
         se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
@@ -355,7 +365,6 @@ impl EditorState {
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
         se_script::share_registry(&mut engine.world, &engine.registry);
-        let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let link_dir = mcp_config_path
             .parent()
@@ -399,6 +408,7 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
+            team: crate::team::TeamLink::new(team_file),
             saved_state: 0,
             outline: Outline::default(),
             outline_read: false,
@@ -416,6 +426,7 @@ impl EditorState {
             guide: None,
             machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
             link_dir,
+            shots: crate::shot::Shots::default(),
             local_match: None,
         };
         state.flush_game_messages();
@@ -848,7 +859,7 @@ impl EditorState {
     }
 
     /// La scène affichée n'est dans aucun fichier : elle reste « non enregistrée ».
-    fn mark_unsaved(&mut self) {
+    pub(crate) fn mark_unsaved(&mut self) {
         // Valeurs que la révision n'atteint jamais.
         self.saved_state = u64::MAX;
         self.autosaved_revision = u64::MAX;
@@ -965,6 +976,8 @@ impl EditorState {
         self.saved_state = self.history.state();
         self.autosaved_revision = self.history.revision();
         self.last_autosave = Instant::now();
+        // Phase 222 : ce qui vient d'être enregistré part chez l'équipe sans attendre.
+        self.team.files.soon();
     }
 
     /// Fichier de sauvegarde automatique de la scène ouverte (ou de la scène sans titre).
@@ -1286,6 +1299,7 @@ impl EditorState {
         self.update_tutorial();
         self.update_guide();
         self.follow_quality();
+        self.collect_shots();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1467,10 +1481,7 @@ impl EditorState {
         let Some(server) = &self.mcp else { return };
         let requests: Vec<_> = server.requests.try_iter().collect();
         for request in requests {
-            let Some(request) = self.handle_editor_tool(request) else {
-                continue;
-            };
-            self.dispatch_tool(request);
+            self.ask_tool(request);
         }
     }
 
@@ -1494,6 +1505,13 @@ impl EditorState {
             .get_resource_mut::<se_ecs::LightMeter>()
             .and_then(|mut m| m.read.remove(NAME))
             .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
+    }
+
+    /// Exécute la demande d'une IA. La réponse peut arriver quelques images plus tard.
+    pub fn ask_tool(&mut self, request: se_mcp::McpRequest) {
+        if let Some(request) = self.handle_editor_tool(request) {
+            self.dispatch_tool(request);
+        }
     }
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
@@ -1555,9 +1573,23 @@ impl EditorState {
         let (request, mut reply) = se_mcp::McpRequest::new("editeur", tool, args);
         // Outils propres à l'éditeur (sélection, collaboration…) d'abord.
         let Some(request) = self.handle_editor_tool(request) else {
-            return reply
-                .try_recv()
-                .unwrap_or_else(|_| Err(format!("outil « {tool} » sans réponse")));
+            let mut left = if crate::team::ONLINE_TOOLS.contains(&tool) {
+                ONLINE_ANSWER
+            } else {
+                Duration::ZERO
+            };
+            const STEP: Duration = Duration::from_millis(5);
+            loop {
+                match reply.try_recv() {
+                    Ok(answer) => return answer,
+                    // Le serveur d'équipe répond depuis un autre fil.
+                    Err(_) if !left.is_zero() && !reply.is_terminated() => {
+                        std::thread::sleep(STEP);
+                        left = left.saturating_sub(STEP);
+                    }
+                    Err(_) => return Err(format!("outil « {tool} » sans réponse")),
+                }
+            }
         };
         self.dispatch_tool(request);
         reply

@@ -1,0 +1,100 @@
+# Créer en équipe
+
+À la fin de cette page, ton équipe aura son propre serveur : un panneau web, un compte par personne, des droits réglés projet par projet, et les mêmes fichiers chez tout le monde.
+
+> [!NOTE]
+> Prévu pour la version 0.3. Le serveur gère aujourd'hui les comptes, les rôles, les sauvegardes, les fichiers des projets et leur historique. Voir les autres modifier la même scène en direct arrive dans l'étape suivante. D'ici là, la fenêtre **Collaboration** permet déjà de modifier une scène à plusieurs.
+
+## Installer le serveur
+
+Il te faut un serveur Linux 64 bits avec systemd (Debian, Ubuntu, Fedora…) et un accès administrateur. Connecte-toi dessus, puis lance :
+
+```bash
+curl -fsSL https://github.com/ThomasGJack/SimpleEngine/releases/latest/download/equipe.sh | sudo sh
+```
+
+Le script télécharge le programme, vérifie son empreinte, crée un utilisateur sans droits particuliers et ouvre le port du pare-feu. Il affiche ensuite un lien : ouvre-le dans un navigateur pour créer le compte administrateur.
+
+Depuis l'éditeur, **Fichier > Serveur d'équipe… > Créer un serveur d'équipe…** ouvre un terminal qui lance la même commande par ssh. SimpleEngine ne voit ni ta clé ni ton mot de passe.
+
+| Option | Effet |
+|---|---|
+| `--adresse equipe.exemple.fr` | Nom ou IP que l'équipe tapera. Par défaut, l'IP de la machine |
+| `--port 8443` | Autre port. Par défaut 443, ou 8443 s'il est pris |
+| `--desinstaller` | Retire le programme et garde les données |
+
+Une option s'ajoute après `sudo sh -s --`.
+
+**Le navigateur affiche un avertissement ?** Le serveur demande tout seul un certificat public gratuit. Il faut pour cela le port 443, ouvert sur Internet. Sans lui, la connexion reste chiffrée, et l'éditeur reconnaît le serveur à son empreinte.
+
+## Ajouter quelqu'un
+
+1. Dans le panneau, page **Comptes**, crée un compte. Le panneau donne un lien d'invitation, valable 48 heures et une seule fois.
+2. Envoie ce lien à la personne.
+3. Dans SimpleEngine, elle ouvre **Fichier > Serveur d'équipe…**, colle le lien et choisit son mot de passe.
+4. Dans le panneau, ouvre le projet et ajoute-la avec un rôle.
+
+Avec un compte existant, l'adresse, le port, le nom et le mot de passe suffisent. À la première connexion, l'éditeur montre l'empreinte du serveur : compare-la avec celle de la page **Serveur** du panneau.
+
+## Choisir les droits
+
+| Rôle | Ce qu'il permet |
+|---|---|
+| Chef de projet | Tout dans le projet, membres compris |
+| Développeur | Voir, jouer et modifier |
+| Testeur | Jouer, voir les images et signaler un bug |
+| Lecteur | Voir le projet, sans le modifier |
+
+La page **Rôles** en ajoute d'autres. Un rôle « Graphiste » peut par exemple modifier seulement `models/` et les images. Une personne ne voit que les projets partagés avec elle.
+
+## Partager un projet
+
+**Un projet qui est déjà sur ton PC** part de deux façons, pour le même résultat :
+
+- dans l'éditeur, **Fichier > Serveur d'équipe… > Envoyer ce projet…** ;
+- dans le panneau, **Importer un projet**, puis le dossier du projet ou une archive `.zip`.
+
+Avant l'envoi, tu vois ce qui part et ce qui reste : les fichiers cachés (dont `.git`), `dist/` et les fichiers temporaires ne sont jamais partagés. Un fichier qui ressemble à un secret (clé, mot de passe, jeton) est signalé et ne part que si tu le coches. Le dossier d'origine reste à sa place. Un projet du serveur qui a déjà des fichiers n'est jamais écrasé. Si la connexion coupe, l'envoi reprend où il en était.
+
+**Un projet de l'équipe** s'ouvre depuis la même fenêtre, avec **Ouvrir ce projet**. Ses fichiers arrivent dans ton dossier de projets.
+
+Ensuite, tu travailles comme d'habitude. À chaque enregistrement, et toutes les 15 secondes, seuls les fichiers changés s'échangent. Une scène ou un script ouvert avec des changements pas encore enregistrés n'est jamais remplacé sous tes yeux.
+
+| Situation | Ce qui se passe |
+|---|---|
+| Hors ligne | Tu continues sur ta copie. Tout part au retour du serveur |
+| Le même fichier a changé chez deux personnes | La version arrivée la première reste en place. L'autre est rangée dans `conflits/`, avec la date et le nom de son auteur, et tout le monde la reçoit |
+| Supprimé d'un côté, modifié de l'autre | La version modifiée reste |
+| Ton rôle ne permet pas de modifier un fichier | Ton changement reste sur ton PC, et la fenêtre le dit |
+| Ton éditeur n'a pas la version du projet | Le projet ne s'ouvre pas, et le message dit lequel mettre à jour. Un chef de projet passe le projet à la nouvelle version depuis le panneau |
+
+**Revenir en arrière :** **Historique du projet**, dans l'éditeur ou le panneau, dit qui a changé quoi. Une version peut recevoir un nom (« Démo du lundi »). Revenir à l'une d'elles crée une nouvelle version : rien n'est perdu. Le panneau remet aussi un seul fichier.
+
+## Et les IA ?
+
+L'IA de chacun a au plus les droits de sa personne. Dans **Mon compte**, tu peux la limiter à la lecture ou lui couper l'accès. Elle ne gère jamais les comptes ni le serveur. Ne lui donne pas ton mot de passe : elle n'en a pas besoin, et la fenêtre de l'éditeur suffit.
+
+Quelques phrases qui marchent dès que tu es connecté :
+
+- « Quels projets partage mon équipe ? » (`team_status`)
+- « Envoie ce projet à l'équipe. » (`team_project_send`) Elle te montre d'abord ce qui partirait. Un fichier qui ressemble à un secret, c'est toi qui décides, dans la fenêtre.
+- « Ouvre La forêt perdue. » (`team_project_open`)
+- « Envoie mon travail en disant que le pont est fini. » (`team_sync`)
+- « Qui a changé la scène du village ? Reviens à la version d'hier. » (`team_history`, `team_restore`, `team_version_name`)
+
+## Sauvegarder et restaurer
+
+Le serveur se sauvegarde chaque jour et garde 14 sauvegardes. La page **Serveur** en fait une de plus, en télécharge une, ou restaure tout ou un seul projet. Garde de temps en temps une copie téléchargée ailleurs que sur ce serveur : elle contient aussi tous les fichiers des projets et suffit à repartir sur une autre machine.
+
+Sur le serveur, en ligne de commande :
+
+| Commande | Effet |
+|---|---|
+| `sudo se_team code` | Nouveau lien pour créer le premier administrateur |
+| `sudo se_team reinitialiser Léa` | Lien pour choisir un nouveau mot de passe |
+| `sudo se_team sauvegarder` | Sauvegarde maintenant |
+| `sudo se_team restaurer FICHIER` | Restaure une sauvegarde, même sur un serveur neuf |
+
+Les données sont dans `/var/lib/simpleengine-equipe`.
+
+**Suite :** [Multijoueur](Multijoueur) · [Déployer un serveur de jeu](Deployer-un-serveur)

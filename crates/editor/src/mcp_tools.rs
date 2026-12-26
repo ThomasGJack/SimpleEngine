@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::journey::{BUILTIN, Journey, Step};
 use crate::orbit::Side;
 use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
+use crate::shot::ShotSize;
 use crate::state::{EditorState, PlayMode, Severity};
 
 fn object(properties: Value) -> Value {
@@ -87,6 +88,101 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             schema: object(json!({})),
             permission: Permission::Scenes,
             hints: ToolHints::SET.online(),
+        },
+        ToolDef {
+            name: "team_status",
+            description: "Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun. `files` : partage du projet ouvert, échange en cours et son avancement, dernier résultat (envoyés, reçus, conflits, gardés ici). Erreur si la personne n'est pas connectée.",
+            schema: object(json!({})),
+            permission: Permission::Read,
+            hints: ToolHints::READ.online(),
+        },
+        ToolDef {
+            name: "team_connect",
+            description: "Ouvre la fenêtre « Serveur d'équipe » de l'éditeur, remplie avec `link` : le lien d'invitation reçu, ou l'adresse du serveur (ex. 51.15.1.2:8443). La personne y tape elle-même son mot de passe : ne jamais le lui demander.",
+            schema: object(json!({ "link": { "type": "string" } })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "team_project_create",
+            description: "Crée un projet partagé sur le serveur d'équipe : `name`, `description`. Renvoie son identifiant. Demande un compte administrateur qui laisse tous ses droits à son IA.",
+            schema: json!({ "type": "object", "properties": {
+                "name": { "type": "string" },
+                "description": { "type": "string" }
+            }, "required": ["name"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_project_send",
+            description: "Partage le projet ouvert avec l'équipe, en deux temps. Sans `send` : dit ce qui partirait (fichiers, taille, laissés de côté, ressemblant à un secret), sans rien envoyer. Avec `send: true` : l'envoie dans le projet `name` du serveur (défaut : nom du projet), créé s'il n'existe pas, refusé s'il a déjà des fichiers. Un fichier qui ressemble à un secret bloque l'envoi : seule la personne peut décider, dans la fenêtre. Ensuite les changements s'échangent tout seuls.",
+            schema: object(json!({
+                "name": { "type": "string" },
+                "send": { "type": "boolean" }
+            })),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_project_open",
+            description: "Ouvre dans l'éditeur le projet `project` (identifiant ou nom, voir team_status) du serveur d'équipe. Ses fichiers arrivent dans un nouveau dossier de `parent` (défaut : dossier des projets) ; s'il est déjà sur ce PC, il se met à jour. Un gros projet continue après la réponse : suivre avec team_status.",
+            schema: json!({ "type": "object", "properties": {
+                "project": { "type": "string" },
+                "parent": { "type": "string" }
+            }, "required": ["project"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::SET.online(),
+        },
+        ToolDef {
+            name: "team_sync",
+            description: "Échange tout de suite les changements enregistrés du projet ouvert avec l'équipe (sinon : toutes les 15 s). `message` : phrase qui décrit le travail, gardée dans l'historique. Renvoie ce qui est parti, arrivé, ce qui reste ici et pourquoi, et les conflits : si un fichier a changé des deux côtés, celui de l'équipe est en place et le nôtre est gardé dans `my_version`.",
+            schema: object(json!({ "message": { "type": "string" } })),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_history",
+            description: "Versions du projet partagé, la plus récente d'abord : numéro, date (secondes Unix), auteur, IA ou non, message, nom, fichiers changés. `project` (défaut : projet ouvert), `path` pour un seul fichier, `limit` (défaut 20), `before` pour continuer plus loin.",
+            schema: object(json!({
+                "project": { "type": "string" },
+                "path": { "type": "string" },
+                "limit": { "type": "integer" },
+                "before": { "type": "integer" }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::READ.online(),
+        },
+        ToolDef {
+            name: "team_restore",
+            description: "Remet le projet partagé, ou seulement les fichiers `paths`, comme à la version `version`, pour toute l'équipe. C'est une nouvelle version : rien n'est perdu, et l'on peut revenir en avant. Demande la permission « revenir en arrière ».",
+            schema: json!({ "type": "object", "properties": {
+                "version": { "type": "integer" },
+                "paths": { "type": "array", "items": { "type": "string" } },
+                "project": { "type": "string" }
+            }, "required": ["version"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE.online(),
+        },
+        ToolDef {
+            name: "team_version_name",
+            description: "Donne le nom `name` à la version `version` du projet partagé, pour la retrouver (ex. « Démo du lundi »). Nom vide : le retire.",
+            schema: json!({ "type": "object", "properties": {
+                "version": { "type": "integer" },
+                "name": { "type": "string" },
+                "project": { "type": "string" }
+            }, "required": ["version", "name"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::SET.online(),
+        },
+        ToolDef {
+            name: "team_install_command",
+            description: "Commande qui installe un serveur d'équipe sur un serveur Linux. Avec `host` (IP ou nom) et `user` (défaut root) : la commande ssh complète, et l'assistant de l'éditeur s'ouvre rempli. C'est la personne qui la lance ; ne jamais demander sa clé SSH ni son mot de passe.",
+            schema: object(json!({
+                "host": { "type": "string" },
+                "user": { "type": "string" }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "restore_autosave",
@@ -260,6 +356,16 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             schema: object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 } })),
             permission: Permission::Read,
             hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "capture_view",
+            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée) et l'image (réduite à 1920 pixels de large au plus).",
+            schema: object(json!({
+                "size": { "type": "string", "enum": ["view", "1080p", "4k"] },
+                "with_editor": { "type": "boolean" }
+            })),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "list_journeys",
@@ -461,6 +567,22 @@ fn vector(args: &Map<String, Value>, key: &str) -> Result<Option<glam::DVec3>, S
         Some([x, y, z]) => Ok(Some(glam::DVec3::new(*x, *y, *z))),
         _ => Err(format!("« {key} » attend [x, y] ou [x, y, z], en mètres")),
     }
+}
+
+/// Taille demandée à `capture_view`, et toute la fenêtre ou non.
+fn asked_shot(args: &Map<String, Value>) -> Result<(ShotSize, bool), String> {
+    let with_editor = args.get("with_editor").and_then(Value::as_bool) == Some(true);
+    let size = match text(args, "size")? {
+        Some(size) => ShotSize::parse(size)?,
+        None => ShotSize::View,
+    };
+    if with_editor && size != ShotSize::View {
+        return Err(
+            "« with_editor » capture la fenêtre à sa taille : enlever « size » ou choisir view"
+                .to_owned(),
+        );
+    }
+    Ok((size, with_editor))
 }
 
 /// Un parcours demandé par `run_journey` est en cours.
@@ -960,6 +1082,32 @@ impl EditorState {
                     Err("aucune session de collaboration ouverte".into())
                 }
             }
+            "team_connect" => {
+                let link = args.get("link").and_then(Value::as_str);
+                self.team.open = Some(crate::team::OpenTeam {
+                    link: link.map(str::to_owned),
+                    install: None,
+                });
+                Ok("fenêtre « Serveur d'équipe » ouverte : la personne y tape son mot de passe. team_status dira quand elle est connectée".into())
+            }
+            "team_install_command" => {
+                let text = |k: &str| args.get(k).and_then(Value::as_str);
+                let command = match text("host") {
+                    None => crate::team::install_command(),
+                    Some(host) => {
+                        let user = text("user").unwrap_or("root");
+                        let command = crate::team::InstallTarget::new(user, host)?.command();
+                        self.team.open = Some(crate::team::OpenTeam {
+                            link: None,
+                            install: Some((user.to_owned(), host.to_owned())),
+                        });
+                        command
+                    }
+                };
+                Ok(format!(
+                    "{command}\nLa commande affiche ensuite le lien du panneau, où la personne crée le compte administrateur."
+                ))
+            }
             "restore_autosave" => {
                 // Celle d'un plantage, encore proposée, a pu être mise de côté.
                 let offered = self.autosave_offer.clone().filter(|p| p.exists());
@@ -1296,12 +1444,56 @@ impl EditorState {
             args,
             reply,
         } = request;
+        if tool == "capture_view" {
+            // La réponse part quand l'image est sur le disque.
+            let asked = understood.and_then(|()| asked_shot(&args));
+            let logged = match asked {
+                Ok((size, with_editor)) => {
+                    let send = move |result| {
+                        let _ = reply.send(result);
+                    };
+                    self.order_shot(size, with_editor, Some(Box::new(send)));
+                    Ok("capture demandée".to_owned())
+                }
+                Err(e) => {
+                    let _ = reply.send(Err(e.clone()));
+                    Err(e)
+                }
+            };
+            self.mcp_log
+                .push(&client, &tool, Value::Object(args), logged);
+            return None;
+        }
         if tool == "run_journey" {
             let started = self.run_journey(&args, move |result| {
                 let _ = reply.send(result);
             });
             self.mcp_log
                 .push(&client, &tool, Value::Object(args), started);
+            return None;
+        }
+        if crate::team::ONLINE_TOOLS.contains(&tool.as_str()) {
+            // La réponse arrive du serveur : l'éditeur ne l'attend pas.
+            let asked = match understood {
+                Ok(()) => {
+                    let send = move |result: Result<String, String>| {
+                        let _ = reply.send(result.map(|s| vec![se_mcp::ToolContent::Text(s)]));
+                    };
+                    if crate::team_files::FILE_TOOLS.contains(&tool.as_str()) {
+                        self.team_files_tool(&tool, &args, Box::new(send));
+                    } else {
+                        let files = self.team_files_json();
+                        self.team.answer(&tool, &args, files, send);
+                    }
+                    Ok("demandé au serveur d'équipe".to_owned())
+                }
+                Err(e) => {
+                    let _ = reply.send(Err(e.clone()));
+                    Err(e)
+                }
+            };
+            self.mcp_log
+                .push(&client, &tool, Value::Object(args), asked);
             return None;
         }
         let result = understood.and_then(|()| self.editor_tool(&tool, &args));

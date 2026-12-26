@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 810 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -221,6 +221,16 @@ Elle est produite à partir du moteur de la branche `main` : 810 outils, en 76 g
 | `collab_join` | scenes | Rejoint la session d'édition à plusieurs de `address` (ex. 192.168.1.20:7979) avec son `token` |
 | `collab_leave` | scenes | Quitte la session d'édition à plusieurs (l'hôte la ferme pour tous) |
 | `collab_status` | read | État de la session d'édition à plusieurs : hôte ou invité, adresse, jeton (hôte), éditeurs présents (nom, humain/IA, entité sélectionnée, nombre de modifications) |
+| `team_connect` | read | Ouvre la fenêtre « Serveur d'équipe » de l'éditeur, remplie avec `link` : le lien d'invitation reçu, ou l'adresse du serveur (ex. 51.15.1.2:8443) |
+| `team_history` | read | Versions du projet partagé, la plus récente d'abord : numéro, date (secondes Unix), auteur, IA ou non, message, nom, fichiers changés |
+| `team_install_command` | read | Commande qui installe un serveur d'équipe sur un serveur Linux |
+| `team_project_create` | scenes | Crée un projet partagé sur le serveur d'équipe : `name`, `description` |
+| `team_project_open` | scenes | Ouvre dans l'éditeur le projet `project` (identifiant ou nom, voir team_status) du serveur d'équipe |
+| `team_project_send` | scenes | Partage le projet ouvert avec l'équipe, en deux temps |
+| `team_restore` | scenes | Remet le projet partagé, ou seulement les fichiers `paths`, comme à la version `version`, pour toute l'équipe |
+| `team_status` | read | Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun |
+| `team_sync` | scenes | Échange tout de suite les changements enregistrés du projet ouvert avec l'équipe (sinon : toutes les 15 s) |
+| `team_version_name` | scenes | Donne le nom `name` à la version `version` du projet partagé, pour la retrouver (ex. « Démo du lundi ») |
 
 ## Communauté
 

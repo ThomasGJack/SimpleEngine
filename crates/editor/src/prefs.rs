@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::quality::PreviewQuality;
+use crate::shot::ShotPrefs;
 
 /// Thème voulu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -47,6 +48,8 @@ pub struct Prefs {
     pub zoom: f32,
     /// Qualité de l'image de la scène et de l'essai.
     pub quality: PreviewQuality,
+    /// Captures d'écran.
+    pub shot: ShotPrefs,
 }
 
 impl Default for Prefs {
@@ -58,6 +61,7 @@ impl Default for Prefs {
             motion: true,
             zoom: 1.0,
             quality: PreviewQuality::default(),
+            shot: ShotPrefs::default(),
         }
     }
 }
@@ -129,6 +133,11 @@ mod tests {
             quality: PreviewQuality {
                 scene: Some(se_ecs::RenderQuality::Low),
                 play: None,
+            },
+            shot: ShotPrefs {
+                size: crate::shot::ShotSize::UltraHd,
+                with_editor: false,
+                shortcut: crate::shot::Shortcut::parse("Ctrl+J").unwrap(),
             },
             ..Prefs::default()
         };

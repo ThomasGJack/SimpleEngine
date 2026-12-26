@@ -4,6 +4,8 @@
 #   - SimpleEngine-X.Y.Z-windows-x64.zip        la version portable (sert aussi aux mises à jour du hub)
 #   - SimpleEngine-X.Y.Z-linux-x64(.zip)         les mêmes pour Linux
 #   - SimpleEngine-X.Y.Z-sources.zip             le code source de la version
+#   - SimpleEngine-Equipe-X.Y.Z-linux-x64.tar.gz le serveur d'équipe
+#   - equipe.sh                                  son installation en une commande
 #   - SHA256SUMS.txt                             les empreintes, vérifiées par l'installeur
 # Le job Windows tourne sur le PC fixe (variable de dépôt `SE_RUNNER`, voir docs/ci.md) : seul un
 # tag posé par nous ou un lancement à la main démarre ce workflow, jamais une PR. PC éteint : annuler,
@@ -198,6 +200,10 @@ jobs:
           path: target/android-runtime
       - name: Installeur Linux
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
+      - name: Serveur d'équipe
+        run: |
+          sudo apt-get install -y musl-tools && rustup target add x86_64-unknown-linux-musl
+          ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
       - name: Se lance sur les Linux courants
         run: |
           for f in target/release/{editor,client,server,simpleengine-setup} target/dist/client; do
@@ -215,6 +221,8 @@ jobs:
           path: |
             dist/SimpleEngine-Setup-*-linux-x64
             dist/SimpleEngine-*-linux-x64.zip
+            dist/SimpleEngine-Equipe-*-linux-x64.tar.gz
+            dist/equipe.sh
 
   publish:
     needs: [meta, sources, windows, essai-windows, linux]

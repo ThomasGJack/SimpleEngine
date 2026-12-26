@@ -7,6 +7,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Une capture d'écran en un clic (phase 220).** Un bouton appareil photo sur la vue, ou F12, enregistre l'image de la scène sans la grille ni les panneaux. Pendant une partie, c'est l'image du jeu avec son interface, sans pause et sans perdre la souris. À la taille de la vue, en 1080p ou en 4K. Un aperçu propose d'ouvrir le dossier ou de copier l'image. Les fichiers vont dans `captures/`, à côté du projet, et ne partent pas avec le jeu exporté. Pour une IA : `capture_view`.
+- **Un serveur pour créer en équipe (phase 221, première partie).** Une commande l'installe sur un serveur Linux et affiche le lien d'un panneau web chiffré. On y crée les comptes par lien d'invitation, les projets, et le rôle de chacun projet par projet : chef de projet, développeur, testeur, lecteur, ou un rôle sur mesure limité à certains dossiers. Sauvegarde chaque jour, restauration entière ou d'un seul projet, mise à jour depuis le panneau.
+- **Rejoindre son équipe depuis l'éditeur** : **Fichier > Serveur d'équipe…**, coller le lien reçu, choisir un mot de passe. Un assistant aide à installer un serveur. Pour une IA : `team_status`, `team_connect`, `team_project_create`, `team_install_command`. Elle ne reçoit jamais de mot de passe, et chacun choisit ce que la sienne peut faire sur le serveur.
+- **Les mêmes fichiers chez toute l'équipe (phase 222).** « Envoyer ce projet… » dans l'éditeur, ou l'import d'un dossier ou d'un `.zip` dans le panneau, met un projet déjà commencé sur le serveur. Chacun l'ouvre depuis son éditeur, puis les changements s'échangent tout seuls, à chaque enregistrement. L'envoi montre d'abord ce qui part, signale les fichiers qui ressemblent à des secrets et reprend après une coupure. Hors ligne, on continue ; si deux personnes ont changé le même fichier, les deux versions sont gardées.
+- **L'historique d'un projet partagé** : qui a changé quoi, des versions que l'on nomme, et le retour en arrière sans rien perdre. Pour une IA : `team_project_send`, `team_project_open`, `team_sync`, `team_history`, `team_restore`, `team_version_name`.
 - **Un ciel plus rapide, même image** : le calcul des nuages déjà vus et des étoiles est allégé, de jour comme de nuit. L'eau, qui reflète les étoiles, se prépare aussi plus vite au lancement.
 - **Un nouveau jeu de course : la Coupe Cévenne.** Six breaks, deux tours, 2,5 km de route de montagne, un volant à conduite réaliste. `cargo run --release -p client -- --project demos/circuit-cevenne`.
 - **L'herbe suit les pentes et s'arrête au bord des routes.** `GrassField` accepte une carte du sol (`ground` : une image qui donne la hauteur et la place de l'herbe). Rien n'est calculé là où rien ne pousse.
@@ -140,6 +145,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Lumière ultra : un métal mat n'est plus trop clair.** Une partie de sa lumière directe était comptée deux fois (6 % de trop sur une boule d'acier brossé).
+- **Lumière ultra : une pièce qu'on regarde sans bouger ne s'assombrit plus.** L'image perdait un peu plus de 1 % de sa lumière en quelques secondes, à cause d'un arrondi répété.
+- **L'annonce d'une nouvelle version se lit normalement.** L'accueil affichait la première ligne des notes telle quelle, avec ses signes de mise en forme. Il montre maintenant la première vraie phrase, sans Markdown.
 - **La 3D demande moins de travail aux téléphones.** Sur un Galaxy S22, Circuit passe de 42 à 58 images par seconde et Arène de 53 à 58. Elle se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. Si le téléphone ralentit ou chauffe, la qualité baisse toute seule, puis remonte. `render_scale` et `budget` dans les `RenderSettings` de la scène changent ces choix.
 - **Exemple Circuit :** la voiture qui sort du terrain revient au départ, et la consigne parle du manche quand on joue au doigt.
 - **Le compteur d'images ne cache plus le haut du jeu.** Il s'affiche en bas, au centre, et le journal du téléphone donne le temps de chaque étape de la 3D.
