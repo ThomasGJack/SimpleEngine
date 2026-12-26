@@ -22,7 +22,7 @@ const BEND: f32 = 0.8;
 const SMOOTH: usize = 4;
 /// Un niveau sert dès que ses rubans font moins de tant de pixels, au seuil ordinaire : plus
 /// fins qu'un pixel, ils scintilleraient.
-const THIN: f32 = 1.7;
+const THIN: f32 = 2.4;
 /// Os d'une chevelure souple : la tête, puis les pointes.
 pub const HAIR_BONES: [&str; 2] = ["tete", "pointes"];
 
