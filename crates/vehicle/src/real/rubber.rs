@@ -409,6 +409,9 @@ const BULGE_HEIGHT: f32 = 12.0;
 /// Flanc (part du rayon) écrasé contre la jante : au-delà, un trottoir ou un trou coupe des fils.
 const SIDEWALL: f32 = 0.27;
 
+/// Charge, en multiple de celle au repos, à partir de laquelle un appui est un choc.
+const SHOCK: f32 = 2.0;
+
 /// Charge (N) qui pince le flanc entre la jante et l'obstacle, à `pressure` bars.
 #[must_use]
 pub fn pinch_load(pressure: f32, radius: f32) -> f32 {
@@ -467,7 +470,8 @@ impl Rubber {
                 .saturating_add(units(f64::from(depth)))
                 .min(u32::MAX - 1);
         }
-        let pinch = e.peak / pinch_load(pressure, radius);
+        // Il faut un choc : un pneu mou qui porte seulement la voiture n'a pas de fil coupé.
+        let pinch = e.peak / pinch_load(pressure, radius).max(SHOCK * e.rest);
         if pinch > 1.0 {
             let hurt = (200.0 * (pinch - 1.0) + 40.0).min(255.0) as u8;
             self.bulge[wheel] = self.bulge[wheel].saturating_add(hurt);
@@ -567,5 +571,20 @@ mod tests {
         assert!(r.bulge[1] > 0 && r.shake(1, 40.0).0 > 1.0);
         let ends = (0..4).any(|_| r.age(&p, 1, (20.0, 1.0, false), &hit, 0.05).1 == End::Burst);
         assert!(ends, "{r:?}");
+    }
+
+    #[test]
+    fn a_parked_car_on_a_flat_tyre_gets_no_bulge() {
+        let p = RealCarParams::default();
+        let parked = Effort {
+            peak: 3600.0,
+            rest: 3500.0,
+            ..Effort::default()
+        };
+        let mut r = Rubber::default();
+        for _ in 0..20 {
+            assert_eq!(r.age(&p, 0, (20.0, 0.0, false), &parked, 0.05).1, End::None);
+        }
+        assert_eq!(r.bulge[0], 0);
     }
 }

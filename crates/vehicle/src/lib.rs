@@ -131,5 +131,5 @@ pub use systems::{
     REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
     replicate_vehicles, vehicle_step_system,
 };
-pub use wheels::{WHEEL_LABELS, WheelReport, WheelView, Wheels, compare_to_reference};
+pub use wheels::{WHEEL_LABELS, WheelReport, WheelView, Wheels, compare_to_reference, felt_shake};
 pub use workshop::{Design, PartKind};
