@@ -3266,3 +3266,13 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Flèches | Déplacent l'objet choisi ; sans objet, elles déplacent la vue si la souris est dessus | Se promener sans souris, sans changer l'ancien usage |
 | Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
 | Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |
+
+## Souris pendant l'essai d'un jeu — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand le jeu prend la souris | Quand il la demande (`capture_mouse` ou `input.capture_mouse`), même règle que le jeu exporté | Un jeu au curseur garde son curseur, et l'essai montre ce que verra le joueur |
+| Raccourci | Maj + touche à gauche du 1, par sa place | « ² » en AZERTY, « ` » en QWERTY : même geste |
+| Revenir au jeu | Un clic dans la vue ou le même raccourci ; ce clic ne tire pas | Comme dans le jeu exporté |
+| Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
+| Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |

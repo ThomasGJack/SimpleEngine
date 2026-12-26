@@ -9,6 +9,7 @@ pub mod actions;
 pub mod asset_watch;
 pub mod collab;
 pub mod fx;
+pub mod game_mouse;
 pub mod game_view;
 pub mod gfx;
 pub mod guides;

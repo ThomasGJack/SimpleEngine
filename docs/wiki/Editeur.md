@@ -127,6 +127,8 @@ Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'
 
 **Jouer** (F5) lance le jeu dans la vue. Quand la souris est dessus, le clavier commande le jeu ; F5 l'arrête. **Pause** fige la partie et **Avancer d'un pas** avance d'un seul pas de 50 ms. **Arrêter** remet la scène exactement comme avant : rien de ce qui se passe pendant la partie n'abîme ton travail.
 
+Un jeu qui tourne sa caméra à la souris (`capture_mouse`, voir [Commandes et manettes](Commandes-et-manettes)) la prend dès le lancement : elle est cachée et reste dans la vue. **Maj+²**, la touche à gauche du 1, te la rend sans arrêter la partie ; un clic dans le jeu la lui redonne. Un menu ouvert, une pause ou une autre fenêtre la rendent aussi. Un jeu qui se joue au curseur garde son curseur.
+
 ### Jouer à plusieurs
 
 Quand le projet a une section `[multiplayer]`, la barre d'outils affiche **Jouer à plusieurs**. L'éditeur enregistre la scène, lance un serveur sur ton ordinateur et ouvre deux fenêtres de jeu reliées à lui. **Arrêter la partie** ferme le tout.
@@ -163,6 +165,7 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 | Ctrl+S | Enregistrer la scène |
 | Ctrl+Z / Ctrl+Y | Annuler / rétablir |
 | F5 / Maj+F5 | Lancer / arrêter |
+| Maj+² (la touche à gauche du 1) | Reprendre la souris au jeu, ou la lui rendre |
 | A, Z, E, R (clavier AZERTY) | Outils Sélection, Déplacer, Tourner, Échelle |
 | Q, W, E, R (clavier QWERTY) | Les mêmes outils |
 | Flèches | Déplacer, tourner ou redimensionner petit à petit |
