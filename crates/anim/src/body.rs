@@ -329,6 +329,11 @@ fn resolve(world: &mut World, id: u64, authority: bool) -> Option<Entity> {
     found
 }
 
+/// Entité citée par le composant d'une autre ; `authority` : ce monde est celui de la machine qui décide.
+pub fn cited_entity(world: &mut World, id: u64, authority: bool) -> Option<Entity> {
+    resolve(world, id, authority)
+}
+
 /// `true` si l'entité a un geste demandé ou en cours.
 pub(crate) type HasBody = Or<(With<Reach>, With<LookAt>, With<BodyState>)>;
 

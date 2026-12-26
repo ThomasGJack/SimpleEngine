@@ -46,6 +46,23 @@ impl Nature {
     }
 }
 
+/// Plis d'expression (phase 200), chacun de 0 (peau lisse) à 1 (muscle à fond).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Folds {
+    /// Lignes en travers du front : sourcils levés.
+    pub forehead: f32,
+    /// Lignes droites entre les sourcils froncés.
+    pub frown: f32,
+    /// Pattes d'oie : joues levées, paupières serrées.
+    pub eyes: f32,
+    /// Sillons du nez aux coins des lèvres : sourire, dégoût.
+    pub cheeks: f32,
+    /// Plis du nez.
+    pub nose: f32,
+    /// Menton grenu.
+    pub chin: f32,
+}
+
 /// Aspect vivant d'une instance ([`crate::Frame3d::living`]). Les couleurs sont en RVB linéaire.
 /// La teinte de la peau est celle de l'instance.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -106,6 +123,10 @@ pub struct LivingLook {
     pub rooted: f32,
     /// Ouverture de la bouche (0 à 1) : lumière qui atteint les dents.
     pub mouth: f32,
+    /// Plis que creuse l'expression (0 à 1).
+    pub folds: Folds,
+    /// Sang que l'émotion amène au visage : 1 rouge, -1 pâle.
+    pub blood: f32,
 }
 
 impl Default for LivingLook {
@@ -141,12 +162,14 @@ impl Default for LivingLook {
             fibers: 120.0,
             rooted: 0.0,
             mouth: 0.0,
+            folds: Folds::default(),
+            blood: 0.0,
         }
     }
 }
 
 /// Lignes lues par `living_row`.
-pub(crate) const LIVING_ROWS: usize = 13;
+pub(crate) const LIVING_ROWS: usize = 14;
 /// Entrées du tampon des matériaux d'instance : l'annonce, puis les lignes.
 /// Rapports de teinte : tache de rousseur, afflux de sang.
 type Pigments = ([f32; 3], [f32; 3]);
@@ -203,6 +226,7 @@ impl LivingLook {
     /// Lignes lues par `living_row`.
     pub(crate) fn rows(&self) -> [[f32; 4]; LIVING_ROWS] {
         let with = |[r, g, b]: [f32; 3], w: f32| [r, g, b, w];
+        let f = self.folds;
         [
             with(self.spread.map(|s| s.max(1e-6)), self.oil),
             [self.sweat, self.pores, self.wrinkles, self.seed],
@@ -221,7 +245,11 @@ impl LivingLook {
                 self.fibers,
                 self.rooted,
             ],
-            [self.mouth.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
+            [self.mouth, f.forehead, f.frown, f.eyes].map(|v| v.clamp(0.0, 1.0)),
+            with(
+                [f.cheeks, f.nose, f.chin].map(|v| v.clamp(0.0, 1.0)),
+                self.blood.clamp(-1.0, 1.0),
+            ),
         ]
     }
 

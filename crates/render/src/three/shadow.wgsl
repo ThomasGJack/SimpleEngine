@@ -74,9 +74,9 @@ fn vs_shadow_skinned(in: VertexIn, skin: SkinIn) -> @builtin(position) vec4<f32>
 // Blend shapes d'un maillage : mêmes données que dans pbr.wgsl. Sans elles, l'ombre d'un visage
 // était celle d'un autre visage, et le menton ou la bouche se faisaient de l'ombre à eux-mêmes.
 struct MorphInfo {
-    // x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    // x : nombre de sommets ; y : nombre de formes qui touchent ce maillage.
     counts: vec4<u32>,
-    // Indice du poids de chaque blend shape du maillage.
+    // Place dans `morph_deltas` de chaque forme du modèle, plus un ; 0 : elle ne touche pas ce maillage.
     map: array<vec4<u32>, 16>,
 };
 @group(1) @binding(0) var<uniform> morph: MorphInfo;
@@ -84,10 +84,14 @@ struct MorphInfo {
 
 fn morphed(in: VertexIn, vertex: u32) -> VertexIn {
     var out = in;
-    for (var t = 0u; t < morph.counts.y; t++) {
-        let w = morph_weights[in.joint_info.y + morph.map[t / 4u][t % 4u]];
-        if w != 0.0 {
-            out.position += morph_deltas[(t * morph.counts.x + vertex) * 2u].xyz * w;
+    let base = in.joint_info.y;
+    let moving = u32(morph_weights[base]);
+    for (var k = 0u; k < moving; k++) {
+        let shape = u32(morph_weights[base + 1u + 2u * k]);
+        let place = morph.map[shape / 4u][shape % 4u];
+        if place != 0u {
+            let i = ((place - 1u) * morph.counts.x + vertex) * 2u;
+            out.position += morph_deltas[i].xyz * morph_weights[base + 2u + 2u * k];
         }
     }
     return out;

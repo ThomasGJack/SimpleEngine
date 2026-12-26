@@ -36,6 +36,7 @@ mod deploy;
 mod destruction;
 mod detail;
 mod electric;
+mod face;
 mod fidelity;
 mod gas;
 mod heat;
@@ -481,6 +482,8 @@ pub struct EditorUi {
     pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub body: body::BodySection,
+    /// Section « Visage » d'un personnage (phase 200).
+    pub face: face::FaceSection,
     /// Tenue en cours de réglage.
     pub clothes: clothes::ClothesSection,
     pub brain: BrainPanel,
@@ -640,6 +643,7 @@ impl Default for EditorUi {
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
             body: body::BodySection::default(),
+            face: face::FaceSection::default(),
             clothes: clothes::ClothesSection::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
@@ -2154,6 +2158,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.photo_ui(ui, id, entity);
         self.body_ui(ui, id, entity);
+        self.face_ui(ui, id, entity);
         self.clothes_offer(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);

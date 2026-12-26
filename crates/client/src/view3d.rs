@@ -48,6 +48,8 @@ pub struct SceneModels {
     pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Cordes, câbles et chaînes de l'image précédente (phase 205).
     ropes: crate::rope_view::RopeViews,
+    /// Regards et paroles en cours (phase 200).
+    faces: crate::face_view::Faces,
     /// Œil (depuis l'origine de l'image) imposé par une capture, à la place de la caméra de la scène.
     watched_from: Option<Vec3>,
     /// Boîtes à relever dans la prochaine image isolée, par entité (phase 186, luxmètre).
@@ -637,6 +639,7 @@ impl SceneModels {
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ropes: crate::rope_view::RopeViews::default(),
+            faces: crate::face_view::Faces::default(),
             watched_from: None,
             boxes: BTreeMap::new(),
             ground: crate::ground_view::GroundViews::default(),
@@ -1413,10 +1416,11 @@ impl Scene3d {
         self.morph_weights.clear();
         errors.extend(crate::character_view::resolve_characters(
             renderer,
-            &self.characters,
+            &mut self.characters,
             &mut self.instances,
             &mut self.joint_palette,
             &mut self.morph_weights,
+            self.instant,
         ));
         if errors.is_empty() {
             Ok(())
@@ -2628,6 +2632,27 @@ where
             light_found = true;
             scene.light = se_look::sun(light);
         }
+    }
+    if !scene.characters.is_empty() {
+        let online = world.contains_resource::<crate::flag_view::DisplayClock>();
+        let targets = crate::face_view::looked_at(world, &scene.characters, origin, online);
+        let bodies: Vec<glam::Mat4> = (scene.characters.iter())
+            .map(|s| {
+                scene
+                    .instances
+                    .get(s.first)
+                    .map_or(glam::Mat4::IDENTITY, |i| i.transform)
+            })
+            .collect();
+        let moment = crate::face_view::Moment {
+            now: scene.instant,
+            ahead: alpha.clamp(0.0, 1.0) * step,
+            eye: (models.watched_from).or(scene.camera.map(|c| c.position)),
+            online,
+        };
+        models
+            .faces
+            .animate(world, (&mut scene.characters, &bodies), &targets, moment);
     }
     // L'œil n'est connu qu'une fois la caméra trouvée, sauf si une capture impose le sien.
     let eye = (models.watched_from)

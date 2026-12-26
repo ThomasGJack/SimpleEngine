@@ -298,6 +298,23 @@ pub fn talk_ask(
     player: EntityId,
     text: &str,
 ) -> Result<TalkAnswer, String> {
+    let answer = answer(world, npc, player, text)?;
+    // Le visage suit la réponse, sans rien animer (phase 200).
+    if let Ok(entity) = entity_by_id(world, npc)
+        && !answer.text.is_empty()
+    {
+        se_character::say(world, entity, &se_character::Line::new(&answer.text))?;
+    }
+    Ok(answer)
+}
+
+/// Réponse du PNJ, sans son visage.
+fn answer(
+    world: &mut World,
+    npc: EntityId,
+    player: EntityId,
+    text: &str,
+) -> Result<TalkAnswer, String> {
     let entity = entity_by_id(world, npc).map_err(|_| entity_error(world, npc))?;
     let Some(mut talk) = world.entity(entity).get::<TalkNpc>().cloned() else {
         return Err(format!(

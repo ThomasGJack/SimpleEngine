@@ -551,9 +551,8 @@ const SERVER_ONLY: &[&str] = &[
     "Wildfire",
     "WorldObject",
     "Zone",
-    // Lèvres et visage capturés : rien ne les fait encore parler sur un serveur.
+    // Le visage filmé d'un joueur ne quitte jamais sa machine.
     "FaceCapture",
-    "LipSync",
     // Eau, gouttes et terrain creusé : envoyés par leur propre flux (`se_liquid::stream`).
     "FlowField",
     "GroundBed",

@@ -27,6 +27,13 @@ pub struct FaceAsk<'a> {
     pub mood: [f32; 8],
     /// Elle regarde quelqu'un.
     pub someone: bool,
+    /// Bouche d'une simple enveloppe sonore, dans l'ordre de [`crate::MOUTH_MORPHS`], quand il n'y a
+    /// pas de texte.
+    pub mouth: Option<[f32; 5]>,
+    /// Muscles lus par Miroir : ils remplacent les autres.
+    pub capture: &'a [(Muscle, f32)],
+    /// Image arrêtée (aperçu, portrait) : ni clignement, ni regard qui erre.
+    pub still: bool,
 }
 
 /// Visage à un instant.
@@ -144,8 +151,20 @@ impl FacePose {
         if let Some((speech, t)) = ask.speech {
             out.talk(speech, t, ask.asks);
         }
-        out.eyes(ask, activity, levels[Emotion::Tired as usize]);
-        out.breathe(ask);
+        if let Some([jaw, round, spread, closed, teeth]) = ask.mouth {
+            out.add(Muscle::Jaw, jaw * TALK_JAW);
+            out.add(Muscle::Round, round);
+            out.add(Muscle::Stretch, spread * 0.55);
+            out.raise(Muscle::Press, closed);
+            out.add(Muscle::Teeth, teeth);
+        }
+        if !ask.still {
+            out.eyes(ask, activity, levels[Emotion::Tired as usize]);
+            out.breathe(ask);
+        }
+        for (muscle, value) in ask.capture {
+            out.weights[*muscle as usize] = *value;
+        }
         out.finish();
         out
     }
@@ -265,16 +284,6 @@ impl FacePose {
             let w = &mut self.weights[wide as usize];
             *w = w.max(up);
         }
-        self.finish();
-    }
-
-    /// Ajoute une capture (bouche, sourire, paupières, puis les autres muscles qu'elle connaît).
-    pub fn blend(&mut self, muscle: Muscle, value: f32) {
-        self.weights[muscle as usize] = value.clamp(0.0, 1.0);
-    }
-
-    /// Recalcule les commandes déduites après des changements à la main.
-    pub fn settle(&mut self) {
         self.finish();
     }
 

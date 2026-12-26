@@ -5828,6 +5828,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "se_character",
  "se_command",
  "se_core",
  "se_detail",
@@ -6242,6 +6243,7 @@ version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_brain",
+ "se_character",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6880,6 +6882,7 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_building",
+ "se_character",
  "se_cine",
  "se_command",
  "se_core",

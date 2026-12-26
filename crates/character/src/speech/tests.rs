@@ -160,3 +160,28 @@ fn alignment_finds_the_sounds_of_the_trial_voice() {
         found.confidence
     );
 }
+
+#[test]
+fn a_late_voice_is_measured_late() {
+    let speech = Speech::of(
+        "Papa m'a promis une belle pomme et un bon pain.",
+        Some(Language::French),
+        1.0,
+    );
+    let rate = 24_000;
+    let voice = trial_voice(&speech, Voice::default(), rate);
+    let closed = |t: f32| speech.mouth_at(t).0[Mouth::CLOSED];
+    let there = sync::offsets(&speech, &voice, rate, 60.0, closed);
+    assert!(there.len() >= 8, "{there:?}");
+    assert!(there.iter().all(sync::Offset::holds), "{there:?}");
+    let mean = |all: &[sync::Offset]| {
+        all.iter().map(sync::Offset::sound_late).sum::<f32>() / all.len() as f32
+    };
+    // La même voix, 100 ms plus tard.
+    let late: Vec<f32> = std::iter::repeat_n(0.0, rate as usize / 10)
+        .chain(voice)
+        .collect();
+    let moved = sync::offsets(&speech, &late, rate, 60.0, closed);
+    let gap = mean(&moved) - mean(&there);
+    assert!((gap - 0.1).abs() < 0.03, "{gap}");
+}

@@ -294,7 +294,8 @@ impl LipSync {
         if let Some(speech) = self.speech() {
             let m = speech.mouth_at(time).0;
             return [
-                m[Mouth::JAW],
+                // Lèvres jointes : la bouche n'est pas ouverte, même si la mâchoire l'est un peu.
+                m[Mouth::JAW] * (1.0 - m[Mouth::CLOSED]),
                 m[Mouth::ROUND],
                 m[Mouth::SPREAD],
                 m[Mouth::CLOSED],

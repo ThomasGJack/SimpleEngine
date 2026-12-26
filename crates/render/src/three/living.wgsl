@@ -15,7 +15,8 @@
 // 10 : absorption d'un cheveu (1 / rayon) ; w, largeur du premier reflet (radians) ;
 // 11 : inclinaison des écailles (radians), rugosité autour du cheveu, mèches croisées par mètre de
 //   chevelure ; w, racines vues entre les mèches ;
-// 12 : ouverture de la bouche.
+// 12 : ouverture de la bouche ; plis du front, entre les sourcils, au coin des yeux ;
+// 13 : sillons du nez aux lèvres, plis du nez, menton ; w, sang amené par l'émotion (-1 à 1).
 
 const LIVING_SKIN: u32 = 1u;
 const LIVING_EYE: u32 = 2u;
@@ -133,6 +134,90 @@ fn living_edge(d: f32, w: f32) -> f32 {
     return 1.0 - smoothstep(0.0, w, d);
 }
 
+// Creux d'une ligne de peau à la distance `d` (m) de son fond, large de `w` : pente dans le sens de
+// `d`, puis ombre.
+fn living_crease(d: f32, w: f32) -> vec2<f32> {
+    let x = d / w;
+    let hollow = exp(-x * x);
+    return vec2<f32>(x * hollow, hollow);
+}
+
+// Du bord du nez à l'extérieur du coin des lèvres : départ, et direction en travers du pli (5,045 cm).
+const CHEEK_FOLD_TOP: vec2<f32> = vec2<f32>(0.0195, 1.6405);
+const CHEEK_FOLD_ACROSS: vec2<f32> = vec2<f32>(0.94152, 0.33696);
+
+// Plis d'expression au point `p` de la tête au repos : pente du relief, et ombre au fond du pli.
+// Les places sont celles de la tête du catalogue, en mètres, gauche et droite confondues.
+fn living_folds(p: vec3<f32>, fine: f32) -> vec4<f32> {
+    let upper = living_row(12u);
+    let lower = living_row(13u);
+    if upper.y + upper.z + upper.w + lower.x + lower.y + lower.z < 0.01 || p.z < 0.02 {
+        return vec4<f32>(0.0);
+    }
+    let q = vec2<f32>(abs(p.x), p.y);
+    let side = select(-1.0, 1.0, p.x > 0.0);
+    // Un pli plus fin qu'un pixel s'étale et s'efface.
+    let wide = max(0.0011, fine * 0.8);
+    let part = 0.0011 / wide;
+    let wave = living_noise(p * 55.0) - 0.5;
+    var slope = vec3<f32>(0.0);
+    var dark = 0.0;
+    // Front : quatre lignes en travers, qui ondulent et s'arrêtent avant les tempes.
+    let brow = upper.y * smoothstep(1.700, 1.709, q.y) * (1.0 - smoothstep(1.738, 1.750, q.y))
+        * (1.0 - smoothstep(0.030, 0.052, q.x));
+    if brow > 0.0 {
+        let y = (q.y - 1.708 + 0.004 * wave + 0.12 * q.x * q.x / 0.05) / 0.0098;
+        let c = living_crease((fract(y) - 0.5) * 0.0098, wide * 1.25);
+        slope.y += c.x * brow * 0.55;
+        dark += c.y * brow * 0.30;
+    }
+    // Entre les sourcils : deux lignes droites.
+    let frown = upper.z * smoothstep(1.674, 1.683, q.y) * (1.0 - smoothstep(1.700, 1.712, q.y));
+    if frown > 0.0 {
+        let c = living_crease(q.x - 0.0062 - 0.10 * (q.y - 1.685) + 0.0015 * wave, wide * 1.2);
+        slope.x += side * c.x * frown * 0.75;
+        dark += c.y * frown * 0.42;
+    }
+    // Coin de l'œil : lignes en éventail.
+    let from_eye = q - vec2<f32>(0.0465, 1.6655);
+    let r = length(from_eye);
+    let crow = upper.w * smoothstep(0.003, 0.007, r) * (1.0 - smoothstep(0.014, 0.024, r))
+        * smoothstep(0.0, 0.004, from_eye.x);
+    if crow > 0.0 {
+        let turn = atan2(from_eye.y, max(from_eye.x, 1e-5)) / 0.40 + 0.6 * wave;
+        let c = living_crease((fract(turn) - 0.5) * 0.40 * r, wide * 0.8);
+        let across = vec2<f32>(-from_eye.y, from_eye.x) / max(r, 1e-5);
+        slope += vec3<f32>(side * across.x, across.y, 0.0) * (c.x * crow * 0.50);
+        dark += c.y * crow * 0.26;
+    }
+    // Du bord du nez au-delà du coin des lèvres.
+    if lower.x > 0.0 {
+        let along_nose = q - CHEEK_FOLD_TOP;
+        let t = clamp(dot(along_nose, vec2<f32>(CHEEK_FOLD_ACROSS.y, -CHEEK_FOLD_ACROSS.x)) / 0.05045, 0.0, 1.0);
+        let bow = 4.0 * t * (1.0 - t) * 0.0035;
+        let d = dot(along_nose, CHEEK_FOLD_ACROSS) - bow;
+        let along = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.75, 1.0, t));
+        let c = living_crease(d, max(0.0021, wide));
+        slope += vec3<f32>(side * CHEEK_FOLD_ACROSS.x, CHEEK_FOLD_ACROSS.y, 0.0) * (c.x * lower.x * along * 0.60);
+        dark += c.y * lower.x * along * 0.34;
+    }
+    // Côtés du nez : lignes obliques.
+    let nose = lower.y * smoothstep(1.652, 1.659, q.y) * (1.0 - smoothstep(1.674, 1.682, q.y))
+        * smoothstep(0.001, 0.005, q.x) * (1.0 - smoothstep(0.012, 0.018, q.x));
+    if nose > 0.0 {
+        let y = (q.y - 0.55 * q.x + 0.002 * wave) / 0.0058;
+        let c = living_crease((fract(y) - 0.5) * 0.0058, wide * 0.85);
+        slope += vec3<f32>(-0.48 * side, 0.88, 0.0) * (c.x * nose * 0.50);
+        dark += c.y * nose * 0.24;
+    }
+    // Menton : petites bosses serrées.
+    let chin = lower.z * (1.0 - smoothstep(0.009, 0.019, length(q - vec2<f32>(0.0, 1.563))));
+    if chin > 0.0 {
+        slope += living_noise_slope(p * 300.0) * (0.30 * chin * part);
+    }
+    return vec4<f32>(slope, dark) * vec4<f32>(part, part, part, 1.0);
+}
+
 // Peau. `masks` : lèvres (1 à 2 : intérieur de la bouche), sang, paupières, racines des cheveux
 // (négatif : barbe) ; `p` : place dans le modèle (m) ; `fine` : taille d'un pixel (m) ; `slope`
 // reçoit la pente du relief.
@@ -146,7 +231,13 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     let flush = living_row(3u);
     let joues = living_row(9u).w * smoothstep(0.25, 0.8, masks.y);
     // Le sang : plus dense aux oreilles, au nez, aux joues et surtout aux lèvres.
-    color *= pow(flush.rgb, vec3<f32>(masks.y * (0.45 + 1.4 * flush.w) + 1.3 * lips + 1.6 * joues));
+    // L'émotion en amène (honte, colère) ou en retire (peur).
+    let blood = living_row(13u).w;
+    let warm = max(blood, 0.0);
+    let pale = max(-blood, 0.0);
+    let shown_blood = masks.y * (0.45 + 1.4 * flush.w) + 1.3 * lips;
+    color *= pow(flush.rgb, vec3<f32>(shown_blood * (1.0 - 0.75 * pale) + warm * (0.12 + 1.35 * masks.y) + 1.6 * joues));
+    color = mix(color, vec3<f32>(dot(color, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.10, 1.0, 0.88), 0.28 * pale * (1.0 - mouth));
     // Taches de rousseur : de la mélanine en plus, par petites pastilles sur le nez et les joues (0,6 à
     // 2,4 mm de large).
     let freckle = living_row(2u);
@@ -178,8 +269,11 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     // Dans la bouche : muqueuse rouge et mouillée.
     color = mix(color, tint * pow(flush.rgb, vec3<f32>(3.0)) * 0.6, mouth);
 
+    let creased = living_folds(p, fine);
+    color *= 1.0 - creased.w * (1.0 - lips);
+
     // Relief : pores (un par millimètre), et sillons qui dessinent des losanges avec l'âge.
-    var bump = vec3<f32>(0.0);
+    var bump = creased.xyz * (1.0 - lips);
     var lost = 0.0;
     let rough_part = (1.0 - lips) * (1.0 - mouth) * (1.0 - 0.6 * masks.z);
     let pores = grain.y * rough_part * (0.45 + 0.55 * masks.y);

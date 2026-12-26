@@ -16,6 +16,7 @@ se_physics.workspace = true
 se_sky.workspace = true
 se_seasons.workspace = true
 se_senses.workspace = true
+se_character.workspace = true
 glam.workspace = true
 se_brain.workspace = true
 serde.workspace = true

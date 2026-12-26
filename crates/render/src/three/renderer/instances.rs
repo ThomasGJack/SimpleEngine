@@ -172,8 +172,8 @@ impl Renderer3d {
             }
         }
         let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
-        let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
-        weights.extend_from_slice(frame.morph_weights);
+        // Place 0 : aucune forme active.
+        let mut weights: Vec<f32> = vec![0.0];
         let needed: Vec<u32> = par_chunks(&slot_of, |part, start| {
             (start as u32..)
                 .zip(part)
@@ -255,7 +255,7 @@ impl Renderer3d {
                     r,
                     instance,
                     frame,
-                    (&mut pose, &mut poses),
+                    (&mut pose, &mut poses, &mut weights),
                     ready.is_some(),
                 );
                 if ready.is_some() || (skin.known() && r.joints[3] != 0) {
@@ -497,16 +497,31 @@ impl Renderer3d {
         r: &mut InstanceRaw,
         instance: &ModelInstance,
         frame: &Frame3d<'_>,
-        (pose, poses): (&mut Vec<Mat4>, &mut PoseCache),
+        (pose, poses, weights): (&mut Vec<Mat4>, &mut PoseCache, &mut Vec<f32>),
         skin_ready: bool,
     ) {
         let model = self.models.get(instance.model.0 as usize);
         let morph_count = model.map_or(0, |m| m.morph_names.len());
         if let Some([start, n]) = instance.morph_weights
             && n as usize == morph_count
-            && (start + n) as usize <= frame.morph_weights.len()
+            && let Some(all) = frame
+                .morph_weights
+                .get(start as usize..(start + n) as usize)
         {
-            r.joints[1] = MAX_MORPH_TARGETS as u32 + start;
+            // Seules les formes actives partent au GPU : un visage en a une cinquantaine, dont une
+            // dizaine bougent à la fois.
+            let place = weights.len();
+            weights.push(0.0);
+            for (k, w) in all.iter().enumerate().filter(|(_, w)| w.abs() > 1e-3) {
+                weights.extend([k as f32, *w]);
+            }
+            let active = (weights.len() - place - 1) / 2;
+            if active > 0 {
+                weights[place] = active as f32;
+                r.joints[1] = place as u32;
+            } else {
+                weights.truncate(place);
+            }
         }
         if let Some(skeleton) = model.and_then(|m| m.skeleton.as_ref()) {
             r.joints[0] = pose.len() as u32;

@@ -15,6 +15,5 @@ pub use mood::{Tone, tone_of};
 pub use muscles::{FACE_MORPHS, MUSCLES, Muscle};
 pub use pose::{FAR_FACE, FaceAsk, FacePose, NEAR_FACE};
 
-
 #[cfg(test)]
 mod tests;

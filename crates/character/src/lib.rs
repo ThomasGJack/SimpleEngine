@@ -8,6 +8,7 @@
 //! - [`LipSync`] : ce qu'un personnage dit ; [`speech`] en tire les lèvres dans treize langues, et cale
 //!   un texte sur une voix.
 //! - [`Expression`] : ce qu'il ressent ; [`face`] réunit émotions, parole et regard en muscles.
+//! - [`say`] : une réplique suffit, bouche et visage se règlent d'après ses mots.
 //! - [`Cloth`] : réglage d'un vêtement simulé (calcul dans `se_cloth`, côté client).
 //! - [`Figure`] (phase 77) : personnage réaliste (morphologie, visage, peau, cheveux par
 //!   mèches, yeux, dents, LOD), créé aussi depuis une description en français.
@@ -22,10 +23,11 @@ pub mod face;
 mod figure;
 mod lipsync;
 mod mirror;
+mod say;
 pub mod speech;
 
 pub use catalog::{
-    CATALOG_DIR, CATALOG_VERSION, Catalog, PartInfo, REQUIRED_SLOTS, SLOTS, SoftPart,
+    CATALOG_DIR, CATALOG_VERSION, Catalog, EyeCenters, PartInfo, REQUIRED_SLOTS, SLOTS, SoftPart,
 };
 pub use character::{
     CHARACTER_EXTENSION, CHARACTER_VERSION, COLOR_KEYS, Character, MOUTH_MORPHS, PROPORTION_RANGE,
@@ -44,6 +46,7 @@ pub use mirror::{
     CHANNELS, FACE_CHANNELS, FACE_CLIP_EXTENSION, FACE_CLIP_VERSION, FaceCapture, FaceClip,
     FaceTracker, VOICE_FPS, VideoFrame, advance_face_capture, analyze_voice, combine,
 };
+pub use say::{Line, express, say, world_time};
 
 use se_core::Engine;
 use se_ecs::{ComponentRegistry, EcsError};
@@ -130,3 +133,26 @@ pub type PortraitFn =
 /// Ressource non-`Send` : portraits des personnages (outil MCP `character_portrait`), fournis par
 /// l'application qui a un GPU.
 pub struct CharacterPortraitist(pub PortraitFn);
+
+/// Petit film demandé à [`CharacterFilmer`] : le personnage de près, qui dit sa réplique.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilmAsk {
+    /// Ce qu'il dit ; `start` compte depuis le début du film.
+    pub speech: Option<LipSync>,
+    /// Ce qu'il ressent, aux mêmes instants.
+    pub expression: Expression,
+    /// Largeur et hauteur.
+    pub size: (u32, u32),
+    /// Angle de l'œil autour de la tête (degrés).
+    pub turn: f32,
+    /// Instants à dessiner (s).
+    pub instants: Vec<f64>,
+}
+
+/// Fonction qui filme un personnage : une image RGBA par instant demandé.
+pub type FilmFn =
+    Box<dyn FnMut(&Character, Option<&Figure>, &FilmAsk) -> Result<Vec<Vec<u8>>, String>>;
+
+/// Ressource non-`Send` : films de visage (outil MCP `face_film`), fournis par l'application qui a un
+/// GPU.
+pub struct CharacterFilmer(pub FilmFn);

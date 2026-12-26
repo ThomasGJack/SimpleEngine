@@ -49,6 +49,9 @@ pub const SHOWN: &[&str] = &[
     "FootIk",
     "Stride",
     "Figure",
+    // Ce qu'un personnage dit et ressent. Le visage filmé d'un joueur (`FaceCapture`) reste chez lui.
+    "Expression",
+    "LipSync",
     // Rendu 2D.
     "Light2d",
     "Lighting2d",

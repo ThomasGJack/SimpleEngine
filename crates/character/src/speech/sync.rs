@@ -1,0 +1,119 @@
+//! Mesure de l'accord entre le son et les lèvres, dans l'échantillon et dans l'image : sur chaque p, b
+//! et m, l'instant où la voix se tait contre celui où les lèvres se touchent.
+//!
+//! La recommandation UIT-R BT.1359 donne les bornes : on remarque un son en avance de 45 ms sur les
+//! lèvres, ou en retard de 125 ms.
+
+use super::{Phone, Speech};
+
+/// Avance permise du son sur les lèvres (s).
+pub const SOUND_AHEAD: f32 = 0.045;
+/// Retard permis du son sur les lèvres (s).
+pub const SOUND_LATE: f32 = 0.125;
+
+/// Écart mesuré sur un son à lèvres jointes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Offset {
+    /// Son.
+    pub phone: Phone,
+    /// Milieu de l'occlusion entendue (s).
+    pub heard: f32,
+    /// Milieu de la fermeture vue (s).
+    pub seen: f32,
+}
+
+impl Offset {
+    /// Retard du son sur les lèvres (s) ; négatif : le son est en avance.
+    #[must_use]
+    pub fn sound_late(&self) -> f32 {
+        self.heard - self.seen
+    }
+
+    /// Dans les bornes de l'UIT-R BT.1359.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        (-SOUND_AHEAD..=SOUND_LATE).contains(&self.sound_late())
+    }
+}
+
+/// Niveau du son au-dessus de 500 Hz, toutes les 5 ms : le bourdon d'un « b » ou d'un « m », grave,
+/// n'y compte presque pas, une voyelle si.
+fn bright(samples: &[f32], rate: u32) -> Vec<f32> {
+    let hop = (rate as usize / 200).max(1);
+    // Deux passages d'un filtre passe-haut du premier ordre.
+    let keep = (-std::f32::consts::TAU * 500.0 / rate.max(1) as f32).exp();
+    let mut out = Vec::with_capacity(samples.len() / hop + 1);
+    let (mut low, mut low2, mut sum) = (0.0f32, 0.0f32, 0.0f32);
+    for (i, x) in samples.iter().enumerate() {
+        low = x + (low - x) * keep;
+        let y = x - low;
+        low2 = y + (low2 - y) * keep;
+        sum += (y - low2).powi(2);
+        if (i + 1) % hop == 0 {
+            out.push((sum / hop as f32).sqrt());
+            sum = 0.0;
+        }
+    }
+    out
+}
+
+/// Écarts de chaque p, b, m de `speech`, entre la voix `samples` et la bouche vue par des images à
+/// `fps`. `closed(t)` : lèvres jointes, 0 à 1, à l'instant `t`. Un son dont l'occlusion ne s'entend pas
+/// (fin de phrase, deux sons collés) n'est pas compté.
+#[must_use]
+pub fn offsets(
+    speech: &Speech,
+    samples: &[f32],
+    rate: u32,
+    fps: f32,
+    closed: impl Fn(f32) -> f32,
+) -> Vec<Offset> {
+    const STEP: f32 = 0.005;
+    /// Un son voisin d'autant peut être pris pour lui (s).
+    const REACH: f32 = 0.20;
+    let levels = bright(samples, rate);
+    let level = |k: usize| levels.get(k).copied().unwrap_or(0.0);
+    let lips = |t: f32| closed((t * fps).floor() / fps) > 0.8;
+    let middle = |from: f32, to: f32, near: f32, shut: &dyn Fn(f32) -> bool| {
+        // Suite d'instants fermés la plus proche de `near`.
+        let (mut best, mut start): (Option<f32>, Option<f32>) = (None, None);
+        let count = ((to - from) / STEP) as usize;
+        for k in 0..=count {
+            let t = from + k as f32 * STEP;
+            match (shut(t) && k < count, start) {
+                (true, None) => start = Some(t),
+                (false, Some(s)) => {
+                    let mid = (s + t) * 0.5;
+                    if t - s >= 0.02 && best.is_none_or(|b| (mid - near).abs() < (b - near).abs()) {
+                        best = Some(mid);
+                    }
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        best
+    };
+    let mut out = Vec::new();
+    for (said, start, end) in speech.timed() {
+        if !matches!(said.phone, Phone::P | Phone::B | Phone::M) {
+            continue;
+        }
+        let near = (start + end) * 0.5;
+        let (from, to) = ((start - REACH).max(0.0), end + REACH);
+        let (a, b) = ((from / STEP) as usize, (to / STEP) as usize);
+        let loud = (a..b).map(level).fold(0.0f32, f32::max);
+        let quiet = |t: f32| level((t / STEP) as usize) < loud * 0.12;
+        if let (Some(heard), Some(seen)) = (
+            middle(from, to, near, &quiet),
+            middle(from, to, near, &lips),
+        ) {
+            out.push(Offset {
+                phone: said.phone,
+                heard,
+                seen,
+            });
+        }
+    }
+    out
+}

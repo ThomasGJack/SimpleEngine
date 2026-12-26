@@ -9,7 +9,9 @@
 //!   [`FACE_CHANNELS`] échantillonnés à `fps`. Il s'applique à n'importe quel [`Character`],
 //!   donc à n'importe quelle [`Figure`] ([`FaceClip::apply_to_figure`]).
 //! - [`FaceCapture`] (composant ECS) joue un clip ou reçoit la capture en direct en jeu ; le
-//!   système [`advance_face_capture`] écrit les blend shapes du visage.
+//!   système [`advance_face_capture`] avance le clip, et la vue ajoute ses muscles au visage. Rien de
+//!   ce qui est lu sur un visage n'est écrit ailleurs : la capture en direct n'est ni enregistrée ni
+//!   envoyée.
 //!
 //! Le pilote de webcam n'est pas dans ce crate : l'application qui a une caméra pousse ses
 //! images RGBA dans [`FaceTracker::push`] (et le poids obtenu dans [`FaceCapture::live`]).
@@ -19,7 +21,8 @@ use se_ecs::component::Component;
 use se_ecs::system::{Query, Res};
 use serde::{Deserialize, Serialize};
 
-use crate::{Catalog, Character, CharacterError, Figure, MOUTH_MORPHS, Viseme};
+use crate::face::Muscle;
+use crate::{Catalog, Character, CharacterError, Figure, Viseme};
 
 /// Version du format `.seface`.
 pub const FACE_CLIP_VERSION: u32 = 1;
@@ -28,9 +31,9 @@ pub const FACE_CLIP_EXTENSION: &str = "seface";
 /// Images par seconde par défaut d'un clip tiré de la voix.
 pub const VOICE_FPS: f32 = 50.0;
 
-/// Canaux d'un clip : les 5 blend shapes de la bouche (ordre de [`MOUTH_MORPHS`]), puis
-/// sourire et paupières.
-pub const FACE_CHANNELS: [&str; 8] = [
+/// Canaux d'un clip : les 5 blend shapes de la bouche (ordre de [`crate::MOUTH_MORPHS`]), puis
+/// sourire, paupières et sourcils. Un ancien clip n'a que les huit premiers.
+pub const FACE_CHANNELS: [&str; 17] = [
     "bouche_ouverte",
     "levres_rondes",
     "levres_etirees",
@@ -39,6 +42,15 @@ pub const FACE_CHANNELS: [&str; 8] = [
     "sourire",
     "clignement_g",
     "clignement_d",
+    "sourcil_interieur_g",
+    "sourcil_interieur_d",
+    "sourcil_exterieur_g",
+    "sourcil_exterieur_d",
+    "sourcil_bas_g",
+    "sourcil_bas_d",
+    "paupiere_haute_g",
+    "paupiere_haute_d",
+    "coins_bas",
 ];
 
 /// Nombre de canaux.
@@ -180,7 +192,7 @@ impl FaceClip {
         out
     }
 
-    /// Bouche seule à l'instant `t`, dans l'ordre de [`MOUTH_MORPHS`].
+    /// Bouche seule à l'instant `t`, dans l'ordre de [`crate::MOUTH_MORPHS`].
     #[must_use]
     pub fn mouth_at(&self, t: f32) -> [f32; 5] {
         let w = self.sample(t);
@@ -188,7 +200,7 @@ impl FaceClip {
     }
 
     /// Écrit les poids de l'instant `t` dans les blend shapes du personnage qui les possède
-    /// (bouche, sourire).
+    /// (bouche, sourire, paupières, sourcils).
     pub fn apply_to(&self, character: &mut Character, catalog: &Catalog, t: f32) {
         apply_weights(character, catalog, &self.sample(t));
     }
@@ -204,11 +216,14 @@ impl FaceClip {
 
 fn apply_weights(character: &mut Character, catalog: &Catalog, w: &[f32; CHANNELS]) {
     let available = character.available_morphs(catalog);
-    for (k, name) in FACE_CHANNELS.iter().enumerate().take(6) {
-        if available.iter().any(|a| a == name) {
-            character
-                .morphs
-                .insert((*name).to_owned(), w[k].clamp(0.0, 1.0));
+    for (k, name) in FACE_CHANNELS.iter().enumerate() {
+        for muscle in Muscle::named(name) {
+            let morph = muscle.morph();
+            if available.iter().any(|a| a == morph) {
+                character
+                    .morphs
+                    .insert(morph.to_owned(), w[k].clamp(0.0, 1.0));
+            }
         }
     }
 }
@@ -232,6 +247,10 @@ struct RawFace {
     /// Part de pixels sombres (iris, cils) dans chaque zone d'œil.
     eye_l: f32,
     eye_r: f32,
+    /// Hauteur du sourcil au-dessus de l'œil / hauteur du visage, intérieur puis extérieur ;
+    /// 0 : non vu.
+    brow_l: [f32; 2],
+    brow_r: [f32; 2],
 }
 
 /// Analyse d'une suite d'images d'un visage → [`FaceClip`]. Tout est local et déterministe.
@@ -394,7 +413,7 @@ fn measure(frame: &VideoFrame) -> RawFace {
                 .filter(|r| r.1 <= mxmin + 1 || r.2 + 1 >= mxmax)
                 .count()
                 .max(1) as f32;
-        ((center_y - corner) / fh).max(0.0)
+        (center_y - corner) / fh
     } else {
         0.0
     };
@@ -412,6 +431,29 @@ fn measure(frame: &VideoFrame) -> RawFace {
         }
         dark as f32 / total.max(1) as f32
     };
+    // 4. Sourcils : la bande sombre au-dessus de l'œil, séparée de lui et des cheveux par de la peau.
+    let brow = |x0: f32, x1: f32| {
+        let (ax, ay) = at(x0, 0.14);
+        let (bx, by) = at(x1, 0.5);
+        let dark_row = |y: usize| {
+            let dark = (ax..=bx)
+                .filter(|x| ycbcr(px(*x, y)).0 < skin_y * 0.6)
+                .count();
+            dark * 5 >= bx - ax + 1
+        };
+        // Bandes sombres de bas en haut : l'œil, puis le sourcil.
+        let mut bands: Vec<(usize, usize)> = Vec::new();
+        for y in (ay..=by).rev().filter(|y| dark_row(*y)) {
+            match bands.last_mut() {
+                Some(band) if band.0 == y + 1 => band.0 = y,
+                _ => bands.push((y, y)),
+            }
+        }
+        match bands.as_slice() {
+            [eye, brow, ..] if brow.0 > ay => (eye.1 as f32 - (brow.0 + brow.1) as f32 * 0.5) / fh,
+            _ => 0.0,
+        }
+    };
     RawFace {
         found: true,
         opening: inner_rows as f32 / fh,
@@ -421,6 +463,8 @@ fn measure(frame: &VideoFrame) -> RawFace {
         // Image non retournée : l'œil gauche du sujet est à droite de l'image.
         eye_l: eye(0.55, 0.85),
         eye_r: eye(0.15, 0.45),
+        brow_l: [brow(0.58, 0.70), brow(0.70, 0.82)],
+        brow_r: [brow(0.30, 0.42), brow(0.18, 0.30)],
     }
 }
 
@@ -442,6 +486,25 @@ fn calibrate(raw: &[RawFace]) -> Vec<[f32; CHANNELS]> {
     let eye_l_max = percentile(&mut pick(|r| r.eye_l), 0.9).max(1e-3);
     let eye_r_max = percentile(&mut pick(|r| r.eye_r), 0.9).max(1e-3);
     let smile_max = percentile(&mut pick(|r| r.smile), 0.95).max(0.02);
+    let down_max = percentile(&mut pick(|r| -r.smile), 0.95).max(0.02);
+    // Œil au repos : le milieu des images où il est ouvert.
+    let rest = |f: fn(&RawFace) -> f32, max: f32| {
+        let mut open: Vec<f32> = (found.iter().map(|r| f(r)))
+            .filter(|v| *v > max * 0.5)
+            .collect();
+        percentile(&mut open, 0.5).max(1e-3)
+    };
+    let eye_l_mid = rest(|r| r.eye_l, eye_l_max);
+    let eye_r_mid = rest(|r| r.eye_r, eye_r_max);
+    let brows: [(fn(&RawFace) -> f32, f32); 4] = {
+        let seen: [fn(&RawFace) -> f32; 4] = [
+            |r| r.brow_l[0],
+            |r| r.brow_r[0],
+            |r| r.brow_l[1],
+            |r| r.brow_r[1],
+        ];
+        seen.map(|f| (f, rest(f, 0.0)))
+    };
     let mut prev = [0.0f32; CHANNELS];
     raw.iter()
         .map(|r| {
@@ -460,6 +523,18 @@ fn calibrate(raw: &[RawFace]) -> Vec<[f32; CHANNELS]> {
                 0.0
             };
             let teeth = (r.teeth * 3.0).clamp(0.0, 1.0) * (1.0 - jaw);
+            // Course d'un sourcil : à peu près 3 % de la hauteur du visage vers le haut, 2 % vers le
+            // bas. Caché (œil fermé), il reste où il était.
+            let shift = brows.map(|(height, mid)| match height(r) {
+                h if h > 0.0 => Some(h - mid),
+                _ => None,
+            });
+            let up =
+                |k: usize| shift[k].map_or(prev[8 + k], |s| ((s - 0.004) / 0.03).clamp(0.0, 1.0));
+            let low = |side: usize| match (shift[side], shift[side + 2]) {
+                (Some(a), Some(b)) => ((-(a + b) * 0.5 - 0.004) / 0.02).clamp(0.0, 1.0),
+                _ => prev[12 + side],
+            };
             let out = [
                 jaw,
                 round,
@@ -469,6 +544,15 @@ fn calibrate(raw: &[RawFace]) -> Vec<[f32; CHANNELS]> {
                 (r.smile / smile_max).clamp(0.0, 1.0) * f32::from(u8::from(smile_max > 0.02)),
                 (1.0 - r.eye_l / eye_l_max).clamp(0.0, 1.0),
                 (1.0 - r.eye_r / eye_r_max).clamp(0.0, 1.0),
+                up(0),
+                up(1),
+                up(2),
+                up(3),
+                low(0),
+                low(1),
+                ((r.eye_l / eye_l_mid - 1.25) * 2.0).clamp(0.0, 1.0),
+                ((r.eye_r / eye_r_mid - 1.25) * 2.0).clamp(0.0, 1.0),
+                (-r.smile / down_max).clamp(0.0, 1.0) * f32::from(u8::from(down_max > 0.02)),
             ];
             prev = out;
             out
@@ -545,11 +629,15 @@ fn classify(window: &[f32], rate: f32, level: f32, voiced: bool) -> Viseme {
 pub fn analyze_voice(samples: &[f32], rate: u32) -> FaceClip {
     let rate_f = rate.max(8000) as f32;
     let hop = (rate_f / VOICE_FPS) as usize;
-    let win = hop * 2;
     let count = samples.len() / hop.max(1);
+    // Fenêtre centrée sur l'image : la mesure n'a ni avance ni retard.
+    let slice = |i: usize| {
+        &samples
+            [(i * hop).saturating_sub(hop).min(samples.len())..(i * hop + hop).min(samples.len())]
+    };
     let rms: Vec<f32> = (0..count)
         .map(|i| {
-            let s = &samples[(i * hop).min(samples.len())..(i * hop + win).min(samples.len())];
+            let s = slice(i);
             (s.iter().map(|x| x * x).sum::<f32>() / s.len().max(1) as f32).sqrt()
         })
         .collect();
@@ -557,7 +645,7 @@ pub fn analyze_voice(samples: &[f32], rate: u32) -> FaceClip {
     let threshold = max * 0.1;
     let mut visemes: Vec<(Viseme, f32)> = (0..count)
         .map(|i| {
-            let s = &samples[(i * hop).min(samples.len())..(i * hop + win).min(samples.len())];
+            let s = slice(i);
             let level = (rms[i] / max).sqrt();
             (classify(s, rate_f, level, rms[i] > threshold), level)
         })
@@ -580,8 +668,7 @@ pub fn analyze_voice(samples: &[f32], rate: u32) -> FaceClip {
             i += 1;
         }
     }
-    let mut prev = [0.0f32; CHANNELS];
-    let frames = visemes
+    let mut frames: Vec<[f32; CHANNELS]> = visemes
         .iter()
         .map(|(v, level)| {
             let m = v.weights();
@@ -594,13 +681,26 @@ pub fn analyze_voice(samples: &[f32], rate: u32) -> FaceClip {
             for k in 0..5 {
                 target[k] = m[k] * if k == 3 { 1.0 } else { scale };
             }
-            // Lissage : la bouche ne saute pas d'une forme à l'autre en 20 ms.
-            for k in 0..CHANNELS {
-                prev[k] += (target[k] - prev[k]) * 0.6;
-            }
-            prev
+            target
         })
         .collect();
+    // Lissage : la bouche ne saute pas d'une forme à l'autre en 20 ms. Dans les deux sens, elle ne
+    // prend pas de retard sur la voix.
+    let mut smooth = |order: &mut dyn Iterator<Item = usize>| {
+        let mut prev = [0.0f32; CHANNELS];
+        for i in order {
+            for (p, v) in prev.iter_mut().zip(&mut frames[i]) {
+                *p += (*v - *p) * 0.6;
+                *v = *p;
+            }
+        }
+    };
+    smooth(&mut (0..count));
+    smooth(&mut (0..count).rev());
+    // Lèvres jointes : la bouche n'est pas ouverte.
+    for f in &mut frames {
+        f[0] *= 1.0 - f[3];
+    }
     FaceClip::new("voix", VOICE_FPS, frames, 1.0)
 }
 
@@ -651,8 +751,9 @@ pub struct FaceCapture {
     /// Rejoue le clip en boucle.
     #[serde(default)]
     pub looping: bool,
-    /// Poids poussés en direct (webcam en jeu), prioritaires sur le clip.
-    #[serde(default)]
+    /// Poids poussés en direct (webcam en jeu), prioritaires sur le clip. Jamais écrits : ni dans une
+    /// scène, ni sur le réseau.
+    #[serde(default, skip_serializing)]
     pub live: Option<Vec<f32>>,
 }
 
@@ -669,27 +770,19 @@ impl FaceCapture {
     }
 }
 
-/// Système à pas fixe : avance les clips et écrit les blend shapes de la bouche et du sourire
-/// dans le [`Character`] (seulement ceux qu'il a déjà, donc aucune pièce n'en reçoit de faux).
-pub fn advance_face_capture(
-    step: Res<FixedStep>,
-    mut query: Query<(&mut FaceCapture, &mut Character)>,
-) {
-    for (mut cap, mut character) in &mut query {
-        if let Some(d) = cap.clip.as_ref().map(FaceClip::duration) {
-            cap.time += step.0;
-            if cap.looping && d > 0.0 {
-                cap.time %= d;
-            }
+/// Système à pas fixe : avance les clips. La vue lit [`FaceCapture::current`] ; rien n'est copié dans
+/// le [`Character`], qui part sur le réseau.
+pub fn advance_face_capture(step: Res<FixedStep>, mut query: Query<&mut FaceCapture>) {
+    for mut cap in &mut query {
+        let Some(d) = cap.clip.as_ref().map(FaceClip::duration) else {
+            continue;
+        };
+        if cap.time >= d && !cap.looping {
+            continue;
         }
-        let w = cap.current();
-        for (k, name) in FACE_CHANNELS.iter().enumerate().take(6) {
-            let keyed = MOUTH_MORPHS.contains(name) || character.morphs.contains_key(*name);
-            if keyed {
-                character
-                    .morphs
-                    .insert((*name).to_owned(), w[k].clamp(0.0, 1.0));
-            }
+        cap.time += step.0;
+        if cap.looping && d > 0.0 {
+            cap.time %= d;
         }
     }
 }

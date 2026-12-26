@@ -414,6 +414,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 77 : Figure, personnages réalistes.
     defs.extend(crate::figure::defs());
     // Phase 78 : Miroir, capture faciale locale.
+    defs.extend(crate::face::defs());
     defs.extend(crate::mirror::defs());
     // Phase 22 : environnement (heure, météo, saison, vent).
     defs.extend(crate::environment::defs());

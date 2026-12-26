@@ -37,6 +37,8 @@ mod detail_budget;
 mod drops_view;
 pub mod effects3d;
 mod electric_view;
+pub mod face_film;
+pub mod face_view;
 pub mod flag_view;
 pub mod flesh_view;
 mod flow_view;

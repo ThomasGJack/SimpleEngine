@@ -482,13 +482,148 @@ def take(points, morphs, faces, masks):
             "morphs": shapes, "ids": ids, "head": smooth(p[:, 1], 1.475, 1.55)}
 
 
-def teeth(src, points, morphs):
-    parts = []
-    for g in ("helper-upper-teeth", "helper-lower-teeth"):
-        parts += [[c[0] for c in f] for f in src.groups[g]]
-    part = take(points, morphs, fan(parts), np.zeros((len(points), 4)))
-    part["head"][:] = 1
-    return part
+# Dents du milieu vers le fond : largeur, hauteur de couronne, épaisseur (mm). Moyennes de l'anatomie
+# dentaire (Wheeler), sans les dents de sagesse.
+UPPER_TEETH = [(8.5, 10.5, 7), (6.5, 9, 6), (7.5, 10, 8), (7, 8.5, 9), (7, 8.5, 9), (10, 7.5, 11), (9, 7, 11)]
+LOWER_TEETH = [(5, 9, 6), (5.5, 9.5, 6.5), (7, 10.5, 7.5), (7, 8.5, 7.5), (7, 8, 8), (11, 7.5, 10.5), (10.5, 7, 10)]
+
+
+def carried(src, points, morphs, group, new):
+    """Points neufs portés par une rangée de dents du maillage : la mâchoire et les traits les déplacent
+    comme elle, d'un bloc."""
+    ids = sorted({c[0] for f in src.groups[group] for c in f})
+    base = points[ids]
+    middle = base.mean(0)
+    known = np.c_[base - middle, np.ones(len(ids))]
+    out = {}
+    for name, d in morphs.items():
+        law = np.linalg.lstsq(known, d[ids], rcond=None)[0]
+        moved = np.c_[new - middle, np.ones(len(new))] @ law
+        out[name] = moved if np.abs(d[ids]).max() > 1e-5 else np.zeros_like(new)
+    return out
+
+
+def arch(front, back, half):
+    """Ligne des dents vue de dessus, du milieu vers la gauche : places, direction et longueur."""
+    a = np.linspace(0, np.pi / 2, 400)
+    line = np.stack([half * np.sin(a), np.zeros_like(a), back + (front - back) * np.cos(a)], 1)
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+
+    def at(s):
+        p = np.stack([np.interp(s, along, line[:, k]) for k in range(3)], -1)
+        q = np.stack([np.interp(s + 1e-4, along, line[:, k]) for k in range(3)], -1)
+        side = (q - p) / np.linalg.norm(q - p, axis=-1, keepdims=True)
+        out = np.stack([-side[..., 2], np.zeros_like(side[..., 0]), side[..., 0]], -1)
+        return p, side, out
+
+    return at
+
+
+def tooth(kind, size, up):
+    """Couronne : anneaux de la gencive au bord, dans le repère (largeur, hauteur, avant), en mètres."""
+    width, height, deep = np.array(size) / 1000
+    ring = np.linspace(0, 2 * np.pi, 12, endpoint=False) + np.pi / 12
+    front = kind < 3
+    rings = []
+    for v in (-0.25, 0.05, 0.35, 0.7, 0.92, 1.0):
+        body = np.interp(v, [-0.25, 0.05, 0.6, 0.92, 1], [0.62, 0.78, 1.0, 0.95, 0.80])
+        thick = np.interp(v, [-0.25, 0.1, 0.35, 1], [0.8, 1, 0.8, 0.16] if front else [0.8, 0.95, 1.0, 0.62])
+        square = 0.55 if front else 0.7
+        c, k = np.cos(ring), np.sin(ring)
+        x = np.sign(c) * np.abs(c) ** square * width * 0.485 * body
+        z = np.sign(k) * np.abs(k) ** 0.8 * deep / 2 * thick
+        # La face avant est bombée et presque droite ; l'arrière s'amincit vers le bord.
+        face = -deep / 2 * (0.10 * (2 * v - 0.7) ** 2)
+        z = z + (deep / 2 * (1 - thick) if front else 0) + face
+        tip = 1.0
+        if kind == 2 and v > 0.9:
+            tip = 1.0 + (0.10 * (1 - np.abs(x) / (width * 0.4)))
+        rings.append(np.stack([x, np.full_like(x, v) * tip * height, z], 1))
+    points = np.concatenate(rings)
+    top = rings[-1].mean(0) - [0, 0 if front else height * 0.10, 0]
+    points = np.r_[points, top[None]]
+    n, m = len(ring), len(rings)
+    faces = []
+    for r in range(m - 1):
+        for i in range(n):
+            a, b = r * n + i, r * n + (i + 1) % n
+            faces += [(a, b, b + n), (a, b + n, a + n)]
+    faces += [((m - 1) * n + i, (m - 1) * n + (i + 1) % n, m * n) for i in range(n)]
+    points[:, 1] *= up
+    faces = np.array(faces)
+    return points, faces if up < 0 else faces[:, ::-1]
+
+
+def dentition(src, points, morphs):
+    """Les vingt-huit dents, et les gencives qui les portent (dans la matière de la peau, comme la
+    langue)."""
+    teeth, gums = [], []
+    rows = (("helper-upper-teeth", UPPER_TEETH, -1, 1.5943, arch(0.1168, 0.0650, 0.0315)),
+            ("helper-lower-teeth", LOWER_TEETH, 1, 1.5962, arch(0.1138, 0.0640, 0.0300)))
+    for group, sizes, up, edge, at in rows:
+        found, faces, depth, count = [], [], [], 0
+        s, neck_at, neck_y = 0.0, [0.0], []
+        for kind, size in enumerate(sizes):
+            width, height, deep = np.array(size) / 1000
+            place, side, out = at(np.array(s + width / 2))
+            # Les dents de côté se ferment un peu au-dessus de celles de devant.
+            level = edge + up * -0.0004 * (kind == 1) + 0.0010 * smooth(kind, 2, 6)
+            local, tris = tooth(kind, size, up)
+            local[:, 1] -= up * height
+            for mirror in (1, -1):
+                p = place + local[:, :1] * side + (local[:, 2:] - deep / 2) * out
+                p[:, 1] = level + local[:, 1]
+                p[:, 0] *= mirror
+                found.append(p)
+                faces.append((tris if mirror > 0 else tris[:, ::-1]) + count)
+                depth.append(np.full(len(p), smooth(kind, 1.5, 6)))
+                count += len(p)
+            s += width
+            neck_at.append(s)
+            neck_y.append(level - up * height)
+        p, f, d = np.concatenate(found), np.concatenate(faces), np.concatenate(depth)
+        # Vers l'extérieur : le sens des triangles se vérifie sur la première dent.
+        if (normals_of(p, f)[:12] * (p[:12] - p[:73].mean(0))).sum() < 0:
+            f = f[:, ::-1]
+        teeth.append(solid(p, f, np.c_[d, np.zeros((len(p), 3))], carried(src, points, morphs, group, p)))
+        # Gencive : elle monte entre deux dents et découvre chaque couronne en arc.
+        steps = np.linspace(0, s, 85)
+        kind = np.clip(np.searchsorted(neck_at, steps, side="right") - 1, 0, len(sizes) - 1)
+        inside = (steps - np.array(neck_at)[kind]) / np.diff(neck_at)[kind]
+        arc = np.abs(2 * inside - 1) ** 2.5 * 0.0028
+        deep = np.interp(steps, (np.array(neck_at)[1:] + neck_at[:-1]) / 2, [z[2] / 1000 for z in sizes])
+        neck = np.interp(steps, (np.array(neck_at)[1:] + neck_at[:-1]) / 2, neck_y)
+        place, _, out = at(steps)
+        profile = [(1.0, 0.0011, -0.0012), (1.0, 0.0002, 0.0), (1.0, -0.0004, 0.0022), (1.0, -0.0014, 0.0080),
+                   (0.5, 0.0, 0.0095), (0.0, 0.0012, 0.0070), (0.0, 0.0008, 0.0010), (0.0, -0.0010, -0.0010)]
+        band = []
+        for k, (outer, shift, away) in enumerate(profile):
+            shift = -0.0011 if k == 0 else shift
+            q = place + ((outer - 1) * deep + shift)[:, None] * out
+            scallop = arc if k in (0, 1, 7) else arc * (0.5 if k in (2, 6) else 0)
+            q[:, 1] = neck + up * (scallop + 0.0008) - up * away
+            band.append(q)
+        band = np.stack(band, 1)
+        whole = np.concatenate([(band * [-1, 1, 1])[:0:-1], band])
+        n, m = whole.shape[:2]
+        a = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
+        f = np.concatenate([np.stack([a, a + 1, a + m + 1], 1), np.stack([a, a + m + 1, a + m], 1)])
+        p = whole.reshape(-1, 3)
+        middle = (n // 2) * m + 2
+        if normals_of(p, f)[middle, 2] < 0:
+            f = f[:, ::-1]
+        back = np.repeat(smooth(np.abs(np.r_[-steps[:0:-1], steps]), 0.015, 0.045), m)
+        gums.append(solid(p, f, np.c_[1.5 + 0.3 * back, np.full(len(p), 0.8), np.zeros((len(p), 2))],
+                          carried(src, points, morphs, group, p)))
+    return merge(*teeth), merge(*gums)
+
+
+def solid(p, faces, masks, moves):
+    """Pièce neuve de la tête, avec ses blend shapes `moves`."""
+    n = normals_of(p, faces)
+    shapes = {k: (d, normals_of(p + d, faces) - n) for k, d in moves.items()}
+    return {"points": p, "normals": n, "faces": faces, "uv0": masks[:, :2], "uv1": masks[:, 2:],
+            "morphs": shapes, "head": np.ones(len(p))}
 
 
 def tongue(src, points, morphs):
@@ -682,10 +817,11 @@ def main(data):
     for name, shape in shapes.items():
         points, morphs, skin, masks = head(src, shape)
         eyes = src.eyes(points)
-        face = merge(take(points, morphs, skin, masks), tongue(src, points, morphs))
+        crowns, gums = dentition(src, points, morphs)
+        face = merge(merge(take(points, morphs, skin, masks), tongue(src, points, morphs)), gums)
         hairs = brows_and_lashes(src, face, points, eyes, np.random.default_rng(193))
         path = OUT / f"tete/{name}.glb"
-        Glb(path).save(path, name, [face, teeth(src, points, morphs), hairs], names, materials)
+        Glb(path).save(path, name, [face, crowns, hairs], names, materials)
         print("  yeux", eyes.round(4).tolist())
     points, morphs, skin, masks = head(src, shapes["tete_ovale"])
     face = take(points, morphs, skin, masks)

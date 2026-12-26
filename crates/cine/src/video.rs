@@ -148,7 +148,14 @@ pub fn transcode_mp4(avi: &Path, mp4: &Path) -> Result<(), CineError> {
             .args(["-y", "-loglevel", "error", "-i"])
             .arg(avi)
             .args(codec)
-            .args(["-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+            .args([
+                "-c:a",
+                "aac",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+            ])
             .arg(mp4)
             .output()
             .map_err(|e| CineError::Invalid(format!("ffmpeg ne démarre pas : {e}")))?;

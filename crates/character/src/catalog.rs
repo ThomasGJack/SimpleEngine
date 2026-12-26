@@ -97,6 +97,40 @@ pub struct Catalog {
     pub skeleton_bones: Vec<String>,
     /// Pièces.
     pub parts: Vec<PartInfo>,
+    /// Centres des yeux (phase 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eyes: Option<EyeCenters>,
+}
+
+/// Centres des globes des yeux dans la tête du catalogue (m), œil gauche du personnage en x positif :
+/// les yeux tournent autour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EyeCenters {
+    /// Œil gauche.
+    pub left: [f32; 3],
+    /// Œil droit.
+    pub right: [f32; 3],
+    /// Déplacement de chacun (gauche, droit) quand un trait du visage est à fond.
+    #[serde(default)]
+    pub moves: std::collections::BTreeMap<String, [[f32; 3]; 2]>,
+}
+
+impl EyeCenters {
+    /// Centres pour les traits `morphs` : gauche, puis droit.
+    #[must_use]
+    pub fn at(&self, morphs: &std::collections::BTreeMap<String, f32>) -> [[f32; 3]; 2] {
+        let mut out = [self.left, self.right];
+        for (name, moves) in &self.moves {
+            let w = morphs.get(name).copied().unwrap_or(0.0);
+            for (eye, by) in out.iter_mut().zip(moves) {
+                for (v, d) in eye.iter_mut().zip(by) {
+                    *v += d * w;
+                }
+            }
+        }
+        out
+    }
 }
 
 impl Catalog {

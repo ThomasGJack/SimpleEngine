@@ -10,6 +10,7 @@ pub(crate) mod language;
 pub(crate) mod phone;
 mod prepare;
 mod rules;
+pub mod sync;
 mod voice;
 
 pub use align::{Aligned, align};

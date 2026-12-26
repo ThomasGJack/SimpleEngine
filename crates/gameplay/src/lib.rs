@@ -36,6 +36,7 @@ mod seasons;
 mod service;
 mod survival;
 mod tx;
+mod voice;
 
 pub use craft::{CraftJob, Crafting, CraftingStation, STATION_RANGE, craft_system, craftable};
 pub use data::{

@@ -6,7 +6,7 @@
 
 use se_character::{
     CHARACTER_EXTENSION, COLOR_KEYS, Catalog, Character, CharacterPortraitist, CharacterPreviewer,
-    Cloth, Figure, LipSync, PORTRAIT_LIGHTS, PROPORTION_RANGE, PortraitAsk, REQUIRED_SLOTS, SLOTS,
+    Cloth, Figure, PORTRAIT_LIGHTS, PROPORTION_RANGE, PortraitAsk, REQUIRED_SLOTS, SLOTS,
 };
 use se_command::{Command, EntityId, entity_by_id};
 use serde_json::{Map, Value, json};
@@ -175,21 +175,6 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             ),
             Scenes,
         ),
-        def(
-            "lipsync_say",
-            ToolHints::CHANGE,
-            "Fait parler un personnage : `text` en français (visèmes par règles graphème → phonème, `speed` = débit) ou `sound` (chemin d'un .ogg/.wav : bouche pilotée par l'amplitude). Annulable.",
-            object(
-                json!({
-                    "id": id_schema(),
-                    "text": { "type": "string" },
-                    "sound": { "type": "string" },
-                    "speed": { "type": "number" }
-                }),
-                &["id"],
-            ),
-            Scenes,
-        ),
     ]
 }
 
@@ -198,12 +183,12 @@ fn invalid(e: impl std::fmt::Display) -> String {
 }
 
 impl ToolContext<'_> {
-    fn catalog(&self) -> Result<Catalog, String> {
+    pub(crate) fn catalog(&self) -> Result<Catalog, String> {
         crate::dispatch::bring(self.assets_root, "characters")?;
         Catalog::load(self.assets_root).map_err(invalid)
     }
 
-    fn entity_id(args: &Map<String, Value>) -> Result<EntityId, String> {
+    pub(crate) fn entity_id(args: &Map<String, Value>) -> Result<EntityId, String> {
         args.get("id")
             .and_then(Value::as_u64)
             .filter(|id| *id >= 1)
@@ -211,7 +196,7 @@ impl ToolContext<'_> {
             .ok_or_else(|| "argument « id » manquant (entier ≥ 1 attendu)".to_owned())
     }
 
-    fn component<T: se_ecs::component::Component + Clone>(
+    pub(crate) fn component<T: se_ecs::component::Component + Clone>(
         &mut self,
         id: EntityId,
         name: &str,
@@ -226,7 +211,14 @@ impl ToolContext<'_> {
         })
     }
 
-    fn set(&mut self, client: &str, tool: &str, id: EntityId, name: &str, value: Value) -> Out {
+    pub(crate) fn set(
+        &mut self,
+        client: &str,
+        tool: &str,
+        id: EntityId,
+        name: &str,
+        value: Value,
+    ) -> Out {
         let out = self.execute(
             client,
             tool,
@@ -516,40 +508,6 @@ impl ToolContext<'_> {
         self.set(client, "cloth_set_params", id, "Cloth", value)
     }
 
-    fn lipsync_say(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let id = Self::entity_id(args)?;
-        let _: Character = self.component(id, "Character")?;
-        let lip = match (
-            args.get("text").and_then(Value::as_str),
-            args.get("sound").and_then(Value::as_str),
-        ) {
-            (Some(text), _) => {
-                #[allow(clippy::cast_possible_truncation)]
-                let speed = args.get("speed").and_then(Value::as_f64).unwrap_or(1.0) as f32;
-                LipSync::from_text(text, speed)
-            }
-            (None, Some(rel)) => {
-                let path = safe_path(
-                    self.assets_root,
-                    rel,
-                    rel.rsplit('.').next().unwrap_or("ogg"),
-                )?;
-                let rate = 30.0;
-                let envelope = se_audio::sound_envelope(&path, rate).map_err(invalid)?;
-                LipSync::from_amplitude(&envelope, rate)
-            }
-            (None, None) => {
-                return Err("donner « text » (français) ou « sound » (.ogg/.wav)".into());
-            }
-        };
-        let value = serde_json::to_value(&lip).map_err(invalid)?;
-        let duration = lip.duration();
-        let (mut content, _) = self.set(client, "lipsync_say", id, "LipSync", value)?;
-        let summary = format!("le personnage {} parle pendant {duration:.2} s", id.0);
-        content.push(ToolContent::Text(summary.clone()));
-        Ok((content, summary))
-    }
-
     /// Outils de la phase 32 ; `None` si `tool` n'en fait pas partie.
     pub(crate) fn call_character(
         &mut self,
@@ -557,8 +515,7 @@ impl ToolContext<'_> {
         tool: &str,
         args: &Map<String, Value>,
     ) -> Option<Out> {
-        if !(tool.starts_with("character_") || tool.starts_with("cloth_") || tool == "lipsync_say")
-        {
+        if !(tool.starts_with("character_") || tool.starts_with("cloth_")) {
             return None;
         }
         // Hôte qui n'a pas appelé `se_character::install_character` : composants enregistrés
@@ -596,7 +553,6 @@ impl ToolContext<'_> {
             "character_portrait" => self.character_portrait(args),
             "cloth_attach" => self.cloth_attach(client, args),
             "cloth_set_params" => self.cloth_set_params(client, args),
-            "lipsync_say" => self.lipsync_say(client, args),
             _ => return None,
         })
     }

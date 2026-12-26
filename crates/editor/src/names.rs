@@ -167,6 +167,7 @@ pub const COMPONENTS: &[Named] = &[
     n("FootIk", "Pieds posés au sol", Icon::Person, Characters),
     n("BoneSocket", "Accroché à un os", Icon::Plug, Characters),
     n("LipSync", "Lèvres qui parlent", Icon::Person, Characters),
+    n("Expression", "Émotions du visage", Icon::Person, Characters),
     n("Npc", "Personnage du jeu", Icon::People, Characters),
     n("Brain", "Mini IA", Icon::Spark, Characters),
     n("TalkNpc", "Dialogue", Icon::Text, Characters),

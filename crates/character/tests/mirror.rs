@@ -26,6 +26,11 @@ fn catalog() -> Catalog {
 /// Visage de face : peau, deux yeux (clignement), bouche dont la forme suit `w`
 /// (poids de la bouche dans l'ordre de `MOUTH_MORPHS`).
 fn draw_face(w: [f32; 5], blink: bool) -> VideoFrame {
+    draw((w, 0.0), blink)
+}
+
+/// Le même, sourcils levés de `brows` pixels.
+fn draw((w, brows): ([f32; 5], f32), blink: bool) -> VideoFrame {
     let (width, height) = (160u32, 160u32);
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     let rx_lip = 18.0 * (1.0 + 0.4 * w[2] - 0.35 * w[1]);
@@ -44,6 +49,11 @@ fn draw_face(w: [f32; 5], blink: bool) -> VideoFrame {
             let eye_ry = if blink { 0.0 } else { 5.0 };
             if in_ellipse(60.0, 62.0, 8.0, eye_ry) || in_ellipse(100.0, 62.0, 8.0, eye_ry) {
                 c = [26, 18, 16];
+            }
+            if in_ellipse(60.0, 48.0 - brows, 10.0, 2.0)
+                || in_ellipse(100.0, 48.0 - brows, 10.0, 2.0)
+            {
+                c = [40, 26, 20];
             }
             if in_ellipse(80.0, 120.0, rx_lip, ry_lip) {
                 c = [192, 74, 85];
@@ -249,6 +259,7 @@ fn capture_en_jeu_par_l_ecs() {
     let take = record();
     let catalog = catalog();
     let character: Character = Figure::random(&catalog, 2).to_character(&catalog);
+    let before = character.clone();
     let mut world = World::new();
     world.insert_resource(FixedStep(1.0 / 20.0));
     let e = world
@@ -266,14 +277,43 @@ fn capture_en_jeu_par_l_ecs() {
     let mut max_open = 0.0f32;
     for _ in 0..(take.video.duration() * 20.0) as usize {
         world.run_system_once(advance_face_capture).unwrap();
-        let ch = world.get::<Character>(e).unwrap();
-        max_open = max_open.max(ch.morphs["bouche_ouverte"]);
+        max_open = max_open.max(world.get::<FaceCapture>(e).unwrap().current()[0]);
     }
     assert!(max_open > 0.8, "{max_open}");
     // En direct : les poids poussés par la webcam gagnent.
     world.get_mut::<FaceCapture>(e).unwrap().live = Some(vec![0.0, 0.0, 0.0, 1.0]);
     world.run_system_once(advance_face_capture).unwrap();
-    let ch = world.get::<Character>(e).unwrap();
-    assert_eq!(ch.morphs["levres_fermees"], 1.0);
-    assert_eq!(ch.morphs["bouche_ouverte"], 0.0);
+    let capture = world.get::<FaceCapture>(e).unwrap();
+    assert_eq!(capture.current()[..5], [0.0, 0.0, 0.0, 1.0, 0.0]);
+    // Le visage de la personne filmée ne part ni dans le personnage (répliqué), ni dans une scène.
+    assert_eq!(*world.get::<Character>(e).unwrap(), before);
+    let written = serde_json::to_string(capture).unwrap();
+    assert!(!written.contains("live"), "{written}");
+}
+
+#[test]
+fn les_sourcils_filmes_se_retrouvent() {
+    let mut tracker = FaceTracker::new();
+    // Au repos, puis levés, puis froncés.
+    for i in 0..60 {
+        let brows = match i {
+            20..30 => 4.0,
+            40..50 => -3.0,
+            _ => 0.0,
+        };
+        tracker.push(&draw(([0.2, 0.0, 0.0, 0.0, 0.0], brows), false));
+    }
+    let clip = tracker.finish(FPS);
+    let at = |name: &str, i: usize| {
+        clip.frames[i][clip.channels.iter().position(|c| c == name).unwrap()]
+    };
+    for side in ["g", "d"] {
+        let [inner, outer, low] =
+            ["interieur", "exterieur", "bas"].map(|n| format!("sourcil_{n}_{side}"));
+        for i in [5, 35, 55] {
+            assert!(at(&inner, i) < 0.1 && at(&low, i) < 0.1, "repos {i}");
+        }
+        assert!(at(&inner, 25) > 0.4 && at(&outer, 25) > 0.4, "levés");
+        assert!(at(&low, 45) > 0.4 && at(&inner, 45) < 0.1, "froncés");
+    }
 }

@@ -103,7 +103,7 @@ impl PortraitStudio {
             data.push(model);
             Ok(id)
         };
-        let slot: CharacterSlot = push_character(
+        let mut slot: CharacterSlot = push_character(
             &mut posed,
             &catalog,
             character,
@@ -114,8 +114,8 @@ impl PortraitStudio {
         )?;
         let (mut palette, mut weights) = (Vec::new(), Vec::new());
         let (_, three) = renderer.gpu_and_renderer_3d()?;
-        let slots = std::slice::from_ref(&slot);
-        let errors = resolve_characters(three, slots, &mut posed, &mut palette, &mut weights);
+        let slots = std::slice::from_mut(&mut slot);
+        let errors = resolve_characters(three, slots, &mut posed, &mut palette, &mut weights, 0.0);
         if let Some(e) = errors.first() {
             anyhow::bail!("{e}");
         }
