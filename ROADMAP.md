@@ -8,6 +8,50 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
+## Où on en est
+
+*(Feuille de route 3. Résumé écrit par `python3 tools/roadmap/tableau.py`, à partir des cases de ce fichier et de `tools/roadmap/en-cours.toml` : ne pas le modifier à la main. Les mêmes phases en cartes : [tableau GitHub](https://github.com/users/ThomasGJack/projects/2).)*
+
+<!-- avancement -->
+| Étape | Terminé | En cours | À venir |
+|---|:-:|:-:|:-:|
+| A. Mesurer et partager le temps | 2 | 2 | 0 |
+| B. Bases du réalisme | 3 | 4 | 0 |
+| C. Matières, météo et voitures | 3 | 7 | 0 |
+| D. Nature, gestes et machines | 0 | 0 | 14 |
+| E. Petite IA qui allège le calcul | 0 | 0 | 1 |
+| Aides pour les débutants | 1 | 0 | 4 |
+
+**En cours**
+
+| Phase | Ce qui reste |
+|---|---|
+| [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
+| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Alléger dix coureurs habillés : 2,95 ms par image pour 2 demandées. |
+| [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
+| [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
+
+**Codé, reste une mesure ou un essai**
+
+| Phase | Ce qui reste |
+|---|---|
+| [109. Tutoriels et aide aux débutants](#--phase-109--tutoriels-et-aide-aux-débutants) | Un débutant doit suivre le tutoriel jusqu'à un petit jeu, sans aide. |
+| [124. Image finale](#--phase-124--image-finale) | Vérifier la sortie HDR sur un vrai écran. |
+| [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
+| [147. Builds mobiles](#--phase-147--builds-mobiles) | Mesurer sur un vrai téléphone Android. iOS viendra après. |
+| [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
+| [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Confirmer le gain de vitesse de la lumière « ultra » sur la RTX 5070 Ti. |
+| [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
+| [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
+| [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
+| [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
+| [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
+| [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
+| [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
+| [211. Soleil, lune et étoiles exacts](#--phase-211--soleil-lune-et-étoiles-exacts) | Mesurer le ciel allégé sur un ordinateur portable. |
+| [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
+<!-- /avancement -->
+
 ## Règles
 
 **Règle : tout en Rust.** Une brique existante n'est reprise que si elle est en Rust, très bonne, et modifiable pour SE. Exceptions : Luau (C++, scripts), la DLL Steam et Tracy (en option). `rapier` est gardé, et modifié si une phase en a besoin.
@@ -538,7 +582,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** essai, sur les scènes du jeu et la machine présente, de chaque réglage de rendu ; mesure de son gain en temps et de sa perte à l'image, à l'arrêt et en mouvement ; choix de la meilleure image qui tient la cadence demandée ; résultat gardé par machine dans un fichier lisible, refait quand le jeu ou le pilote change ; explication en clair (« les ombres lointaines coûtaient 1,2 ms pour un écart invisible ») ; bouton chez le joueur, dans l'éditeur, et outil MCP « fais tourner mon jeu à 60 images par seconde ».
 - **Validé si :** sur 5 scènes et sur les deux machines d'essai (RTX 5070 Ti et Radeon 780M), le réglage trouvé tient la cadence demandée quand un préréglage la tient, avec un écart à l'image « ultra » plus faible d'au moins 20 % que celui du meilleur préréglage qui la tient aussi ; la recherche dure moins de 2 minutes ; deux recherches de suite donnent la même cadence à 5 % près.
 
-### [ ] Phase 176 — Sable, neige et boue en volume
+### [x] Phase 176 — Sable, neige et boue en volume
 - **Vague :** 5 (après la phase 174)
 - **Livrables :** matière en grains calculée par la méthode des points matériels ([principes sur carte graphique](https://arxiv.org/pdf/2111.00699)) : le sable coule et s'entasse, la neige se tasse et se casse en blocs, la boue colle ; valeurs tirées des matériaux réels (phase 152) ; échange de forces avec les objets, roues et personnages ; loin du joueur, la matière au repos redevient du terrain creusé, sans perte de volume ; le serveur garde seulement la forme du sol, les grains sont dessinés chez chaque joueur. Outils MCP « mets une dune », « une pelle creuse un trou ».
 - **Validé si :** un tas de sable versé s'arrête à l'angle de talus mesuré pour ce sable, à 2° près ; la masse est conservée à 0,1 % près après 60 s ; une voiture laisse des ornières et s'enlise dans la neige profonde, avec le même sol chez deux joueurs ; 200 000 grains en moins de 4 ms par image sur le PC fixe.
@@ -560,7 +604,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
 
-**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). La phase 180 est faite ; le reste n'est pas encore livré.
+**En cours depuis le 25 décembre 2026.** L'avancement est en haut de ce fichier, « Où on en est ».
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 
@@ -805,7 +849,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 *Six sujets de [`docs/references-calculees/`](docs/references-calculees/README.md), à lire avant toute phase de ce bloc. Règles communes : la valeur publiée passe avant le CSV, et le CSV avant la vidéo ; ce que la fiche marque « ne pas viser » n'est jamais une cible ; aucun paramètre physique ne change pour cacher un écart, qui se note dans `docs/decisions.md` ; tout est calculé en direct dans le jeu. Chaque phase commence par ouvrir ses scènes, qui n'ont jamais tourné dans le moteur, et ajoute ses essais à l'outil MCP `physics_reference` ou, pour l'image, à `compare_with_reference`.*
 
-### [ ] Phase 186 — Pièce de référence, jour et nuit
+### [x] Phase 186 — Pièce de référence, jour et nuit
 - **Vague :** feuille de route 3 (après la phase 121)
 - **Pourquoi :** les scènes de la phase 149 comparent le moteur à son propre traceur. Une pièce calculée par un autre logiciel, en lux et en candelas, montre aussi les erreurs que les deux partageraient.
 - **Référence :** fiche [`11_lumiere.md`](docs/references-calculees/docs/11_lumiere.md) : pièce de 4,50 × 3,60 × 2,50 m, une fenêtre, trois scènes cibles (`11a_jour_ciel_uniforme`, `11b_nuit_lampe1`, `11b_nuit_deux_lampes`).
@@ -1514,9 +1558,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc BA — Lumière et image
 
-### [ ] Phase 210 — Caméra réelle
+### [x] Phase 210 — Caméra réelle
 - **Vague :** feuille de route 3 (après les phases 186 et 124)
-- **État (2026-12-26) :** codée, non cochée : il reste à mesurer le coût sur le PC fixe (`cargo run --release -p se_render --example appareil -- 1920 1080 240 captures`). Les autres essais tiennent, en rendu logiciel : plein soleil 14,9 EV, ciel d'orage 12,4, maison le soir 5,4 ; flou d'un point à 3,3 % au pire de la loi des lentilles minces ; flou de mouvement à 2,3 % ; flou temps réel à 2,9 % de la référence tracée ; portrait à 85 mm f/1,8 au coucher du soleil par `photo_capture`. Limites dans `docs/decisions.md`, « Caméra réelle ».
+- **État (2026-12-26) :** faite. Coût sur RTX 5070 Ti, 1080p, qualité haute, trois passages (`cargo run --release -p se_render --example appareil -- 1920 1080 240 captures`) : exposition 0,03 à 0,05 ms sur l'image entière, dont 0,017 ms pour la cellule ; flou, objectif et mouvement 0,71 à 0,74 ms. Essais en rendu logiciel : plein soleil 14,9 EV, ciel d'orage 12,4, maison le soir 5,7 ; flou d'un point à 3,3 % au pire de la loi des lentilles minces ; flou de mouvement à 2,3 % ; flou temps réel à 2,9 % de la référence tracée ; portrait à 85 mm f/1,8 au coucher du soleil par `photo_capture`. Limites dans `docs/decisions.md`, « Caméra réelle ».
 - **Pourquoi :** le flou du moteur se règle par une distance et une largeur, et l'exposition par une moyenne de l'image. Un appareil réel lie tout : ouverture, durée, sensibilité, focale et taille du capteur.
 - **Référence :** [indice de lumination](https://en.wikipedia.org/wiki/Exposure_value) (EV) et ses scènes types ; loi des lentilles minces pour la taille du flou.
 - **Déjà là, à réutiliser :** lumières en lux et candelas (149, 121), exposition automatique, profondeur de champ, flou de mouvement, sortie HDR et ambiances (124), mode photo et cinématiques (59), caméras de `se_camera`.

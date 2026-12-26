@@ -19,6 +19,7 @@ use crate::ground::{Ground, water_depth};
 use crate::land::trailer::{Convoy, Pull, Trailer};
 use crate::mechanics::{HEAVY_STEERING, LOOSE_MOUNT, STOPPED};
 use crate::physics::{GRAVITY, wrap_angle};
+use crate::soft;
 use crate::state::{FLAG_AIDS_OFF, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
 /// Chaleur massique de la fonte (J/kg/K).
@@ -320,6 +321,12 @@ fn advance(
         let across = point(1) + point(3) - point(0) - point(2);
         across.cross(along).normalize_or(Vec3::Y)
     };
+    let belly = (corners.iter().any(|c| c.mire > 0.0) || ground.soft(s.position).is_some())
+        .then(|| {
+            let low = CLEARANCE - p.ride_height;
+            soft::Belly::read(ground, (s.position, q), low, (p.width, p.length))
+        })
+        .flatten();
     let depth = water_depth(ground, s.position.x, s.position.z);
     let drowned = depth > p.max_wade_depth;
     let wind = ground.wind(s.position + Vec3::Y);
@@ -464,7 +471,12 @@ fn advance(
                 roll_energy[i] += tyre.rolling * load * g.long.abs() * h;
                 held[i] = Held::new(load, g.ahead * long + g.right * lat);
             }
-            let push = normal * load + held[i].at(load);
+            let mut push = normal * load + held[i].at(load);
+            if c.mire > 0.0 {
+                let slide = velocity + omega.cross(contact);
+                let most = c.mire * (load / c.rest).min(1.5);
+                push += soft::resist(slide, normal, most, 0.25 * mass / h);
+            }
             force += push;
             moment += contact.cross(push);
         }
@@ -494,6 +506,12 @@ fn advance(
             &mut force,
             &mut moment,
         );
+
+        if let Some(belly) = &belly {
+            let (push, turned) = belly.press((q, origin, com), (velocity, omega), mass, h);
+            force += push;
+            moment += turned;
+        }
 
         if let Some((convoy, hook)) = &mut convoy {
             let pull = Pull {
@@ -577,6 +595,9 @@ fn advance(
     n
 }
 
+/// Garde au sol sous le ventre d'une voiture (m).
+const CLEARANCE: f32 = 0.18;
+
 /// Carrosserie qui touche le sol (tonneau, bosse) : huit coins retenus par un ressort.
 fn hull(
     (p, wheel_lost): (&RealCarParams, bool),
@@ -593,7 +614,7 @@ fn hull(
     {
         return;
     }
-    let bottom = 0.18 - p.ride_height;
+    let bottom = CLEARANCE - p.ride_height;
     let top = p.height - p.ride_height;
     let stiff = p.mass * 60.0;
     for i in 0..8 {

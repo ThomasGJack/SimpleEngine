@@ -1,0 +1,10 @@
+# Démo technique SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+engine = "0.2.2"
+name = "Sable, neige et boue"
+description = "Trois essais en vrais grains : un cylindre lâché, le pas d'une personne et une roue chargée, chacun dans le sable, la neige et la boue."
+game_version = "0.1.0"
+executable = "SableNeigeBoue"
+assets = "assets"
+start_scene = "scenes/01_cylindres.sescene"
+filter = "linear"

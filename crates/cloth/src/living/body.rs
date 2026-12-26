@@ -4,7 +4,7 @@
 use glam::{Mat4, Vec3};
 use se_render::SkinVertex;
 
-use super::shape::{Links, rings};
+use super::shape::{Links, across, rings};
 
 /// Écart entre deux points de repère sur la peau (m).
 const SEED_GAP: f32 = 0.025;
@@ -25,6 +25,8 @@ pub struct Body {
     pub faces: Vec<[u32; 3]>,
     /// Triangle → triangles qui le touchent, lui compris.
     pub rings: Links,
+    /// Pour chaque triangle, celui d'en face de chaque coin, par-delà l'arête (lui-même au bord).
+    pub across: Vec<[u32; 3]>,
     /// Sommets repères, répartis sur la peau, et un de leurs triangles.
     pub seeds: Vec<[u32; 2]>,
     /// Triangle au bord d'un trou de la peau.
@@ -139,6 +141,7 @@ impl Body {
         let around = Links::new(count, &pairs);
         let joined: Vec<[u32; 3]> = faces.iter().map(|f| f.map(|i| weld[i as usize])).collect();
         let rings = rings(&joined, &around);
+        let across = across(&joined, &rings);
         let mut pairs: Vec<(u32, u32)> = joined
             .iter()
             .flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])])
@@ -180,6 +183,7 @@ impl Body {
             count,
             faces,
             rings,
+            across,
             seeds,
             open,
             rest: points,

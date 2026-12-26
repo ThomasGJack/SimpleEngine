@@ -42,17 +42,40 @@
       <span class="vh">Menu</span><span aria-hidden="true">☰</span>
     </button>
     <nav id="nav" class="nav" aria-label="Main navigation">
-      <a href="#pourquoi">The engine</a>
-      <a href="#en-action" data-nav-clips hidden>In action</a>
-      <a href="#technologies">Technologies</a>
-      <a href="#roadmap">Roadmap</a>
-      <a href="#telecharger">Download</a>
-      <a href="#wiki">Wiki</a>
-      <a href="#communaute">Community</a>
-      <a href="/en/aider">Contribute</a>
+      <div class="nav__groupe">
+        <button class="nav__titre" type="button" aria-expanded="false" aria-controls="sm-moteur">The engine<svg class="nav__chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="sous-nav" id="sm-moteur">
+          <a href="#pourquoi"><b>Overview</b><small>What the engine does for you</small></a>
+          <a href="#en-action" data-nav-clips hidden><b>In action</b><small>The engine on video</small></a>
+          <a href="#demos" data-nav-demos hidden><b>Demos</b><small>Try it in your browser</small></a>
+          <a href="#galerie"><b>Gallery</b><small>Engine screenshots</small></a>
+          <a href="#technologies"><b>Technologies</b><small>Architecture and in-house systems</small></a>
+          <a href="#mesures" data-nav-perfs hidden><b>Benchmarks</b><small>Measured, not promised</small></a>
+          <a href="#roadmap"><b>Roadmap</b><small>Where the engine is heading</small></a>
+        </div>
+      </div>
+      <div class="nav__groupe">
+        <button class="nav__titre" type="button" aria-expanded="false" aria-controls="sm-apprendre">Learn<svg class="nav__chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="sous-nav" id="sm-apprendre">
+          <a href="#wiki"><b>Documentation</b><small>The whole wiki, sorted by path</small></a>
+          <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas" rel="noopener"><b>First steps</b><small>The tutorial built into the editor (in French)</small></a>
+          <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premier-jeu-avec-l-IA" rel="noopener"><b>First game with the AI</b><small>Describe your game, the AI builds it (in French)</small></a>
+          <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Tutoriel-jeu-de-plateforme-2D" rel="noopener"><b>Tutorials</b><small>2D platformer, 3D adventure, arena, car (in French)</small></a>
+          <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Ca-ne-marche-pas" rel="noopener"><b>Troubleshooting</b><small>Common problems and how to fix them (in French)</small></a>
+        </div>
+      </div>
+      <div class="nav__groupe">
+        <button class="nav__titre" type="button" aria-expanded="false" aria-controls="sm-communaute">Community<svg class="nav__chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="sous-nav" id="sm-communaute">
+          <a href="#communaute"><b>Join us</b><small>Discord, YouTube and GitHub</small></a>
+          <a href="/en/aider"><b>Contribute</b><small>Test, translate, draw, code</small></a>
+          <a href="#licence"><b>License</b><small>Your games belong to you</small></a>
+        </div>
+      </div>
+      <a class="nav__telecharger" href="#telecharger">Download</a>
       <a class="nav__github" href="https://github.com/ThomasGJack/SimpleEngine" rel="noopener">
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-        GitHub <span class="nav__etoiles" data-etoiles hidden></span>
+        <span class="nav__gh-texte">GitHub</span> <span class="nav__etoiles" data-etoiles hidden></span>
       </a>
     </nav>
     <div class="langues" role="group" aria-label="Language">

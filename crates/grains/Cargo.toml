@@ -1,0 +1,25 @@
+[package]
+name = "se_grains"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam.workspace = true
+se_command.workspace = true
+se_core.workspace = true
+se_ecs.workspace = true
+se_physics.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zstd.workspace = true
+
+# Envoi du sol aux joueurs : le client navigateur n'a ni serveur ni client natif.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+se_net.workspace = true
+
+[lints]
+workspace = true
