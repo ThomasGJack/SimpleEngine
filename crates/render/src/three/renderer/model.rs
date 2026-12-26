@@ -941,6 +941,65 @@ impl Renderer3d {
         Ok((textures, materials))
     }
 
+    /// Blend shapes d'un maillage, `None` s'il n'en a pas.
+    fn morph_group(
+        &self,
+        device: &wgpu::Device,
+        mesh: &MeshData,
+        morph_names: &[String],
+    ) -> Option<wgpu::BindGroup> {
+        if mesh.morph_targets.is_empty() {
+            return None;
+        }
+
+        let mut info = MorphInfo {
+            counts: [
+                mesh.vertices.len() as u32,
+                mesh.morph_targets.len() as u32,
+                0,
+                0,
+            ],
+            map: [[0; 4]; MAX_MORPH_TARGETS / 4],
+        };
+        let mut deltas: Vec<[f32; 4]> =
+            Vec::with_capacity(mesh.morph_targets.len() * mesh.vertices.len() * 2);
+        for (t, target) in mesh.morph_targets.iter().enumerate() {
+            let global = morph_names
+                .iter()
+                .position(|n| *n == target.name)
+                .unwrap_or_default();
+            info.map[t / 4][t % 4] = global as u32;
+            for (p, n) in target.positions.iter().zip(&target.normals) {
+                deltas.push([p[0], p[1], p[2], 0.0]);
+                deltas.push([n[0], n[1], n[2], 0.0]);
+            }
+        }
+        let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.morph_info"),
+            contents: bytemuck::bytes_of(&info),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let delta_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.morph_deltas"),
+            contents: bytemuck::cast_slice(&deltas),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.morph_group"),
+            layout: &self.morph_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: info_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: delta_buffer.as_entire_binding(),
+                },
+            ],
+        }))
+    }
+
     /// Envoie les maillages d'un modèle (sommets, indices, peau, blend shapes).
     pub(super) fn upload_meshes(
         &self,
@@ -959,54 +1018,7 @@ impl Renderer3d {
             if mesh.indices.is_empty() {
                 continue;
             }
-            let morph = (!mesh.morph_targets.is_empty()).then(|| {
-                let mut info = MorphInfo {
-                    counts: [
-                        mesh.vertices.len() as u32,
-                        mesh.morph_targets.len() as u32,
-                        0,
-                        0,
-                    ],
-                    map: [[0; 4]; MAX_MORPH_TARGETS / 4],
-                };
-                let mut deltas: Vec<[f32; 4]> =
-                    Vec::with_capacity(mesh.morph_targets.len() * mesh.vertices.len() * 2);
-                for (t, target) in mesh.morph_targets.iter().enumerate() {
-                    let global = morph_names
-                        .iter()
-                        .position(|n| *n == target.name)
-                        .unwrap_or_default();
-                    info.map[t / 4][t % 4] = global as u32;
-                    for (p, n) in target.positions.iter().zip(&target.normals) {
-                        deltas.push([p[0], p[1], p[2], 0.0]);
-                        deltas.push([n[0], n[1], n[2], 0.0]);
-                    }
-                }
-                let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("se_render.morph_info"),
-                    contents: bytemuck::bytes_of(&info),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-                let delta_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("se_render.morph_deltas"),
-                    contents: bytemuck::cast_slice(&deltas),
-                    usage: wgpu::BufferUsages::STORAGE,
-                });
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("se_render.morph_group"),
-                    layout: &self.morph_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: info_buffer.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: delta_buffer.as_entire_binding(),
-                        },
-                    ],
-                })
-            });
+            let morph = self.morph_group(device, mesh, morph_names);
             if mesh.material >= material_count {
                 return Err(RenderError::Model {
                     origin: model.origin.clone(),
@@ -1296,6 +1308,7 @@ impl Renderer3d {
                         );
                         GpuMesh {
                             skin: skin_buffer(device, &mesh.skin, 0),
+                            morph: self.morph_group(device, mesh, &morph_names),
                             ..surfaces.mesh(device, model, mesh, buffers)
                         }
                     })

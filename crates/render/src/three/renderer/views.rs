@@ -409,8 +409,13 @@ pub(super) fn view_lods(
         return vec![0; list.len()];
     }
     let pick = |i: u32| {
+        let instance = order[i as usize];
         models
-            .get(order[i as usize].model.0 as usize)
+            .get(instance.model.0 as usize)
+            // La chair retrouve ses sommets par leur numéro : modèle complet.
+            .filter(|m| {
+                instance.flesh.is_none() || m.skeleton.as_ref().is_none_or(|s| s.body.is_none())
+            })
             .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
     };
     let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();

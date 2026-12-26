@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_visages -- [--size 1920x1080] [--quality high]
-//!     [--frames 240] [--png dossier]
+//!     [--frames 240] [--warmup 180] [--only visage|foule] [--png dossier]
 //! ```
 //!
 //! Ce fichier ne se sert que de composants anciens : copié dans une version précédente du moteur,
@@ -84,7 +84,8 @@ fn median(all: &mut [f64]) -> f64 {
 
 fn main() -> Result<()> {
     let (mut size, mut quality) = ((1920u32, 1080u32), Quality::High);
-    let (mut frames, mut png) = (240u32, None::<PathBuf>);
+    let (mut frames, mut warmup) = (240u32, WARMUP);
+    let (mut png, mut only) = (None::<PathBuf>, None::<String>);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -100,6 +101,8 @@ fn main() -> Result<()> {
                     .with_context(|| format!("qualité « {value} » inconnue"))?;
             }
             "--frames" => frames = value.parse()?,
+            "--warmup" => warmup = value.parse()?,
+            "--only" => only = Some(value),
             "--png" => png = Some(value.into()),
             other => bail!("option inconnue : {other}"),
         }
@@ -115,10 +118,13 @@ fn main() -> Result<()> {
     );
     let post = PostSettings::preset(quality);
     for (name, close) in [("visage", true), ("foule", false)] {
+        if only.as_ref().is_some_and(|o| o != name) {
+            continue;
+        }
         let mut engine = scene(close, &assets)?;
         let mut models = SceneModels::new(assets.clone());
         let (mut cpu, mut gpu) = (Vec::new(), Vec::new());
-        for frame in 0..WARMUP + frames {
+        for frame in 0..warmup + frames {
             let start = Instant::now();
             with_offscreen_frame(&mut renderer, size, &mut engine, &mut models, |r, f| {
                 let mut f = f.clone();
@@ -129,7 +135,7 @@ fn main() -> Result<()> {
             })?;
             let spent = start.elapsed().as_secs_f64() * 1e3;
             renderer.gpu().wait_idle()?;
-            if frame >= WARMUP {
+            if frame >= warmup {
                 cpu.push(spent);
                 gpu.push(f64::from(renderer.renderer_3d()?.profile().gpu_ms));
             }
