@@ -743,6 +743,68 @@ fn ultra_sunlit_ground_keeps_its_brightness_when_walking() {
     );
 }
 
+/// Phase 173 : une vue immobile en « ultra » garde sa luminosité. L'anticrénelage y fait la moyenne
+/// des images, et la carte graphique arrondissait chacune vers le bas : la pièce perdait 1,7 % de sa
+/// lumière en une seconde.
+#[test]
+fn ultra_still_view_does_not_darken() {
+    const SMALL: (u32, u32) = (160, 90);
+    if renderer().is_none() {
+        return;
+    }
+    let run = |aa: AntiAliasing| {
+        let mut r = OffscreenRenderer::new(SMALL.0, SMALL.1).unwrap();
+        let mut mat = ModelData::builtin("@cube").unwrap();
+        mat.materials[0].metallic = 0.0;
+        mat.materials[0].roughness = 1.0;
+        let mat = r.load_model(&mat).unwrap();
+        let scene = [block(
+            mat,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(80.0, 0.1, 80.0),
+            [0.5, 0.5, 0.5, 1.0],
+        )];
+        let mut post = settings(aa);
+        post.ray_tracing.enabled = true;
+        post.ray_tracing.path_lighting = true;
+        let mut image = None;
+        for i in 0..150 {
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: i as f32 / 60.0,
+                    camera: Camera3d::look_at(Vec3::new(0.0, 1.7, 6.0), Vec3::ZERO),
+                    ..Frame3d::new(camera(), &scene)
+                })
+                .unwrap(),
+            );
+        }
+        let supported = r.renderer_3d().unwrap().ray_tracing_stats().supported;
+        let image = image.unwrap();
+        // Moitié basse : le sol seul.
+        let ground = &image.rgba()[(SMALL.0 * SMALL.1 * 2) as usize..];
+        let sum: u32 = ground
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[..3].iter().map(|c| u32::from(*c)).sum::<u32>())
+            .sum();
+        (supported, sum as f32 / (ground.len() / 4 * 3) as f32)
+    };
+    let (supported, plain) = run(AntiAliasing::None);
+    if !supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    let (_, averaged) = run(AntiAliasing::Taa);
+    println!("ultra : sol {plain:.2} sans anticrénelage, {averaged:.2} avec");
+    assert!(
+        (averaged - plain).abs() < 0.1,
+        "{averaged:.2} au lieu de {plain:.2}"
+    );
+}
+
 /// Phase 121 : en « ultra », au bord d'un objet, un rayon peut voir l'objet et la scène tramée ce
 /// qui est derrière. Le pixel gardait alors la lumière de la scène tramée : des points clairs le
 /// long des arêtes d'une pièce sombre.
