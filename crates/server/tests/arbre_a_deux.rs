@@ -3,7 +3,7 @@
 //!
 //! `cargo test -p server --test arbre_a_deux -- --nocapture`
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

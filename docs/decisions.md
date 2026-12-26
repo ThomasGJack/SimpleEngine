@@ -3341,9 +3341,48 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
 | Moyenne des images à l'anticrénelage | Vue immobile : arrondie au hasard, juste en moyenne, avant d'être rangée en 16 bits. Vue en mouvement : non, le gain est infime et la traînée derrière une voiture montait un peu | La carte graphique arrondit toujours dans le même sens : une vue immobile de la pièce à fenêtre perdait 1,3 % de sa lumière (conteneur) |
 | Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
+| Lissage du grain plus resserré | Essayé, retiré | Sur la RTX, noyau 0,24, 0,10, 0,045 : écart en mouvement plus haut de 0,2 à 1,2 % dans la rue, la pièce à fenêtre et le verre, et 2 à 6 % de grain en plus |
+| Bord de l'image en mouvement | Un point dont la place d'avant était hors de l'image garde d'autant moins de tirages, aucun s'il était dehors de plus d'un demi-pixel | Le bord de l'image d'avant, recopié à chaque pas, s'étirait vers l'intérieur : 18 % de lumière en trop dans le test `ultra_light_is_not_stretched_from_the_image_edge`, 0,5 % maintenant |
 | Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
+
+## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Têtes et yeux | Refaits depuis le corps de base de MakeHuman (CC0) ; noms des pièces, armature et expressions gardés | Les anciennes têtes étaient des ellipsoïdes : aucune loi de la peau ne s'y voyait. Les personnages déjà créés s'ouvrent sans changement. Aucune photo de personne n'a servi |
+| Étalement sous la peau | Profil de Burley avec les distances mesurées par Weyrich, appliqué à l'écran sur la lumière directe seule | Une passe qui n'existe que devant un visage proche : une scène sans gros plan ne paie rien |
+| Image de référence | Marche au hasard dans la peau, sans approximation | Il faut un juge plus exact que ce qu'il juge |
+| Couleur d'une seule diffusion | Courbe recalée sur la solution exacte de Chandrasekhar, à moins de 1 % | La formule publiée la plus courante éclaircissait les peaux foncées de 4 % |
+| Joues, tempes, nez | Lumière corrigée par la courbure moyenne de la peau, gardée dans chaque sommet | Une bosse perd de la lumière par ses côtés, un creux en reçoit. Sans cela, l'écart dépassait 5 % sur les peaux foncées |
+| Peau trop claire | Une couleur de peau plus claire que toute peau mesurée est ramenée au bord des peaux possibles | Une couleur choisie à la main donnait un visage de craie. Les matières qui ne sont pas de la peau gardent leur couleur |
+| Ombre des lampes sur un visage | Le rayon part vers la lampe, au lieu de s'écarter de la surface | Le nez perdait le bord de son ombre |
+| Cheveux | Fibre de Marschner ; la lumière qui les traverse est atténuée par le nombre réel de mèches croisées | Une coiffure crépue ou rase n'a pas la même densité qu'une coiffure longue |
+| Finesse des mèches | Trois niveaux, à 3 et 10 m ; au loin, les chevelures semblables sont partagées | Le volume et la couleur restent les mêmes : le passage ne se voit pas |
+| Pendant que les mèches poussent | La pièce « cheveux » du catalogue reste à l'écran | Personne n'attend et personne n'apparaît chauve |
+| Pupille | Watson et Yellott, sur la lumière que reçoit le visage, sans attendre la carte graphique ; mise à jour à moins de 10 m | Au loin, elle ne se voit pas |
+| Points des mèches | Courbe lisse par les points tracés, réduite aux endroits où la mèche tourne | Des segments égaux cassaient les boucles et gaspillaient des triangles sur les parties droites |
+| Mèches éclairées une fois par pixel | Rangées d'abord (direction, distance, place sur le cheveu), puis éclairées par un triangle plein écran | Une mèche est plus fine qu'un carré de quatre pixels : dessinée directement, elle faisait éclairer le même pixel plusieurs fois. Avec MSAA ou sans profondeur d'abord, l'ancien dessin direct reste |
+| Mèches cachées sous les autres | Remplacées par une mèche sur trois, plus large ; seulement hors du niveau le plus fin | Un cinquième de triangles en moins. Les retirer tout à fait laissait voir le jour à travers les longueurs |
+| Peau et vêtements en profondeur d'abord | Tout le corps d'un personnage passe d'abord en profondeur seule, visage à expressions compris | Les faces arrière de la tête et la peau sous les vêtements étaient éclairées, puis recouvertes |
+| Peau proche dessinée une seule fois | Surface et lumière à étaler sont écrites ensemble, dans six cibles de 48 octets par pixel ; sinon la peau est redessinée | La seconde passe refaisait tout le calcul de la peau et de ses ombres. Même image |
+| Reflet d'une peau sèche ou d'un cheveu | Pas de rayon quand il compterait pour moins de 1,6 % de la lumière ; œil, lèvres mouillées, sueur et peau rasante gardent le leur | Un rayon de 48 pas par pixel pour un niveau d'écart sur 255, sur 88 pixels de l'image d'essai |
+| Ombre d'un visage | Dessinée avec les mêmes blend shapes que le visage | L'ombre d'un autre visage tombait sur la bouche et le menton |
+| Dents | Lumière du ciel selon l'ouverture de la bouche (`LivingLook::mouth`) | Une fente claire se voyait entre des lèvres fermées |
+| Distance d'un personnage | Mesurée jusqu'à sa boîte, sans la marge gardée pour ses mouvements | Sa sphère arrivait à 27 cm de la caméra quand il était à 50 : un gros plan dessinait un million de triangles de cheveux au lieu de 170 000, pour la même image |
+| Longueur près de la mâchoire | La forme simplifiée de la tête est corrigée à la racine de chaque mèche | Une barbe de 6 mm était étirée jusqu'à 3 cm |
+| Sourcils et cils | Même teinte que les cheveux, avec plus de pigment | Des cils blonds comme les cheveux donnaient un regard sans contour |
+| Qualité du portrait comparé | Haute, tête entière, carreaux d'un trentième de la hauteur ; ceux que touche le fond uni sont écartés | La qualité moyenne simplifie la lumière à l'ombre ; à contre-jour, un bord de ciel pèse plus que la peau |
+| « Femme noire », « homme blanc » | La couleur dite juste après une personne est celle de sa peau ; cheveux et yeux non dits suivent une peau foncée | La phrase donnait une peau tirée au sort |
+| « Sans chapeau », « sans barbe » | Retirés après le tirage au sort | La phrase a toujours le dernier mot |
+| Réseau | Protocole 34 (31 : phase 183, 32 : phase 189, 33 : phase 176) | Un client d'avant n'a pas les nouvelles pièces |
+
+**Mesuré.** Écart moyen entre le jeu et l'image de référence, sur une tête sans cheveux, claire, moyenne et foncée : soleil 2,2, 2,5 et 4,0 % ; ombre 3,2, 3,5 et 4,2 % ; lampe 2,4, 2,8 et 4,8 % ; contre-jour 3,0, 3,4 et 4,2 %. Toutes les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médianes de trois passages (`--example banc_visages`), avant puis après la phase : visage en gros plan 3,05 et 3,51 ms, cinquante personnages 4,27 et 4,05 ms. Au processeur : 1,04 et 1,23 ms, 2,21 et 3,12 ms.
+
+**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.
 
 ## Se déplacer dans la vue de l'éditeur — 2026-12-26
 
@@ -3467,3 +3506,65 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
 | Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
 | Navigateur | Une version simplifiée, sans balancement | La page reste légère |
+
+## Travail en direct et réservations (phase 223) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Transport | Une réponse HTTPS qui ne finit pas (une ligne JSON par message) pour recevoir, des envois numérotés pour écrire | Aucune dépendance de plus, mêmes comptes, mêmes droits et même certificat que le reste. Mesuré : 78 ms en médiane, 104 ms au pire, avec 50 ms de réseau |
+| Ordre | Le serveur range toutes les commandes dans un seul ordre, refus compris ; chaque éditeur applique la sienne tout de suite et se remet d'accord | Tout le monde finit avec la même scène, sans attendre le réseau pour voir son propre geste |
+| Le serveur n'exécute rien | Il garde la scène de départ, les commandes, et qui porte quoi et où | Il ne connaît pas les composants des jeux ni des mods, et n'a pas besoin du moteur |
+| Enregistrement | Un seul éditeur, le « rédacteur » choisi par le serveur, enregistre pour tous : sur Ctrl+S de n'importe qui, sinon toutes les 2 minutes | Dix éditeurs qui enregistrent la même scène feraient dix versions et des conflits |
+| Travail non enregistré | Gardé par le serveur, même après le départ de tout le monde ou un redémarrage | Personne n'a à rester connecté pour que rien ne se perde |
+| Ce qui se modifie à plusieurs | Les scènes. Un script, un prefab, une image, un son ou un modèle : une personne à la fois | Fusionner deux versions d'un script au milieu d'une phrase le casse |
+| Réservation prise seule | Un fichier en cours d'écriture ou qui vient de changer reste 2 minutes à son auteur ; un objet, 5 secondes | Assez pour ne pas se marcher dessus, trop court pour gêner |
+| Réservation demandée | Libérée après 30 minutes sans activité, de 5 minutes à 24 heures selon le projet | Une réservation oubliée ne bloque pas l'équipe le lendemain |
+| « Demander la place » | Sans réponse ni activité pendant 5 minutes, la place se libère | Personne n'attend quelqu'un qui est parti |
+| Personne et IA | Une personne passe devant sa propre IA. Deux IA du même compte, sur deux appareils, se respectent | La personne garde la main ; deux IA ne savent rien l'une de l'autre |
+| Où se fait le refus | Sur le serveur. L'éditeur prévient avant, avec la même règle (`se_team::work`) | Le refus ne dépend pas de la bonne volonté d'une IA ; le dire avant évite de défaire un geste |
+| Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
+| Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
+
+## Serveurs de test de l'équipe (phase 224) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Isolation | Chaque serveur de test est un service systemd neuf, lancé par une prise locale (`simpleengine-equipe-essai.socket`) avec un utilisateur jetable | Ni Docker, ni droits d'administrateur pour le serveur d'équipe. Un jeu ne voit ni les projets, ni les comptes |
+| Dialogue | Une ligne JSON par message sur cette prise : les fichiers à l'aller, le journal et les mesures au retour. Le serveur d'équipe s'arrête : les parties aussi | Aucun port de plus, aucun serveur oublié |
+| Mémoire | Le lanceur mesure le serveur de jeu et l'arrête à la limite du projet ; le système en borne le total à 75 % de la machine | Le motif est clair (« a dépassé 1024 Mo »), et la machine reste utilisable même si la mesure arrive trop tard |
+| Processeur | Priorité basse, deux cœurs au plus par serveur | Une boucle sans fin ne ralentit ni l'équipe, ni les autres parties |
+| Réglages du jeu | Adresse, port, mot de passe et places sont imposés ; base de données, annuaire public, comptes et accès par navigateur sont coupés | Un essai ne doit ni écrire dans la vraie base, ni apparaître en public |
+| Mot de passe | Tiré au sort à chaque serveur, donné à ceux qui peuvent jouer | Le port est ouvert sur Internet |
+| Redémarrer | Même version, même monde. Un changement demande un nouveau serveur | On sait toujours quelle version tourne |
+| Arrêt seul | Après deux heures sans joueur, réglable par projet | Un serveur oublié ne garde pas sa mémoire |
+| Qui lance | Les chefs de projet ; les autres sur demande (`test_server`). Les limites se changent par un administrateur | La machine est à lui |
+| Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
+| Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
+
+## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
+| 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
+| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
+| Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
+| Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
+| Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
+
+## Rapports de plantage et usage du moteur (phase 226) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Réception | Le serveur de `se_creator` (phase 164), où l'éditeur est un jeu nommé `simpleengine`. Pas de nouveau crate | Accord, file d'envoi, regroupement et effacement y sont déjà, avec leurs essais |
+| Adresse | `ENGINE_REPORTS_URL` est vide : tant que le serveur n'est pas installé, l'éditeur ne pose pas la question et n'envoie rien. `SE_RAPPORTS_URL` sert aux essais de l'équipe | Installer la réception sur le serveur du projet demande l'accord du mainteneur |
+| Accord | Deux cases, dans une seule fenêtre. Un accord vaut pour une seule adresse. Aucun outil MCP ne le change, et un éditeur sans fenêtre n'a pas de lien | Une IA ne répond pas à la place de la personne |
+| Journal joint | Une liste d'étapes dont chaque texte est écrit dans le code du moteur (`step(&'static str)`), et non la console | La console cite des noms, des chemins et ce qu'affichent les scripts. Un texte fixe ne peut rien contenir de privé, et le compilateur le garantit |
+| Message d'erreur | Textes cités, chemins, fichiers, adresses, clés et noms connus (session, ordinateur, projets récents) effacés ; dans le doute, on efface. La pile d'appels est récrite avec les seules lignes du moteur | Un message moins clair vaut mieux qu'un nom envoyé |
+| Ce qui n'est pas effacé | Un mot sans guillemets qui n'est ni un nom connu ni un chemin reste dans le message | Le reconnaître est impossible ; l'aperçu montre le texte exact avant l'envoi |
+| Conservation | 90 jours. Copie du serveur chaque jour, gardée 7 jours. Une demande efface aussitôt le serveur, ses copies et la part de la personne dans les totaux ; 14 jours au plus pour les sauvegardes de l'hébergeur | Le délai annoncé doit tenir même avec une sauvegarde faite hors de notre programme : à l'installation, elle ne doit pas garder plus de 14 jours |
+| Limites | 128 Ko par envoi, 30 par minute et par adresse, 60 par jour et par personne, 50 000 par jour en tout. Les adresses restent en mémoire | Un envoi en boucle ne remplit pas le disque |
+| GitHub | L'équipe ouvre une adresse déjà remplie et valide avec son compte. Le serveur n'a pas de clé GitHub | Aucune clé à protéger, et rien ne devient public sans qu'une personne l'ait relu |

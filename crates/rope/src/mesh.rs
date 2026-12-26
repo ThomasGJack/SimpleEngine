@@ -171,7 +171,8 @@ impl Chain {
             };
             let end = if skip[1] == Some(solid.owner) && first < last {
                 let back = self.nodes[first..last].iter().rev();
-                last - 1 - back.take_while(|n| inside(n)).count()
+                // Toute la corde peut être posée contre cet objet : il lui reste un point.
+                (last - 1).saturating_sub(back.take_while(|n| inside(n)).count())
             } else {
                 last
             };

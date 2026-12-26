@@ -15,7 +15,7 @@ use super::*;
 use crate::three::pipelines::Job;
 
 /// Variantes d'un maillage : un bit par combinaison de [`mesh_kind`].
-pub(super) type Kinds = u32;
+pub(super) type Kinds = u64;
 
 /// Maillage simple et opaque : le sol, les murs. Sans son pipeline, rien ne se dessine.
 const PLAIN: Kinds = 1;
@@ -25,8 +25,12 @@ const GLASS: Kinds = 1 << 8;
 
 /// Place du relief dans une combinaison : les mêmes, avec cartes, 16 plus loin.
 const RELIEF: u32 = 16;
+/// Place des matières vivantes : les mêmes, avec cartes, 32 plus loin.
+const LIVING: u32 = 32;
+/// Nombre de combinaisons.
+const KINDS: u32 = 48;
 
-/// Combinaison cartes, squelette, blend shapes, transparent, relief creusé, en numéro de 0 à 31.
+/// Combinaison cartes, squelette, blend shapes, transparent, en numéro de 0 à 15.
 fn mesh_kind(detail: bool, skinned: bool, morph: bool, glass: bool) -> u32 {
     u32::from(detail)
         | u32::from(skinned) << 1
@@ -37,7 +41,9 @@ fn mesh_kind(detail: bool, skinned: bool, morph: bool, glass: bool) -> u32 {
 
 /// Pipelines de la variante `kind` dans [`Renderer3d::family_sets`].
 fn set_index(kind: u32) -> usize {
-    if kind & RELIEF != 0 {
+    if kind & LIVING != 0 {
+        3
+    } else if kind & RELIEF != 0 {
         2
     } else {
         (kind & 1) as usize
@@ -55,7 +61,9 @@ pub(super) fn mesh_kinds<'a>(meshes: impl Iterator<Item = &'a GpuMesh>) -> [Kind
                     mesh.skin.is_some(),
                     mesh.morph.is_some(),
                     transparent || mesh.see_through,
-                ) + if mesh.relief && mesh.detail.is_some() && !transparent {
+                ) + if mesh.living && mesh.detail.is_some() {
+                    LIVING
+                } else if mesh.relief && mesh.detail.is_some() && !transparent {
                     RELIEF
                 } else {
                     0
@@ -84,7 +92,8 @@ impl Source {
         if self.relief {
             kinds
         } else {
-            (kinds | kinds >> RELIEF) & ((1 << RELIEF) - 1)
+            let hollow = ((1 << RELIEF) - 1) << RELIEF;
+            kinds & !hollow | (kinds & hollow) >> RELIEF
         }
     }
 }
@@ -117,8 +126,8 @@ impl Renderer3d {
         }
     }
 
-    /// Pipelines d'une famille : sans cartes, avec, puis avec un relief creusé.
-    fn family_sets(&self, source: Source, (shader, layers): Family) -> [Option<&PbrSet>; 3] {
+    /// Pipelines d'une famille : sans cartes, avec, avec un relief creusé, puis vivants.
+    fn family_sets(&self, source: Source, (shader, layers): Family) -> [Option<&PbrSet>; 4] {
         let traced = self
             .rt
             .as_ref()
@@ -128,11 +137,18 @@ impl Renderer3d {
         let sets = traced
             .or(custom.map(|c| &c.pipelines))
             .unwrap_or(&self.base);
-        [(false, false), (true, false), (true, true)].map(|(detail, relief)| {
+        let kinds = [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (true, false, true),
+        ];
+        kinds.map(|(detail, relief, living)| {
             let variant = PbrVariant {
                 samples: source.msaa,
                 layers_and_style: layers,
                 detail,
+                living,
                 relief,
             };
             for_variant(sets, variant)
@@ -142,7 +158,7 @@ impl Renderer3d {
     /// Variantes d'une famille prêtes à dessiner.
     fn ready_kinds(&self, source: Source, family: Family) -> Kinds {
         let sets = self.family_sets(source, family);
-        (0..32)
+        (0..KINDS)
             .filter(|kind| {
                 sets[set_index(*kind)].is_some_and(|set| {
                     set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
@@ -155,7 +171,7 @@ impl Renderer3d {
     /// Ajoute à `jobs` les variantes `kinds` d'une famille.
     fn plan_kinds(&self, source: Source, family: Family, kinds: Kinds, jobs: &mut Vec<Job>) {
         let sets = self.family_sets(source, family);
-        for kind in (0..32).filter(|kind| kinds >> kind & 1 == 1) {
+        for kind in (0..KINDS).filter(|kind| kinds >> kind & 1 == 1) {
             if let Some(set) = sets[set_index(kind)] {
                 set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                     .plan(jobs);
@@ -188,16 +204,16 @@ impl Renderer3d {
 
     /// Prévoit tous les pipelines des matières pour `source`, sans les compiler.
     fn ensure_source(&mut self, gpu: &GpuContext, source: Source) {
-        for (layers_and_style, detail) in
-            [(false, false), (false, true), (true, false), (true, true)]
-        {
+        for kind in 0..6 {
+            let (layers_and_style, detail, living) = (kind >= 3, kind % 3 > 0, kind % 3 == 2);
             let variant = PbrVariant {
                 samples: source.msaa,
                 layers_and_style,
                 detail,
+                living,
                 relief: false,
             };
-            if !detail || self.detail_used {
+            if (!detail || self.detail_used) && (!living || self.living_used) {
                 self.ensure_pbr(&gpu.device, variant);
             }
         }
