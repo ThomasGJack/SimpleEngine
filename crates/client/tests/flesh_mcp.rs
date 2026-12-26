@@ -277,3 +277,26 @@ fn film_the_seven_falls() {
         }
     }
 }
+
+/// Phase 213 : « compare la chair exacte et la chair apprise ».
+#[test]
+fn exact_and_learned_flesh_are_compared_in_one_call() {
+    let mut s = session();
+    sun(&mut s);
+    let id = s.ok("body_fall", json!({"fall": "flat"}))["id"].clone();
+    s.ok("step", json!({"n": 40}));
+    let found = s.ok(
+        "body_compare",
+        json!({"id": id, "width": 640, "height": 360}),
+    );
+    println!("{found:#}");
+    let number = |a: &str, b: &str| found[a][b].as_f64().unwrap();
+    assert!(number("gap_mm", "95_percent") < 2.0, "{found:#}");
+    assert!(number("cpu_us", "learned") < number("cpu_us", "exact"));
+    s.shot("213-compare", "body_compare", json!({"id": id}));
+    // La bascule « calcul exact », puis un nom faux.
+    let set = s.ok("body_flesh", json!({"id": id, "calc": "exact"}));
+    assert_eq!(set["calc"], "exact");
+    let wrong = s.call("body_flesh", json!({"id": id, "calc": "magique"}));
+    assert!(wrong.unwrap_err().contains("auto, exact, learned"));
+}

@@ -1,17 +1,20 @@
 //! Outils MCP de la chair, des muscles et des chutes de référence (phase 181) : monter et lancer
 //! une chute (`body_fall`), régler un corps (`body_flesh`), choisir ce qu'il montre
 //! (`body_study`), lire ses mesures (`body_measure`) et le photographier sous plusieurs vues au
-//! même instant (`body_views`) ou le filmer au ralenti (`body_film`).
+//! même instant (`body_views`) ou le filmer au ralenti (`body_film`). Phase 213 : comparer sa
+//! chair exacte et sa chair apprise (`body_compare`).
 
 use glam::{DVec3, Vec3};
 use image::{RgbaImage, imageops};
 use se_anim::active_ragdoll::ActiveRagdoll;
 use se_anim::falls::{FallOrder, PERSON_NAME};
-use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, StudyView};
+use se_anim::flesh::field::{LEARNED_FROM, compare, network};
+use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, FleshCalc, StudyView};
 use se_anim::{REFERENCE_MASS, ReferenceFall};
 use se_command::{Command, EntityId};
 use se_ecs::Name;
 use se_ecs::entity::Entity;
+use se_physics::{Physics3d, QueryFilter3d};
 use serde_json::{Map, Value, json};
 
 use crate::ScreenshotRequest;
@@ -31,6 +34,7 @@ pub(crate) const TOOLS: &[&str] = &[
     "body_measure",
     "body_views",
     "body_film",
+    "body_compare",
 ];
 
 /// Personnage du moteur, copié dans le projet la première fois qu'une chute en demande un.
@@ -70,14 +74,15 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "body_flesh",
-            description: "Règle le corps d'un personnage : `corpulence` (épaisseur de la chair, 1 = moyenne, 0,3 à 2,5), `firmness` (fermeté, 1 = moyenne, 0,3 à 4 : plus haut, la chair s'écrase et ballotte moins), `tone` (tonus des muscles pendant une chute : 0 pantin, 1 normal, 2 très solide), `mass` (kg), `visible: false` (la peau ne se déforme plus). Ce qui n'est pas donné reste. Aucun réglage n'est nécessaire : tout personnage a une chair moyenne, déduite de son modèle. Annulable.",
+            description: "Règle le corps d'un personnage : `corpulence` (épaisseur de la chair, 1 = moyenne, 0,3 à 2,5), `firmness` (fermeté, 1 = moyenne, 0,3 à 4 : plus haut, la chair s'écrase et ballotte moins), `tone` (tonus des muscles pendant une chute : 0 pantin, 1 normal, 2 très solide), `mass` (kg), `visible: false` (la peau ne se déforme plus), `calc` (qui calcule la chair : `auto`, le défaut, laisse le moteur prendre le plus rapide ; `exact` : le calcul exact seul ; `learned` : une nappe légère complétée par un petit réseau). Ce qui n'est pas donné reste. Aucun réglage n'est nécessaire : tout personnage a une chair moyenne, déduite de son modèle. Annulable.",
             schema: object(
                 json!({ "id": id("Personnage"),
                         "corpulence": { "type": "number", "minimum": 0.3, "maximum": 2.5 },
                         "firmness": { "type": "number", "minimum": 0.3, "maximum": 4 },
                         "tone": { "type": "number", "minimum": 0, "maximum": 2 },
                         "mass": { "type": "number", "minimum": 20, "maximum": 250 },
-                        "visible": { "type": "boolean" } }),
+                        "visible": { "type": "boolean" },
+                        "calc": { "type": "string", "enum": FleshCalc::ALL.map(FleshCalc::name) } }),
                 &["id"],
             ),
             permission: Scenes,
@@ -135,6 +140,20 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             ),
             permission: Permission::Run,
             hints: ToolHints::DESTROY,
+        },
+        ToolDef {
+            name: "body_compare",
+            description: "Compare la chair exacte et la chair apprise (petit réseau) d'un personnage, dans sa pose du moment : écart entre les deux peaux (mm), temps de processeur de chacune (µs par image ; le réseau, lui, tourne sur la carte graphique), part de la situation que le réseau connaît, membres rendus au calcul exact, et deux captures côte à côte, l'exacte à gauche. Un corps qui touche quelque chose montre le mieux la différence : body_fall puis `step` d'abord. `eye` et `look_at` : point de vue. Ne change pas la scène.",
+            schema: object(
+                json!({ "id": id("Personnage"),
+                        "eye": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                        "look_at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                        "width": { "type": "integer", "minimum": 320, "maximum": 1920 },
+                        "height": { "type": "integer", "minimum": 180, "maximum": 1080 } }),
+                &["id"],
+            ),
+            permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }
@@ -227,6 +246,7 @@ impl ToolContext<'_> {
             "body_measure" => self.body_measure(args),
             "body_views" => self.body_views(args),
             "body_film" => self.body_film(args),
+            "body_compare" => self.body_compare(args),
             _ => return None,
         })
     }
@@ -343,6 +363,9 @@ impl ToolContext<'_> {
         if let Some(b) = args.get("visible").and_then(Value::as_bool) {
             flesh.shown = b;
         }
+        if let Some(name) = text(args, "calc") {
+            flesh.calc = FleshCalc::from_name(name)?;
+        }
         let (tone, mass) = (
             number(args, "tone", 0.0, 2.0)?,
             number(args, "mass", 20.0, 250.0)?,
@@ -375,7 +398,7 @@ impl ToolContext<'_> {
             round(ragdoll.mass),
             if flesh.shown { "" } else { ", peau rigide" }
         );
-        let value = json!({ "summary": summary, "corpulence": round(flesh.fat), "firmness": round(flesh.firm), "tone": round(ragdoll.strength), "mass": round(ragdoll.mass), "visible": flesh.shown });
+        let value = json!({ "summary": summary, "corpulence": round(flesh.fat), "firmness": round(flesh.firm), "tone": round(ragdoll.strength), "mass": round(ragdoll.mass), "visible": flesh.shown, "calc": flesh.calc.name() });
         Ok((vec![json_text(&value)], summary))
     }
 
@@ -612,6 +635,105 @@ impl ToolContext<'_> {
         // L'image du milieu suffit à vérifier le cadrage.
         let png = png_of(&images[count / 2])?;
         Ok((vec![json_text(&value), ToolContent::Png(png)], summary))
+    }
+
+    fn body_compare(&mut self, args: &Map<String, Value>) -> Out {
+        let id = required_id(args)?;
+        let entity = self.human(id)?;
+        let learned =
+            network().ok_or("le réseau de la chair livré avec le moteur est illisible")?;
+        let (_, model) = self.anim_entity(id)?;
+        let mesh = se_render::ModelData::from_glb_file(self.assets_root.join(&model))
+            .map_err(|e| e.to_string())?;
+        let world = &self.engine.world;
+        let posed = se_anim::evaluate_entity(world, entity, 0.0, None).ok_or_else(|| {
+            format!("l'entité {id} n'a pas de pose : avancer d'un tick avec step")
+        })?;
+        let physics = (world.get_resource::<Physics3d>())
+            .ok_or("aucun décor physique : avancer d'un tick avec step")?;
+        let filter = QueryFilter3d::solid_ground()
+            .excluding(entity)
+            .measured_from(posed.origin);
+        let skin = mesh
+            .meshes
+            .iter()
+            .flat_map(|m| m.vertices.iter().zip(&m.skin));
+        let flesh = world.get::<Flesh>(entity).copied().unwrap_or_default();
+        let found = compare(
+            &posed.skeleton,
+            flesh.build(),
+            (&posed.root, &posed.palette()),
+            (physics.rapier(), &filter),
+            skin.map(|(v, s)| (Vec3::from(v.position), s.joints, s.weights)),
+            &learned,
+        )
+        .ok_or("ce personnage n'a pas de chair")?;
+        let mut request = screenshot_request(args)?;
+        self.frame_body(entity, &mut request);
+        let shots = self.flesh_shots(entity, flesh, &request);
+        let [near, far] = found.gap_mm;
+        let [exact, light] = found.spent_us;
+        let summary = format!(
+            "entité {id} : 95 % de la peau à moins de {near:.1} mm de la chair exacte ; processeur {exact:.0} µs par image pour l'exacte, {light:.0} µs pour l'apprise"
+        );
+        let mut value = json!({
+            "summary": summary,
+            "gap_mm": { "95_percent": round(near), "99_percent": round(far) },
+            "cpu_us": { "exact": exact.round(), "learned": light.round() },
+            "known": round(found.known),
+            "limbs_given_back_to_exact": found.foreign,
+            "learned_from_bodies": LEARNED_FROM,
+            "network": { "data": learned.card.data, "knows": learned.card.knows, "error_mm": learned.card.error },
+        });
+        let mut reply = Vec::new();
+        match shots {
+            Ok(image) => reply.push(ToolContent::Png(png_of(&image)?)),
+            // Les mesures restent utiles sans carte graphique.
+            Err(e) => value["captures"] = json!(e),
+        }
+        reply.insert(0, json_text(&value));
+        Ok((reply, summary))
+    }
+
+    /// La chair exacte à gauche, l'apprise à droite, tassées dans la même pose.
+    fn flesh_shots(
+        &mut self,
+        entity: Entity,
+        before: Flesh,
+        request: &ScreenshotRequest,
+    ) -> Result<RgbaImage, String> {
+        let world = &mut self.engine.world;
+        let had = world.get::<Flesh>(entity).is_some();
+        let study = world.get::<BodyStudy>(entity).copied();
+        // La chair mesurée par le jeu remplacerait celle qu'on compare.
+        let gauge = (world.get_resource_mut::<BodyGauges>()).and_then(|mut g| g.0.remove(&entity));
+        let mut shots = Vec::new();
+        for calc in [FleshCalc::Exact, FleshCalc::Learned] {
+            if let Ok(mut e) = self.engine.world.get_entity_mut(entity) {
+                e.remove::<BodyStudy>();
+                e.insert(Flesh { calc, ..before });
+            }
+            shots.push(self.capture(request).and_then(|png| {
+                let image = image::load_from_memory(&png).map_err(|e| e.to_string())?;
+                Ok(image.to_rgba8())
+            }));
+        }
+        let world = &mut self.engine.world;
+        if let Ok(mut e) = world.get_entity_mut(entity) {
+            if had {
+                e.insert(before);
+            } else {
+                e.remove::<Flesh>();
+            }
+            if let Some(study) = study {
+                e.insert(study);
+            }
+        }
+        if let (Some(gauge), Some(mut all)) = (gauge, world.get_resource_mut::<BodyGauges>()) {
+            all.0.insert(entity, gauge);
+        }
+        let shots: Vec<RgbaImage> = shots.into_iter().collect::<Result<_, _>>()?;
+        Ok(montage(&shots, (request.width, request.height)))
     }
 
     /// Milieu du corps et rayon de la boule qui le contient (m).

@@ -39,6 +39,8 @@ pub struct FleshCells {
     pub start: u32,
     /// Nombre de matrices.
     pub count: u32,
+    /// Nappes que le réseau complète (phase 213), telles que `FleshBody::pack` les compte.
+    pub refined: u32,
     /// Ce que montre la peau.
     pub look: FleshLook,
     /// Change dès que la chair ou les os changent, et n'est jamais le même pour deux corps : une
@@ -65,6 +67,7 @@ impl FleshCells {
         Self {
             start,
             count,
+            refined: 0,
             look: FleshLook::Skin,
             key: 0,
         }

@@ -20,7 +20,10 @@ pub(crate) const OVERRIDE_WGSL: &str = include_str!("override.wgsl");
 /// Motifs procéduraux (WGSL).
 pub(crate) const PATTERN_WGSL: &str = include_str!("pattern.wgsl");
 /// Peau déformée par la chair (WGSL), pour un shader qui déclare `joints`.
-pub(crate) const FLESH_WGSL: &str = include_str!("flesh.wgsl");
+pub(crate) const FLESH_WGSL: &str =
+    concat!(include_str!("flesh_cells.wgsl"), include_str!("flesh.wgsl"));
+/// La même sans la lecture des cellules, pour un shader qui a la sienne.
+pub(crate) const FLESH_BODY_WGSL: &str = include_str!("flesh.wgsl");
 /// Grain des sols vus de près (WGSL).
 const GROUND_WGSL: &str = include_str!("ground.wgsl");
 /// Feuilles minces traversées par la lumière (WGSL).

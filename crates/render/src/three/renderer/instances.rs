@@ -257,6 +257,8 @@ impl Renderer3d {
                         skin,
                         bones: r.joints[0],
                         cells: r.joints[3],
+                        count: instance.flesh.map_or(0, |f| f.count),
+                        refined: instance.flesh.map_or(0, |f| f.refined),
                     };
                     skins.push((r, job));
                 }

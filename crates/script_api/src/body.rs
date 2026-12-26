@@ -2,7 +2,7 @@
 
 use glam::DVec3;
 use se_anim::falls::{FallOrder, ReferenceFall, stride_of};
-use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, StudyView};
+use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, FleshCalc, StudyView};
 use se_anim::{ActiveRagdoll, AnimAssets};
 use se_command::{Command, EntityId};
 use se_ecs::entity::Entity;
@@ -40,11 +40,11 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ("id", "EntityId"),
                 (
                     "settings",
-                    "{corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?}",
+                    "{corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?, calc: (\"auto\" | \"exact\" | \"learned\")?}",
                 ),
             ],
             "",
-            "Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.",
+            "Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg, calcul de la chair (« exact » coupe le petit réseau). Ce qui n'est pas donné reste.",
             "body.set(self, { corpulence = 1.4, tone = 0.8 })",
         ),
         set,
@@ -149,6 +149,9 @@ fn set(world: &mut World, registry: &ComponentRegistry, args: &Args<'_>) -> Resu
     flesh.firm = number("firmness").unwrap_or(flesh.firm);
     let shown = settings.get("visible").and_then(Value::as_bool);
     flesh.shown = shown.unwrap_or(flesh.shown);
+    if let Some(name) = settings.get("calc").and_then(Value::as_str) {
+        flesh.calc = FleshCalc::from_name(name)?;
+    }
     let kept = flesh.build();
     (flesh.fat, flesh.firm) = (kept.fat, kept.firm);
     set_component(world, registry, id, "Flesh", &flesh)?;

@@ -6,6 +6,7 @@ mod chute;
 
 use chute::{DT, model, play};
 use glam::{Mat4, Quat, Vec3};
+use se_anim::flesh::field::{compare, network, refined};
 use se_anim::flesh::{Build, FleshBody};
 use se_anim::{Block, FallScene, ReferenceFall, Skeleton, palette};
 use se_physics::{Physics3d, QueryFilter3d};
@@ -256,4 +257,86 @@ fn lighter_flesh_stays_close_to_the_finest() {
         kept[2] < 2.0 && kept[2] <= kept[1] && kept[1] <= kept[0],
         "{kept:?}"
     );
+}
+
+/// Phase 213 : dans une situation étrangère, le calcul exact revient sans que la peau saute, puis
+/// rend la main.
+#[test]
+fn a_foreign_situation_brings_the_exact_flesh_back() {
+    let skeleton = model();
+    let body = skeleton.body.clone().unwrap();
+    let points = points();
+    let learned = network().unwrap();
+    let run = play(&ReferenceFall::Flat.scene(), &skeleton);
+    let physics = run.world.resource::<Physics3d>();
+    let filter = QueryFilter3d::solid_ground().excluding(run.entity);
+    let pose = pose_at(
+        &skeleton,
+        &run.poses.last().unwrap().1,
+        &run.poses.last().unwrap().1,
+        0.0,
+    );
+    let at = |f: &FleshBody, p: &Point| f.displace(p.at, p.ids, p.weights, &pose);
+    let mut flesh = FleshBody::new(&skeleton, Build::default()).unwrap();
+    flesh.aid(&body, Some(learned.clone()));
+    for i in 0..flesh.len() {
+        flesh.set_detail(&body, i, flesh.wanted(i, 4));
+        assert!(flesh.detail(i) < 4, "la nappe apprise est plus légère");
+    }
+    for _ in 0..30 {
+        flesh.look_around(&body, physics.rapier(), &filter, &Mat4::IDENTITY, &pose);
+        flesh.step(&body, &Mat4::IDENTITY, &pose, 1.0 / 60.0);
+    }
+    assert!((0..flesh.len()).all(|i| !flesh.foreign(i)));
+    let pressed = (0..flesh.len()).max_by(|a, b| flesh.reach(*a).total_cmp(&flesh.reach(*b)));
+    let pressed = pressed.unwrap();
+    let before = refined(&flesh, &body, &learned).0;
+    // Un coup de 60 m/s : jamais vu à l'entraînement.
+    flesh.kick(pressed, &pose, Vec3::new(0.0, 60.0, 0.0));
+    flesh.step(&body, &Mat4::IDENTITY, &pose, 1e-6);
+    assert!(flesh.foreign(pressed));
+    assert_eq!(flesh.detail(pressed), 4);
+    assert_eq!(flesh.wanted(pressed, 1), 4);
+    let after = refined(&flesh, &body, &learned).0;
+    let jump = |a: &FleshBody, b: &FleshBody| {
+        let gaps = points.iter().map(|p| at(a, p).distance(at(b, p)));
+        gaps.fold(0.0f32, f32::max)
+    };
+    let gap = jump(&before, &after);
+    println!("retour au calcul exact : {:.3} mm", gap * 1e3);
+    // La moitié de l'écart admis par la phase.
+    assert!(gap < 1e-3, "{gap}");
+    // Couper le réseau d'un corps ne se voit pas non plus.
+    let mut alone = flesh.clone();
+    alone.aid(&body, None);
+    assert!(jump(&after, &refined(&alone, &body, &learned).0) < 1e-3);
+    // Le calme revient : le réseau aussi.
+    for _ in 0..240 {
+        flesh.look_around(&body, physics.rapier(), &filter, &Mat4::IDENTITY, &pose);
+        flesh.step(&body, &Mat4::IDENTITY, &pose, 1.0 / 60.0);
+    }
+    assert!(!flesh.foreign(pressed));
+}
+
+/// Phase 213 : un corps couché, chair exacte et chair apprise.
+#[test]
+fn learned_flesh_stays_close_to_the_exact_one() {
+    let skeleton = model();
+    let run = play(&ReferenceFall::Flat.scene(), &skeleton);
+    let physics = run.world.resource::<Physics3d>();
+    let filter = QueryFilter3d::solid_ground().excluding(run.entity);
+    let last = &run.poses.last().unwrap().1;
+    let pose = pose_at(&skeleton, last, last, 0.0);
+    let found = compare(
+        &skeleton,
+        Build::default(),
+        (&Mat4::IDENTITY, &pose),
+        (physics.rapier(), &filter),
+        points().into_iter().map(|p| (p.at, p.ids, p.weights)),
+        &network().unwrap(),
+    )
+    .unwrap();
+    println!("{found:?}");
+    assert!(found.gap_mm[0] < 2.0 && found.foreign == 0 && found.known > 0.95);
+    assert!(found.gap_mm[0] > 0.0);
 }

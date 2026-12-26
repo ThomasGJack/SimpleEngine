@@ -16,6 +16,46 @@ pub struct Flesh {
     pub firm: f32,
     /// `false` : la peau suit les os sans se déformer. Les chocs restent amortis.
     pub shown: bool,
+    /// Qui rend la forme fine : le moteur choisit, sauf demande.
+    pub calc: FleshCalc,
+}
+
+/// Façon de calculer la chair (phase 213).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FleshCalc {
+    /// La plus rapide selon le nombre de personnages à l'écran.
+    #[default]
+    Auto,
+    /// Le calcul exact seul.
+    Exact,
+    /// Une nappe légère complétée par le réseau, exacte là où il ne connaît pas la situation.
+    Learned,
+}
+
+impl FleshCalc {
+    /// Toutes les façons.
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Exact, Self::Learned];
+
+    /// Nom dans les fichiers, les scripts et les outils.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Exact => "exact",
+            Self::Learned => "learned",
+        }
+    }
+
+    /// Façon qui porte ce nom.
+    ///
+    /// # Errors
+    /// Nom inconnu : la phrase donne ceux qui existent.
+    pub fn from_name(name: &str) -> Result<Self, String> {
+        (Self::ALL.into_iter())
+            .find(|c| c.name() == name)
+            .ok_or_else(|| format!("calcul « {name} » inconnu ; calculs : auto, exact, learned"))
+    }
 }
 
 impl Default for Flesh {
@@ -24,6 +64,7 @@ impl Default for Flesh {
             fat: 1.0,
             firm: 1.0,
             shown: true,
+            calc: FleshCalc::Auto,
         }
     }
 }

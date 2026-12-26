@@ -45,6 +45,7 @@ fn learn(gpu: &Gpu) -> Learned {
     Learned {
         card: Card::default(),
         domain: Domain::of(&known, 0.999, 4.0),
+        guard: Domain::default(),
         scaling,
         net,
         basis: Basis::default(),

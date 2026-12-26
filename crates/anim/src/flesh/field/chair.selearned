@@ -1,0 +1,21 @@
+version = 1
+name = "chair"
+replaces = "nappe de chair à la finesse la plus grande (phase 181)"
+data = "chutes de référence du moteur sur sept de ses personnages, remodelés au hasard ; aucune donnée extérieure"
+examples = 539296
+seed = 1
+knows = "un membre pressé contre trois surfaces planes au plus, corps de 0,6 à 1,5 fois la corpulence moyenne"
+unit = "mm sur la peau affichée de corps jamais appris : 95 %, puis 99 %"
+error = [
+    1.959884,
+    5.279845,
+]
+sizes = [
+    51,
+    32,
+    32,
+    3,
+]
+shape = 0
+watched = 7
+sha256 = "71003823bf49bc3973c3aeb0d4afb5a69b0751a7db14e431cb12cd63eb254db1"

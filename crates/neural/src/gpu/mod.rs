@@ -4,7 +4,7 @@
 mod kernel;
 mod train;
 
-pub use kernel::{kernel, numbers, run};
+pub use kernel::{kernel, numbers, run, time};
 pub use train::fit;
 
 use crate::error::NeuralError;
@@ -35,6 +35,7 @@ impl Gpu {
         .map_err(|e| fail(format!("aucune carte graphique utilisable ({e})")))?;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("se_neural"),
+            required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
             required_limits: adapter.limits(),
             ..Default::default()
         }))
@@ -44,6 +45,12 @@ impl Gpu {
             queue,
             name: adapter.get_info().name,
         })
+    }
+
+    /// Exemples de `values` nombres que [`fit`] sait apprendre d'un coup.
+    #[must_use]
+    pub fn room(&self, values: usize) -> usize {
+        self.device.limits().max_storage_buffer_binding_size as usize / 4 / values.max(1)
     }
 }
 

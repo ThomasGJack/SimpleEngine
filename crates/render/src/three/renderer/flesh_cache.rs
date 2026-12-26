@@ -6,8 +6,10 @@
 //! ([`FleshCells::key`]) : un corps qui ne bouge plus n'est ni recalculé ni renvoyé.
 
 use super::*;
-use crate::three::brdf::FLESH_WGSL;
+use crate::three::brdf::FLESH_BODY_WGSL;
 use crate::three::pipelines::ComputePipeline;
+use se_anim::flesh::field::{FINE_CELLS, network, shader_constants};
+use se_anim::flesh::{Build, FleshBody};
 
 /// Marque d'une peau prête (`FLESH_READY` de `flesh.wgsl`).
 pub(super) const READY: u32 = 1 << 29;
@@ -15,6 +17,8 @@ pub(super) const READY: u32 = 1 << 29;
 const COLUMNS: usize = 4;
 /// Mémoire (octets) au-delà de laquelle les autres peaux restent calculées dans chaque passe.
 const MOST: u64 = 256 * 1024 * 1024;
+/// Nappes que le réseau complète dans une image, au plus (12 Mo) ; les suivantes restent grossières.
+const MOST_FINE: u32 = 2048;
 /// Images pendant lesquelles une peau qui ne sert plus est gardée : la vitesse relit la
 /// précédente.
 const KEPT: u64 = 2;
@@ -107,6 +111,9 @@ pub(super) struct SkinJob {
     /// Premier os et premières cellules, dans les os de l'image.
     pub(super) bones: u32,
     pub(super) cells: u32,
+    /// Matrices de la chair, et nappes que le réseau complète (deux matrices chacune, à la fin).
+    pub(super) count: u32,
+    pub(super) refined: u32,
 }
 
 /// Peaux calculées, et ce qu'il reste à calculer pour l'image en cours.
@@ -121,6 +128,11 @@ pub(super) struct FleshCache {
     capacity: usize,
     /// Calculs de l'image, par modèle : `[os, cellules, colonne du premier sommet, 0]`.
     jobs: BTreeMap<u32, Vec<[u32; 4]>>,
+    /// Nappes à compléter avant la peau (`flesh_learned.wgsl`).
+    fine_jobs: Vec<[u32; 4]>,
+    /// Peaux au repos des modèles, à la suite, et où commence chacune.
+    sheets: Vec<[f32; 4]>,
+    sheet_of: HashMap<(u32, u32), u32>,
     /// Tampon remplacé, dont les peaux sont à recopier : (tampon, début, matrices).
     moved: Option<(wgpu::Buffer, usize, usize)>,
 }
@@ -129,6 +141,84 @@ struct FleshPass {
     pipeline: ComputePipeline,
     layout: wgpu::BindGroupLayout,
     jobs: wgpu::Buffer,
+    /// Nappes complétées par le réseau, relues par le calcul de la peau.
+    fine: wgpu::Buffer,
+    learned: Option<LearnedPass>,
+}
+
+/// Le réseau de la chair (phase 213).
+struct LearnedPass {
+    pipeline: ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    jobs: wgpu::Buffer,
+    weights: wgpu::Buffer,
+    sheets: wgpu::Buffer,
+    /// Peaux déjà envoyées.
+    sent: usize,
+}
+
+/// Tampon lu ou écrit par un calcul.
+fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+impl LearnedPass {
+    /// `None` sans réseau livré : les nappes gardent leur finesse.
+    fn new(gpu: &GpuContext) -> Option<Self> {
+        let learned = network()?;
+        let device = &gpu.device;
+        let kernel = se_neural::gpu::kernel(&learned, "flesh_learned", "weights");
+        let source = include_str!("../flesh_learned.wgsl").replacen(
+            "//#learned",
+            &format!("{}{kernel}", shader_constants()),
+            1,
+        );
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.flesh_learned"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.flesh_learned_layout"),
+            entries: &std::array::from_fn::<_, 5, _>(|k| storage(k as u32, k < 4)),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.flesh_learned_pipeline_layout"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = crate::three::pipelines::compute(
+            device,
+            &wgpu::ComputePipelineDescriptor {
+                label: Some("se_render.flesh_learned_pipeline"),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some("cs_refine"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            },
+        );
+        let numbers = se_neural::gpu::numbers(&learned);
+        let weights = job_buffer(device, std::mem::size_of_val(&numbers[..]) as u64);
+        gpu.queue
+            .write_buffer(&weights, 0, bytemuck::cast_slice(&numbers));
+        Some(Self {
+            pipeline,
+            layout,
+            jobs: job_buffer(device, 0),
+            weights,
+            sheets: job_buffer(device, 0),
+            sent: 0,
+        })
+    }
 }
 
 impl FleshPass {
@@ -138,30 +228,15 @@ impl FleshPass {
             return None;
         }
         let device = &gpu.device;
-        let entry = |binding, read_only, has_dynamic_offset| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only },
-                has_dynamic_offset,
-                min_binding_size: None,
-            },
-            count: None,
-        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.flesh_layout"),
-            entries: &[
-                entry(0, false, false),
-                entry(1, true, false),
-                entry(2, true, false),
-                entry(3, true, false),
-            ],
+            entries: &std::array::from_fn::<_, 5, _>(|k| storage(k as u32, k > 0)),
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.flesh"),
             source: wgpu::ShaderSource::Wgsl(
                 include_str!("../flesh_cache.wgsl")
-                    .replacen("//#flesh", FLESH_WGSL, 1)
+                    .replacen("//#flesh", FLESH_BODY_WGSL, 1)
                     .into(),
             ),
         });
@@ -185,8 +260,20 @@ impl FleshPass {
             pipeline,
             layout,
             jobs: job_buffer(device, 0),
+            fine: fine_buffer(device, 0),
+            learned: LearnedPass::new(gpu),
         })
     }
+}
+
+/// Place de `count` nappes complétées.
+fn fine_buffer(device: &wgpu::Device, count: u32) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.flesh_fine"),
+        size: u64::from(count.next_power_of_two().max(16)) * FINE_CELLS as u64 * 16,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    })
 }
 
 fn whole(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -219,17 +306,43 @@ pub(super) fn numbered(skin: &[SkinVertex], first: u32) -> Vec<SkinVertex> {
 }
 
 impl FleshCache {
-    /// Prépare le calcul au chargement du premier modèle qui a de la chair : rien à compiler en
-    /// jeu.
-    pub(super) fn prepare(&mut self, gpu: &GpuContext) {
+    /// Prépare le calcul au chargement d'un modèle qui a de la chair : rien à compiler en jeu.
+    /// `model` : son numéro et sa version.
+    pub(super) fn prepare(&mut self, gpu: &GpuContext, model: (u32, u32), skeleton: &Skeleton) {
         if self.pass.is_none() {
             self.pass = Some(FleshPass::new(gpu));
         }
+        let (Some(body), Some(flesh)) = (
+            skeleton.body.as_deref(),
+            FleshBody::new(skeleton, Build::default()),
+        ) else {
+            return;
+        };
+        self.sheet_of.insert(model, self.sheets.len() as u32);
+        self.sheets.extend(flesh.sheets(body));
+    }
+
+    /// Range les nappes à compléter de `job`. Rend la première, à partir de 1 ; 0 : aucune.
+    fn refine(&mut self, job: &SkinJob) -> u32 {
+        let able = matches!(&self.pass, Some(Some(pass)) if pass.learned.is_some());
+        let sheet = self.sheet_of.get(&(job.skin.model, job.skin.revision));
+        let first = self.fine_jobs.len() as u32;
+        let Some(sheet) = sheet.filter(|_| able && job.refined > 0) else {
+            return 0;
+        };
+        if first + job.refined > MOST_FINE || job.count < 2 * job.refined {
+            return 0;
+        }
+        let table = job.cells + job.count - 2 * job.refined;
+        let one = |k| [table + 2 * k, job.cells, first + k, *sheet];
+        self.fine_jobs.extend((0..job.refined).map(one));
+        first + 1
     }
 
     /// Commence une image.
     pub(super) fn begin(&mut self) {
         self.jobs.clear();
+        self.fine_jobs.clear();
         self.shelf.next();
     }
 
@@ -265,13 +378,14 @@ impl FleshCache {
                 if let Some(start) = self.find(job.skin) {
                     return Some(start);
                 }
-                let line = self.jobs.entry(job.skin.model).or_default();
-                if line.len() >= workgroups {
+                if (self.jobs.get(&job.skin.model)).is_some_and(|l| l.len() >= workgroups) {
                     return None;
                 }
                 let size = count.div_ceil(COLUMNS);
                 let start = self.shelf.reserve(job.skin, size, most)?;
-                line.push([job.bones, job.cells, (start * COLUMNS) as u32, 0]);
+                let fine = self.refine(job);
+                let line = self.jobs.entry(job.skin.model).or_default();
+                line.push([job.bones, job.cells, (start * COLUMNS) as u32, fine]);
                 Some(start)
             })
             .collect()
@@ -336,13 +450,51 @@ impl FleshCache {
             all.resize(all.len().next_multiple_of(align.max(1)), [0; 4]);
             parts.push((*model, all.len(), jobs.len()));
             let base = (self.base * COLUMNS) as u32;
-            all.extend(jobs.iter().map(|[b, c, at, _]| [*b, *c, base + at, 0]));
+            all.extend(
+                jobs.iter()
+                    .map(|[b, c, at, fine]| [*b, *c, base + at, *fine]),
+            );
         }
         let bytes: &[u8] = bytemuck::cast_slice(&all);
         if bytes.len() as u64 > pass.jobs.size() {
             pass.jobs = job_buffer(&gpu.device, bytes.len() as u64);
         }
         gpu.queue.write_buffer(&pass.jobs, 0, bytes);
+        let count = self.fine_jobs.len() as u32;
+        if u64::from(count) * FINE_CELLS as u64 * 16 > pass.fine.size() {
+            pass.fine = fine_buffer(&gpu.device, count);
+        }
+        if let Some(learned) = pass.learned.as_mut().filter(|_| count > 0) {
+            let fit = |buffer: &mut wgpu::Buffer, bytes: &[u8]| {
+                if bytes.len() as u64 > buffer.size() {
+                    *buffer = job_buffer(&gpu.device, bytes.len() as u64);
+                }
+                gpu.queue.write_buffer(buffer, 0, bytes);
+            };
+            if learned.sent != self.sheets.len() {
+                learned.sent = self.sheets.len();
+                fit(&mut learned.sheets, bytemuck::cast_slice(&self.sheets));
+            }
+            fit(&mut learned.jobs, bytemuck::cast_slice(&self.fine_jobs));
+            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.flesh_learned_group"),
+                layout: &learned.layout,
+                entries: &[
+                    whole(0, joints),
+                    whole(1, &learned.jobs),
+                    whole(2, &learned.sheets),
+                    whole(3, &learned.weights),
+                    whole(4, &pass.fine),
+                ],
+            });
+            let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("se_render.flesh_learned_pass"),
+                timestamp_writes: None,
+            });
+            compute.set_pipeline(&learned.pipeline);
+            compute.set_bind_group(0, &group, &[]);
+            compute.dispatch_workgroups(count, 1, 1);
+        }
         let mut groups = Vec::new();
         for (model, first, count) in parts {
             let meshes = models.get(model as usize).map_or(&[][..], |m| &m.meshes);
@@ -363,6 +515,7 @@ impl FleshCache {
                         },
                         whole(2, &mesh.vertices),
                         whole(3, skin),
+                        whole(4, &pass.fine),
                     ],
                 });
                 let vertices = skin.size() / std::mem::size_of::<SkinVertex>() as u64;

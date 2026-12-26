@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_chair -- [--bodies 10,100] [--size 1920x1080]
-//!     [--quality high] [--png dossier] [--draw no]
+//!     [--quality high] [--png dossier] [--draw no] [--calc auto|exact|learned]
 //! ```
 //!
 //! `--draw no` : sans dessin, pour ne mesurer que le processeur.
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use client::view3d::{SceneModels, with_offscreen_frame};
 use glam::{DVec3, Vec3};
-use se_anim::flesh::Flesh;
+use se_anim::flesh::{Flesh, FleshCalc};
 use se_anim::{ActiveRagdoll, ReferenceFall};
 use se_core::Engine;
 use se_detail::Detail;
@@ -44,6 +44,7 @@ struct Options {
     quality: Quality,
     png: Option<PathBuf>,
     draw: bool,
+    calc: FleshCalc,
 }
 
 fn parse() -> Result<Options> {
@@ -53,6 +54,7 @@ fn parse() -> Result<Options> {
         quality: Quality::High,
         png: None,
         draw: true,
+        calc: FleshCalc::Auto,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -77,10 +79,11 @@ fn parse() -> Result<Options> {
                     .with_context(|| format!("qualité « {value} » inconnue"))?;
             }
             "--draw" => o.draw = value != "no",
+            "--calc" => o.calc = FleshCalc::from_name(&value).map_err(anyhow::Error::msg)?,
             "--png" => o.png = Some(value.into()),
             other => {
                 bail!(
-                    "option « {other} » inconnue ; options : --bodies, --size, --quality, --png, --draw"
+                    "option « {other} » inconnue ; options : --bodies, --size, --quality, --png, --draw, --calc"
                 )
             }
         }
@@ -110,7 +113,11 @@ fn spread(costs: &[Cost], of: impl Fn(&Cost) -> f64) -> (f64, f64) {
     (at(0.5), at(0.99))
 }
 
-fn scene(bodies: u32, shown: bool, assets: &std::path::Path) -> Result<Engine> {
+fn scene(
+    bodies: u32,
+    (shown, calc): (bool, FleshCalc),
+    assets: &std::path::Path,
+) -> Result<Engine> {
     let mut engine = Engine::new(20.0)?;
     se_physics::register_physics3d_components(&mut engine.registry)?;
     se_nav::install_nav(&mut engine)?;
@@ -148,6 +155,7 @@ fn scene(bodies: u32, shown: bool, assets: &std::path::Path) -> Result<Engine> {
             },
             Flesh {
                 shown,
+                calc,
                 ..Flesh::default()
             },
         ));
@@ -168,7 +176,7 @@ fn play(
     shown: bool,
     assets: &std::path::Path,
 ) -> Result<[Vec<Cost>; 2]> {
-    let mut engine = scene(bodies, shown, assets)?;
+    let mut engine = scene(bodies, (shown, o.calc), assets)?;
     let mut models = SceneModels::new(assets.to_path_buf());
     let post = PostSettings::preset(o.quality);
     let mut costs = [Vec::new(), Vec::new()];

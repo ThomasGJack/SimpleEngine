@@ -62,6 +62,7 @@ fn learn(threads: usize) -> (Learned, Examples) {
                 ..Card::default()
             },
             domain: Domain::of(&small, 0.999, 4.0),
+            guard: Domain::of(&small, 0.999, 4.0),
             scaling,
             net,
             basis,

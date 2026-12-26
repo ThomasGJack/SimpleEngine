@@ -43,6 +43,9 @@ pub struct Card {
     pub sizes: Vec<usize>,
     /// Nombres par forme rendue ; 0 : le réseau rend directement ses sorties.
     pub shape: usize,
+    /// Mesures d'ensemble surveillées par [`Learned::guard`] ; 0 : aucune.
+    #[serde(default)]
+    pub watched: usize,
     /// Empreinte SHA-256 des nombres.
     pub sha256: String,
 }
@@ -63,6 +66,9 @@ pub struct Learned {
     pub scaling: Scaling,
     /// Situations connues.
     pub domain: Domain,
+    /// Bornes de quelques mesures d'ensemble, que l'appelant suit sur processeur pour rendre la
+    /// main au calcul exact sans attendre la carte graphique. Vide : rien à surveiller.
+    pub guard: Domain,
     /// Réseau.
     pub net: Mlp,
     /// Base des formes ; vide si le réseau rend directement ses sorties.
@@ -104,6 +110,11 @@ impl Learned {
         put(&self.net.params());
         put(&self.basis.mean);
         put(&self.basis.axes);
+        if !self.guard.low.is_empty() {
+            put(&self.guard.low);
+            put(&self.guard.high);
+            put(&[self.guard.limit]);
+        }
         out
     }
 
@@ -117,6 +128,7 @@ impl Learned {
             version: LEARNED_VERSION,
             sizes: self.net.sizes(),
             shape: self.basis.mean.len(),
+            watched: self.guard.low.len(),
             sha256: hex(&numbers),
             ..self.card.clone()
         };
@@ -189,6 +201,15 @@ impl Learned {
         } else {
             outputs.saturating_mul(card.shape)
         })?;
+        let guard = if card.watched == 0 {
+            Domain::default()
+        } else {
+            Domain {
+                low: take(card.watched)?,
+                high: take(card.watched)?,
+                limit: take(1)?.first().copied().unwrap_or_default(),
+            }
+        };
         if !rest.is_empty() {
             return Err(fail(format!("{} nombres en trop", rest.len())));
         }
@@ -196,6 +217,7 @@ impl Learned {
             card,
             scaling,
             domain: Domain { low, high, limit },
+            guard,
             net,
             basis: Basis { mean, axes },
         })

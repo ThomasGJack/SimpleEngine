@@ -12,7 +12,7 @@ pub mod pads;
 pub mod skin;
 pub mod study;
 
-pub use component::{BodyStudy, Flesh, StudyView};
+pub use component::{BodyStudy, Flesh, FleshCalc, StudyView};
 pub use field::{Build, FleshBody};
 pub use gauge::{BodyGauges, BodyReport, Gauge, LimbGauge};
 pub use pads::{ImpactSample, ImpactTrace, Impulses};

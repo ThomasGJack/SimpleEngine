@@ -6,6 +6,7 @@
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use se_anim::Skeleton;
+use se_anim::flesh::field::{network, refined};
 use se_anim::flesh::{Build, FleshBody};
 use se_ecs::Transform3d;
 use se_ecs::world::World;
@@ -26,7 +27,8 @@ struct Lying {
     flesh: FleshBody,
 }
 
-fn lying(skeleton: &Skeleton) -> Lying {
+/// `level` : finesse des nappes ; `learned` : complétées par le réseau (phase 213).
+fn lying(skeleton: &Skeleton, level: usize, learned: bool) -> Lying {
     let mut world = World::new();
     world.insert_resource(Physics3dConfig::default());
     world.insert_resource(Physics3d::default());
@@ -50,7 +52,10 @@ fn lying(skeleton: &Skeleton) -> Lying {
     );
     let mut flesh = FleshBody::new(skeleton, Build::default()).unwrap();
     for i in 0..flesh.len() {
-        flesh.set_level(&body, i, 2);
+        flesh.set_level(&body, i, level);
+    }
+    if learned {
+        flesh.aid(&body, network());
     }
     let physics = world.resource::<Physics3d>();
     for _ in 0..90 {
@@ -135,7 +140,7 @@ fn drawn_flesh_matches_the_computed_one() {
         "/../../assets/models/corps_reference.glb"
     );
     let model = ModelData::from_glb_file(path).unwrap();
-    let l = lying(&model.skeleton);
+    let l = lying(&model.skeleton, 2, false);
     assert!(l.flesh.shows());
     let skinned = r.load_model(&model).unwrap();
     let still = r.load_model(&baked(&model, &l)).unwrap();
@@ -217,4 +222,68 @@ fn drawn_flesh_matches_the_computed_one() {
     println!("pixels différents : {same:.4} avec la chair, {other:.4} sans");
     assert!(same < other * 0.4, "{same} contre {other}");
     assert!(other > 0.01, "{other}");
+}
+
+/// Phase 213 : la carte graphique complète une nappe légère comme le processeur, et l'image
+/// ressemble plus à la chair exacte.
+#[test]
+fn learned_flesh_is_the_same_on_the_card_and_on_the_processor() {
+    let mut r = match OffscreenRenderer::new(SIZE.0, SIZE.1) {
+        Ok(r) => r,
+        Err(e) if std::env::var_os("SE_REQUIRE_GPU").is_none() => {
+            eprintln!("pas de GPU, test ignoré : {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/models/corps_reference.glb"
+    );
+    let model = ModelData::from_glb_file(path).unwrap();
+    let light = lying(&model.skeleton, 0, true);
+    let exact = lying(&model.skeleton, 3, false);
+    let learned = network().unwrap();
+    let (shape, known) = refined(
+        &light.flesh,
+        model.skeleton.body.as_ref().unwrap(),
+        &learned,
+    );
+    println!("cellules connues : {:.1} %", known * 100.0);
+    let skinned = r.load_model(&model).unwrap();
+    let ground = r
+        .load_model(&ModelData::plane(10.0, [0.3, 0.32, 0.35, 1.0]))
+        .unwrap();
+    let eye = Vec3::new(1.6, 0.35, 1.0);
+    let mut key = 20;
+    let mut shot = |flesh: &FleshBody, helped: bool, name| {
+        let mut cells = Vec::new();
+        let count = flesh.pack(&mut cells) as u32;
+        assert!(!helped || count > 5, "{count} nappes complétées");
+        key += 1;
+        let body = ModelInstance {
+            joints: Some([0, light.pose.len() as u32]),
+            flesh: Some(FleshCells {
+                refined: if helped { count } else { 0 },
+                key,
+                ..FleshCells::new(0, cells.len() as u32)
+            }),
+            ..ModelInstance::new(skinned, light.root)
+        };
+        shoot(&mut r, ground, body, (&light.pose, &cells), eye, name)
+    };
+    let wanted = shot(&shape, false, "apprise-processeur");
+    let drawn = shot(&light.flesh, true, "apprise-carte");
+    let coarse = shot(&light.flesh, false, "legere");
+    let truth = shot(&exact.flesh, false, "exacte");
+    let gap = differing(&drawn, &wanted);
+    let (before, after) = (differing(&coarse, &truth), differing(&drawn, &truth));
+    println!(
+        "carte et processeur : {gap:.5} ; à l'exacte : {before:.5} sans réseau, {after:.5} avec"
+    );
+    assert!(
+        gap < 2e-4 && gap < 0.1 * differing(&coarse, &wanted),
+        "{gap}"
+    );
+    assert!(after < before, "{after} {before}");
 }

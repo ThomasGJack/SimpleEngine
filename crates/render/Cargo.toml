@@ -19,6 +19,7 @@ thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 se_anim.workspace = true
+se_neural = { workspace = true, features = ["gpu"] }
 zstd.workspace = true
 se_shader.workspace = true
 se_color.workspace = true

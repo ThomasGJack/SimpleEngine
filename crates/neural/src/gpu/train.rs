@@ -87,13 +87,13 @@ pub fn fit(
     use wgpu::BufferUsages as U;
     let sizes = check(net, examples)?;
     let Gpu { device, queue, .. } = gpu;
-    let most = device.limits().max_storage_buffer_binding_size as usize;
-    if examples.x.len().max(examples.y.len()) * 4 > most {
+    let most = gpu.room(examples.inputs.max(examples.outputs));
+    if examples.len() > most {
         return Err(NeuralError::Training(format!(
             "{} exemples de {} valeurs : la carte graphique ne sait en lier que {}",
             examples.len(),
             examples.inputs,
-            most / 4 / examples.inputs.max(examples.outputs)
+            most
         )));
     }
     let count = examples.len();

@@ -181,6 +181,7 @@ Demande à l'IA : « fais tomber ce personnage dans l'escalier et montre ses mus
 | `body_measure` | Donne la force au sol, la vitesse du bassin, l'écrasement et la tension des muscles |
 | `body_views` | Prend plusieurs vues du même instant, côte à côte |
 | `body_film` | Filme au ralenti |
+| `body_compare` | Compare la chair exacte et la chair apprise : écart, temps, deux captures |
 
 En Luau :
 
