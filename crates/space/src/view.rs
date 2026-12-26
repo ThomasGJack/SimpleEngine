@@ -1,8 +1,12 @@
 //! Ce que voit la caméra : les passagers dans leur vaisseau, les astres à l'horizon.
 
+use std::collections::VecDeque;
+
 use glam::{DQuat, DVec3, Vec3};
 use se_core::PreviousTransform3d;
+use se_ecs::component::Component;
 use se_ecs::entity::Entity;
+use se_ecs::query::{With, Without};
 use se_ecs::world::World;
 use se_ecs::{Camera3d, LocalTransform, Transform3d};
 
@@ -170,6 +174,42 @@ pub fn free_view(world: &mut World, point: DVec3, alpha: f32) -> Transform3d {
     }
 }
 
+/// Client : trajectoires reçues d'un vaisseau, de la plus ancienne à la plus récente. L'écran
+/// montre un instant déjà passé : une trajectoire arrive avant l'heure où elle commence, et ne dit
+/// rien de ce qui la précède. Prolongée en arrière, une navette qui décolle sautait d'un mètre
+/// puis redescendait au sol avant de partir.
+#[derive(Component, Debug, Default)]
+struct Tracks(VecDeque<SpaceTrack>);
+
+/// Trajectoires gardées au plus : une part tous les deux ticks, l'écran a quelques ticks de retard.
+const TRACKS_KEPT: usize = 32;
+
+impl Tracks {
+    /// Range `track` si elle est nouvelle. Une heure qui recule (scène relancée) efface le passé.
+    fn receive(&mut self, track: &SpaceTrack) {
+        match self.0.back() {
+            Some(last) if last == track => return,
+            Some(last) if track.time < last.time => self.0.clear(),
+            Some(last) if track.time <= last.time => {
+                self.0.pop_back();
+            }
+            _ => {}
+        }
+        if self.0.len() == TRACKS_KEPT {
+            self.0.pop_front();
+        }
+        self.0.push_back(track.clone());
+    }
+
+    /// Trajectoire en cours à l'heure `time` ; celles d'avant sont oubliées.
+    fn current(&mut self, time: f64) -> Option<&SpaceTrack> {
+        while self.0.get(1).is_some_and(|next| next.time <= time) {
+            self.0.pop_front();
+        }
+        self.0.front()
+    }
+}
+
 /// Client : place chaque vaisseau sur sa trajectoire au tick affiché `tick`, et donne à la
 /// prédiction la pesanteur du bord.
 pub fn follow_tracks(world: &mut World, tick: f64) {
@@ -185,8 +225,19 @@ pub fn follow_tracks(world: &mut World, tick: f64) {
     let bodies = sky.motions(time);
     let mut placed = Vec::new();
     let mut cabins = Vec::new();
-    for (entity, track) in world.query::<(Entity, &SpaceTrack)>().iter(world) {
-        cabins.extend(track.cabin);
+    let new: Vec<Entity> = (world.query_filtered::<Entity, (With<SpaceTrack>, Without<Tracks>)>())
+        .iter(world)
+        .collect();
+    for entity in new {
+        world.entity_mut(entity).insert(Tracks::default());
+    }
+    let mut ships = world.query::<(Entity, &SpaceTrack, &mut Tracks)>();
+    for (entity, received, mut tracks) in ships.iter_mut(world) {
+        cabins.extend(received.cabin);
+        tracks.receive(received);
+        let Some(track) = tracks.current(time) else {
+            continue;
+        };
         if let Some((at, mut motion, attitude)) = track.at(&sky, time) {
             motion.position += bodies[at].position - bodies[home].position;
             placed.push((
