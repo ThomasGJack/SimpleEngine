@@ -139,6 +139,17 @@ def ensure_field(project, name, options):
     return ensure_field(project, name, options)
 
 
+def ensure_text(project, name):
+    query = """query($p:ID!){node(id:$p){... on ProjectV2{fields(first:50){nodes{
+      ... on ProjectV2FieldCommon{id name databaseId}}}}}}"""
+    nodes = graphql(query, p=project)["node"]["fields"]["nodes"]
+    if field := next((f for f in nodes if f.get("name") == name), None):
+        return field
+    graphql("""mutation($p:ID!,$n:String!){createProjectV2Field(input:{projectId:$p,dataType:TEXT,name:$n}){
+      clientMutationId}}""", p=project, n=name)
+    return ensure_text(project, name)
+
+
 def publish():
     base = graphql("""query($o:String!,$r:String!){user(login:$o){id databaseId projectsV2(first:50){nodes{
       id number title url closed}}} repository(owner:$o,name:$r){id issues(first:100,states:OPEN,
@@ -158,6 +169,8 @@ def publish():
         {"name": n, "color": c, "description": ""} for n, c in zip(STATUSES, COLORS)])
     names = [w[0] for w in WAVES] + ["Suites et nouvelle génération"]
     wave = ensure_field(pid, "Étape", [{"name": n, "color": "GRAY", "description": ""} for n in names])
+
+    left = ensure_text(pid, "Ce qui reste")
 
     present, cursor = {}, None
     while True:
@@ -194,17 +207,22 @@ def publish():
               title:$t,body:$b}){projectItem{id}}}""", p=pid, t=title, b=body)["addProjectV2DraftIssue"]["projectItem"]["id"]
         choose(item, status, card["status"])
         choose(item, wave, card["wave"])
+        graphql("""mutation($p:ID!,$i:ID!,$f:ID!,$t:String!){updateProjectV2ItemFieldValue(input:{projectId:$p,
+          itemId:$i,fieldId:$f,value:{text:$t}}){clientMutationId}}""",
+                p=pid, i=item, f=left["id"], t=card["left"])
     for issue in repository["issues"]["nodes"]:
         if issue["id"] not in present:
             item = graphql("""mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){
               item{id}}}""", p=pid, c=issue["id"])["addProjectV2ItemById"]["item"]["id"]
             choose(item, status, "Ouvert à tous")
-    print(f"Tableau à jour : {project['url']}")
+    print(f"Tableau rempli : {project['url']}")
     if is_new:
         views = f"users/{user['databaseId']}/projectsV2/{project['number']}/views"
         gh(views, "--input", "-", body={"name": "En ce moment", "layout": "board",
-                                         "vertical_group_by": [status["databaseId"]]})
-        gh(views, "--input", "-", body={"name": "Par étape", "layout": "table", "group_by": [wave["databaseId"]]})
+                                         "vertical_group_by": [status["databaseId"]],
+                                         "visible_fields": [left["databaseId"], wave["databaseId"]]})
+        gh(views, "--input", "-", body={"name": "Par étape", "layout": "table", "group_by": [wave["databaseId"]],
+                                         "visible_fields": [status["databaseId"], left["databaseId"]]})
 
 
 if __name__ == "__main__":
