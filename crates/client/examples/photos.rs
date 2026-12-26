@@ -112,14 +112,31 @@ fn main() -> Result<()> {
                 "value": { "translation": [2.5, 0, 2], "rotation": [0, face, 0] },
             }),
         )?;
+        // Hauteur du visage, selon la taille tirée pour ce personnage.
+        let tall = s
+            .call("get_component", json!({ "id": id, "name": "Character" }))?
+            .iter()
+            .find_map(|c| match c {
+                ToolContent::Text(t) => {
+                    let read: Value = serde_json::from_str(t).ok()?;
+                    let own = read.get("value").unwrap_or(&read);
+                    own.pointer("/proportions/taille")?.as_f64()
+                }
+                _ => None,
+            })
+            .unwrap_or(1.0);
         let hour: Value = hour.parse::<f64>().map_or(json!(hour), |h| json!(h));
         let angle = (face + turn).to_radians();
-        let eye = [2.5 + angle.sin() * away, 1.68, 2.0 + angle.cos() * away];
+        let eye = [
+            2.5 + angle.sin() * away,
+            1.68 * tall,
+            2.0 + angle.cos() * away,
+        ];
         let reply = s.call(
             "photo_capture",
             json!({
                 "look": "portrait", "focal": 85, "aperture": aperture, "focus": away - 0.09,
-                "eye": eye, "look_at": [2.5, 1.64, 2], "hour": hour,
+                "eye": eye, "look_at": [2.5, 1.66 * tall, 2], "hour": hour,
                 "width": size.0, "height": size.1,
             }),
         )?;
