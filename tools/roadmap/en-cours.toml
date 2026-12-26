@@ -44,7 +44,7 @@ reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
 
 [189]
 etat = "cours"
-reste = "Alléger dix coureurs habillés : 2,95 ms par image pour 2 demandées."
+reste = "Vitesse atteinte (dix coureurs habillés sous 2 ms). La peau traverse encore l'arrière du short pendant quelques images de course."
 
 [191]
 etat = "mesure"
@@ -69,10 +69,6 @@ reste = "Mesurer une vitre qui casse : moins de 2 ms."
 [205]
 etat = "mesure"
 reste = "Mesurer cent cordes actives et le pont de 200 m."
-
-[211]
-etat = "mesure"
-reste = "Mesurer le ciel allégé sur un ordinateur portable."
 
 [218]
 etat = "mesure"

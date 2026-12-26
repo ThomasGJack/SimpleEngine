@@ -480,3 +480,61 @@ end
     assert_eq!(rig.seen(1), recorded);
     assert_eq!(rig.errors(), Vec::<String>::new());
 }
+
+/// Une lampe porte deux scripts : chacun démarre, reçoit les événements et garde ses minuteries,
+/// et ils partagent les données de l'objet.
+#[test]
+fn one_object_runs_several_scripts() {
+    let first = with_note(
+        r#"
+function on_start(self: number)
+    note(self, "a")
+    timer.every(0.1, "beat")
+    message.on("allume", "lit")
+end
+function beat(self: number)
+    note(self, "beat a")
+end
+function lit(self: number)
+    note(self, "lit a")
+end
+function on_click(self: number)
+    note(self, "click a")
+end
+"#,
+    );
+    let second = first.replace(" a\"", " b\"").replace("\"a\"", "\"b\"");
+    let mut rig = Rig::new("plusieurs", &[("a.luau", &first), ("b.luau", &second)]);
+    let mut script = Script::new("a.luau");
+    script.more = vec!["b.luau".into(), "a.luau".into(), String::new()];
+    let e = rig.engine.world.spawn((EntityId(1), script)).id();
+    rig.ticks(3);
+    assert_eq!(rig.seen(1), ["a", "b", "beat a", "beat b"]);
+    rig.push(Signal::Click {
+        target: EntityId(1),
+        button: "left".into(),
+        by: None,
+    });
+    rig.push(Signal::Message {
+        name: "allume".into(),
+        data: serde_json::Value::Null,
+        from: None,
+        to: None,
+    });
+    rig.ticks(1);
+    let seen = rig.seen(1);
+    for wanted in ["click a", "click b", "lit a", "lit b"] {
+        assert_eq!(seen.iter().filter(|s| *s == wanted).count(), 1, "{seen:?}");
+    }
+    let state = rig.state(1);
+    assert_eq!(state.of("b.luau").unwrap().timers.len(), 1);
+    assert_eq!(state.timers.len(), 1);
+
+    // Le second script seul : l'état du premier disparaît, le sien repart.
+    rig.engine.world.entity_mut(e).insert(Script::new("b.luau"));
+    rig.ticks(1);
+    let state = rig.state(1);
+    assert_eq!(state.script, "b.luau");
+    assert!(state.others.is_empty(), "{state:?}");
+    assert_eq!(rig.errors(), Vec::<String>::new());
+}

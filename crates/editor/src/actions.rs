@@ -105,6 +105,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur",
         mcp: tools(&["add_script"]),
     },
+    EditorAction {
+        label: "Ajouter un autre script",
+        place: "Inspecteur",
+        mcp: tools(&["add_script"]),
+    },
     // Guides et aide
     EditorAction {
         label: "Quitter le parcours",
@@ -208,6 +213,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Grouper",
         place: "Inspecteur, Objets (Ctrl+G)",
         mcp: tools(&["group_entities"]),
+    },
+    EditorAction {
+        label: "En faire un objet prêt à poser",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_assemble"]),
+    },
+    EditorAction {
+        label: "Mettre à jour le prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_apply"]),
+    },
+    EditorAction {
+        label: "Revenir au prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_revert"]),
+    },
+    EditorAction {
+        label: "Détacher du prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_detach"]),
     },
     EditorAction {
         label: "Dégrouper",

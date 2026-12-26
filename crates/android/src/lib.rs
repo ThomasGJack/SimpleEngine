@@ -7,6 +7,7 @@
 #![allow(unsafe_code)]
 
 mod gyro;
+mod shaders;
 
 use winit::platform::android::activity::AndroidApp;
 
@@ -15,6 +16,7 @@ use winit::platform::android::activity::AndroidApp;
 fn android_main(app: AndroidApp) {
     let window = app.clone();
     app.run_on_java_main_thread(Box::new(move || hide_system_bars(&window)));
+    client::shader_cache::open_with(shaders::open);
     let failed = match client::app::run_android(app.clone(), gyro::source(app.clone()), move || {
         is_destroyed(&app)
     }) {

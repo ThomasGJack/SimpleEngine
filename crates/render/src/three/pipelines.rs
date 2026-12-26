@@ -50,13 +50,42 @@ pub(crate) use wgpu::ComputePipeline;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web::{ComputePipeline, RenderPipeline, compute, render};
 
+/// Cache de shaders donné par [`use_pipeline_cache`], et le périphérique auquel il est lié.
+#[cfg(not(target_arch = "wasm32"))]
+static KEPT: std::sync::Mutex<Option<(wgpu::Device, wgpu::PipelineCache)>> =
+    std::sync::Mutex::new(None);
+
+/// Phase 147 : les pipelines du moteur 3D créés ensuite sur `device` passent par `cache`, que
+/// l'appelant garde d'un lancement à l'autre. Remplace le précédent.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn use_pipeline_cache(device: &wgpu::Device, cache: wgpu::PipelineCache) {
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *kept = Some((device.clone(), cache));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn kept_for(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
+    let kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (owner, cache) = kept.as_ref()?;
+    (owner == device).then(|| cache.clone())
+}
+
 /// Crée un pipeline de dessin.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render(
     device: &wgpu::Device,
     desc: &wgpu::RenderPipelineDescriptor<'_>,
 ) -> RenderPipeline {
-    timed(|| device.create_render_pipeline(desc))
+    let kept = kept_for(device);
+    let desc = wgpu::RenderPipelineDescriptor {
+        cache: kept.as_ref().or(desc.cache),
+        ..desc.clone()
+    };
+    timed(|| device.create_render_pipeline(&desc))
 }
 
 /// Crée un pipeline de calcul.
@@ -65,7 +94,12 @@ pub(crate) fn compute(
     device: &wgpu::Device,
     desc: &wgpu::ComputePipelineDescriptor<'_>,
 ) -> ComputePipeline {
-    timed(|| device.create_compute_pipeline(desc))
+    let kept = kept_for(device);
+    let desc = wgpu::ComputePipelineDescriptor {
+        cache: kept.as_ref().or(desc.cache),
+        ..desc.clone()
+    };
+    timed(|| device.create_compute_pipeline(&desc))
 }
 
 /// Exécute `a` et `b` en même temps si un cœur est libre. Le pilote compile sur le fil qui crée le

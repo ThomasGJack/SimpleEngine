@@ -1,6 +1,5 @@
 //! Outils MCP du pipeline d'assets (phase 60) : `find_unused_assets`, `asset_report`,
-//! `build_atlas`, `compress_textures`, `import_asset`, `prefab_create`, `prefab_variant`,
-//! `prefab_instantiate`.
+//! `build_atlas`, `compress_textures`, `import_asset`.
 //!
 //! Toute écriture de fichier passe par un lot de `Command::WriteFile` et toute création
 //! d'entité par `Command::CreateEntity` : annulable, journalisé.
@@ -13,10 +12,7 @@ use se_assetpipe::ids::plan_import;
 use se_assetpipe::refs::{RefKind, list_files};
 use se_assetpipe::textures::{describe, encode_source, ktx2_path};
 use se_assetpipe::{PipelineOptions, TextureMode, TextureTarget, TextureUsage, analyze, optimize};
-use se_command::{Command, EntityId, IdAllocator, assign_ids, entity_by_id, existing_ids};
-use se_core::{
-    PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, place, resolve_prefab, resolve_prefab_file,
-};
+use se_command::Command;
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
@@ -91,51 +87,6 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
             ),
             permission: Scenes,
             hints: ToolHints::OVERWRITE,
-        },
-        ToolDef {
-            name: "prefab_create",
-            description: "Crée un prefab .seprefab. Soit `entities` : [{\"name\", \"components\"} ou {\"name\", \"prefab\": \"autre.seprefab\", \"transform\": {...}, \"overrides\": {\"enfant\": {\"Composant\": {…}}}}] (imbrication) ; une entité suit une autre entité du prefab avec \"parent\": \"corps\" et \"local\": {\"translation\": [x, y, z]} (place dans le repère du parent), soit `ids` : entités du monde copiées (positions rendues relatives à la première). Écraser demande `confirm: true`. Annulable.",
-            schema: object(
-                json!({
-                    "path": { "type": "string", "description": "ex. prefabs/maison.seprefab" },
-                    "entities": { "type": "array", "items": { "type": "object" } },
-                    "ids": { "type": "array", "items": { "type": "integer" } },
-                    "confirm": { "type": "boolean" }
-                }),
-                &["path"],
-            ),
-            permission: Scenes,
-            hints: ToolHints::OVERWRITE,
-        },
-        ToolDef {
-            name: "prefab_variant",
-            description: "Crée une variante d'un prefab : `base` (prefab d'origine), `overrides` par nom d'entité ({\"toit\": {\"Sprite\": {\"color\": [1,0,0,1]}}} ; null retire un composant ; noms imbriqués « porte/poignee »), `entities` à ajouter. La variante suit les changements de sa base. Annulable.",
-            schema: object(
-                json!({
-                    "path": { "type": "string" },
-                    "base": { "type": "string" },
-                    "overrides": { "type": "object" },
-                    "entities": { "type": "array", "items": { "type": "object" } },
-                    "confirm": { "type": "boolean" }
-                }),
-                &["path", "base"],
-            ),
-            permission: Scenes,
-            hints: ToolHints::OVERWRITE,
-        },
-        ToolDef {
-            name: "prefab_instantiate",
-            description: "Crée dans le monde toutes les entités d'un prefab (bases, variantes et imbrications résolues), en un seul lot annulable. `name` : préfixe des noms (« maison_1/porte ») ; `transform` : placement (Transform 2D {\"translation\": [x, y], \"rotation\", \"scale\"} ou 3D {\"translation\": [x, y, z], \"rotation\": [deg…]}). Renvoie les IDs créés.",
-            schema: object(
-                json!({
-                    "path": { "type": "string" },
-                    "name": { "type": "string" },
-                    "transform": { "type": "object" }
-                }),
-                &["path"],
-            ),
-            permission: Scenes,
-            hints: ToolHints::CHANGE,
         },
     ]
 }
@@ -242,9 +193,6 @@ impl ToolContext<'_> {
             "build_atlas" => self.build_atlas(client, args),
             "compress_textures" => self.compress_textures(client, args),
             "import_asset" => self.import_asset(client, args),
-            "prefab_create" => self.prefab_create(client, args),
-            "prefab_variant" => self.prefab_variant(client, args),
-            "prefab_instantiate" => self.prefab_instantiate(client, args),
             _ => return None,
         })
     }
@@ -515,212 +463,6 @@ impl ToolContext<'_> {
             summary,
         ))
     }
-
-    fn write_prefab(
-        &mut self,
-        client: &str,
-        tool: &str,
-        rel: &str,
-        prefab: &PrefabFile,
-        args: &Map<String, Value>,
-    ) -> Out {
-        let path = safe_path(self.assets_root, rel, se_core::PREFAB_EXTENSION)?;
-        if path.exists() && !confirmed(args) {
-            return Err(format!(
-                "confirmation requise : « {rel} » existe déjà. Rappelez {tool} avec \"confirm\": true"
-            ));
-        }
-        let text = prefab.to_json().map_err(|e| e.to_string())?;
-        // Vérifie le fichier tel qu'il sera écrit (validation + résolution complète).
-        let checked = PrefabFile::from_json(&text, rel).map_err(|e| e.to_string())?;
-        let resolved =
-            resolve_prefab_file(self.assets_root, rel, &checked, "").map_err(|e| e.to_string())?;
-        self.execute(client, tool, write_cmd(&path, text.into_bytes()))?;
-        let names: Vec<&str> = resolved.iter().map(|e| e.name.as_str()).collect();
-        let summary = format!(
-            "prefab « {rel} » : {} entité(s) une fois résolu",
-            names.len()
-        );
-        Ok((
-            vec![
-                ToolContent::Text(summary.clone()),
-                json_text(&json!({ "entities": names })),
-            ],
-            summary,
-        ))
-    }
-
-    fn prefab_create(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let rel = arg_str(args, "path")?.to_owned();
-        let entities: Vec<PrefabEntity> = if let Some(Value::Array(ids)) = args.get("ids") {
-            self.entities_from_ids(ids)?
-        } else {
-            let list = args
-                .get("entities")
-                .cloned()
-                .ok_or("donner `entities` (liste) ou `ids` (entités du monde)")?;
-            serde_json::from_value(list).map_err(|e| format!("« entities » invalide : {e}"))?
-        };
-        let prefab = PrefabFile {
-            version: PREFAB_VERSION,
-            entities,
-            ..PrefabFile::default()
-        };
-        self.write_prefab(client, "prefab_create", &rel, &prefab, args)
-    }
-
-    fn entities_from_ids(&mut self, ids: &[Value]) -> Result<Vec<PrefabEntity>, String> {
-        assign_ids(&mut self.engine.world, &self.engine.registry);
-        let mut out: Vec<PrefabEntity> = Vec::new();
-        let mut entities = Vec::new();
-        let mut origin: Option<Placement> = None;
-        for v in ids {
-            let id = v
-                .as_u64()
-                .filter(|i| *i >= 1)
-                .map(EntityId)
-                .ok_or("« ids » : entiers ≥ 1 attendus")?;
-            let entity = entity_by_id(&mut self.engine.world, id).map_err(|e| e.to_string())?;
-            let mut components = self
-                .engine
-                .registry
-                .serialize_entity(&self.engine.world, entity)
-                .map_err(|e| e.to_string())?;
-            let name = components
-                .remove("Name")
-                .and_then(|n| n.as_str().map(str::to_owned))
-                .unwrap_or_else(|| format!("entite_{}", id.0));
-            let mut name = name.replace('/', "_");
-            while out.iter().any(|e| e.name == name) {
-                name.push('_');
-            }
-            // Positions relatives à la première entité (inverse de sa translation).
-            if origin.is_none() {
-                origin = if let Some(t) = components.get("Transform3d") {
-                    let tr = t.get("translation").cloned().unwrap_or(json!([0, 0, 0]));
-                    let neg: Vec<Value> = tr
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .map(|x| json!(-x.as_f64().unwrap_or(0.0)))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    Placement::from_json(&json!({ "translation": neg })).ok()
-                } else if let Some(t) = components.get("Transform") {
-                    let tr = t.get("translation").cloned().unwrap_or(json!([0, 0]));
-                    let neg: Vec<Value> = tr
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .map(|x| json!(-x.as_f64().unwrap_or(0.0)))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    Placement::from_json(&json!({ "translation": neg })).ok()
-                } else {
-                    None
-                };
-            }
-            if let Some(p) = &origin
-                && (components.contains_key("Transform") || components.contains_key("Transform3d"))
-            {
-                place(&mut components, p)?;
-            }
-            components.remove(se_ecs::PARENT);
-            entities.push(entity);
-            out.push(PrefabEntity {
-                name,
-                components,
-                ..PrefabEntity::default()
-            });
-        }
-        if out.is_empty() {
-            return Err("« ids » est vide".to_owned());
-        }
-        // Liens entre les entités copiées : par nom, avec la place dans le repère du parent.
-        let world = &self.engine.world;
-        for (i, entity) in entities.iter().enumerate() {
-            let parent = se_ecs::parent_of(world, *entity)
-                .and_then(|p| entities.iter().position(|e| *e == p));
-            if let Some(parent) = parent {
-                out[i].parent = Some(out[parent].name.clone());
-                out[i].local = world.get::<se_ecs::Parent>(*entity).and_then(|p| p.local);
-            }
-        }
-        Ok(out)
-    }
-
-    fn prefab_variant(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let rel = arg_str(args, "path")?.to_owned();
-        let base = arg_str(args, "base")?.to_owned();
-        safe_path(self.assets_root, &base, se_core::PREFAB_EXTENSION)?;
-        let overrides = match args.get("overrides") {
-            Some(v) => serde_json::from_value(v.clone())
-                .map_err(|e| format!("« overrides » invalide : {e}"))?,
-            None => Default::default(),
-        };
-        let entities = match args.get("entities") {
-            Some(v) => serde_json::from_value(v.clone())
-                .map_err(|e| format!("« entities » invalide : {e}"))?,
-            None => Vec::new(),
-        };
-        let prefab = PrefabFile {
-            version: PREFAB_VERSION,
-            base: Some(base),
-            overrides,
-            entities,
-        };
-        self.write_prefab(client, "prefab_variant", &rel, &prefab, args)
-    }
-
-    fn prefab_instantiate(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let rel = arg_str(args, "path")?.to_owned();
-        safe_path(self.assets_root, &rel, se_core::PREFAB_EXTENSION)?;
-        let instance = args
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        assign_ids(&mut self.engine.world, &self.engine.registry);
-        let before = existing_ids(&mut self.engine.world);
-        let mut alloc = self
-            .engine
-            .world
-            .get_resource::<IdAllocator>()
-            .copied()
-            .unwrap_or_default();
-        let mut commands = Vec::new();
-        let names = prefab_commands(
-            self.assets_root,
-            &rel,
-            &instance,
-            args.get("transform"),
-            &mut || alloc.allocate(),
-            &mut commands,
-        )?;
-        self.execute(
-            client,
-            "prefab_instantiate",
-            Command::Batch {
-                label: format!("instancier {rel}"),
-                commands,
-            },
-        )?;
-        let created: Vec<u64> = existing_ids(&mut self.engine.world)
-            .into_iter()
-            .filter(|id| !before.contains(id))
-            .map(|id| id.0)
-            .collect();
-        let summary = format!("prefab « {rel} » instancié : {} entité(s)", created.len());
-        Ok((
-            vec![
-                ToolContent::Text(summary.clone()),
-                json_text(&json!({ "ids": created, "names": names })),
-            ],
-            summary,
-        ))
-    }
 }
 
 fn replace_all(value: &mut Value, from: &str, to: &str) -> bool {
@@ -737,52 +479,4 @@ fn replace_all(value: &mut Value, from: &str, to: &str) -> bool {
             .fold(false, |acc, v| replace_all(v, from, to) | acc),
         _ => false,
     }
-}
-
-/// Ajoute à `commands` la création de toutes les entités d'un prefab (parents d'abord), placées
-/// par `transform`, avec des identifiants pris dans `new_id`. Renvoie leurs noms.
-///
-/// # Errors
-/// Prefab introuvable ou invalide, transformation invalide.
-pub fn prefab_commands(
-    assets_root: &Path,
-    rel: &str,
-    instance: &str,
-    transform: Option<&Value>,
-    new_id: &mut dyn FnMut() -> EntityId,
-    commands: &mut Vec<Command>,
-) -> Result<Vec<String>, String> {
-    let mut entities = resolve_prefab(assets_root, rel, instance).map_err(|e| e.to_string())?;
-    if let Some(t) = transform {
-        let placement = Placement::from_json(t)?;
-        for e in &mut entities {
-            place(&mut e.components, &placement)
-                .map_err(|err| format!("« {} » : {err}", e.name))?;
-        }
-    }
-    let names: Vec<String> = entities.iter().map(|e| e.name.clone()).collect();
-    // Parents d'abord : chaque enfant cite l'ID déjà réservé de son parent.
-    let ids: std::collections::BTreeMap<String, EntityId> =
-        names.iter().map(|n| (n.clone(), new_id())).collect();
-    let id_of = |name: &str| ids.get(name).copied();
-    let ordered = se_ecs::parents_first(entities, |e| {
-        (
-            id_of(&e.name).map(|i| i.0),
-            e.parent.as_deref().and_then(id_of).map(|i| i.0),
-        )
-    });
-    for e in ordered {
-        let mut components = e.components;
-        if let Some(id) = e.parent.as_deref().and_then(id_of) {
-            let parent = serde_json::to_value(se_ecs::Parent { id, local: e.local })
-                .map_err(|e| e.to_string())?;
-            components.insert(se_ecs::PARENT.to_owned(), parent);
-        }
-        commands.push(Command::CreateEntity {
-            id: id_of(&e.name),
-            components,
-            scene_order: None,
-        });
-    }
-    Ok(names)
 }

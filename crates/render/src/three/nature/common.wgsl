@@ -380,21 +380,21 @@ const SUN_DISK: f32 = 60.0;
 
 // Ciel complet vu dans la direction `rd` (HDR, avant tonemapping).
 fn sky_radiance(rd: vec3<f32>) -> vec3<f32> {
-    return sky_parts(rd, SUN_DISK * nature.tint.w);
+    return sky_with(rd, heavens_light(rd, SUN_DISK * nature.tint.w));
 }
 
 // Même ciel sans le disque du soleil (phase 149 : image de référence).
 fn sky_without_sun(rd: vec3<f32>) -> vec3<f32> {
-    return sky_parts(rd, 0.0);
+    return sky_with(rd, vec3<f32>(0.0));
 }
 
-// `disk` : luminance du disque du soleil.
-fn sky_parts(rd: vec3<f32>, disk: f32) -> vec3<f32> {
+// `stars` : lumière des astres (`heavens_light`).
+fn sky_with(rd: vec3<f32>, stars: vec3<f32>) -> vec3<f32> {
     var c = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     if nature.origin.w < 0.3 {
         c = clouds(in_world(nature.camera.xyz), rd);
     }
-    return sky_over(rd, disk, atmosphere(rd, nature.sun.xyz), c);
+    return sky_over(rd, stars, atmosphere(rd, nature.sun.xyz), c);
 }
 
 // Lueur de la nuit, ajoutée à l'air.
@@ -410,15 +410,19 @@ fn sun_disk(rd: vec3<f32>) -> vec3<f32> {
     return select(vec3<f32>(0.0), nature.sun_color.rgb, dot(d, d) < r * r);
 }
 
-// Assemble le ciel : `air` sans nuage, `c` nuages (couleur et transmittance).
-fn sky_over(rd: vec3<f32>, disk: f32, air: vec3<f32>, c: vec4<f32>) -> vec3<f32> {
+// Lumière des seuls astres dans la direction `rd` ; `disk` : luminance du disque du soleil. Long à
+// compiler, une copie par appel : un shader ne l'appelle qu'à un endroit par rayon.
+fn heavens_light(rd: vec3<f32>, disk: f32) -> vec3<f32> {
+    return celestial(rd, vec3<f32>(0.0), disk);
+}
+
+// Assemble le ciel : `stars` (`heavens_light`), `air` sans nuage, `c` nuages (couleur et
+// transmittance).
+fn sky_over(rd: vec3<f32>, stars: vec3<f32>, air: vec3<f32>, c: vec4<f32>) -> vec3<f32> {
     let vacuum = nature.origin.w;
     var sky = air * (1.0 - vacuum);
     // Nuit : un peu de bleu nuit et les astres.
-    sky += night_air() * (1.0 - vacuum);
-    if disk > 0.0 {
-        sky = celestial(rd, sky, disk);
-    }
+    sky += night_air() * (1.0 - vacuum) + stars;
     if vacuum < 0.3 {
         sky = mix(sky, sky * c.a + c.rgb, 1.0 - vacuum / 0.3);
     }

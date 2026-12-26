@@ -117,6 +117,7 @@ Le composant **Réglages du jeu** (`Data`) contient les réglages propres à ton
 
 - **Ajouter un script** crée un script de départ et l'ouvre dans l'onglet Code.
 - **+ Ajouter un composant** ouvre une liste où tu peux chercher par nom.
+- **En faire un objet prêt à poser** réunit l'objet et ce qui y est attaché dans un seul fichier. Voir [Objets prêts à poser](Objets-prets-a-poser).
 
 Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'il est en l'air, grâce à `RigidBody3d`, et se cogne grâce à `Collider3d` :
 
@@ -135,6 +136,8 @@ Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'
 ## Lancer le jeu
 
 **Jouer** (F5) lance le jeu dans la vue. Quand la souris est dessus, le clavier commande le jeu ; F5 l'arrête. **Pause** fige la partie et **Avancer d'un pas** avance d'un seul pas de 50 ms. **Arrêter** remet la scène exactement comme avant : rien de ce qui se passe pendant la partie n'abîme ton travail.
+
+Un jeu qui tourne sa caméra à la souris (`capture_mouse`, voir [Commandes et manettes](Commandes-et-manettes)) la prend dès le lancement : elle est cachée et reste dans la vue. **Maj+²**, la touche à gauche du 1, te la rend sans arrêter la partie ; un clic dans le jeu la lui redonne. Un menu ouvert, une pause ou une autre fenêtre la rendent aussi. Un jeu qui se joue au curseur garde son curseur.
 
 ### Jouer à plusieurs
 
@@ -172,6 +175,7 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 | Ctrl+S | Enregistrer la scène |
 | Ctrl+Z / Ctrl+Y | Annuler / rétablir |
 | F5 / Maj+F5 | Lancer / arrêter |
+| Maj+² (la touche à gauche du 1) | Reprendre la souris au jeu, ou la lui rendre |
 | A, Z, E, R (clavier AZERTY) | Outils Sélection, Déplacer, Tourner, Échelle |
 | Q, W, E, R (clavier QWERTY) | Les mêmes outils |
 | Flèches | Déplacer, tourner ou redimensionner petit à petit |

@@ -183,7 +183,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "add_script",
-            description: "Crée un script de départ commenté (va-et-vient) et l'attache à l'entité `id`, comme « Ajouter un script » dans l'inspecteur. Renvoie son chemin dans scripts/, à modifier avec write_script.",
+            description: "Crée un script de départ commenté (va-et-vient) et l'attache à l'entité `id`, comme « Ajouter un script » dans l'inspecteur. Une entité qui a déjà un script le garde : elle exécute les deux. Renvoie son chemin dans scripts/, à modifier avec write_script.",
             schema: json!({ "type": "object", "properties": {
                 "id": { "type": "integer", "minimum": 1 }
             }, "required": ["id"] }),
@@ -305,7 +305,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "place_assets",
-            description: "Pose des assets dans la scène, comme en les glissant à la souris, en une seule annulation. `items` : liste d'objets {\"asset\": \"@chaise\", \"at\": [x, z]}. En 3D, `at` = [x, z] : posé sur ce qui se trouve à cet endroit (sol, table), ou [x, y, z] : descend depuis la hauteur y jusqu'à la première surface (une planche d'étagère, l'étage) ; `rest` false : laissé exactement à y. `on` : ID ou rang dans `items` (\"#0\" : le premier) de l'objet sur lequel poser, `at` devient alors un décalage depuis son centre (facultatif). `against` : ID ou rang d'un mur ; l'objet lui tourne le dos, contre la face du côté de `at` ; un tableau s'y accroche à la hauteur y. `rotation` : degrés autour de la verticale (0 : face vers +Z ; 90 : vers +X ; 180 : vers -Z), ou [x, y, z] ; `scale` : nombre ou [x, y, z] ; `tint` : [r, g, b, a] ; `name` ; `parent` : ID. En 2D, `at` = [x, y]. search_assets donne les noms et les tailles. Un mur fait 2 m de large, centré sur `at`. Renvoie les IDs, noms et places. Vérifier avec screenshot.",
+            description: "Pose des assets dans la scène, comme en les glissant à la souris, en une seule annulation. `items` : liste d'objets {\"asset\": \"@chaise\", \"at\": [x, z]}. En 3D, `at` = [x, z] : posé sur ce qui se trouve à cet endroit (sol, table), ou [x, y, z] : descend depuis la hauteur y jusqu'à la première surface (une planche d'étagère, l'étage) ; `rest` false : laissé exactement à y. `on` : ID ou rang dans `items` (\"#0\" : le premier) de l'objet sur lequel poser, `at` devient alors un décalage depuis son centre (facultatif). `against` : ID ou rang d'un mur ; l'objet lui tourne le dos, contre la face du côté de `at` ; un tableau s'y accroche à la hauteur y. `rotation` : degrés autour de la verticale (0 : face vers +Z ; 90 : vers +X ; 180 : vers -Z), ou [x, y, z] ; `scale` : nombre ou [x, y, z] ; `tint` : [r, g, b, a] ; `name` ; `parent` : ID ; `settings` : réglages d'un prefab (.seprefab), par nom. En 2D, `at` = [x, y]. search_assets donne les noms et les tailles. Un mur fait 2 m de large, centré sur `at`. Renvoie les IDs, noms et places. Vérifier avec screenshot.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -325,7 +325,8 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                                 "scale": {},
                                 "tint": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 4 },
                                 "name": { "type": "string" },
-                                "parent": { "type": "integer" }
+                                "parent": { "type": "integer" },
+                                "settings": { "type": "object" }
                             },
                             "required": ["asset"]
                         }
@@ -753,7 +754,12 @@ impl EditorState {
             name: text(args, "name")?.map(str::to_owned),
             tint,
             parent,
+            settings: (args.get("settings").and_then(Value::as_object).cloned())
+                .unwrap_or_default(),
         };
+        if kind != AssetKind::Prefab && !placing.settings.is_empty() {
+            return Err("« settings » : réservé aux prefabs (.seprefab)".to_owned());
+        }
         Ok((placing, shape))
     }
 
@@ -1227,7 +1233,9 @@ impl EditorState {
             match request.tool.as_str() {
                 // Comme dans l'interface : changer de scène arrête d'abord la partie, sinon
                 // Stop remettrait l'ancienne scène à la place de la nouvelle.
-                "load_scene" | "new_scene" => self.stop(),
+                // De même pour un prefab : son fichier resterait changé et pas les objets posés.
+                "load_scene" | "new_scene" | "prefab_assemble" | "prefab_create"
+                | "prefab_variant" | "prefab_edit" | "prefab_apply" => self.stop(),
                 "save_scene" => {
                     let message = "simulation en cours : la scène serait enregistrée en pleine partie. Appelez stop, puis save_scene".to_owned();
                     self.mcp_log.push(
