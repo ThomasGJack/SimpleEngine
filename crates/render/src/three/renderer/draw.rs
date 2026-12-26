@@ -443,6 +443,7 @@ impl Renderer3d {
             } else {
                 1
             };
+            let moves = rt.tracer.tlas().is_some_and(|t| t.any_moving);
             gpu.queue.write_buffer(
                 &rt.shadow_params,
                 0,
@@ -452,7 +453,7 @@ impl Renderer3d {
                     self.post.frame_index() as f32,
                     f32::from(u8::from(animated)),
                     lod_gap(&settings, focal),
-                    0.0,
+                    f32::from(u8::from(moves)),
                     0.0,
                     0.0,
                 ]),
