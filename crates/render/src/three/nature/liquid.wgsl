@@ -806,7 +806,23 @@ fn fs_water(in: WaterOut) -> LiquidOut {
                 deep = depth_ahead(in.world, down, bottom, deep);
             }
             let path = deep / max(-down.y, 0.05) + deep;
-            let unseen = 0.25 * light * transmission(layer, path) + glow(layer, deep) * light;
+            var unseen = 0.25 * light * transmission(layer, path) + glow(layer, deep) * light;
+            if !running {
+                // Près d'une berge, le rayon passe derrière elle : ce qui est dessiné juste sous l'eau
+                // à ce pixel, la berge noyée, est alors le vrai fond. Au large, il est trop loin.
+                let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
+                let gap = drawn_at(straight) - here;
+                let bank = textureSampleLevel(background, linear_sampler, straight, 0.0);
+                let drowned = max(gap, 0.0) * max(v.y, 0.05);
+                // Comme le fond touché par le rayon : mouillé, sans son reflet du ciel. Sinon une bande
+                // d'une autre couleur longe le quai qui cache le rayon.
+                let bed = bank.rgb * min(bank.a, 1.0);
+                let shallow = bed * soaking(in.world, bed, light)
+                    * transmission(layer, max(gap, 0.0) + drowned)
+                    + glow(layer, drowned) * light;
+                let reach = 2.0 * path;
+                unseen = mix(shallow, unseen, max(smoothstep(0.5 * reach, reach, gap), step(gap, 0.0)));
+            }
             if hit.found {
                 // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
                 let under = hit.distance * -down.y;
