@@ -255,6 +255,12 @@ impl App {
         let mut gfx = Gfx::new(window)?;
         gfx.main.attach_reader(event_loop);
         println!("GPU : {}", gfx.gpu.adapter_summary());
+        se_debug::crash::set_gpu(&gfx.gpu.adapter_name());
+        if let Some(reports) = &mut self.state.reports {
+            let size = gfx.main.window.inner_size();
+            let gpu = gfx.gpu.adapter_name();
+            reports.link().set_machine(&gpu, [size.width, size.height]);
+        }
         for tab in std::mem::take(&mut self.options.detach) {
             self.ui.detach(tab);
         }
@@ -282,6 +288,7 @@ impl App {
         if self.state.has_unsaved_changes() {
             self.state.autosave_now();
         }
+        self.state.used("carte graphique perdue");
         let started = Instant::now();
         let Some(lost) = self.gfx.take() else {
             return Ok(());
@@ -637,6 +644,9 @@ impl App {
         profiler.begin_frame();
         self.assets.poll(&mut self.state);
         self.state.update(elapsed);
+        if let Some(reports) = &mut self.state.reports {
+            reports.frame(elapsed.as_secs_f32(), self.state.project_generation);
+        }
         if self.project_generation != self.state.project_generation {
             self.project_generation = self.state.project_generation;
             viewport.change_project(&gfx.gpu, &self.state.assets_root);
@@ -943,6 +953,18 @@ fn run(options: Options) -> Result<()> {
     let (mut state, welcome) = open_state(&options, &se_starter::data_dir())?;
     state.link_dir = se_starter::data_dir();
     state.machine = editor::guides::software::Machine::current();
+    // Un lancement chronométré est un essai automatique : personne n'est là pour choisir.
+    if options.seconds.is_none() {
+        match editor::reports::Reports::open(&state.link_dir) {
+            Ok(mut reports) => {
+                if let Err(e) = reports.link().start_session() {
+                    eprintln!("statistiques d'usage : {e}");
+                }
+                state.reports = Some(Box::new(reports));
+            }
+            Err(e) => eprintln!("rapports de l'éditeur : {e}"),
+        }
+    }
     if state.mcp_config.enabled {
         state.start_mcp();
         if let (Some(url), Some(client)) = (state.mcp_url(), state.mcp_config.clients.first()) {
@@ -984,6 +1006,9 @@ fn run(options: Options) -> Result<()> {
     };
     event_loop.run_app(&mut app)?;
     app.state.stop_mcp();
+    if let Some(reports) = &mut app.state.reports {
+        reports.close();
+    }
     if let Some(e) = app.error {
         return Err(e);
     }
