@@ -616,6 +616,7 @@ impl ToolContext<'_> {
             let x = [a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?];
             x.iter().all(|c| c.is_finite()).then_some(x)
         };
+        let real = self.real_light();
         let mut commands = Vec::with_capacity(list.len());
         for (i, light) in list.iter().enumerate() {
             let position = vec3(light.get("position")).ok_or_else(|| {
@@ -643,7 +644,7 @@ impl ToolContext<'_> {
                 ));
             }
             let (lamp, transform) =
-                crate::lights::lamp_components(self.assets_root, kind, position, &fields)
+                crate::lights::lamp_components(self.assets_root, kind, position, &fields, real)
                     .map_err(|e| format!("lumière {i} : {e}"))?;
             let mut c = SerializedComponents::new();
             let name = light

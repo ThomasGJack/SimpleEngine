@@ -205,13 +205,54 @@ measure = "marche_de_nuit/moving"
 promised = ["ultra"]
 
 [[line]]
+id = "feuille-jour"
+title = "Pièce de référence, jour : feuille sur la table"
+expected = 1756.0
+unit = "lux"
+tolerance = "5 %"
+source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
+probe = "room"
+measure = "piece_reference_jour/feuille_centre/lux"
+
+[[line]]
+id = "feuille-jour-luminance"
+title = "Pièce de référence, jour : feuille vue de la caméra"
+expected = 429.0
+unit = "cd/m²"
+tolerance = "5 %"
+source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
+probe = "room"
+measure = "piece_reference_jour/feuille_centre/nits"
+
+[[line]]
+id = "feuille-nuit"
+title = "Pièce de référence, nuit : feuille, une lampe"
+expected = 189.7
+unit = "lux"
+tolerance = "3 %"
+source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
+probe = "room"
+measure = "piece_reference_nuit/feuille_centre/lux"
+
+[[line]]
+id = "feuille-nuit-deux-lampes"
+title = "Pièce de référence, nuit : feuille, deux lampes"
+expected = 211.7
+unit = "lux"
+tolerance = "3 %"
+source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
+probe = "room"
+measure = "piece_reference_nuit_deux_lampes/feuille_centre/lux"
+
+[[line]]
 id = "plafond"
 title = "Pièce de référence, jour : coin du plafond"
 expected = 1021.0
 unit = "lux"
 tolerance = "5 %"
 source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
-phase = 186
+probe = "room"
+measure = "piece_reference_jour/plafond_coin_nord_ouest/lux"
 
 [[line]]
 id = "tapis"
@@ -220,13 +261,15 @@ expected = 56894.0
 unit = "lux"
 tolerance = "2 %"
 source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
-phase = 186
+probe = "room"
+measure = "piece_reference_jour/tapis_tache_photo/lux"
 
 [[line]]
 id = "sous-table"
-title = "Pièce de référence, jour : sous la table"
+title = "Pièce de référence, nuit : sous la table, une lampe"
 expected = 31.9
 unit = "lux"
 tolerance = "5 %"
 source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
-phase = 186
+probe = "room"
+measure = "piece_reference_nuit/sous_la_table_sol/lux"

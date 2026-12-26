@@ -160,7 +160,7 @@ pub use render_settings::{
     ProjectRender, RENDER_FILE, RayTracingOverride, ReflectionsOverride, ReliefOverride,
     RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode, ShadowsOverride,
     SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride, StreamingOverride,
-    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
+    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride, real_light,
 };
 pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;

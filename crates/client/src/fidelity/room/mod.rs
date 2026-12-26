@@ -166,7 +166,8 @@ pub struct Measured {
     pub luminance: Option<f32>,
 }
 
-/// Mesure les 37 points de `room` avec le luxmètre du moteur, ou seulement ceux nommés dans `only`.
+/// Mesure les 37 points de `room` avec le luxmètre du moteur, ou seulement ceux nommés dans `only`,
+/// jusqu'à l'erreur type et au nombre de tirages demandés.
 ///
 /// # Errors
 /// Scène inconnue, GPU sans ray tracing.
@@ -175,15 +176,22 @@ pub fn measure_points(
     assets: &Path,
     room: &str,
     only: &[String],
-    precision: f32,
+    (precision, max_samples): (f32, u32),
 ) -> Result<Vec<Measured>> {
     let mut points = points(room)?;
     points.retain(|p| only.is_empty() || only.contains(&p.name));
     let nits = CANDELA_PER_UNIT;
     let settings = MeterSettings {
-        bounces: &BOUNCES,
+        bounces: &BOUNCES[1..],
         precision,
-        ..MeterSettings::default()
+        max_samples,
+    };
+    // Un coin de ciel aperçu entre deux planches ne reçoit qu'un tirage sur cent ou moins. La
+    // lumière directe seule coûte peu : on en tire bien davantage.
+    let straight = MeterSettings {
+        bounces: &BOUNCES[..1],
+        max_samples: max_samples.saturating_mul(16),
+        ..settings
     };
     let look = ((320, 180), RenderQuality::High);
     let (lux, seen) = with_room(renderer, assets, room, look, |r, frame| {
@@ -201,7 +209,8 @@ pub fn measure_points(
                 eye: frame.camera.position,
             })
             .collect();
-        let lux = r.measure_light(frame, &on_surface, &settings)?;
+        let mut lux = r.measure_light(frame, &on_surface, &straight)?;
+        lux.extend(r.measure_light(frame, &on_surface, &settings)?);
         let last = MeterSettings {
             bounces: &BOUNCES[5..],
             ..settings

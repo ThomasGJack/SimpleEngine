@@ -7,6 +7,26 @@ SimpleEngine calcule chaque image de deux façons :
 
 La référence dit ce que la lumière doit donner. Un outil compare les deux et montre où le temps réel se trompe (phase 149). La phase 121 a corrigé les défauts trouvés ; ils sont listés plus bas avec ce qu'il en reste.
 
+## Une seule échelle de lumière (phase 186)
+
+À la vraie échelle, une unité du rendu vaut 100 cd/m² pour le soleil, le ciel, les lampes et les surfaces lumineuses. Le réglage est `light_scale` : `"real"` ou `"classic"`, dans `render.toml` pour tout le projet, ou dans les `RenderSettings` d'une scène, qui passent avant. Les projets neufs sont à la vraie échelle.
+
+Limite : la nuit, dehors, la lune et le ciel gardent une lumière de jeu, plus forte que la vraie.
+
+### Mesurer la lumière d'un point
+
+| Où | Comment |
+|---|---|
+| Éditeur | **Affichage > Luxmètre**, puis un clic dans la vue 3D |
+| MCP | `light_measure` avec `id` (dessus d'un objet) ou `at` et `normal` |
+| Luau | `light.measure(nom, position)`, puis `light.read(nom)` un peu plus tard |
+
+La réponse donne `lux`, `direct_lux`, `bounce_lux`, l'incertitude, la luminance vue de la caméra et un repère courant. Le calcul demande une carte avec ray tracing ; il ne coûte rien quand personne ne mesure.
+
+### La pièce de référence
+
+`piece_reference_jour`, `piece_reference_nuit` et `piece_reference_nuit_deux_lampes` reprennent une pièce calculée par un autre logiciel ([fiche](references-calculees/docs/11_lumiere.md)). Le banc : `cargo run --release -p client --example banc_piece`.
+
 ## Comparer une scène
 
 Il faut un GPU avec ray tracing matériel (`get_render_capabilities` le dit).

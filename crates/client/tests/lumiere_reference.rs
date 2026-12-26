@@ -49,7 +49,11 @@ struct Session {
 
 impl Session {
     fn new() -> Self {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        Self::of(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"))
+    }
+
+    /// Session dont les assets sont dans `root`.
+    fn of(root: PathBuf) -> Self {
         Self {
             engine: Engine::new(20.0).unwrap(),
             history: CommandHistory::default(),
@@ -233,6 +237,110 @@ fn an_ai_reads_the_light_on_a_sheet() {
     assert!(err.contains("id") && err.contains("at"), "{err}");
     let err = s.call("light_measure", json!({"id": 99_999})).unwrap_err();
     assert!(err.contains("99999"), "{err}");
+}
+
+/// Clarté moyenne d'une image (0 à 255), et part de ses pixels tout blancs ou tout noirs.
+fn readable(content: &[ToolContent]) -> (f64, f64) {
+    let png = content.iter().find_map(|c| match c {
+        ToolContent::Png(bytes) => Some(bytes),
+        _ => None,
+    });
+    let image = image::load_from_memory(png.unwrap()).unwrap().to_luma8();
+    let count = f64::from(image.width() * image.height());
+    let sum: f64 = image.pixels().map(|p| f64::from(p.0[0])).sum();
+    let lost = image.pixels().filter(|p| !(4..=251).contains(&p.0[0]));
+    (sum / count, lost.count() as f64 / count)
+}
+
+/// Phase 186 : un débutant crée un projet, y pose une pièce avec une fenêtre et une ampoule choisie
+/// en watts. De jour comme de nuit, l'image se lit sans toucher à l'exposition ni aux rebonds, et
+/// « donne-moi les lux sur la table » répond.
+#[test]
+fn a_beginner_room_reads_by_day_and_by_night() {
+    let parent = std::env::temp_dir().join(format!("se-piece-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    std::fs::create_dir_all(&parent).unwrap();
+    let project = se_starter::create_project("Ma pièce", &parent, "vide").unwrap();
+    let mut s = Session::of(project.dir.join("assets"));
+    if !s.can_trace() {
+        return;
+    }
+    let mut block = |name: &str, at: [f64; 3], size: [f64; 3], color: [f64; 4]| {
+        let made = s.json(
+            "create_entity",
+            json!({"components": {
+                "Name": name,
+                "Transform3d": {"translation": at, "scale": size},
+                "Model3d": {"model": "@cube"},
+                "Material3d": {"base_color": color, "roughness": 0.8},
+            }}),
+        );
+        first_id(&made.unwrap()).unwrap()
+    };
+    let (white, wood) = ([0.8, 0.8, 0.78, 1.0], [0.5, 0.33, 0.2, 1.0]);
+    block("sol", [0.0, -0.1, 0.0], [5.0, 0.2, 4.0], wood);
+    block("plafond", [0.0, 2.6, 0.0], [5.4, 0.2, 4.4], white);
+    block("mur du fond", [0.0, 1.25, -2.1], [5.4, 2.5, 0.2], white);
+    block("mur de devant", [0.0, 1.25, 2.1], [5.4, 2.5, 0.2], white);
+    block("mur gauche", [-2.6, 1.25, 0.0], [0.2, 2.5, 4.0], white);
+    // Le mur de droite laisse une fenêtre de 1,4 m sur 1,2 m.
+    block("allège", [2.6, 0.45, 0.0], [0.2, 0.9, 4.0], white);
+    block("linteau", [2.6, 2.3, 0.0], [0.2, 0.4, 4.0], white);
+    block("trumeau 1", [2.6, 1.5, -1.35], [0.2, 1.2, 1.3], white);
+    block("trumeau 2", [2.6, 1.5, 1.35], [0.2, 1.2, 1.3], white);
+    let table = block("table", [0.0, 0.72, 0.0], [1.2, 0.06, 0.8], wood);
+    s.call(
+        "create_entity",
+        json!({"components": {
+            "Name": "caméra",
+            "Transform3d": {"translation": [-2.2, 1.6, 1.7]},
+            "Camera3d": {"target": [0.6, 0.9, -0.6], "fov": 65},
+        }}),
+    )
+    .unwrap();
+
+    // Qualité trouvée pour cette machine, puis celle d'une carte avec ray tracing.
+    let view = json!({"width": 320, "height": 180});
+    let mut shoot = |s: &mut Session, name: &str| {
+        let shot = s.call("screenshot", view.clone()).unwrap();
+        save(name, &shot);
+        let (mean, lost) = readable(&shot);
+        println!("{name} : clarté {mean:.0}, perdu {lost:.3}");
+        assert!((50.0..200.0).contains(&mean), "{name} : clarté {mean}");
+        assert!(lost < 0.12, "{name} : {lost} de l'image perdue");
+    };
+    for (hour, watts, low, high) in [(11.0, None, 100.0, 20_000.0), (23.0, Some(10), 60.0, 400.0)] {
+        s.call("set_time_of_day", json!({"hour": hour})).unwrap();
+        if let Some(watts) = watts {
+            let lamp = json!({"kind": "point", "position": [0, 2.2, 0], "watts": watts});
+            let made = s.json("light_add", lamp).unwrap();
+            println!("lampe : {made}");
+        }
+        let lit = s.json("light_measure", json!({"id": table, "image": false}));
+        let lit = lit.unwrap();
+        println!("{hour} h : {lit}");
+        let lux = lit["lux"].as_f64().unwrap();
+        assert!((low..high).contains(&lux), "{hour} h : {lit}");
+        if let Some(watts) = watts {
+            // Une ampoule de 10 W donne 1000 lumens, quelle que soit sa couleur, à 1,45 m.
+            let want = f64::from(watts) * 100.0 / (4.0 * std::f64::consts::PI * 1.45 * 1.45);
+            let direct = lit["direct_lux"].as_f64().unwrap();
+            assert!(
+                (direct / want - 1.0).abs() < 0.02,
+                "{want} lux attendus : {lit}"
+            );
+        }
+        shoot(&mut s, &format!("debutant_{hour}_auto"));
+        let quality = |q| json!({"components": {"RenderSettings": {"quality": q}}});
+        for name in ["medium", "high"] {
+            let made = s.json("create_entity", quality(name)).unwrap();
+            shoot(&mut s, &format!("debutant_{hour}_{name}"));
+            let id = first_id(&made).unwrap();
+            s.call("delete_entity", json!({"id": id, "confirm": true}))
+                .unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(&parent);
 }
 
 /// Phase 121 : une pièce noire s'éclaire d'une phrase (« ajoute une dalle de 3000 lumens au

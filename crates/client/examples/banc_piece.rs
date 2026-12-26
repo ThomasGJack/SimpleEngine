@@ -3,7 +3,8 @@
 //! ```text
 //! cargo run --release -p client --example banc_piece -- [--rooms piece_reference_jour]
 //!     [--what points,reference,image] [--size 1920x1080] [--quality ultra,high] [--samples 1024]
-//!     [--set '{"lueur":{"reflections":false}}'] [--settle 60] [--precision 0.003] [--points feuille_centre] [--png dossier] [--photos dossier]
+//!     [--set '{"lueur":{"reflections":false}}'] [--settle 60] [--precision 0.003] [--most 1048576]
+//!     [--points feuille_centre] [--png dossier] [--photos dossier]
 //! ```
 //!
 //! - `points` : lux et cd/m² aux 37 points, après 0, 1, 2, 4, 8 et 32 rebonds ;
@@ -28,6 +29,8 @@ struct Args {
     samples: u32,
     settle: u32,
     precision: f32,
+    /// Tirages par point au plus.
+    most: u32,
     points: Vec<String>,
     png: Option<PathBuf>,
     /// Photos calculées par Cycles (`11*_photo.png`), à la taille de l'image.
@@ -45,6 +48,7 @@ fn args() -> Result<Args> {
         samples: 1024,
         settle: 60,
         precision: 0.003,
+        most: 1 << 20,
         points: Vec::new(),
         png: None,
         photos: None,
@@ -73,13 +77,14 @@ fn args() -> Result<Args> {
             }
             "--samples" => out.samples = v.parse()?,
             "--settle" => out.settle = v.parse()?,
+            "--most" => out.most = v.parse()?,
             "--precision" => out.precision = v.parse()?,
             "--points" => out.points = list(&v),
             "--set" => out.set = serde_json::from_str(&v).context("--set")?,
             "--photos" => out.photos = Some(v.into()),
             "--png" => out.png = Some(v.into()),
             _ => bail!(
-                "option inconnue « {a} » ; options : --rooms, --what, --size, --quality, --samples, --settle, --precision, --points, --set, --png"
+                "option inconnue « {a} » ; options : --rooms, --what, --size, --quality, --samples, --settle, --precision, --most, --points, --set, --png, --photos"
             ),
         }
     }
@@ -139,7 +144,13 @@ fn main() -> Result<()> {
         println!("{name}");
         if wants("points") {
             let start = std::time::Instant::now();
-            for m in measure_points(&mut renderer, &assets, name, &args.points, args.precision)? {
+            for m in measure_points(
+                &mut renderer,
+                &assets,
+                name,
+                &args.points,
+                (args.precision, args.most),
+            )? {
                 let gaps: Vec<String> = BOUNCES
                     .iter()
                     .enumerate()

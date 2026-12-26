@@ -2222,6 +2222,7 @@ where
         }
     }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
+    let real = real_light(world, &models.asset_root);
     let rare = rare_entities(world, registry);
     let (mut waters, mut tanks) = (Vec::new(), Vec::new());
     for entity in rare {
@@ -2364,6 +2365,8 @@ where
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
             let mut lamp = crate::lamp_view::lamp(light, &transform);
+            let flux = if real { se_look::flux_kept(light) } else { 1.0 };
+            lamp.intensity *= flux;
             // Phase 155 : une lampe branchée éclaire selon sa tension.
             if let Some(part) = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get())
             {
@@ -2375,7 +2378,7 @@ where
                     .push(crate::lamp_view::ProfileRequest {
                         light: scene.point_lights.len(),
                         path: light.ies.clone(),
-                        lumens: light.lumens,
+                        lumens: light.lumens.map(|l| l * flux),
                     });
             }
             // Ampoule, boule, lanterne : la lumière part du dedans de l'objet lumineux, qui ne lui
@@ -2575,18 +2578,18 @@ fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
 
 /// Échelle de lumière du projet (phase 186), lue une fois dans ses assets.
 fn project_light(world: &mut World, asset_root: &Path) -> Option<se_ecs::LightScaleMode> {
-    if world.get_resource::<se_ecs::ProjectRender>().is_none() {
-        let path = se_core::asset_path(asset_root, se_ecs::RENDER_FILE);
-        let read = std::fs::read_to_string(&path).map_or_else(
-            |_| Ok(se_ecs::ProjectRender::default()),
-            |text| se_ecs::ProjectRender::from_toml(&text),
-        );
-        world.insert_resource(read.unwrap_or_else(|e| {
-            eprintln!("[rendu] {e}");
-            se_ecs::ProjectRender::default()
-        }));
-    }
-    world.get_resource::<se_ecs::ProjectRender>()?.light_scale
+    let path = se_core::asset_path(asset_root, se_ecs::RENDER_FILE);
+    se_ecs::ProjectRender::load(world, &path).light_scale
+}
+
+/// La scène à dessiner suit-elle la vraie échelle de lumière (phase 186) ?
+fn real_light(world: &mut World, asset_root: &Path) -> bool {
+    let scene = world.query::<&RenderSettings>().iter(world).next();
+    let scale = match scene.and_then(|s| s.light_scale) {
+        None => project_light(world, asset_root),
+        own => own,
+    };
+    scale == Some(se_ecs::LightScaleMode::Real)
 }
 
 /// Réglages effectifs : préréglage (`auto` → `detected`) puis surcharges du composant.

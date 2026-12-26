@@ -147,6 +147,58 @@ fn light_readings(scene: &str, m: &LightMeasure) -> Result<[Reading; 2], ProbeEr
     ])
 }
 
+/// Lumière aux points de la pièce de référence, face à un autre logiciel (phase 186). Mesures :
+/// « scène/point/lux » et « scène/point/nits ».
+pub struct Room {
+    assets: PathBuf,
+}
+
+/// Erreur type visée, bien sous les tolérances, et tirages par point au plus.
+const ROOM_PRECISION: (f32, u32) = (0.003, 1 << 20);
+
+impl Probe for Room {
+    fn name(&self) -> &'static str {
+        "room"
+    }
+
+    fn sources(&self) -> &'static [&'static str] {
+        &["crates/render", "crates/client/src/view3d.rs"]
+    }
+
+    fn measure(&mut self, ask: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
+        let mut renderer =
+            OffscreenRenderer::new(320, 180).map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        let support = renderer.gpu().ray_tracing();
+        if !support.ray_query {
+            return Err(ProbeError::Unavailable(support.reason));
+        }
+        let mut out = Vec::new();
+        for scene in room::ROOMS {
+            let wanted: Vec<String> = room::points(scene)
+                .map_err(failed)?
+                .into_iter()
+                .map(|p| p.name)
+                .filter(|p| ask.wants(&format!("{scene}/{p}/")))
+                .collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let read =
+                room::measure_points(&mut renderer, &self.assets, scene, &wanted, ROOM_PRECISION)
+                    .map_err(failed)?;
+            for m in read {
+                let name = format!("{scene}/{}", m.point.name);
+                let lux = f64::from(m.lux[room::BOUNCES.len() - 1]);
+                out.push(Reading::new(format!("{name}/lux"), lux));
+                if let Some(nits) = m.luminance {
+                    out.push(Reading::new(format!("{name}/nits"), nits.into()));
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// Images gardées avec les tests. Mesures : « scène/mean » et « scène/visible » (%).
 pub struct Images {
     assets: PathBuf,
@@ -355,6 +407,9 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
         ..trial
     };
     board.add_probe(Box::new(Light::new(assets.to_path_buf(), trial)));
+    board.add_probe(Box::new(Room {
+        assets: assets.to_path_buf(),
+    }));
     board.add_probe(Box::new(Images {
         assets: assets.to_path_buf(),
     }));

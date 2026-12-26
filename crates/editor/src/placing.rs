@@ -806,7 +806,7 @@ impl EditorState {
             components.insert("Transform3d".to_owned(), json!(place));
             components.insert(
                 "PointLight".to_owned(),
-                json!({ "intensity": 3, "range": 6 }),
+                self.new_bulb(json!({ "intensity": 3, "range": 6 })),
             );
             components.insert(se_ecs::PARENT.to_owned(), json!({ "id": id.0 }));
             commands.push(Command::CreateEntity {
