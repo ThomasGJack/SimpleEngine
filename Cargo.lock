@@ -1845,6 +1845,7 @@ dependencies = [
  "se_store",
  "se_team",
  "se_terrain",
+ "se_tester",
  "se_tilemap",
  "se_trail",
  "se_trials",
@@ -7031,6 +7032,24 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "zstd",
+]
+
+[[package]]
+name = "se_tester"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_input",
+ "se_physics",
+ "se_script",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
