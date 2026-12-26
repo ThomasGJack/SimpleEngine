@@ -326,6 +326,96 @@ fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Fragm
     return scene_out_lit(sum, min(sunlight, sum), 1.0, turned, m, indirect, 1.0);
 }
 
+// --- Mèches éclairées une fois par pixel -----------------------------------------------------------
+//
+// Une mèche est plus fine qu'un carré de quatre pixels : dessinée directement, chacune fait éclairer
+// le carré entier, et le même pixel est calculé plusieurs fois. `fs_strands` range seulement ce que
+// la lumière demande ; `fs_strands_light` éclaire ensuite chaque pixel, lu à la place des images du
+// matériau (la passe a déjà toutes les textures permises).
+
+struct StrandsOut {
+    // Direction de la mèche, puis normale, en octaèdre.
+    @location(0) ways: vec4<f32>,
+    // Place en travers, part du ciel vue, matière (1 + reste de la division par 1024), puis
+    // 4 × quotient + 2 × teinte foncée.
+    @location(1) place: vec4<f32>,
+    // Distance devant l'œil, en deux morceaux : un seul nombre de 16 bits serait trop grossier.
+    @location(2) ahead: vec2<f32>,
+};
+
+fn octa_fold(v: vec2<f32>) -> vec2<f32> {
+    return (1.0 - abs(v.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), v >= vec2<f32>(0.0));
+}
+
+fn octa_pack(d: vec3<f32>) -> vec2<f32> {
+    let v = d / (abs(d.x) + abs(d.y) + abs(d.z));
+    return select(octa_fold(v.xy), v.xy, v.z >= 0.0);
+}
+
+fn octa_unpack(e: vec2<f32>) -> vec3<f32> {
+    let z = 1.0 - abs(e.x) - abs(e.y);
+    return normalize(vec3<f32>(select(octa_fold(e), e, z >= 0.0), z));
+}
+
+@fragment
+fn fs_strands(in: DetailOut, @builtin(front_facing) front: bool) -> StrandsOut {
+    let n = normalize(in.normal) * select(-1.0, 1.0, front);
+    let ahead = 1.0 / in.clip.w;
+    // Arrondi à 10 bits de précision : tient exactement dans un nombre de 16 bits.
+    let step = exp2(floor(log2(ahead)) - 9.0);
+    let coarse = floor(ahead / step) * step;
+    let dark = floor(clamp(in.uv1.y, 0.0, 1.0) * 2.0 + 0.5);
+    return StrandsOut(
+        vec4<f32>(octa_pack(normalize(in.tangent.xyz)), octa_pack(n)),
+        vec4<f32>(in.uv, f32(1u + in.material_index % 1024u), f32(4u * (in.material_index / 1024u)) + dark),
+        vec2<f32>(coarse, ahead - coarse),
+    );
+}
+
+@vertex
+fn vs_strands_light(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+
+struct StrandsLit {
+    @location(0) color: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+@fragment
+fn fs_strands_light(@builtin(position) at: vec4<f32>) -> StrandsLit {
+    let pixel = vec2<i32>(at.xy);
+    let place = textureLoad(normal_texture, pixel, 0);
+    if place.z < 0.5 {
+        discard;
+    }
+    let ways = textureLoad(base_texture, pixel, 0);
+    let split = textureLoad(surface_texture, pixel, 0).xy;
+    let ahead = split.x + split.y;
+    // Rayon du pixel : les deux plans de la projection qui passent par lui se coupent dessus.
+    let ndc = (at.xy / vec2<f32>(textureDimensions(normal_texture)) * 2.0 - 1.0) * vec2<f32>(1.0, -1.0);
+    let rows = transpose(scene.view_proj);
+    let ray = cross(rows[0].xyz - ndc.x * rows[3].xyz, rows[1].xyz - ndc.y * rows[3].xyz);
+    let world = scene.camera_pos.xyz + ray * (ahead / dot(ray, rows[3].xyz));
+    let high = u32(place.w + 0.5);
+    let index = u32(place.z + 0.5) - 1u + 1024u * (high / 4u);
+    living_at = 7u * (index + 1u);
+    ray_start = 0.05;
+    let v = normalize(scene.camera_pos.xyz - world);
+    let clip = vec4<f32>(at.xy, 0.0, 1.0 / ahead);
+    let in = DetailOut(
+        clip, world, vec3<f32>(0.0), place.xy, vec4<f32>(1.0), vec3<f32>(0.0), index,
+        vec4<f32>(octa_unpack(ways.xy), 1.0), vec4<f32>(1.0), vec2<f32>(0.0, f32(high % 4u) * 0.5),
+    );
+    let lit = living_hair(in, octa_unpack(ways.zw), v, normalize(-scene.light_dir.xyz));
+    // Un rien plus près que la mèche rangée : l'arrondi ne la fait pas passer derrière elle-même.
+    let depth = dot(rows[2], vec4<f32>(world, 1.0)) / ahead - 2e-6;
+    return StrandsLit(lit.color, lit.normal, lit.indirect, lit.specular, clamp(depth, 0.0, 1.0));
+}
+
 // --- Étalement sous la peau -----------------------------------------------------------------------
 
 struct SkinLight {

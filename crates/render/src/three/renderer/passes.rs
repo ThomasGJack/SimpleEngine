@@ -1,5 +1,6 @@
 //! Enregistrement des passes : ombres, sondes, environnement, scène et transparence.
 
+use super::strands_pass::strands_of;
 use super::*;
 use crate::three::pipelines::RenderPipeline;
 
@@ -561,11 +562,17 @@ impl Renderer3d {
         frame: &Frame3d<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         empty: bool,
-        (msaa, keep, depth_first): (u32, bool, bool),
+        (msaa, keep, depth_first, strands): (u32, bool, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
     ) {
-        let depth_first =
-            depth_first && !empty && self.depth_prepass(encoder, (groups, indirect), msaa);
+        let depth_first = depth_first
+            && !empty
+            && self.depth_prepass(encoder, (groups, indirect), (msaa, strands));
+        // Mèches rangées ici, éclairées après les autres objets.
+        let strands = strands && depth_first;
+        if strands {
+            self.store_strands(encoder, (groups, indirect));
+        }
         let Some(targets) = self.post.targets.as_ref() else {
             return;
         };
@@ -606,7 +613,16 @@ impl Renderer3d {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
         if !empty {
-            self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
+            self.draw_groups(
+                &mut pass,
+                (groups, indirect),
+                (false, strands),
+                rt_group,
+                msaa,
+            );
+        }
+        if strands {
+            self.light_strands(&mut pass, rt_group);
         }
         if frame.sky.is_some() {
             let lights = (
@@ -660,7 +676,7 @@ impl Renderer3d {
             pass.set_bind_group(2, group, &[]);
             if transparent > 0 {
                 let groups = (culled.main.as_slice(), None);
-                self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+                self.draw_groups(&mut pass, groups, (true, false), rt_group.as_ref(), msaa);
             }
             if smoke {
                 pass.set_bind_group(2, group, &[]);
@@ -818,12 +834,12 @@ impl Renderer3d {
 
     /// Profondeur des objets opaques, avant la scène : celle-ci n'éclaire plus que les pixels
     /// visibles. Un maillage qui se déforme, se découpe ou laisse voir à travers attend la scène.
-    /// Renvoie `false` si rien n'est dessiné.
+    /// Avec `strands`, les mèches attendent `store_strands`. Renvoie `false` si rien n'est dessiné.
     pub(super) fn depth_prepass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        msaa: u32,
+        (msaa, strands): (u32, bool),
     ) -> bool {
         let hides = |g: &DrawGroup, mesh: &GpuMesh| {
             mesh.opaque
@@ -869,6 +885,9 @@ impl Renderer3d {
             };
             let sorted = self.group_source(&mut pass, (index, g), indirect, &mut compacted);
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
+                if strands && strands_of(g, mesh) {
+                    continue;
+                }
                 let holes = mesh.cut
                     && !mesh.see_through
                     && !g.layers_and_style
@@ -916,13 +935,14 @@ impl Renderer3d {
 
     /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
     /// de contour des groupes opaques.
+    /// `strands` : les mèches sont déjà rangées par `store_strands`.
     /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
     /// les pipelines à ombres ray tracées (phase 24).
     pub(super) fn draw_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        transparent: bool,
+        (transparent, strands): (bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
         msaa: u32,
     ) {
@@ -1032,7 +1052,9 @@ impl Renderer3d {
                 } else {
                     set.get(transparent, skinned, morph.is_some())
                 });
-                self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
+                if !(strands && strands_of(g, mesh)) {
+                    self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
+                }
                 if g.outline && !transparent {
                     bind_scene(pass, None);
                     pass.set_pipeline(if skinned { outline_skinned } else { outline });

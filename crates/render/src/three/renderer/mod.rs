@@ -20,6 +20,7 @@ mod reference_pass;
 mod setup;
 mod skin_pass;
 mod sky_alone;
+mod strands_pass;
 mod streaming;
 mod velocity;
 mod views;
@@ -397,6 +398,8 @@ pub struct Renderer3d {
     velocity: Option<VelocityPass>,
     /// Étalement sous la peau (phase 193), créé au premier visage proche.
     skin: Option<skin_pass::SkinPass>,
+    /// Cheveux éclairés une fois par pixel (phase 193), créés aux premières mèches.
+    strands: Option<strands_pass::StrandsPass>,
     /// Phase 113 : origine de la dernière image.
     origin: DVec3,
 }

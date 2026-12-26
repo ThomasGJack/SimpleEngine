@@ -930,12 +930,23 @@ impl Renderer3d {
             || volumes > 1
             || (volumes > 0 && self.effects.has_particles())
             || self.effects.interleaved();
+        let strands = self.prepare_strands(
+            &gpu.device,
+            &culled.main,
+            (size, msaa, settings.culling.depth_first),
+            rt_group.is_some(),
+        );
         self.draw_scene(
             (&gpu.device, &mut *encoder),
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             order.is_empty(),
-            (msaa, late || has_liquid, settings.culling.depth_first),
+            (
+                msaa,
+                late || has_liquid,
+                settings.culling.depth_first,
+                strands,
+            ),
             rt_group.as_ref(),
         );
         self.mark_pass(gpu, encoder, "scène (opaques, ciel, foules)");

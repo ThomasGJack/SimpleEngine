@@ -59,12 +59,13 @@ impl HairModel {
                     &strands[..strands.len().div_ceil(*every)],
                     STRAND_WIDTH * wide,
                     soft,
+                    false,
                 )],
                 error: STRAND_WIDTH * wide / THIN,
             })
             .collect();
         let first = if tier == 0 {
-            ribbons(strands, STRAND_WIDTH, soft)
+            ribbons(strands, STRAND_WIDTH, soft, true)
         } else {
             levels.remove(0).meshes.pop()?
         };
@@ -200,7 +201,80 @@ fn curve(points: &[Vec3], tolerance: f32, fine: &mut Vec<Vec3>, out: &mut Vec<(V
     }
 }
 
-fn ribbons(strands: &[Strand], width: f32, soft: bool) -> MeshData {
+/// Marge (m) sous la surface de la chevelure où un morceau de mèche compte encore comme visible.
+const UNDER: f32 = 0.0015;
+/// Part d'un morceau à voir pour le garder : une mèche à peine aperçue entre deux autres ne manque pas.
+const SHOWN: f32 = 0.3;
+/// Fond de la chevelure : des morceaux cachés, une mèche gardée sur tant, élargie de tant. Il se
+/// voit entre deux mèches du dessus, là où l'on verrait sinon le jour au travers.
+const FILL: (usize, f32) = (4, 3.6);
+/// Côté des cases (m) où se juge ce qu'une mèche cache.
+const CELL: f32 = 0.001;
+
+/// Morceaux de mèches qu'on voit d'au moins un côté, chevelure vue de 26 directions. Sous une
+/// chevelure longue, la plupart sont cachés par d'autres : les dessiner ne changerait rien.
+/// `paths` : points de chaque mèche ; un résultat par morceau, à la suite.
+fn visible(paths: &[Vec<(Vec3, f32)>], width: f32) -> Vec<bool> {
+    let pieces: Vec<(Vec3, Vec3)> = paths
+        .iter()
+        .flat_map(|p| p.windows(2).map(|w| (w[0].0, w[1].0)))
+        .collect();
+    let (lo, hi) = pieces.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), (a, b)| (lo.min(*a).min(*b), hi.max(*a).max(*b)),
+    );
+    let mut seen = vec![false; pieces.len()];
+    if pieces.is_empty() {
+        return seen;
+    }
+    let cell = CELL.max(width * 0.8);
+    let (middle, reach) = ((lo + hi) * 0.5, (hi - lo).length() * 0.5 + cell);
+    let side = (2.0 * reach / cell).ceil() as usize + 1;
+    let mut front = vec![f32::MIN; side * side];
+    for k in 0..27 {
+        let way = Vec3::new(
+            (k % 3) as f32 - 1.0,
+            (k / 3 % 3) as f32 - 1.0,
+            (k / 9) as f32 - 1.0,
+        );
+        if way == Vec3::ZERO {
+            continue;
+        }
+        let way = way.normalize();
+        let right = way.any_orthonormal_vector();
+        let up = way.cross(right);
+        let place = |p: Vec3| {
+            let d = p - middle;
+            let at = |v: f32| ((v + reach) / cell) as usize;
+            (at(d.dot(up)) * side + at(d.dot(right)), d.dot(way))
+        };
+        let steps = |a: Vec3, b: Vec3| {
+            let n = (a.distance(b) / cell).ceil().max(1.0);
+            (0..=n as usize).map(move |i| a.lerp(b, i as f32 / n))
+        };
+        front.fill(f32::MIN);
+        for (a, b) in &pieces {
+            for p in steps(*a, *b) {
+                let (at, near) = place(p);
+                front[at] = front[at].max(near);
+            }
+        }
+        for ((a, b), seen) in pieces.iter().zip(&mut seen) {
+            if !*seen {
+                let (mut shown, mut all) = (0.0f32, 0.0f32);
+                for p in steps(*a, *b) {
+                    let (at, near) = place(p);
+                    shown += f32::from(u8::from(near > front[at] - UNDER));
+                    all += 1.0;
+                }
+                *seen = shown > all * SHOWN;
+            }
+        }
+    }
+    seen
+}
+
+fn ribbons(strands: &[Strand], width: f32, soft: bool, all: bool) -> MeshData {
     let mut mesh = MeshData {
         name: "mèches".to_owned(),
         vertices: Vec::new(),
@@ -210,13 +284,36 @@ fn ribbons(strands: &[Strand], width: f32, soft: bool) -> MeshData {
         morph_targets: Vec::new(),
         detail: Vec::new(),
     };
-    let (mut fine, mut path) = (Vec::new(), Vec::new());
-    for strand in strands.iter().filter(|s| s.points.len() > 1) {
-        curve(&strand.points, width * BEND, &mut fine, &mut path);
+    let strands: Vec<&Strand> = strands.iter().filter(|s| s.points.len() > 1).collect();
+    let mut fine = Vec::new();
+    let paths: Vec<Vec<(Vec3, f32)>> = strands
+        .iter()
+        .map(|s| {
+            let mut path = Vec::new();
+            curve(&s.points, width * BEND, &mut fine, &mut path);
+            path
+        })
+        .collect();
+    let mut seen = if all {
+        Vec::new()
+    } else {
+        visible(&paths, width)
+    }
+    .into_iter();
+    for (index, (strand, path)) in strands.iter().zip(&paths).enumerate() {
+        // Morceaux du dessus : le `k`-ième va du point `k` au suivant.
+        let above: Vec<bool> = (1..path.len())
+            .map(|_| seen.next().unwrap_or(true))
+            .collect();
+        let shown = |k: usize| above.get(k).copied().unwrap_or(false);
+        let drawn = |k: usize| k < above.len() && (shown(k) || index % FILL.0 == 0);
         // Chaque mèche tourne un peu sur elle-même : vue de côté, elle garde une largeur.
         let twist = (strand.random - 0.5) * 1.6;
-        let first = mesh.vertices.len() as u32;
         for (k, (p, rank)) in path.iter().copied().enumerate() {
+            let before = k > 0 && drawn(k - 1);
+            if !before && !drawn(k) {
+                continue;
+            }
             let next = path.get(k + 1).map_or(p, |n| n.0);
             let along = (next - path[k.saturating_sub(1)].0).normalize_or(Vec3::Y);
             let away = (p - se_living::strands::CENTER).normalize_or(strand.outward);
@@ -227,7 +324,10 @@ fn ribbons(strands: &[Strand], width: f32, soft: bool) -> MeshData {
             let side = side * twist.cos() + up * twist.sin();
             let normal = side.cross(along).normalize_or(away);
             let t = spread(rank);
-            let half = 0.5 * width * (1.0 - 0.7 * t * t);
+            let deep = !shown(k) && !(k > 0 && shown(k - 1));
+            let wide = if deep { width * FILL.1 } else { width };
+            let half = 0.5 * wide * (1.0 - 0.7 * t * t);
+            let b = mesh.vertices.len() as u32;
             for across in [-1.0f32, 1.0] {
                 mesh.vertices.push(Vertex3d {
                     position: (p + side * half * across).into(),
@@ -248,8 +348,7 @@ fn ribbons(strands: &[Strand], width: f32, soft: bool) -> MeshData {
                     });
                 }
             }
-            if k > 0 {
-                let b = first + 2 * k as u32;
+            if before {
                 mesh.indices.extend([b - 2, b - 1, b, b, b - 1, b + 1]);
             }
         }

@@ -619,6 +619,7 @@ impl Renderer3d {
             view_histories: Vec::new(),
             velocity: None,
             skin: None,
+            strands: None,
             origin: DVec3::ZERO,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),

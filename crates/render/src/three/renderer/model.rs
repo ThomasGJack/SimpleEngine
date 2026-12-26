@@ -175,6 +175,8 @@ pub(super) struct GpuMesh {
     pub(super) living: bool,
     /// Peau, où la lumière s'étale.
     pub(super) skin_deep: bool,
+    /// Cheveux ou poils (`strands_pass.rs`).
+    pub(super) hair: bool,
     /// Matière au relief creusé ([`MaterialMaps::hollow`]).
     pub(super) relief: bool,
     /// Dessiné avec les transparents (verre ou matière mélangée du modèle).
@@ -822,6 +824,7 @@ impl RaySurfaces {
             detail: detail_buffer(device, mesh),
             living: maps.nature != Nature::None,
             skin_deep: maps.nature == Nature::Skin,
+            hair: maps.nature == Nature::Hair,
             relief: maps.hollow() > 0.0,
             see_through,
             cut,
