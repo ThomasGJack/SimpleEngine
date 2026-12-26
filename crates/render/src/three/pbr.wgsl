@@ -1500,7 +1500,7 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
                 // Les éclaboussures ont déjà leur dessin de gouttes.
                 let spots = select(smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m), 1.0, u32(info.y + 0.5) == 6u);
                 let k = m * amount * spots;
-                cover_matte(s, color * (0.8 + 0.4 * fine), 0.9, k);
+                cover_matte(s, color * (0.55 + 0.45 * fine + 0.45 * se_noise(p * 150.0)), 0.9, k);
                 coat = coat * (1.0 - k);
             }
             // Peinture.
@@ -1807,6 +1807,8 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         let side = dot(cross(footprint[0], footprint[1]), in.normal);
         let away = dot(face.xz, in.local_pos.xz) * sign(side);
         outward = smoothstep(0.1, 0.5, away / max(length(face) * length(in.local_pos.xz), 1e-12));
+        // Un dessous (bas de porte, bas de caisse) reçoit aussi ce qui vient du sol.
+        outward = max(outward, smoothstep(0.15, 0.5, -face.y * sign(side) / max(length(face), 1e-12)));
     }
     // `base_tex` est échantillonné hors de toute branche : WebGPU (Tint) exige un flot de
     // contrôle uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.

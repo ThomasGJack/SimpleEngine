@@ -45,7 +45,10 @@ class Plateau:
             entites = json.loads((ASSETS / "scenes/piste.sescene").read_text(encoding="utf8"))["entities"]
             self.ciel = next(e["id"] for e in entites if e["components"].get("Name") == "Ciel")
             self.depart = self.etat()
-            self.outil("vehicle_equip", id=self.voiture, gearbox="automatic")
+            # Boîte automatique, puis P, R, N, D, comme au clavier : le compteur affiche le bon rapport.
+            for action in ("boite", "rapport_plus", "rapport_plus", "rapport_plus"):
+                self.outil("press_action", actions=[action], ticks=1)
+                self.outil("step", ticks=1)
             self.paquet = zipfile.ZipFile(self.out / "images.zip", "w")
         except BaseException:
             self.jeu.terminate()

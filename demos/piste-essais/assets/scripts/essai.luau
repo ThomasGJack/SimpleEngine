@@ -187,7 +187,7 @@ local function soil(car: number, state: any, at: { number }, speed: number, dt: 
         layers = {
             { kind = "dust", mask = "splash", amount = state.dust * 0.6, scale = 1.3, softness = 1 },
             {
-                kind = "dirt", mask = "splash", color = { 0.075, 0.046, 0.026 },
+                kind = "dirt", mask = "splash", color = { 0.058, 0.036, 0.021 },
                 amount = math.min(1, state.mud * 3), scale = 0.25 + 0.85 * state.mud, softness = 0.25,
             },
         },
