@@ -95,6 +95,7 @@
     "engine.mechanics.silencer": "Silencer",
     "engine.mechanics.stator": "Stator",
     "engine.mechanics.sump": "Oil sump",
+    "engine.mechanics.supercharger": "Supercharger",
     "engine.mechanics.timing": "Timing drive",
     "engine.mechanics.turbo": "Turbo",
     "engine.mechanics.valve_ex": "Exhaust valve",

@@ -31,7 +31,7 @@ const OPEN: f32 = 245.0;
 /// Niveau efficace visé à pleine charge, aux trois quarts du régime maximal.
 const FULL_RMS: f32 = 0.2;
 /// Niveau efficace, avant réglage, d'un moteur ordinaire dans les mêmes conditions.
-const USUAL_RMS: f32 = 0.12;
+const USUAL_RMS: f32 = 0.05;
 /// Coups par tour du vilebrequin d'un compresseur à quatre lobes : deux rotors, poulie de 2,3.
 const LOBES: f32 = 18.4;
 /// Régime du démarreur, en part du ralenti.
@@ -342,7 +342,7 @@ impl Synth {
         // Un moteur électrique est bien plus discret.
         let quiet = if design.electric() { 0.3 } else { 1.0 };
         let mut made = Self::raw(design, 48_000.0);
-        let loud = (rms.max(1e-6) / USUAL_RMS).powf(0.7).clamp(0.45, 1.25);
+        let loud = (rms.max(1e-6) / USUAL_RMS).powf(0.4).clamp(0.45, 1.25);
         made.gain = quiet * FULL_RMS / rms.max(1e-6) * if design.electric() { 1.0 } else { loud };
         made
     }
@@ -587,7 +587,7 @@ impl Synth {
         let pulse = PULSE_SECS * size.clamp(0.5, 2.2);
         // À vide et au ralenti, un peu plus fort qu'en vrai : l'écart réel ne tient pas sous une
         // musique.
-        let gas = (0.19 + 0.81 * l.load.powf(0.8)) * (1.0 + 0.9 * slow * (1.0 - l.load));
+        let gas = (0.19 + 0.81 * l.load.powf(0.8)) * (1.0 + 0.65 * slow * (1.0 - l.load));
         let open = 1.0 - self.quiet;
         let near = l.inside;
         let rolling = l.contact * (l.speed / 30.0).powf(1.5).min(3.0);
@@ -604,15 +604,15 @@ impl Synth {
             turn: turning * 6.0 / self.rate,
             inverse_pulse: SHAPE as f32 / SHAPE_LENGTH / (pulse * (turning * 6.0).max(1.0)),
             push: 0.25 * revs,
-            exhaust: gas * (0.75 + 0.35 * revs),
+            exhaust: gas * (0.55 + 1.05 * revs),
             breath: 0.10 * l.load * revs * (0.3 + open) + 0.12 * d.wear,
-            jet: 0.08 * (l.load * revs).powf(1.5) + 0.02 * d.wear,
-            intake: 1.5 * d.intake * (0.06 + 0.94 * l.load) * (0.4 + 0.8 * revs),
+            jet: 0.04 * (l.load * revs).powf(1.5) + 0.02 * d.wear,
+            intake: (0.12 + 0.35 * open) * d.intake * (0.06 + 0.94 * l.load) * (0.4 + 0.8 * revs),
             mechanical: d.mechanical
                 * quiet
                 * (1.0 + 1.2 * d.wear + 0.8 * cold)
                 * (0.25 + 0.6 * revs)
-                + 1.6 * d.diesel * (0.55 + 0.6 * l.load),
+                + 0.9 * d.diesel * (0.55 + 0.6 * l.load),
             chatter: 0.05 * d.mechanical * quiet * revs,
             whine: 0.09 * d.gear_whine * (0.25 + l.load) * (l.speed / 15.0).min(1.0),
             whistle: 0.10 * d.turbo * self.spool.powi(2),
@@ -750,7 +750,7 @@ impl Synth {
         let air = self.intake[0].run(air) * 1.6 + self.intake[1].run(air) * 1.5;
         self.knock *= self.knock_decay;
         let hit = hiss * (self.knock * m.mechanical + m.chatter);
-        let metal = self.ticking[0].run(hit) * 0.75 + self.ticking[1].run(hit) * 0.4;
+        let metal = self.ticking[0].run(hit) * 0.34 + self.ticking[1].run(hit) * 0.18;
         let mut front = air + metal;
         if m.thud > 0.0 {
             front += self.thud.run(flow[0] + flow[1]) * m.thud;

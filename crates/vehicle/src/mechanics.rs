@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::components::Vehicle;
 use crate::equipment::share;
-use crate::mechanism::works::plan::{MOST_CYLINDERS, lengthwise, sized};
+use crate::mechanism::works::plan::{MOST_CYLINDERS, MOST_IN_LINE, lengthwise, sized};
 use crate::mechanism::works::{EnginePlan, GearPlan, Group, Place};
 use crate::real::RealCarParams;
 use crate::real::engine::gear_count;
@@ -46,7 +46,7 @@ pub struct Faults {
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VehicleMechanics {
-    /// Cylindres du moteur visible et entendu : 1 à 12 ; 0 : ceux de la voiture.
+    /// Cylindres du moteur visible et entendu : 1 à 16 (12 en ligne) ; 0 : ceux de la voiture.
     pub cylinders: u8,
     /// Disposition ; `None` : celle de la voiture.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -255,13 +255,18 @@ impl VehicleMechanics {
         if !chosen {
             return base;
         }
+        let cylinders = match self.cylinders {
+            0 => base.cylinders,
+            n => u32::from(n),
+        };
         let layout = self.layout.unwrap_or(match base.layout {
             EngineLayout::Electrique => EngineLayout::EnLigne,
             own => own,
         });
-        let cylinders = match self.cylinders {
-            0 => base.cylinders,
-            n => u32::from(n),
+        // Treize cylindres en ligne ne tiennent dans aucune voiture : deux rangées.
+        let layout = match layout {
+            EngineLayout::EnLigne if cylinders > MOST_IN_LINE => EngineLayout::V,
+            own => own,
         };
         EngineSound {
             cylinders,
@@ -556,7 +561,7 @@ mod tests {
         assert_eq!((sound.cylinders, sound.layout), (12, EngineLayout::V));
         let plan = EnginePlan::of_sound(&sound).unwrap();
         assert_eq!(plan.cylinders.len(), sound.firing().len());
-        assert!(VehicleMechanics { cylinders: 13, ..m }.checked().is_err());
+        assert!(VehicleMechanics { cylinders: 17, ..m }.checked().is_err());
     }
 }
 

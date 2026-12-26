@@ -25,7 +25,7 @@ vehicle.show_mechanics(voiture, { view = "section", focus = "gearbox", flow = tr
 
 ## Choisir son moteur
 
-`cylinders` va de 1 à 12, `layout` vaut `en_ligne`, `v`, `a_plat` ou `electrique`, et `gears` donne les démultiplications de la boîte. L'image et le bruit suivent ; la puissance se règle à part, avec `vehicle_set_params`.
+`cylinders` va de 1 à 16 (12 en ligne), `layout` vaut `en_ligne`, `v`, `a_plat` ou `electrique`, et `gears` donne les démultiplications de la boîte. L'image et le bruit suivent ; la puissance se règle à part, avec `vehicle_set_params`.
 
 ## Démonter et mettre en panne
 
