@@ -600,22 +600,33 @@ fn walk(
     (best.1, best.2, best.3)
 }
 
-/// Triangle le plus proche de `p` pendant un pas. Loin de tout contact, chercher parmi les voisins
-/// un pas sur [`SEARCH`] suffit : entre deux, la distance au triangle suivi veille.
+/// Triangle le plus proche de `p` pendant un pas. Tous les voisins sont parcourus un pas sur
+/// [`SEARCH`] ; entre deux, `p` ne passe que par l'arête dont il est le plus près.
 fn follow(
     p: Vec3,
     face: u32,
     step: u32,
-    rings: &super::Links,
+    (rings, across): (&super::Links, &[[u32; 3]]),
     corners: impl Fn(u32) -> [Vec3; 3],
 ) -> (u32, Vec3, Vec3) {
-    if !step.is_multiple_of(SEARCH) {
-        let (close, bary) = nearest(p, corners(face));
-        if close.distance_squared(p) > FAR * FAR {
-            return (face, close, bary);
+    if step.is_multiple_of(SEARCH) {
+        return walk(p, face, rings, corners);
+    }
+    let (close, bary) = nearest(p, corners(face));
+    // Sur un coin, deux arêtes se valent : l'une aux pas pairs, l'autre aux pas impairs.
+    let edge = if step.is_multiple_of(2) {
+        (0..3).find(|k| bary[*k] <= EDGE)
+    } else {
+        (0..3).rfind(|k| bary[*k] <= EDGE)
+    };
+    if let Some(k) = edge {
+        let next = across[face as usize][k];
+        let (there, weights) = nearest(p, corners(next));
+        if there.distance_squared(p) < close.distance_squared(p) {
+            return (next, there, weights);
         }
     }
-    walk(p, face, rings, corners)
+    (face, close, bary)
 }
 
 /// Points rangés par cases.
@@ -956,8 +967,9 @@ impl Loom {
                 let at = |f: u32, t: f32| {
                     body.faces[f as usize].map(|c| skin0[c as usize].lerp(skin1[c as usize], t))
                 };
-                let feel = |p: Vec3, face: &mut u32| {
-                    let (f, close, bary) = follow(p, *face, step, &body.rings, |f| at(f, to));
+                let feel = |p: Vec3, face: &mut u32, step: u32| {
+                    let (f, close, bary) =
+                        follow(p, *face, step, (&body.rings, &body.across), |f| at(f, to));
                     *face = f;
                     let normal: Vec3 = (0..3)
                         .map(|c| {
@@ -975,8 +987,8 @@ impl Loom {
                     }
                     (t, carried)
                 };
-                let (mut near, carried) = feel(p, &mut skin[i]);
-                let mut other = (limb[i] != NONE).then(|| feel(p, &mut limb[i]));
+                let (mut near, carried) = feel(p, &mut skin[i], step);
+                let mut other = (limb[i] != NONE).then(|| feel(p, &mut limb[i], step));
                 facing[i] = (near.normal, near.away);
                 if let Some((far, _)) = &mut other {
                     // Bras contre le flanc, cuisse contre cuisse : la chair cède autant des deux
@@ -1002,9 +1014,9 @@ impl Loom {
                     }
                 }
                 // Sorti d'un creux (entrejambe, aine), le tissu fait face à un autre triangle, où il
-                // peut être encore dedans.
+                // peut être encore dedans : tous les voisins sont parcourus.
                 if pushed > CREASE {
-                    let (t, _) = feel(p, &mut skin[i]);
+                    let (t, _) = feel(p, &mut skin[i], 0);
                     let push = t.push.min(pushed);
                     lifts[i] += t.normal * push;
                     p += t.normal * push;
@@ -1023,10 +1035,11 @@ impl Loom {
     }
 }
 
-/// Distance (m) au-delà de laquelle un sommet ne touche rien, et pas entre deux recherches du
-/// triangle le plus proche tant qu'il y reste.
-pub(super) const FAR: f32 = 0.01;
+/// Pas entre deux recherches complètes du triangle le plus proche.
 pub(super) const SEARCH: u32 = 5;
+
+/// Part d'un coin sous laquelle un point est sur l'arête d'en face, malgré l'arrondi.
+pub(super) const EDGE: f32 = 1e-5;
 
 /// Correction (m) au-delà de laquelle un sommet a pu changer de triangle de peau.
 pub(super) const CREASE: f32 = 0.001;
@@ -1107,7 +1120,7 @@ fn against(
 ) -> (u32, Option<Neighbour>) {
     let mesh = other.mesh();
     let corners = |f: u32| mesh.panels[f as usize].corners.map(|c| other.x[c as usize]);
-    let (face, close, bary) = follow(p, face, step, &mesh.rings, corners);
+    let (face, close, bary) = follow(p, face, step, (&mesh.rings, &mesh.across), corners);
     let [a, b, c] = corners(face);
     let normal = (b - a).cross(c - a).normalize_or_zero();
     let outside = mesh.border[face as usize] && bary.min_element() <= 0.0;

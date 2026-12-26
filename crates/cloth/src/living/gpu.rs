@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 use se_render::{GpuContext, GpuTimer};
 
 use super::cpu::{
-    APART, CELL, CREASE, DEEPEST, FACING, FAR, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST,
+    APART, CELL, CREASE, DEEPEST, EDGE, FACING, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST,
     SLACK, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
@@ -20,7 +20,7 @@ const GROUPS_WIDE: u32 = 1024;
 /// Mots d'une fiche.
 const RECORD: usize = 77;
 /// Mots de la description d'un niveau.
-const MESH: usize = 18;
+const MESH: usize = 19;
 /// Finesses décrites dans une fiche.
 const LEVELS: usize = 4;
 /// Régions de l'état d'une pièce, d'un corps, et de ses triangles suivis.
@@ -166,6 +166,7 @@ struct BodyAt {
     seeds: u32,
     rest: u32,
     skin: u32,
+    across: u32,
 }
 
 /// Données fixes, partagées par tous ceux qui portent la même chose.
@@ -199,6 +200,17 @@ fn spans(shape: &Shape, mesh: &super::shape::Mesh) -> Vec<u32> {
             ([a, b, c].into_iter()).chain(numbers.into_iter().chain(soft).map(f32::to_bits))
         })
         .collect()
+}
+
+/// Triangles voisins de chaque triangle, chacun suivi de ses coins : une lecture de moins à attendre.
+fn ring_corners(
+    rings: &super::Links,
+    corners: impl Fn(u32) -> [u32; 3],
+) -> impl Iterator<Item = u32> {
+    rings.items.iter().flat_map(move |f| {
+        let [a, b, c] = corners(*f);
+        [*f, a, b, c]
+    })
 }
 
 fn key<T>(of: &Arc<T>) -> usize {
@@ -263,7 +275,9 @@ impl Fixed {
                 self.push(mesh.bends.items.iter().copied()),
                 self.floats(mesh.stiffness.iter().copied()),
                 self.push(mesh.rings.start.iter().copied()),
-                self.push(mesh.rings.items.iter().copied()),
+                self.push(ring_corners(&mesh.rings, |f| {
+                    mesh.panels[f as usize].corners
+                })),
                 self.push(mesh.border.iter().map(|b| u32::from(*b))),
                 self.floats(mesh.area.iter().copied()),
                 mesh.edge.to_bits(),
@@ -276,8 +290,9 @@ impl Fixed {
                 mesh.batches.len() as u32 - 1,
                 self.push(fans),
                 self.push(spans),
+                self.push(mesh.across.iter().flatten().copied()),
             ];
-            const { assert!(MESH == 18) };
+            const { assert!(MESH == 19) };
             at.meshes[level] = self.push(head);
         }
         self.shapes.insert(key(shape), (Arc::clone(shape), at));
@@ -291,7 +306,7 @@ impl Fixed {
         let at = BodyAt {
             faces: self.push(body.faces.iter().flatten().copied()),
             ring_start: self.push(body.rings.start.iter().copied()),
-            rings: self.push(body.rings.items.iter().copied()),
+            rings: self.push(ring_corners(&body.rings, |f| body.faces[f as usize])),
             open: self.push(body.open.iter().map(|o| u32::from(*o))),
             seeds: self.push(body.seeds.iter().flatten().copied()),
             rest: self.floats(
@@ -299,6 +314,7 @@ impl Fixed {
                     .flat_map(|(p, n)| [p.x, p.y, p.z, n.x, n.y, n.z]),
             ),
             skin: self.influences(&body.skin),
+            across: self.push(body.across.iter().flatten().copied()),
         };
         self.bodies.insert(key(body), (Arc::clone(body), at));
         at
@@ -512,8 +528,8 @@ fn constants(near: u32) -> String {
         ("APART", APART),
         ("FACING", FACING),
         ("PART", PART),
-        ("FAR", FAR),
         ("CREASE", CREASE),
+        ("EDGE", EDGE),
         ("SPREAD", SPREAD),
         ("DEEPEST", DEEPEST),
         ("BUCKLED", BUCKLED),
@@ -890,7 +906,7 @@ impl GpuLoom {
                 let at = self.fixed.body(&worn.body);
                 let base = records.len();
                 records.resize(base + RECORD, 0);
-                records[base..base + 16].copy_from_slice(&[
+                records[base..base + 17].copy_from_slice(&[
                     worn.state,
                     worn.body.count as u32,
                     worn.grid,
@@ -907,6 +923,7 @@ impl GpuLoom {
                     shift[0],
                     shift[1],
                     shift[2],
+                    at.across,
                 ]);
                 base as u32
             });
@@ -1050,8 +1067,8 @@ impl GpuLoom {
         plan.stage(Stage::LookAround, moving, base);
         // Un groupe par pièce : elle se tend en entier, lot après lot.
         let fits = |t: &&Task| {
-            let moved = t.level.checked_sub(1).map_or(0, |l| count(t, l));
-            count(t, t.level) + moved <= self.near
+            let moved = t.level.checked_sub(1).map_or(0, |l| 2 * count(t, l));
+            count(t, t.level).max(moved) <= self.near
         };
         let whole = |t: &Task| [t.rec, 0, 1];
         let near = plan.span(tasks.iter().filter(fits).map(whole), 0);
@@ -1071,6 +1088,8 @@ impl GpuLoom {
             plan.stage(Stage::HoldApart, moving, at);
         }
         let end = Pass {
+            from_t: 1.0,
+            to_t: 1.0,
             flip: steps & 1,
             ..base
         };
