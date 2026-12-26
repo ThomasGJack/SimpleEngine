@@ -139,10 +139,16 @@ impl Session {
         })
     }
 
-    fn real_light(&mut self, quality: &str) {
+    /// Échelle réelle de lumière, en qualité moyenne : la mesure ne change presque pas, l'essai
+    /// va bien plus vite.
+    fn real_light(&mut self) {
         self.ok(
-            "render_set",
-            json!({"quality": quality, "light_scale": "real"}),
+            "set_render_quality",
+            json!({"quality": "medium", "keep_overrides": true}),
+        );
+        self.ok(
+            "set_render_effect",
+            json!({"effect": "light_scale", "settings": "real"}),
         );
     }
 }
@@ -150,14 +156,15 @@ impl Session {
 #[test]
 fn a_sunny_day_is_ev_15_and_a_dark_sky_ev_12() {
     let mut s = Session::load("exterieur_soleil");
-    s.real_light("medium");
+    s.real_light();
     s.ok("set_time_of_day", json!({"hour": 13}));
     let auto = json!({"adaptation": "camera", "eye": [7, 2, 7], "look_at": [0, 0.8, -3]});
     let Some(sun) = s.photo("plein-soleil", auto.clone()) else {
         return;
     };
     assert!((sun.ev() - 15.0).abs() < 0.5, "{}", sun.words);
-    s.ok("set_weather", json!({"weather": "rain"}));
+    // L'orage est le ciel fixe le plus couvert.
+    s.ok("set_weather", json!({"weather": "storm"}));
     let dark = s.photo("ciel-couvert", auto).unwrap();
     assert!((dark.ev() - 12.0).abs() < 0.5, "{}", dark.words);
     // Bien exposées toutes les deux, sans rien régler.
@@ -169,16 +176,35 @@ fn a_sunny_day_is_ev_15_and_a_dark_sky_ev_12() {
 #[test]
 fn a_house_in_the_evening_is_ev_5_to_7() {
     let mut s = Session::load("piece_reference_nuit");
-    let Some(room) = s.photo("maison-le-soir", json!({"adaptation": "camera"})) else {
+    s.real_light();
+    // Le plafonnier de la pièce de référence donne 3 000 lumens : le calcul indépendant de ses
+    // 576 zones, moyenné comme par la cellule, fait 7,1 EV, et l'appareil le retrouve.
+    let Some(bright) = s.photo("piece-de-reference", json!({"adaptation": "camera"})) else {
         return;
     };
+    assert!((bright.ev() - 7.14).abs() < 0.25, "{}", bright.words);
+    // Une pièce de tous les jours : une ampoule de 806 lumens (60 W d'autrefois).
+    let world = &mut s.engine.world;
+    let lamp = (world
+        .query::<(&se_ecs::EntityId, &se_ecs::PointLight)>()
+        .iter(world)
+        .next())
+    .map(|(id, _)| id.0)
+    .unwrap();
+    s.ok(
+        "set_component",
+        json!({"id": lamp, "component": "PointLight", "value": {"lumens": 806.0}}),
+    );
+    let room = s
+        .photo("maison-le-soir", json!({"adaptation": "camera"}))
+        .unwrap();
     assert!((5.0..=7.0).contains(&room.ev()), "{}", room.words);
 }
 
 #[test]
 fn a_portrait_at_sunset_by_mcp() {
     let mut s = Session::load("exterieur_soleil");
-    s.real_light("medium");
+    s.real_light();
     s.ok(
         "create_entity",
         json!({"components": {

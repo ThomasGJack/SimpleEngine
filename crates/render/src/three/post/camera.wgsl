@@ -6,6 +6,8 @@
 
 const COLUMNS: i32 = 24;
 const ROWS: i32 = 16;
+// Poids du ciel dans la mesure.
+const SKY_WEIGHT: f32 = 0.2;
 
 fn eye_key(l: f32) -> f32 {
     let key = 1.03 - 2.0 / (2.0 + log2(l + 1.0) * 0.30103);
@@ -16,11 +18,18 @@ fn eye_key(l: f32) -> f32 {
 fn metered_ev() -> f32 {
     let metered = post.camera0.w > 0.5;
     var light: array<f32, 384>;
+    var weights: array<f32, 384>;
     var sum = 0.0;
     var weight = 0.0;
     for (var i = 0; i < COLUMNS * ROWS; i++) {
         let uv = (vec2<f32>(f32(i % COLUMNS), f32(i / COLUMNS)) + 0.5) / vec2<f32>(f32(COLUMNS), f32(ROWS));
-        let w = 1.0 - 0.6 * length(uv - 0.5);
+        var w = 1.0 - 0.6 * length(uv - 0.5);
+        if metered && depth_at(uv) >= 1.0 {
+            // Un ciel gris clair ferait poser trop court : la cellule expose pour le sol, comme
+            // une mesure matricielle.
+            w *= SKY_WEIGHT;
+        }
+        weights[i] = w;
         let l = max(luma(textureSampleLevel(src_tex, lin_sampler, uv, 0.0).rgb), 1e-6);
         light[i] = l;
         sum += log2(l) * w;
@@ -33,8 +42,7 @@ fn metered_ev() -> f32 {
         let most = 4.0 * mean;
         sum = 0.0;
         for (var i = 0; i < COLUMNS * ROWS; i++) {
-            let uv = (vec2<f32>(f32(i % COLUMNS), f32(i / COLUMNS)) + 0.5) / vec2<f32>(f32(COLUMNS), f32(ROWS));
-            sum += min(light[i], most) * (1.0 - 0.6 * length(uv - 0.5));
+            sum += min(light[i], most) * weights[i];
         }
         mean = sum / weight;
     }

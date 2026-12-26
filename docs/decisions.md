@@ -3046,3 +3046,25 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
 
 **Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.
+
+## Caméra réelle (phase 210) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où vivent les réglages | Composant `PhotoCamera` sur l'entité qui porte `Camera3d` ; un réglage absent est automatique | Un débutant ne règle rien, et les scènes sans ce composant gardent leur image au bit près |
+| Exposition | Mesure en EV à 100 ISO avec K = 12,5, puis norme ISO 12232 (gris à 18 % à la sortie, quelle que soit la courbe de tons) | Les mêmes nombres qu'un vrai posemètre |
+| Œil ou appareil | `adaptation = "eye"` garde l'exposition d'avant ; `"camera"` suit le posemètre, avec une zone morte de 0,25 EV | Une lumière qui tremble ne fait plus pomper l'image |
+| Poids du ciel dans la mesure | Un cinquième de celui du reste | Un ciel gris clair faisait poser trop court, et le sol sortait sombre |
+| Lumière sous la pluie | À l'échelle réelle, un ciel fixe de pluie laisse passer 16 % du beau temps (nimbostratus, Kasten et Czeplak, 1980), un orage moins encore | Le moteur donnait 38 000 lux sous la pluie. L'échelle d'origine et les ciels vivants ne changent pas |
+| Essai de la maison | Pièce de référence avec une ampoule de 806 lm | Son plafonnier de 3 000 lm donne 7,1 EV, comme le calcul indépendant : plus clair qu'une maison ordinaire |
+| Pleine lumière à grande ouverture | Un filtre gris s'ajoute et s'affiche dans les réglages | C'est ce que fait un chef opérateur ; sinon l'image serait blanche |
+| Flou | Lentille mince, premier plan et fond calculés à part, à demi-taille, puis réunis | Un objet flou devant un sujet net doit déborder sur lui |
+| Flou de mouvement | Nouvelle reconstruction : des instants de même poids pendant la pose. Elle sert à tous les flous de mouvement du moteur | L'ancienne donnait un filé trop court. Les scènes qui en ont un changent un peu |
+| Zones sombres | `shadow_lift` éclaircit par grandes zones ; à zéro par défaut | Le bas d'un habitacle en plein soleil est juste mais presque noir. Changer l'image de tous sans demander serait une surprise |
+| Accessibilité | « Image nette » coupe flous, défauts et bruit ; « Réduire les animations » coupe le flou de mouvement et la respiration | Le confort du joueur passe avant le choix du créateur |
+| Capture en mouvement | Une photo avec flou de mouvement calcule aussi l'instant d'avant | Une image isolée n'a pas de vitesse, donc pas de filé |
+| Navigateur | Même exposition et mêmes objectifs, sans mise au point sur un objet nommé | La page ne reçoit pas le nom du sujet dans son dessin ; l'autofocus prend le relais |
+
+**Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
+
+**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.

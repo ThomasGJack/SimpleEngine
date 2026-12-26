@@ -113,9 +113,21 @@ impl Sky {
     #[must_use]
     pub fn scale(&self) -> f32 {
         let set = ((self.to_sun().y + 0.105) / 0.105).clamp(0.0, 1.0);
-        self.daylight
-            .max(1e-3)
-            .powf(set.max(self.vacuum.clamp(0.0, 1.0)))
+        (self.daylight.max(1e-3) * self.thick_clouds()).powf(set.max(self.vacuum.clamp(0.0, 1.0)))
+    }
+
+    /// Part de la lumière que laissent passer les nuages de pluie, bien plus épais que les
+    /// autres : 16 % du beau temps en tout (nimbostratus, Kasten et Czeplak, 1980), dont la
+    /// couverture seule n'ôte qu'une partie. À l'échelle d'origine, le temps garde son allure ; un
+    /// ciel vivant calcule l'épaisseur de ses nuages.
+    fn thick_clouds(&self) -> f32 {
+        if self.living || self.daylight <= 1.0 || self.precipitation <= 0.0 {
+            1.0
+        } else if self.lightning {
+            0.6
+        } else {
+            0.37
+        }
     }
 
     /// Direction vers le soleil (unitaire).
@@ -1377,6 +1389,33 @@ mod tests {
         .light();
         assert!(storm.intensity < clear.intensity * 0.5);
         assert!(!storm.shadows);
+    }
+
+    #[test]
+    fn rain_clouds_let_through_what_was_measured() {
+        // Éclairement au sol, à π près.
+        let ground = |cloud_cover, precipitation, daylight| {
+            let sky = Sky {
+                cloud_cover,
+                precipitation,
+                daylight,
+                ..Sky::default()
+            };
+            let light = sky.light();
+            light.intensity * sky.to_sun().y / std::f32::consts::PI + light.ambient.y
+        };
+        // Nimbostratus : 16 % du beau temps (Kasten et Czeplak, 1980).
+        let part = ground(0.9, 0.6, crate::REAL_DAYLIGHT) / ground(0.0, 0.0, crate::REAL_DAYLIGHT);
+        assert!((0.12..0.21).contains(&part), "{part}");
+        // L'échelle d'origine garde son allure, et la nuit sa lumière.
+        assert!(ground(0.9, 0.6, 1.0) / ground(0.0, 0.0, 1.0) > 0.35);
+        let night = |precipitation| Sky {
+            precipitation,
+            daylight: crate::REAL_DAYLIGHT,
+            sun_direction: Vec3::Y,
+            ..Sky::default()
+        };
+        assert_eq!(night(0.6).scale(), night(0.0).scale());
     }
 
     #[test]

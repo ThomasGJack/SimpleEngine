@@ -36,6 +36,7 @@ mod hdr;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
+pub mod optics;
 mod perf_overlay;
 mod prepared;
 mod screenshot;

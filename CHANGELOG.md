@@ -7,6 +7,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Une caméra réglée comme un vrai appareil photo.** Quatre boutons dans l'inspecteur d'une caméra : Jeu, Portrait, Paysage et Cinéma. L'exposition se fait toute seule, de jour comme de nuit. Qui veut aller plus loin règle ouverture, pose, sensibilité, focale, capteur et mise au point ; le flou a la taille et la forme que donnerait l'objectif, premier plan compris, et ce qui bouge file selon le temps de pose. Le jeu garde une image nette tant que rien n'est demandé.
+- **« Fais un portrait d'Alice à 85 mm f/1,8 au coucher du soleil ».** `photo_capture` et `photo_save` cadrent le sujet, choisissent l'heure et rendent la photo avec ses réglages, sans rien changer dans la scène. `photo_camera` règle la caméra du jeu.
+- **Zones sombres éclaircies** (`shadow_lift` de `PhotoCamera`) : l'intérieur d'une voiture reste lisible en plein soleil, sans délaver le dehors.
+- **Option « Image nette »** dans les écrans d'accessibilité : elle coupe le flou, les défauts d'objectif et le bruit, quel que soit le choix du créateur.
 - **Une pluie comme dehors.** Les gouttes ont la taille et la vitesse mesurées pour leur intensité, et le vent les penche. Le sol s'assombrit selon sa matière, l'eau rejoint les creux du décor, des ronds s'y forment, puis la route sèche par les bords et sous le passage des roues. L'eau coule sur les murs et perle sur les vitres, qui s'embuent par temps froid.
 - **« Fais pleuvoir ».** L'outil `make_it_rain`, ou les boutons **Faire pleuvoir** et **Faire venir un orage** de l'inspecteur, jouent toute la scène : tonnerre au loin, vent qui se lève, pluie, éclaircie, route qui sèche. Rien à régler.
 - **Des voitures sur l'eau.** Hauteur d'eau, sculptures et pression décident ensemble de l'adhérence de chaque roue. Les roues lèvent des gerbes et de la brume, et les essuie-glaces, automatiques par défaut, nettoient vraiment le pare-brise.
@@ -83,6 +87,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **La pluie assombrit vraiment le jour.** À l'échelle réelle de lumière, un ciel de pluie laissait passer presque la moitié du soleil ; il en laisse 16 %, comme mesuré.
 - **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.
 - Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
 - **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.

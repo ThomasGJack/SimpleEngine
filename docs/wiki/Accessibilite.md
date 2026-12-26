@@ -12,7 +12,7 @@ Demande à l'IA : « ajoute les options d'accessibilité ». Elle importe les é
 
 | Écran | Réglages |
 |---|---|
-| **Accessibilité** | Taille du texte, sous-titres et leur fond, sons montrés à l'écran, mode daltonien, contraste élevé, réduire les animations |
+| **Accessibilité** | Taille du texte, sous-titres et leur fond, sons montrés à l'écran, mode daltonien, contraste élevé, réduire les animations, image nette (sans flou d'objectif) |
 | **Commandes adaptées** | Jouer d'une seule main, un appui au lieu de maintenir, répéter tant que le bouton est tenu, durée d'appui, ignorer les appuis en double, aide à la visée, vitesse du jeu en solo |
 
 Ses choix sont gardés d'une partie à l'autre. Tes scripts ne changent pas : ils lisent les mêmes [actions](Commandes-et-manettes).
