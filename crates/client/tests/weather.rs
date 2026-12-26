@@ -94,6 +94,9 @@ fn mean(image: &ImageData) -> [f32; 3] {
 }
 
 fn landscape(s: &mut Session) -> u64 {
+    // Sans les effets d'image : les coins assombris de la qualité haute, les mêmes par tous les
+    // temps, cachaient une partie de ce que le brouillard efface.
+    s.create(json!({"RenderSettings": {"display_effects": false}}));
     let env = s.create(json!({
         "Name": "environnement",
         "Environment": {"time_of_day": 11.0, "day_length": 0, "weather": "clear"}
