@@ -264,6 +264,18 @@ impl TerrainSolids {
         })
     }
 
+    /// Eau à verser au départ dans une étendue de rivière : voir [`Terrain::live_water`].
+    #[must_use]
+    pub fn live_water(&self, origin: Vec2, size: [u32; 2], cell: f32) -> Option<Vec<f32>> {
+        let middle = origin + Vec2::new(size[0] as f32, size[1] as f32) * cell * 0.5;
+        self.loaded.values().find_map(|l| match l.source.as_ref()? {
+            Source::Heights(t) if t.live.is_some() && t.heights.contains(middle.x, middle.y) => {
+                Some(t.live_water(origin, size, cell))
+            }
+            _ => None,
+        })
+    }
+
     /// Hauteur du sol sous le point `(x, y, z)`, si un terrain passe là.
     #[must_use]
     pub fn ground_below(&self, x: f32, y: f32, z: f32) -> Option<f32> {

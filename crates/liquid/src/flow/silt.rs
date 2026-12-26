@@ -76,6 +76,7 @@ pub const SOILS: [Soil; 5] = [
     },
 ];
 const DIRT: u8 = 0;
+const SAND: usize = 1;
 const GRASS: u8 = 4;
 /// Sol que l'eau ne creuse pas, mais où elle dépose.
 pub(super) const ROCK: u8 = 254;
@@ -178,6 +179,31 @@ pub fn carrying(flowing: &Flowing, soil: &Soil, depth: f32, speed: f32) -> Carry
     }
 }
 
+/// Blocs de trouble par côté de carreau.
+pub(super) const MURK_SIDE: usize = 4;
+pub(super) const MURK: usize = MURK_SIDE * MURK_SIDE;
+const MURK_SPAN: usize = TILE / MURK_SIDE;
+/// Part de grains à peine visible.
+const CLEAREST: f32 = 2e-6;
+
+/// Part de grains → 1 à 255 : échelle logarithmique, seize pas par doublement.
+fn murk_code(share: f32) -> u8 {
+    if share <= CLEAREST {
+        return 0;
+    }
+    ((share / CLEAREST).log2() * 16.0).clamp(0.0, 255.0) as u8
+}
+
+/// Part de grains dans le volume d'eau d'un code de trouble.
+#[must_use]
+pub fn murk_share(code: u8) -> f32 {
+    if code == 0 {
+        0.0
+    } else {
+        CLEAREST * (f32::from(code) / 16.0).exp2()
+    }
+}
+
 /// Matière partie du terrain, en m³ de sol.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SiltVolumes {
@@ -233,6 +259,8 @@ pub(super) struct Silt {
     /// Révision de l'usure laissée au dernier tick.
     pub left_at: u64,
     pub clock: u32,
+    /// Accélération du sol au dernier tick : un grain dans l'eau en vaut autant au sol.
+    pub(super) hurry: f32,
 }
 
 struct Flood {
@@ -241,9 +269,36 @@ struct Flood {
     depth: Block<i32>,
     moved: [Block<i32>; 2],
     speed: [Block<f32>; 2],
+    /// Chute des grains du lit (m/s).
+    fall: f32,
+    /// Part des grains d'une case que l'eau n'emmène pas pendant le tick.
+    stays: Block<f32>,
+    /// Cases par mètre.
+    per_cell: f32,
 }
 
 impl Silt {
+    /// Trouble de l'eau vu de loin : la part de grains de chaque quart de quart de carreau, de 0
+    /// (claire) à 255. Un pas double tous les seize : un voile se voit, une boue aussi.
+    pub fn murk(&self, grid: &FlowGrid, tile: usize) -> [u8; MURK] {
+        let mut out = [0; MURK];
+        let Some(known) = self.tiles.get(tile).and_then(|t| t.as_deref()) else {
+            return out;
+        };
+        let (mut held, mut water) = ([0.0f32; MURK], [0.0f32; MURK]);
+        for c in 0..CELLS {
+            let block = (c / TILE / MURK_SPAN) * MURK_SIDE + c % TILE / MURK_SPAN;
+            held[block] += known.load[c];
+            water[block] += grid.depth[tile][c] as f32 / UNITS;
+        }
+        for (out, (held, water)) in out.iter_mut().zip(held.iter().zip(water)) {
+            if water > 0.0 && *held > 0.0 {
+                *out = murk_code(held / water);
+            }
+        }
+        out
+    }
+
     /// Carreaux à calculer : l'eau y bouge, ou des grains y retombent.
     pub fn busy(&mut self, grid: &FlowGrid) -> Vec<usize> {
         self.tiles.resize(grid.depth.len(), None);
@@ -265,9 +320,14 @@ impl Silt {
         for tile in busy {
             self.tiles[*tile].get_or_insert_with(|| Box::new(SiltTile::clean()));
         }
-        let loads: Vec<[f32; CELLS]> = (self.tiles.iter())
-            .map(|t| t.as_ref().map_or([0.0; CELLS], |t| t.load))
-            .collect();
+        // L'accélération change : les mêmes grains au sol, portés par une autre quantité dans l'eau.
+        if self.hurry > 0.0 && hurry > 0.0 && self.hurry != hurry {
+            let part = self.hurry / hurry;
+            for tile in self.tiles.iter_mut().flatten() {
+                tile.load.iter_mut().for_each(|l| *l *= part);
+            }
+        }
+        self.hurry = hurry;
         // Passages du dernier pas de l'eau, ramenés à tout le tick.
         let ticks = dt / grid.last_dt.max(1e-6);
         let done = se_core::par_map(busy, 1, |_, tile| {
@@ -275,7 +335,7 @@ impl Silt {
             Some(work(
                 grid,
                 known,
-                &loads,
+                &self.tiles,
                 flowing,
                 (dt, ticks, hurry),
                 *tile,
@@ -289,7 +349,7 @@ impl Silt {
                 }
             }
         }
-        let area = f64::from(grid.cell()) * f64::from(grid.cell());
+        let area = f64::from(grid.cell()) * f64::from(grid.cell()) * f64::from(hurry);
         for side in 0..4 {
             for ((t, c), _) in grid.border(side) {
                 if let Some(tile) = &mut self.tiles[t] {
@@ -310,7 +370,7 @@ impl Silt {
         };
         let solid = 1.0 - f64::from(VOID);
         SiltVolumes {
-            afloat: sum(|t| &t.load) * area / solid,
+            afloat: sum(|t| &t.load) * area / solid * f64::from(self.hurry),
             settling: sum(|t| &t.owed) * area,
             gone: self.gone / solid,
         }
@@ -327,7 +387,7 @@ impl Silt {
 fn work(
     grid: &FlowGrid,
     known: &SiltTile,
-    loads: &[[f32; CELLS]],
+    loads: &[Option<Box<SiltTile>>],
     flowing: &Flowing,
     (dt, ticks, hurry): (f32, f32, f32),
     tile: usize,
@@ -338,9 +398,15 @@ fn work(
         depth: [0; AREA],
         moved: [[0; AREA]; 2],
         speed: [[0.0; AREA]; 2],
+        // Le même pour toute l'étendue : deux carreaux voisins échangent alors le même compte.
+        fall: carrying(flowing, &SOILS[SAND], 1.0, 0.0).fall,
+        stays: [1.0; AREA],
+        per_cell: 1.0 / grid.cell(),
     };
     let tiles = grid.tiles;
-    gather(&mut a.load, 0.0, tiles, tile, loads, |l| l);
+    gather(&mut a.load, 0.0, tiles, tile, loads, |t| {
+        t.as_ref().map_or(&[0.0; CELLS], |t| &t.load)
+    });
     gather(&mut a.before, 0, tiles, tile, &grid.next_depth, |d| d);
     gather(&mut a.depth, 0, tiles, tile, &grid.depth, |d| d);
     gather(&mut a.moved[0], 0, tiles, tile, &grid.faces, |f| &f.fx);
@@ -362,9 +428,19 @@ fn work(
         // Une case ne donne pas plus que ce qu'elle a.
         let has = (a.before[i] as f32 / ticks).max(leaving as f32).max(1.0);
         part[i] = a.load[i] / has;
+        a.stays[i] = (1.0 - leaving as f32 / has).max(0.0);
     }
     let through = |flow: i32, from: usize, to: usize| {
         flow as f32 * if flow > 0 { part[from] } else { part[to] }
+    };
+    let drift = inward(&a, flowing, dt / grid.cell());
+    // Ce qui glisse d'une case à la suivante : ce que la première donne vers l'avant, moins ce
+    // que l'autre donne vers l'arrière.
+    let slide = |axis: usize, from: usize, to: usize| {
+        if a.depth[from] == 0 || a.depth[to] == 0 {
+            return 0.0;
+        }
+        drift[axis][from].max(0.0) + drift[axis][to].min(0.0)
     };
     let mut load = [0.0; CELLS];
     let mut rise = [0.0; CELLS];
@@ -374,7 +450,11 @@ fn work(
             let i = (z + HALO) * SPAN + x + HALO;
             let mut held = a.load[i] - through(fx[i], i, i + 1) - through(fz[i], i, i + SPAN)
                 + through(fx[i - 1], i - 1, i)
-                + through(fz[i - SPAN], i - SPAN, i);
+                + through(fz[i - SPAN], i - SPAN, i)
+                - slide(0, i, i + 1)
+                - slide(1, i, i + SPAN)
+                + slide(0, i - 1, i)
+                + slide(1, i - SPAN, i);
             held = held.max(0.0);
             let soil = known.soil.as_ref().map_or(BUILT, |s| s[c]);
             if soil == BUILT || (held == 0.0 && a.depth[i] == 0) {
@@ -393,6 +473,48 @@ fn work(
         }
     }
     (load, rise)
+}
+
+/// Dans un virage, l'eau du fond, plus lente, file vers l'intérieur : elle y pousse les grains, et
+/// c'est ainsi que les bancs se bâtissent. Le courant de fond s'écarte de l'axe de `11 h / r`
+/// (Rozovskii, 1957) ; seuls les grains assez lourds pour rester au fond le suivent (nombre de
+/// Rouse). Renvoie la charge qui quitte chaque case vers +X et +Z ; nulle hors du voisinage.
+fn inward(a: &Flood, flowing: &Flowing, pace: f32) -> [Block<f32>; 2] {
+    const TURN: f32 = 11.0;
+    let mut out = [[0.0; AREA]; 2];
+    let [u, v] = &a.speed;
+    let along = |i: usize| 0.5 * (u[i] + u[i - 1]);
+    let across = |i: usize| 0.5 * (v[i] + v[i - SPAN]);
+    for z in HALO - 1..HALO + TILE + 1 {
+        for x in HALO - 1..HALO + TILE + 1 {
+            let i = z * SPAN + x;
+            let around = [i, i - 1, i + 1, i - SPAN, i + SPAN];
+            // Contre une rive, la vitesse tombe d'un coup : ce n'est pas un virage.
+            if a.load[i] <= 0.0 || around.iter().any(|n| a.depth[*n] == 0) {
+                continue;
+            }
+            let (cu, cv) = (along(i), across(i));
+            let speed = (cu * cu + cv * cv).sqrt();
+            if speed < 0.05 {
+                continue;
+            }
+            let (ux, vz) = (u[i] - u[i - 1], v[i] - v[i - SPAN]);
+            let uz = 0.5 * (along(i + SPAN) - along(i - SPAN));
+            let vx = 0.5 * (across(i + 1) - across(i - 1));
+            // Accélération en travers du courant, fois le côté d'une case.
+            let pull = cu * (cu * vx + cv * vz) - cv * (cu * ux + cv * uz);
+            let depth = a.depth[i] as f32 / UNITS;
+            let bend = pull / (speed * speed * speed);
+            let rub = flowing.gravity * flowing.roughness * flowing.roughness / depth.cbrt();
+            let sinking = (a.fall / (0.4 * speed * rub.sqrt()).max(1e-4)).min(1.0);
+            let lean = (TURN * depth * a.per_cell * bend).clamp(-0.5, 0.5) * sinking;
+            // Vers la gauche du courant quand il tourne à gauche ; jamais plus d'un quart à la fois.
+            let part = (lean * pace).clamp(-0.125 / speed, 0.125 / speed) * a.load[i] * a.stays[i];
+            out[0][i] = -cv * part;
+            out[1][i] = cu * part;
+        }
+    }
+    out
 }
 
 /// Grains portés par une case après `dt` secondes. `worn` : sol déposé (positif) ou creusé.

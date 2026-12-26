@@ -208,17 +208,13 @@ impl Heightmap {
     /// Pente en degrés (0 = plat, 90 = vertical) en (x, z).
     #[must_use]
     pub fn slope_at(&self, x: f32, z: f32) -> f32 {
-        self.normal_at(x, z).y.clamp(-1.0, 1.0).acos().to_degrees()
+        crate::exact::acos(self.normal_at(x, z).y.clamp(-1.0, 1.0)).to_degrees()
     }
 
     /// Pente en degrés à l'échantillon (i, j).
     #[must_use]
     pub fn slope_at_sample(&self, i: usize, j: usize) -> f32 {
-        self.normal_at_sample(i, j)
-            .y
-            .clamp(-1.0, 1.0)
-            .acos()
-            .to_degrees()
+        crate::exact::acos(self.normal_at_sample(i, j).y.clamp(-1.0, 1.0)).to_degrees()
     }
 
     /// Hauteurs minimale et maximale.

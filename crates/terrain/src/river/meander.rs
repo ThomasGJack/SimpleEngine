@@ -260,7 +260,9 @@ impl Channel {
                     break;
                 }
                 // Aucun point plus près que ce que la distance permet.
-                j -= (((gap - near) / (width * STEP * 1.5)) as usize).max(1).min(j);
+                j -= (((gap - near) / (width * STEP * 1.5)) as usize)
+                    .max(1)
+                    .min(j);
             }
             if let Some(j) = found {
                 let line = self.line[k..=j].to_vec();

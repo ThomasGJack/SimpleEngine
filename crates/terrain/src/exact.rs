@@ -45,3 +45,9 @@ pub fn exp(x: f32) -> f32 {
 pub fn ln(x: f32) -> f32 {
     libm::log(f64::from(x)) as f32
 }
+
+/// Arc cosinus.
+#[must_use]
+pub fn acos(x: f32) -> f32 {
+    libm::acos(f64::from(x)) as f32
+}

@@ -9,15 +9,15 @@ use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{
-    Climate, EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
-    LivingSky, LocalTransform, Parent, Transform3d, Weather,
+    Climate, EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidSurge,
+    LiquidTank, LivingSky, LocalTransform, Parent, Transform3d, Weather,
 };
 use se_physics::{CollisionLayer, Physics3d, RigidBody3d, Scenery3d};
 use se_terrain::TerrainSolids;
 
 use super::bed::{Bounds, read_bed, region_of};
 use super::erode;
-use super::grid::{Edge, FlowGrid, Flowing, Swell, UNITS};
+use super::grid::{Edge, FlowGrid, Flowing, Ints, Swell, UNITS};
 use super::silt::{Silt, SiltVolumes};
 use super::wake;
 use crate::drops::{LiquidDrops, MAX_DROPS};
@@ -77,6 +77,56 @@ pub struct FlowField {
     pub(super) bare: Vec<bool>,
     /// Grains que l'eau porte.
     pub(super) silt: Silt,
+    /// Une rivière devenue régulière.
+    steady: Steady,
+}
+
+/// Suit une rivière jusqu'à ce qu'elle ne change plus, puis la laisse couler sans la calculer.
+#[derive(Debug, Clone, Default)]
+struct Steady {
+    clock: u32,
+    /// Épaisseurs et grains portés au dernier examen.
+    depth: Vec<Ints>,
+    afloat: f64,
+    /// Examens de suite sans changement.
+    calm: u32,
+    /// Ce qui l'alimentait quand elle s'est figée.
+    frozen: Option<Vec<u32>>,
+}
+
+/// Ticks entre deux examens d'une rivière.
+const LOOK: u32 = 100;
+/// Niveau qui ne bouge plus (m) d'un examen à l'autre.
+const LEVEL: f32 = 0.01;
+/// Cases d'un carreau qui peuvent encore frémir : pied d'une cascade, clapot de la rive.
+const RIPPLES: usize = 12;
+/// Examens calmes avant de la figer.
+const PATIENCE: u32 = 3;
+
+impl Steady {
+    /// Après un tick calculé : faut-il figer la rivière, alimentée par `fed` ?
+    fn watch(&mut self, grid: &FlowGrid, afloat: impl Fn() -> f64, fed: &[u32]) -> bool {
+        self.clock += 1;
+        if self.clock < LOOK {
+            return false;
+        }
+        self.clock = 0;
+        let grains = afloat();
+        let quiet = self.depth.len() == grid.depth.len()
+            && grid.change(&self.depth, LEVEL) <= RIPPLES
+            && (grains - self.afloat).abs() <= 0.05 * self.afloat.max(0.01);
+        self.afloat = grains;
+        self.depth.clone_from(&grid.depth);
+        self.calm = if quiet { self.calm + 1 } else { 0 };
+        if self.calm < PATIENCE {
+            return false;
+        }
+        *self = Self {
+            frozen: Some(fed.to_vec()),
+            ..Self::default()
+        };
+        true
+    }
 }
 
 /// Ce que le liquide fait en un point.
@@ -258,6 +308,7 @@ impl FlowField {
         Self {
             bare: vec![false; (w * h) as usize],
             silt: Silt::default(),
+            steady: Steady::default(),
             view: FlowView {
                 grid: Arc::new(grid),
                 origin,
@@ -365,6 +416,45 @@ impl FlowField {
             self.gates.clear();
         }
         self.scenery = keys;
+    }
+
+    /// `true` : la rivière, figée et que rien ne touche, n'a rien à calculer. Sinon elle repart.
+    fn is_resting(&mut self, fed: &[u32]) -> bool {
+        let Some(known) = &self.steady.frozen else {
+            return false;
+        };
+        if known == fed && !self.view.grid.is_touched() {
+            return true;
+        }
+        self.steady.frozen = None;
+        self.grid_mut().thaw();
+        false
+    }
+
+    /// `true` si la rivière coule sans être calculée.
+    #[must_use]
+    pub fn is_steady(&self) -> bool {
+        self.steady.frozen.is_some()
+    }
+
+    /// Verse les rivières du terrain à leur niveau ordinaire.
+    fn pour_rivers(&mut self, solids: Option<&TerrainSolids>) {
+        let (cell, size, origin) = (self.grid().cell(), self.grid().size(), self.view.origin);
+        let corner = Vec2::new(origin.x, origin.z);
+        let Some(levels) = solids.and_then(|s| s.live_water(corner, size, cell)) else {
+            return;
+        };
+        let grid = self.grid_mut();
+        for z in 0..size[1] {
+            for x in 0..size[0] {
+                let level = levels[(z * size[0] + x) as usize] - origin.y;
+                let missing = level - grid.surface(x, z);
+                if level.is_finite() && missing > 0.0 {
+                    let area = f64::from(cell) * f64::from(cell);
+                    grid.pour(x, z, f64::from(missing) * area);
+                }
+            }
+        }
     }
 
     fn pour_start(&mut self, flow: &LiquidFlow) {
@@ -583,6 +673,56 @@ fn changed(old: &[[u32; 6]], new: &[[u32; 6]]) -> Vec<Bounds> {
     out
 }
 
+/// Ce qui alimente une rivière et la façonne : tant que rien n'y change, elle reste la même.
+fn fed_by(
+    field: &FlowField,
+    flow: &LiquidFlow,
+    sources: &[(Entity, Option<EntityId>, LiquidSource, Vec3)],
+    sky: f64,
+) -> Vec<u32> {
+    let mut out = vec![
+        (sky as f32).to_bits(),
+        flow.absorption.to_bits(),
+        flow.roughness.to_bits(),
+        flow.erosion.to_bits(),
+    ];
+    for edge in flow.edges {
+        out.push(match edge {
+            FlowEdge::Open => 0,
+            FlowEdge::Wall => 1,
+            FlowEdge::Level(level) => level.to_bits(),
+            FlowEdge::Swell(swell) => swell.height.to_bits(),
+        });
+    }
+    for (_, _, source, at) in sources {
+        if source.open && field.view.cell_at(*at).is_some() {
+            out.extend([source.rate, source.radius, at.x, at.z].map(f32::to_bits));
+        }
+    }
+    out
+}
+
+/// Fait avancer les crues et donne à leurs sources le débit du moment. `true` s'il y en a.
+fn surge(
+    world: &mut World,
+    sources: &mut [(Entity, Option<EntityId>, LiquidSource, Vec3)],
+    dt: f32,
+) -> bool {
+    let mut any = false;
+    for (entity, _, source, _) in sources {
+        let Some(mut surge) = world.get_mut::<LiquidSurge>(*entity) else {
+            continue;
+        };
+        surge.age += dt;
+        source.rate = surge.rate(source.rate);
+        if surge.is_over() {
+            world.entity_mut(*entity).remove::<LiquidSurge>();
+        }
+        any = true;
+    }
+    any
+}
+
 type Source<'a> = (Entity, Option<EntityId>, &'a LiquidSource, Vec3);
 
 /// Un corps qui tombe dans l'eau en soulève une gerbe, prise à l'étendue.
@@ -691,6 +831,7 @@ pub(crate) fn step_flows(
         .filter(|(_, _, s, _)| s.jet.is_none())
         .map(|(e, id, s, t)| (e, id.copied(), s.clone(), t.translation))
         .collect();
+    let surging = surge(world, &mut sources, dt);
     sources.sort_by_key(|(e, id, ..)| (id.map_or(u64::MAX, |i| i.0), *e));
     let mut query = world.query::<(Entity, Option<&EntityId>, &LiquidGate, &Transform3d)>();
     let mut gates: Vec<_> = query
@@ -748,9 +889,19 @@ pub(crate) fn step_flows(
         }
         if !field.filled {
             field.pour_start(flow);
+            if flow.river {
+                field.pour_rivers(world.get_resource::<TerrainSolids>());
+            }
         }
         field.set_gates(&gates);
-        for (source, id, settings, at) in &sources {
+        let sky = falling + f64::from(flow.rain);
+        let fed = if flow.river {
+            fed_by(&field, flow, &sources, sky)
+        } else {
+            Vec::new()
+        };
+        let resting = flow.river && field.is_resting(&fed);
+        for (source, id, settings, at) in sources.iter().filter(|_| !resting) {
             run_source(
                 &mut field,
                 (*source, *id, settings, *at),
@@ -781,9 +932,17 @@ pub(crate) fn step_flows(
                 splash(world, &mut field, (*entity, flow), &entry);
             }
         }
-        field.step(flow, flowing, falling + f64::from(flow.rain), dt);
-        if flow.erosion > 0.0 {
-            erode::step(world, &mut field, flow, &flowing, dt);
+        // Un corps a pu réveiller une rivière figée.
+        if !(resting && field.is_resting(&fed)) {
+            field.step(flow, flowing, sky, dt);
+            if flow.erosion > 0.0 {
+                erode::step(world, &mut field, flow, &flowing, dt);
+            }
+            let mut steady = std::mem::take(&mut field.steady);
+            if flow.river && !surging && steady.watch(field.grid(), || field.silt().afloat, &fed) {
+                field.grid_mut().freeze();
+            }
+            field.steady = steady;
         }
         world.entity_mut(*entity).insert(field);
     }

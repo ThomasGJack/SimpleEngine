@@ -49,10 +49,7 @@ impl Country {
         let down = self.sea.dir();
         let along = (half * down.abs()).dot(Vec2::ONE);
         let across = (half * down.perp().abs()).dot(Vec2::ONE);
-        (
-            0.5 + 0.5 * p.dot(down) / along,
-            p.dot(down.perp()) / across,
-        )
+        (0.5 + 0.5 * p.dot(down) / along, p.dot(down.perp()) / across)
     }
 
     /// Longueur de la montagne au large (m).
@@ -133,7 +130,9 @@ impl Country {
             // Une cuvette douce rassemble les eaux dans une vallée principale.
             z[at] = 0.02 * from + 0.15 * aside + 0.03 * fine.sample(p);
             lift[at] *= (1.0 + 0.5 * wide.sample(p * 2.3) + 0.4 * fine.sample(p))
-                * (0.25 + 0.75 * smooth(0.0, 0.7, aside));
+                * (0.25 + 0.75 * smooth(0.0, 0.7, aside))
+                * (1.0 + 0.6 * (1.0 - smooth(0.0, 0.09, u.min((1.0 - v.abs()) * 0.5))));
+            // Les bords de la carte sont des crêtes : aucune rivière ne les longe.
             // La plaine penche vers la rivière principale, plus que vers la mer.
             tilt[at] = aside * across * PLAIN * 1.6;
         }

@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::erosion::{ErosionSettings, erode};
 use crate::layers::{PaintRules, default_layers};
 use crate::noise::Fbm;
+use crate::river::net::RiverWish;
+use crate::river::valley::Country;
 use crate::spline::{SplineKind, TerrainSpline, cumulative_lengths, sample_curve};
-use crate::{Cave, Heightmap, Layers, Terrain, TerrainError};
+use crate::{Cave, Heightmap, Layers, Terrain, TerrainError, exact};
 
 /// Version du format de recette.
 pub const RECIPE_VERSION: u32 = 1;
@@ -51,6 +53,12 @@ fn default_flatness() -> f32 {
 }
 fn default_cave_radius() -> f32 {
     6.0
+}
+fn default_rain() -> f32 {
+    RiverWish::default().rain
+}
+fn default_falls() -> u32 {
+    RiverWish::default().falls
 }
 fn default_cave_length() -> f32 {
     120.0
@@ -149,6 +157,26 @@ pub enum Feature {
         /// Profondeur du lit.
         depth: f32,
     },
+    /// Pays d'une rivière : montagne creusée par ses ruisseaux, plaine, côte, puis la rivière
+    /// elle-même avec affluents, cascades, méandres et delta. Remplace le relief de fond.
+    Watershed {
+        /// Côté de la mer.
+        sea: Side,
+        /// Hauteur des sommets au-dessus de la mer.
+        relief: f32,
+        /// Largeur de la rivière à l'embouchure ; absente = selon la pluie et le bassin.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<f32>,
+        /// Pluie, rapportée à une montagne humide ordinaire.
+        #[serde(default = "default_rain")]
+        rain: f32,
+        /// Nombre de cascades.
+        #[serde(default = "default_falls")]
+        falls: u32,
+        /// Sommets enneigés.
+        #[serde(default)]
+        snow: bool,
+    },
     /// Route (spline) : aplatit et peint.
     Road {
         /// Points (x, z).
@@ -188,6 +216,7 @@ impl Feature {
             Self::Coast { .. } => "coast",
             Self::Plain { .. } => "plain",
             Self::River { .. } => "river",
+            Self::Watershed { .. } => "watershed",
             Self::Road { .. } => "road",
             Self::Cave { .. } => "cave",
         }
@@ -284,7 +313,7 @@ pub mod tagged_features {
 
     /// Types de reliefs connus (pour les messages d'erreur).
     pub const KINDS: &str =
-        "mountain, hill, plateau, valley, lake, island, coast, plain, river, road, cave";
+        "mountain, hill, plateau, valley, lake, island, coast, plain, river, watershed, road, cave";
 
     /// Un relief → objet JSON avec champ `type`.
     ///
@@ -434,6 +463,26 @@ impl TerrainRecipe {
                     check_positive(&what("radius"), *radius)?;
                 }
                 Feature::Coast { width, .. } => check_positive(&what("width"), *width)?,
+                Feature::Watershed {
+                    relief,
+                    width,
+                    rain,
+                    falls,
+                    ..
+                } => {
+                    check_positive(&what("relief"), *relief)?;
+                    check_positive(&what("rain"), *rain)?;
+                    if let Some(width) = width
+                        && !(1.0..=300.0).contains(width)
+                    {
+                        return Err(TerrainError::Invalid(what(&format!(
+                            "width = {width} (de 1 à 300 m)"
+                        ))));
+                    }
+                    if *falls > 12 {
+                        return Err(TerrainError::Invalid(what("falls : 12 cascades au plus")));
+                    }
+                }
                 Feature::Valley {
                     points,
                     width,
@@ -455,6 +504,7 @@ impl TerrainRecipe {
                     width: *width,
                     depth: *depth,
                     water_levels: Vec::new(),
+                    bed: None,
                 }
                 .validate()
                 .map_err(|e| TerrainError::Invalid(what(&e.to_string())))?,
@@ -464,6 +514,7 @@ impl TerrainRecipe {
                     width: *width,
                     depth: 0.0,
                     water_levels: Vec::new(),
+                    bed: None,
                 }
                 .validate()
                 .map_err(|e| TerrainError::Invalid(what(&e.to_string())))?,
@@ -524,11 +575,58 @@ impl TerrainRecipe {
             }
         }
         let mut snow_heights = Vec::new();
+        let watershed = self.features.iter().find_map(|f| match f {
+            Feature::Watershed {
+                sea,
+                relief,
+                width,
+                rain,
+                falls,
+                snow,
+            } => Some((*sea, *relief, *width, *rain, *falls, *snow)),
+            _ => None,
+        });
+        if let Some((sea, relief, .., snow)) = watershed {
+            map = Country {
+                size,
+                resolution: self.resolution,
+                sea,
+                level: self.water_level,
+                relief,
+                seed,
+            }
+            .shape()?;
+            if snow {
+                snow_heights.push(relief * 1.3);
+            }
+        }
         for (k, f) in self.features.iter().enumerate() {
             let fseed = seed.wrapping_add(k as u32 * 7_777);
             self.apply_shape(&mut map, f, fseed, &mut snow_heights);
         }
-        erode(&mut map, &self.erosion, u64::from(seed));
+        // La montagne d'une rivière est déjà creusée par ses ruisseaux.
+        if watershed.is_none() {
+            erode(&mut map, &self.erosion, u64::from(seed));
+        }
+        let rivers = match watershed {
+            Some((_, relief, width, rain, falls, _)) => {
+                let mut bare = Terrain::flat("", Vec2::ONE, 1.0, 0.0)?;
+                bare.heights = map;
+                bare.water_level = self.water_level;
+                let wish = RiverWish {
+                    rain,
+                    width,
+                    falls,
+                    fall_height: (relief * 0.03).clamp(4.0, 25.0),
+                    seed,
+                    ..RiverWish::default()
+                };
+                let rivers = bare.dig_rivers(&wish)?;
+                map = bare.heights;
+                rivers.to_splines()
+            }
+            None => Vec::new(),
+        };
 
         let mut splines = Vec::new();
         for f in &self.features {
@@ -543,6 +641,7 @@ impl TerrainRecipe {
                     width: *width,
                     depth: *depth,
                     water_levels: Vec::new(),
+                    bed: None,
                 }),
                 Feature::Road { points, width } => splines.push(TerrainSpline {
                     kind: SplineKind::Road,
@@ -550,6 +649,7 @@ impl TerrainRecipe {
                     width: *width,
                     depth: 0.0,
                     water_levels: Vec::new(),
+                    bed: None,
                 }),
                 _ => {}
             }
@@ -590,6 +690,12 @@ impl TerrainRecipe {
         });
         let rules = PaintRules {
             snow_line,
+            // La plaine d'une rivière est basse sans être une plage.
+            beach_height: if watershed.is_some() {
+                0.7
+            } else {
+                PaintRules::default().beach_height
+            },
             ..PaintRules::default()
         };
         let layers = Layers::new(default_layers(), cols, rows)?;
@@ -600,9 +706,10 @@ impl TerrainRecipe {
             holes: vec![false; cols * rows],
             water_level: self.water_level,
             rules,
-            splines: Vec::new(),
+            splines: rivers,
             caves: Vec::new(),
             recipe: Some(self.clone()),
+            live: None,
             revision: 0,
         };
         terrain.auto_paint();
@@ -673,7 +780,8 @@ impl TerrainRecipe {
                     }
                     let bell = (1.0 - t * t).powi(2);
                     let r = ridges.ridged(p);
-                    let shape = bell * (1.0 - 0.45 * sharp) + bell.powf(0.6) * r * 0.45 * sharp;
+                    let shape =
+                        bell * (1.0 - 0.45 * sharp) + exact::pow(bell, 0.6) * r * 0.45 * sharp;
                     h + height * shape
                 });
             }
@@ -771,12 +879,15 @@ impl TerrainRecipe {
                         continue;
                     }
                     let u = d / half;
-                    let carve = depth * 0.5 * (1.0 + (u * std::f32::consts::PI).cos());
+                    let carve = depth * 0.5 * (1.0 + exact::cos(u * std::f32::consts::PI));
                     let h = map.data()[idx];
                     map.data_mut()[idx] = h - carve;
                 }
             }
-            Feature::River { .. } | Feature::Road { .. } | Feature::Cave { .. } => {}
+            Feature::River { .. }
+            | Feature::Watershed { .. }
+            | Feature::Road { .. }
+            | Feature::Cave { .. } => {}
         }
     }
 }

@@ -9,6 +9,7 @@
 use glam::Vec2;
 use serde::Serialize;
 
+use crate::exact;
 use crate::noise::hash_unit;
 use crate::recipe::{Feature, Side, TerrainRecipe, route_around};
 
@@ -478,6 +479,68 @@ fn fmt_pos(p: Vec2) -> String {
     format!("({:.0}, {:.0})", p.x, p.y)
 }
 
+/// « Une rivière qui descend de la montagne à la mer » : les trois mots ensemble demandent un
+/// pays complet, où l'eau a creusé la montagne. Renvoie le relief et sa note.
+fn watershed(segments: &[Segment], tokens: &[String], size: f32) -> Option<(Feature, String)> {
+    let of = |kind: Kind| segments.iter().find(|s| s.kind == Some(kind));
+    let (river, mountain, coast) = (of(Kind::River)?, of(Kind::Mountain)?, of(Kind::Coast)?);
+    if of(Kind::Island).is_some() || river.count.is_some_and(|n| n > 1) {
+        return None;
+    }
+    let toward = |s: &Segment| {
+        s.places.iter().find_map(|(p, _)| match p {
+            Place::Dir(d) => Some(d.normalize_or_zero()),
+            Place::Center => None,
+        })
+    };
+    let sea = toward(coast)
+        .or_else(|| toward(mountain).map(|d| -d))
+        .map_or(Side::South, side_of);
+    let named = |words: &[&str]| tokens.iter().position(|t| words.contains(&t.as_str()));
+    let great = named(&["fleuve"]).is_some();
+    let width = (river.widths.first().copied())
+        .or_else(|| great.then_some(size * 0.018 * river.scale))
+        .or_else(|| (river.scale != 1.0).then_some(size * 0.007 * river.scale))
+        .map(|w| w.clamp(1.0, 300.0));
+    let falls = named(&[
+        "cascade",
+        "cascades",
+        "chute",
+        "chutes",
+        "waterfall",
+        "waterfalls",
+    ])
+    .map_or(2, |k| {
+        let before = k.checked_sub(1).map(|p| tokens[p].as_str());
+        match before {
+            Some("sans" | "aucune" | "no" | "without") => 0,
+            Some(w) => number(w).map_or(3, |n| n.clamp(0.0, 12.0) as u32),
+            None => 3,
+        }
+    });
+    let relief = mountain
+        .heights
+        .first()
+        .copied()
+        .unwrap_or((size * 0.16).min(700.0) * mountain.scale);
+    let note = format!(
+        "pays d'une rivière : montagne de {relief:.0} m creusée par ses ruisseaux, {falls} \
+         cascade(s), plaine à méandres et delta vers la mer (côté {sea:?}){}",
+        width.map_or_else(String::new, |w| format!(
+            ", rivière large de {w:.0} m en bas"
+        ))
+    );
+    let country = Feature::Watershed {
+        sea,
+        relief,
+        width,
+        rain: crate::river::net::RiverWish::default().rain,
+        falls,
+        snow: mountain.snow,
+    };
+    Some((country, note))
+}
+
 /// Analyse un texte libre et produit une recette.
 #[must_use]
 #[allow(clippy::too_many_lines)]
@@ -564,6 +627,18 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
         }
     }
 
+    // Une rivière qui va de la montagne à la mer : le pays entier naît de l'eau.
+    let source = watershed(&segments, &all_tokens, size);
+    if let Some((_, note)) = &source {
+        notes.push(note.clone());
+        segments.retain(|s| {
+            !matches!(
+                s.kind,
+                Some(Kind::Mountain | Kind::River | Kind::Coast | Kind::Valley | Kind::Plain)
+            )
+        });
+    }
+
     let half = size * 0.5;
     let region = size * 0.32;
     let jitter = |k: u32, salt: i32| hash_unit(k as i32, salt, recipe.seed) - 0.5;
@@ -611,7 +686,8 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
                         Kind::Lake => (Vec2::ZERO, Vec2::X),
                         _ => {
                             let a = hash_unit(fid as i32, 99, recipe.seed) * std::f32::consts::TAU;
-                            (Vec2::new(a.cos(), a.sin()), Vec2::new(-a.sin(), a.cos()))
+                            let (s, c) = (exact::sin(a), exact::cos(a));
+                            (Vec2::new(c, s), Vec2::new(-s, c))
                         }
                     },
                 };
@@ -621,7 +697,8 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
                     Kind::Plateau => (size * 0.12, (size * 0.04).min(90.0), 0.0),
                     _ => (size * 0.08, 0.0, 12.0),
                 };
-                let radius = radius * s.scale.sqrt() / (count as f32).sqrt().max(1.0).powf(0.35);
+                let radius =
+                    radius * s.scale.sqrt() / exact::pow((count as f32).sqrt().max(1.0), 0.35);
                 let height = s.heights.first().copied().unwrap_or(height * s.scale);
                 let spacing = radius * 1.25;
                 let center = center_dir * region;
@@ -890,8 +967,14 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
             fmt_pos(near)
         ));
     }
-    if features.is_empty() {
+    if features.is_empty() && source.is_none() {
         notes.push("aucun relief reconnu : terrain doux de base (mots compris : montagne, colline, plateau, vallée, lac, île, côte, plaine, rivière, route, grotte ; positions : nord, sud, est, ouest, centre)".into());
+    }
+    if let Some((country, _)) = source {
+        features.insert(0, country);
+        // Sa plaine porte la rivière : le relief de fond n'a pas à s'y ajouter.
+        recipe.base_height = 0.0;
+        recipe.roughness = 0.0;
     }
     recipe.features = features;
     notes.insert(
@@ -952,6 +1035,35 @@ mod tests {
         assert!(i.notes.len() >= 6, "{:?}", i.notes);
         // Déterministe.
         assert_eq!(recipe_from_text(VALLEE), i);
+    }
+
+    #[test]
+    fn a_river_from_the_mountain_to_the_sea_needs_no_point() {
+        let i = recipe_from_text("une rivière qui descend de la montagne à la mer");
+        assert!(
+            matches!(
+                i.recipe.features.as_slice(),
+                [Feature::Watershed {
+                    sea: Side::South,
+                    width: None,
+                    falls: 2,
+                    ..
+                }]
+            ),
+            "{:?}",
+            i.recipe.features
+        );
+        let i = recipe_from_text(
+            "un fleuve large de 40 m avec 3 cascades, des montagnes à l'est et la mer, une grotte",
+        );
+        let Feature::Watershed {
+            sea, width, falls, ..
+        } = i.recipe.features[0]
+        else {
+            panic!("{:?}", i.recipe.features)
+        };
+        assert_eq!((sea, width, falls), (Side::West, Some(40.0), 3));
+        assert_eq!(i.recipe.features[1].kind(), "cave");
     }
 
     #[test]

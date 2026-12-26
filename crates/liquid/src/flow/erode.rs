@@ -174,6 +174,12 @@ fn advance(
         }
         lay(field, &silt.tiles, wear, &tiles);
     }
+    if silt.clock.is_multiple_of(EVERY) {
+        let murk = (0..silt.tiles.len())
+            .map(|t| silt.murk(field.grid(), t))
+            .collect();
+        field.grid_mut().murk = murk;
+    }
     silt.left_at = wear.revision();
     field.silt = silt;
 }

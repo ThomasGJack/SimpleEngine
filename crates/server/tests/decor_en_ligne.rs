@@ -561,6 +561,7 @@ const SERVER_ONLY: &[&str] = &[
     "LiquidFlow",
     "LiquidGate",
     "LiquidSource",
+    "LiquidSurge",
     "TerrainWear",
 ];
 

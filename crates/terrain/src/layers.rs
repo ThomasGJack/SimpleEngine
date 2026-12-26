@@ -166,6 +166,33 @@ impl Layers {
             })
     }
 
+    /// Indice de la couche `name`, ajoutée avec sa couleur si elle manque.
+    ///
+    /// # Errors
+    /// Déjà [`MAX_LAYERS`] couches.
+    pub fn ensure(&mut self, name: &str, color: [f32; 3]) -> Result<usize, TerrainError> {
+        if let Ok(k) = self.index(name) {
+            return Ok(k);
+        }
+        let old = self.n();
+        if old >= MAX_LAYERS {
+            return Err(TerrainError::Invalid(format!(
+                "couche « {name} » impossible à ajouter : déjà {MAX_LAYERS} couches"
+            )));
+        }
+        let mut weights = Vec::with_capacity(self.weights.len() / old * (old + 1));
+        for sample in self.weights.chunks_exact(old) {
+            weights.extend_from_slice(sample);
+            weights.push(0);
+        }
+        self.weights = weights;
+        self.defs.push(LayerDef {
+            name: name.to_owned(),
+            color,
+        });
+        Ok(old)
+    }
+
     fn n(&self) -> usize {
         self.defs.len()
     }

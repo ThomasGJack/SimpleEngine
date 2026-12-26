@@ -808,6 +808,7 @@ fn add_spline(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Val
         width: req_f32(args, "width")?,
         depth,
         water_levels: Vec::new(),
+        bed: None,
     };
     let changed = t.add_spline(spline).map_err(|e| e.to_string())?;
     let name = if kind == SplineKind::Road {

@@ -70,3 +70,10 @@ pub fn braiding_slope(flow: f32) -> f32 {
 pub fn wandering(area: f32) -> f32 {
     0.0245 * exact::pow(area.max(1e-3), 0.45)
 }
+
+/// Taille (m) du plus gros galet qu'une crue à pleins bords fait encore rouler sur une pente
+/// `slope` : seuil de Shields 0,045, pierre 2,65 fois plus lourde que l'eau.
+#[must_use]
+pub fn pebble(flow: f32, slope: f32) -> f32 {
+    (depth(flow) * slope / (1.65 * 0.045)).clamp(0.0005, 0.6)
+}

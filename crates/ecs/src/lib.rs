@@ -140,7 +140,9 @@ pub use light_meter::{LightMeter, LightProbeRequest, LightReading};
 pub use lights::{LampKind, PointLight, ReflectionProbe};
 pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
-pub use liquid_flow::{FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource};
+pub use liquid_flow::{
+    FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource, LiquidSurge,
+};
 pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     evaporation, saturation_pressure, wind_aloft,

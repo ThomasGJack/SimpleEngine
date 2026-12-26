@@ -4,6 +4,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::Terrain;
+use crate::river::net::{LiveWater, RiverBed};
 use crate::spline::{SplineKind, cumulative_lengths};
 use crate::terrain::ChunkCoord;
 
@@ -163,6 +164,54 @@ pub fn chunk_mesh_skirted(
     mesh
 }
 
+/// Ruban d'eau d'une rivière née du relief : sa largeur et son niveau changent à chaque point, et
+/// il tombe avec les cascades.
+fn river_ribbon(mesh: &mut TerrainMesh, points: &[[f32; 2]], bed: &RiverBed, spacing: f32) {
+    let line: Vec<Vec2> = points.iter().map(|p| Vec2::from(*p)).collect();
+    let lengths = cumulative_lengths(&line);
+    let mut last: Option<u32> = None;
+    // La partie calculée en jeu se dessine elle-même.
+    let shown = bed.live_from.map_or(line.len(), |k| k as usize + 1);
+    for (k, p) in line.iter().enumerate().take(shown) {
+        let (a, b) = (k.saturating_sub(1), (k + 1).min(line.len() - 1));
+        let along = (line[b] - line[a]).normalize_or(Vec2::X);
+        let half = bed.half_width(k).max(spacing * 0.6) + 0.4;
+        let side = Vec2::new(-along.y, along.x) * half;
+        let y = bed.water[k];
+        let drop = (bed.water[a] - bed.water[b]) / line[a].distance(line[b]).max(0.1);
+        let normal = Vec3::new(along.x * drop, 1.0, along.y * drop).normalize();
+        let v = lengths[k] / 16.0;
+        let at = mesh.push(Vec3::new(p.x - side.x, y, p.y - side.y), normal, [0.0, v]);
+        mesh.push(Vec3::new(p.x + side.x, y, p.y + side.y), normal, [1.0, v]);
+        if let Some(from) = last {
+            mesh.indices
+                .extend_from_slice(&[from, from + 1, at, from + 1, at + 1, at]);
+        }
+        last = Some(at);
+    }
+}
+
+/// Ce qui reste du rectangle `lo`–`hi` hors de l'eau calculée en jeu.
+fn outside(lo: Vec2, hi: Vec2, live: Option<LiveWater>) -> Vec<(Vec2, Vec2)> {
+    let Some(live) = live else {
+        return vec![(lo, hi)];
+    };
+    let (a, b) = (Vec2::from(live.min), Vec2::from(live.max));
+    if a.x >= hi.x || a.y >= hi.y || b.x <= lo.x || b.y <= lo.y {
+        return vec![(lo, hi)];
+    }
+    let (a, b) = (a.max(lo), b.min(hi));
+    [
+        (lo, Vec2::new(hi.x, a.y)),
+        (Vec2::new(lo.x, b.y), hi),
+        (Vec2::new(lo.x, a.y), Vec2::new(a.x, b.y)),
+        (Vec2::new(b.x, a.y), Vec2::new(hi.x, b.y)),
+    ]
+    .into_iter()
+    .filter(|(lo, hi)| (*hi - *lo).min_element() > 1e-3)
+    .collect()
+}
+
 /// Surface de l'eau en coordonnées monde : dalles au niveau de l'eau là où le sol est plus
 /// bas (lacs, mer), et rubans qui suivent le niveau de chaque rivière.
 #[must_use]
@@ -192,34 +241,24 @@ pub fn water_mesh(terrain: &Terrain) -> TerrainMesh {
             if !wet {
                 continue;
             }
-            let base = mesh.push(
-                Vec3::new(lo.x, wl, lo.y),
-                Vec3::Y,
-                [lo.x / 32.0, lo.y / 32.0],
-            );
-            mesh.push(
-                Vec3::new(hi.x, wl, lo.y),
-                Vec3::Y,
-                [hi.x / 32.0, lo.y / 32.0],
-            );
-            mesh.push(
-                Vec3::new(lo.x, wl, hi.y),
-                Vec3::Y,
-                [lo.x / 32.0, hi.y / 32.0],
-            );
-            mesh.push(
-                Vec3::new(hi.x, wl, hi.y),
-                Vec3::Y,
-                [hi.x / 32.0, hi.y / 32.0],
-            );
-            mesh.indices.extend_from_slice(&[
-                base,
-                base + 2,
-                base + 1,
-                base + 1,
-                base + 2,
-                base + 3,
-            ]);
+            for (lo, hi) in outside(lo, hi, terrain.live) {
+                let base = mesh.push(
+                    Vec3::new(lo.x, wl, lo.y),
+                    Vec3::Y,
+                    [lo.x / 32.0, lo.y / 32.0],
+                );
+                for (x, z) in [(hi.x, lo.y), (lo.x, hi.y), (hi.x, hi.y)] {
+                    mesh.push(Vec3::new(x, wl, z), Vec3::Y, [x / 32.0, z / 32.0]);
+                }
+                mesh.indices.extend_from_slice(&[
+                    base,
+                    base + 2,
+                    base + 1,
+                    base + 1,
+                    base + 2,
+                    base + 3,
+                ]);
+            }
         }
     }
     for river in terrain
@@ -227,6 +266,10 @@ pub fn water_mesh(terrain: &Terrain) -> TerrainMesh {
         .iter()
         .filter(|s| s.kind == SplineKind::River)
     {
+        if let Some(bed) = &river.bed {
+            river_ribbon(&mut mesh, &river.points, bed, h.spacing());
+            continue;
+        }
         let line = river.curve(4.0);
         if line.len() < 2 {
             continue;

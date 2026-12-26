@@ -38,11 +38,7 @@ const AROUND: [(isize, isize, f32); 8] = [
 ];
 
 /// Voisins de `at` dans une grille, avec leur distance en pas.
-pub(super) fn around(
-    at: usize,
-    cols: usize,
-    rows: usize,
-) -> impl Iterator<Item = (usize, f32)> {
+pub(super) fn around(at: usize, cols: usize, rows: usize) -> impl Iterator<Item = (usize, f32)> {
     let (i, j) = ((at % cols) as isize, (at / cols) as isize);
     AROUND.into_iter().filter_map(move |(di, dj, far)| {
         let (x, y) = (i + di, j + dj);
@@ -139,9 +135,7 @@ impl Drainage {
         loop {
             let up = around(at, map.cols(), map.rows())
                 .filter(|(n, _)| self.into[*n] as usize == at && *n != at)
-                .max_by(|a, b| {
-                    (self.area[a.0].total_cmp(&self.area[b.0])).then(b.0.cmp(&a.0))
-                });
+                .max_by(|a, b| (self.area[a.0].total_cmp(&self.area[b.0])).then(b.0.cmp(&a.0)));
             match up {
                 Some((next, _)) if self.area[next] >= least => {
                     path.push(next);

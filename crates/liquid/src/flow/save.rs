@@ -35,6 +35,9 @@ struct Saved {
     /// Grains sortis (m³).
     #[serde(default)]
     silt_gone: f64,
+    /// Accélération du sol quand la partie a été enregistrée.
+    #[serde(default)]
+    silt_hurry: f32,
     /// Carreaux mouillés : `zstd` puis base64.
     water: String,
 }
@@ -165,6 +168,7 @@ impl Serialize for FlowField {
                 .collect(),
             silt: pack_silt(&self.silt).map_err(serde::ser::Error::custom)?,
             silt_gone: self.silt.gone,
+            silt_hurry: self.silt.hurry,
             water: pack(self.grid()).map_err(serde::ser::Error::custom)?,
         }
         .serialize(serializer)
@@ -199,6 +203,7 @@ impl<'de> Deserialize<'de> for FlowField {
         let mut silt = unpack_silt(grid.depth.len(), &saved.silt)
             .map_err(|e| D::Error::custom(format!("grains enregistrés illisibles : {e}")))?;
         silt.gone = saved.silt_gone;
+        silt.hurry = saved.silt_hurry;
         let mut field = Self::restored(grid, saved.origin, saved.filled);
         field.silt = silt;
         Ok(field)

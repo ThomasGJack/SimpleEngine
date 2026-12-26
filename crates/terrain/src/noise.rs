@@ -30,7 +30,7 @@ pub fn hash_unit(x: i32, y: i32, seed: u32) -> f32 {
 fn gradient(ix: i32, iy: i32, seed: u32) -> Vec2 {
     // 16 directions régulières : pas de biais d'axe.
     let a = (hash2(ix, iy, seed) & 15) as f32 * (std::f32::consts::TAU / 16.0);
-    Vec2::new(a.cos(), a.sin())
+    Vec2::new(crate::exact::cos(a), crate::exact::sin(a))
 }
 
 fn fade(t: f32) -> f32 {

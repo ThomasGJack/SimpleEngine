@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::brush::{Brush, Falloff};
 use crate::layers::PaintRules;
+use crate::river::net::{Ledger, LiveWater, RiverWish, Rivers, Role};
 use crate::spline::{SplineKind, TerrainSpline, cumulative_lengths};
 use crate::{Cave, Heightmap, Layers, TerrainError, TerrainRecipe};
 
@@ -60,6 +61,8 @@ pub struct Terrain {
     pub caves: Vec<Cave>,
     /// Recette d'origine (si le terrain a été généré).
     pub recipe: Option<TerrainRecipe>,
+    /// Eau calculée en jeu : elle n'est plus dans le maillage du terrain.
+    pub live: Option<LiveWater>,
     /// Compteur de modifications (incrémenté à chaque sauvegarde).
     pub revision: u64,
 }
@@ -82,6 +85,7 @@ impl Terrain {
             splines: Vec::new(),
             caves: Vec::new(),
             recipe: None,
+            live: None,
             revision: 0,
         })
     }
@@ -151,6 +155,14 @@ impl Terrain {
         let mut surface = (ground < self.water_level).then_some(self.water_level);
         let p = Vec2::new(x, z);
         for s in self.splines.iter().filter(|s| s.kind == SplineKind::River) {
+            if let Some(bed) = &s.bed {
+                if let Some(level) = bed.water_at(&s.points, p)
+                    && level > ground
+                {
+                    surface = Some(surface.map_or(level, |w: f32| w.max(level)));
+                }
+                continue;
+            }
             if s.distance_to(p) > s.width * 0.5 + 1.0 {
                 continue;
             }
@@ -236,6 +248,151 @@ impl Terrain {
         let changed = spline.apply(&mut self.heights, Some(&mut self.layers), self.water_level)?;
         self.splines.push(spline);
         Ok(changed)
+    }
+
+    /// Trouve la rivière et ses affluents sur le relief, fait naître ses méandres, creuse son lit
+    /// et bâtit son delta. Remplace le réseau précédent.
+    ///
+    /// # Errors
+    /// Terrain trop petit ou trop plat pour porter une rivière.
+    pub fn add_rivers(&mut self, wish: &RiverWish) -> Result<Rivers, TerrainError> {
+        let rivers = self.dig_rivers(wish)?;
+        self.set_rivers(&rivers);
+        Ok(rivers)
+    }
+
+    /// Comme [`Self::add_rivers`], le relief seul.
+    pub(crate) fn dig_rivers(&mut self, wish: &RiverWish) -> Result<Rivers, TerrainError> {
+        let seed = wish.seed;
+        let mut rivers =
+            Rivers::found(&self.heights, self.water_level, wish.rain, wish.width, seed)?;
+        rivers.ripen(&self.heights, wish.age, seed);
+        rivers.add_falls(wish.falls as usize, wish.fall_height);
+        rivers.carve(&mut self.heights);
+        Ok(rivers)
+    }
+
+    /// Réseau de rivières du terrain, s'il en a un né du relief.
+    #[must_use]
+    pub fn rivers(&self) -> Option<Rivers> {
+        Rivers::from_splines(&self.splines, self.water_level)
+    }
+
+    /// Range `rivers` dans le terrain et repeint le sol.
+    pub fn set_rivers(&mut self, rivers: &Rivers) {
+        self.live = None;
+        self.splines.retain(|s| s.bed.is_none());
+        self.splines.splice(0..0, rivers.to_splines());
+        self.auto_paint();
+    }
+
+    /// Confie au calcul en jeu la rivière principale et ses bras, dès que son lit fait trois
+    /// cases de `cell` mètres. Renvoie le rectangle à couvrir et le point de départ.
+    ///
+    /// # Errors
+    /// Pas de rivière née du relief, ou lit trop étroit pour cette case.
+    pub fn make_live(&mut self, cell: f32) -> Result<(LiveWater, u32), TerrainError> {
+        let (low, high) = (
+            self.heights.origin(),
+            self.heights.origin() + self.heights.size(),
+        );
+        let mut from = None;
+        let (mut min, mut max) = (Vec2::MAX, Vec2::MIN);
+        let mut margin = 0.0f32;
+        for spline in &mut self.splines {
+            let Some(bed) = &mut spline.bed else { continue };
+            let start = match bed.role {
+                Role::Main => (0..bed.flows.len()).find(|k| bed.half_width(*k) * 2.0 >= cell * 3.0),
+                Role::Arm => Some(0),
+                _ => continue,
+            };
+            bed.live_from = start.map(|k| k as u32);
+            let Some(start) = start else { continue };
+            if bed.role == Role::Main {
+                from = bed.live_from;
+                // Place pour la crue, et pour les virages qui se déplacent.
+                margin = (spline.width * 6.0).max(cell * 16.0);
+            }
+            for p in &spline.points[start..] {
+                min = min.min(Vec2::from(*p));
+                max = max.max(Vec2::from(*p));
+            }
+        }
+        let from = from.ok_or_else(|| {
+            TerrainError::Invalid(format!(
+                "aucune rivière née du relief de plus de {:.1} m de large (trois cases de {cell} m) \
+                 : créer la rivière d'abord, ou prendre une case plus petite",
+                cell * 3.0
+            ))
+        })?;
+        // Calé sur les points de la carte : le sol de l'eau est celui du terrain.
+        let snap = |v: Vec2| ((v - low) / cell).round() * cell + low;
+        let live = LiveWater {
+            min: snap((min - margin).max(low + cell)).to_array(),
+            max: snap((max + margin).min(high - cell)).to_array(),
+        };
+        self.live = Some(live);
+        Ok((live, from))
+    }
+
+    /// Niveau de l'eau à verser au départ dans l'étendue calculée en jeu, par case : `size` cases
+    /// de `cell` mètres depuis `origin`. `NEG_INFINITY` au sec.
+    #[must_use]
+    pub fn live_water(&self, origin: Vec2, size: [u32; 2], cell: f32) -> Vec<f32> {
+        let [w, h] = size.map(|s| s as usize);
+        let sea = self.live.map_or(f32::NEG_INFINITY, |_| self.water_level);
+        let mut out = vec![sea; w * h];
+        let mut near = vec![f32::INFINITY; w * h];
+        for spline in &self.splines {
+            let Some(bed) = &spline.bed else { continue };
+            let Some(start) = bed.live_from else { continue };
+            for k in start as usize..spline.points.len().saturating_sub(1) {
+                let (a, b) = (
+                    Vec2::from(spline.points[k]),
+                    Vec2::from(spline.points[k + 1]),
+                );
+                let reach = bed.half_width(k) + cell;
+                let low = ((a.min(b) - reach - origin) / cell).max(Vec2::ZERO);
+                let high = ((a.max(b) + reach - origin) / cell).max(Vec2::ZERO);
+                for z in low.y as usize..(high.y as usize + 1).min(h) {
+                    for x in low.x as usize..(high.x as usize + 1).min(w) {
+                        let p = origin + Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * cell;
+                        let ab = b - a;
+                        let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                        let far = p.distance(a + ab * t);
+                        let at = z * w + x;
+                        if far <= reach && far < near[at] {
+                            near[at] = far;
+                            let level = bed.water[k] + (bed.water[k + 1] - bed.water[k]) * t;
+                            out[at] = level.max(sea);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Laisse passer `years` années sur les rivières et les versants.
+    ///
+    /// # Errors
+    /// Terrain sans rivière née du relief, durée hors de 1 à 100 000 ans.
+    pub fn age(&mut self, years: f32) -> Result<Ledger, TerrainError> {
+        if !(1.0..=100_000.0).contains(&years) {
+            return Err(TerrainError::Invalid(format!(
+                "durée de {years} ans invalide (de 1 à 100 000)"
+            )));
+        }
+        let Some(mut rivers) = self.rivers() else {
+            return Err(TerrainError::Invalid(
+                "ce terrain n'a pas de rivière née du relief : en créer une d'abord \
+                 (outil river_create ou relief « watershed »)"
+                    .into(),
+            ));
+        };
+        let ledger = rivers.advance(&mut self.heights, years);
+        self.set_rivers(&rivers);
+        Ok(ledger)
     }
 
     /// Ajoute une grotte et perce l'entrée dans le maillage. Renvoie le nombre

@@ -9,11 +9,11 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::drain::{Drainage, soften};
-use super::meander::{Channel, SCOUR, STEP};
+use super::meander::{Channel, Oxbow, SCOUR, STEP};
 use super::regime;
 use super::valley::smooth;
 use crate::noise::Fbm;
-use crate::spline::stamp_distances;
+use crate::spline::{SplineKind, TerrainSpline, stamp_distances};
 use crate::{Heightmap, TerrainError, exact};
 
 /// Part du débit à pleins bords qui coule un jour ordinaire.
@@ -35,6 +35,8 @@ pub enum Role {
     Branch,
     /// Un bras du delta.
     Arm,
+    /// Un bras mort : une boucle coupée, devenue lac.
+    Oxbow,
 }
 
 /// Une chute d'eau.
@@ -84,6 +86,36 @@ impl Ledger {
     }
 }
 
+/// La rivière demandée.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RiverWish {
+    /// Pluie, rapportée à une montagne humide ordinaire.
+    pub rain: f32,
+    /// Largeur voulue en bas (m) ; sans elle, c'est la pluie qui décide.
+    pub width: Option<f32>,
+    /// Âge des méandres, en temps que la rivière met à se déplacer de sa largeur.
+    pub age: f32,
+    /// Cascades.
+    pub falls: u32,
+    /// Hauteur d'une cascade (m).
+    pub fall_height: f32,
+    /// Graine.
+    pub seed: u32,
+}
+
+impl Default for RiverWish {
+    fn default() -> Self {
+        Self {
+            rain: 2.0,
+            width: None,
+            age: 7.0,
+            falls: 2,
+            fall_height: 9.0,
+            seed: 1,
+        }
+    }
+}
+
 /// Toutes les rivières d'un terrain, la principale d'abord.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rivers {
@@ -129,8 +161,7 @@ impl Channel {
             .map(|k| {
                 let flow = self.flows[k];
                 let depth = regime::depth(flow);
-                let water =
-                    regime::steady_depth(flow * USUAL, regime::width(flow), slope(self, k));
+                let water = regime::steady_depth(flow * USUAL, regime::width(flow), slope(self, k));
                 (self.levels[k] - depth + water.clamp(depth * 0.35, depth * 0.85)).max(sea)
             })
             .collect();
@@ -155,17 +186,17 @@ impl Channel {
     }
 
     /// Taille des galets du lit (m) au point `k` : la plus grosse que la crue fait encore rouler,
-    /// d'après la pente et la profondeur (Shields, seuil 0,045).
+    /// d'après la pente et la profondeur.
     #[must_use]
     pub fn pebble(&self, k: usize) -> f32 {
-        let depth = regime::depth(self.flows[k]);
-        (depth * slope(self, k) / (1.65 * 0.045)).clamp(0.0005, 0.6)
+        regime::pebble(self.flows[k], slope(self, k))
     }
 }
 
 impl Rivers {
     /// Suit l'eau sur `map` et en tire la rivière principale et ses affluents. `rain` multiplie
-    /// le débit de chaque km² ; `swell` ajoute un débit (m³/s) venu d'au-delà de la carte.
+    /// le débit de chaque km² ; `width`, si elle est donnée, le règle pour que la rivière fasse cette
+    /// largeur (m) en bas.
     ///
     /// # Errors
     /// Aucun bassin assez grand pour porter un ruisseau de la largeur d'une maille.
@@ -173,7 +204,7 @@ impl Rivers {
         map: &Heightmap,
         sea: f32,
         rain: f32,
-        swell: f32,
+        width: Option<f32>,
         seed: u32,
     ) -> Result<Self, TerrainError> {
         let (cols, rows) = (map.cols(), map.rows());
@@ -183,14 +214,19 @@ impl Rivers {
             i == 0 || j == 0 || i == cols - 1 || j == rows - 1
         };
         // La mer touche le bord de la carte ; un lac de montagne n'en est pas une.
-        let wet = heights.iter().enumerate().filter(|(at, h)| **h <= sea && border(*at));
+        let wet = heights
+            .iter()
+            .enumerate()
+            .filter(|(at, h)| **h <= sea && border(*at));
         let coast = wet.count() > (cols + rows) / 10;
         let net = Drainage::new(map, |at| {
-            if coast { heights[at] <= sea } else { border(at) }
+            if coast {
+                heights[at] <= sea
+            } else {
+                border(at)
+            }
         });
-        let runoff = regime::RUNOFF * rain;
         let finest = map.spacing() * 0.9;
-        let least = regime::flow_of(finest) / runoff * 1.0e6;
         let outlet = (0..heights.len())
             .filter(|at| {
                 let to = net.into[*at] as usize;
@@ -201,20 +237,24 @@ impl Rivers {
                 }
             })
             .max_by(|a, b| net.area[*a].total_cmp(&net.area[*b]).then(b.cmp(a)))
-            .filter(|at| net.area[*at] >= least)
-            .ok_or_else(|| {
-                let most = net.area.iter().fold(0.0f32, |m, a| m.max(*a));
-                TerrainError::Invalid(format!(
-                    "aucune rivière possible : le plus grand bassin fait {:.3} km², il en faut {:.3} \
+            .unwrap_or(0);
+        let most = net.area[outlet];
+        let runoff = width.map_or(regime::RUNOFF * rain, |w| {
+            regime::flow_of(w) / (most / 1.0e6)
+        });
+        let least = regime::flow_of(finest) / runoff * 1.0e6;
+        if most < least * 3.0 {
+            return Err(TerrainError::Invalid(format!(
+                "aucune rivière possible : le plus grand bassin fait {:.3} km², il en faut {:.3} \
                      pour un ruisseau de {finest:.1} m (agrandir le terrain, ajouter une montagne \
                      ou augmenter la pluie)",
-                    most / 1.0e6,
-                    least / 1.0e6
-                ))
-            })?;
+                most / 1.0e6,
+                least * 3.0 / 1.0e6
+            )));
+        }
         let mut on = vec![false; heights.len()];
         let main = net.trunk(map, outlet, least);
-        let mut list = vec![(Role::Main, Self::follow(map, &net, &main, runoff, swell, seed))];
+        let mut list = vec![(Role::Main, Self::follow(map, &net, &main, runoff, seed))];
         for at in &main {
             on[*at] = true;
         }
@@ -231,7 +271,7 @@ impl Rivers {
                 continue;
             }
             let seed = seed ^ head as u32;
-            let mut branch = Self::follow(map, &net, &path, runoff, 0.0, seed);
+            let mut branch = Self::follow(map, &net, &path, runoff, seed);
             let mouth = net.into[head] as usize;
             branch.line.push(map.sample_pos(mouth % cols, mouth / cols));
             branch.flows.push(branch.flow);
@@ -263,14 +303,7 @@ impl Rivers {
     }
 
     /// Lit qui suit les points `path` de la grille.
-    fn follow(
-        map: &Heightmap,
-        net: &Drainage,
-        path: &[usize],
-        runoff: f32,
-        swell: f32,
-        seed: u32,
-    ) -> Channel {
+    fn follow(map: &Heightmap, net: &Drainage, path: &[usize], runoff: f32, seed: u32) -> Channel {
         let cols = map.cols();
         let raw: Vec<Vec2> = path
             .iter()
@@ -282,7 +315,7 @@ impl Rivers {
             .iter()
             .map(|at| {
                 most = most.max(net.area[*at] / 1.0e6);
-                most * runoff + swell
+                most * runoff
             })
             .collect();
         let end = flows.last().copied().unwrap_or(1.0);
@@ -477,7 +510,7 @@ impl Rivers {
         let flow = main.flow;
         let fan = |turn: f32, share: f32| {
             let count = 14;
-            let head = Vec2::from_angle(turn).rotate(out);
+            let head = Vec2::new(exact::cos(turn), exact::sin(turn)).rotate(out);
             (0..=count)
                 .map(|n| {
                     let t = n as f32 / count as f32;
@@ -526,7 +559,9 @@ impl Rivers {
         let main = self.main();
         let pace = regime::wandering(main.area);
         // Assez court pour que le lit suivant touche encore le précédent.
-        let rounds = (years * pace / (main.width() * 0.4)).ceil().clamp(1.0, 400.0);
+        let rounds = (years * pace / (main.width() * 0.4))
+            .ceil()
+            .clamp(1.0, 400.0);
         let span = years / rounds;
         let mut wet = self.dig(map, &mut ledger);
         for _ in 0..rounds as usize {
@@ -599,7 +634,9 @@ impl Ground<()> {
             line: main.line.clone(),
             holds: rivers.holds(map),
             edge: Rivers::inside(map, width * 3.0),
-            shore: rivers.delta.map(|d| (Vec2::from(d.apex), Vec2::from(d.out))),
+            shore: rivers
+                .delta
+                .map(|d| (Vec2::from(d.apex), Vec2::from(d.out))),
             width,
             soil: Fbm {
                 seed: 0x50a1,
@@ -759,8 +796,13 @@ fn section(
                 1.0
             };
             mine.push(at);
-            let bed = level - depth * flat * lean * pool;
-            if role == Role::Main && !wet[at] { bed } else { bed.min(h) }
+            // Entre deux échantillons d'un torrent, le fond monte d'un demi-pas de pente.
+            let bed = level - depth * flat * lean * pool - steep[k].min(1.0) * finest;
+            if role == Role::Main && !wet[at] {
+                bed
+            } else {
+                bed.min(h)
+            }
         } else {
             let e = d - half;
             // Terre d'un côté, roche de l'autre : la gorge tient presque debout.
@@ -953,5 +995,192 @@ fn creep(map: &mut Heightmap, wet: &[bool], years: f32, sea: f32, ledger: &mut L
                 }
             }
         }
+    }
+}
+
+fn thousandth(v: f32) -> f32 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// Lit enregistré avec le terrain : tout ce qu'il faut pour le dessiner et le faire vieillir.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RiverBed {
+    /// Rôle dans le réseau.
+    pub role: Role,
+    /// Bassin (km²).
+    pub area: f32,
+    /// Débit à pleins bords (m³/s) à chaque point.
+    pub flows: Vec<f32>,
+    /// Niveau à pleins bords (m) à chaque point.
+    pub levels: Vec<f32>,
+    /// Niveau de l'eau un jour ordinaire (m) à chaque point.
+    pub water: Vec<f32>,
+    /// Années depuis la création (rivière principale) ou depuis la coupure (bras mort).
+    #[serde(default)]
+    pub years: f32,
+    /// Delta de la rivière principale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<Delta>,
+    /// À partir de ce point, l'eau est calculée en jeu (`LiquidFlow`) : elle n'est plus dans le
+    /// maillage du terrain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_from: Option<u32>,
+}
+
+/// Rectangle du monde où l'eau est calculée en jeu.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveWater {
+    /// Coin le plus petit (x, z).
+    pub min: [f32; 2],
+    /// Coin le plus grand (x, z).
+    pub max: [f32; 2],
+}
+
+impl RiverBed {
+    /// Vérifie que chaque point a ses valeurs.
+    ///
+    /// # Errors
+    /// Listes de longueurs différentes, ou valeur infinie.
+    pub fn validate(&self, points: usize) -> Result<(), TerrainError> {
+        for (what, list) in [
+            ("flows", &self.flows),
+            ("levels", &self.levels),
+            ("water", &self.water),
+        ] {
+            if list.len() != points {
+                return Err(TerrainError::Invalid(format!(
+                    "lit de rivière : {} valeurs dans « {what} » pour {points} points",
+                    list.len()
+                )));
+            }
+            if let Some(bad) = list.iter().find(|v| !v.is_finite()) {
+                return Err(TerrainError::Invalid(format!(
+                    "lit de rivière : valeur {bad} invalide dans « {what} »"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Demi-largeur du lit (m) au point `k`.
+    #[must_use]
+    pub fn half_width(&self, k: usize) -> f32 {
+        regime::width(self.flows.get(k).copied().unwrap_or(0.0)) * 0.5
+    }
+
+    /// Eau au point `p` : le lit le plus proche de `points`, s'il passe là.
+    #[must_use]
+    pub fn water_at(&self, points: &[[f32; 2]], p: Vec2) -> Option<f32> {
+        let mut best: Option<(f32, f32)> = None;
+        for (k, w) in points.windows(2).enumerate() {
+            let (a, b) = (Vec2::from(w[0]), Vec2::from(w[1]));
+            let half = self.half_width(k).max(self.half_width(k + 1)) + 0.5;
+            let low = a.min(b) - half;
+            let high = a.max(b) + half;
+            if p.x < low.x || p.y < low.y || p.x > high.x || p.y > high.y {
+                continue;
+            }
+            let ab = b - a;
+            let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            let far = p.distance(a + ab * t);
+            if far <= half && best.is_none_or(|(d, _)| far < d) {
+                let (x, y) = (*self.water.get(k)?, *self.water.get(k + 1)?);
+                best = Some((far, x + (y - x) * t));
+            }
+        }
+        best.map(|(_, level)| level)
+    }
+}
+
+impl Rivers {
+    /// Écrit le réseau sous forme de rivières de terrain.
+    #[must_use]
+    pub fn to_splines(&self) -> Vec<TerrainSpline> {
+        let write = |role: Role, channel: &Channel, water: &[f32], years: f32| TerrainSpline {
+            kind: SplineKind::River,
+            points: channel
+                .line
+                .iter()
+                .map(|p| [thousandth(p.x), thousandth(p.y)])
+                .collect(),
+            width: channel.width().max(0.6),
+            depth: regime::depth(channel.flow).max(0.2),
+            water_levels: Vec::new(),
+            bed: Some(RiverBed {
+                role,
+                area: channel.area,
+                flows: channel.flows.iter().map(|v| thousandth(*v)).collect(),
+                levels: channel.levels.iter().map(|v| thousandth(*v)).collect(),
+                water: water.iter().map(|v| thousandth(*v)).collect(),
+                years,
+                delta: self.delta.filter(|_| role == Role::Main),
+                live_from: None,
+            }),
+        };
+        let mut out: Vec<TerrainSpline> = self
+            .list
+            .iter()
+            .map(|(role, c)| write(*role, c, &c.usual_water(self.sea), self.years))
+            .collect();
+        let main = self.main();
+        let depth = regime::depth(main.flow);
+        for bow in &main.oxbows {
+            let mut lake = Channel::new(&bow.line, main.flow, main.area);
+            let level = resample(&bow.line, &main.line, |k| main.levels[k])
+                .into_iter()
+                .fold(f32::INFINITY, f32::min);
+            lake.levels.fill(level);
+            let water = vec![(level - depth * 0.35).max(self.sea); lake.line.len()];
+            out.push(write(Role::Oxbow, &lake, &water, bow.age));
+        }
+        out
+    }
+
+    /// Relit le réseau enregistré dans les rivières d'un terrain. `None` s'il n'y en a pas.
+    #[must_use]
+    pub fn from_splines(splines: &[TerrainSpline], sea: f32) -> Option<Self> {
+        let mut rivers = Self {
+            list: Vec::new(),
+            sea,
+            delta: None,
+            years: 0.0,
+        };
+        let mut bows = Vec::new();
+        for spline in splines {
+            let Some(bed) = &spline.bed else { continue };
+            let line: Vec<Vec2> = spline.points.iter().map(|p| Vec2::from(*p)).collect();
+            if bed.validate(line.len()).is_err() || line.len() < 4 {
+                continue;
+            }
+            if bed.role == Role::Oxbow {
+                bows.push(Oxbow {
+                    line,
+                    age: bed.years,
+                });
+                continue;
+            }
+            let channel = Channel {
+                flow: bed.flows.last().copied().unwrap_or(1.0),
+                flows: bed.flows.clone(),
+                levels: bed.levels.clone(),
+                area: bed.area,
+                oxbows: Vec::new(),
+                line,
+            };
+            if bed.role == Role::Main {
+                rivers.delta = bed.delta;
+                rivers.years = bed.years;
+                rivers.list.insert(0, (bed.role, channel));
+            } else {
+                rivers.list.push((bed.role, channel));
+            }
+        }
+        if rivers.list.first()?.0 != Role::Main {
+            return None;
+        }
+        rivers.list[0].1.oxbows = bows;
+        Some(rivers)
     }
 }

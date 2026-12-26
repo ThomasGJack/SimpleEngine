@@ -33,7 +33,7 @@ impl Default for ErosionSettings {
 /// vers les voisins plus bas. Double tampon : le résultat ne dépend pas de l'ordre.
 pub fn thermal(map: &mut Heightmap, iterations: u32, talus_angle: f32) {
     let (cols, rows) = (map.cols(), map.rows());
-    let talus = talus_angle.to_radians().tan() * map.spacing();
+    let talus = crate::exact::tan(talus_angle.to_radians()) * map.spacing();
     let mut delta = vec![0.0f32; cols * rows];
     for _ in 0..iterations {
         delta.fill(0.0);
