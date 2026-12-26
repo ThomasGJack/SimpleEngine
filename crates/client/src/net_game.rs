@@ -2177,6 +2177,9 @@ impl NetApp {
             io.after_ticks(world);
         }
         let ui = self.game_ui.as_mut()?;
+        if let Some(io) = &mut self.io {
+            ui.use_touch(&io.take_touched());
+        }
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
         self.cursor_moved = false;
@@ -2244,6 +2247,9 @@ impl NetApp {
         let player = session.net.player();
         if let Some(player) = player.and_then(|id| session.net.mirror_entity(id)) {
             world.insert_resource(crate::game_ui::LocalPlayer(player));
+        }
+        if let Some(io) = &mut self.io {
+            ui.use_touch(&io.take_touched());
         }
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);

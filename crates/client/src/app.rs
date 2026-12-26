@@ -2139,6 +2139,7 @@ impl App {
             return false;
         };
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
+        ui.use_touch(&self.game_io.take_touched());
         let events = ui.frame(
             &mut self.engine.world,
             &self.engine.registry,

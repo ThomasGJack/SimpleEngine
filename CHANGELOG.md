@@ -9,6 +9,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Ajouté
 - **Un nouveau jeu de course : la Coupe Cévenne.** Six breaks, deux tours, 2,5 km de route de montagne, un volant à conduite réaliste. `cargo run --release -p client -- --project demos/circuit-cevenne`.
 - **L'herbe suit les pentes et s'arrête au bord des routes.** `GrassField` accepte une carte du sol (`ground` : une image qui donne la hauteur et la place de l'herbe). Rien n'est calculé là où rien ne pousse.
+- **Le bouton « Pause » d'un téléphone ouvre le menu.** Un bouton tactile relié à `Pad:Start` (ou à un autre bouton des menus) parle aussi aux écrans du jeu, sans action à ajouter dans `input.toml`.
 - **Des rivales de toutes les couleurs avec un seul modèle.** Dans un jeu de voiture, `paint: true` repeint aussi les voitures de l'ordinateur, sans toucher aux vitres ni aux pneus.
 - **Un vrai moteur sous chaque capot.** Toute voiture a son moteur, de 1 à 12 cylindres, en ligne, en V, à plat ou électrique, avec sa boîte, son différentiel, son échappement et ses roulements : il suffit d'ouvrir le capot. Chaque pièce bouge selon le calcul de la voiture, avec le bon nombre de dents et le bon ordre d'allumage. Capot fermé, rien n'est calculé.
 - **Voir à travers une voiture** : transparence, coupe, vue éclatée avec le nom de chaque pièce en 13 langues, chemin du couple allumé, ralenti. « Montre le moteur en vue éclatée, puis passe la troisième au ralenti » suffit (`vehicle_mechanics`, `vehicle.show_mechanics` en Luau, section **Mécanique** de l'atelier).
