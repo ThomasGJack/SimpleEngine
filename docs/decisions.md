@@ -3329,4 +3329,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Un seul rayon d'ombre par rebond, partagé entre soleil, lampes et objets lumineux | Essayé, retiré | RTX, rue / verre / extérieur / salle des lampes : 11,8 / 9,4 / 3,5 / 9,5 ms contre 10,9 / 8,4 / 3,5 / 8,5 |
 | Globe de la lampe cherché d'abord ; roulette sur le reflet des vitres | Essayés en ultra, retirés | Aucun gain au-delà du bruit de mesure (0,25 ms). Le premier reste utile en « haute », dont le programme est différent |
 | Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
+| Moyenne des images à l'anticrénelage | Arrondie au hasard, juste en moyenne, avant d'être rangée en 16 bits | La carte graphique arrondit toujours dans le même sens : une vue immobile de la pièce à fenêtre perdait 1,3 % de sa lumière (conteneur) |
+| Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
+| Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
