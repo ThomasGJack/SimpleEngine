@@ -226,3 +226,25 @@ fn mouse_and_keys_are_those_of_the_player() {
     assert_eq!(game.shown(key), UiValue::Text("Espace".into()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Phase 175 : le bouton « Régler pour mon PC » demande la cadence choisie, puis l'arrêt ;
+/// « Rétablir par défaut » oublie aussi ce qui a été trouvé.
+#[test]
+fn the_tuning_button_asks_for_the_chosen_frame_rate() {
+    let dir = project("reglage");
+    let mut game = Game::start(&dir);
+    game.world
+        .get_resource_or_insert_with(se_ecs::AutoTune::default)
+        .hosted = true;
+    let tune = |game: &Game| game.world.resource::<se_ecs::AutoTune>().clone();
+    game.set("options.graphics", "fps", UiValue::Text("144".into()));
+    game.click("options.graphics", "tune");
+    assert_eq!(tune(&game).wanted.unwrap().fps, 144.0);
+    assert!(!tune(&game).stop);
+    game.click("options.graphics", "tune");
+    assert!(tune(&game).stop);
+    assert!(!tune(&game).forget);
+    game.click("options.graphics", "defaults");
+    assert!(tune(&game).forget);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -18,11 +18,31 @@ use crate::view3d::{SceneModels, player_blur, project_light, with_offscreen_view
 
 /// Images d'un pas de marche : les premières servent à remplir l'historique.
 const WARM_UP: u32 = 8;
-const WALK: u32 = 24;
-/// Images à l'arrêt avant de juger.
-const STAND: u32 = 12;
-/// Images d'une vérification.
-const LONG: u32 = 120;
+/// Images de chaque essai.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Pace {
+    /// Pas de marche.
+    walk: u32,
+    /// À l'arrêt, avant de juger.
+    stand: u32,
+    /// D'une vérification.
+    long: u32,
+}
+
+/// Assez d'images pour que la lumière et l'anticrénelage se posent.
+const USUAL: Pace = Pace {
+    walk: 24,
+    stand: 12,
+    long: 120,
+};
+/// Machine très lente : la recherche doit finir.
+const SHORT: Pace = Pace {
+    walk: 12,
+    stand: 6,
+    long: 24,
+};
+/// Temps d'une image de l'ultra à partir duquel les essais raccourcissent (ms).
+const SLOW: f32 = 60.0;
 /// Durée d'une image dans le monde mesuré (s).
 const DT: f32 = 1.0 / 60.0;
 /// Vitesse de côté (m/s) et rotation (rad/s) : un joueur qui marche en regardant autour de lui.
@@ -94,6 +114,9 @@ pub struct Bench {
     /// `None` : la caméra de la scène.
     pub views: Vec<Option<TuneView>>,
     targets: Vec<Arc<Target>>,
+    pace: Pace,
+    /// Temps de l'ultra dans la vue la plus lourde.
+    pub ultra: Times,
     /// Le jeu dessine avec le programme de lumière taillé pour la scène.
     pub fitted: bool,
 }
@@ -185,17 +208,18 @@ impl Series {
 fn walk_and_stand(
     r: &mut OffscreenRenderer,
     frame: &Frame3d<'_>,
+    pace: Pace,
 ) -> Result<(ImageData, ImageData, Times), RenderError> {
     let mut f = frame.clone();
     let mut series = Series::new();
-    f.camera = on_path(&frame.camera, WALK as f32 * DT);
+    f.camera = on_path(&frame.camera, pace.walk as f32 * DT);
     f.continuous = false;
     r.draw_3d(&f)?;
     f.continuous = true;
-    for i in (1..WALK).rev() {
+    for i in (1..pace.walk).rev() {
         f.camera = on_path(&frame.camera, i as f32 * DT);
         f.time = frame.time;
-        if i + WARM_UP > WALK {
+        if i + WARM_UP > pace.walk {
             r.draw_3d(&f)?;
             r.gpu().wait_idle()?;
         } else {
@@ -204,7 +228,7 @@ fn walk_and_stand(
     }
     f.camera = frame.camera;
     let moving = r.render_3d(&f)?;
-    for _ in 0..STAND {
+    for _ in 0..pace.stand {
         series.draw(r, &f)?;
     }
     let still = r.render_3d(&f)?;
@@ -213,7 +237,7 @@ fn walk_and_stand(
 
 /// Écart type de la luminosité d'une image, sur un pixel sur 64.
 fn contrast(image: &ImageData) -> f32 {
-    let light: Vec<f32> = (image.rgba().chunks_exact(4).step_by(64))
+    let light: Vec<f32> = (image.rgba().as_chunks::<4>().0.iter().step_by(64))
         .map(|p| f32::from(p[0]) * 0.3 + f32::from(p[1]) * 0.6 + f32::from(p[2]) * 0.1)
         .collect();
     let count = light.len().max(1) as f32;
@@ -288,6 +312,8 @@ impl Bench {
             views: views.iter().copied().map(Some).collect(),
             targets: Vec::new(),
             fitted,
+            pace: USUAL,
+            ultra: Times::default(),
         };
         if bench.views.is_empty() {
             // Le premier rendu charge aussi les modèles et les shaders.
@@ -309,14 +335,29 @@ impl Bench {
         let blur = player_blur(&stage.engine.world);
         let mut kept = Vec::new();
         for view in std::mem::take(&mut bench.views) {
-            let (moving, still) = stage.with_frame(size, view, |r, f| {
+            let first = kept.is_empty();
+            let mut pace = bench.pace;
+            let (moving, still, times) = stage.with_frame(size, view, |r, f| {
                 r.renderer_3d()?.fit_light_now = fitted;
                 let mut f = f.clone();
                 f.post = trial_post(ultra.clone(), &f.post, &blur);
-                walk_and_stand(r, &f).map(|(moving, still, _)| (moving, still))
+                if first {
+                    let mut one = Series::new();
+                    for _ in 0..3 {
+                        one.draw(r, &f)?;
+                    }
+                    if one.times(typical).frame() > SLOW {
+                        pace = SHORT;
+                    }
+                }
+                walk_and_stand(r, &f, pace)
             })?;
+            bench.pace = pace;
             if views.is_empty() && !kept.is_empty() && contrast(&still) < EMPTY {
                 continue;
+            }
+            if times.frame() > bench.ultra.frame() {
+                bench.ultra = times;
             }
             let compare = CompareSettings::default();
             bench.targets.push(Arc::new(Target {
@@ -343,12 +384,13 @@ impl Bench {
         let (Some(at), Some(target)) = (self.views.get(view), self.targets.get(view)) else {
             return Err(format!("point de vue {view} absent"));
         };
+        let pace = self.pace;
         let post = space.post(choice);
         let blur = player_blur(&stage.engine.world);
         let (moving, still, times) = stage.with_frame(self.size, *at, |r, f| {
             let mut f = f.clone();
             f.post = trial_post(post, &f.post, &blur);
-            walk_and_stand(r, &f)
+            walk_and_stand(r, &f, pace)
         })?;
         let target = target.clone();
         let gap = std::thread::spawn(move || {
@@ -377,6 +419,7 @@ impl Bench {
         view: usize,
     ) -> Result<Times, String> {
         let at = self.views.get(view).copied().flatten();
+        let pace = self.pace;
         let post = space.post(choice);
         let blur = player_blur(&stage.engine.world);
         stage.with_frame(self.size, at, |r, f| {
@@ -387,7 +430,7 @@ impl Bench {
             f.continuous = false;
             r.draw_3d(&f)?;
             f.continuous = true;
-            for i in 0..WARM_UP + LONG {
+            for i in 0..WARM_UP + pace.long {
                 // Aller et retour devant la scène.
                 f.camera = on_path(&end, (i as f32 * DT * 2.0).sin() * 0.25);
                 if i < WARM_UP {

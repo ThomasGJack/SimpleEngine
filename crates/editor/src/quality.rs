@@ -110,8 +110,8 @@ impl EditorState {
             tune.scene = scene;
         }
         let was = self.tuner.running();
-        let tuner = &mut self.tuner;
-        at_game_quality(&mut self.engine, |engine| tuner.step(engine, None));
+        let (tuner, size) = (&mut self.tuner, self.tune_size);
+        at_game_quality(&mut self.engine, |engine| tuner.step(engine, size));
         if was && !self.tuner.running() {
             let report =
                 (self.engine.world.get_resource::<AutoTune>()).and_then(|t| t.report.clone());

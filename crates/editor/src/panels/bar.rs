@@ -836,20 +836,6 @@ fn search_button(ui: &mut Ui) -> egui::Response {
     response.on_hover_text("Commandes, objets, panneaux et fichiers")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn toasts_are_short_and_name_the_file() {
-        let path = std::env::temp_dir().join("scenes").join("niveau1.sescene");
-        let text = format!("scène sauvegardée : {}", path.display());
-        assert!(celebrated(&text));
-        assert_eq!(toast_text(&text), "Scène sauvegardée : niveau1");
-        assert_eq!(toast_text("rien à annuler\nsuite"), "Rien à annuler");
-    }
-}
-
 /// Phase 175 : lance le réglage automatique, montre son avancement puis son résultat.
 fn tune_controls(ui: &mut Ui, state: &mut EditorState) {
     let muted = |text: String| RichText::new(text).color(color::muted()).small();
@@ -858,7 +844,7 @@ fn tune_controls(ui: &mut Ui, state: &mut EditorState) {
     if tune.busy() {
         let progress = tune.running.clone().unwrap_or_default();
         ui.add(egui::ProgressBar::new(progress.done).show_percentage());
-        if ui.button("Arrêter").clicked() {
+        if ui.button("Arrêter le réglage").clicked() {
             tune.stop = true;
         }
         ui.ctx().request_repaint();
@@ -900,5 +886,19 @@ fn tune_controls(ui: &mut Ui, state: &mut EditorState) {
             ui.label(muted(e.clone()));
         }
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toasts_are_short_and_name_the_file() {
+        let path = std::env::temp_dir().join("scenes").join("niveau1.sescene");
+        let text = format!("scène sauvegardée : {}", path.display());
+        assert!(celebrated(&text));
+        assert_eq!(toast_text(&text), "Scène sauvegardée : niveau1");
+        assert_eq!(toast_text("rien à annuler\nsuite"), "Rien à annuler");
     }
 }

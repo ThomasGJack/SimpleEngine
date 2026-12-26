@@ -3462,6 +3462,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Le joueur | Son préréglage passe devant les réglages trouvés. Lancer le réglage automatique oublie ses choix de préréglage, d'échelle, d'ombres et de distance ; « Rétablir par défaut » oublie les réglages trouvés | Le dernier geste gagne |
 | Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
 | Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
+| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 au lieu de 120 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
 | Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
 | Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
 | Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |

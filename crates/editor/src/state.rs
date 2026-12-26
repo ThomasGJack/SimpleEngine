@@ -190,6 +190,9 @@ pub struct EditorState {
     capturer: Box<Capturer>,
     /// Phase 175 : réglage automatique des graphismes.
     pub(crate) tuner: AutoTuner,
+    /// Taille de l'image mesurée par le réglage automatique, si la demande n'en dit rien ;
+    /// `None` : 1920 × 1080.
+    pub tune_size: Option<(u32, u32)>,
     /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
     build_seen: u64,
     /// Dernier déploiement (bouton « Déployer » ou outil `deploy_server`) déjà annoncé.
@@ -400,6 +403,7 @@ impl EditorState {
             script_log_seq: 0,
             capturer: Box::new(Capturer::new(assets_root.clone(), TextureFilter::Nearest)),
             tuner,
+            tune_size: None,
             build_seen: 0,
             deploy_seen: 0,
             assets_root,

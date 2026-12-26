@@ -177,6 +177,7 @@ type Answer = Result<Vec<Point>, String>;
 struct Remote {
     asks: Sender<Ask>,
     answers: Receiver<Answer>,
+    ultra: Point,
     end: Instant,
     /// Temps passé et choix mesurés.
     spent: (Duration, usize),
@@ -191,6 +192,10 @@ impl Remote {
 }
 
 impl Meter for Remote {
+    fn ultra(&self) -> Point {
+        self.ultra
+    }
+
     fn measure(&mut self, choices: &[Choice]) -> Result<Vec<Point>, Stopped> {
         let started = Instant::now();
         let points = self.ask(Ask::Measure(choices.to_vec()))?;
@@ -498,11 +503,11 @@ impl AutoTuner {
                 "sur un téléphone, la qualité s'adapte déjà toute seule pendant la partie".into(),
             );
         }
-        if (self.drawing.as_ref()).is_none_or(|(r, _)| r.size() != run.size) {
-            let renderer = OffscreenRenderer::new(run.size.0, run.size.1)
-                .map_err(|e| format!("mesure impossible : {e}"))?;
-            self.drawing = Some((Box::new(renderer), SceneModels::new(self.assets.clone())));
-        }
+        // Un rendu neuf par scène : rien de la précédente ne reste en mémoire.
+        self.drawing = None;
+        let renderer = OffscreenRenderer::new(run.size.0, run.size.1)
+            .map_err(|e| format!("mesure impossible : {e}"))?;
+        self.drawing = Some((Box::new(renderer), SceneModels::new(self.assets.clone())));
         if let Some((renderer, models)) = self.drawing.as_mut() {
             let scene = SceneRun::open((renderer, models), engine, &self.assets, run, next)?;
             run.scene = Some(Box::new(scene));
@@ -614,6 +619,10 @@ impl SceneRun {
         let mut remote = Remote {
             asks,
             answers: answered,
+            ultra: Point {
+                ms: bench.ultra.frame(),
+                gap: 0.0,
+            },
             end: started + Duration::from_secs_f32(run.request.seconds),
             spent: (Duration::ZERO, 0),
         };

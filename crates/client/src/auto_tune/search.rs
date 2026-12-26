@@ -45,6 +45,9 @@ pub struct Stopped(pub String);
 
 /// Ce qui mesure.
 pub trait Meter {
+    /// Mesure de l'ultra, connue d'avance : c'est elle qui sert de référence.
+    fn ultra(&self) -> Point;
+
     /// Mesure chaque choix.
     ///
     /// # Errors
@@ -203,10 +206,12 @@ pub fn search(
     known: Option<Choice>,
 ) -> Result<Found, Stopped> {
     let mut log = Log { seen: Vec::new() };
-    let mut first: Vec<Choice> = (0..4).map(|i| space.preset(i)).collect();
+    let ultra = meter.ultra();
+    log.seen.push((space.preset(0), ultra));
+    let mut first: Vec<Choice> = (1..4).map(|i| space.preset(i)).collect();
     first.extend(known);
     let points = log.measure(meter, &first)?;
-    let &[ultra, high, medium, low, ..] = points.as_slice() else {
+    let &[high, medium, low, ..] = points.as_slice() else {
         return Err(Stopped("préréglages non mesurés".to_owned()));
     };
     let presets = [ultra, high, medium, low];
@@ -372,6 +377,11 @@ mod tests {
     }
 
     impl Meter for Fake<'_> {
+        fn ultra(&self) -> Point {
+            let mut copy = Fake { ..*self };
+            copy.point(&self.space.preset(0))
+        }
+
         fn measure(&mut self, choices: &[Choice]) -> Result<Vec<Point>, Stopped> {
             self.left = self.left.saturating_sub(choices.len());
             Ok(choices.iter().map(|c| self.point(c)).collect())
