@@ -38,7 +38,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [109. Tutoriels et aide aux débutants](#--phase-109--tutoriels-et-aide-aux-débutants) | Un débutant doit suivre le tutoriel jusqu'à un petit jeu, sans aide. |
 | [124. Image finale](#--phase-124--image-finale) | Vérifier la sortie HDR sur un vrai écran. |
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
-| [147. Builds mobiles](#--phase-147--builds-mobiles) | Mesurer sur un vrai téléphone Android. iOS viendra après. |
+| [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
 | [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Lumière « ultra » 1,7 fois moins chère sur la RTX 5070 Ti. Retrouver la justesse de la pièce à fenêtre, un peu moins bonne qu'avant. |
 | [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
@@ -518,7 +518,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** Android puis iOS, depuis `sebuild` et le bouton « Build » ; iOS demande un Mac et un compte développeur Apple.
 - **Validé si :** le Pong et une scène 3D tournent à 30 FPS ou plus sur un téléphone Android réel.
 - **Fait (Android) :** `.apk` signé depuis `sebuild`, le bouton « Build Android » et le MCP, commandes tactiles, mise en arrière-plan, textures de téléphone.
-- **Reste :** mesure sur un téléphone réel (critère de validation), iOS, format `.aab` de Google Play, client en ligne et mods sur téléphone.
+- **Critère rempli (2026-12-26) :** Galaxy S22 (Exynos, Android 16), 3 minutes par jeu, sans plantage : Pong 59 FPS, Circuit 42 (minimum 34), Arène 53 (minimum 40), en qualité « bas ». Chargement 3D de 21 et 26 s, 1,2 Go au plus.
+- **Reste :** iOS (la phase reste ouverte pour lui), chauffe du téléphone (Circuit passe de 46 à 39 FPS en 3 minutes), format `.aab` de Google Play, client en ligne et mods sur téléphone.
 
 ## Bloc AM — Véhicules
 
