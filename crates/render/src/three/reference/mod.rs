@@ -372,7 +372,18 @@ pub(crate) struct ReferenceTracer {
 
 /// Source du path tracer avec les formules communes au rendu temps réel.
 fn trace_source(reuse: bool) -> String {
-    se_shader::compose(include_str!("trace.wgsl"), None)
+    // ESSAI 173 : `SE_TRACE` lit le shader sur le disque, `SE_ESSAI` active des pistes.
+    let mut text = std::env::var("SE_TRACE")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_else(|| include_str!("trace.wgsl").to_owned());
+    for word in std::env::var("SE_ESSAI").unwrap_or_default().split(',') {
+        text = text.replace(
+            &format!("const TRY_{}: bool = false;", word.to_uppercase()),
+            &format!("const TRY_{}: bool = true;", word.to_uppercase()),
+        );
+    }
+    se_shader::compose(&text, None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)

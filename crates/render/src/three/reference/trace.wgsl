@@ -101,6 +101,11 @@ struct Instance {
 //#kept
 
 const PI: f32 = 3.14159265;
+// ESSAI 173 : pistes à départager, mises à vrai par `SE_ESSAI` (voir `trace_source`).
+const TRY_CASE: bool = false;
+const TRY_CLEAR: bool = false;
+const TRY_MIRROR: bool = false;
+const TRY_NOLIGHT: bool = false;
 const FAR: f32 = 100000.0;
 const MASK_OPAQUE: u32 = 1u;
 const MASK_TRANSPARENT: u32 = 2u;
@@ -550,6 +555,11 @@ fn fresnel_dielectric(cos_i: f32, eta: f32) -> f32 {
 // Part de lumière qui arrive de la source, à travers le verre et l'alpha (en ligne droite :
 // exact pour une vitre plane, sans les caustiques d'un verre courbe).
 fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
+    // Le plus souvent, rien du tout sur le trajet : un rayon le dit, au lieu d'un pour les objets
+    // opaques puis d'un autre pour le verre.
+    if TRY_CLEAR && params.scene.w != 0u && !blocked(origin, dir, t_max, MASK_OPAQUE | MASK_TRANSPARENT) {
+        return vec3<f32>(1.0);
+    }
     if blocked(origin, dir, t_max, MASK_OPAQUE) {
         return vec3<f32>(0.0);
     }
@@ -593,6 +603,14 @@ const LAMP_CASE: f32 = 0.3;
 // Comme `transmittance` jusqu'à une lampe, sans l'objet fermé qui la contient : vu d'elle, il montre
 // d'abord l'envers d'une face. Même règle que les cartes d'ombre, qui ne dessinent pas l'envers.
 fn lamp_transmittance(origin: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec3<f32> {
+    if TRY_CASE {
+        // L'objet qui contient la lampe d'abord, par un rayon très court, puis un seul long trajet.
+        let shell = trace_ray(origin + dir * dist, -dir, min(LAMP_CASE, dist), MASK_OPAQUE);
+        if !shell.found || surface_point(shell.instance, shell.triangle, shell.barycentrics, -dir).front {
+            return transmittance(origin, dir, dist);
+        }
+        return transmittance(origin, dir, dist - shell.t * 1.001 - 1e-4);
+    }
     let light = transmittance(origin, dir, dist);
     if any(light > vec3<f32>(0.0)) {
         return light;
@@ -1256,6 +1274,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     found.usable = false;
     // Reflet d'une vitre vue par la caméra, suivi après ce qu'on voit au travers.
     var mirror_waits = false;
+    // Vrai pendant qu'il est suivi.
+    var mirror_turn = false;
     var mirror_origin = vec3<f32>(0.0);
     var mirror_dir = vec3<f32>(0.0);
     var mirror_through = vec3<f32>(0.0);
@@ -1577,8 +1597,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 break;
             }
             // Roulette russe : les chemins faibles s'arrêtent, les autres compensent.
-            if bounce >= 3u {
-                let keep = clamp(strongest, 0.05, 0.98);
+            // Le reflet d'une vitre n'apporte souvent que quelques centièmes de la lumière du pixel : ses
+            // rebonds sont joués à pile ou face plus tôt.
+            let faint = TRY_MIRROR && mirror_turn && strongest < 0.25;
+            if bounce >= 3u || faint {
+                let keep = clamp(select(strongest, strongest * 4.0, faint), select(0.05, 0.25, faint), 0.98);
                 if rand() > keep {
                     break;
                 }
@@ -1603,6 +1626,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             break;
         }
         mirror_waits = false;
+        mirror_turn = true;
         origin = mirror_origin;
         dir = mirror_dir;
         through = mirror_through;
@@ -1860,6 +1884,9 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
         return;
     }
     skip_alpha = true;
+    if TRY_NOLIGHT {
+        return;
+    }
     let lit = turn > 0u;
     surface_only = !lit;
     sight = select(MASK_ALL, MASK_TRANSPARENT, is_sky(id));
