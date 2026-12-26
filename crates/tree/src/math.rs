@@ -66,6 +66,12 @@ pub(crate) fn scramble(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// Rang tiré parmi `count` pour le `n`-ième objet d'une liste, le même sur toutes les machines.
+#[must_use]
+pub fn pick(n: u64, count: usize) -> usize {
+    (scramble(n) % count.max(1) as u64) as usize
+}
+
 /// Suite de nombres au hasard (SplitMix64).
 #[derive(Debug, Clone)]
 pub(crate) struct Dice(u64);

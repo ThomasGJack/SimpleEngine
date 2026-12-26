@@ -346,6 +346,7 @@ fn all_services() -> &'static [ServiceDef] {
         all.extend(crate::lives::services());
         all.extend(crate::crowd::services());
         all.extend(crate::seasons::services());
+        all.extend(crate::trees::services());
         all
     })
 }

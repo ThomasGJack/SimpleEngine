@@ -34,7 +34,7 @@ pub(crate) fn parts(
     };
     let mut wood = Part::new("neige", [0.86, 0.89, 0.93], 0.72);
     wood.thin = 0.0;
-    let near = detail != Detail::Mass;
+    let near = !detail.seeded();
     let thinnest = if near {
         [0.006, 0.02, 0.05, 0.1][usize::from(detail.step())]
     } else {
@@ -91,7 +91,10 @@ pub(crate) fn parts(
             out.push(cushions(cards, mask, (depth, detail), &open));
         }
         (true, _) => {}
-        (false, _) => out.push(flakes(growth, cards, &open)),
+        (false, _) => {
+            let most = if detail == Detail::Mass { 420 } else { 110 };
+            out.push(flakes(growth, cards, most, &open));
+        }
     }
     out
 }
@@ -214,11 +217,11 @@ fn blanket(mask: &Picture) -> Picture {
 }
 
 /// Version légère : une tache blanche au-dessus d'une touffe sur deux.
-fn flakes(growth: &Growth, cards: &[Card], open: &dyn Fn(Vec3) -> f32) -> Part {
+fn flakes(growth: &Growth, cards: &[Card], most: usize, open: &dyn Fn(Vec3) -> f32) -> Part {
     let mut part = Part::new("neige", [0.86, 0.89, 0.93], 0.8);
-    let step = cards.len().div_ceil(420).max(1);
+    let step = cards.len().div_ceil(most).max(1);
     let amount = smooth(0.0, 12.0, growth.recipe.snow);
-    let size = growth.height * 0.045 * amount;
+    let size = growth.height * 0.045 * amount * (420.0 / most as f32).sqrt();
     for card in cards.iter().step_by(step) {
         let s = size * open(card.base);
         let start = part.vertices.len() as u32;

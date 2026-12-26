@@ -63,6 +63,7 @@ se_populate.workspace = true
 se_patine.workspace = true
 se_proc.workspace = true
 se_terrain.workspace = true
+se_tree.workspace = true
 se_building.workspace = true
 se_trials.workspace = true
 se_vehicle.workspace = true

@@ -114,10 +114,17 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 fn drawable(asset: &str) -> bool {
     let lower = asset.to_lowercase();
-    asset.starts_with('@') || lower.ends_with(".glb") || lower.ends_with(".png")
+    asset.starts_with('@')
+        || [".glb", ".png", ".setree"]
+            .iter()
+            .any(|e| lower.ends_with(e))
 }
 
 fn draw(asset: &str, path: &Path) -> Option<ColorImage> {
+    if let Some(shape) = se_look::tree_shape(asset, || std::fs::read_to_string(path)) {
+        // Les couleurs par sommet suffisent à une vignette.
+        return draw_model(&se_look::tree_model(&shape.ok()?, se_tree::Detail::Mass, asset).ok()?);
+    }
     if asset.starts_with('@') {
         return draw_model(&ModelData::builtin(asset)?);
     }

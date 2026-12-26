@@ -58,6 +58,15 @@ pub struct Shape {
     pub piece: Piece,
 }
 
+impl From<Recipe> for Shape {
+    fn from(recipe: Recipe) -> Self {
+        Self {
+            recipe,
+            piece: Piece::Whole,
+        }
+    }
+}
+
 impl Shape {
     /// Nom du modèle, qui suffit à le redessiner sur n'importe quelle machine.
     #[must_use]
@@ -74,12 +83,16 @@ impl Shape {
         format!("{MODEL_PREFIX}{text}")
     }
 
-    /// Relit un nom de modèle ; `None` si ce n'est pas celui d'un arbre.
+    /// Relit un nom de modèle, ou une phrase (`@pousse:un vieux sapin enneigé`) ; `None` si ce
+    /// n'est pas celui d'un arbre.
     ///
     /// # Errors
     /// Arbre illisible ou valeur hors limites.
     pub fn from_model(name: &str) -> Option<Result<Self, TreeError>> {
         let text = name.strip_prefix(MODEL_PREFIX)?;
+        if !text.starts_with('{') {
+            return Some(Recipe::from_phrase(text, None).map(Self::from));
+        }
         let shape = serde_json::from_str::<Self>(text)
             .map_err(|e| TreeError::Unreadable(e.to_string()))
             .and_then(|shape| shape.recipe.validate().map(|()| shape));
@@ -364,5 +377,81 @@ pub(crate) fn rings(growth: &Growth) -> Picture {
         width: SIDE,
         height: SIDE,
         rgba,
+    }
+}
+
+/// Tronçon de bois, du plus gros bout au plus fin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bone {
+    /// Gros bout (m, dans le repère du morceau).
+    pub from: Vec3,
+    /// Petit bout.
+    pub to: Vec3,
+    /// Rayon moyen (m).
+    pub radius: f32,
+}
+
+impl Growth {
+    /// Squelette simple du morceau, pour les chocs : le tronc en `trunk` tronçons au plus, puis
+    /// ses `limbs` plus grosses branches.
+    #[must_use]
+    pub fn bones(&self, trunk: usize, limbs: usize) -> Vec<Bone> {
+        let origin = self.cut.origin;
+        let bone = |a: u32, b: u32| {
+            let (a, b) = (self.nodes[a as usize], self.nodes[b as usize]);
+            Bone {
+                from: a.at - origin,
+                to: b.at - origin,
+                radius: (a.radius + b.radius) * 0.5,
+            }
+        };
+        let stem: Vec<u32> = (self.trunk_nodes().into_iter())
+            .filter(|n| self.cut.shows(*n))
+            .collect();
+        let step = stem.len().saturating_sub(1).div_ceil(trunk.max(1)).max(1);
+        let mut out: Vec<Bone> = (0..stem.len().saturating_sub(1))
+            .step_by(step)
+            .map(|i| bone(stem[i], stem[(i + step).min(stem.len() - 1)]))
+            .collect();
+        // Une branche se suit par son plus gros rameau.
+        let mut thickest: Vec<Option<u32>> = vec![None; self.nodes.len()];
+        let mut starts = Vec::new();
+        for (n, node) in self.nodes.iter().enumerate().skip(1) {
+            let n = n as u32;
+            if node.trunk || node.parent == ROOT || !self.cut.shows(n) {
+                continue;
+            }
+            if self.nodes[node.parent as usize].trunk {
+                starts.push(n);
+                continue;
+            }
+            let slot = &mut thickest[node.parent as usize];
+            if slot.is_none_or(|k| self.nodes[k as usize].radius < node.radius) {
+                *slot = Some(n);
+            }
+        }
+        let mut branches: Vec<Bone> = (starts.into_iter())
+            .map(|start| {
+                let mut end = start;
+                while let Some(next) = thickest[end as usize] {
+                    // Le bout, trop fin, plie au lieu de porter.
+                    if self.nodes[next as usize].radius < 0.012 {
+                        break;
+                    }
+                    end = next;
+                }
+                bone(self.nodes[start as usize].parent, end)
+            })
+            .filter(|b| b.from.distance(b.to) > 0.3)
+            .collect();
+        let size = |b: &Bone| b.radius * b.from.distance(b.to);
+        branches.sort_by(|a, b| size(b).total_cmp(&size(a)));
+        branches.truncate(limbs);
+        for branch in &mut branches {
+            // Le pied de la branche a le rayon du tronc : seul celui du bois compte.
+            branch.radius = branch.radius.min(self.trunk * 0.25);
+        }
+        out.extend(branches);
+        out
     }
 }

@@ -22,6 +22,8 @@ pub enum Detail {
     Step(u8),
     /// Semé par milliers : quelques milliers de triangles, couleurs par sommet.
     Mass,
+    /// Le même, plus loin : quelques centaines de triangles.
+    MassFar,
 }
 
 /// Niveaux entre l'arbre complet et le plus simple.
@@ -32,8 +34,13 @@ impl Detail {
     pub(crate) fn step(self) -> u8 {
         match self {
             Self::Step(n) => n.min(STEPS),
-            Self::Near | Self::Mass => 0,
+            Self::Near | Self::Mass | Self::MassFar => 0,
         }
+    }
+
+    /// Arbre semé : couleurs par sommet, sans images.
+    pub(crate) fn seeded(self) -> bool {
+        matches!(self, Self::Mass | Self::MassFar)
     }
 
     /// Un rameau gardé sur combien ; `slender` : hauteur de l'arbre en longueurs de rameau. Sur un
@@ -128,6 +135,8 @@ impl Part {
 pub struct Sway {
     /// Point fixe (m).
     pub pivot: Vec3,
+    /// Tronçon du tronc.
+    pub trunk: bool,
     /// Articulation qui la porte, d'indice inférieur.
     pub parent: Option<u32>,
     /// Vers le bout de la branche.
@@ -258,7 +267,7 @@ impl Growth {
         let nodes = &self.nodes;
         let count = nodes.len();
         let mut joint = vec![0u32; count];
-        if detail == Detail::Mass || count < 4 {
+        if detail.seeded() || count < 4 {
             return (vec![self.sway_of(0, None, self.height, 0.0)], joint);
         }
         // Surface de feuilles portée par chaque nœud (m²), et distance à la plus lointaine.
@@ -302,6 +311,17 @@ impl Growth {
                 sway.push(self.sway_of(n, Some(from), reach[n], area[n]));
             }
         }
+        // Le tronc plie un peu à chaque tronçon et balance d'un seul mouvement.
+        let whole = sway[0].pulse;
+        let section = self.height / TRUNK as f32;
+        for part in &mut sway {
+            if part.parent.is_none() || part.trunk {
+                let r = part.radius;
+                let inertia = std::f32::consts::PI * r * r * r * r / 4.0;
+                part.stiffness = self.kind.stiffness * 1e9 * inertia / section;
+                part.pulse = whole;
+            }
+        }
         (sway, joint)
     }
 
@@ -320,6 +340,7 @@ impl Growth {
         let inertia = std::f32::consts::PI * r * r * r * r / 4.0;
         let stiffness = 3.0 * self.kind.stiffness * 1e9 * inertia / length * 0.35;
         Sway {
+            trunk: node.trunk,
             pivot: from,
             parent,
             axis: unit(node.at - from, Vec3::Y),
@@ -338,7 +359,7 @@ impl Growth {
     }
 
     fn wood(&self, detail: Detail, joints: &[u32]) -> Vec<Part> {
-        let near = detail != Detail::Mass;
+        let near = !detail.seeded();
         let step = usize::from(detail.step());
         let kind = self.kind;
         let middle: [f32; 3] =
@@ -367,21 +388,26 @@ impl Growth {
             };
             limits[step].min(self.trunk * 0.2)
         } else {
-            (self.trunk * 0.09).max(0.012)
+            let part = if detail == Detail::Mass { 0.09 } else { 0.2 };
+            (self.trunk * part).max(0.012)
         };
         for chain in chains(&self.nodes) {
             let first = self.nodes[chain[usize::from(chain.len() > 1)] as usize];
             if first.radius < thinnest {
                 continue;
             }
-            let skip = if near { [1, 2, 3, 4][step] } else { 4 };
+            let skip = match detail {
+                Detail::Mass => 4,
+                Detail::MassFar => 12,
+                _ => [1, 2, 3, 4][step],
+            };
             let last = chain.len() - 1;
             let kept: Vec<u32> = chain
                 .iter()
                 .enumerate()
                 .filter(|(i, n)| {
                     let node = self.nodes[**n as usize];
-                    let foot = node.trunk && *i < 6 && !near;
+                    let foot = node.trunk && *i < 6 && detail == Detail::Mass;
                     *i == 0
                         || *i == last
                         || self.cut.holds(**n)
@@ -410,14 +436,14 @@ impl Growth {
             return;
         }
         let r = first.radius;
-        let near = detail != Detail::Mass;
+        let near = !detail.seeded();
         let sides: u32 = match (near, r) {
             (true, r) if r > 0.12 => 24,
             (true, r) if r > 0.05 => 12,
             (true, r) if r > 0.02 => 7,
             (true, r) if r > 0.007 => 4,
             (true, _) => 3,
-            (false, _) if first.trunk => 6,
+            (false, _) if first.trunk && detail == Detail::Mass => 6,
             (false, _) => 3,
         };
         let sides = (sides >> detail.step()).max(3);

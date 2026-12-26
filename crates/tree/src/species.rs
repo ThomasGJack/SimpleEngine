@@ -365,7 +365,7 @@ pub const TREES: [TreeKind; 9] = [
         bark_colors: [[0.10, 0.098, 0.088], [0.23, 0.225, 0.205]],
         density: 970.0,
         stiffness: 7.6,
-        matter: "spruce",
+        matter: "fir",
         hp: 80,
         wood: 9,
         ..SPRUCE
@@ -434,7 +434,7 @@ pub const TREES: [TreeKind; 9] = [
         bark_colors: [[0.10, 0.085, 0.065], [0.29, 0.255, 0.205]],
         density: 900.0,
         stiffness: 6.0,
-        matter: "palm",
+        matter: "bamboo",
         hp: 60,
         wood: 5,
         regrow_ticks: 6_000,

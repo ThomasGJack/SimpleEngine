@@ -1,5 +1,7 @@
-//! Catalogue : coûts des pièces, meubles (empreinte au sol), espèces de plantes et
-//! d'arbres. Données en dur pour l'instant (un `.seres` de jeu pourra les surcharger).
+//! Catalogue : coûts des pièces, meubles (empreinte au sol), espèces de plantes.
+//! Les arbres sont dans `se_tree`. Données en dur pour l'instant (un `.seres` de jeu pourra les surcharger).
+
+use se_tree::TreeKind;
 
 use crate::components::PieceKind;
 
@@ -169,49 +171,15 @@ pub fn plant_ids() -> String {
     PLANTS.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")
 }
 
-/// Espèce d'arbre.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TreeSpec {
-    /// Identifiant.
-    pub id: &'static str,
-    /// Points de vie.
-    pub hp: u32,
-    /// Bois obtenu en l'abattant.
-    pub wood: u32,
-    /// Ticks pour qu'une souche redevienne un arbre.
-    pub regrow_ticks: u64,
-}
-
-/// Arbres connus.
-pub const TREES: [TreeSpec; 3] = [
-    TreeSpec {
-        id: "chene",
-        hp: 100,
-        wood: 12,
-        regrow_ticks: 12_000,
-    },
-    TreeSpec {
-        id: "pin",
-        hp: 75,
-        wood: 8,
-        regrow_ticks: 6_000,
-    },
-    TreeSpec {
-        id: "bouleau",
-        hp: 50,
-        wood: 5,
-        regrow_ticks: 3_000,
-    },
-];
-
-/// Arbre `id`.
+/// Arbre `id` de la liste commune ([`se_tree::TREES`]) ; les anciens noms (`chene`, `pin`,
+/// `bouleau`) restent compris.
 #[must_use]
-pub fn tree(id: &str) -> Option<&'static TreeSpec> {
-    TREES.iter().find(|t| t.id == id)
+pub fn tree(id: &str) -> Option<&'static TreeKind> {
+    se_tree::tree(id)
 }
 
 /// Liste des arbres connus.
 #[must_use]
 pub fn tree_ids() -> String {
-    TREES.iter().map(|t| t.id).collect::<Vec<_>>().join(", ")
+    se_tree::names()
 }

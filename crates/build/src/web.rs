@@ -188,9 +188,10 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
 
 /// Extensions téléchargées par le navigateur : images, modèles 3D, terrains, sons, écrans et
 /// polices.
-pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
+pub const WEB_ASSET_EXTENSIONS: [&str; 9] = [
     "png",
     "glb",
+    "setree",
     "seterrain",
     "serelief",
     "ogg",

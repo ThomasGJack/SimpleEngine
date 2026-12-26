@@ -35,6 +35,7 @@ mod rp;
 mod seasons;
 mod service;
 mod survival;
+mod trees;
 mod tx;
 
 pub use craft::{CraftJob, Crafting, CraftingStation, STATION_RANGE, craft_system, craftable};
@@ -94,9 +95,13 @@ pub use survival::{
     ConsumableDef, Creature, CreatureDef, CreatureSpawner, Crop, CropDef, DayCycle, REACH,
     ResourceNode, ResourceNodeDef, Vitals, survival_system,
 };
+pub use trees::{
+    BLOW, Blow, FallingSnow, GrownTree, Struck, TreeStage, TreeStore, strike as strike_tree,
+    tree_of, trees_system,
+};
 pub use tx::{EntityIndex, GameComponent, Pending, Staged, Tx, find_entity, publish, staged};
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use se_core::Engine;
 use se_ecs::resource::Resource;
@@ -174,6 +179,8 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<LifeMemory>(registry)?;
     reg::<LifePlace>(registry)?;
     reg::<Town>(registry)?;
+    reg::<GrownTree>(registry)?;
+    reg::<FallingSnow>(registry)?;
     lives::link(registry);
     seasons::link(registry);
     link_entities(registry);
@@ -239,6 +246,10 @@ pub fn install(
     register_gameplay_components(&mut engine.registry)?;
     se_senses::register_senses_components(&mut engine.registry)?;
     se_brain::talk::ecs::register_talk_components(&mut engine.registry)?;
+    // Les ressources sont dans `assets/resources` ; les arbres `.setree`, dans `assets`.
+    engine.world.insert_resource(TreeStore::new(
+        (config.data_root.parent()).map_or_else(PathBuf::new, Path::to_path_buf),
+    ));
     let mut data = GameData::new(config.data_root);
     let mut errors: Vec<GameplayError> = data.merge_builtin().err().into_iter().collect();
     errors.extend(data.load_all());
@@ -261,6 +272,11 @@ pub fn install(
     });
     hooks.reset("saisons", |world, _| {
         world.insert_resource(se_seasons::SeasonStats::default());
+    });
+    hooks.reset("arbres", |world, _| {
+        let cursor =
+            (world.get_resource::<se_anim::AnimEvents>()).map_or(0, se_anim::AnimEvents::last_seq);
+        world.insert_resource(trees::TreeBlows { cursor });
     });
     hooks.reset("vies de PNJ", |world, _| {
         world.insert_resource(lives::LivesCursor::default());
@@ -291,5 +307,6 @@ pub fn install(
         )
             .chain(),
     );
+    engine.add_fixed_systems(trees_system);
     Ok(errors)
 }

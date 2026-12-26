@@ -11,7 +11,9 @@ fn main() -> Result<(), se_tree::TreeError> {
         "un palmier",
     ] {
         let growth = Recipe::from_phrase(phrase, Some(1))?.grow()?;
-        let details = (0..=STEPS).map(Detail::Step).chain([Detail::Mass]);
+        let details = (0..=STEPS)
+            .map(Detail::Step)
+            .chain([Detail::Mass, Detail::MassFar]);
         for detail in details {
             let mesh = growth.mesh(detail);
             let parts: Vec<_> = (mesh.parts.iter())

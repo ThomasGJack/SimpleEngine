@@ -31,6 +31,8 @@ use crate::session::{DrawEntity, WebScene};
 
 /// Hauteur visible en 2D (m), comme le client PC.
 const VIEW_HEIGHT: f32 = 14.0;
+/// Finesse d'un arbre dans la page : la silhouette du proche, quatre fois moins de triangles.
+const WEB_TREE: se_tree::Detail = se_tree::Detail::Step(1);
 /// Côté d'un repère (m).
 const MARKER_SIZE: f32 = 0.9;
 /// Caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus, comme le client PC.
@@ -139,7 +141,10 @@ impl Assets {
             Some(Slot::Ready(id)) => Some(*id),
             Some(_) => None,
             None => {
-                if let Some(data) = ModelData::builtin(path) {
+                // Un arbre `@pousse:` se fait ici ; un fichier `.setree` se télécharge d'abord.
+                let grown = se_tree::Shape::from_model(path)
+                    .and_then(|shape| se_look::tree_model(&shape.ok()?, WEB_TREE, path).ok());
+                if let Some(data) = grown.or_else(|| ModelData::builtin(path)) {
                     let slot = three
                         .load_model(gpu, &data)
                         .map_or(Slot::Failed, Slot::Ready);
@@ -582,7 +587,12 @@ impl Renderer {
                     let Some(Ok(three)) = self.three.as_mut() else {
                         continue;
                     };
-                    let loaded = ModelData::from_glb_bytes(&bytes, &path).and_then(|mut data| {
+                    let text = || String::from_utf8(bytes.clone()).map_err(std::io::Error::other);
+                    let read = match se_look::tree_shape(&path, text) {
+                        Some(shape) => shape.and_then(|s| se_look::tree_model(&s, WEB_TREE, &path)),
+                        None => ModelData::from_glb_bytes(&bytes, &path),
+                    };
+                    let loaded = read.and_then(|mut data| {
                         let mut turning = (Vec::new(), Vec::new());
                         for (blades, part) in se_look::take_blades(&bytes, &mut data) {
                             turning.1.push(three.load_model(&self.gpu, &part)?);

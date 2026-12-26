@@ -241,7 +241,7 @@ pub enum TreeState {
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tree {
-    /// Espèce (voir `catalog::TREES`).
+    /// Espèce (voir `se_tree::TREES`).
     pub species: String,
     /// Position X (m).
     pub x: f32,

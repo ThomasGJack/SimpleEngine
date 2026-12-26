@@ -1,43 +1,145 @@
 //! Un arbre de `se_tree` en modèle du moteur de rendu (phase 178).
 
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
     AlphaMode, DetailVertex, ImageData, LodLevel, MaterialData, MaterialMaps, MeshData, ModelData,
     NodeData, RenderError, Skeleton, SkinData, SkinVertex, TextureMap, Vertex3d,
 };
-use se_tree::{Detail, Part, Picture, STEPS, Shape, TreeMesh};
+use se_tree::{
+    Detail, EXTENSION, Part, Picture, Recipe, STEPS, Season, Shape, Sway, TreeError, TreeMesh,
+};
 
 /// Teinte la plus vive d'un sommet : au-dessus de 1, elle perdrait sa nuance ; la matière porte
 /// donc le surplus, le même à tous les niveaux de détail.
 const BRIGHTEST: f32 = 1.6;
+
+/// Arbres différents d'une même famille dans une forêt, si rien n'est demandé.
+pub const TREE_VARIANTS: u32 = 8;
+
+/// Branches des arbres déjà chargés, par nom de modèle.
+static SWAYS: LazyLock<Mutex<HashMap<String, Arc<[Sway]>>>> = LazyLock::new(Mutex::default);
+
+fn remember(origin: &str, sway: Arc<[Sway]>) {
+    let mut known = SWAYS.lock().unwrap_or_else(PoisonError::into_inner);
+    if sway.len() > 1 {
+        known.insert(origin.to_owned(), sway);
+    } else {
+        known.remove(origin);
+    }
+}
+
+/// Branches qui bougent d'un arbre déjà chargé, par le nom ou le chemin de son modèle.
+#[must_use]
+pub fn tree_sway(origin: &str) -> Option<Arc<[Sway]>> {
+    let known = SWAYS.lock().unwrap_or_else(PoisonError::into_inner);
+    known.get(origin).cloned()
+}
+
+/// `true` si `path` désigne un arbre : un fichier `.setree` ou un nom `@pousse:…`.
+#[must_use]
+pub fn is_tree(path: &str) -> bool {
+    path.starts_with(se_tree::MODEL_PREFIX)
+        || Path::new(path)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+}
+
+fn wrong(origin: &str, error: &TreeError) -> RenderError {
+    RenderError::Model {
+        origin: origin.to_owned(),
+        message: error.to_string(),
+    }
+}
+
+/// Arbre désigné par `path`, sans le dessiner ; `text` : contenu du fichier `.setree`, que l'on ne
+/// lit que s'il en faut un. `None` si `path` n'est pas un arbre.
+///
+/// # Errors
+/// Fichier absent ou arbre invalide.
+pub fn tree_shape(
+    path: &str,
+    text: impl FnOnce() -> std::io::Result<String>,
+) -> Option<Result<Shape, RenderError>> {
+    if let Some(named) = Shape::from_model(path) {
+        return Some(named.map_err(|e| wrong(path, &e)));
+    }
+    if !is_tree(path) {
+        return None;
+    }
+    let read = text().map_err(|e| TreeError::Unreadable(e.to_string()));
+    let recipe = read.and_then(|t| Recipe::from_json(&t));
+    Some(recipe.map(Shape::from).map_err(|e| wrong(path, &e)))
+}
+
+/// Les `count` arbres légers d'une même famille, pour en semer des milliers. `living` : garde les
+/// fleurs et les fruits que la saison de la plantation montre ou cache ; sinon, seulement ceux de
+/// la saison de l'arbre.
+///
+/// # Errors
+/// Recette invalide.
+pub fn tree_family(shape: &Shape, count: u32, living: bool) -> Result<Vec<ModelData>, RenderError> {
+    let kin: Vec<Shape> = (0..count.max(1))
+        .map(|n| Shape {
+            recipe: shape.recipe.variant(n),
+            piece: shape.piece,
+        })
+        .collect();
+    se_core::par_map(&kin, 1, |_, one| {
+        let mut model = tree_model(one, Detail::Mass, &one.model())?;
+        if !living {
+            let season = one.recipe.season;
+            let kept = |m: &MeshData| match m.name.as_str() {
+                "fleurs" => season == Season::Spring,
+                "fruits" => matches!(season, Season::Summer | Season::Autumn),
+                _ => true,
+            };
+            model.meshes.retain(kept);
+            for level in &mut model.lods {
+                level.meshes.retain(kept);
+            }
+        }
+        Ok(model)
+    })
+    .into_iter()
+    .collect()
+}
 
 /// Modèle de l'arbre, ou du morceau d'arbre, décrit par `shape`. `origin` : son fichier ou sa phrase, pour les messages.
 ///
 /// # Errors
 /// Recette invalide.
 pub fn tree_model(shape: &Shape, detail: Detail, origin: &str) -> Result<ModelData, RenderError> {
-    let growth = shape.grow().map_err(|e| RenderError::Model {
-        origin: origin.to_owned(),
-        message: e.to_string(),
-    })?;
-    let mut model = tree_mesh_model(growth.mesh(detail), origin)?;
-    if detail == Detail::Near {
-        model.lods = (1..=STEPS)
-            .map(|step| LodLevel {
-                error: growth.step_error(step),
-                meshes: (growth.mesh(Detail::Step(step)).parts.into_iter())
-                    .filter_map(|part| {
-                        // Même matière que l'arbre complet : son image, sa découpe, ses teintes.
-                        let same = |m: &MaterialData| {
-                            m.name == part.name && (m.maps.alpha != AlphaMode::Plain) == part.cut
-                        };
-                        let material = model.materials.iter().position(same)?;
-                        Some(part_mesh(part, material, model.is_skinned()))
-                    })
-                    .collect(),
-            })
-            .collect();
-    }
+    let growth = shape.grow().map_err(|e| wrong(origin, &e))?;
+    let mesh = growth.mesh(detail);
+    let sway: Arc<[Sway]> = mesh.sway.clone().into();
+    let mut model = tree_mesh_model(mesh, origin)?;
+    let levels: Vec<(Detail, f32)> = match detail {
+        Detail::Near => (1..=STEPS)
+            .map(|step| (Detail::Step(step), growth.step_error(step)))
+            .collect(),
+        Detail::Mass => vec![(Detail::MassFar, growth.height * 0.02)],
+        _ => Vec::new(),
+    };
+    model.lods = (levels.into_iter())
+        .map(|(detail, error)| LodLevel {
+            error,
+            meshes: (growth.mesh(detail).parts.into_iter())
+                .filter_map(|part| {
+                    // Même matière que l'arbre complet : son image, sa découpe, ses teintes.
+                    let same = |m: &MaterialData| {
+                        m.name == part.name && (m.maps.alpha != AlphaMode::Plain) == part.cut
+                    };
+                    let material = model.materials.iter().position(same)?;
+                    Some(part_mesh(part, material, model.is_skinned()))
+                })
+                .collect(),
+        })
+        .collect();
+    remember(origin, sway);
     Ok(model)
 }
 

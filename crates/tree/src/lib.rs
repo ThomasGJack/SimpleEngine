@@ -18,6 +18,7 @@ mod species;
 
 pub use cut::{MODEL_PREFIX, Piece, Shape};
 pub use grow::{Growth, Node};
+pub use math::pick;
 pub use mesh::{Detail, Part, Picture, STEPS, Sway, TreeMesh, Vertex};
 pub use recipe::{EXTENSION, Recipe, Season, TreeError, VERSION};
 pub use species::{Bark, Habit, Leaf, Size, TREES, TreeKind, names, tree};

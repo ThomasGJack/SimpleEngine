@@ -267,7 +267,7 @@ impl AssetKind {
         }
         let (_, extension) = asset.rsplit_once('.')?;
         Some(match extension.to_ascii_lowercase().as_str() {
-            "glb" => Self::Model,
+            "glb" | "setree" => Self::Model,
             "png" => Self::Image,
             "seprefab" => Self::Prefab,
             "ogg" | "wav" => Self::Sound,
