@@ -110,6 +110,7 @@ fn run_with(
             me,
             message: "",
             hold,
+            live: &BTreeMap::new(),
             stop,
             progress,
         },
@@ -280,8 +281,12 @@ fn les_changements_passent_dans_les_deux_sens() {
     sync(&p.a, &p.thomas, "Thomas");
     assert_eq!(p.a.all(), p.b.all());
     assert!(p.b.0.join("assets/Grand.glb").exists());
-    // Un dossier vidé chez l'un disparaît chez l'autre.
+    // Un dossier vidé chez l'un disparaît chez l'autre, une fois passé le moment où ce fichier
+    // tout juste changé reste à Léa.
     p.a.remove("scripts/nouveau.luau");
+    let o = sync(&p.a, &p.thomas, "Thomas");
+    assert!(o.kept_here[0].why.contains("lea"), "{o:?}");
+    p.lab.team().advance_clock(121);
     sync(&p.a, &p.thomas, "Thomas");
     sync(&p.b, &p.lea, "Léa");
     assert!(!p.b.0.join("scripts").exists());
@@ -568,6 +573,7 @@ fn rien_n_est_jamais_ecrase() {
             me: "Léa",
             message: "",
             hold: &BTreeSet::new(),
+            live: &BTreeMap::new(),
             stop: &AtomicBool::new(false),
             progress: &|_| {},
         },

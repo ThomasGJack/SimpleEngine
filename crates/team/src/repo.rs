@@ -311,6 +311,14 @@ impl Drop for Sending<'_> {
 
 type Repos = BTreeMap<String, Repo>;
 
+/// Fichiers d'une version, et s'ils existent encore après elle.
+fn touched_paths(changes: &BTreeMap<String, Option<FileRef>>) -> Vec<(String, bool)> {
+    changes
+        .iter()
+        .map(|(path, now)| (path.clone(), now.is_some()))
+        .collect()
+}
+
 impl Team {
     pub(crate) fn repos(&self) -> MutexGuard<'_, Repos> {
         self.repos.lock().unwrap_or_else(PoisonError::into_inner)
@@ -347,9 +355,11 @@ impl Team {
         let mut repos = self.repos();
         let repo = self.repo(&mut repos, id)?;
         let bytes: u64 = repo.files.values().map(|f| f.size).sum();
+        let (closed, open) = self.live_closed(who, id);
         Ok(json!({
             "version": repo.number(), "engine": repo.engine(), "files": repo.files.len(),
             "bytes": bytes, "role": role, "server_engine": env!("CARGO_PKG_VERSION"),
+            "closed": closed, "open": open,
             "last": repo.versions.last().map(|v| json!({
                 "time": v.time, "who": v.who, "ai": v.ai, "message": v.message,
             })),
@@ -732,6 +742,7 @@ impl Team {
         }
         let mut changes = BTreeMap::new();
         let mut moved = Vec::new();
+        let mut closed = None;
         for (path, Change { from, to }) in &commit.changes {
             check_path(path).map_err(|e| TeamError::Invalid(format!("{path} : {e}")))?;
             let now = repo.files.get(path);
@@ -749,6 +760,7 @@ impl Team {
                     role.only.join(", ")
                 )));
             }
+            closed = closed.or_else(|| self.live_refusal(who, id, path, &commit.live));
             if let Some(f) = to {
                 let real = std::fs::metadata(object_path(&self.root, &f.hash)).map(|m| m.len());
                 if !is_hash(&f.hash) || !self.received(repo, id, &f.hash) {
@@ -773,11 +785,30 @@ impl Team {
                 }
             )));
         }
+        // Occupé par quelqu'un d'autre depuis que l'auteur a lu l'état du projet.
+        if let Some(why) = closed {
+            return Err(TeamError::Conflict(why));
+        }
         if changes.is_empty() && !commit.raise_engine {
-            return Ok(json!({ "version": repo.number() }));
+            // Une scène en direct revenue à son état enregistré l'est toujours.
+            let n = repo.number();
+            drop(repos);
+            if !commit.live.is_empty() {
+                let paths: Vec<_> = commit.live.keys().map(|p| (p.clone(), true)).collect();
+                self.live_committed(who, id, n, &paths, &commit.live, false);
+            }
+            return Ok(json!({ "version": n }));
         }
         check_together(&repo.files, &changes)?;
+        let message = if message.is_empty() {
+            self.live_message(id, &commit.live)
+        } else {
+            message
+        };
+        let paths = touched_paths(&changes);
         let n = self.add_version(who, id, repo, message, commit.engine.clone(), changes)?;
+        drop(repos);
+        self.live_committed(who, id, n, &paths, &commit.live, false);
         Ok(json!({ "version": n }))
     }
 
@@ -853,6 +884,9 @@ impl Team {
                     role.name
                 )));
             }
+            if let Some(why) = self.restore_refusal(who, id, path) {
+                return Err(TeamError::Conflict(why));
+            }
             changes.insert(path.clone(), then.cloned());
         }
         if changes.is_empty() {
@@ -860,6 +894,7 @@ impl Team {
         }
         check_together(&repo.files, &changes)?;
         let count = changes.len();
+        let touched = touched_paths(&changes);
         let engine = repo.engine().to_owned();
         let message = if paths.is_empty() {
             format!("Retour à la version {version}")
@@ -868,6 +903,7 @@ impl Team {
         };
         let n = self.add_version(who, id, repo, message, engine, changes)?;
         drop(repos);
+        self.live_committed(who, id, n, &touched, &BTreeMap::new(), true);
         self.note(
             Some(who),
             Some(id),

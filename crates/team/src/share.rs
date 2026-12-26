@@ -55,6 +55,9 @@ pub struct Commit {
     /// Passe le projet à cette version du moteur (permission « membres »).
     #[serde(default)]
     pub raise_engine: bool,
+    /// Scènes ouvertes en direct que l'auteur enregistre pour tous, et jusqu'à quel changement.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub live: BTreeMap<String, u64>,
     /// Changements, par chemin.
     #[serde(default)]
     pub changes: BTreeMap<String, Change>,

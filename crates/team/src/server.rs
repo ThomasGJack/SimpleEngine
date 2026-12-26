@@ -25,11 +25,13 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, oneshot};
 
 use crate::config::TeamConfig;
+use crate::live::{Enter, Lines};
 use crate::roles::{Permission, Role};
 use crate::share::{CHUNK, Commit};
 use crate::store::{AiAccess, Member};
 use crate::team::{Caller, NEED_CODE, NewProject, SettingsChange, SignIn, SignedIn, Team};
 use crate::tls::{ACME_ALPN, Certificates, server_config};
+use crate::work::Target;
 use crate::{ACTOR_HEADER, API_VERSION, TeamError};
 
 /// Taille maximale d'une demande, hors envoi d'une sauvegarde.
@@ -276,6 +278,23 @@ fn router(app: App) -> Router {
         )
         .route("/projects/{id}/versions/{n}/label", post(name_version))
         .route("/projects/{id}/restore", post(restore_version))
+        .route("/projects/{id}/live", get(live))
+        .route(
+            "/projects/{id}/live/scene",
+            post(live_scene).layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
+        .route(
+            "/projects/{id}/live/edit",
+            post(live_edit).layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
+        .route("/projects/{id}/live/select", post(live_select))
+        .route("/projects/{id}/live/save", post(live_save))
+        .route("/projects/{id}/work", get(work))
+        .route("/projects/{id}/work/hold", post(work_hold))
+        .route("/projects/{id}/work/free", post(work_free))
+        .route("/projects/{id}/work/ask", post(work_ask))
+        .route("/projects/{id}/work/answer", post(work_answer))
+        .route("/projects/{id}/work/note", post(work_note))
         .route("/projects/{id}/objects/{hash}", get(object))
         .route("/projects/{id}/objects", post(objects))
         .route(
@@ -919,6 +938,193 @@ async fn restore_version(
     )
 }
 
+// ----- En direct -----------------------------------------------------------------------
+
+/// Connexion ouverte : chaque ligne est un message JSON.
+async fn live(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Query(ask): Query<Enter>,
+) -> Reply {
+    let project = id.clone();
+    let (link, lines) = run(&app, move |t| t.enter(&who, &id, &ask)).await?;
+    let body = Lines {
+        team: app.team.clone(),
+        project,
+        link,
+        lines,
+    };
+    Ok((
+        [(header::CONTENT_TYPE, "application/x-ndjson")],
+        Body::new(body),
+    )
+        .into_response())
+}
+
+impl axum::body::HttpBody for Lines {
+    type Data = axum::body::Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        self.get_mut().lines.poll_recv(cx).map(|line| {
+            line.map(|l| {
+                let bytes = format!("{l}\n").into_bytes();
+                Ok(hyper::body::Frame::data(bytes.into()))
+            })
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct LiveScene {
+    link: String,
+    #[serde(default)]
+    seq: u64,
+    #[serde(default)]
+    unsaved: bool,
+    entities: Value,
+}
+
+async fn live_scene(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveScene>,
+) -> Reply {
+    run(&app, move |t| {
+        t.live_scene(&who, &id, &b.link, b.seq, b.unsaved, &b.entities)
+    })
+    .await?;
+    done()
+}
+
+#[derive(Deserialize)]
+struct LiveEdit {
+    link: String,
+    first: u64,
+    items: Vec<Value>,
+}
+
+async fn live_edit(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveEdit>,
+) -> Reply {
+    run(&app, move |t| {
+        t.live_edit(&who, &id, &b.link, b.first, &b.items)
+    })
+    .await?;
+    done()
+}
+
+#[derive(Deserialize)]
+struct LiveLink {
+    link: String,
+    #[serde(default)]
+    selected: Option<u64>,
+}
+
+async fn live_select(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveLink>,
+) -> Reply {
+    run(&app, move |t| t.live_select(&who, &id, &b.link, b.selected)).await?;
+    done()
+}
+
+async fn live_save(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveLink>,
+) -> Reply {
+    run(&app, move |t| t.live_save(&who, &id, &b.link)).await?;
+    done()
+}
+
+async fn work(State(app): State<App>, Extension(who): Who, UrlPath(id): UrlPath<String>) -> Reply {
+    reply(run(&app, move |t| t.work(&who, &id)).await?)
+}
+
+#[derive(Deserialize)]
+struct WorkHold {
+    target: Target,
+    #[serde(default)]
+    note: String,
+    #[serde(default)]
+    auto: bool,
+}
+
+async fn work_hold(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkHold>,
+) -> Reply {
+    reply(run(&app, move |t| t.hold(&who, &id, &b.target, &b.note, b.auto)).await?)
+}
+
+#[derive(Deserialize)]
+struct WorkOn {
+    /// Numéro de la réservation.
+    #[serde(default)]
+    id: Option<u64>,
+    #[serde(default)]
+    text: String,
+}
+
+impl WorkOn {
+    fn id(&self) -> Result<u64, TeamError> {
+        self.id
+            .ok_or_else(|| TeamError::Invalid("donner le numéro de la réservation (id)".into()))
+    }
+}
+
+async fn work_free(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    reply(run(&app, move |t| t.free(&who, &id, b.id)).await?)
+}
+
+async fn work_ask(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    reply(run(&app, move |t| t.ask_place(&who, &id, b.id()?, &b.text)).await?)
+}
+
+async fn work_answer(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    run(&app, move |t| t.answer_ask(&who, &id, b.id()?, &b.text)).await?;
+    done()
+}
+
+async fn work_note(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    run(&app, move |t| t.work_note(&who, &id, &b.text)).await?;
+    done()
+}
+
 #[derive(Deserialize)]
 struct Start {
     #[serde(default)]
@@ -1279,6 +1485,7 @@ impl TeamServer {
                             certs,
                         ));
                     }
+                    tokio::spawn(live_ticks(daily.clone()));
                     tokio::spawn(daily_backups(daily));
                     tokio::select! {
                         () = accept(listener, tls, router(app), config.url()) => {}
@@ -1330,6 +1537,14 @@ impl TeamServer {
 impl Drop for TeamServer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+async fn live_ticks(team: Arc<Team>) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let t = team.clone();
+        let _ = tokio::task::spawn_blocking(move || t.live_tick()).await;
     }
 }
 

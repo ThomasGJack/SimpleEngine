@@ -68,6 +68,8 @@ pub struct NewProject {
     pub name: String,
     /// Description.
     pub description: String,
+    /// Minutes sans activité avant qu'une réservation se libère ; absent : inchangé.
+    pub hold_minutes: Option<u64>,
 }
 
 /// Réglages de l'équipe ; un champ absent ne change pas.
@@ -110,6 +112,8 @@ pub struct Team {
     pub(crate) repos: Mutex<BTreeMap<String, crate::repo::Repo>>,
     /// Fichiers en cours d'envoi.
     pub(crate) sending: Mutex<std::collections::HashSet<String>>,
+    /// Scènes ouvertes en direct et réservations. À prendre après `repos`, avant `inner`.
+    pub(crate) halls: Mutex<BTreeMap<String, crate::live::Hall>>,
     shift: AtomicU64,
     /// Un seul programme modifie ces données à la fois ; rendu à la fermeture.
     _lock: Option<std::fs::File>,
@@ -137,6 +141,13 @@ fn check_text(what: &str, text: &str, min: usize, max: usize) -> Res<String> {
         ));
     }
     Ok(text.to_owned())
+}
+
+fn check_minutes(minutes: Option<u64>) -> Res<()> {
+    if minutes.is_some_and(|m| !(5..=1440).contains(&m)) {
+        return invalid("durée d'une réservation sans activité : de 5 minutes à 24 heures");
+    }
+    Ok(())
 }
 
 fn check_name(name: &str) -> Res<String> {
@@ -285,6 +296,7 @@ impl Team {
             backup: Mutex::new(()),
             repos: Mutex::default(),
             sending: Mutex::default(),
+            halls: Mutex::default(),
             shift: AtomicU64::new(0),
             _lock: lock,
         })
@@ -1270,6 +1282,7 @@ impl Team {
         };
         Ok(json!({
             "id": id, "name": p.name, "description": p.description, "created": p.created,
+            "hold_minutes": p.hold_minutes,
             "by": inner.data.accounts.get(&p.by).map(|a| &a.name),
             "members": members, "candidates": candidates,
             "role": role.name, "permissions": role.permissions, "only": role.only,
@@ -1284,6 +1297,7 @@ impl Team {
         self.admin(who)?;
         let name = check_text("nom du projet", &new.name, 1, 60)?;
         let description = check_text("description", &new.description, 0, 300)?;
+        check_minutes(new.hold_minutes)?;
         let now = self.now();
         let slug = se_deploy::backup::slug(&name);
         let slug: String = slug.chars().take(40).collect();
@@ -1319,6 +1333,7 @@ impl Team {
                     created: now,
                     by: who.account.clone(),
                     members: BTreeMap::new(),
+                    hold_minutes: new.hold_minutes.unwrap_or(crate::work::HOLD_MINUTES),
                 },
             );
             Ok(id)
@@ -1335,6 +1350,7 @@ impl Team {
         self.require(who, id, Permission::Members)?;
         let name = check_text("nom du projet", &new.name, 1, 60)?;
         let description = check_text("description", &new.description, 0, 300)?;
+        check_minutes(new.hold_minutes)?;
         self.change(|d| {
             let lower = name.to_lowercase();
             let taken =
@@ -1347,6 +1363,7 @@ impl Team {
             if let Some(p) = d.projects.get_mut(id) {
                 p.name.clone_from(&name);
                 p.description = description;
+                p.hold_minutes = new.hold_minutes.unwrap_or(p.hold_minutes);
             }
             Ok(())
         })?;
@@ -1383,6 +1400,7 @@ impl Team {
         // Le contenu des fichiers reste tant que la sauvegarde faite juste avant le cite.
         let mut repos = self.repos();
         repos.remove(id);
+        self.close_hall(id);
         // Un futur projet du même nom ne doit pas hériter des fichiers envoyés à celui-ci.
         let _ = std::fs::remove_dir_all(self.uploads_dir(id));
         if dir.exists() {

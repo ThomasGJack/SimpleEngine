@@ -21,6 +21,10 @@ name = "se_team"
 required-features = ["server"]
 
 [[test]]
+name = "direct"
+required-features = ["server"]
+
+[[test]]
 name = "permissions"
 required-features = ["server"]
 

@@ -25,6 +25,7 @@ use crate::share::{
     CHUNK, Change, Commit, FileRef, Files, MAX_FILES, SMALL_FILE, check_engine, check_path,
     hash_file, ignored, suspect, unpack,
 };
+use crate::work::Target;
 use crate::{TeamError, share};
 
 /// Dossier privé du projet, jamais partagé.
@@ -168,10 +169,25 @@ pub struct Options<'a> {
     pub message: &'a str,
     /// Fichiers ouverts avec des changements pas encore enregistrés : ne pas y toucher.
     pub hold: &'a BTreeSet<String>,
+    /// Scènes ouvertes en direct ici.
+    pub live: &'a BTreeMap<String, Live>,
     /// Passe à `true` pour arrêter ; l'échange suivant reprend.
     pub stop: &'a AtomicBool,
     /// Suit l'avancement.
     pub progress: &'a dyn Fn(Progress),
+}
+
+/// Fichier d'une scène ouverte en direct : ses changements passent par le salon, pas par ici.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Live {
+    /// Cet éditeur vient de l'enregistrer pour tous, jusqu'à ce changement : sa version remplace
+    /// celle du serveur, qu'elle contient déjà.
+    Writer(u64),
+    /// Un autre l'enregistre : prendre sa version. Celle d'ici n'a rien de plus.
+    Follow,
+    /// Sur le point d'entrer : si d'autres y sont déjà, une version changée ici à part est rangée
+    /// dans `conflits/`.
+    Enter,
 }
 
 /// Résultat d'un échange.
@@ -189,6 +205,28 @@ pub struct Outcome {
     pub kept_here: Vec<Aside>,
     /// Changements du serveur qui attendent, et pourquoi.
     pub waiting: Vec<Aside>,
+}
+
+/// État du projet sur le serveur.
+#[derive(Deserialize)]
+struct State {
+    engine: String,
+    role: Role,
+    /// Fichiers et dossiers occupés par d'autres, et pourquoi.
+    #[serde(default)]
+    closed: BTreeMap<String, String>,
+    /// Scènes ouvertes en direct.
+    #[serde(default)]
+    open: BTreeSet<String>,
+}
+
+impl State {
+    fn closed(&self, path: &str) -> Option<&String> {
+        self.closed
+            .iter()
+            .find(|(area, _)| Target::file(area.as_str()).covers(path))
+            .map(|(_, why)| why)
+    }
 }
 
 struct Scan {
@@ -575,10 +613,9 @@ impl Shared {
             let state = retry(options.stop, || {
                 client.call("GET", &self.api("state"), None)
             })?;
-            check_engine(state["engine"].as_str().unwrap_or_default(), options.engine)
-                .map_err(TeamError::Invalid)?;
-            let role: Role = serde_json::from_value(state["role"].clone())
+            let state: State = serde_json::from_value(state)
                 .map_err(|e| TeamError::Network(format!("réponse du serveur illisible : {e}")))?;
+            check_engine(&state.engine, options.engine).map_err(TeamError::Invalid)?;
             self.refresh(client, options.stop)?;
             let scan = scan(&self.root, &self.link.seen, options.stop, options.progress)?;
             self.link.seen.clone_from(&scan.seen);
@@ -586,9 +623,16 @@ impl Shared {
             out.version = self.link.version;
             out.kept_here = scan.refused;
             out.waiting.clear();
-            self.take(client, options, &mut local, &scan.busy, &mut out)?;
+            self.take(
+                client,
+                options,
+                &state.open,
+                &mut local,
+                &scan.busy,
+                &mut out,
+            )?;
             self.save()?;
-            match self.give(client, options, &role, &local, &scan.busy, &mut out) {
+            match self.give(client, options, &state, &local, &scan.busy, &mut out) {
                 Ok(true) => {}
                 // Quelqu'un est passé avant : ses changements arrivent d'abord.
                 Err(TeamError::Conflict(_)) => continue,
@@ -678,11 +722,33 @@ impl Shared {
         &mut self,
         client: &TeamClient,
         options: &Options<'_>,
+        open: &BTreeSet<String>,
         local: &mut Files,
         busy: &BTreeMap<String, String>,
         out: &mut Outcome,
     ) -> Res<()> {
         let mut wanted: Vec<(String, Option<FileRef>)> = Vec::new();
+        for (path, live) in options.live {
+            let mine = local.get(path);
+            let theirs = self.link.remote.get(path).cloned();
+            if busy.contains_key(path) || mine == theirs.as_ref() {
+                continue;
+            }
+            match live {
+                Live::Writer(_) => self.link.set_base(path, theirs),
+                Live::Follow => {
+                    // Rien à mettre de côté : ma version est la version commune.
+                    self.link.late.insert(path.clone(), mine.cloned());
+                }
+                Live::Enter
+                    if theirs.is_some() && open.contains(path) && !options.hold.contains(path) =>
+                {
+                    let base = self.link.base(path).cloned();
+                    self.link.late.insert(path.clone(), base);
+                }
+                Live::Enter => {}
+            }
+        }
         let late: Vec<String> = self.link.late.keys().cloned().collect();
         for path in late {
             let mine = local.get(&path);
@@ -1043,11 +1109,20 @@ impl Shared {
         &mut self,
         client: &TeamClient,
         options: &Options<'_>,
-        role: &Role,
+        state: &State,
         local: &Files,
         busy: &BTreeMap<String, String>,
         out: &mut Outcome,
     ) -> Res<bool> {
+        let role = &state.role;
+        let live: BTreeMap<String, u64> = options
+            .live
+            .iter()
+            .filter_map(|(path, l)| match l {
+                Live::Writer(seq) if !busy.contains_key(path) => Some((path.clone(), *seq)),
+                _ => None,
+            })
+            .collect();
         let mut changes: BTreeMap<String, Change> = BTreeMap::new();
         let paths: BTreeSet<&String> = local.keys().chain(self.link.remote.keys()).collect();
         for path in paths {
@@ -1069,10 +1144,15 @@ impl Shared {
                     role.name,
                     role.only.join(", ")
                 ))
+            } else if let Some(s) = secret {
+                Some(format!("ressemble à un secret ({s})"))
             } else {
-                secret.map(|s| format!("ressemble à un secret ({s})"))
+                state
+                    .closed(path)
+                    .filter(|_| !live.contains_key(path))
+                    .cloned()
             };
-            if renamed {
+            if renamed || options.live.get(path) == Some(&Live::Follow) {
                 continue;
             }
             if let Some(why) = why {
@@ -1089,13 +1169,14 @@ impl Shared {
             );
         }
         self.upload(client, options, &mut changes)?;
-        if changes.is_empty() {
+        if changes.is_empty() && live.is_empty() {
             return Ok(false);
         }
         let commit = Commit {
             message: options.message.to_owned(),
             engine: options.engine.to_owned(),
             raise_engine: false,
+            live,
             changes,
         };
         let body = serde_json::to_value(&commit)

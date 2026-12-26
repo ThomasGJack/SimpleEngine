@@ -289,6 +289,7 @@ impl Team {
         }
         write_private(&work.join(READY), b"")?;
         let mut repos = self.repos();
+        self.close_halls();
         let mut inner = self.lock();
         repos.clear();
         swap(&self.root)?;
@@ -325,6 +326,7 @@ impl Team {
         create_dir(&self.root.join(PROJECTS_DIR))?;
         let mut repos = self.repos();
         repos.remove(id);
+        self.close_hall(id);
         if live.exists() {
             rename(&live, &old)?;
         }

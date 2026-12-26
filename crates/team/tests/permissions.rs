@@ -202,6 +202,51 @@ fn chaque_route_verifie_les_droits() {
             let r = c.lab.client().call(method, &path, body.as_ref());
             assert!(matches!(r, Err(TeamError::SignedOut(_))), "{path} : {r:?}");
         }
+        // Travail en direct : voir, puis réserver, noter et modifier.
+        let place = json!({ "target": { "path": format!("notes/{name}.txt") }, "text": "essai" });
+        for (path, may) in [
+            ("work/hold", writes),
+            ("work/note", writes),
+            ("work/free", reads),
+            ("work/ask", writes),
+            ("work/answer", writes),
+            ("live/scene", reads),
+            ("live/edit", reads),
+            ("live/select", reads),
+            ("live/save", reads),
+        ] {
+            let path = format!("/projects/ar-ne/{path}");
+            let mut body = place.clone();
+            if path.contains("/live/") {
+                // Sans connexion ouverte, personne n'entre par là.
+                body = json!({ "link": "x", "first": 0, "items": [], "entities": [] });
+                let r = client.call("POST", &path, Some(&body));
+                assert!(
+                    matches!(r, Err(TeamError::Conflict(_))),
+                    "{name} {path} : {r:?}"
+                );
+            } else {
+                if !path.ends_with("free") {
+                    body["id"] = json!(999);
+                }
+                let r = client.call("POST", &path, Some(&body));
+                let refused = matches!(&r, Err(TeamError::Forbidden(_)))
+                    || (*name == "autre" && matches!(&r, Err(TeamError::NotFound(_))));
+                assert_eq!(refused, !may, "{name} : {path} : {r:?}");
+            }
+            let r = c.lab.client().call("POST", &path, Some(&body));
+            assert!(matches!(r, Err(TeamError::SignedOut(_))), "{path} : {r:?}");
+        }
+        assert_eq!(
+            allowed(&client.get("/projects/ar-ne/work")),
+            reads,
+            "{name}"
+        );
+        assert_eq!(
+            client.open_stream("/projects/ar-ne/live").is_ok(),
+            reads,
+            "{name}"
+        );
         // Un projet non partagé répond comme un projet qui n'existe pas.
         if *name != "Thomas" {
             let hidden = client.get("/projects/secret").unwrap_err().to_string();
