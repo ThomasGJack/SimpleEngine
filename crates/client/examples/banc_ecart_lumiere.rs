@@ -23,7 +23,9 @@
 //! l'essai. `game` commence comme un jeu : la caméra regardait ailleurs et découvre la scène, puis
 //! attend `--settle` images avant de marcher.
 //!
-//! `--set` change des réglages du rendu : une technique se mesure en la coupant.
+//! `--set` change des réglages du rendu : une technique se mesure en la coupant. Les temps sont ceux
+//! du programme taillé pour la scène, que le jeu compile à côté de la partie ; ceux du programme
+//! général, en attendant, se mesurent avec `{"ray_tracing":{"path_fitted":false}}`.
 //! `--references` garde les images de référence d'un essai à l'autre (vider le dossier si une
 //! scène, un matériau ou une lampe change).
 

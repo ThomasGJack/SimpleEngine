@@ -496,6 +496,16 @@ impl OverrideGpu {
     pub(crate) fn is_unlit(&self) -> bool {
         self.emissive[3] > 4.5
     }
+
+    /// Verre (`ShadingModel::Glass`).
+    pub(crate) fn is_glass(&self) -> bool {
+        (3.5..4.5).contains(&self.emissive[3])
+    }
+
+    /// Porte un motif procédural (`pattern.wgsl`).
+    pub(crate) fn has_pattern(&self) -> bool {
+        self.info[0] >= 0.5
+    }
 }
 
 #[cfg(test)]

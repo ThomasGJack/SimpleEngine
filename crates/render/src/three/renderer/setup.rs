@@ -582,6 +582,7 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             patient: false,
+            fit_light_now: false,
             hlod_scratch: Vec::new(),
             nature,
             clouds,
