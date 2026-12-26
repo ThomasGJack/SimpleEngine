@@ -198,7 +198,7 @@ fn take_the_mug_by_its_handle_and_give_it() {
         if owners.last() != Some(&owner) {
             owners.push(owner);
         }
-        if i % 2 == 0 && std::env::var_os("SE_FILM").is_some() {
+        if std::env::var_os("SE_FILM").is_some() {
             s.shot(
                 &format!("film_{i:03}"),
                 [1.0, 1.65, -1.3],
@@ -264,7 +264,7 @@ fn thirty_objects_in_hand() {
         let item = made["objects"][0]["id"].as_u64().unwrap();
         s.ok("hand_take", json!({"id": who, "item": item}));
     }
-    s.ok("step", json!({"n": 80}));
+    s.ok("step", json!({"n": 130}));
     for (i, name) in names.iter().enumerate() {
         let x = i as f32 * 1.5 - 9.0;
         s.shot(

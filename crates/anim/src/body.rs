@@ -583,6 +583,8 @@ fn advance_body(
                 let to = goal.at - low;
                 // Une main posée lâche un peu plus loin qu'elle n'attrape.
                 let slack = if hand.weight.goal > 0.0 { 0.14 } else { 0.10 };
+                // Pour prendre, le buste se penche franchement en avant.
+                let slack = slack + if goal.turn.is_some() { 0.07 } else { 0.0 };
                 let side = inverse.transform_vector3(to).x * arm.side;
                 // Une main qui tend un objet passe devant le corps ; une main posée, non.
                 let across = if goal.turn.is_some() { 1.15 } else { 0.75 };

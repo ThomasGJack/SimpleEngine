@@ -18,6 +18,9 @@ const BOW: f32 = 1.05;
 /// Hauteur gardée entre l'épaule et ce que la main cherche (m).
 const ABOVE: f32 = 0.18;
 
+/// Rien ne se plie pour ce qui est moins bas que cela sous l'épaule (m) : le buste suffit.
+const LOW: f32 = 0.45;
+
 /// Ce qu'il faut savoir du corps pour choisir de combien se baisser (repère du personnage).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Stoop {
@@ -54,7 +57,7 @@ impl Stoop {
     /// De combien se baisser pour que `shoulder` soit à moins de `reach` de `goal`.
     pub(crate) fn needed(&self, shoulder: Vec3, goal: Vec3, reach: f32, scale: f32) -> f32 {
         let far = |part: f32| self.moved(shoulder, part, scale).distance(goal);
-        if goal.y > shoulder.y - 0.2 || far(0.0) <= reach {
+        if goal.y > shoulder.y - LOW || far(0.0) <= reach {
             return 0.0;
         }
         // Se baisser sert à descendre, pas à avancer : l'épaule reste au-dessus du but.
