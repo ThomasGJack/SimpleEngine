@@ -12,7 +12,7 @@ use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{SoilBench, SoilKind, SoilTrial, Transform3d};
 use se_grains::Shape;
-use se_grains::bench::{Asked, Recording, SoilTest, ask, shown_time};
+use se_grains::bench::{Asked, SoilTest, ask, shown_time, trail};
 use se_render::grains::GrainView;
 use se_render::{GpuContext, ModelData, ModelId, ModelInstance, Renderer3d};
 
@@ -193,28 +193,22 @@ impl SoilBenchView {
         };
         let running = bench.at.is_none() && !capture && SoilLive::can(&test);
         if running {
-            // Un cylindre n'attend aucun calcul ; un pied et une roue suivent leur descente mesurée.
-            let guide = match test.trial {
-                SoilTrial::Cylinder => None,
-                _ => match ask(test) {
-                    Asked::Ready(recording) => Some(recording),
-                    Asked::Working(_) => None,
-                },
-            };
             let mut again = shown.live.is_none();
-            if let Some(live) = &mut shown.live {
-                let led = live.guide().is_none() && guide.is_some();
-                if led || (live.ended() && time < live.time() - 0.05) {
-                    // Tour suivant, ou descente enfin connue : les mêmes grains reviennent à leur
-                    // place, sans rien recréer.
-                    again = live.time() > 0.0 && !renderer.rewind_grains(gpu, shown.key);
-                    live.rewind(guide.clone());
-                }
+            if let Some(live) = &mut shown.live
+                && live.ended()
+                && time < live.time() - 0.05
+            {
+                // Tour suivant : les mêmes grains reviennent à leur place, sans rien recréer.
+                again = !renderer.rewind_grains(gpu, shown.key);
+                live.rewind();
             }
             if again || shown.drawn.is_none_or(|d| d.1 != turn) {
                 renderer.drop_grains(shown.key);
                 self.next += 1;
                 shown.key = KEYS | self.next;
+                // Un cylindre n'attend aucun calcul ; un pied et une roue suivent leur descente
+                // exacte, à mesure qu'elle se calcule.
+                let guide = (test.trial != SoilTrial::Cylinder).then(|| trail(test));
                 shown.live = Some(SoilLive::new(test, turn, guide));
                 shown.drawn = Some((None, turn));
             }
@@ -224,7 +218,8 @@ impl SoilBenchView {
         }
         if let Some(live) = &mut shown.live {
             if let Some(guide) = live.guide() {
-                solids(parts, base, guide, guide.frame_index(live.time()), out);
+                let poses: Vec<_> = guide.at(live.time()).iter().map(|p| p.0).collect();
+                solids(parts, base, guide.shapes(), &poses, out);
             }
             let setup = live.setup();
             let look = view(middle - live.middle());
@@ -244,8 +239,10 @@ impl SoilBenchView {
                 Asked::Working(_) => None,
             };
             let frame = recording.as_ref().map(|r| r.frame_index(time));
-            if let (Some(recording), Some(frame)) = (&recording, frame) {
-                solids(parts, base, recording, frame, out);
+            if let (Some(recording), Some(frame)) = (&recording, frame)
+                && let Some(frame) = recording.frames.get(frame)
+            {
+                solids(parts, base, &recording.shapes, &frame.solids, out);
             }
             let now = Some((frame, turn));
             let places = (shown.drawn != now).then(|| {
@@ -292,18 +289,15 @@ fn tray(parts: &Parts, base: Mat4, size: Vec3, trial: SoilTrial, out: &mut Vec<M
 fn solids(
     parts: &Parts,
     base: Mat4,
-    recording: &Recording,
-    frame: usize,
+    shapes: &[Shape],
+    poses: &[(Vec3, Quat)],
     out: &mut Vec<ModelInstance>,
 ) {
-    let Some(frame) = recording.frames.get(frame) else {
-        return;
-    };
     let mut add = |model, at: Vec3, turn: Quat, size: Vec3| {
         let local = Mat4::from_scale_rotation_translation(size, turn, at);
         out.push(ModelInstance::new(model, base * local));
     };
-    for (i, (shape, (at, turn))) in recording.shapes.iter().zip(&frame.solids).enumerate() {
+    for (i, (shape, (at, turn))) in shapes.iter().zip(poses).enumerate() {
         match shape {
             Shape::Block(half, _) => {
                 add(parts.shoe, *at, *turn, *half * 2.0);

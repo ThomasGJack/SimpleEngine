@@ -395,14 +395,16 @@ struct Film<'a> {
     frames: Vec<Frame>,
     /// Garde aussi les grains cachés : une couche répétée en montre les bords.
     whole: bool,
-    done: &'a AtomicU32,
+    trail: &'a Trail,
 }
 
 impl Film<'_> {
     fn see(&mut self, heap: &Heap, solids: &[Solid], time: f32) {
         let time = time - self.from;
         let share = (time / self.seconds).clamp(0.0, 1.0);
-        self.done.store((share * 1000.0) as u32, Ordering::Relaxed);
+        self.trail
+            .done
+            .store((share * 1000.0) as u32, Ordering::Relaxed);
         if time + 1e-4 < self.frames.len() as f32 * self.every {
             return;
         }
@@ -412,10 +414,8 @@ impl Film<'_> {
         } else {
             surface(heap).map(pack).collect()
         };
-        self.frames.push(Frame {
-            grains,
-            solids: solids.iter().map(|s| (s.at, s.turn)).collect(),
-        });
+        let solids: Vec<_> = self.trail.push(solids);
+        self.frames.push(Frame { grains, solids });
     }
 }
 
@@ -458,9 +458,9 @@ fn kept(before: f64, after: f64) -> Measure {
     out
 }
 
-/// Calcule un essai entier. `done` avance de 0 à 1000.
+/// Calcule un essai entier. `trail` se remplit en chemin.
 #[must_use]
-pub fn record(test: SoilTest, done: &AtomicU32) -> Recording {
+pub fn record(test: SoilTest, trail: &Trail) -> Recording {
     let seconds = test.seconds();
     let sheet = test.trial == SoilTrial::Slope;
     let mut film = Film {
@@ -470,10 +470,10 @@ pub fn record(test: SoilTest, done: &AtomicU32) -> Recording {
         } else {
             0.0
         },
-        every: if sheet { seconds / 120.0 } else { 1.0 / 120.0 },
+        every: if sheet { seconds / 120.0 } else { BETWEEN },
         frames: Vec::new(),
         whole: sheet,
-        done,
+        trail,
     };
     let mut out = Recording {
         test,
@@ -493,7 +493,7 @@ pub fn record(test: SoilTest, done: &AtomicU32) -> Recording {
         SoilTrial::Step | SoilTrial::Wheel => pressed(&mut out, &mut film),
     }
     out.frames = film.frames;
-    done.store(1000, Ordering::Relaxed);
+    trail.done.store(1000, Ordering::Release);
     out
 }
 
@@ -683,6 +683,76 @@ fn pressed(out: &mut Recording, film: &mut Film<'_>) {
     }
 }
 
+/// Écart entre deux poses d'un pied ou d'une roue (s).
+const BETWEEN: f32 = 1.0 / 120.0;
+
+/// Place et orientation de chaque solide d'un essai à un instant.
+pub type Pose = Vec<(Vec3, Quat)>;
+
+/// Chemin du pied ou de la roue d'un essai, lisible pendant que l'essai se calcule encore.
+#[derive(Debug, Default)]
+pub struct Trail {
+    /// Avancement, de 0 à 1000.
+    done: AtomicU32,
+    shapes: OnceLock<Vec<Shape>>,
+    poses: Mutex<Vec<Pose>>,
+}
+
+impl Trail {
+    fn push(&self, solids: &[Solid]) -> Pose {
+        let _ = (self.shapes).get_or_init(|| solids.iter().map(|s| s.shape).collect());
+        let pose: Pose = solids.iter().map(|s| (s.at, s.turn)).collect();
+        let mut poses = self.poses.lock().unwrap_or_else(PoisonError::into_inner);
+        poses.push(pose.clone());
+        pose
+    }
+
+    /// Formes des solides ; vide tant qu'aucune pose n'est connue.
+    #[must_use]
+    pub fn shapes(&self) -> &[Shape] {
+        self.shapes.get().map_or(&[], Vec::as_slice)
+    }
+
+    /// Vrai une fois l'essai entier calculé.
+    #[must_use]
+    pub fn whole(&self) -> bool {
+        self.done.load(Ordering::Acquire) == 1000
+    }
+
+    /// Dernier instant (s) dont la suite immédiate est connue aussi.
+    #[must_use]
+    pub fn known(&self) -> f32 {
+        if self.whole() {
+            return f32::INFINITY;
+        }
+        let poses = self.poses.lock().unwrap_or_else(PoisonError::into_inner);
+        poses.len().saturating_sub(2) as f32 * BETWEEN
+    }
+
+    /// Pose à l'instant `time` (s), et vitesse et rotation (rad/s) de chaque solide.
+    #[must_use]
+    pub fn at(&self, time: f32) -> Vec<((Vec3, Quat), (Vec3, Vec3))> {
+        let poses = self.poses.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(last) = poses.len().checked_sub(1) else {
+            return Vec::new();
+        };
+        let place = |time: f32, i: usize| {
+            let at = (time / BETWEEN).clamp(0.0, last as f32);
+            let (a, part) = (at as usize, at.fract());
+            let from = poses.get(a)?.get(i)?;
+            let to = poses.get((a + 1).min(last))?.get(i)?;
+            Some((from.0.lerp(to.0, part), from.1.slerp(to.1, part)))
+        };
+        (0..self.shapes().len())
+            .filter_map(|i| {
+                let (now, next) = (place(time, i)?, place(time + BETWEEN, i)?);
+                let spin = (next.1 * now.1.inverse()).to_scaled_axis();
+                Some((now, ((next.0 - now.0) / BETWEEN, spin / BETWEEN)))
+            })
+            .collect()
+    }
+}
+
 /// Où en est un essai.
 #[derive(Debug, Clone)]
 pub enum Asked {
@@ -694,14 +764,38 @@ pub enum Asked {
 
 struct Slot {
     test: SoilTest,
-    done: Arc<AtomicU32>,
+    trail: Arc<Trail>,
     out: Arc<OnceLock<Arc<Recording>>>,
 }
 
 static SLOTS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
-/// Un seul essai se calcule à la fois.
+/// Essais calculés en même temps, au plus : les trois bacs d'une scène avancent ensemble.
 #[cfg(not(target_arch = "wasm32"))]
-static TURN: Mutex<()> = Mutex::new(());
+const TOGETHER: usize = 3;
+/// Essais en cours de calcul, et de quoi attendre son tour.
+#[cfg(not(target_arch = "wasm32"))]
+static RUNNING: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+
+/// Attend son tour, puis calcule l'essai sur sa part des cœurs.
+#[cfg(not(target_arch = "wasm32"))]
+fn record_aside(test: SoilTest, trail: &Trail) -> Recording {
+    let (count, freed) = &RUNNING;
+    // Les bacs d'une même scène se demandent dans la même image : savoir combien ils sont.
+    std::thread::sleep(Duration::from_millis(30));
+    let running = count.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut running =
+        (freed.wait_while(running, |n| *n >= TOGETHER)).unwrap_or_else(PoisonError::into_inner);
+    *running += 1;
+    drop(running);
+    let asked = {
+        let slots = SLOTS.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.iter().filter(|s| s.out.get().is_none()).count()
+    };
+    let out = se_core::par_aside(asked.clamp(1, TOGETHER), || record(test, trail));
+    *count.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+    freed.notify_one();
+    out
+}
 
 /// Rend l'essai s'il est prêt, sinon le lance à part et dit où il en est. Dans un navigateur, sans
 /// fil à part, il ne se calcule pas.
@@ -712,7 +806,7 @@ pub fn ask(test: SoilTest) -> Asked {
         // Le plus récemment demandé en dernier : le plus vieux s'oublie d'abord.
         let slot = slots.remove(i);
         let state = slot.out.get().map_or_else(
-            || Asked::Working(slot.done.load(Ordering::Relaxed) as f32 * 1e-3),
+            || Asked::Working(slot.trail.done.load(Ordering::Relaxed) as f32 * 1e-3),
             |r| Asked::Ready(Arc::clone(r)),
         );
         slots.push(slot);
@@ -725,15 +819,14 @@ pub fn ask(test: SoilTest) -> Asked {
     }
     let slot = Slot {
         test,
-        done: Arc::default(),
+        trail: Arc::default(),
         out: Arc::default(),
     };
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let (done, out) = (Arc::clone(&slot.done), Arc::clone(&slot.out));
+        let (trail, out) = (Arc::clone(&slot.trail), Arc::clone(&slot.out));
         let work = move || {
-            let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-            let _ = out.set(Arc::new(se_core::par_aside(|| record(test, &done))));
+            let _ = out.set(Arc::new(record_aside(test, &trail)));
         };
         let started = std::thread::Builder::new().name("se-soil-bench".to_owned());
         if let Err(e) = started.spawn(work) {
@@ -743,6 +836,16 @@ pub fn ask(test: SoilTest) -> Asked {
     }
     slots.push(slot);
     Asked::Working(0.0)
+}
+
+/// Chemin du pied ou de la roue de l'essai, qui se remplit pendant qu'il se calcule. Lance le calcul
+/// au besoin.
+#[must_use]
+pub fn trail(test: SoilTest) -> Arc<Trail> {
+    let _ = ask(test);
+    let slots = SLOTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let slot = slots.iter().find(|s| s.test.same(&test));
+    slot.map(|s| Arc::clone(&s.trail)).unwrap_or_default()
 }
 
 /// Comme [`ask`], en attendant `patience` au plus.
