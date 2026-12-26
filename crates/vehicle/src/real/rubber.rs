@@ -105,6 +105,17 @@ impl Rubber {
             bands.map(|b| units(f64::from(b.clamp(0.0, 1.4) * (NEW_DEPTH - LEGAL_DEPTH))));
     }
 
+    /// Marque le pneu : hernie (0 à 1) et méplat (mm).
+    pub fn hurt(&mut self, wheel: usize, bulge: Option<f32>, flat_mm: Option<f32>) {
+        if let Some(b) = bulge {
+            // Une hernie pleine éclate au tour suivant : la dernière marche reste au moteur.
+            self.bulge[wheel] = (b.clamp(0.0, 1.0) * 254.0).round() as u8;
+        }
+        if let Some(mm) = flat_mm {
+            self.flat[wheel] = units(f64::from(mm.clamp(0.0, 10.0)) * 1e-3);
+        }
+    }
+
     /// Monte un pneu neuf et froid.
     pub fn renew(&mut self, wheel: usize) {
         self.core[wheel] = self.ambient;
@@ -209,8 +220,11 @@ pub fn warmth(skin: f32) -> f32 {
 /// Raideur de dérive (N/rad) d'un 205/65 R15 sous `load` newtons, mêmes essais, équation 7 :
 /// `52 000 sin(2,7 atan(0,000 11 F))`.
 fn stiffness_205(load: f32) -> f32 {
-    // Au-delà de ses 6 000 N d'essai, la courbe finirait par plonger : arrêtée après son sommet.
-    52_000.0 * (2.7 * (1.1e-4 * load).atan()).min(1.9).sin()
+    // Même courbe à 0,4 % près, sans trigonométrie : ce calcul revient à chaque pas de roue. Au-delà
+    // de ses 6 000 N d'essai, elle finirait par plonger : arrêtée après son sommet.
+    let x = (1.1e-4 * load).min(0.847);
+    let y = x * x;
+    52_000.0 * x * (2.696_34 + y * (-4.016_69 + y * (3.709_74 - 1.651_85 * y)))
 }
 
 /// Charge maximale (N) de ce pneu, indice 94.

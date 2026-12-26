@@ -442,7 +442,8 @@ fn advance(
                 let radius = p.wheel_radius;
                 let (tyre, base) = (&c.tyre, g.base);
                 let wheel = car.wheel_speed[i];
-                let f = tyre.force(g.ratio, g.angle, load, g.lean);
+                let bears = tyre.under(load);
+                let f = bears.force(g.ratio, g.angle, g.lean);
                 // Roue : effort du pneu linéarisé, donc stable quel que soit le sous-pas.
                 let gain = f.stiffness * radius / base;
                 let inertia = p.wheel_inertia + motor.carried * c.drive + h * radius * gain;
@@ -462,8 +463,8 @@ fn advance(
                 if locked {
                     brake += 1.5 * load * radius;
                 }
-                let share = (g.angle / tyre.angle_at(load)).clamp(-0.95, 0.95);
-                let room = tyre.ratio_at(load) * (1.0 - share * share).sqrt() * base;
+                let share = (g.angle / bears.angle).clamp(-0.95, 0.95);
+                let room = bears.ratio * (1.0 - share * share).sqrt() * base;
                 let free = next;
                 next -= (h * brake / inertia).min(next.abs()).copysign(next);
                 if p.abs > 0.5 && !locked && g.long.abs() > 1.0 {
@@ -484,12 +485,12 @@ fn advance(
                     }
                 }
                 car.wheel_speed[i] = next;
-                let most = tyre.grip_at(load) * load;
+                let most = bears.most;
                 let long = (f.long + gain * (next - wheel)).clamp(-most, most);
                 // L'effort en travers suit la vitesse que la roue vient de prendre : avec celle
                 // d'avant, une voiture qui accélère dériverait selon la longueur du pas.
                 let ratio = (next * radius - g.long) / base;
-                let lat = tyre.force(ratio, g.angle, load, g.lean).lat;
+                let lat = bears.force(ratio, g.angle, g.lean).lat;
                 let slipped = ((long * (next * radius - g.long)).abs() + (lat * g.lat).abs()) * h;
                 slip_energy[i] += slipped;
                 if measured {

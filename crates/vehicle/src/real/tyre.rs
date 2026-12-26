@@ -51,6 +51,18 @@ pub(crate) struct Stiff {
     left: [f32; 2],
 }
 
+impl Stiff {
+    fn ratio(&self, grip: f32) -> f32 {
+        (1.5 * grip / (SLIP_STIFFNESS * self.left[1])).clamp(5e-3, 1.0)
+    }
+
+    fn angle(&self, grip: f32, load: f32) -> f32 {
+        let load = load.max(1.0);
+        let stiffness = cornering_stiffness(load, self.capacity) * self.left[0];
+        (1.5 * grip * load / stiffness).clamp(5e-3, 1.5)
+    }
+}
+
 /// Raideur en long d'un pneu, par newton de charge : 26 à 28 pour un 215/55 R16 sous 4 000 N, mesures
 /// de la route d'essai suédoise ajustées par le même modèle à brosse, presque sans effet du sol.
 const SLIP_STIFFNESS: f32 = 27.0;
@@ -310,19 +322,13 @@ impl Tyre {
     /// sa raideur quand le sol glisse : il arrive à son maximum d'autant plus tôt.
     #[must_use]
     pub fn angle_at(&self, load: f32) -> f32 {
-        self.stiff.map_or(self.peak_angle, |s| {
-            let load = load.max(1.0);
-            let stiffness = cornering_stiffness(load, s.capacity) * s.left[0];
-            (1.5 * self.grip_at(load) * load / stiffness).clamp(5e-3, 1.5)
-        })
+        self.under(load).angle
     }
 
     /// Glissement en long qui donne le plus d'effort sous `load` newtons ([`Self::angle_at`]).
     #[must_use]
     pub fn ratio_at(&self, load: f32) -> f32 {
-        self.stiff.map_or(self.peak_ratio, |s| {
-            (1.5 * self.grip_at(load) / (SLIP_STIFFNESS * s.left[1])).clamp(5e-3, 1.0)
-        })
+        self.under(load).ratio
     }
 
     /// Adhérence sous une charge (N) : un pneu surchargé adhère un peu moins par newton.
@@ -331,21 +337,55 @@ impl Tyre {
         self.mu * (1.0 - 0.08 * (load / self.nominal - 1.0)).clamp(0.6, 1.1)
     }
 
-    /// Effort pour un glissement longitudinal `ratio` et une dérive de tangente `angle`,
-    /// sous `load` newtons. `lean` : écart de la roue à la verticale (rad), qui fait perdre
-    /// de l'adhérence en travers.
+    /// Ce pneu sous `load` newtons : ce qui ne dépend que de la charge, calculé une fois.
+    #[must_use]
+    pub fn under(&self, load: f32) -> LoadedTyre {
+        let grip = self.grip_at(load);
+        let (ratio, angle) = self.stiff.map_or((self.peak_ratio, self.peak_angle), |s| {
+            (s.ratio(grip), s.angle(grip, load))
+        });
+        LoadedTyre {
+            slide: self.slide,
+            load,
+            most: grip * load,
+            ratio,
+            angle,
+        }
+    }
+
+    /// [`LoadedTyre::force`] sous `load` newtons.
     #[must_use]
     pub fn force(&self, ratio: f32, angle: f32, load: f32, lean: f32) -> TyreForce {
-        if load <= 0.0 {
+        self.under(load).force(ratio, angle, lean)
+    }
+}
+
+/// Pneu sous une charge donnée ([`Tyre::under`]).
+#[derive(Debug, Clone, Copy)]
+pub struct LoadedTyre {
+    slide: f32,
+    load: f32,
+    /// Plus grand effort (N).
+    pub most: f32,
+    /// Glissement en long, et tangente de la dérive, qui le donnent.
+    pub ratio: f32,
+    pub angle: f32,
+}
+
+impl LoadedTyre {
+    /// Effort pour un glissement longitudinal `ratio` et une dérive de tangente `angle`.
+    /// `lean` : écart de la roue à la verticale (rad), qui fait perdre de l'adhérence en travers.
+    #[must_use]
+    pub fn force(&self, ratio: f32, angle: f32, lean: f32) -> TyreForce {
+        if self.load <= 0.0 {
             return TyreForce {
                 long: 0.0,
                 lat: 0.0,
                 stiffness: 0.0,
             };
         }
-        let peak = self.ratio_at(load);
-        let x = ratio / peak;
-        let y = angle / self.angle_at(load);
+        let x = ratio / self.ratio;
+        let y = angle / self.angle;
         let sigma = (x * x + y * y).sqrt();
         // Effort divisé par σ : se calcule aussi à glissement nul.
         let secant = if sigma < 1.0 {
@@ -354,11 +394,11 @@ impl Tyre {
             let past = sigma - 1.0;
             (self.slide + (1.0 - self.slide) / (1.0 + 0.5 * past * past)) / sigma
         };
-        let max = self.grip_at(load) * load;
+        let max = self.most;
         TyreForce {
             long: max * secant * x,
             lat: -max * secant * y * (1.0 - 2.5 * lean * lean).max(0.5),
-            stiffness: max * secant / peak,
+            stiffness: max * secant / self.ratio,
         }
     }
 }

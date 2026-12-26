@@ -633,10 +633,10 @@ pub(super) fn paces(
             let slide = body.velocity + omega.cross(hang.arm[i] + up * hang.squash[i].max(0.0));
             let g = Grip::read(p, c, body, normal, slide, car.wheel_speed[i]);
             // Temps que met le pneu à redresser la voiture : plus court, le calcul oscille.
-            let settle = c.tyre.angle_at(hang.load[i]) * g.base / (1.5 * c.tyre.mu * GRAVITY);
+            let bears = c.tyre.under(hang.load[i]);
+            let settle = bears.angle * g.base / (1.5 * c.tyre.mu * GRAVITY);
             step = step.min(0.5 * settle * far.sqrt());
-            let angle = c.tyre.angle_at(hang.load[i]);
-            let (x, y) = (g.ratio / c.tyre.ratio_at(hang.load[i]), g.angle / angle);
+            let (x, y) = (g.ratio / bears.ratio, g.angle / bears.angle);
             if x * x + y * y > 1.0 {
                 step = step.min(SLIDING * far);
             }
@@ -716,8 +716,8 @@ pub fn readings(
         let slide = body.velocity + (q * spin).cross(arm);
         let wheel = s.car.wheel_speed[i];
         let g = Grip::read(p, c, &body, normal, slide, wheel);
-        let load = hang.load[i];
-        let used = (g.ratio / c.tyre.ratio_at(load)).hypot(g.angle / c.tyre.angle_at(load));
+        let bears = c.tyre.under(hang.load[i]);
+        let used = (g.ratio / bears.ratio).hypot(g.angle / bears.angle);
         let touches = hang.load[i] > 0.0;
         WheelReading {
             load: hang.load[i],
