@@ -13,7 +13,8 @@ fn dense_length(high: f32, rise: f32, reach: f32, scale: f32) -> f32 {
     if abs(rise) < 0.01 * scale {
         return reach * at_eye;
     }
-    return reach * max(at_eye - exp(-max(high + rise, 0.0) / scale), 0.0) * scale / rise;
+    // Vers le bas, la différence et la montée sont toutes deux négatives.
+    return reach * max((at_eye - exp(-max(high + rise, 0.0) / scale)) * scale / rise, 0.0);
 }
 
 // Deux airs mêlés, comme dans le ciel (`atmosphere`) : les molécules, qui bleuissent les

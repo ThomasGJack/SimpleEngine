@@ -195,6 +195,20 @@ end
     h.set_budget(Duration::from_millis(50));
     let err = h.reload("loop.luau").unwrap_err().to_string();
     assert!(err.contains("temps maximal"), "{err}");
+    // Le démarrage a plus de temps qu'un tick : une machine occupée ne laisse pas un jeu sans règles.
+    std::fs::write(
+        dir.join("loop.luau"),
+        "function on_start()\n  while true do end\nend\n",
+    )
+    .unwrap();
+    let mut h = ScriptHost::new(dir.clone(), engine.registry.clone()).unwrap();
+    h.set_budget(Duration::from_millis(50));
+    h.load_global("loop.luau").unwrap();
+    let from = std::time::Instant::now();
+    h.run_tick(&mut engine.world, 0.05);
+    assert!(from.elapsed() >= Duration::from_millis(400));
+    let logs: Vec<String> = h.logs.entries().map(ToString::to_string).collect();
+    assert!(logs.iter().any(|l| l.contains("temps maximal")), "{logs:?}");
     drop(host);
     let _ = std::fs::remove_dir_all(&dir);
 }
