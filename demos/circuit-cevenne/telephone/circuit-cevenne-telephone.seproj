@@ -1,0 +1,17 @@
+# Version téléphone : fabriquer d'abord `assets/` avec `python ../circuit/telephone.py`.
+version = 1
+engine = "0.2.2"
+name = "Coupe Cévenne"
+description = "Course à six en break Cévenne sur un circuit de montagne, allégée pour le téléphone."
+game_version = "0.1.0"
+executable = "CoupeCevenne"
+assets = "assets"
+start_scene = "scenes/course.sescene"
+filter = "linear"
+
+[pipeline]
+keep = ["ui", "audio/race"]
+
+[mobile]
+application_id = "fr.simplegames.coupecevenne"
+orientation = "landscape"

@@ -105,10 +105,11 @@ def simplifier(doc):
     return doc
 
 
-SORTIE.mkdir(parents=True, exist_ok=True)
-(SORTIE / "cevenne.glb").write_bytes(SOURCE.read_bytes())
-document, octets = lire(SOURCE)
-document, octets = alleger(simplifier(document), octets)
-ecrire(SORTIE / "cevenne_course.glb", document, octets)
-triangles = sum(document["accessors"][p["indices"]]["count"] // 3 for m in document["meshes"] for p in m["primitives"])
-print("cevenne_course.glb", triangles, "triangles", (SORTIE / "cevenne_course.glb").stat().st_size // 1000, "ko")
+if __name__ == "__main__":
+    SORTIE.mkdir(parents=True, exist_ok=True)
+    (SORTIE / "cevenne.glb").write_bytes(SOURCE.read_bytes())
+    document, octets = lire(SOURCE)
+    document, octets = alleger(simplifier(document), octets)
+    ecrire(SORTIE / "cevenne_course.glb", document, octets)
+    triangles = sum(document["accessors"][p["indices"]]["count"] // 3 for m in document["meshes"] for p in m["primitives"])
+    print("cevenne_course.glb", triangles, "triangles", (SORTIE / "cevenne_course.glb").stat().st_size // 1000, "ko")
