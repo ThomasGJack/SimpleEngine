@@ -378,7 +378,10 @@ pub(crate) fn tell(world: &mut World, vehicle: Entity) {
     let Ok(e) = world.get_entity(vehicle) else {
         return;
     };
-    let watched = e.contains::<VehicleMechanics>()
+    // Un bloc moteur posé : chaque joueur doit entendre le même régime.
+    let fitted = (e.get::<EngineSound>()).is_some_and(|s| s.exhaust.is_some());
+    let watched = fitted
+        || e.contains::<VehicleMechanics>()
         || e.get::<crate::VehicleEquipment>()
             .is_some_and(|q| q.gearbox == crate::Gearbox::Manual || q.cutaway || q.hood > 0.0);
     let real = e

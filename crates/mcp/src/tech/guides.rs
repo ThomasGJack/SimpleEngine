@@ -499,6 +499,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "vehicle_status",
             "vehicle_damage_settings",
             "vehicle_tyres",
+            "vehicle_engine",
             "vehicle_sound",
             "vehicle_cabin",
         ],

@@ -3449,3 +3449,20 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Blocs moteur (phase 219) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une seule description | `EngineSound` porte tout le moteur : cylindres, angle, ordre, pièces de l'échappement. La pièce 3D, la puissance et le poids en sont calculés | Deux descriptions finiraient par se contredire |
+| Phrase | Lue par des règles, sans modèle de langage ; `understood` rend ce qui a été compris | Même résultat partout, hors ligne, et vérifiable |
+| Puissance | Couple par litre selon le carburant, le régime, la suralimentation et le passage des gaz, calé sur les fourchettes de moteurs de série | Une simulation des cylindres demanderait des profils de cames que personne ne connaît. `power_kw` impose une valeur |
+| Poser un moteur | La démultiplication du pont suit le régime de puissance | Sinon un diesel de camion à la place d'un moteur de sport roulerait à 90 km/h en dernière |
+| Échappement | Guide d'ondes à une dimension : une section par pièce, pertes par l'écoulement | Les longueurs, diamètres et volumes agissent d'eux-mêmes, et se comparent à Munjal. Au-dessus de 1 500 Hz environ, une vraie ligne a des modes en travers qui n'y sont pas |
+| Niveau sonore | Jugé sur quatre régimes, puis à moitié ramené au niveau habituel | Un tuyau libre reste plus fort, sans saturer |
+| Moteur seul | Le chemin du modèle contient ses nombres (`@atelier/moteur-…`) | Chaque joueur le dessine lui-même : aucun fichier à envoyer |
+| Moteur dans une moto | Un objet attaché au cadre, remplacé à chaque changement | La mécanique mobile de la phase 183 ne connaît que les voitures |
+| Température | Pas de 5 °C, tenue par le serveur | Tous les joueurs entendent le même moteur, pour quelques octets par minute |
+| Enregistrements | Aucun dans le dépôt : seuls des nombres pourront y entrer, après la première mesure | Tout le son est simulé |
+
+**Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Le timbre n'est pas encore comparé aux enregistrements.

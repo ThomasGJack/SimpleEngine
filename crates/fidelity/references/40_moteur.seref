@@ -157,3 +157,54 @@ unit = "s"
 tolerance = "0.3 s"
 source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
 phase = 182
+
+[[line]]
+id = "explosions-1-a-16"
+title = "Explosions de 1 à 16 cylindres à 3 000 tr/min : pire écart"
+accept = [0.0, 0.5]
+unit = "%"
+source = "régime × cylindres ÷ 120, moteur à quatre temps"
+probe = "sound"
+measure = "block/firing"
+
+[[line]]
+id = "tuyau-resonance"
+title = "Résonances d'un tuyau de 0,5 à 3,5 m : pire écart"
+accept = [0.0, 3.0]
+unit = "%"
+source = "quart d'onde et demi-onde, bouts corrigés ; Munjal, Acoustics of Ducts and Mufflers"
+probe = "sound"
+measure = "block/pipe"
+
+[[line]]
+id = "silencieux-chambre"
+title = "Atténuation d'une chambre de 12 L, de 25 à 1 500 Hz : pire écart"
+accept = [0.0, 2.0]
+unit = "dB"
+source = "Munjal, Acoustics of Ducts and Mufflers : 10 log(1 + ¼ (m − 1/m)² sin² kL)"
+probe = "sound"
+measure = "block/chamber"
+
+[[line]]
+id = "timbre-v8"
+title = "Timbre d'un vieux V8 sans silencieux, par tiers d'octave"
+accept = [0.0, 6.0]
+unit = "dB"
+source = "enregistrement CC0 Freesound 432508, régime déduit des explosions ; seuil à fixer à la première mesure"
+phase = 219
+
+[[line]]
+id = "timbre-camion"
+title = "Timbre d'un camion Dodge Dakota, par tiers d'octave"
+accept = [0.0, 6.0]
+unit = "dB"
+source = "enregistrement CC0 Freesound 433866, régime déduit des explosions ; seuil à fixer à la première mesure"
+phase = 219
+
+[[line]]
+id = "timbre-berline"
+title = "Timbre d'une Hyundai Elantra 2004, par tiers d'octave"
+accept = [0.0, 6.0]
+unit = "dB"
+source = "enregistrement CC0 Freesound 865228, régime déduit des explosions ; seuil à fixer à la première mesure"
+phase = 219

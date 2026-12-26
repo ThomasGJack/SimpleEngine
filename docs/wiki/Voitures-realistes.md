@@ -149,6 +149,33 @@ Le moteur est calculé pendant le jeu, cylindre par cylindre : il n'y a aucun fi
 | `tout_terrain`, `camion` | diesels |
 | `moto`, `electrique` | bicylindre, sifflement électrique |
 
+### Changer tout le moteur
+
+« Mets un V8 6,2 L avec double sortie sport » : la pièce 3D sous le capot, la puissance, le poids et le bruit suivent ensemble. Ça marche aussi pour un camion et une moto. Dans l'éditeur, c'est la section **Moteur** de l'Atelier.
+
+- « Un flat-6 de 3,8 L », « un V6 turbo de 400 ch », « un vieux V8 froid sans silencieux ».
+- « Ajoute un compresseur et enlève le silencieux. »
+- « Passe l'angle du V à 60 degrés. »
+
+```lua
+vehicle.set_engine(voiture, { describe = "un V8 6,2 L avec double sortie sport" })
+vehicle.set_engine(voiture, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })
+vehicle.set_engine(voiture, { celsius = 5 }) -- froid : il chauffe en tournant
+```
+
+| Pièce | Ce qu'elle change |
+|---|---|
+| `muffler_l`, `resonator_l`, `packing` | Volume des silencieux et laine : plus gros, plus calme |
+| `pipe_length`, `pipe_mm` | Un tuyau long sonne plus grave ; trop fin, il étouffe le moteur |
+| `outlets` | Une ou deux sorties ; en V, une ligne par rangée |
+| `bank_angle`, `firing_order` | Le rythme des explosions, régulier ou haché |
+| `supercharger`, `turbo` | Sifflement et puissance en plus |
+| `wear`, `celsius` | Usure et température |
+
+L'outil MCP est `vehicle_engine`. Sans rien changer, il lit le moteur et compare les explosions entendues à celles du calcul. Sans voiture, `describe` et `position` posent le moteur seul au sol.
+
+### Régler seulement le bruit
+
 L'outil MCP est `vehicle_sound` : `preset` choisit le caractère, `settings` règle le détail (cylindres, silencieux, turbo, pétarades…), `preview` enregistre un essai complet en `.wav`. Dans une course, `race_cars` a le même réglage sous le nom `engine`. En Luau : `entity.set(id, "EngineSound", { cylinders = 8, layout = "v", cross_plane = true })`.
 
 Les pneus, le vent et l'eau sur la route s'entendent aussi. Vu de l'habitacle, tout est plus sourd.

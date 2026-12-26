@@ -1657,6 +1657,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["vehicle_bench"]),
     },
     EditorAction {
+        label: "Poser le moteur",
+        place: "Atelier",
+        mcp: tools(&["vehicle_engine"]),
+    },
+    EditorAction {
         label: "Tout remonter et réparer",
         place: "Atelier",
         mcp: tools(&["vehicle_mechanics"]),

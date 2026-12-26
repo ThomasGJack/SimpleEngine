@@ -12,7 +12,8 @@
 //! 900, "gear": 3, "gas": 0.2, "kmh": 40, "steer": 0, "equipment": {…}, "mechanics": {…}, "eye":
 //! [x, y, z], "at": [x, y, z], "fov": 35, "seconds": 1, "film": 0}`. `film` : nombre d'images
 //! écrites à la suite, à 30 par seconde ; pendant le film, l'œil tourne de `orbit` degrés autour de
-//! `at`, et `open` écarte peu à peu les pièces.
+//! `at`, et `open` écarte peu à peu les pièces. `engine` : moteur décrit d'une phrase, posé dans la
+//! voiture, ou montré seul avec `"alone": true` (phase 219).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,7 @@ use se_ecs::prelude::Entity;
 use se_ecs::world::World;
 use se_ecs::{Camera3d, Environment, Material3d, Model3d, Transform3d, Weather};
 use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
+use se_vehicle::block::{describe_engine, stand_path};
 use se_vehicle::file::VehicleType;
 use se_vehicle::{
     Vehicle, VehicleEquipment, VehicleKind, VehicleLights, VehicleMechanics, VehicleState,
@@ -42,6 +44,10 @@ struct Shot {
     name: String,
     /// Voiture réaliste du moteur.
     car: String,
+    /// Moteur décrit d'une phrase.
+    engine: Option<String>,
+    /// Montre ce moteur sans voiture.
+    alone: bool,
     /// Modèle `.glb` à la place du sien.
     model: Option<String>,
     rpm: f32,
@@ -69,6 +75,8 @@ impl Default for Shot {
         Self {
             name: "vue".into(),
             car: "propulsion".into(),
+            engine: None,
+            alone: false,
             model: None,
             rpm: 861.0,
             gear: 0,
@@ -266,8 +274,20 @@ impl Studio {
         let mut engine = Engine::new(20.0)?;
         let camera = studio(&mut engine.world);
         let car = car(&mut engine.world, &self.assets, shot, Vec3::ZERO)?;
+        if let Some(phrase) = &shot.engine {
+            let block = describe_engine(phrase, None).map_err(anyhow::Error::msg)?;
+            if shot.alone {
+                engine.world.despawn(car);
+                let model = Model3d::new(stand_path(&block.engine, true));
+                engine.world.spawn((Transform3d::default(), model));
+            } else {
+                engine.world.entity_mut(car).insert(block.engine);
+            }
+        }
         look(&mut engine.world, camera, shot);
-        drive(&mut engine.world, car, shot)?;
+        if !shot.alone {
+            drive(&mut engine.world, car, shot)?;
+        }
         let mut models = SceneModels::new(self.assets.clone());
         // Pas courts : la mécanique suit, peu d'images suffisent au lissage.
         let warm = ((shot.seconds * FPS) as u32).max(1);
