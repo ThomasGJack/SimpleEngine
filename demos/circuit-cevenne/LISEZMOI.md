@@ -39,3 +39,16 @@ python demos/circuit-cevenne/circuit/habiller.py
 `circuit_dessine` construit la route et fait rouler trois pilotes, du plus prudent au plus rapide : le temps au tour s'affiche. `habiller.py` pose l'enrobé, la roche, les arbres et l'herbe. `voitures.py` ne sert que si le break a changé.
 
 Au premier lancement, le jeu peint les cinq rivales : les fichiers `peinte_*.glb` se refont tout seuls et ne vont pas dans le dépôt.
+
+## Sur un téléphone
+
+```
+python demos/circuit-cevenne/circuit/telephone.py
+cargo run --release -p se_build --bin sebuild -- demos/circuit-cevenne/telephone/circuit-cevenne-telephone.seproj --platform android
+```
+
+Le script (il demande aussi `fast-simplification`) tire du jeu une version légère : voitures à 22 000 triangles au lieu de 190 000 et plus, un arbre sur deux, images réduites, herbe courte autour de la voiture. Direction sous le pouce gauche, gaz et frein sous le pouce droit.
+
+## Refaire le film
+
+`python demos/circuit-cevenne/circuit/film.py target/release/client film` calcule le film image par image, l'ordinateur au volant.
