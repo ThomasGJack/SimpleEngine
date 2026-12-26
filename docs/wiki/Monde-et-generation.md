@@ -91,6 +91,14 @@ Pour une forêt immense, utilise plutôt le composant `ScatterField`. Il décrit
 
 L'herbe se pose avec `GrassField` (`area`, `density`, `height`, `color`). La scène `scenes/foret.sescene` affiche un million d'arbres. Sur une puce graphique intégrée Radeon 780M, elle tourne à 72 images par seconde en 1280 × 720.
 
+Par défaut, la zone d'herbe est plate et pleine. Pour la poser sur une colline ou au bord d'une route, ajoute une carte du sol :
+
+```json
+"GrassField": { "area": [500, 1000], "ground": { "map": "models/herbe.png", "low": 0, "high": 40 } }
+```
+
+L'image couvre toute la zone. Le rouge et le vert donnent la hauteur du sol, de `low` à `high` mètres, le bleu la quantité d'herbe. Le script `demos/circuit-cevenne/circuit/habiller.py` en fabrique une à partir d'un terrain. Le navigateur ne montre pas encore cette herbe.
+
 Ces arbres sont un décor : ils ne poussent pas et n'arrêtent personne.
 Pour une nature qui pousse, sèche et se récolte, vois [Saisons et nature](Saisons-et-nature).
 

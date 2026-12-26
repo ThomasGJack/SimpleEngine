@@ -3317,3 +3317,18 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Force du sol pendant la partie | Celle du sol déformable de la phase 176, relevée à chaque pas de jeu ; au pied, le poids et 1,15 fois le poids quand il se pose | Assez léger pour tous les personnages. La courbe exacte d'un pas vient du banc |
 
 **Écart gardé en rouge : l'affaissement du cylindre de boue.** Le calcul donne 45 % quand la loi de Pashias et al. (1996) dit 39,7 %, à 10 % près. Il ne bouge pas avec la finesse de la grille, et un moule soulevé lentement donne 48 à 49 %. La loi suppose que chaque tranche reste plate et glisse sans frotter, ce que ses auteurs appellent une simplification. Chamberlain et al. trouvent le même sens d'écart par un calcul en milieu continu. Ni le seuil, ni la durée de l'essai, ni la tolérance ne sont retouchés pour faire passer la ligne.
+**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.
+
+## Coupe Cévenne et herbe en pente — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du jeu | `demos/circuit-cevenne` ; l'exemple « Circuit 3D » ne change pas | L'exemple sert d'exercice aux débutants, et une voiture de 25 Mo est trop lourde pour l'installeur |
+| Route | Dessinée point par point (`course.json`), puis construite par le moteur de courses | Un tracé tiré au sort n'a pas de ligne droite de départ ni d'enchaînements choisis |
+| Habillage | Un script reprend la route et le terrain du moteur, garde leurs formes et change leurs matières | La voiture roule sur le même sol, et le jeu reste celui que `race_*` sait modifier |
+| Rivales | Break sans habitacle ni moteur, vitres sombres, repeint au premier lancement | Cinq intérieurs invisibles auraient coûté plus que toute la course |
+| Herbe en pente | Une carte du sol dans `GrassField`, lue par le shader : hauteur sur 16 bits et quantité d'herbe | Une seule zone suit tout le circuit. Des centaines de petites zones plates auraient fait des marches |
+| Au loin | Pas d'herbe dessinée à plus de 55 m ; le sol prend la même teinte | Au-delà, un brin est plus fin qu'un pixel |
+| Heure | 10 h 36 | L'après-midi, le soleil rasant blanchissait les pentes vues à contre-jour |
+
+**Limite.** Si un réglage du jeu refait la route (`race_*`), relancer `habiller.py` : sinon la nouvelle route a les matières simples du moteur.

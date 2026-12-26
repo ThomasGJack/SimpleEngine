@@ -1,0 +1,36 @@
+# Commandes au doigt : la direction sous le pouce gauche, les pédales sous le pouce droit.
+version = 1
+
+[[control]]
+kind = "stick"
+zone = [0.0, 0.35, 0.42, 1.0]
+left = "PadAxis:LeftStickX-"
+right = "PadAxis:LeftStickX+"
+
+[[control]]
+kind = "button"
+at = [0.91, 0.72]
+size = 0.24
+label = "Gaz"
+binding = "Pad:RightTrigger2"
+
+[[control]]
+kind = "button"
+at = [0.77, 0.84]
+size = 0.19
+label = "Frein"
+binding = "Pad:LeftTrigger2"
+
+[[control]]
+kind = "button"
+at = [0.94, 0.36]
+size = 0.12
+label = "Vue"
+binding = "Key:KeyC"
+
+[[control]]
+kind = "button"
+at = [0.84, 0.36]
+size = 0.12
+label = "Replacer"
+binding = "Key:KeyR"

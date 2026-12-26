@@ -238,7 +238,15 @@ pub fn follow_phase(world: &mut World) -> Result<(), String> {
     if wanted == "course_menu" {
         sync_menu(&mut flow, &game);
     }
+    // Les écrans sont dans `<assets>/ui`.
+    let assets = flow.dir().parent().map(std::path::Path::to_path_buf);
     world.insert_non_send(flow);
+    if phase == Phase::Menu
+        && let Some(assets) = assets
+        && let Err(e) = garage::paint_rivals(world, &assets, &game)
+    {
+        eprintln!("jeu de voiture : adversaire non peint : {e}");
+    }
     if let Some(mut state) = world.get_mut::<RaceState>(entity)
         && state.paused != paused
     {

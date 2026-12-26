@@ -1,0 +1,41 @@
+# Coupe Cévenne
+
+Six breaks Cévenne, deux tours, 2,5 km de route de montagne. La voiture vient de [`piste-essais`](../piste-essais/LISEZMOI.md) : même moteur diesel, même poids, même suspension.
+
+```
+cargo run --release -p client -- --project demos/circuit-cevenne
+```
+
+| Touche | Effet |
+|---|---|
+| Flèches ou ZQSD | Conduire |
+| Espace | Frein à main |
+| C | Changer de vue |
+| R | Se replacer sur la route |
+| L | Phares |
+| G | Couper ou remettre les aides |
+| Échap | Pause |
+
+Une manette marche aussi. Le menu règle le nombre de tours et la force des adversaires.
+
+En ligne, les places sans joueur sont tenues par l'ordinateur :
+
+```
+cargo run --release -p server -- --config demos/circuit-cevenne/assets/course.seserver
+```
+
+puis « Jouer en ligne » dans le menu.
+
+## Refaire le circuit
+
+La route tient dans `circuit/course.json` : vingt points, avec leur largeur et leur hauteur, et les réglages de la course. Après un changement (Python avec `numpy`, `scipy` et `pillow`) :
+
+```
+python demos/circuit-cevenne/circuit/voitures.py
+cargo run --release -p client --example circuit_dessine -- demos/circuit-cevenne/circuit/course.json demos/circuit-cevenne/assets
+python demos/circuit-cevenne/circuit/habiller.py
+```
+
+`circuit_dessine` construit la route et fait rouler trois pilotes, du plus prudent au plus rapide : le temps au tour s'affiche. `habiller.py` pose l'enrobé, la roche, les arbres et l'herbe. `voitures.py` ne sert que si le break a changé.
+
+Au premier lancement, le jeu peint les cinq rivales : les fichiers `peinte_*.glb` se refont tout seuls et ne vont pas dans le dépôt.
