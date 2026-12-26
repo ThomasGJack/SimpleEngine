@@ -3097,3 +3097,12 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 **Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau. Le pilote logiciel des conteneurs (lavapipe) n'applique pas l'anisotropie aux images lues au fond du relief : au loin, un mur vu en rasant y paraît lisse, même sans aucun creux. Sur une vraie carte, ces murs restent détaillés.
 
 **Coût.** RTX 5070 Ti, Vulkan, 1920x1080, ruelle pavée où presque tout l'écran est creusé (`--example creux`, médiane de 180 images) : temps GPU par image, relief coupé puis complet avec ombres. Moyen : 1,62 puis 1,79 ms ; haut : 4,70 puis 4,93 ms ; ultra : 8,41 puis 8,66 ms. Au ras du sol, le surcoût va jusqu'à 0,30 ms. Les préréglages restent donc à 16, 32 et 64 pas.
+
+## Sable, neige et boue en volume (phase 176) — 2026-12-26
+
+- **Un seul calcul pour les trois matières** : points matériels MLS-MPM (Hu et al., 2018), vitesses APIC mêlées d'AFLIP (Fei et al., 2021). La grille est faite de carreaux de 4 nœuds, un découpage prévu pour être repris sur la carte graphique. `crates/grains` est la référence sur processeur.
+- **Le frottement du sable reste 34°.** L'angle du tas et l'étalement d'une colonne en découlent ; il n'est jamais relevé pour cacher un écart.
+- **Neige** : Cam-Clay modifié avec cohésion. Le seuil de tassement (1,9 kPa), son exposant (6,6) et la raideur (1,8 MPa) forment un seul jeu, calé sur les pressions d'Abele et Gow (1975) avec des contraintes de Cauchy. À 435 kg/m³ la loi reste 45 % trop dure : aucune exponentielle ne passe par les trois points.
+- **Les modules de compression sont plus bas que les vrais** (son à 20 m/s dans le sable, 6 m/s dans la boue) : ils fixent la durée d'un pas, pas l'écoulement.
+- **Trois corrections numériques, sans effet sur la matière** : la dilatation est partagée entre grains voisins (sinon la moitié ne porte rien), la densité mesurée sur la grille l'emporte sur celle que le grain croit avoir quand elles se contredisent, et une pâte cisaillée est très légèrement brassée (sinon ses grains se rangent en couches qui glissent). Leurs réglages sont calés sur les solutions exactes de coulée.
+- **Résolution** : une couche doit avoir au moins huit à dix cellules d'épaisseur pour les écarts annoncés.

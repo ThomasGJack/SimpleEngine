@@ -9,6 +9,7 @@ members = [
     "crates/destruction",
     "crates/detail",
     "crates/liquid",
+    "crates/grains",
     "crates/space",
     "crates/wind",
     "crates/loading",
@@ -188,6 +189,7 @@ se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_detail = { path = "crates/detail" }
+se_grains = { path = "crates/grains" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
@@ -398,6 +400,10 @@ opt-level = 2
 
 [profile.dev.package.se_terrain]
 opt-level = 2
+
+# Phase 176 : des dizaines de milliers de grains, des centaines de pas par seconde simulée.
+[profile.dev.package.se_grains]
+opt-level = 3
 
 # Phase 160 : équilibre des bâtiments (grand système linéaire à chaque rupture).
 [profile.dev.package.se_destruction]

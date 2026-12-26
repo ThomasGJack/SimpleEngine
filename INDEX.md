@@ -306,6 +306,17 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 
 Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des lois et mesures connues), `detail.rs` (phase 185 : finesse, sommeil, chutes), `crates/mcp/tests/liquid_tools.rs`, banc et vidéo `crates/client/examples/banc_ecoulement.rs` ; `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/tests/liquid153.rs` (critère rejoué par MCP, avec captures). Phase 161 : `crates/liquid/tests/flow_laws.rs` (lois), `flow_world.rs`, `drops.rs`, `pouring.rs` (filets, miel, boue, cuves), `erosion.rs`, `crates/client/tests/fluides161.rs` (captures par MCP), `crates/server/tests/ville_inondee.rs` (ville de 1 km, 6 clients), `gouttes_partagees.rs`.
 
+### grains (`se_grains`) : sable, neige et boue (phase 176)
+
+| Module | Fichier | Exports | Rôle |
+|---|---|---|---|
+| `heap` | `crates/grains/src/heap.rs` | `Heap` (`new`, `fill`, `advance`, `repeat`, `mass`), `Grain`, `PER_CELL` | Points matériels (MLS-MPM) sur grille creuse, déterministe sur tous les cœurs ; `advance` rend l'effort reçu par chaque solide |
+| `matter` | `crates/grains/src/matter.rs` | `Matter` (`sand`, `snow`, `mud`, `with_sound`), `Nature` (`Dry`, `Snow`, `Paste`), `Strain` | Lois de la matière : frottement μ(I), neige qui se tasse et se casse, pâte de Herschel-Bulkley |
+| `solid` | `crates/grains/src/solid.rs` | `Solid`, `Shape`, `Push`, `Ground` | Décor et solides (boule, boîte, roue, gélule) que la matière touche |
+| `laws` | `crates/grains/src/laws.rs` | `run`, `LAWS`, `LawPoint`, `slope` | Sept essais face aux mesures publiées |
+
+Tests : `crates/grains/tests/laws.rs` ; à la main : `cargo run --release -p se_grains --example essais_grains -- [essai…]`.
+
 ### sky (`se_sky`)
 
 | Module | Fichier | Éléments publics | Rôle |

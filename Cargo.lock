@@ -6110,6 +6110,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_grains"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "se_core",
+]
+
+[[package]]
 name = "se_heat"
 version = "0.2.2"
 dependencies = [
