@@ -963,7 +963,16 @@ impl ToolContext<'_> {
                 }
             }
         }
-        data_settings(file, &parts, &touched);
+        // Une valeur déjà là dont le réglage a été retiré ne le retrouve pas.
+        let mut news = parts;
+        for (name, components) in &mut news.parts {
+            let had =
+                (before.parts.get(name).and_then(|c| c.get("Data"))).and_then(Value::as_object);
+            if let Some(Value::Object(data)) = components.get_mut("Data") {
+                data.retain(|key, _| !had.is_some_and(|h| h.contains_key(key)));
+            }
+        }
+        data_settings(file, &news, &touched);
         file_texts(file, args)
     }
 

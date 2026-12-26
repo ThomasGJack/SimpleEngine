@@ -211,8 +211,8 @@ impl PrefabFile {
     /// # Errors
     /// Ne devrait pas arriver (structure toujours sérialisable).
     pub fn to_json(&self) -> Result<String, CoreError> {
-        serde_json::to_string_pretty(self)
-            .map(|s| s + "\n")
+        serde_json::to_value(self)
+            .map(|value| crate::scene::json_text(&value))
             .map_err(|e| prefab_err("(écriture)", e.to_string()))
     }
 }

@@ -297,6 +297,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("metallic", "Métal"),
     ("min", "Minimum"),
     ("model", "Modèle"),
+    ("more", "Autres scripts"),
     ("name", "Nom"),
     ("near", "Près"),
     ("offset", "Décalage"),

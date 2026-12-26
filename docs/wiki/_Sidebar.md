@@ -20,6 +20,7 @@
 
 **Créer**
 - [L'éditeur](Editeur)
+- [Objets prêts à poser](Objets-prets-a-poser)
 - [Créer des matières](Creer-des-matieres)
 - [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)
 - [Monde et génération](Monde-et-generation)
