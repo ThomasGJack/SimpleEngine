@@ -433,6 +433,16 @@ RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --samples 4096 --bou
 - **Ville de nuit** en « moyen », 1080p : 82 images par seconde en moyenne, la plus lente en 17,4 ms. Les phares, les néons et la lampe torche y font de l'ombre (images avec et sans).
 - Une mesure isolée du miroir donnait 7,2 ms ; le second passage redonne 4,3, retenu ici.
 
+**Bord des objets reflétés** (26 décembre 2026) : en mouvement, il était en marches d'escalier. Il est maintenant adouci, sans coût mesurable. Même carte, 1080p, seize rayons pour la référence (temps seulement) :
+
+| Scène | Avant (`50c73d293`) | Après (`7d7004c4a`) |
+|---|---|---|
+| Verre | 7,48 et 7,49 ms | 7,51 et 7,54 ms |
+| Miroir | 4,12 et 4,12 ms | 4,11 et 4,14 ms |
+| Rue mouillée de nuit | 10,24 ms | 10,22 ms |
+
+Le premier lancement d'un nouveau programme met environ 60 s à préparer les shaders de l'ultra, avant comme après. Sur ce PC, le cache de shaders du pilote est plein (1 Gio) et l'attente revient parfois aux lancements suivants. Un jeu ne l'attend pas : il s'affiche en « haut » jusque-là.
+
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 
 Écart à la référence, ultra, 480 × 270, 512 rayons par pixel (conteneur) :

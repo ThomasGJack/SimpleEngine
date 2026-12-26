@@ -278,11 +278,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
 - **Reste :** le code est livré (lot 5) et le test de la voiture passe ; il manque la vérification de la sortie HDR sur un écran réel (`set_hdr_output {"mode": "auto"}`), puis passer ce réglage en `auto` par défaut.
 
-### [ ] Phase 151 — Lumière optimisée à fond
+### [x] Phase 151 — Lumière optimisée à fond
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
-- **État (2026-12-25) :** en cours, il reste un point. Sur la RTX 5070 Ti en 1080p, la lumière est divisée par 2,0 (verre) à 4,8 (salle des lampes) dans les neuf scènes. Face à la même image de référence, l'écart baisse dans toutes les scènes éclairées, à l'arrêt et en mouvement ; face à la référence de l'époque, dehors, il montait de 0,003 à 0,004 (référence corrigée depuis). Aucune traînée ; reste le bord dentelé des objets vus dans un miroir ou une boule de verre quand la caméra bouge. Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-26) :** fait. Sur la RTX 5070 Ti en 1080p, la lumière est divisée par 2,0 (verre) à 4,8 (salle des lampes) dans les neuf scènes. Face à la même image de référence, l'écart baisse dans toutes les scènes éclairées, à l'arrêt et en mouvement ; face à la référence de l'époque, dehors, il montait de 0,003 à 0,004 (référence corrigée depuis). Aucune traînée, et le bord des objets reflétés reste lisse quand la caméra bouge. Au tout premier lancement, la carte met environ une minute à préparer l'ultra ; le jeu s'affiche en « haut » en attendant. Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 
