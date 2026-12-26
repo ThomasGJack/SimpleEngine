@@ -199,7 +199,7 @@ fn figure_hair(f: &Figure, base: Style) -> Option<Style> {
 
 fn figure_beard(f: &Figure, base: Style) -> Option<Style> {
     let (cut, length) = match f.hair.barbe.as_str() {
-        "courte" => (Cut::Beard, 0.014),
+        "courte" => (Cut::Beard, 0.008),
         "longue" => (Cut::Beard, 0.07),
         "moustache" => (Cut::Moustache, 0.016),
         "bouc" => (Cut::Goatee, 0.028),
