@@ -320,7 +320,8 @@ pub(crate) struct Targets {
     /// Phase 124 : vitesse des objets (image en cours et précédente), à la taille interne.
     velocity: Option<[wgpu::TextureView; 2]>,
     /// Phase 124 : plus grande vitesse par carré de l'image (flou de mouvement).
-    velocity_tiles: Option<wgpu::TextureView>,
+    /// Plus grande vitesse de chaque carré, puis du carré et de ses voisins.
+    velocity_tiles: Option<[wgpu::TextureView; 2]>,
     /// Phase 210 : état de l'appareil photo (image en cours et précédente).
     camera: [wgpu::Texture; 2],
     /// Phase 210 : lumière et poids de chaque case de la cellule.
@@ -432,13 +433,8 @@ impl Targets {
         let velocity_tiles = layout.motion.then(|| {
             let columns = layout.motion_tiles();
             let rows = (columns * size.1).div_ceil(size.0.max(1));
-            make(
-                "se_render.velocity_tiles",
-                (columns, rows),
-                VELOCITY_FORMAT,
-                1,
-                1,
-            )
+            ["se_render.velocity_tiles", "se_render.velocity_spread"]
+                .map(|label| make(label, (columns, rows), VELOCITY_FORMAT, 1, 1))
         });
         // Bloom à mi-résolution (de la sortie du post-traitement), un niveau de mip par étage.
         let half = ((post_size.0 / 2).max(1), (post_size.1 / 2).max(1));
@@ -535,6 +531,7 @@ struct Pipelines {
     dof: RenderPipeline,
     motion: RenderPipeline,
     motion_tiles: RenderPipeline,
+    motion_spread: RenderPipeline,
     /// Phase 210 : appareil photo réel.
     camera: RenderPipeline,
     meter: RenderPipeline,
@@ -772,6 +769,7 @@ impl PostProcessor {
             dof: pipe(&dof, "fs_dof", HDR_FORMAT, None),
             motion: pipe(&motion, "fs_motion", HDR_FORMAT, None),
             motion_tiles: pipe(&motion, "fs_tiles", VELOCITY_FORMAT, None),
+            motion_spread: pipe(&motion, "fs_spread", VELOCITY_FORMAT, None),
             camera: pipe(&camera, "fs_camera", HDR_FORMAT, None),
             meter: pipe(&camera, "fs_meter", VELOCITY_FORMAT, None),
             zones: pipe(&camera, "fs_zones", EXPOSURE_FORMAT, None),
@@ -1645,12 +1643,24 @@ impl PostProcessor {
             Self::pass(encoder, &p.dof, &view_of(&targets, out), &g, false);
             slot = out;
         }
-        if let (true, Some(tiles)) = (motion_blur && !reset, targets.velocity_tiles.as_ref()) {
+        if let (true, Some([tiles, spread])) =
+            (motion_blur && !reset, targets.velocity_tiles.as_ref())
+        {
             let src = view_of(&targets, slot);
             let out = free_after(slot);
             let g = self.group(device, &targets, u_after, &src, None, velocity, None);
             Self::pass(encoder, &p.motion_tiles, tiles, &g, false);
-            let g = self.group(device, &targets, u_after, &src, Some(tiles), velocity, None);
+            let g = self.group(device, &targets, u_after, &src, Some(tiles), None, None);
+            Self::pass(encoder, &p.motion_spread, spread, &g, false);
+            let g = self.group(
+                device,
+                &targets,
+                u_after,
+                &src,
+                Some(spread),
+                velocity,
+                None,
+            );
             Self::pass(encoder, &p.motion, &view_of(&targets, out), &g, false);
             slot = out;
         }

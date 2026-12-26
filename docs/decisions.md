@@ -3253,6 +3253,8 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Capture en mouvement | Une photo avec flou de mouvement calcule aussi l'instant d'avant | Une image isolée n'a pas de vitesse, donc pas de filé |
 | Navigateur | Même exposition et mêmes objectifs, sans mise au point sur un objet nommé | La page ne reçoit pas le nom du sujet dans son dessin ; l'autofocus prend le relais |
 
-**Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
+**Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,7. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
 
-**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médianes de trois passages (`--example appareil`) : exposition 0,03 à 0,05 ms sur l'image entière ; flou d'objectif, défauts et flou de mouvement ensemble 0,71 à 0,74 ms. Sans appareil photo sur la caméra, rien n'est payé.
+
+**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui. De même pour un objet qui file : le décor caché derrière son bord est deviné d'après ce qui l'entoure, et une coupure peut se voir quand ce décor change juste à cet endroit.
