@@ -114,10 +114,11 @@ pub fn bake(
     let values = document.live_values(values);
     let hash = document.fingerprint(&values);
     if let Some(ready) = remembered(&hash) {
-        // La taille réelle ne change pas les images.
-        if ready.sheet.meters.to_bits() != document.meters.to_bits() {
+        // La taille réelle et la profondeur du creux ne changent pas les images.
+        if !same_size(&ready.sheet, document) {
             let mut same = Baked::clone(&ready);
             same.sheet.meters = document.meters;
+            same.sheet.depth = document.depth;
             return Ok(Arc::new(same));
         }
         return Ok(ready);
@@ -142,6 +143,12 @@ pub fn bake(
     {
         color.pixels_mut().for_each(|p| p.0[3] = 255);
     }
+    if document.depth > 0.0 && !carve(&mut maps) {
+        warnings.push(
+            "creux sans effet : relier une hauteur à l'entrée « depth » du nœud Material (blanc : le fond)"
+                .to_owned(),
+        );
+    }
     let id = graph.material().ok_or(PatineError::NoMaterial)?;
     #[allow(clippy::cast_possible_truncation)]
     let number = |name| graph.number(id, name, 1.0) as f32;
@@ -154,6 +161,7 @@ pub fn bake(
             emission: number("emission_energy"),
             normal: number("normal"),
             transparent: program.transparent,
+            depth: document.depth,
         },
         maps: Arc::new(maps),
         warnings,
@@ -164,6 +172,43 @@ pub fn bake(
     }
     memory.push(Arc::clone(&baked));
     Ok(baked)
+}
+
+fn same_size(sheet: &PatineSheet, document: &Document) -> bool {
+    sheet.meters.to_bits() == document.meters.to_bits()
+        && sheet.depth.to_bits() == document.depth.to_bits()
+}
+
+/// Range la hauteur dans l'alpha de la surface, étirée du plus creux (0) au plus haut (255) : le
+/// haut du relief est ainsi au ras du maillage, là où les objets sont posés. `false` si la
+/// matière n'a pas de hauteur.
+fn carve(maps: &mut BTreeMap<Map, RgbaImage>) -> bool {
+    let Some(height) = maps.get(&Map::Height) else {
+        return false;
+    };
+    let heights: Vec<u16> = (height.pixels())
+        .map(|p| u16::from_be_bytes([p.0[0], p.0[1]]))
+        .collect();
+    let mut sorted = heights.clone();
+    sorted.sort_unstable();
+    // Quelques pixels isolés ne fixent pas l'échelle.
+    let rare = sorted.len() / 200;
+    let (Some(low), Some(high)) = (sorted.get(rare), sorted.iter().rev().nth(rare)) else {
+        return false;
+    };
+    let (low, span) = (f32::from(*low), f32::from(high - low));
+    if span < 1.0 {
+        return false;
+    }
+    let Some(surface) = maps.get_mut(&Map::Surface) else {
+        return false;
+    };
+    for (pixel, h) in surface.pixels_mut().zip(heights) {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let h = ((f32::from(h) - low) / span * 255.0).round() as u8;
+        pixel.0[3] = h;
+    }
+    true
 }
 
 /// Images de cette empreinte encore en mémoire.
@@ -215,7 +260,9 @@ pub fn write(folder: &Path, baked: &Baked) -> Result<(), PatineError> {
                     image::Luma([u16::from_be_bytes([p[0], p[1]])])
                 });
             grey.save(&path)
-        } else if map == Map::Color && baked.sheet.transparent {
+        } else if (map == Map::Color && baked.sheet.transparent)
+            || (map == Map::Surface && baked.sheet.depth > 0.0)
+        {
             image.save(&path)
         } else {
             // Sans alpha inutile, le fichier est plus petit.
@@ -277,9 +324,10 @@ pub fn refresh(file: &Path, assets: &Path) -> Result<bool, PatineError> {
     let folder = folder(file);
     let hash = document.fingerprint(&values);
     if let Some(mut known) = sheet(&folder).filter(|s| s.hash == hash) {
-        // La taille réelle ne change pas les images.
-        if known.meters.to_bits() != document.meters.to_bits() {
+        // La taille réelle et la profondeur du creux ne changent pas les images.
+        if !same_size(&known, &document) {
             known.meters = document.meters;
+            known.depth = document.depth;
             let path = folder.join(PatineSheet::FILE);
             let text = serde_json::to_string_pretty(&known).map_err(|e| file_error(&path, &e))?;
             se_core::write_atomic(&path, (text + "\n").as_bytes())

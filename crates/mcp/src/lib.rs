@@ -79,6 +79,7 @@ mod mixer;
 mod mobile;
 mod mod_tools;
 mod model_info;
+mod model_relief;
 mod mods;
 mod nav;
 mod nav_levels;

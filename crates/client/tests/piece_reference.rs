@@ -5,11 +5,12 @@
 
 use std::path::PathBuf;
 
-use client::fidelity::room::with_room_set;
+use client::fidelity::room::{with_room, with_room_set};
+use glam::Vec3;
 use se_ecs::{ExposureOverride, LightScaleMode, RenderQuality, RenderSettings};
 use se_render::{
-    CompareSettings, Frame3d, HdrImage, ImageData, OffscreenRenderer, PathTraceSettings,
-    REAL_DAYLIGHT, RenderError, compare_images,
+    CANDELA_PER_UNIT, CompareSettings, Frame3d, HdrImage, ImageData, LightProbe, MeterSettings,
+    OffscreenRenderer, PathTraceSettings, REAL_DAYLIGHT, RenderError, compare_images,
 };
 
 const SIZE: (u32, u32) = (160, 90);
@@ -98,4 +99,44 @@ fn the_reference_follows_the_scale() {
     };
     let ratio = light(LightScaleMode::Real, -4.3) / light(LightScaleMode::Classic, 3.9);
     assert!((ratio / REAL_DAYLIGHT - 1.0).abs() < 0.02, "{ratio}");
+}
+
+/// Bords sud (au sol) et nord (sur le tapis) de la tache de soleil : 2 cm au plus de la géométrie.
+#[test]
+fn the_sun_patch_ends_where_geometry_says() {
+    const STEP: f32 = 0.005;
+    let mut r = OffscreenRenderer::new(SIZE.0, SIZE.1).unwrap();
+    if !r.gpu().ray_tracing().ray_query {
+        return;
+    }
+    let line: Vec<f32> = (0..=240u16).map(|i| 0.9 - STEP * f32::from(i)).collect();
+    let probes: Vec<LightProbe> = line
+        .iter()
+        .map(|z| LightProbe::Received {
+            // Le tapis (1,2 cm) commence à z = 0,75.
+            position: Vec3::new(0.2, if *z > 0.75 { 0.0 } else { 0.012 }, *z),
+            normal: Vec3::Y,
+        })
+        .collect();
+    let settings = MeterSettings {
+        bounces: &[0],
+        precision: 0.05,
+        max_samples: 1 << 14,
+    };
+    let look = (SIZE, RenderQuality::Low);
+    let read = with_room(&mut r, &assets(), DAY, look, |r, frame| {
+        r.measure_light(frame, &probes, &settings)
+    })
+    .unwrap();
+    let lux: Vec<f32> = read[0]
+        .iter()
+        .map(|l| l.value() * CANDELA_PER_UNIT)
+        .collect();
+    let half = lux.iter().fold(0.0, |a: f32, b| a.max(*b)) * 0.5;
+    assert!((25_000.0..29_000.0).contains(&half), "{half} lux");
+    let south = line[lux.iter().position(|l| *l > half).unwrap()];
+    let north = line[lux.iter().rposition(|l| *l > half).unwrap()];
+    println!("tache de z = {south:.3} à {north:.3} m");
+    assert!((south - 0.78).abs() < 0.02, "bord sud à {south}");
+    assert!((north + 0.15).abs() < 0.02, "bord nord à {north}");
 }

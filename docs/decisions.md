@@ -1734,6 +1734,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vitre sans épaisseur | En « ultra », le verre d'un maillage ouvert est une feuille : le rayon la traverse sans être dévié, dans les deux sens. Un maillage est ouvert quand la somme de ses aires orientées, ou leur moment, n'est pas celle d'un volume fermé | Les vitres des voitures sont de simples feuilles : prises pour la sortie d'un bloc de verre, elles réfléchissaient tout au-delà de 41°. Le calcul se fait une fois, au chargement, sans chercher les bords |
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
+| Sonde de réflexion et terrain | Chaque modèle garde un relevé de ses sols (65 × 65 points au plus, fait au chargement) ; la sonde posée d'office remonte à 1,50 m au-dessus du sol qui la recouvre | Au milieu de la scène, 1,50 m au-dessus du point le plus bas, elle tombait sous la moindre colline et ne voyait que le ciel : reflets faux. La boîte d'un terrain ne dit pas où est son sol |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
 | Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
@@ -2990,6 +2991,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Place du calcul | Crate `se_rope`, avant et après le pas de Rapier | Les articulations de Rapier ne savent ni s'enrouler, ni frotter, ni répartir une tension |
 | Équations des cordes | Matrice par blocs de trois inconnues ; ce qui ne change pas d'un passage à l'autre (inerties, flexions) n'est posé qu'une fois par pas | Mêmes positions à neuf décimales qu'avec la version terme par terme, et un pont calculé environ deux fois plus vite |
 | Fils de calcul des cordes | `se_physics::share` : un fil pour huit cordes éveillées environ, et le fil appelant commence sans attendre les autres | Un petit monde physique tourne sur un seul fil : les cordes, calculées dedans, n'en avaient qu'un aussi. Le résultat est le même au bit près sur un fil et sur quatre (testé) |
+| Corde qui heurte un coin | Après chaque pas, un brin fini à plus de 2 mm dans un solide, ou un point passé à travers, alors que le relevé des contacts ne le prévoyait pas : le pas est refait en deux moitiés, avec un nouveau relevé, cinq fois au plus. Une arête tout près d'un bout de brin reçoit aussi son point | Le relevé ne connaît que la vitesse au début du pas ; une ficelle légère tirée fort ou un point qui glisse d'un coin va bien plus loin. Avant : 53 lancers sur 738 à plus de 2 cm, jusqu'à 5 cm ; après : aucun, 8 mm au pire. Une corde qui pend ne paie rien |
 | 100 cordes qui se balancent | 4,5 ms par tick avant ces deux changements, 2,6 ms après, sur une machine partagée (Xeon à 2,1 GHz, quatre fils) | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
 | Méthode | Un système implicite par îlot, résolu exactement, brins, contacts et objets attachés ensemble | Une tonne au bout d'un câble léger diverge ou s'étire avec un calcul brin par brin |
 | Une seule brique | Le genre ne change que la fiche de matière | Sept cordes, un seul code à tester |
@@ -3025,6 +3027,34 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
 
+## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Quand le choc se calcule | En entier au premier contact, par pas de 0,2 ms, puis appliqué en un tick | Un choc dure 0,1 s, soit deux ticks : à 20 Hz, ni le pic ni la durée ne peuvent être justes |
+| Image du choc | Chaque client rejoue la boîte noire image par image, voiture et tôle ensemble | Le serveur n'envoie que les bosses et une courbe ; le ralenti reste régulier |
+| Force de l'avant | Par tranches de profondeur, réglée sur les essais de la fiche 12, jamais sur la vidéo | La voiture de la vidéo est trop molle |
+| Deux tôles l'une contre l'autre | La plus dure cède en dernier ; à 5 % près, la moins enfoncée cède | Deux voitures égales se plient autant |
+| Petit choc | Les 4 premiers centimètres reviennent presque en entier | Un pare-chocs de parking ne garde pas de bosse |
+| Seuils des pièces, de la fumée et du feu | Ramenés aux enfoncements réels, plus petits | Les anciens supposaient une tôle qui pliait trop |
+| Rebond d'un bateau | Garde ses anciennes valeurs | Les essais de choc ne parlent que de voitures |
+| Épave | L'essieu écrasé frotte : elle s'arrête en un ou deux mètres | Elle roulait seule pendant dix secondes |
+| Longueur de l'avant | Déduite de la taille ; 0,95 m pour la citadine, 0,7 m pour le camion, 0,85 m pour un véhicule construit de plus de 2,1 m de haut | Seul écart entre les types avec la masse : rien à régler |
+| Poteau de côté | Poussée en travers, vitesse mesurée selon la trajectoire à 75° | C'est ainsi que l'essai FMVSS 214 est donné |
+| Poteau de face | Aucune borne chiffrée | Aucun essai publié dans la fiche : jugé à l'œil |
+| Vitres de côté après un choc de face | Restent en place | Elles tiennent dans les vrais essais, pas dans la vidéo |
+| Voiture déjà froissée, vue par un autre conducteur | La tôle perdue est répliquée (`VehicleDamage.lost`) et gardée dans sa prédiction ; protocole 30 | Il la croyait entière : en la poussant, il était recalé de 24 cm, contre 3 cm maintenant |
+
+**Coût.** Sur le PC fixe (Ryzen 7 9800X3D, 34a2eefb), trois passages de `banc_choc` par réglage, sans autre calcul en cours :
+
+| Mesure | Tous les fils | Un seul fil | Objectif |
+|---|---|---|---|
+| Choc contre un mur, tick entier | 0,12 à 0,13 ms | 0,11 à 0,12 ms | moins de 1 ms |
+| Carambolage de vingt voitures (80 chocs), tick entier | 1,29 à 1,33 ms | 1,37 à 1,45 ms | moins de 4 ms |
+| Vingt voitures intactes qui roulent, cassables puis incassables | 0,068 à 0,069 et 0,067 à 0,069 ms | 0,077 et 0,077 ms | aucun écart |
+
+Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, puis avec `RAYON_NUM_THREADS=1`.
+
 ## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
 
 | Sujet | Décision | Raison |
@@ -3046,6 +3076,41 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
 
 **Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.
+
+## Relief creusé des matières — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pour quoi faire | Pavés, briques, joints, écorce, gravier, sol craquelé. Rebords, cadres et moulures restent en vrais polygones | Choix de Thomas : un objet posé sur un rebord doit y tenir, et le contour d'un objet reste plat |
+| Où est la hauteur | Alpha de l'image de rugosité ; blanc : au ras du maillage, noir : au fond | Aucune image de plus : le verre lit déjà les 16 textures permises aux téléphones et aux navigateurs. Les formats compressés gardent cet alpha |
+| Sens du creux | Toujours sous le maillage | Un objet posé sur des pavés touche leur dessus |
+| Profondeur | En mètres dans les outils et l'éditeur, en part du côté de l'image dans le modèle (`extras.se_relief`), un cinquième au plus | Un objet agrandi garde ses proportions ; au-delà, l'image s'étire trop |
+| Calcul | Marche le long du regard, un pas par pixel parcouru au plus, puis trois corrections. Le déplacement se calcule en pixels d'écran, sans tangentes | Le même déplacement vaut pour toutes les images de la matière, quelle que soit leur pose |
+| Au loin | Rien n'est calculé quand le creux fait moins d'un demi-pixel | L'image est la même, au pixel près |
+| Matières sans creux | Shader à part, compilé seulement si un modèle chargé en a besoin | Elles ne payent rien |
+| Ombre dans le creux | Soleil seulement ; les lampes éclairent le fond sans ombre | Une marche de plus par lampe coûterait trop |
+| Préréglages | Bas : coupé ; moyen : 16 pas ; haut : 32 ; ultra : 64 | Réglable par `set_render_effect relief` |
+| Référence | Le même sol sculpté en polygones, vu en rasant, de dessus et sur un mur (`crates/render/tests/relief.rs`) : écart divisé par près de trois | « Juste d'abord » : l'image est jugée sur une vraie géométrie |
+| Hauteur absente d'un modèle | Retrouvée à partir de la normal map (Frankot et Chellappa, 1988) ; sinon une image est demandée | La luminosité d'une photo n'est pas une hauteur : un joint clair ressortirait |
+| Hauteur d'une matière Patine | Étirée du point le plus bas au plus haut avant d'être rangée | La profondeur réglée est la vraie, et le haut des pierres reste au ras du sol |
+
+**Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau. Le pilote logiciel des conteneurs (lavapipe) n'applique pas l'anisotropie aux images lues au fond du relief : au loin, un mur vu en rasant y paraît lisse, même sans aucun creux. Sur une vraie carte, ces murs restent détaillés.
+
+**Coût.** RTX 5070 Ti, Vulkan, 1920x1080, ruelle pavée où presque tout l'écran est creusé (`--example creux`, médiane de 180 images) : temps GPU par image, relief coupé puis complet avec ombres. Moyen : 1,62 puis 1,79 ms ; haut : 4,70 puis 4,93 ms ; ultra : 8,41 puis 8,66 ms. Au ras du sol, le surcoût va jusqu'à 0,30 ms. Les préréglages restent donc à 16, 32 et 64 pas.
+
+## Pièce de référence et échelle de lumière (phase 186) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Unité commune | À la vraie échelle, 1 unité = 100 cd/m² pour tout ; soleil, ciel et ambiance sont multipliés par 294,1 | Les lampes en lumens et les écrans étaient déjà dans cette unité. Le jour seul change |
+| Projets existants | Échelle d'origine tant que rien ne la demande ; `render.toml` (`light_scale = "real"`) est écrit dans chaque projet neuf | Aucune scène déjà réglée ne change d'allure |
+| Lumière de nuit | La lune et le ciel de nuit gardent leur niveau d'avant, bien plus fort que le vrai (0,25 lux) : le facteur 294 s'éteint quand le soleil passe de l'horizon à 6° dessous | Une vraie pleine lune ne montrerait qu'une image noire. Le luxmètre n'est donc pas juste dehors, la nuit |
+| Exposition automatique | Clarté visée d'après Krawczyk et al. (2005), de −4 à 16 EV, et 0,3 fois la vitesse vers le noir | Une pièce sombre reste un peu sombre, comme pour un œil ; l'ancienne ne remontait que d'un cran |
+| Qualité « haute » à la vraie échelle | Lumière exacte (`path_lighting`, 32 rebonds), comme en « ultra » | Les sondes de Lueur laissent passer la lumière du dehors à travers les murs : pièce de jour trop claire de 33 % |
+| Plafonds du calcul exact | Comptés dans l'unité du jour | En valeur absolue, ils retiraient jusqu'à 37 % de la lumière au bord de la tache de soleil |
+| Lampes neuves | 800 lumens (une ampoule de salon) à la vraie échelle, dans l'éditeur, par MCP et pour un appareil électrique | L'ancienne valeur par défaut vaut environ 10 000 lumens |
+
+**Écart gardé.** En qualité « moyenne », la pièce de jour reste trop claire de 30 % (18,7 % en médiane des 576 zones), avec des taches près de la fenêtre : la lumière du dehors traverse les murs dans les sondes. Rien n'a été réglé pour le cacher.
 
 ## Caméra réelle (phase 210) — 2026-12-26
 

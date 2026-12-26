@@ -156,6 +156,10 @@ pub struct Renderer3d {
     cut_shadow: Option<[RenderPipeline; 2]>,
     /// Un modèle chargé a des cartes ou des couleurs de sommets.
     detail_used: bool,
+    /// Un modèle chargé a un relief creusé.
+    relief_used: bool,
+    /// Les réglages de l'image montrent ce relief.
+    relief_on: bool,
     map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
@@ -325,7 +329,7 @@ pub struct Renderer3d {
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
     /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
-    prepared_kinds: (bool, usize),
+    prepared_kinds: (bool, bool, usize),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
@@ -341,7 +345,12 @@ pub struct Renderer3d {
     /// pas : la nuit, sans ombre du soleil ni d'une lampe, elles s'en passent.
     drawn_rays: bool,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
-    drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
+    drawn_source: Option<(
+        readiness::Source,
+        crate::RayTracingSettings,
+        crate::Relief,
+        u32,
+    )>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
     /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.

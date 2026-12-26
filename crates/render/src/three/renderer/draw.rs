@@ -259,6 +259,7 @@ impl Renderer3d {
                     samples: msaa,
                     layers_and_style: true,
                     detail: false,
+                    relief: false,
                 },
             );
             if self.detail_used {
@@ -268,11 +269,13 @@ impl Renderer3d {
                         samples: msaa,
                         layers_and_style: true,
                         detail: true,
+                        relief: false,
                     },
                 );
             }
         }
         self.ensure_detail(&gpu.device, msaa);
+        self.relief_on = settings.relief.enabled;
         // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
         if frame.continuous {
             self.occlusion_pause = self.occlusion_pause.saturating_sub(1);

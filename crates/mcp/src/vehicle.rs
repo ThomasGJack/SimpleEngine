@@ -594,6 +594,7 @@ impl ToolContext<'_> {
             "vehicle_equip" => self.vehicle_equip(client, args),
             "vehicle_damage_settings" => self.vehicle_damage_settings(client, args),
             "vehicle_crash" => self.vehicle_crash(client, args),
+            "vehicle_black_box" => self.vehicle_black_box(args),
             other => return self.call_workshop(client, other, args),
         })
     }

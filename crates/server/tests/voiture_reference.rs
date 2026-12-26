@@ -1,4 +1,4 @@
-//! Les cinq scènes de `demos/voiture-reference` (phase 182) : la berline du catalogue, conduite
+//! Les huit scènes de `demos/voiture-reference` (phase 182) : la berline du catalogue, conduite
 //! comme au clavier dans une vraie scène, tient les valeurs de la vidéo.
 
 #![allow(clippy::unwrap_used)]
@@ -9,7 +9,7 @@ use se_ecs::entity::Entity;
 use se_ecs::query::With;
 use se_net::ServerConfig;
 use se_script::{LogLevel, ScriptHost};
-use se_vehicle::{VehicleParams, VehicleState, VehicleType, Wheels, real::WheelReading};
+use se_vehicle::{BlackBox, VehicleParams, VehicleState, VehicleType, Wheels, real::WheelReading};
 use server::GameServer;
 
 fn assets() -> PathBuf {
@@ -172,4 +172,38 @@ fn speed_bumps_lift_the_rear_wheels() {
         squash(1),
         squash(0)
     );
+}
+
+/// Les trois chocs normalisés, joués par la démo (phase 187) : la boîte noire de la berline
+/// tient les valeurs de vraies voitures, et l'essai recommence avec une voiture neuve.
+#[test]
+fn the_three_crashes_match_real_cars() {
+    for (scene, peak, at_ms, kmh) in [
+        ("mur", 28.0..48.0, 40.0..62.0, 47.0..53.0),
+        ("poteau", 14.0..26.0, 60.0..110.0, 38.0..42.0),
+        ("poteau_lateral", 13.1..21.9, 25.5..42.5, 29.0..34.0),
+    ] {
+        let mut trial = Trial::new(scene);
+        trial.play(1.6);
+        let read = trial.server.engine.world.get::<BlackBox>(trial.car);
+        let shock = read
+            .unwrap_or_else(|| panic!("{scene} : pas de choc"))
+            .shocks[0]
+            .clone();
+        println!(
+            "{scene} : {} km/h, {} g à {} ms, {} cm",
+            shock.speed_kmh, shock.peak_g, shock.peak_ms, shock.depth_cm[1]
+        );
+        assert!(peak.contains(&shock.peak_g), "{scene} : {shock:?}");
+        assert!(at_ms.contains(&shock.peak_ms), "{scene} : {shock:?}");
+        assert!(kmh.contains(&shock.speed_kmh), "{scene} : {shock:?}");
+        // Fin de l'essai, réparation, second choc : le même.
+        trial.play(3.4);
+        let read = trial.server.engine.world.get::<BlackBox>(trial.car);
+        let again = &read
+            .unwrap_or_else(|| panic!("{scene} : pas de second choc"))
+            .shocks;
+        assert!((again[0].peak_g - shock.peak_g).abs() < 2.0, "{scene}");
+        assert!(again[0].tick > shock.tick, "{scene}");
+    }
 }

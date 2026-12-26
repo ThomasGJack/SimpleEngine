@@ -1081,7 +1081,10 @@ impl Renderer {
                 grass.push(se_look::grass_patch(placed.translation, field));
             }
             if let Some(light) = &look.light {
-                let lamp = se_look::lamp(light, &placed);
+                let mut lamp = se_look::lamp(light, &placed);
+                if self.post.light_scale == se_render::LightScale::Real {
+                    lamp.intensity *= se_look::flux_kept(light);
+                }
                 if lamp.modelled {
                     let (gpu, assets) = (&self.gpu, &mut self.assets);
                     let mut load = |path: &str| {

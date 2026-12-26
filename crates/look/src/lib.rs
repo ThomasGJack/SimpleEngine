@@ -21,7 +21,7 @@ mod scene;
 pub use blades::{blade_haze, blade_pose, blade_tint, take_blades};
 pub use fire::{Hearth, HeatFires, volume_system};
 pub use image::{BUILTIN_WHITE, MISSING_IMAGE, builtin_image};
-pub use lamp::{lamp, push_surface};
+pub use lamp::{flux_kept, lamp, push_surface};
 pub use living::{LivingView, glow_at, weather_at};
 pub use material::{
     decal_instance, material_override, particle_system, style_settings, surface_layers,

@@ -7,6 +7,26 @@ SimpleEngine calcule chaque image de deux façons :
 
 La référence dit ce que la lumière doit donner. Un outil compare les deux et montre où le temps réel se trompe (phase 149). La phase 121 a corrigé les défauts trouvés ; ils sont listés plus bas avec ce qu'il en reste.
 
+## Une seule échelle de lumière (phase 186)
+
+À la vraie échelle, une unité du rendu vaut 100 cd/m² pour le soleil, le ciel, les lampes et les surfaces lumineuses. Le réglage est `light_scale` : `"real"` ou `"classic"`, dans `render.toml` pour tout le projet, ou dans les `RenderSettings` d'une scène, qui passent avant. Les projets neufs sont à la vraie échelle.
+
+Limite : la nuit, dehors, la lune et le ciel gardent une lumière de jeu, plus forte que la vraie.
+
+### Mesurer la lumière d'un point
+
+| Où | Comment |
+|---|---|
+| Éditeur | **Affichage > Luxmètre**, puis un clic dans la vue 3D |
+| MCP | `light_measure` avec `id` (dessus d'un objet) ou `at` et `normal` |
+| Luau | `light.measure(nom, position)`, puis `light.read(nom)` un peu plus tard |
+
+La réponse donne `lux`, `direct_lux`, `bounce_lux`, l'incertitude, la luminance vue de la caméra et un repère courant. Le calcul demande une carte avec ray tracing ; il ne coûte rien quand personne ne mesure.
+
+### La pièce de référence
+
+`piece_reference_jour`, `piece_reference_nuit` et `piece_reference_nuit_deux_lampes` reprennent une pièce calculée par un autre logiciel ([fiche](references-calculees/docs/11_lumiere.md)). Le banc : `cargo run --release -p client --example banc_piece`.
+
 ## Comparer une scène
 
 Il faut un GPU avec ray tracing matériel (`get_render_capabilities` le dit).
@@ -432,6 +452,16 @@ RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --samples 4096 --bou
 - **Écart depuis la fin de la 121 :** face à la même référence, il baisse dans toutes les scènes éclairées. Face à la référence de chaque époque, il baisse aussi, sauf dehors : 0,003 de plus à l'arrêt et 0,004 en mouvement.
 - **Ville de nuit** en « moyen », 1080p : 82 images par seconde en moyenne, la plus lente en 17,4 ms. Les phares, les néons et la lampe torche y font de l'ombre (images avec et sans).
 - Une mesure isolée du miroir donnait 7,2 ms ; le second passage redonne 4,3, retenu ici.
+
+**Bord des objets reflétés** (26 décembre 2026) : en mouvement, il était en marches d'escalier. Il est maintenant adouci, sans coût mesurable. Même carte, 1080p, seize rayons pour la référence (temps seulement) :
+
+| Scène | Avant (`50c73d293`) | Après (`7d7004c4a`) |
+|---|---|---|
+| Verre | 7,48 et 7,49 ms | 7,51 et 7,54 ms |
+| Miroir | 4,12 et 4,12 ms | 4,11 et 4,14 ms |
+| Rue mouillée de nuit | 10,24 ms | 10,22 ms |
+
+Le premier lancement d'un nouveau programme met environ 60 s à préparer les shaders de l'ultra, avant comme après. Sur ce PC, le cache de shaders du pilote est plein (1 Gio) et l'attente revient parfois aux lancements suivants. Un jeu ne l'attend pas : il s'affiche en « haut » jusque-là.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 

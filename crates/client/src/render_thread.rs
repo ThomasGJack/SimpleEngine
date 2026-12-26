@@ -108,13 +108,15 @@ impl DisplayClock {
     }
 
     /// Position à montrer : `position` est celle de la logique au début de l'image, `since`
-    /// le temps passé depuis.
+    /// le temps passé depuis, `speed` la vitesse du jeu (1 : temps réel). Au ralenti, le retard
+    /// en temps réel ne vaut qu'une petite part de tick.
     #[must_use]
-    pub fn shown(&self, position: f64, since: Duration, step: Duration) -> f64 {
+    pub fn shown(&self, position: f64, since: Duration, step: Duration, speed: f64) -> f64 {
         if self.lag.is_zero() {
             return position;
         }
-        position + (since.as_secs_f64() - self.lag.as_secs_f64()) / step.as_secs_f64().max(1e-6)
+        position
+            + speed * (since.as_secs_f64() - self.lag.as_secs_f64()) / step.as_secs_f64().max(1e-6)
     }
 }
 
@@ -167,7 +169,7 @@ mod tests {
             // Tick lancé à chaque multiple de 50 ms, résultat 40 ms plus tard.
             let ready = (t.saturating_sub(heavy).as_secs_f64() / 0.05).floor();
             let logic = t.as_secs_f64() / 0.05;
-            let shown = clock.shown(logic, Duration::ZERO, step);
+            let shown = clock.shown(logic, Duration::ZERO, step, 1.0);
             if t > step {
                 assert!(shown <= ready + 1.0 + 1e-6 && shown >= ready - 1e-6);
             }
@@ -175,6 +177,18 @@ mod tests {
                 assert!((shown - last - 1.0 / 3.0).abs() < 1e-3, "{last} → {shown}");
             }
             last = Some(shown);
+        }
+    }
+
+    /// Au ralenti ×100, un tick dure cinq secondes à l'écran : le retard n'en fige pas l'image.
+    #[test]
+    fn slow_motion_is_not_frozen_by_the_lag() {
+        let step = Duration::from_millis(50);
+        let mut clock = DisplayClock::default();
+        clock.ticked(step, step);
+        for alpha in [0.1, 0.5, 0.9] {
+            let shown = clock.shown(alpha, Duration::ZERO, step, 0.01);
+            assert!((shown - (alpha - 0.01)).abs() < 1e-9, "{alpha} → {shown}");
         }
     }
 

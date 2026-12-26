@@ -66,6 +66,7 @@ impl Chain {
         (h, now): (f64, f64),
         skip: [Option<u64>; 2],
     ) {
+        self.watched = Some(skip);
         if solids.is_empty() {
             for n in &mut self.nodes {
                 n.touch = [None; TOUCHES];
@@ -312,11 +313,28 @@ impl Chain {
                     }
                 }
                 let edge = 2.0 * least / length;
+                let faces = |end: &Touch, near: &Near| end.normal.angle_between(near.normal);
                 let mut consider = |t: f64, near: Near, limit: f64| {
-                    if near.distance < limit
-                        && (edge..1.0 - edge).contains(&t)
-                        && best.is_none_or(|b| near.distance < b.1)
-                    {
+                    // Brin trop court pour un point de plus.
+                    if edge >= 0.5 {
+                        return;
+                    }
+                    // Une arête tout près d'un bout : le point se met aussi près d'elle qu'il peut.
+                    let clamped = t.clamp(edge, 1.0 - edge);
+                    let (t, near) = if clamped == t {
+                        (t, near)
+                    } else {
+                        let at = a.at.lerp(b.at, clamped);
+                        let end = if t < 0.5 { ta } else { tb };
+                        match solid.nearest(&poses[k], at, DVec3::ZERO) {
+                            // Rien à ajouter si ce bout est déjà posé sur la même face.
+                            Some(near) if end.is_none_or(|e| faces(&e, &near) > 0.3) => {
+                                (clamped, near)
+                            }
+                            _ => return,
+                        }
+                    };
+                    if near.distance < limit && best.is_none_or(|b| near.distance < b.1) {
                         best = Some((t, near.distance, near));
                     }
                 };

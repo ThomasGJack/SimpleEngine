@@ -36,6 +36,7 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod floors;
 mod furniture;
 mod gltf_material;
 mod hlod;
@@ -149,7 +150,7 @@ pub use post::{
     AntiAliasing, Bloom, Cadence, CameraReading, ColorGrading, ContactShadows, Culling,
     DepthOfField, EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode,
     MotionBlur, Myriade, PhysicalCamera, PostSettings, Quality, RayTracingSettings, Reflections,
-    ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao, Ssr, Streaming, ThinLens, Tonemap,
+    Relief, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao, Ssr, Streaming, ThinLens, Tonemap,
     Transparency, TransparencyMode, Vignette, blur_diameter, exact_aperture,
 };
 pub use profile::{PassTime, RenderProfile};

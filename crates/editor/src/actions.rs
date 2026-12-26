@@ -1458,6 +1458,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["vehicle_repair"]),
     },
     EditorAction {
+        label: "Cabosser la voiture",
+        place: "Atelier",
+        mcp: tools(&["vehicle_crash"]),
+    },
+    EditorAction {
         label: "Enregistrer le véhicule",
         place: "Atelier",
         mcp: tools(&["vehicle_design"]),
