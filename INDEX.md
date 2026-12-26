@@ -310,10 +310,11 @@ Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des 
 
 | Module | Fichier | Exports | Rôle |
 |---|---|---|---|
-| `heap` | `crates/grains/src/heap.rs` | `Heap` (`new`, `fill`, `advance`, `repeat`, `mass`), `Grain`, `PER_CELL` | Points matériels (MLS-MPM) sur grille creuse, déterministe sur tous les cœurs ; `advance` rend l'effort reçu par chaque solide |
+| `heap` | `crates/grains/src/heap.rs` | `Heap` (`new`, `fill`, `advance`, `repeat`, `mass`), `Grain`, `PER_CELL` | Points matériels (MLS-MPM) sur grille creuse, déterministe sur tous les cœurs ; `advance` rend l'effort reçu par chaque solide ; `mirror` : plans de symétrie, `ground_friction` : `None` pour une matière qui colle |
 | `matter` | `crates/grains/src/matter.rs` | `Matter` (`sand`, `snow`, `mud`, `with_sound`), `Nature` (`Dry`, `Snow`, `Paste`), `Strain` | Lois de la matière : frottement μ(I), neige qui se tasse et se casse, pâte de Herschel-Bulkley |
 | `solid` | `crates/grains/src/solid.rs` | `Solid`, `Shape`, `Push`, `Ground` | Décor et solides (boule, boîte, roue, gélule) que la matière touche |
-| `laws` | `crates/grains/src/laws.rs` | `run`, `LAWS`, `LawPoint`, `slope` | Sept essais face aux mesures publiées |
+| `laws` | `crates/grains/src/laws.rs` | `run`, `LAWS`, `LawPoint`, `slope`, `clay` | Douze essais face aux lois et aux mesures publiées (phase 188), lus par le tableau de fidélité (`crates/fidelity/src/probes/grains.rs`) |
+| `trials` | `crates/grains/src/trials.rs` | `step`, `roll`, `Walker`, `Record` (`mean`, `most`, `lost`), `Moment` | Pas d'une personne et roue chargée (phase 188) : force du sol, enfoncement et avance à chaque instant |
 
 Tests : `crates/grains/tests/laws.rs` ; à la main : `cargo run --release -p se_grains --example essais_grains -- [essai…]`.
 

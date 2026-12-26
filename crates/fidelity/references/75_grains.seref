@@ -1,3 +1,5 @@
+# Grains du moteur (phases 176 et 188) face aux lois et aux mesures. Les mêmes essais servent aux
+# tests de `se_grains` (crates/grains/src/laws.rs).
 version = 1
 id = "grains"
 title = "Sable, neige et boue"
@@ -5,13 +7,35 @@ order = 75
 sheet = "docs/references-calculees/docs/13_sable_neige_boue.md"
 
 [[line]]
+id = "pente-immobile"
+title = "Couche de sable sur une pente de 33,5° : angle de frottement retrouvé"
+expected = 34.0
+unit = "°"
+tolerance = "0.5 °"
+probe = "grains"
+measure = "friction.still"
+source = "fiche 13, elle ralentit"
+
+[[line]]
+id = "pente-coule"
+title = "Couche de sable sur une pente de 34,5° : angle de frottement retrouvé"
+expected = 34.0
+unit = "°"
+tolerance = "0.5 °"
+probe = "grains"
+measure = "friction.flowing"
+source = "fiche 13, elle accélère"
+
+[[line]]
 id = "tas"
 title = "Tas de sable : angle au repos"
 expected = 34.0
 unit = "°"
 tolerance = "2 °"
+probe = "grains"
+measure = "heap.angle"
 source = "fiche 13, mesures publiées et calcul"
-phase = 188
+full = true
 
 [[line]]
 id = "sable-rayon"
@@ -19,8 +43,9 @@ title = "Colonne de sable effondrée : rayon"
 expected = 29.3
 unit = "cm"
 tolerance = "15 %"
-source = "fiche 13, mesures publiées et calcul"
-phase = 188
+probe = "grains"
+measure = "column.radius"
+source = "fiche 13, mesures publiées et calcul (Lube, 2004)"
 
 [[line]]
 id = "sable-hauteur"
@@ -28,8 +53,29 @@ title = "Colonne de sable effondrée : hauteur"
 expected = 8.5
 unit = "cm"
 tolerance = "25 %"
-source = "fiche 13, mesures publiées et calcul"
-phase = 188
+probe = "grains"
+measure = "column.height"
+source = "fiche 13, mesures publiées et calcul (Lube, 2004)"
+
+[[line]]
+id = "neige-debout"
+title = "Cylindre de neige démoulé : hauteur"
+expected = 20.0
+unit = "cm"
+tolerance = "5 %"
+probe = "grains"
+measure = "standing.height"
+source = "fiche 13"
+
+[[line]]
+id = "neige-tassee"
+title = "Neige tassée à 570 kg/m³ : pression"
+expected = 280.0
+unit = "kPa"
+tolerance = "20 %"
+probe = "grains"
+measure = "packing.at_570"
+source = "Abele et Gow, 1975"
 
 [[line]]
 id = "pas-sable"
@@ -37,8 +83,32 @@ title = "Pas dans le sable : force, premier appui"
 expected = 819.0
 unit = "N"
 tolerance = "15 %"
+probe = "grains"
+measure = "step_sand.heel"
 source = "fiche 13, mesures publiées et calcul"
-phase = 188
+full = true
+
+[[line]]
+id = "pas-sable-creux"
+title = "Pas dans le sable : force, milieu du pas"
+expected = 580.0
+unit = "N"
+tolerance = "15 %"
+probe = "grains"
+measure = "step_sand.middle"
+source = "fiche 13"
+full = true
+
+[[line]]
+id = "pas-sable-pointe"
+title = "Pas dans le sable : force, poussée de la pointe"
+expected = 651.0
+unit = "N"
+tolerance = "15 %"
+probe = "grains"
+measure = "step_sand.toe"
+source = "fiche 13"
+full = true
 
 [[line]]
 id = "pas-neige"
@@ -46,8 +116,43 @@ title = "Pas dans la neige : force, premier appui"
 expected = 770.0
 unit = "N"
 tolerance = "15 %"
+probe = "grains"
+measure = "step_snow.heel"
 source = "fiche 13, mesures publiées et calcul"
-phase = 188
+full = true
+
+[[line]]
+id = "pas-neige-creux"
+title = "Pas dans la neige : force, milieu du pas"
+expected = 582.0
+unit = "N"
+tolerance = "15 %"
+probe = "grains"
+measure = "step_snow.middle"
+source = "fiche 13"
+full = true
+
+[[line]]
+id = "pas-neige-pointe"
+title = "Pas dans la neige : force, poussée de la pointe"
+expected = 675.0
+unit = "N"
+tolerance = "15 %"
+probe = "grains"
+measure = "step_snow.toe"
+source = "fiche 13"
+full = true
+
+[[line]]
+id = "roue"
+title = "Roue de 64 cm dans le sable : charge portée"
+expected = 3300.0
+unit = "N"
+tolerance = "5 %"
+probe = "grains"
+measure = "wheel.load"
+source = "poids posé sur la roue"
+full = true
 
 [[line]]
 id = "boue"
@@ -55,14 +160,60 @@ title = "Boue de 38 Pa sur 10° : vitesse"
 expected = 0.845
 unit = "m/s"
 tolerance = "5 %"
-source = "fiche 13, mesures publiées et calcul"
-phase = 188
+probe = "grains"
+measure = "mud.speed"
+source = "solution exacte de Bingham"
 
 [[line]]
 id = "boue-epaisse"
-title = "Boue de 200 Pa sur 15° : vitesse"
+title = "Boue de 200 Pa sur 15° : vitesse après 20 s"
 expected = 0.754
 unit = "m/s"
 tolerance = "10 %"
-source = "fiche 13, mesures publiées et calcul"
-phase = 188
+probe = "grains"
+measure = "long_mud.speed"
+source = "solution exacte de Herschel-Bulkley"
+full = true
+
+[[line]]
+id = "boue-cylindre"
+title = "Cylindre de boue de 10 cm : affaissement"
+expected = 39.7
+unit = "%"
+tolerance = "3.97 %"
+probe = "grains"
+measure = "slump.drop"
+source = "loi de Pashias et al., 1996"
+full = true
+
+[[line]]
+id = "masse-sable"
+title = "Colonne de sable effondrée : matière gardée"
+expected = 100.0
+unit = "%"
+tolerance = "0.1 %"
+probe = "grains"
+measure = "column.kept"
+source = "conservation de la masse"
+
+[[line]]
+id = "masse-boue"
+title = "Vingt secondes de boue : matière gardée"
+expected = 100.0
+unit = "%"
+tolerance = "0.1 %"
+probe = "grains"
+measure = "long_mud.kept"
+source = "conservation de la masse"
+full = true
+
+[[line]]
+id = "masse-pas"
+title = "Pas dans le sable : matière gardée"
+expected = 100.0
+unit = "%"
+tolerance = "0.1 %"
+probe = "grains"
+measure = "step_sand.kept"
+source = "conservation de la masse"
+full = true

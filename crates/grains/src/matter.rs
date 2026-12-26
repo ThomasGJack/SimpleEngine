@@ -11,6 +11,10 @@ const STONE: f32 = 2650.0;
 /// Nombre d'inertie où le frottement a gagné la moitié de ce qu'il peut (Jop et al., 2006).
 const INERTIA: f32 = 0.279;
 
+/// Traction qu'une pâte supporte avant de se déchirer, en part de son seuil : un filet qui s'étire
+/// cède à √3 fois le seuil, et une pâte collée tient un peu plus (fiche 13).
+const STICKY: f32 = 3.0;
+
 /// Façon de céder.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Nature {
@@ -37,7 +41,8 @@ pub enum Nature {
         /// Dilatation qui lui fait perdre sa cohésion.
         tear: f32,
     },
-    /// Pâte : ne coule qu'au-delà d'un seuil (Herschel-Bulkley).
+    /// Pâte : ne coule qu'au-delà d'un seuil (Herschel-Bulkley), atteint par le cisaillement le plus
+    /// fort (Tresca), comme une argile gorgée d'eau.
     Paste {
         /// Seuil d'écoulement (Pa).
         yield_stress: f32,
@@ -84,6 +89,21 @@ impl Strain {
     pub fn sheared(&self) -> f32 {
         let [xx, yy, zz, xy, yz, zx] = self.shear;
         (0.5 * (xx * xx + yy * yy + zz * zz) + xy * xy + yz * yz + zx * zx).sqrt()
+    }
+
+    /// Cisaillement le plus fort, toutes directions prises (Pa) : la moitié de l'écart entre la
+    /// plus grande et la plus petite contrainte.
+    #[must_use]
+    pub fn steepest(&self) -> f32 {
+        let [xx, yy, zz, xy, yz, zx] = self.shear;
+        let felt = self.sheared();
+        if felt <= 0.0 {
+            return 0.0;
+        }
+        let whole = xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * zx) + zx * (xy * yz - yy * zx);
+        // Angle de Lode : 0 en cisaillement simple, 30° en traction ou en compression.
+        let lode = (1.5 * 3.0f32.sqrt() * whole / felt.powi(3)).clamp(-1.0, 1.0);
+        felt * (lode.asin() / 3.0).cos()
     }
 }
 
@@ -161,7 +181,19 @@ impl Matter {
         match self.nature {
             Nature::Snow { .. } => p,
             // Des grains écartés ne se tirent pas.
-            Nature::Dry { .. } | Nature::Paste { .. } => p.max(0.0),
+            Nature::Dry { .. } => p.max(0.0),
+            // Une pâte se tient, jusqu'à ce qu'elle se déchire.
+            Nature::Paste { yield_stress, .. } if p < -STICKY * yield_stress => 0.0,
+            Nature::Paste { .. } => p,
+        }
+    }
+
+    /// Dilatation élastique au-delà de laquelle un grain ne tient plus à ses voisins.
+    #[must_use]
+    pub fn parting(&self) -> f32 {
+        match self.nature {
+            Nature::Paste { yield_stress, .. } => STICKY * yield_stress / self.bulk,
+            Nature::Dry { .. } | Nature::Snow { .. } => 0.0,
         }
     }
 
@@ -248,11 +280,11 @@ impl Matter {
                 consistency,
                 index,
             } => {
-                if s.swell > 0.0 {
+                if s.swell > self.parting() {
                     s.shear = [0.0; 6];
                     return;
                 }
-                let felt = s.sheared();
+                let felt = s.steepest();
                 if felt <= yield_stress {
                     return;
                 }

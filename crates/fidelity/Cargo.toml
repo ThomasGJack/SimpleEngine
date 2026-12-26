@@ -15,6 +15,7 @@ se_command.workspace = true
 se_destruction = { path = "../destruction", default-features = false }
 se_detail.workspace = true
 se_ecs.workspace = true
+se_grains.workspace = true
 se_liquid.workspace = true
 se_matter.workspace = true
 se_physics.workspace = true

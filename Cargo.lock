@@ -6016,6 +6016,7 @@ dependencies = [
  "se_destruction",
  "se_detail",
  "se_ecs",
+ "se_grains",
  "se_liquid",
  "se_matter",
  "se_physics",
