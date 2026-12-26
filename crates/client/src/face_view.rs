@@ -211,6 +211,8 @@ pub(crate) fn paint(pose: &FacePose, look: &mut LivingLook) {
     look.mouth = (pose.get(M::Jaw) * 2.2)
         .max(0.6 * pose.get(M::Part))
         .max(0.5 * pose.get(M::Stretch))
+        .max(0.3 * pose.get(M::Round))
+        .max(0.9 * (pose.get(M::UpperLip) + pose.get(M::LowerLip)))
         .min(1.0)
         * (1.0 - pose.get(M::Press));
     look.folds = Folds {

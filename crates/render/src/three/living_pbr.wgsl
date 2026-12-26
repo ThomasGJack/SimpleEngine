@@ -160,7 +160,7 @@ fn living_point(in: DetailOut, front: bool, v: vec3<f32>) -> LivingPoint {
             out.s = living_eye(in.uv, in.uv1.x > 0.5, in.uv1.y, out.n, in.tangent.xyz, v, eye_fine);
         }
         case LIVING_TEETH: {
-            out.s = living_teeth(in.local_pos, fine);
+            out.s = living_teeth(in.local_pos, in.uv.x, fine);
             out.s.normal = out.n;
             out.s.inner = out.n;
         }

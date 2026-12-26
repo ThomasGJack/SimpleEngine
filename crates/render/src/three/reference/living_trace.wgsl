@@ -57,7 +57,7 @@ fn living_surface(p: ptr<function, Point>, index: u32, triangle: u32, bary: vec2
             s = living_eye(uv, uv1.x > 0.5, uv1.y, (*p).normal, tangent, -dir, fine);
         }
         case LIVING_TEETH: {
-            s = living_teeth(local, fine);
+            s = living_teeth(local, uv.x, fine);
             s.normal = (*p).normal;
             s.inner = (*p).normal;
         }

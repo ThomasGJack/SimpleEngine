@@ -174,9 +174,9 @@ fn living_folds(p: vec3<f32>, fine: f32) -> vec4<f32> {
     // Entre les sourcils : deux lignes droites.
     let frown = upper.z * smoothstep(1.674, 1.683, q.y) * (1.0 - smoothstep(1.700, 1.712, q.y));
     if frown > 0.0 {
-        let c = living_crease(q.x - 0.0062 - 0.10 * (q.y - 1.685) + 0.0015 * wave, wide * 1.2);
-        slope.x += side * c.x * frown * 0.75;
-        dark += c.y * frown * 0.42;
+        let c = living_crease(q.x - 0.0062 - 0.0006 * side - 0.18 * (q.y - 1.685) + 0.0035 * wave, wide * 1.2);
+        slope.x += side * c.x * frown * 0.55;
+        dark += c.y * frown * 0.24;
     }
     // Coin de l'œil : lignes en éventail.
     let from_eye = q - vec2<f32>(0.0465, 1.6655);
@@ -320,7 +320,8 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     s.color = clamp(color, vec3<f32>(0.0), vec3<f32>(0.95));
     s.roughness = clamp(roughness, 0.2, 1.0);
     s.f0 = SKIN_F0;
-    s.open = mix(1.0, 0.12, mouth);
+    // Le ciel n'entre pas entre les lèvres ; il n'éclaire l'intérieur que si la bouche s'ouvre.
+    s.open = mix(1.0, 0.03 + 0.12 * smoothstep(0.0, 0.5, living_row(12u).x), smoothstep(0.0, 0.22, mouth));
     s.deep = 1.0 - mouth;
     return s;
 }
@@ -406,7 +407,8 @@ fn living_eye(at: vec2<f32>, left: bool, open: f32, n: vec3<f32>, t: vec3<f32>, 
     return s;
 }
 
-fn living_teeth(p: vec3<f32>, fine: f32) -> Living {
+// `depth` : place dans l'arcade, 0 pour les incisives, 1 pour la dernière molaire.
+fn living_teeth(p: vec3<f32>, depth: f32, fine: f32) -> Living {
     var s: Living;
     let white = living_row(8u).y;
     s.color = mix(vec3<f32>(0.52, 0.43, 0.27), vec3<f32>(0.80, 0.78, 0.72), white);
@@ -414,7 +416,11 @@ fn living_teeth(p: vec3<f32>, fine: f32) -> Living {
     s.roughness = 0.22;
     s.f0 = 0.05;
     // Entre des lèvres fermées, les dents ne voient pas le ciel.
-    s.open = 0.02 + 0.5 * smoothstep(0.0, 0.6, living_row(12u).x);
+    // Les joues cachent celles du fond. La lumière arrive aussi par les lèvres et les gencives, qui la
+    // rougissent.
+    let gap = smoothstep(0.0, 0.5, living_row(12u).x);
+    s.open = (0.02 + 0.75 * gap) * mix(1.0, 0.10, depth);
+    s.color *= mix(vec3<f32>(1.10, 0.72, 0.60), vec3<f32>(1.08, 0.90, 0.76), gap * (1.0 - 0.6 * depth));
     return s;
 }
 

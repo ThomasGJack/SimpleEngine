@@ -443,8 +443,10 @@ def head(src, shape):
     deep = (near(toward, axis=1) < 0.06) & ((normals * toward).sum(1) < 0) & (lips < 0.75)
     lips = np.where(deep, 1 + smooth(near(toward - [0, 0, 0.045], axis=1), 0.008, 0.03), lips)
     ears = sum(amount(near(src.target(f"ears/{s}-ear-scale-incr"), axis=1), 1.6) for s in "lr")
+    ears *= 1 - smooth(points[:, 2], 0.024, 0.036)  # la joue devant l'oreille ne rougit pas avec elle
     nose = amount(near(src.target("nose/nose-volume-incr"), axis=1), 1.2)
     cheeks = sum(amount(near(src.target(f"cheek/{s}-cheek-volume-incr"), axis=1)) for s in "lr")
+    cheeks *= smooth(points[:, 2], 0.045, 0.080)  # la pommette, pas la joue devant l'oreille
     blood = np.clip(0.75 * ears + 0.7 * nose + 0.6 * cheeks, 0, 1)
     lids = amount(move("paupieres"), 1.3)
     # Racines : crâne, sans le visage, les oreilles ni la nuque.
