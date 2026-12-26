@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 221**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 226**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -21,6 +21,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 0 | 5 |
+| F. Créer en équipe (0.3) | 0 | 0 | 5 |
 
 **En cours**
 
@@ -1848,6 +1849,86 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** rien ne change pour lui : mêmes scripts Luau, mêmes noms de composants, mêmes messages d'erreur, sans le mot « bevy » ;
   - par MCP, les outils d'entités et de composants rendent les mêmes réponses qu'avant, et un outil rend la part de l'ECS dans le tick.
 
+## Bloc BE — Créer en équipe
+
+*Version visée : 0.3. Demande et accord du mainteneur le 26 décembre 2026. Plan détaillé : [Serveur d'équipe SimpleEngine](https://claude.ai/artifact/9PcWXMjzxpcmtCeZSRbHLV). Les durées et tailles sont des objectifs, pas encore mesurés. Ordre : 221, 222, 223, 224, 225.*
+
+### [ ] Phase 221 — Serveur d'équipe, panneau et comptes
+- **Vague :** feuille de route 3, version 0.3 (première du bloc)
+- **Pourquoi :** la collaboration de la phase 58 partage une scène entre des éditeurs ouverts en même temps, sans comptes ni chiffrement. Une équipe a besoin d'un lieu commun, toujours allumé.
+- **Déjà là, à réutiliser :** rôles et console web de `se_admin` (39), sauvegardes de `se_deploy` (40), `axum`, paquet Linux des versions (éditeur, client et serveur compilés).
+- **Ce qui manque :** un programme de serveur d'équipe (`se_team`), un panneau ouvert de loin, des comptes, des projets, l'installation simple.
+- **Livrables :** une commande installe le serveur sur Linux et ouvre un panneau web sécurisé.
+  - **installation :** programme déjà compilé, empreinte vérifiée, service, code à usage unique pour créer l'administrateur ; assistant dans l'éditeur ; mises à jour ;
+  - **comptes :** invitations par lien, mots de passe en Argon2id, blocage après trop d'essais, double authentification en option, appareils connectés ;
+  - **rôles par projet :** administrateur, chef de projet, développeur, testeur, lecteur, et rôles sur mesure (par type de fichier ou dossier) ;
+  - **sûreté :** HTTPS même avec une simple adresse IP, utilisateur Linux sans droits, sauvegardes et restauration.
+- **À respecter :** l'IA ne demande et ne lit jamais une clé SSH ni un mot de passe ; elle a au plus les droits de la personne.
+- **Validé si :**
+  - sur un serveur Linux neuf, on passe de la commande au panneau ouvert en moins de 5 minutes, sans modifier de fichier ;
+  - chaque case du tableau des permissions est testée, y compris par des demandes envoyées sans passer par le panneau ;
+  - un serveur effacé puis restauré depuis une sauvegarde retrouve ses comptes et ses projets.
+
+### [ ] Phase 222 — Projet partagé
+- **Vague :** feuille de route 3, version 0.3 (après la phase 221)
+- **Pourquoi :** `se_collab` ne partage pas les fichiers : scripts, images, sons et modèles restent sur chaque PC.
+- **Déjà là, à réutiliser :** manifeste par empreinte, différences et cache de `se_assets` (12), fiches `.semeta` (133).
+- **Ce qui manque :** l'envoi dans les deux sens, l'historique, le travail hors ligne.
+- **Livrables :** un projet entier, le même chez tous.
+  - **importer un projet déjà commencé :** depuis le panneau (dossier ou `.zip`) et depuis l'éditeur (« Équipe → Envoyer ce projet »), avec vérification, liste de ce qui part et reprise après coupure ;
+  - **synchronisation** de tous les fichiers, seulement ce qui a changé ;
+  - **historique :** qui a changé quoi, retour en arrière, versions nommées ;
+  - **hors ligne :** on continue sur sa copie ; deux versions qui se croisent sont gardées toutes les deux ;
+  - **version du moteur** comparée à la connexion, avec un message clair.
+- **À respecter :** le dossier d'origine n'est jamais effacé ; un projet du même nom n'est jamais écrasé ; un fichier qui semble contenir un secret est signalé avant l'envoi.
+- **Validé si :**
+  - le même projet importé par le panneau et par l'éditeur donne deux copies identiques ;
+  - un projet de 5 Go s'ouvre sur un second PC, identique fichier par fichier ;
+  - une coupure pendant l'envoi reprend sans recommencer ni abîmer un fichier ;
+  - deux PC modifient le même fichier hors ligne et aucune des deux versions n'est perdue.
+
+### [ ] Phase 223 — Travail en direct, réservations et « Qui fait quoi »
+- **Vague :** feuille de route 3, version 0.3 (après la phase 222)
+- **Pourquoi :** deux personnes, ou leurs IA, peuvent faire le même travail sans le savoir, ou se gêner.
+- **Déjà là, à réutiliser :** scène en direct, présence et plages d'identifiants de `se_collab` (58), système de commandes, outils MCP `collab_*`.
+- **Ce qui manque :** les réservations, les notes, le passage par le serveur d'équipe.
+- **Livrables :** toute l'équipe travaille en même temps, avec l'IA de chacun.
+  - **scène** modifiable à plusieurs ; script, prefab, image, son et modèle par une personne à la fois ;
+  - **réservations** d'un objet, d'un fichier, d'un dossier, d'une zone ou d'une scène, prises seules ou à la demande, libérées après 30 minutes sans activité (réglable) ; bouton « Demander la place » ;
+  - **« Qui fait quoi » :** liste dans l'éditeur et le panneau, avec une note de chaque IA ;
+  - **MCP :** voir, réserver, libérer, noter, demander la place, lire l'historique.
+- **À respecter :** c'est le serveur qui refuse, pas la bonne volonté des IA ; la note d'un autre est une information, jamais un ordre.
+- **Validé si :**
+  - dix éditeurs, dont cinq pilotés par une IA, travaillent une heure et finissent avec le même projet ;
+  - une modification arrive chez les autres en moins de 200 ms avec 50 ms de réseau ;
+  - par MCP, une IA qui vise une partie réservée est refusée, dit qui l'occupe et propose autre chose ;
+  - une réservation oubliée se libère seule sans perdre de travail.
+
+### [ ] Phase 224 — Serveurs de test de l'équipe
+- **Vague :** feuille de route 3, version 0.3 (après la phase 222)
+- **Pourquoi :** le bouton Déployer actuel demande les sources du moteur, et Docker ou SSH.
+- **Déjà là, à réutiliser :** `server`, vérification qu'un joueur peut entrer et suivi de `se_deploy` (40).
+- **Ce qui manque :** le lancement par le serveur d'équipe, l'isolement, les limites.
+- **Livrables :** un bouton « Déployer un serveur de test » dans l'éditeur et sur le panneau, et par MCP.
+  - état actuel ou version nommée ; lien pour rejoindre ; joueurs, mémoire et journal ; redémarrer, arrêter ;
+  - limites par projet et arrêt automatique après deux heures sans joueur ; données séparées du projet.
+- **À respecter :** seul un compte autorisé peut lancer un serveur ; ces serveurs servent à essayer, pas à ouvrir le jeu au public.
+- **Validé si :**
+  - du clic à la partie rejointe, il faut moins de 30 secondes pour un petit jeu déjà synchronisé ;
+  - un script qui boucle sans fin ou remplit la mémoire ne gêne ni l'équipe ni les autres serveurs ;
+  - un développeur sans ce droit est refusé, par le bouton comme par MCP.
+
+### [ ] Phase 225 — Aperçus, démos et retours
+- **Vague :** feuille de route 3, version 0.3 (après la phase 224)
+- **Pourquoi :** un testeur doit voir et essayer le jeu sans installer l'éditeur.
+- **Déjà là, à réutiliser :** export du jeu (16), client navigateur (38), fiches de `se_creator` (164).
+- **Ce qui manque :** une place pour les démos dans le panneau, et le retour des bugs dans l'éditeur.
+- **Livrables :** images, vidéos et démos dans le panneau ; signalement d'un bug avec capture, version et endroit de la carte, repris dans l'éditeur ou par MCP.
+- **À respecter :** publier une démo demande le oui d'une personne. Dans le navigateur, seuls les jeux en ligne marchent aujourd'hui : un jeu solo se télécharge.
+- **Validé si :**
+  - un testeur sans SimpleEngine rejoint une démo et signale un bug en moins de 3 minutes ;
+  - ce bug s'ouvre dans l'éditeur au bon endroit et dans la bonne version.
+
 ## Ordre conseillé
 
 *Ordre proposé pour la feuille de route 3 entière. Les phases 121, 124, 173, 174, 176 et 177, citées comme dépendances, viennent des vagues précédentes.*
@@ -1860,6 +1941,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
 | En parallèle, à tout moment | 180, 214, 215, 216, 217, 220 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| F. Créer en équipe (0.3) | 221, 222, 223, 224, 225 | Dans cet ordre, sans attendre le réalisme : le serveur et les comptes portent le projet partagé, qui porte le travail en direct et les serveurs de test ; les démos viennent en dernier |
 
 ## Références que le mainteneur peut encore fournir
 
