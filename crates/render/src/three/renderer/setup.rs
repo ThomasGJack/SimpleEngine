@@ -79,6 +79,7 @@ impl Renderer3d {
                 dynamic_entry(0, wgpu::ShaderStages::VERTEX, 64),
                 storage_entry(1),
                 storage_entry(2),
+                storage_entry(3),
             ],
         });
         let gi_project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -159,6 +160,26 @@ impl Renderer3d {
             None,
             (SHADOW_BIAS, true, None),
         );
+        let morph_shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.shadow_morph_layout"),
+            bind_group_layouts: &[Some(&shadow_layout), Some(&morph_layout)],
+            immediate_size: 0,
+        });
+        let morph_shadow_pipelines = [
+            ("vs_shadow_morph", false),
+            ("vs_shadow_morph_skinned", true),
+        ]
+        .map(|(entry, skinned)| {
+            make_pipeline(
+                device,
+                "se_render.shadow_morph",
+                &morph_shadow_layout,
+                (&shadow_shader, entry),
+                (skinned, 1),
+                None,
+                (SHADOW_BIAS, true, None),
+            )
+        });
         // Teinte du soleil : produit des faces traversées, profondeur de la plus proche du soleil.
         let sun_tint_target = [Some(wgpu::ColorTargetState {
             format: SUN_TINT_FORMAT,
@@ -523,6 +544,7 @@ impl Renderer3d {
             upscaler,
             shadow_pipeline,
             skinned_shadow_pipeline,
+            morph_shadow_pipelines,
             pbr_morph_layout: morph_pipeline_layout,
             pbr_glass_layout: glass_pipeline_layout,
             volumes,

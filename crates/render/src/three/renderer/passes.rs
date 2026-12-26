@@ -41,14 +41,14 @@ const GI_BOUNCES: u32 = 3;
 impl Renderer3d {
     /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
     /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
-    /// cartes d'ombre et les captures. `cut` : pipelines des ombres découpées ; sans eux, un
-    /// maillage découpé n'est pas dessiné (occulteurs).
+    /// cartes d'ombre et les captures. `shadows` : pipelines des ombres découpées et de celles
+    /// des visages à expressions ; sans eux, un maillage découpé n'est pas dessiné (occulteurs).
     pub(super) fn draw_models(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         groups: &[DrawGroup],
         [pipeline, skinned]: [&RenderPipeline; 2],
-        cut: Option<&[RenderPipeline; 2]>,
+        shadows: Option<(Option<&[RenderPipeline; 2]>, &[RenderPipeline; 2])>,
         materials: bool,
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -59,9 +59,11 @@ impl Renderer3d {
             for mesh in model.level(g.lod).iter().filter(|m| !m.see_through) {
                 // Une matière découpée n'a sa vraie forme que si sa texture est lue.
                 if mesh.cut && !materials {
-                    if let (Some([plain, skinned]), Some(material), Some(detail)) =
-                        (cut, model.materials.get(mesh.material), &mesh.detail)
-                    {
+                    if let (Some([plain, skinned]), Some(material), Some(detail)) = (
+                        shadows.and_then(|s| s.0),
+                        model.materials.get(mesh.material),
+                        &mesh.detail,
+                    ) {
                         pass.set_pipeline(if mesh.skin.is_some() { skinned } else { plain });
                         if let Some(skin) = &mesh.skin {
                             pass.set_vertex_buffer(2, skin.slice(..));
@@ -80,6 +82,10 @@ impl Renderer3d {
                         pass.set_vertex_buffer(2, skin.slice(..));
                     }
                     None => pass.set_pipeline(pipeline),
+                }
+                if let (Some(group), Some((_, morphs))) = (&mesh.morph, shadows) {
+                    pass.set_pipeline(&morphs[usize::from(mesh.skin.is_some())]);
+                    pass.set_bind_group(1, group, &[]);
                 }
                 if materials {
                     let Some(material) = model.materials.get(mesh.material) else {
@@ -209,6 +215,7 @@ impl Renderer3d {
             });
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
             let pipelines = [&self.shadow_pipeline, &self.skinned_shadow_pipeline];
+            let shadows = Some((self.cut_shadow.as_ref(), &self.morph_shadow_pipelines));
             let groups = culled.shadow(slot);
             if let (false, Some(rt)) = (all, animated) {
                 let unseen: Vec<DrawGroup> = groups
@@ -220,21 +227,9 @@ impl Renderer3d {
                     })
                     .cloned()
                     .collect();
-                self.draw_models(
-                    &mut pass,
-                    &unseen,
-                    pipelines,
-                    self.cut_shadow.as_ref(),
-                    false,
-                );
+                self.draw_models(&mut pass, &unseen, pipelines, shadows, false);
             } else {
-                self.draw_models(
-                    &mut pass,
-                    groups,
-                    pipelines,
-                    self.cut_shadow.as_ref(),
-                    false,
-                );
+                self.draw_models(&mut pass, groups, pipelines, shadows, false);
             }
             if is_sun
                 && crowd_shadows

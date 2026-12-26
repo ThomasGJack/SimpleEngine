@@ -361,6 +361,10 @@ pub(super) fn make_groups(device: &wgpu::Device, i: &GroupInputs<'_>) -> Groups 
                 binding: 2,
                 resource: i.overrides.as_entire_binding(),
             },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: i.morph_weights.as_entire_binding(),
+            },
         ],
     });
     Groups {

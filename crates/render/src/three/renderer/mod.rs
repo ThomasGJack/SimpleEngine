@@ -187,6 +187,8 @@ pub struct Renderer3d {
     upscaler: Upscaler,
     shadow_pipeline: RenderPipeline,
     skinned_shadow_pipeline: RenderPipeline,
+    /// Ombre d'un maillage à blend shapes : sans os, avec os.
+    morph_shadow_pipelines: [RenderPipeline; 2],
     pbr_morph_layout: wgpu::PipelineLayout,
     /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
     pbr_glass_layout: wgpu::PipelineLayout,
