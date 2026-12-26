@@ -10,6 +10,10 @@ use crate::engine::{Engine, PAGE_FILES, RUN_FILES};
 use crate::sheet::image_kind;
 use crate::{PageSheet, PublishError};
 
+/// Un point transparent : une page sans image n'affiche pas d'image cassée.
+const NO_IMAGE: &str =
+    "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 /// Archive du jeu dans la page.
 pub(crate) const PAK_FILE: &str = "data.sepak";
 
@@ -129,7 +133,7 @@ impl Page<'_> {
     pub(crate) fn index(&self) -> Result<String, PublishError> {
         let sheet = self.sheet;
         let first_line = sheet.description.lines().next().unwrap_or_default();
-        let image = self.image.map_or("data:,".to_owned(), |e| format!("image.{e}"));
+        let image = self.image.map_or(NO_IMAGE.to_owned(), |e| format!("image.{e}"));
         let keys = if sheet.keys.is_empty() {
             String::new()
         } else {

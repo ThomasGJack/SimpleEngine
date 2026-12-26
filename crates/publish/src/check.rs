@@ -334,11 +334,14 @@ struct Output {
 }
 
 fn play(player: &Path, pak: &Path) -> Result<Output, String> {
+    let home = pak.with_extension("essai");
     let mut command = Command::new(player);
     command
         .arg("--pak")
         .arg(pak)
         .args(["--headless", "--fast", "--ticks", &TRIAL_TICKS.to_string()])
+        // L'essai ne touche ni aux parties de la personne, ni au jeu exporté qu'elle a ouvert.
+        .envs(["LOCALAPPDATA", "XDG_DATA_HOME"].map(|name| (name, &home)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -367,6 +370,7 @@ fn play(player: &Path, pak: &Path) -> Result<Output, String> {
         let _ = child.kill();
         let _ = child.wait();
     }
+    let _ = std::fs::remove_dir_all(&home);
     let text = [out, err]
         .into_iter()
         .flatten()

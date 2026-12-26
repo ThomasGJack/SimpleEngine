@@ -77,11 +77,12 @@ impl Session {
         };
         handle_request(&mut ctx, request);
         rx.blocking_recv().unwrap().map(|content| {
-            let text = content.into_iter().find_map(|c| match c {
-                ToolContent::Text(text) => Some(text),
+            let answer = content.into_iter().find_map(|c| match c {
+                ToolContent::Json(value) => Some(value),
+                ToolContent::Text(text) => serde_json::from_str(&text).ok(),
                 ToolContent::Png(_) => None,
             });
-            serde_json::from_str(&text.unwrap()).unwrap()
+            answer.unwrap()
         })
     }
 
@@ -184,12 +185,11 @@ fn a_broken_game_is_stopped_with_its_cause() {
     std::fs::write(&script, good).unwrap();
 
     // Une image effacée.
-    let image = std::fs::read_dir(assets.join("images")).unwrap().flatten().next().unwrap().path();
-    let name = image.file_name().unwrap().to_string_lossy().into_owned();
-    std::fs::remove_file(&image).unwrap();
+    let name = "plateforme.png";
+    std::fs::remove_file(assets.join("images").join(name)).unwrap();
     let status = s.prepare();
     let found = blockers(&status);
-    assert!(found.iter().any(|(rule, text)| rule == "file" && text.contains(&name)), "{name} : {status}");
+    assert!(found.iter().any(|(rule, text)| rule == "file" && text.contains(name)), "{name} : {status}");
 
     // Plus de scène de départ.
     let project = std::fs::read_to_string(&s.project).unwrap();

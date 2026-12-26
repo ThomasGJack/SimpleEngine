@@ -39,6 +39,8 @@ pub struct TouchInput {
     chosen: Option<TouchSettings>,
     /// L'écran a déjà été touché.
     used: bool,
+    /// Téléphone : les commandes se voient avant le premier contact.
+    pub(crate) phone: bool,
     /// Voir [`TouchInput::is_filtered`].
     filtered: bool,
     pointer: Option<u64>,
@@ -229,7 +231,7 @@ impl TouchInput {
         let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
         self.controls
             .as_ref()
-            .filter(|_| self.used || cfg!(target_os = "android"))
+            .filter(|_| self.used || self.phone || cfg!(target_os = "android"))
             .map(|c| c.shapes(aspect))
             .unwrap_or_default()
     }

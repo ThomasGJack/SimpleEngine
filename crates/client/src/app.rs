@@ -1182,6 +1182,10 @@ fn run_without_window(options: &mut Options) -> Result<()> {
         }
         return run_headless_mcp(options, engine, mcp, streamer.as_ref().map(|(s, _)| s));
     }
+    // Sans fenêtre, les scripts trouvent quand même les touches et les textes du jeu.
+    for message in crate::game_io::GameIo::load(&mut engine.world, &asset_root(options)).messages {
+        say!("{message}");
+    }
     if let Some(console) = start_console(options) {
         return run_headless_console(options, engine, &console);
     }
@@ -1391,6 +1395,8 @@ impl App {
         let now = Instant::now();
         let mut game_io = crate::game_io::GameIo::load(&mut engine.world, &asset_root);
         game_io.motion = options.motion.take();
+        game_io.touch.phone =
+            (engine.world.get_resource::<Platform>()).is_some_and(|p| p.device().mobile);
         let mut user_dir = None;
         if let Some(game) = &options.game {
             let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
