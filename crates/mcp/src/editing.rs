@@ -1,5 +1,5 @@
 //! Phase 42 : outils d'édition qui manquaient pour couvrir les actions de l'éditeur
-//! (`new_scene`, `remove_component`) et outils du catalogue (`find_tools`, `tool_coverage`).
+//! (`new_scene`, `remove_component`) et outils du catalogue (`find_tools`, `tech_guide`, `tool_coverage`).
 
 use se_command::{Command, assign_ids, existing_ids};
 use serde_json::{Map, Value, json};
@@ -32,6 +32,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
     ];
     defs.extend(crate::catalog::defs());
+    defs.extend(crate::tech::defs());
     defs.extend(crate::components::defs());
     defs
 }
@@ -95,6 +96,7 @@ impl ToolContext<'_> {
             "remove_component" => self.remove_component(client, args),
             "describe_component" => self.describe_component(args),
             "find_tools" => crate::catalog::find_tools(&self.engine.world, args),
+            "tech_guide" => crate::tech::tech_guide(&self.engine.world, args),
             "tool_coverage" => crate::catalog::tool_coverage(&self.engine.world),
             _ => return None,
         })

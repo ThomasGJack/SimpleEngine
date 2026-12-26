@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use glam::{DVec3, Vec3};
@@ -22,11 +23,15 @@ use se_render::{
 };
 use se_render2d::{Facing, billboard_matrix};
 
+use crate::view_quality::{self, ViewQuality};
+
 /// Modèles chargés, par chemin `.glb` de la scène, et champs d'occurrences massifs.
 pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Cartes du sol de l'herbe, déjà lues (`None` : illisible, l'erreur a été dite).
+    grass_maps: HashMap<String, Option<Arc<se_render::GrassMap>>>,
     /// Matières Patine (phase 172).
     patines: crate::patine_view::Patines,
     /// Tenues des personnages posés os par os.
@@ -597,6 +602,29 @@ impl SceneModels {
         }
     }
 
+    /// Carte du sol d'une zone d'herbe, lue une seule fois. `None` : zone plate, ou carte illisible.
+    fn grass_map(&mut self, grass: &se_ecs::GrassField) -> Option<Arc<se_render::GrassMap>> {
+        let ground = grass.ground.as_ref()?;
+        let key = format!("{}|{}|{}", ground.map, ground.low, ground.high);
+        if let Some(known) = self.grass_maps.get(&key) {
+            return known.clone();
+        }
+        let path = se_core::asset_path(&self.asset_root, &ground.map);
+        let map = match ImageData::from_png_file(&path) {
+            Ok(image) => Some(Arc::new(se_render::GrassMap::new(
+                image,
+                ground.low,
+                ground.high,
+            ))),
+            Err(e) => {
+                eprintln!("[rendu] herbe : carte du sol « {} » : {e}", ground.map);
+                None
+            }
+        };
+        self.grass_maps.insert(key, map.clone());
+        map
+    }
+
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
@@ -617,6 +645,7 @@ impl SceneModels {
             by_path: HashMap::new(),
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
+            grass_maps: HashMap::new(),
             patines: crate::patine_view::Patines::default(),
             outfits: crate::outfit_view::Outfits::default(),
             kept: crate::model_cache::ModelCache::default(),
@@ -868,9 +897,10 @@ impl SceneModels {
                 .next()
                 .is_some(),
         };
+        let screen = renderer.size();
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         let chosen = (settings.as_ref(), quality.as_ref());
-        let post = prepare_post(world, gpu, three, &self.asset_root, chosen);
+        let post = prepare_post(world, gpu, three, &self.asset_root, chosen, screen);
         Ok(Some((post, liquids)))
     }
 
@@ -2477,9 +2507,12 @@ where
             });
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
-            scene
-                .grass
-                .push(se_look::grass_patch(transform.translation, grass));
+            let mut patch = se_look::grass_patch(transform.translation, grass);
+            patch.ground = models.grass_map(grass);
+            // Carte absente ou abîmée : pas d'herbe plutôt qu'une nappe plate sur la route.
+            if patch.ground.is_some() == grass.ground.is_some() {
+                scene.grass.push(patch);
+            }
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
             let mut lamp = crate::lamp_view::lamp(light, &transform);
@@ -2737,13 +2770,31 @@ pub fn resolve_post(
     serde_json::from_value(base).map_err(|e| format!("réglages de rendu invalides : {e}"))
 }
 
+/// Lignes calculées en 3D sur un téléphone, avant agrandissement. Un écran de 15 cm en a 1080 ou
+/// plus : la différence s'y voit à peine, et le calcul est divisé par deux.
+const PHONE_LINES: f32 = 720.0;
+/// Temps d'image visé sur un téléphone (40 FPS) : 30 FPS restent tenus quand il chauffe.
+const PHONE_FRAME_MS: f32 = 25.0;
+/// Échelle la plus basse de la qualité automatique : 486 lignes sur 1080.
+const PHONE_LEAST_SCALE: f32 = 0.45;
+
 /// Réglages d'une scène sur un téléphone (phase 147) : le préréglage choisi pour un PC devient
-/// « bas » ; les effets réglés un à un par le créateur restent.
-fn phone_settings(settings: &RenderSettings) -> RenderSettings {
-    RenderSettings {
+/// « bas » ; les effets réglés un à un par le créateur restent. La 3D se calcule sur
+/// [`PHONE_LINES`] lignes au plus, l'interface sur toutes celles de l'écran (`screen`), et la
+/// qualité baisse toute seule si le téléphone ne suit pas, ou chauffe.
+fn phone_settings(settings: &RenderSettings, screen: (u32, u32)) -> RenderSettings {
+    let mut out = RenderSettings {
         quality: Some(RenderQuality::Low),
         ..settings.clone()
-    }
+    };
+    let lines = screen.0.min(screen.1).max(1) as f32;
+    out.render_scale
+        .get_or_insert((PHONE_LINES / lines).min(1.0));
+    let budget = out.budget.get_or_insert_default();
+    budget.enabled.get_or_insert(true);
+    budget.target_ms.get_or_insert(PHONE_FRAME_MS);
+    budget.min_render_scale.get_or_insert(PHONE_LEAST_SCALE);
+    out
 }
 
 fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
@@ -2770,6 +2821,7 @@ pub(crate) fn prepare_post(
     three: &mut Renderer3d,
     asset_root: &Path,
     (settings, quality): (Option<&RenderSettings>, Option<&se_ecs::AdvancedRendering>),
+    screen: (u32, u32),
 ) -> PostSettings {
     let on_phone = world
         .get_resource::<se_platform::Platform>()
@@ -2780,17 +2832,22 @@ pub(crate) fn prepare_post(
         three.detected_quality()
     };
     let mut error = None;
-    let for_phone = settings.filter(|_| on_phone).map(phone_settings);
+    let for_phone =
+        on_phone.then(|| phone_settings(settings.unwrap_or(&RenderSettings::default()), screen));
     let settings = for_phone.as_ref().or(settings);
     // Le préréglage choisi par le joueur passe devant celui du jeu ; ses effets réglés un à un
-    // restent.
-    let chosen = world
+    // restent. L'éditeur peut imposer le sien à sa vue.
+    let view = world.get_resource::<ViewQuality>().copied();
+    let walking = view.is_some_and(|v| !v.playing);
+    let player = world
         .get_resource::<crate::player_options::PlayerOptions>()
-        .and_then(crate::player_options::PlayerOptions::quality)
-        .map(|quality| RenderSettings {
-            quality: Some(quality),
-            ..settings.cloned().unwrap_or_default()
-        });
+        .and_then(crate::player_options::PlayerOptions::quality);
+    let chosen = match view {
+        Some(view) if walking => Some(view_quality::to_walk(settings, view.quality)),
+        _ => player
+            .or(view.map(|v| v.quality))
+            .map(|quality| view_quality::as_player(settings, quality)),
+    };
     let settings = chosen.as_ref().or(settings);
     let scaled = project_light(world, asset_root)
         .filter(|_| settings.is_none_or(|s| s.light_scale.is_none()))
@@ -2807,8 +2864,11 @@ pub(crate) fn prepare_post(
         error = Some(e);
         PostSettings::preset(detected)
     });
-    apply_ray_tracing_mode(&mut post, quality);
-    if let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>() {
+    if !walking || quality.is_some_and(|q| q.raytracing == se_ecs::RayTracing::Off) {
+        apply_ray_tracing_mode(&mut post, quality);
+    }
+    if !walking && let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>()
+    {
         options.adjust(&mut post);
     }
     let wanted = post.color_grading.lut.clone();
@@ -2842,6 +2902,7 @@ pub(crate) fn prepare_post(
     let info = RenderInfo {
         gpu: gpu.adapter_summary(),
         detected_quality: detected.name().to_owned(),
+        editor_quality: view.map(|_| post.quality.name().to_owned()),
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
         lueur: three.lueur_stats().to_json(),
@@ -3034,25 +3095,17 @@ impl WindowFrame {
         })
     }
 
-    /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre, ou tout
-    /// (`everything`). `drawing` est appelée une fois les shaders prêts, avant de dessiner. Renvoie le temps de compilation.
+    /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre. `drawing`
+    /// est appelée une fois les shaders prêts, avant de dessiner. Renvoie le temps de compilation.
     pub(crate) fn warm_up(
         &self,
         gpu: &GpuContext,
         three: &mut Renderer3d,
         size: (u32, u32),
-        everything: bool,
         drawing: impl Fn(),
     ) -> Result<std::time::Duration, se_render::RenderError> {
         self.with_frames(|frames| match frames.first() {
-            Some(frame) => {
-                let start = std::time::Instant::now();
-                if everything {
-                    three.prepare_pipelines(gpu, &frame.post);
-                }
-                let before = start.elapsed();
-                Ok(before + three.warm_up_with(gpu, size, frame, &drawing)?)
-            }
+            Some(frame) => three.warm_up_with(gpu, size, frame, &drawing),
             None => Ok(std::time::Duration::ZERO),
         })
     }
@@ -3282,6 +3335,7 @@ pub fn extract_window(
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
+        (w, h),
     );
     // En écran partagé, chaque joueur garde une image nette.
     if scene.views.is_empty()
@@ -3783,6 +3837,7 @@ fn offscreen_frame<T>(
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
+        size,
     );
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
@@ -4001,8 +4056,22 @@ mod tests {
     fn a_phone_starts_from_the_low_preset() {
         let scene: RenderSettings =
             serde_json::from_str(r#"{"quality": "ultra", "bloom": {"intensity": 0.5}}"#).unwrap();
-        let post = resolve_post(Some(&phone_settings(&scene)), Quality::Low).unwrap();
-        assert!(!post.ssao.enabled);
-        assert_eq!(post.bloom.intensity, 0.5);
+        let post = |scene: &RenderSettings, screen| {
+            resolve_post(Some(&phone_settings(scene, screen)), Quality::Low).unwrap()
+        };
+        let full = post(&scene, (2340, 1080));
+        assert!(!full.ssao.enabled);
+        assert_eq!(full.bloom.intensity, 0.5);
+        assert!((full.render_scale - 720.0 / 1080.0).abs() < 1e-3);
+        assert!(full.budget.enabled);
+        // Téléphone tenu droit, puis petit écran.
+        assert_eq!(post(&scene, (1080, 2340)).render_scale, full.render_scale);
+        assert_eq!(post(&scene, (1280, 720)).render_scale, 1.0);
+        // Le créateur a le dernier mot.
+        let own: RenderSettings =
+            serde_json::from_str(r#"{"render_scale": 0.9, "budget": {"enabled": false}}"#).unwrap();
+        let own = post(&own, (2340, 1080));
+        assert_eq!(own.render_scale, 0.9);
+        assert!(!own.budget.enabled);
     }
 }

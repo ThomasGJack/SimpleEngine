@@ -90,9 +90,9 @@ pub use three::{
     DecalInstance, DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES,
     EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel,
     FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, FoliageParams,
-    Frame3d, Gi, GrassPatch, HEAT_POINTS, HeatLook, Heavens, Interpolation, KTX2_MIME, LINK_PITCH,
-    LiquidKinds, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS,
-    MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS,
+    Frame3d, Gi, GrassMap, GrassPatch, HEAT_POINTS, HeatLook, Heavens, Interpolation, KTX2_MIME,
+    LINK_PITCH, LiquidKinds, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES,
+    MAX_LOOKS, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS,
     MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps,
     MaterialOverride, MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelPrep, MoonLook,
     MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle,
@@ -149,6 +149,8 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
+#[cfg(not(target_arch = "wasm32"))]
+pub use three::{limit_shader_threads, use_pipeline_cache};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

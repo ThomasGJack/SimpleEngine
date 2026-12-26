@@ -14,11 +14,12 @@ import urllib.request
 from pathlib import Path
 
 PAGE = Path(__file__).resolve().parents[2] / "docs" / "wiki" / "Outils-MCP.md"
+# La phrase sur la version à télécharger est à refaire à chaque version publiée.
 INTRO = """# Liste des outils MCP
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : {total} outils, en {groups} groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : {total} outils, en {groups} groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 """
 OUTRO = """
 **Suite :** [Connecter une IA](Connecter-une-IA) · [Ce que l'IA peut faire](IA-et-MCP)

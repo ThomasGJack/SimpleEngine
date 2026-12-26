@@ -10,8 +10,8 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use se_astro::stars;
 
 /// Cases par côté d'une face du cube, et étoiles gardées par case (les plus brillantes).
-const CELLS: usize = 48;
-const PER_CELL: usize = 12;
+const CELLS: usize = 64;
+const PER_CELL: usize = 9;
 /// Marge d'une case : une étoile y est rangée aussi si sa tache peut y déborder.
 const MARGIN: f32 = 0.006;
 /// Côté d'une des six faces de la voie lactée, sur le même cube que les étoiles.
@@ -242,6 +242,7 @@ pub(super) struct HeavensUniform {
     town: [f32; 4],
     planets: [[f32; 4]; 5],
     planet_colors: [[f32; 4]; 2],
+    planet_rows: [[f32; 4]; 3],
     moons: [MoonUniform; 2],
     meteor: [[f32; 4]; 2],
 }
@@ -321,10 +322,15 @@ impl HeavensUniform {
         });
         let level = sky.night() * dusk * (1.0 - sky.vacuum.clamp(0.0, 1.0));
         // En plein jour, sans lune ni éclipse, le shader ne regarde que le disque du soleil.
-        let busy = light > 0.0
-            || level > 0.0
-            || look.moons.iter().flatten().any(|m| m.radius > 0.0)
-            || look.sun_tint.max_element() < ECLIPSE;
+        let busy = if look.sun_tint.max_element() < ECLIPSE {
+            2.0
+        } else if light > 0.0 || level > 0.0 || look.moons.iter().flatten().any(|m| m.radius > 0.0)
+        {
+            1.0
+        } else {
+            0.0
+        };
+        let axis = |k: usize| [0, 1, 2, 3].map(|i: usize| look.planets[i].direction[k]);
         Self {
             turn: [
                 row(
@@ -339,8 +345,9 @@ impl HeavensUniform {
             planets: (look.planets).map(|p| p.direction.extend(p.lux * gain * clear).to_array()),
             planet_colors: [
                 [colors[0], colors[1], colors[2], colors[3]],
-                [colors[4], glow[0], glow[1], f32::from(u8::from(busy))],
+                [colors[4], glow[0], glow[1], busy],
             ],
+            planet_rows: [axis(0), axis(1), axis(2)],
             moons: [moon(&look.moons[0]), moon(&look.moons[1])],
             meteor,
         }

@@ -175,6 +175,9 @@ impl HeadlessEditor {
         let mut output = self
             .egui
             .run_ui(input, |root| ui.show(root, state, viewport));
+        let wanted = self.state.game_wants_mouse();
+        let running = self.state.mode() != PlayMode::Edit;
+        self.ui.game_mouse.update(running, wanted, true);
         if let Some(tree) = output.platform_output.accesskit_update.take() {
             let screen = Rect::from_min_size(Pos2::ZERO, self.size);
             // Partie visible de chaque élément : une ligne défilée sous un bouton ne se clique pas.
@@ -341,6 +344,44 @@ impl HeadlessEditor {
         // Une image immobile : la cible du dépôt est survolée avant le relâchement.
         self.frame()?;
         self.button(PointerButton::Primary, false)?;
+        self.time += 0.4;
+        self.frame()
+    }
+
+    /// Appuie ou relâche une touche, sans l'autre moitié du geste.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn press(&mut self, key: Key, pressed: bool) -> Result<(), String> {
+        self.events.push(Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: self.modifiers,
+        });
+        self.frame()
+    }
+
+    /// Clic droit maintenu de `from` à `to`, puis `keys` enfoncées pendant `count` images : se
+    /// promener dans la vue 3D.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn look(&mut self, from: Pos2, to: Pos2, keys: &[Key], count: u32) -> Result<(), String> {
+        self.move_to(from)?;
+        self.button(PointerButton::Secondary, true)?;
+        for i in 1..=8 {
+            self.move_to(from + (to - from) * (i as f32 / 8.0))?;
+        }
+        for key in keys {
+            self.press(*key, true)?;
+        }
+        self.frames(count)?;
+        for key in keys {
+            self.press(*key, false)?;
+        }
+        self.button(PointerButton::Secondary, false)?;
         self.time += 0.4;
         self.frame()
     }

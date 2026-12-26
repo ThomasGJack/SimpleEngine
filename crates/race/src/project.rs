@@ -367,7 +367,16 @@ pub fn common_files(game: &RaceGame) -> Vec<BuiltFile> {
 /// Réglages hors limites ou aucun tracé possible.
 pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
     brief.game.validate()?;
-    let nodes = rounded(generate_nodes(&brief.track, &brief.game)?);
+    build_project_on(brief, generate_nodes(&brief.track, &brief.game)?)
+}
+
+/// Comme [`build_project`], sur une route dessinée à la main : `brief.track` ne sert pas.
+///
+/// # Errors
+/// Réglages hors limites, ou route trop serrée, trop raide ou qui se croise.
+pub fn build_project_on(brief: &Brief, nodes: Vec<Node>) -> Result<RaceProject, RaceError> {
+    brief.game.validate()?;
+    let nodes = rounded(nodes);
     let ground = ground_of(&brief.game, &nodes)?;
     let mut scene = Built::default();
     for value in base_entities(brief, &nodes) {

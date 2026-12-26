@@ -117,6 +117,8 @@ pub enum PaletteAction {
     DetailZones,
     /// Luxmètre : un clic dans la vue 3D mesure la lumière.
     LightMeter,
+    /// Qualité de l'image de la scène et de l'essai.
+    Quality,
     /// Charge portée par chaque roue des voitures.
     WheelLoads,
     /// Panneau « Apprendre ».
@@ -201,12 +203,28 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
         "Tourner l'asset d'un quart de tour",
         "Scène",
     ),
-    ("F", "Cadrer la scène", "Scène"),
-    ("Maj+F", "Cadrer la sélection", "Scène"),
+    ("Clic droit + ZQSD", "Se promener dans la vue 3D", "Scène"),
+    (
+        "Espace + glisser",
+        "Faire glisser la vue (ou clic milieu)",
+        "Scène",
+    ),
+    (
+        "Flèches (rien de choisi)",
+        "Avancer, reculer, aller de côté",
+        "Scène",
+    ),
+    ("F (ou double-clic)", "Aller à l'objet choisi", "Scène"),
+    ("Maj+F", "Cadrer la scène", "Scène"),
     ("F5", "Jouer", "Lecture"),
     ("F6", "Pause", "Lecture"),
     ("F7", "Avancer d'un pas", "Lecture"),
     ("Maj+F5", "Arrêter", "Lecture"),
+    (
+        "Maj+² (à gauche du 1)",
+        "Reprendre la souris au jeu, ou la lui rendre",
+        "Lecture",
+    ),
     ("Ctrl+1 … Ctrl+8", "Afficher un panneau", "Fenêtre"),
     (
         "Ctrl+Maj+D",
@@ -284,11 +302,12 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Supprimer l'objet", "Édition", A::Delete),
         entry("Nouvel objet", "Édition", A::NewEntity),
         entry("Cadrer la scène", "Scène", A::Frame),
-        entry("Cadrer la sélection", "Scène", A::FrameSelection),
+        entry("Aller à l'objet choisi", "Scène", A::FrameSelection),
         entry("Montrer les collisions", "Scène", A::Collisions),
         entry("Montrer le détail des simulations", "Scène", A::DetailZones),
         entry("Luxmètre", "Scène", A::LightMeter),
         entry("Montrer la charge des roues", "Scène", A::WheelLoads),
+        entry("Qualité de l'image", "Scène", A::Quality),
         entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
         entry("Avancer d'un pas", "Lecture", A::Step),

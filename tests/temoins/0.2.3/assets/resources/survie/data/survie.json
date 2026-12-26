@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "items": [
+    { "id": "graine_ble", "name": "Graine de blé", "max_stack": 50, "value": 1, "weight": 0.05, "tags": ["agriculture"] },
+    { "id": "baie", "name": "Baie", "max_stack": 40, "value": 1, "weight": 0.05, "tags": ["nourriture", "récolte"] }
+  ],
+  "consumables": [
+    { "item": "eau", "thirst": 45 },
+    { "item": "pomme", "hunger": 15, "thirst": 4 },
+    { "item": "baie", "hunger": 6, "thirst": 2 },
+    { "item": "pain", "hunger": 35 },
+    { "item": "viande_cuite", "hunger": 40, "health": 5 },
+    { "item": "bandage", "health": 30 }
+  ],
+  "nodes": [
+    { "id": "source", "item": "eau", "count": 1, "charges": 1000, "respawn": 1 },
+    { "id": "arbre", "item": "bois", "count": 2, "charges": 5, "respawn": 300, "skill": "recolte", "xp": 2 },
+    { "id": "rocher", "item": "pierre", "count": 2, "charges": 5, "respawn": 600, "tool": "pioche", "skill": "recolte", "xp": 2 },
+    { "id": "filon_fer", "item": "minerai_fer", "count": 1, "charges": 3, "respawn": 900, "tool": "pioche", "skill": "recolte", "xp": 4 },
+    { "id": "pommier", "item": "pomme", "count": 2, "charges": 3, "respawn": 600, "skill": "recolte", "xp": 1 },
+    { "id": "buisson_baies", "item": "baie", "count": 3, "charges": 2, "respawn": 300, "skill": "recolte", "xp": 1 },
+    { "id": "herbes_hautes", "item": "graine_ble", "count": 1, "charges": 2, "respawn": 400, "skill": "recolte", "xp": 1 }
+  ],
+  "crops": [
+    { "id": "ble", "seed": "graine_ble", "grow_time": 600, "dry_slowdown": 3, "harvest": [{ "item": "ble", "count": 3 }, { "item": "graine_ble", "count": 2 }] }
+  ],
+  "creatures": [
+    { "id": "lapin", "health": 20, "drops": [{ "item": "viande_crue", "count": 1 }], "skill": "chasse", "xp": 5 },
+    { "id": "cerf", "health": 60, "drops": [{ "item": "viande_crue", "count": 3 }, { "item": "cuir", "count": 2 }], "skill": "chasse", "xp": 15 }
+  ]
+}

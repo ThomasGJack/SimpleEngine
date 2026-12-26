@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Se promener dans la vue 3D comme dans un jeu : clic droit maintenu et touches, molette, double-clic sur un objet.",
+  "project": "collecte-3d",
+  "steps": [
+    {"key": "W"},
+    {"key": "Q"},
+    {"look": {"from": {"world": [0, 0, 0]}, "keys": ["W"], "frames": 40}},
+    {"look": {"from": {"world": [0, 0, 0]}, "keys": ["S"], "frames": 40}},
+    {"scroll": {"at": {"world": [0, 0, 0]}, "by": 60}},
+    {"double_click": {"entity": "caisse 1"}},
+    {"expect": {"selected": "caisse 1"}},
+    {"click": "Vue du dessus"},
+    {"click": "Rapprocher la vue"},
+    {"click": "Éloigner la vue"},
+    {"click": "Tout voir"},
+    {"tool": {"name": "focus_view", "args": {"from": "left"}}},
+    {"expect": {"unsaved": false}}
+  ]
+}

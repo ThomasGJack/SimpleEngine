@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 219**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 227**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -16,18 +16,19 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
-| B. Bases du réalisme | 3 | 4 | 0 |
+| B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 3 | 7 | 0 |
-| D. Nature, gestes et machines | 0 | 0 | 14 |
+| D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 0 | 4 |
+| Aides pour les débutants | 1 | 0 | 6 |
+| Créer en équipe | 0 | 0 | 5 |
 
 **En cours**
 
 | Phase | Ce qui reste |
 |---|---|
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
-| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Alléger dix coureurs habillés : 2,95 ms par image pour 2 demandées. |
+| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms. |
 | [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
@@ -38,7 +39,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [109. Tutoriels et aide aux débutants](#--phase-109--tutoriels-et-aide-aux-débutants) | Un débutant doit suivre le tutoriel jusqu'à un petit jeu, sans aide. |
 | [124. Image finale](#--phase-124--image-finale) | Vérifier la sortie HDR sur un vrai écran. |
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
-| [147. Builds mobiles](#--phase-147--builds-mobiles) | Mesurer sur un vrai téléphone Android. iOS viendra après. |
+| [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
 | [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Lumière « ultra » 1,7 fois moins chère sur la RTX 5070 Ti. Retrouver la justesse de la pièce à fenêtre, un peu moins bonne qu'avant. |
 | [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
@@ -48,7 +49,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
-| [211. Soleil, lune et étoiles exacts](#--phase-211--soleil-lune-et-étoiles-exacts) | Mesurer le ciel allégé sur un ordinateur portable. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 <!-- /avancement -->
 
@@ -518,7 +518,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** Android puis iOS, depuis `sebuild` et le bouton « Build » ; iOS demande un Mac et un compte développeur Apple.
 - **Validé si :** le Pong et une scène 3D tournent à 30 FPS ou plus sur un téléphone Android réel.
 - **Fait (Android) :** `.apk` signé depuis `sebuild`, le bouton « Build Android » et le MCP, commandes tactiles, mise en arrière-plan, textures de téléphone.
-- **Reste :** mesure sur un téléphone réel (critère de validation), iOS, format `.aab` de Google Play, client en ligne et mods sur téléphone.
+- **Critère rempli (2026-12-26) :** Galaxy S22 (Exynos, Android 16), 3 minutes par jeu, sans plantage : Pong 59 FPS, Circuit 42 (minimum 34), Arène 53 (minimum 40), en qualité « bas ». Chargement 3D de 21 et 26 s, 1,2 Go au plus. Avec la 3D sur 720 lignes : Circuit 58 (minimum 54), Arène 58 (minimum 57).
+- **Reste :** iOS (la phase reste ouverte pour lui), chauffe du téléphone (Circuit passe de 46 à 39 FPS en 3 minutes), format `.aab` de Google Play, client en ligne et mods sur téléphone.
 
 ## Bloc AM — Véhicules
 
@@ -975,6 +976,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix personnages habillés de deux vêtements vus de près prennent moins de 2 ms par image, cent moins de 4 ms, et un tissu au repos ne coûte rien ;
   - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
+- **État (2026-12-26) :** fait. Les 13 lignes « tissu » du tableau de fidélité sont dans leurs tolérances. Sur le PC fixe (RTX 5070 Ti, 1080p), carte graphique, deux passes : dix personnages en course 1,96 ms, cent 1,81 ms, dix ou cent au repos 0 ms. Restent, notés dans `docs/decisions.md` : la marge des dix est mince (les pires images montent à 2,5 ms) ; cent personnages mettent 48 s à se poser, quatre à la fois, pour environ 1,35 ms pendant ce temps ; sur trente-deux courses décalées, une ou deux gardent un sommet à 3 mm dans la peau ; la peau dépasse du short de plus de 2 mm sur 0,5 cm² par image en course, et sur 9 cm² une image sur trente et une, quand l'avant-bras entre dans la hanche ; quelques points du short percent encore le t-shirt en course.
 
 ### [x] Phase 190 — Marcher et courir comme une personne
 - **Vague :** feuille de route 3 (après la phase 181)
@@ -1556,6 +1558,32 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « un moulin à eau qui fait tourner une scie » fonctionne du premier coup, et ses pièces se remplacent à la souris ;
   - par MCP, la même phrase puis « pourquoi elle ralentit ? » rend la machine, les efforts et la cause ; deux joueurs voient la même position des roues.
 
+### [ ] Phase 219 — Blocs moteur complets, avec leur vrai son
+- **Vague :** feuille de route 3 (à venir ; après les phases 183 et 195)
+- **Pourquoi :** le bruit d'un moteur se calcule déjà cylindre par cylindre, et le moteur se voit sous le capot. Mais la pièce 3D, la puissance et le son se règlent à part, et le pot d'échappement n'est qu'une longueur et un étouffement.
+- **Référence :** acoustique des tuyaux et des chambres (Munjal, *Acoustics of Ducts and Mufflers*) ; fréquence des explosions, exacte d'après le régime et le nombre de cylindres. Trois enregistrements libres (CC0) à écouter et à comparer, dont l'écoute reste à faire : Freesound 432508 (vieux V8 sans silencieux), 433866 (camion Dodge Dakota) et 865228 (Hyundai Elantra 2004). Leur régime n'est pas donné ; il se déduit de la fréquence des explosions si le nombre de cylindres est connu.
+- **Déjà là, à réutiliser :** moteur sonore calculé (`crates/audio/src/motor/`), mécanique visible (183), comparaison de sons (195), pannes et usure des pièces (183).
+- **Ce qui manque :** un échappement en vraies pièces, des détails de moteur, et un bloc où tout va ensemble.
+- **Livrables :** « un V8 6,2 L avec double sortie sport » donne d'un coup la pièce 3D, la puissance et le son.
+  - **échappement :** collecteur, catalyseur, silencieux, simple ou double sortie ; la longueur, le diamètre et le volume de chaque pièce agissent sur le son ;
+  - **moteur :** angle du V, ordre d'allumage au choix, compresseur, usure, moteur froid ou chaud ;
+  - **blocs complets :** voiture, moto et camion, à poser dans un véhicule, puis à modifier pièce par pièce ;
+  - **timbre :** comparé à de vrais moteurs, avec l'écart affiché dans le tableau de fidélité.
+- **À respecter :** tout le son est simulé. Les enregistrements servent seulement de référence d'écoute et de comparaison : aucun n'entre dans le moteur ni dans les jeux, et seuls ceux sous licence CC0 sont pris.
+- **Références que le mainteneur peut fournir :** un moteur connu enregistré à 1 000, 2 000 et 3 000 tr/min, micro à 1 m de l'échappement.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| Fréquence des explosions, de 1 à 16 cylindres | régime × cylindres ÷ 120 (quatre temps) | 0,5 % |
+| Résonance d'un tuyau d'échappement simple | calcul du quart d'onde ou de la demi-onde | 3 % |
+| Atténuation d'un silencieux à une chambre | formule de Munjal | 2 dB |
+| Timbre face aux enregistrements | énergie par tiers d'octave | seuil à fixer à la première mesure |
+
+  - changer de silencieux, d'angle du V ou d'ordre d'allumage s'entend et se voit ;
+  - **coût :** dix moteurs proches coûtent moins de 1 ms de processeur par image sur le PC fixe ;
+  - **débutant :** la phrase ci-dessus suffit, par MCP ou dans l'éditeur ; deux joueurs entendent le même moteur.
+
 ## Bloc BA — Lumière et image
 
 ### [x] Phase 210 — Caméra réelle
@@ -1590,7 +1618,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** quatre boutons (jeu, portrait, paysage, cinéma) suffisent ; l'exposition est juste de jour comme de nuit ;
   - par MCP, « fais un portrait à 85 mm f/1,8 au coucher du soleil » rend la photo et ses réglages.
 
-### [ ] Phase 211 — Soleil, lune et étoiles exacts
+### [x] Phase 211 — Soleil, lune et étoiles exacts
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** le soleil suit déjà la latitude et la date, mais à l'heure solaire, sans longitude ni équation du temps. La nuit, aucune lune dessinée n'a été trouvée, et les étoiles sont des points tirés au hasard.
 - **Référence :** [éphémérides Horizons du JPL](https://ssd.jpl.nasa.gov/horizons/manual.html), qui donnent azimut et hauteur des astres pour un lieu et une date ; [Bright Star Catalogue](https://en.wikipedia.org/wiki/Bright_Star_Catalogue) : 9 110 objets, dont 9 095 étoiles jusqu'à la magnitude 6,5 ; conditions d'usage à vérifier.
@@ -1610,6 +1638,8 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - les étoiles du catalogue sont à 0,1° de leur place ; Orion, la Grande Ourse et la Croix du Sud se reconnaissent sur capture ;
   - la part éclairée de la lune est à 1 % près ;
   - **coût :** moins de 0,1 ms par image de plus que le ciel d'aujourd'hui, sur le PC fixe comme sur la Radeon 780M ;
+    - **mesuré le 26 décembre 2026 :** tenu sur le PC fixe (RTX 5070 Ti), 0,01 ms de plus la nuit étoilée, rien de visible le jour ;
+    - **réserve :** la Radeon 780M n'a pas été remesurée (mesures sur le PC fixe seulement, choix du mainteneur). Dernier chiffre relevé : 0,45 ms de plus la nuit étoilée, donc au-dessus de la limite, avant le second allègement, jamais essayé sur cette carte ;
   - **débutant :** choisir une ville et une date suffit ; sans choix, le ciel reste celui d'une belle nuit d'été sous nos latitudes ;
   - par MCP, « le ciel de Lyon le 24 décembre 2026 à 22 h » rend la capture et la liste des astres visibles ; tous les joueurs voient le même ciel.
 
@@ -1771,6 +1801,44 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un clic, puis une liste en français simple, du plus grave au moins grave, avec « me montrer » et « corriger » ;
   - par MCP, « joue à mon jeu et dis-moi ce qui ne va pas » rend le rapport, les preuves et la carte.
 
+### [ ] Phase 220 — Capture d'écran en un clic dans l'éditeur
+- **Vague :** feuille de route 3 (à venir ; sans dépendance)
+- **Pourquoi :** montrer son jeu demande aujourd'hui l'outil de capture du système, qui prend aussi les panneaux de l'éditeur. Seule une IA branchée au moteur obtient une image propre de la scène.
+- **Référence :** l'image rendue à l'écran au même instant.
+- **Déjà là, à réutiliser :** rendu hors écran de `crates/client/src/capture.rs`, qui sert à l'outil MCP `screenshot` ; mode photo (164) ; registre des actions et des raccourcis de l'éditeur (`actions.rs`).
+- **Ce qui manque :** un bouton et un raccourci pour la personne, dans la scène et pendant l'essai du jeu.
+- **Livrables :** un bouton « Capture d'écran » sur la vue et un raccourci modifiable, qui enregistrent un PNG.
+  - **depuis la scène :** la vue telle qu'on la voit, sans grille, poignées ni panneaux ; une case les garde ;
+  - **pendant l'essai :** l'image du jeu avec son interface, sans mettre la partie en pause ni lâcher la souris ;
+  - **taille :** celle de la vue, 1080p ou 4K ;
+  - **après :** un message court montre l'image, avec « ouvrir le dossier » et « copier » ; les fichiers vont dans `captures/` du projet, avec la date, et n'entrent pas dans le jeu exporté.
+- **Références que le mainteneur peut fournir :** aucune.
+- **Validé si :**
+  - la capture d'une scène fixe est la même image que la vue, au pixel près et à la même taille ;
+  - une capture 4K pendant l'essai ne retient pas la partie plus de 100 ms sur le PC fixe, et aucun tick n'est perdu ;
+  - le bouton se trouve sans aide, et marche dans un projet 2D comme 3D ;
+  - par MCP, « prends une capture du jeu » range le même fichier au même endroit et rend l'image.
+
+### [ ] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
+- **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)
+- **Pourquoi :** quand l'éditeur se ferme tout seul chez quelqu'un, l'équipe n'en sait rien. Des rapports envoyés avec l'accord de la personne montrent quoi corriger d'abord, et sur quelles cartes graphiques.
+- **Déjà là, à réutiliser :** rapports `.secrash` (63) ; accord, regroupement et serveur de `se_creator` (164), qui servent aujourd'hui aux jeux des créateurs.
+- **Ce qui manque :** la question posée par l'éditeur, le tri de ce qui part, la réception pour le moteur lui-même.
+- **Livrables :** l'éditeur demande, puis envoie seulement ce qui a été accepté.
+  - **deux choix séparés, refusés par défaut :** « Plantages et journaux » et « Statistiques d'usage » (outils utilisés, durée, images par seconde, matériel) ;
+  - **aperçu** du contenu exact avant l'envoi ; choix modifiable à tout moment dans les paramètres ;
+  - **réception** sur le serveur dédié du projet, en HTTPS, avec une taille et un nombre d'envois limités ;
+  - **tri :** plantages identiques regroupés, par version et par carte graphique ;
+  - **GitHub, en option :** une tâche par groupe de plantages, sans donnée personnelle, créée par le serveur ou d'un clic par l'équipe. L'éditeur ne parle jamais à GitHub : il lui faudrait une clé, et le dépôt est public ;
+  - **suppression** des données sur demande, et durée de conservation limitée et affichée.
+- **À respecter :** jamais de projet, de script, de conversation avec l'IA, de mot de passe, de clé ni de jeton ; chemins de fichiers et nom d'utilisateur masqués. Une IA ne peut pas donner l'accord à la place de la personne. Le moteur marche pareil après un refus ou sans Internet.
+- **Validé si :**
+  - sans accord, ou après un retrait, aucune requête ne part, vérifié en écoutant le réseau ;
+  - un rapport rempli exprès de chemins, de clés et de noms arrive sans aucun d'eux ;
+  - cent plantages identiques et trois différents donnent quatre groupes ;
+  - une demande de suppression efface les données du serveur et de ses sauvegardes dans le délai annoncé ;
+  - par MCP, une IA lit l'état des deux choix et l'aperçu, et ne peut pas les activer.
+
 ## Bloc BD — Un cœur à nous
 
 ### [ ] Phase 218 — Notre propre ECS, à partir de Bevy
@@ -1803,6 +1871,86 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** rien ne change pour lui : mêmes scripts Luau, mêmes noms de composants, mêmes messages d'erreur, sans le mot « bevy » ;
   - par MCP, les outils d'entités et de composants rendent les mêmes réponses qu'avant, et un outil rend la part de l'ECS dans le tick.
 
+## Bloc BE — Créer en équipe
+
+*Version visée : 0.3. Demande et accord du mainteneur le 26 décembre 2026. Les durées et tailles sont des objectifs, pas encore mesurés. Ordre : 221, 222, 223, 224, 225.*
+
+### [ ] Phase 221 — Serveur d'équipe, panneau et comptes
+- **Vague :** feuille de route 3, version 0.3 (première du bloc)
+- **Pourquoi :** la collaboration de la phase 58 partage une scène entre des éditeurs ouverts en même temps, sans comptes ni chiffrement. Une équipe a besoin d'un lieu commun, toujours allumé.
+- **Déjà là, à réutiliser :** rôles et console web de `se_admin` (39), sauvegardes de `se_deploy` (40), `axum`, paquet Linux des versions (éditeur, client et serveur compilés).
+- **Ce qui manque :** un programme de serveur d'équipe (`se_team`), un panneau ouvert de loin, des comptes, des projets, l'installation simple.
+- **Livrables :** une commande installe le serveur sur Linux et ouvre un panneau web sécurisé.
+  - **installation :** programme déjà compilé, empreinte vérifiée, service, code à usage unique pour créer l'administrateur ; assistant dans l'éditeur ; mises à jour ;
+  - **comptes :** invitations par lien, mots de passe en Argon2id, blocage après trop d'essais, double authentification en option, appareils connectés ;
+  - **rôles par projet :** administrateur, chef de projet, développeur, testeur, lecteur, et rôles sur mesure (par type de fichier ou dossier) ;
+  - **sûreté :** HTTPS même avec une simple adresse IP, utilisateur Linux sans droits, sauvegardes et restauration.
+- **À respecter :** l'IA ne demande et ne lit jamais une clé SSH ni un mot de passe ; elle a au plus les droits de la personne.
+- **Validé si :**
+  - sur un serveur Linux neuf, on passe de la commande au panneau ouvert en moins de 5 minutes, sans modifier de fichier ;
+  - chaque case du tableau des permissions est testée, y compris par des demandes envoyées sans passer par le panneau ;
+  - un serveur effacé puis restauré depuis une sauvegarde retrouve ses comptes et ses projets.
+
+### [ ] Phase 222 — Projet partagé
+- **Vague :** feuille de route 3, version 0.3 (après la phase 221)
+- **Pourquoi :** `se_collab` ne partage pas les fichiers : scripts, images, sons et modèles restent sur chaque PC.
+- **Déjà là, à réutiliser :** manifeste par empreinte, différences et cache de `se_assets` (12), fiches `.semeta` (133).
+- **Ce qui manque :** l'envoi dans les deux sens, l'historique, le travail hors ligne.
+- **Livrables :** un projet entier, le même chez tous.
+  - **importer un projet déjà commencé :** depuis le panneau (dossier ou `.zip`) et depuis l'éditeur (« Équipe → Envoyer ce projet »), avec vérification, liste de ce qui part et reprise après coupure ;
+  - **synchronisation** de tous les fichiers, seulement ce qui a changé ;
+  - **historique :** qui a changé quoi, retour en arrière, versions nommées ;
+  - **hors ligne :** on continue sur sa copie ; deux versions qui se croisent sont gardées toutes les deux ;
+  - **version du moteur** comparée à la connexion, avec un message clair.
+- **À respecter :** le dossier d'origine n'est jamais effacé ; un projet du même nom n'est jamais écrasé ; un fichier qui semble contenir un secret est signalé avant l'envoi.
+- **Validé si :**
+  - le même projet importé par le panneau et par l'éditeur donne deux copies identiques ;
+  - un projet de 5 Go s'ouvre sur un second PC, identique fichier par fichier ;
+  - une coupure pendant l'envoi reprend sans recommencer ni abîmer un fichier ;
+  - deux PC modifient le même fichier hors ligne et aucune des deux versions n'est perdue.
+
+### [ ] Phase 223 — Travail en direct, réservations et « Qui fait quoi »
+- **Vague :** feuille de route 3, version 0.3 (après la phase 222)
+- **Pourquoi :** deux personnes, ou leurs IA, peuvent faire le même travail sans le savoir, ou se gêner.
+- **Déjà là, à réutiliser :** scène en direct, présence et plages d'identifiants de `se_collab` (58), système de commandes, outils MCP `collab_*`.
+- **Ce qui manque :** les réservations, les notes, le passage par le serveur d'équipe.
+- **Livrables :** toute l'équipe travaille en même temps, avec l'IA de chacun.
+  - **scène** modifiable à plusieurs ; script, prefab, image, son et modèle par une personne à la fois ;
+  - **réservations** d'un objet, d'un fichier, d'un dossier, d'une zone ou d'une scène, prises seules ou à la demande, libérées après 30 minutes sans activité (réglable) ; bouton « Demander la place » ;
+  - **« Qui fait quoi » :** liste dans l'éditeur et le panneau, avec une note de chaque IA ;
+  - **MCP :** voir, réserver, libérer, noter, demander la place, lire l'historique.
+- **À respecter :** c'est le serveur qui refuse, pas la bonne volonté des IA ; la note d'un autre est une information, jamais un ordre.
+- **Validé si :**
+  - dix éditeurs, dont cinq pilotés par une IA, travaillent une heure et finissent avec le même projet ;
+  - une modification arrive chez les autres en moins de 200 ms avec 50 ms de réseau ;
+  - par MCP, une IA qui vise une partie réservée est refusée, dit qui l'occupe et propose autre chose ;
+  - une réservation oubliée se libère seule sans perdre de travail.
+
+### [ ] Phase 224 — Serveurs de test de l'équipe
+- **Vague :** feuille de route 3, version 0.3 (après la phase 222)
+- **Pourquoi :** le bouton Déployer actuel demande les sources du moteur, et Docker ou SSH.
+- **Déjà là, à réutiliser :** `server`, vérification qu'un joueur peut entrer et suivi de `se_deploy` (40).
+- **Ce qui manque :** le lancement par le serveur d'équipe, l'isolement, les limites.
+- **Livrables :** un bouton « Déployer un serveur de test » dans l'éditeur et sur le panneau, et par MCP.
+  - état actuel ou version nommée ; lien pour rejoindre ; joueurs, mémoire et journal ; redémarrer, arrêter ;
+  - limites par projet et arrêt automatique après deux heures sans joueur ; données séparées du projet.
+- **À respecter :** seul un compte autorisé peut lancer un serveur ; ces serveurs servent à essayer, pas à ouvrir le jeu au public.
+- **Validé si :**
+  - du clic à la partie rejointe, il faut moins de 30 secondes pour un petit jeu déjà synchronisé ;
+  - un script qui boucle sans fin ou remplit la mémoire ne gêne ni l'équipe ni les autres serveurs ;
+  - un développeur sans ce droit est refusé, par le bouton comme par MCP.
+
+### [ ] Phase 225 — Aperçus, démos et retours
+- **Vague :** feuille de route 3, version 0.3 (après la phase 224)
+- **Pourquoi :** un testeur doit voir et essayer le jeu sans installer l'éditeur.
+- **Déjà là, à réutiliser :** export du jeu (16), client navigateur (38), fiches de `se_creator` (164).
+- **Ce qui manque :** une place pour les démos dans le panneau, et le retour des bugs dans l'éditeur.
+- **Livrables :** images, vidéos et démos dans le panneau ; signalement d'un bug avec capture, version et endroit de la carte, repris dans l'éditeur ou par MCP.
+- **À respecter :** publier une démo demande le oui d'une personne. Dans le navigateur, seuls les jeux en ligne marchent aujourd'hui : un jeu solo se télécharge.
+- **Validé si :**
+  - un testeur sans SimpleEngine rejoint une démo et signale un bug en moins de 3 minutes ;
+  - ce bug s'ouvre dans l'éditeur au bon endroit et dans la bonne version.
+
 ## Ordre conseillé
 
 *Ordre proposé pour la feuille de route 3 entière. Les phases 121, 124, 173, 174, 176 et 177, citées comme dépendances, viennent des vagues précédentes.*
@@ -1812,9 +1960,10 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | A. Mesurer et partager le temps | 192, puis 218 (étapes 1 et 2), 184 et 179 | Le tableau de fidélité montre chaque écart ; la porte unique de la 218 passe avant que d'autres phases citent encore `bevy_ecs` ; le socle 184, avec son budget commun, rend les suivantes presque gratuites. La copie améliorée de la 218 attend ses mesures |
 | B. Bases du réalisme | 186, 181, 185, 182, 190, 204, 211 | Lumière, corps, liquides, voiture, marche et matières servent à presque tout le reste |
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
-| D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 |
+| D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
-| En parallèle, à tout moment | 180, 214, 215, 216, 217 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220, 226 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| Pour la version 0.3 | 221, 222, 223, 224, 225 | Serveur d'équipe : chaque phase s'appuie sur les précédentes ; 224 peut commencer dès la fin de 222 |
 
 ## Références que le mainteneur peut encore fournir
 

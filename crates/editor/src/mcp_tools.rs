@@ -15,6 +15,7 @@ use se_mcp::{McpRequest, Permission, ToolContent, ToolDef, ToolHints};
 use serde_json::{Map, Value, json};
 
 use crate::journey::{BUILTIN, Journey, Step};
+use crate::orbit::Side;
 use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
 use crate::state::{EditorState, PlayMode, Severity};
 
@@ -42,8 +43,11 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "focus_view",
-            description: "Cadre la vue de l'éditeur sur une entité (`id`, qui est aussi sélectionnée) ou sur toute la scène (sans `id`), comme Affichage > Cadrer la scène.",
-            schema: object(json!({ "id": { "type": ["integer", "null"], "minimum": 1 } })),
+            description: "Cadre la vue de l'éditeur sur une entité (`id`, qui est aussi sélectionnée) ou sur toute la scène (sans `id`), comme Affichage > Cadrer la scène. `from` (scène 3D) : côté d'où regarder, front, back, left, right, top ou bottom.",
+            schema: object(json!({
+                "id": { "type": ["integer", "null"], "minimum": 1 },
+                "from": { "type": "string", "enum": Side::ALL.map(|(_, name, _, _)| name) }
+            })),
             permission: Permission::Read,
             hints: ToolHints::SET,
         },
@@ -179,7 +183,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "add_script",
-            description: "Crée un script de départ commenté (va-et-vient) et l'attache à l'entité `id`, comme « Ajouter un script » dans l'inspecteur. Renvoie son chemin dans scripts/, à modifier avec write_script.",
+            description: "Crée un script de départ commenté (va-et-vient) et l'attache à l'entité `id`, comme « Ajouter un script » dans l'inspecteur. Une entité qui a déjà un script le garde : elle exécute les deux. Renvoie son chemin dans scripts/, à modifier avec write_script.",
             schema: json!({ "type": "object", "properties": {
                 "id": { "type": "integer", "minimum": 1 }
             }, "required": ["id"] }),
@@ -266,7 +270,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "run_journey",
-            description: "Rejoue un parcours dans un éditeur invisible, avec une souris et un clavier simulés, sur un projet temporaire : le projet ouvert n'est pas touché. `id` d'un parcours fourni (list_journeys), ou `steps` pour en essayer un nouveau, avec `project` (modèle : plateforme-2d, collecte-3d… ; absent : écran d'accueil) et `empty_scene`. Étapes : {\"click\": cible}, {\"double_click\": …}, {\"right_click\": …}, {\"drag\": {\"from\", \"to\"}}, {\"scroll\": {\"at\", \"by\"}}, {\"type\": texte}, {\"fill\": {\"field\", \"text\"}}, {\"key\": \"Ctrl+S\"}, {\"hold\": \"Maj\"}, {\"wait\": images}, {\"expect\": {\"entity\", \"no_entity\", \"entities\", \"component\", \"path\", \"value\", \"within\", \"selected\", \"mode\", \"unsaved\", \"console\", \"widget\", \"no_widget\", \"file\", \"seconds\"}}. Cible : libellé visible, {\"entity\": nom}, {\"world\": [x, y]} ou {\"field\": libellé}. Renvoie ok, étapes réussies, première erreur, et l'image finale (`screenshot` false pour s'en passer).",
+            description: "Rejoue un parcours dans un éditeur invisible, avec une souris et un clavier simulés, sur un projet temporaire : le projet ouvert n'est pas touché. `id` d'un parcours fourni (list_journeys), ou `steps` pour en essayer un nouveau, avec `project` (modèle : plateforme-2d, collecte-3d… ; absent : écran d'accueil) et `empty_scene`. Étapes : {\"click\": cible}, {\"double_click\": …}, {\"right_click\": …}, {\"drag\": {\"from\", \"to\"}}, {\"look\": {\"from\", \"to\", \"keys\": [\"W\"], \"frames\"}} (clic droit maintenu, touches enfoncées), {\"scroll\": {\"at\", \"by\"}}, {\"type\": texte}, {\"fill\": {\"field\", \"text\"}}, {\"key\": \"Ctrl+S\"}, {\"hold\": \"Maj\"}, {\"wait\": images}, {\"expect\": {\"entity\", \"no_entity\", \"entities\", \"component\", \"path\", \"value\", \"within\", \"selected\", \"eye\", \"mode\", \"unsaved\", \"console\", \"widget\", \"no_widget\", \"file\", \"seconds\"}}. Cible : libellé visible, {\"entity\": nom}, {\"world\": [x, y]} ou {\"field\": libellé}. Renvoie ok, étapes réussies, première erreur, et l'image finale (`screenshot` false pour s'en passer).",
             schema: object(json!({
                 "id": { "type": "string" },
                 "steps": { "type": "array", "items": { "type": "object" }, "minItems": 1, "maxItems": 500 },
@@ -301,7 +305,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "place_assets",
-            description: "Pose des assets dans la scène, comme en les glissant à la souris, en une seule annulation. `items` : liste d'objets {\"asset\": \"@chaise\", \"at\": [x, z]}. En 3D, `at` = [x, z] : posé sur ce qui se trouve à cet endroit (sol, table), ou [x, y, z] : descend depuis la hauteur y jusqu'à la première surface (une planche d'étagère, l'étage) ; `rest` false : laissé exactement à y. `on` : ID ou rang dans `items` (\"#0\" : le premier) de l'objet sur lequel poser, `at` devient alors un décalage depuis son centre (facultatif). `against` : ID ou rang d'un mur ; l'objet lui tourne le dos, contre la face du côté de `at` ; un tableau s'y accroche à la hauteur y. `rotation` : degrés autour de la verticale (0 : face vers +Z ; 90 : vers +X ; 180 : vers -Z), ou [x, y, z] ; `scale` : nombre ou [x, y, z] ; `tint` : [r, g, b, a] ; `name` ; `parent` : ID. En 2D, `at` = [x, y]. search_assets donne les noms et les tailles. Un mur fait 2 m de large, centré sur `at`. Renvoie les IDs, noms et places. Vérifier avec screenshot.",
+            description: "Pose des assets dans la scène, comme en les glissant à la souris, en une seule annulation. `items` : liste d'objets {\"asset\": \"@chaise\", \"at\": [x, z]}. En 3D, `at` = [x, z] : posé sur ce qui se trouve à cet endroit (sol, table), ou [x, y, z] : descend depuis la hauteur y jusqu'à la première surface (une planche d'étagère, l'étage) ; `rest` false : laissé exactement à y. `on` : ID ou rang dans `items` (\"#0\" : le premier) de l'objet sur lequel poser, `at` devient alors un décalage depuis son centre (facultatif). `against` : ID ou rang d'un mur ; l'objet lui tourne le dos, contre la face du côté de `at` ; un tableau s'y accroche à la hauteur y. `rotation` : degrés autour de la verticale (0 : face vers +Z ; 90 : vers +X ; 180 : vers -Z), ou [x, y, z] ; `scale` : nombre ou [x, y, z] ; `tint` : [r, g, b, a] ; `name` ; `parent` : ID ; `settings` : réglages d'un prefab (.seprefab), par nom. En 2D, `at` = [x, y]. search_assets donne les noms et les tailles. Un mur fait 2 m de large, centré sur `at`. Renvoie les IDs, noms et places. Vérifier avec screenshot.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -321,7 +325,8 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                                 "scale": {},
                                 "tint": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 4 },
                                 "name": { "type": "string" },
-                                "parent": { "type": "integer" }
+                                "parent": { "type": "integer" },
+                                "settings": { "type": "object" }
                             },
                             "required": ["asset"]
                         }
@@ -382,6 +387,16 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "grid": { "type": "number" },
                 "angle": { "type": "number" },
                 "surfaces": { "type": "boolean" }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "set_view_quality",
+            description: "Qualité de l'image dans l'éditeur, sur cet ordinateur seulement : `scene` pour la vue où l'on se promène et construit, `play` pour l'essai (Jouer, Jouer à plusieurs). game : celle du jeu (défaut) ; low : le plus fluide. À proposer quand l'éditeur rame. Le projet, le jeu exporté et screenshot n'en dépendent pas : pour la qualité du jeu lui-même, set_render_quality. Sans argument : lit les réglages.",
+            schema: object(json!({
+                "scene": { "type": "string", "enum": crate::quality::CHOICES.map(|c| c.1) },
+                "play": { "type": "string", "enum": crate::quality::CHOICES.map(|c| c.1) }
             })),
             permission: Permission::Read,
             hints: ToolHints::SET,
@@ -739,7 +754,12 @@ impl EditorState {
             name: text(args, "name")?.map(str::to_owned),
             tint,
             parent,
+            settings: (args.get("settings").and_then(Value::as_object).cloned())
+                .unwrap_or_default(),
         };
+        if kind != AssetKind::Prefab && !placing.settings.is_empty() {
+            return Err("« settings » : réservé aux prefabs (.seprefab)".to_owned());
+        }
         Ok((placing, shape))
     }
 
@@ -832,6 +852,20 @@ impl EditorState {
                 let freed = self.ungroup(&ids)?;
                 Ok(json!({ "ids": raw(&freed) }).to_string())
             }
+            "set_view_quality" => {
+                let mut quality = self.quality();
+                for (key, slot) in [("scene", &mut quality.scene), ("play", &mut quality.play)] {
+                    if let Some(name) = text(args, key)? {
+                        *slot = crate::quality::parse(name)?;
+                    }
+                }
+                self.set_quality(quality);
+                Ok(json!({
+                    "scene": crate::quality::name(quality.scene),
+                    "play": crate::quality::name(quality.play),
+                })
+                .to_string())
+            }
             "set_snap" => {
                 let mut snap = self.snap;
                 for (key, slot) in [("grid", &mut snap.grid), ("angle", &mut snap.angle)] {
@@ -868,6 +902,17 @@ impl EditorState {
                     self.check_id(id)?;
                     self.select([id]);
                 }
+                let side = match text(args, "from")? {
+                    None => None,
+                    Some(name) => {
+                        let known = Side::ALL.iter().find(|(_, n, _, _)| *n == name);
+                        Some(known.map(|(side, ..)| *side).ok_or_else(|| {
+                            let names = Side::ALL.map(|(_, n, _, _)| n).join(", ");
+                            format!("côté « {name} » inconnu, côtés possibles : {names}")
+                        })?)
+                    }
+                };
+                self.side_request = side;
                 self.focus_request = Some(id);
                 Ok(id.map_or("vue cadrée sur la scène".into(), |id| {
                     format!("vue cadrée sur l'entité {id}")
@@ -1188,7 +1233,9 @@ impl EditorState {
             match request.tool.as_str() {
                 // Comme dans l'interface : changer de scène arrête d'abord la partie, sinon
                 // Stop remettrait l'ancienne scène à la place de la nouvelle.
-                "load_scene" | "new_scene" => self.stop(),
+                // De même pour un prefab : son fichier resterait changé et pas les objets posés.
+                "load_scene" | "new_scene" | "prefab_assemble" | "prefab_create"
+                | "prefab_variant" | "prefab_edit" | "prefab_apply" => self.stop(),
                 "save_scene" => {
                     let message = "simulation en cours : la scène serait enregistrée en pleine partie. Appelez stop, puis save_scene".to_owned();
                     self.mcp_log.push(

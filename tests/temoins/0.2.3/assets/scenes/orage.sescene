@@ -1,0 +1,270 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Name": "ciel",
+        "Environment": {
+          "time_of_day": 16.5,
+          "day_length": 0.0,
+          "wind": [
+            4.0,
+            1.0
+          ]
+        },
+        "LivingSky": {
+          "cover": {
+            "cumulus": 0.25,
+            "stratus": 0.0,
+            "cirrus": 0.35,
+            "rain": 0.0
+          },
+          "speed": 10.0,
+          "clock": 1200.0,
+          "systems": [
+            {
+              "id": 1,
+              "kind": "storm",
+              "position": [
+                -9000.0,
+                -7000.0
+              ],
+              "velocity": [
+                9.0,
+                3.0
+              ],
+              "radius": 3000.0,
+              "rain": 50.0,
+              "lightning": 6.0,
+              "born": 0.0,
+              "life": 9000.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            3,
+            22
+          ]
+        },
+        "Camera3d": {
+          "fov": 65,
+          "target": [
+            -14,
+            9,
+            -8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            4000,
+            1,
+            4000
+          ]
+        },
+        "Model3d": {
+          "model": "@plan"
+        },
+        "Material3d": {
+          "base_color": [
+            0.12,
+            0.16,
+            0.07,
+            1.0
+          ],
+          "roughness": 0.95
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "route",
+        "Transform3d": {
+          "translation": [
+            0,
+            0.02,
+            0
+          ],
+          "scale": [
+            7,
+            1,
+            600
+          ]
+        },
+        "Model3d": {
+          "model": "@plan"
+        },
+        "Material3d": {
+          "base_color": [
+            0.09,
+            0.09,
+            0.095,
+            1.0
+          ],
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "maison 1",
+        "Transform3d": {
+          "translation": [
+            -9,
+            2.0,
+            -6
+          ],
+          "scale": [
+            8,
+            4,
+            8
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.5,
+            0.38,
+            1.0
+          ],
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "maison 2",
+        "Transform3d": {
+          "translation": [
+            -10,
+            2.75,
+            -18
+          ],
+          "scale": [
+            8,
+            5.5,
+            8
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.55,
+            0.3,
+            0.22,
+            1.0
+          ],
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "maison 3",
+        "Transform3d": {
+          "translation": [
+            9,
+            2.25,
+            -10
+          ],
+          "scale": [
+            8,
+            4.5,
+            8
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.6,
+            0.58,
+            0.52,
+            1.0
+          ],
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "maison 4",
+        "Transform3d": {
+          "translation": [
+            10,
+            3.0,
+            -24
+          ],
+          "scale": [
+            8,
+            6,
+            8
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.5,
+            0.42,
+            0.35,
+            1.0
+          ],
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "maison 5",
+        "Transform3d": {
+          "translation": [
+            -9.5,
+            2.0,
+            -32
+          ],
+          "scale": [
+            8,
+            4,
+            8
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.6,
+            0.56,
+            0.45,
+            1.0
+          ],
+          "roughness": 0.9
+        }
+      }
+    }
+  ]
+}

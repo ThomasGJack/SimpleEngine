@@ -23,7 +23,7 @@
 </p>
 
 > [!NOTE]
-> The project is young and moving fast. [Version 0.2.2](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 25, 2026. This page describes the `main` branch, which may be slightly ahead and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). APIs and file formats may still change.
+> The project is young and moving fast. [Version 0.2.3](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 26, 2026. This page describes the `main` branch, which may be slightly ahead and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). APIs and file formats may still change.
 
 > [!IMPORTANT]
 > SimpleEngine is developed in French. For now, the editor, the roadmap, almost all of the wiki and the other documents linked from this page are only available in French. Names in the code are in English, and questions, issues and pull requests in English are welcome.
@@ -110,11 +110,12 @@ The goal of the current roadmap is realism within a beginner's reach: every syst
 | Stage | Done | In progress | Next |
 |---|:-:|:-:|:-:|
 | A. Measure and share the time budget | 2 | 2 | 0 |
-| B. Foundations of realism | 3 | 4 | 0 |
+| B. Foundations of realism | 4 | 3 | 0 |
 | C. Materials, weather and cars | 3 | 7 | 0 |
-| D. Nature, gestures and machines | 0 | 0 | 14 |
+| D. Nature, gestures and machines | 0 | 0 | 15 |
 | E. A small AI that lightens the work | 0 | 0 | 1 |
-| Help for beginners | 1 | 0 | 4 |
+| Help for beginners | 1 | 0 | 6 |
+| Creating as a team | 0 | 0 | 5 |
 <!-- /avancement -->
 
 "In progress" includes work that is written but still needs a measurement or a trial. Each phase has a card with what is left to do on the [roadmap board](https://github.com/users/ThomasGJack/projects/2) (in French). Details are in [`ROADMAP.md`](ROADMAP.md) (in French), and new features in the [changelog](CHANGELOG.md).

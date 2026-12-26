@@ -105,6 +105,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur",
         mcp: tools(&["add_script"]),
     },
+    EditorAction {
+        label: "Ajouter un autre script",
+        place: "Inspecteur",
+        mcp: tools(&["add_script"]),
+    },
     // Guides et aide
     EditorAction {
         label: "Quitter le parcours",
@@ -210,6 +215,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["group_entities"]),
     },
     EditorAction {
+        label: "En faire un objet prêt à poser",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_assemble"]),
+    },
+    EditorAction {
+        label: "Mettre à jour le prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_apply"]),
+    },
+    EditorAction {
+        label: "Revenir au prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_revert"]),
+    },
+    EditorAction {
+        label: "Détacher du prefab",
+        place: "Inspecteur",
+        mcp: tools(&["prefab_detach"]),
+    },
+    EditorAction {
         label: "Dégrouper",
         place: "Objets (Ctrl+Maj+G)",
         mcp: tools(&["ungroup_entities"]),
@@ -243,6 +268,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(recherche) assets",
         place: "Fichiers",
         mcp: tools(&["search_assets"]),
+    },
+    EditorAction {
+        label: "Qualité de l'image",
+        place: "barre d'outils et Affichage : vue de la scène, essai",
+        mcp: tools(&["set_view_quality"]),
     },
     EditorAction {
         label: "(menu Aimant) grille et pas de rotation",
@@ -1004,6 +1034,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(molette, clic droit) zoomer, déplacer la vue",
         place: "Scène",
         mcp: tools(&["screenshot"]),
+    },
+    EditorAction {
+        label: "Aller à l'objet choisi",
+        place: "Affichage (F, ou double-clic sur l'objet)",
+        mcp: tools(&["focus_view"]),
+    },
+    EditorAction {
+        label: "Glisser la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Rapprocher la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Éloigner la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Tout voir",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view"]),
+    },
+    EditorAction {
+        label: "(axes de la vue) regarder de face, de côté, du dessus",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view"]),
     },
     // Pixel art
     EditorAction {

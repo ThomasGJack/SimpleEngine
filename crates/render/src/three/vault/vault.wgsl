@@ -229,23 +229,25 @@ fn sharp_layer(uv: vec2<f32>) -> vec4<f32> {
     return clamp(sum / total, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
 }
 
+// Ce que disent les neuf rayons autour de chaque rayon, rassemblé une fois pour tous les pixels de
+// son bloc : valeurs entre lesquelles un nuage repris reste crédible, et distance de ce qu'on y voit.
+struct Around {
+    @location(0) low: vec4<f32>,
+    @location(1) high: vec4<f32>,
+    @location(2) far: vec4<f32>,
+};
+
 @fragment
-fn fs_blend(in: Full) -> @location(0) vec4<f32> {
-    let at = floor(in.clip.xy);
-    let block = vault.block.z;
-    // Place de ce pixel dans l'image des rayons.
-    let ray_at = (at - vault.block.xy) / block;
-    let rays = vault.sizes.zw;
-    let fresh = textureSampleLevel(ray_color, smooth_edge, (ray_at + 0.5) / rays, 0.0);
-    let nearest = vec2<i32>(round(ray_at));
-    let last = vec2<i32>(rays) - 1;
+fn fs_around(in: Full) -> Around {
+    let here = vec2<i32>(floor(in.clip.xy));
+    let last = vec2<i32>(vault.sizes.zw) - 1;
     var low = vec4<f32>(1e9);
     var high = vec4<f32>(-1e9);
     var far = 0.0;
     var weight = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let q = clamp(nearest + vec2<i32>(x, y), vec2<i32>(0), last);
+            let q = clamp(here + vec2<i32>(x, y), vec2<i32>(0), last);
             let c = textureLoad(ray_color, q, 0);
             low = min(low, c);
             high = max(high, c);
@@ -254,19 +256,35 @@ fn fs_blend(in: Full) -> @location(0) vec4<f32> {
             weight += w;
         }
     }
+    // Ce qui a trop changé pour être le même nuage est ramené aux valeurs des rayons voisins.
+    let slack = (high - low) * 0.5 + 0.02 * abs(high) + 0.002;
+    return Around(low - slack, high + slack, vec4<f32>(far / weight, 0.0, 0.0, 0.0));
+}
+
+// Ici, les liaisons 1, 2 et 4 (`air_r`, `air_m`, `ray_far`) portent les trois images de `Around` :
+// la reprise ne lit pas la table de l'air.
+@fragment
+fn fs_blend(in: Full) -> @location(0) vec4<f32> {
+    let at = floor(in.clip.xy);
+    let block = vault.block.z;
+    // Place de ce pixel dans l'image des rayons.
+    let ray_at = (at - vault.block.xy) / block;
+    let rays = vault.sizes.zw;
+    let fresh = textureSampleLevel(ray_color, smooth_edge, (ray_at + 0.5) / rays, 0.0);
+    let nearest = round(ray_at);
+    let here = clamp(vec2<i32>(nearest), vec2<i32>(0), vec2<i32>(rays) - 1);
+    let far = textureLoad(ray_far, here, 0).r;
     let uv = (at + 0.5) / vault.sizes.xy;
     let rd = view_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
-    let seen = vault.before_eye.xyz + rd * (far / weight * 1000.0) + vault.travel.xyz;
+    let seen = vault.before_eye.xyz + rd * (far * 1000.0) + vault.travel.xyz;
     let clip = vault.before_view_proj * vec4<f32>(seen, 1.0);
     let old_uv = vec2<f32>(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
     let margin = 0.5 / vault.sizes.xy;
     if clip.w <= 0.0 || any(old_uv < margin) || any(old_uv > 1.0 - margin) {
         return fresh;
     }
-    // Ce qui a trop changé pour être le même nuage est ramené aux valeurs des rayons voisins.
-    let slack = (high - low) * 0.5 + 0.02 * abs(high) + 0.002;
-    let old = clamp(sharp_layer(old_uv), low - slack, high + slack);
-    let mine = all(abs(ray_at - vec2<f32>(nearest)) < vec2<f32>(0.01));
+    let old = clamp(sharp_layer(old_uv), textureLoad(air_r, here, 0), textureLoad(air_m, here, 0));
+    let mine = all(abs(ray_at - nearest) < vec2<f32>(0.01));
     return mix(old, fresh, select(0.0, vault.block.w, mine));
 }
 
@@ -288,17 +306,18 @@ fn sky_shown(in: Full, disk: bool) -> vec4<f32> {
     let rd = view_ray(in.ndc);
     let c = textureSampleLevel(layer, smooth_edge, vec2<f32>(in.ndc.x, -in.ndc.y) * 0.5 + 0.5, 0.0);
     let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+    let stars = heavens_light(rd, SUN_DISK * nature.tint.w);
     var color: vec3<f32>;
     if LIVES {
         let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
-        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), disk);
+        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), select(vec3<f32>(0.0), stars, disk));
         color = behind * clouds.a + clouds.rgb;
         // Comme `fs_living` : un vaisseau qui monte laisse les nuages sous lui.
         if nature.origin.w > 0.3 {
-            color = mix(color, sky_radiance(rd), smoothstep(0.3, 0.85, nature.origin.w));
+            color = mix(color, sky_with(rd, stars), smoothstep(0.3, 0.85, nature.origin.w));
         }
     } else {
-        color = sky_over(rd, SUN_DISK * nature.tint.w, table_air(rd), clouds);
+        color = sky_over(rd, stars, table_air(rd), clouds);
     }
     // Brouillard épais : le ciel disparaît aussi.
     let fog = 1.0 - exp(-nature.params.y * 400.0);

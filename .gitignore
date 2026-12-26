@@ -27,3 +27,9 @@ __pycache__/
 
 # Journaux d'outils
 *.log
+
+# Voitures de course repeintes par le client au premier lancement
+peinte_*.glb
+
+# Version téléphone de la Coupe Cévenne, refaite par circuit/telephone.py
+/demos/circuit-cevenne/telephone/assets/

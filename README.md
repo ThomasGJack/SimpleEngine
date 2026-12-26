@@ -23,7 +23,7 @@
 </p>
 
 > [!NOTE]
-> Le projet est jeune et avance vite. La [version 0.2.2](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 25 décembre 2026 ; cette page décrit la branche `main`, qui peut avoir un peu d'avance et que vous pouvez [compiler vous-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). Les API et les formats peuvent encore changer.
+> Le projet est jeune et avance vite. La [version 0.2.3](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 26 décembre 2026 ; cette page décrit la branche `main`, qui peut avoir un peu d'avance et que vous pouvez [compiler vous-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). Les API et les formats peuvent encore changer.
 
 ## Ce qu'on peut faire avec
 
@@ -107,11 +107,12 @@ Le but de la feuille de route en cours : le réalisme à la portée d'un débuta
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
-| B. Bases du réalisme | 3 | 4 | 0 |
+| B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 3 | 7 | 0 |
-| D. Nature, gestes et machines | 0 | 0 | 14 |
+| D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 0 | 4 |
+| Aides pour les débutants | 1 | 0 | 6 |
+| Créer en équipe | 0 | 0 | 5 |
 <!-- /avancement -->
 
 « En cours » compte aussi ce qui est codé et attend une mesure ou un essai. Chaque phase a sa carte, avec ce qui reste à faire, dans le [tableau de la feuille de route](https://github.com/users/ThomasGJack/projects/2). Le détail est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).

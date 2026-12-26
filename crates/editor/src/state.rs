@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
 use client::capture::Capturer;
+use client::view_quality::at_game_quality;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
@@ -163,6 +164,8 @@ pub struct EditorState {
     pub(crate) shapes: crate::placing::Shapes,
     /// Cadrage demandé par l'IA (`focus_view`) : `Some(None)` = toute la scène.
     pub focus_request: Option<Option<EntityId>>,
+    /// Côté d'où regarder la scène 3D, demandé par l'IA (`focus_view`).
+    pub side_request: Option<crate::orbit::Side>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
     /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
@@ -220,6 +223,8 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Qualité de l'image de l'éditeur ; `None` : pas encore lue dans les préférences.
+    pub(crate) quality: Option<crate::quality::PreviewQuality>,
     /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
     pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
@@ -378,6 +383,7 @@ impl EditorState {
             snap: crate::placing::Snap::default(),
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
+            side_request: None,
             console: VecDeque::new(),
             said: 0,
             script_log_seq: 0,
@@ -404,6 +410,7 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            quality: None,
             projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
             guide: None,
@@ -508,7 +515,7 @@ impl EditorState {
     }
 
     /// Place de l'objet `id` dans la scène 3D.
-    pub(crate) fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
+    pub fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
         let entity = self.entity(id)?;
         let place = self.engine.world.get::<se_ecs::Transform3d>(entity)?;
         Some(place.position())
@@ -1278,6 +1285,7 @@ impl EditorState {
         self.autosave_tick();
         self.update_tutorial();
         self.update_guide();
+        self.follow_quality();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1479,7 +1487,8 @@ impl EditorState {
         world
             .get_resource_or_insert_with(se_ecs::LightMeter::default)
             .ask(NAME, request)?;
-        self.capturer.measure_light(&mut self.engine);
+        let capturer = &mut self.capturer;
+        at_game_quality(&mut self.engine, |engine| capturer.measure_light(engine));
         self.engine
             .world
             .get_resource_mut::<se_ecs::LightMeter>()
@@ -1498,8 +1507,9 @@ impl EditorState {
             .map(|rel| self.assets_root.join(rel));
         let last = self.history.last_serial();
         let capturer = &mut self.capturer;
-        let mut capture =
-            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut capture = |engine: &mut Engine, req: &ScreenshotRequest| {
+            at_game_quality(engine, |engine| capturer.capture(engine, req))
+        };
         let mut ctx = ToolContext {
             engine: &mut self.engine,
             history: &mut self.history,

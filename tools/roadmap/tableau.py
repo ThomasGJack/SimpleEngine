@@ -28,14 +28,18 @@ WAVES = [
     ("A. Mesurer et partager le temps", "A. Measure and share the time budget", [192, 218, 184, 179]),
     ("B. Bases du réalisme", "B. Foundations of realism", [186, 181, 185, 182, 190, 204, 211]),
     ("C. Matières, météo et voitures", "C. Materials, weather and cars", [183, 187, 188, 189, 191, 193, 194, 195, 205, 210]),
-    ("D. Nature, gestes et machines", "D. Nature, gestures and machines", [178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212]),
+    ("D. Nature, gestes et machines", "D. Nature, gestures and machines", [178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219]),
     ("E. Petite IA qui allège le calcul", "E. A small AI that lightens the work", [213]),
-    ("Aides pour les débutants", "Help for beginners", [180, 214, 215, 216, 217]),
+    ("Aides pour les débutants", "Help for beginners", [180, 214, 215, 216, 217, 220, 226]),
+    ("Créer en équipe", "Creating as a team", [221, 222, 223, 224, 225]),
 ]
 
 
-def cards():
-    """Une carte par phase de la feuille de route 3, et par phase plus ancienne encore ouverte."""
+def cards(on_board=()):
+    """Une carte par phase de la feuille de route 3, et par phase plus ancienne encore ouverte.
+
+    Une phase ancienne qui a déjà sa carte (`on_board`) la garde une fois terminée.
+    """
     text = (ROOT / "ROADMAP.md").read_text(encoding="utf-8")
     current = tomllib.loads((ROOT / "tools/roadmap/en-cours.toml").read_text(encoding="utf-8"))
     wave_of = {n: fr for fr, _, numbers in WAVES for n in numbers}
@@ -43,7 +47,7 @@ def cards():
     parts = re.split(r"^### \[([x ])\] Phase (\d+) — (.+)$", text, flags=re.M)
     for done, number, title, body in zip(*[iter(parts[1:])] * 4):
         number, done = int(number), done == "x"
-        if done and number not in wave_of:
+        if done and number not in wave_of and number not in on_board:
             continue
         now = current.get(str(number))
         if done and now:
@@ -208,7 +212,7 @@ def publish():
           itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){clientMutationId}}""",
                 p=pid, i=item, f=field["id"], o=chosen)
 
-    for card in cards():
+    for card in cards(present):
         title = f"{card['number']}. {card['title']}"
         body = "\n\n".join(filter(None, [
             card["left"] and f"**Ce qui reste :** {card['left']}",

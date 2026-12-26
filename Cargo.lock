@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -1746,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "editor"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "client",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "installer"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -3265,7 +3265,7 @@ dependencies = [
 
 [[package]]
 name = "launcher"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "glam 0.34.3",
@@ -5486,7 +5486,7 @@ dependencies = [
 
 [[package]]
 name = "se_access"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "accesskit",
  "glam 0.34.3",
@@ -5502,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "se_action"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_combat",
@@ -5519,7 +5519,7 @@ dependencies = [
 
 [[package]]
 name = "se_admin"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "se_mcp",
@@ -5534,7 +5534,7 @@ dependencies = [
 
 [[package]]
 name = "se_agents"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -5557,18 +5557,19 @@ dependencies = [
 
 [[package]]
 name = "se_android"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "client",
  "jni",
  "ndk-sys",
  "se_input",
+ "wgpu",
  "winit",
 ]
 
 [[package]]
 name = "se_anim"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "gltf",
@@ -5587,7 +5588,7 @@ dependencies = [
 
 [[package]]
 name = "se_assetpipe"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
@@ -5604,7 +5605,7 @@ dependencies = [
 
 [[package]]
 name = "se_assets"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "serde",
@@ -5617,7 +5618,7 @@ dependencies = [
 
 [[package]]
 name = "se_astro"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "serde_json",
@@ -5625,7 +5626,7 @@ dependencies = [
 
 [[package]]
 name = "se_audio"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "cpal",
@@ -5648,7 +5649,7 @@ dependencies = [
 
 [[package]]
 name = "se_brain"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
@@ -5670,7 +5671,7 @@ dependencies = [
 
 [[package]]
 name = "se_build"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "rcgen",
@@ -5693,7 +5694,7 @@ dependencies = [
 
 [[package]]
 name = "se_building"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -5711,7 +5712,7 @@ dependencies = [
 
 [[package]]
 name = "se_camera"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_core",
@@ -5725,7 +5726,7 @@ dependencies = [
 
 [[package]]
 name = "se_character"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "se_core",
  "se_ecs",
@@ -5736,7 +5737,7 @@ dependencies = [
 
 [[package]]
 name = "se_chat"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_net",
@@ -5748,7 +5749,7 @@ dependencies = [
 
 [[package]]
 name = "se_cine"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image 0.25.9",
  "se_command",
@@ -5761,7 +5762,7 @@ dependencies = [
 
 [[package]]
 name = "se_cloth"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5778,7 +5779,7 @@ dependencies = [
 
 [[package]]
 name = "se_collab"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "se_command",
  "se_core",
@@ -5790,14 +5791,14 @@ dependencies = [
 
 [[package]]
 name = "se_color"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "se_combat"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_anim",
@@ -5813,7 +5814,7 @@ dependencies = [
 
 [[package]]
 name = "se_command"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -5827,7 +5828,7 @@ dependencies = [
 
 [[package]]
 name = "se_community"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -5837,7 +5838,7 @@ dependencies = [
 
 [[package]]
 name = "se_compat"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -5847,7 +5848,7 @@ dependencies = [
 
 [[package]]
 name = "se_core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "indexmap",
@@ -5863,7 +5864,7 @@ dependencies = [
 
 [[package]]
 name = "se_creator"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "getrandom 0.2.17",
@@ -5879,7 +5880,7 @@ dependencies = [
 
 [[package]]
 name = "se_debug"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image 0.25.9",
  "se_ecs",
@@ -5894,7 +5895,7 @@ dependencies = [
 
 [[package]]
 name = "se_demos"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "js-sys",
@@ -5919,7 +5920,7 @@ dependencies = [
 
 [[package]]
 name = "se_deploy"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "se_net",
  "serde",
@@ -5933,7 +5934,7 @@ dependencies = [
 
 [[package]]
 name = "se_destruction"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -5954,7 +5955,7 @@ dependencies = [
 
 [[package]]
 name = "se_detail"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -5966,7 +5967,7 @@ dependencies = [
 
 [[package]]
 name = "se_ecs"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "bevy_ecs",
@@ -5984,7 +5985,7 @@ dependencies = [
 
 [[package]]
 name = "se_ecs_derive"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5993,7 +5994,7 @@ dependencies = [
 
 [[package]]
 name = "se_electric"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_combat",
@@ -6011,7 +6012,7 @@ dependencies = [
 
 [[package]]
 name = "se_fidelity"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_anim",
@@ -6040,7 +6041,7 @@ dependencies = [
 
 [[package]]
 name = "se_gamegen"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "client",
@@ -6061,7 +6062,7 @@ dependencies = [
 
 [[package]]
 name = "se_gameplay"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_brain",
@@ -6081,7 +6082,7 @@ dependencies = [
 
 [[package]]
 name = "se_gas"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_audio",
@@ -6100,7 +6101,7 @@ dependencies = [
 
 [[package]]
 name = "se_gen"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "client",
@@ -6119,7 +6120,7 @@ dependencies = [
 
 [[package]]
 name = "se_grains"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -6135,7 +6136,7 @@ dependencies = [
 
 [[package]]
 name = "se_heat"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -6153,7 +6154,7 @@ dependencies = [
 
 [[package]]
 name = "se_i18n"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -6163,7 +6164,7 @@ dependencies = [
 
 [[package]]
 name = "se_input"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "gilrs",
  "serde",
@@ -6174,7 +6175,7 @@ dependencies = [
 
 [[package]]
 name = "se_liquid"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -6195,7 +6196,7 @@ dependencies = [
 
 [[package]]
 name = "se_living_city"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -6214,7 +6215,7 @@ dependencies = [
 
 [[package]]
 name = "se_loading"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_ecs",
@@ -6229,7 +6230,7 @@ dependencies = [
 
 [[package]]
 name = "se_lobby"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "renet2_netcode",
@@ -6245,7 +6246,7 @@ dependencies = [
 
 [[package]]
 name = "se_look"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_astro",
@@ -6259,7 +6260,7 @@ dependencies = [
 
 [[package]]
 name = "se_matter"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -6269,7 +6270,7 @@ dependencies = [
 
 [[package]]
 name = "se_mcp"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6355,7 +6356,7 @@ dependencies = [
 
 [[package]]
 name = "se_mods"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -6378,11 +6379,11 @@ dependencies = [
 
 [[package]]
 name = "se_native_fixture"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "se_native_mods"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "libloading 0.8.9",
  "se_mods",
@@ -6391,7 +6392,7 @@ dependencies = [
 
 [[package]]
 name = "se_nav"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "glam 0.34.3",
@@ -6408,7 +6409,7 @@ dependencies = [
 
 [[package]]
 name = "se_net"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "renet2",
@@ -6427,7 +6428,7 @@ dependencies = [
 
 [[package]]
 name = "se_openxr"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ash",
  "glam 0.34.3",
@@ -6441,7 +6442,7 @@ dependencies = [
 
 [[package]]
 name = "se_patine"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bytemuck",
  "image 0.25.9",
@@ -6459,7 +6460,7 @@ dependencies = [
 
 [[package]]
 name = "se_persist"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "serde",
@@ -6471,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "se_physics"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "glam 0.34.3",
@@ -6492,7 +6493,7 @@ dependencies = [
 
 [[package]]
 name = "se_pixel"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "asefile",
  "image 0.25.9",
@@ -6506,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "se_platform"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "se_ecs",
  "serde",
@@ -6516,7 +6517,7 @@ dependencies = [
 
 [[package]]
 name = "se_populate"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -6531,7 +6532,7 @@ dependencies = [
 
 [[package]]
 name = "se_portal"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "getrandom 0.2.17",
@@ -6549,7 +6550,7 @@ dependencies = [
 
 [[package]]
 name = "se_proc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
@@ -6564,7 +6565,7 @@ dependencies = [
 
 [[package]]
 name = "se_race"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
@@ -6585,7 +6586,7 @@ dependencies = [
 
 [[package]]
 name = "se_render"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -6614,7 +6615,7 @@ dependencies = [
 
 [[package]]
 name = "se_render2d"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6627,7 +6628,7 @@ dependencies = [
 
 [[package]]
 name = "se_resources"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "se_command",
  "se_core",
@@ -6641,7 +6642,7 @@ dependencies = [
 
 [[package]]
 name = "se_rope"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -6659,7 +6660,7 @@ dependencies = [
 
 [[package]]
 name = "se_script"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "glam 0.34.3",
@@ -6690,7 +6691,7 @@ dependencies = [
 
 [[package]]
 name = "se_script_api"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_anim",
@@ -6715,7 +6716,7 @@ dependencies = [
 
 [[package]]
 name = "se_seasons"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -6729,7 +6730,7 @@ dependencies = [
 
 [[package]]
 name = "se_senses"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_audio",
@@ -6745,14 +6746,14 @@ dependencies = [
 
 [[package]]
 name = "se_shader"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "naga",
 ]
 
 [[package]]
 name = "se_shard"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_ecs",
@@ -6765,7 +6766,7 @@ dependencies = [
 
 [[package]]
 name = "se_sky"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_ecs",
@@ -6775,7 +6776,7 @@ dependencies = [
 
 [[package]]
 name = "se_space"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -6788,7 +6789,7 @@ dependencies = [
 
 [[package]]
 name = "se_starter"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "se_build",
  "se_pixel",
@@ -6802,7 +6803,7 @@ dependencies = [
 
 [[package]]
 name = "se_store"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "se_command",
  "se_core",
@@ -6815,7 +6816,7 @@ dependencies = [
 
 [[package]]
 name = "se_terrain"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -6833,7 +6834,7 @@ dependencies = [
 
 [[package]]
 name = "se_tilemap"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
@@ -6845,7 +6846,7 @@ dependencies = [
 
 [[package]]
 name = "se_trail"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -6860,7 +6861,7 @@ dependencies = [
 
 [[package]]
 name = "se_trials"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -6876,7 +6877,7 @@ dependencies = [
 
 [[package]]
 name = "se_ui"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -6896,7 +6897,7 @@ dependencies = [
 
 [[package]]
 name = "se_vcs"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -6904,7 +6905,7 @@ dependencies = [
 
 [[package]]
 name = "se_vehicle"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "gltf",
@@ -6931,7 +6932,7 @@ dependencies = [
 
 [[package]]
 name = "se_voice"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -6946,7 +6947,7 @@ dependencies = [
 
 [[package]]
 name = "se_walk"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_core",
@@ -6960,7 +6961,7 @@ dependencies = [
 
 [[package]]
 name = "se_web"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "getrandom 0.2.17",
  "glam 0.34.3",
@@ -6991,7 +6992,7 @@ dependencies = [
 
 [[package]]
 name = "se_wind"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_command",
@@ -7008,7 +7009,7 @@ dependencies = [
 
 [[package]]
 name = "se_world"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
@@ -7022,7 +7023,7 @@ dependencies = [
 
 [[package]]
 name = "se_xr"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "se_ecs",
@@ -7179,7 +7180,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ab_glyph",
  "anyhow",

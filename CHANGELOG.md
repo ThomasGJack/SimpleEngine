@@ -7,8 +7,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
-- **Lumière « ultra » 1,7 fois plus rapide.** Sur une RTX 5070 Ti en 1080p, elle passe de 10,5 à 6,3 ms dans une rue mouillée de nuit et de 2,9 à 1,7 ms en plein soleil. Le moteur prépare à côté du jeu un programme de lumière qui ne contient que ce que montre la scène : sans verre s'il n'y en a pas, sans neige l'été. Rien à régler ; `path_fitted` le coupe, et `get_ray_tracing` dit s'il sert déjà.
-- **Les images par seconde d'un jeu sur téléphone, à l'écran.** `show_fps = true` dans la section `[mobile]` du projet (ou `set_mobile_settings` par MCP) affiche la vitesse du moment, la moyenne, les images les plus lentes, le modèle du téléphone et sa puce graphique : une capture d'écran suffit pour rapporter un essai.
+- **Un ciel plus rapide, même image** : le calcul des nuages déjà vus et des étoiles est allégé, de jour comme de nuit. L'eau, qui reflète les étoiles, se prépare aussi plus vite au lancement.
+- **Un nouveau jeu de course : la Coupe Cévenne.** Six breaks, deux tours, 2,5 km de route de montagne, un volant à conduite réaliste. `cargo run --release -p client -- --project demos/circuit-cevenne`.
+- **L'herbe suit les pentes et s'arrête au bord des routes.** `GrassField` accepte une carte du sol (`ground` : une image qui donne la hauteur et la place de l'herbe). Rien n'est calculé là où rien ne pousse.
+- **Les adversaires ont toujours leur couleur au départ.** Une course lancée dès l'ouverture du jeu pouvait partir avec des voitures pas encore repeintes ; la peinture finit maintenant pendant le compte à rebours.
+- **Le bouton « Pause » d'un téléphone ouvre le menu.** Un bouton tactile relié à `Pad:Start` (ou à un autre bouton des menus) parle aussi aux écrans du jeu, sans action à ajouter dans `input.toml`.
+- **Des rivales de toutes les couleurs avec un seul modèle.** Dans un jeu de voiture, `paint: true` repeint aussi les voitures de l'ordinateur, sans toucher aux vitres ni aux pneus.
+- **Choisir la qualité de l'image dans l'éditeur.** Un bouton à côté de « Jouer » règle à part la vue de la scène et l'essai, de Faible à Ultra : se promener reste fluide même dans un jeu en ultra. Le choix reste sur ton ordinateur, le jeu exporté ne change pas. Outil MCP `set_view_quality`.
 - **Une page GitHub plus claire.** Nouvelle bannière et images récentes du moteur, boutons, accueil du wiki par parcours, et « Où on en est » en haut de la feuille de route.
 - **Des grains sous les roues, les pieds et les objets (phase 176).** Là où quelque chose remue le sable, la neige ou la boue, de vrais grains sont poussés, retombent, puis redeviennent du sol. Rien à régler. Un objet qui tombe s'enfonce maintenant selon son poids et sa vitesse, et une voiture lancée contre un talus y creuse son chemin. 200 000 grains se calculent en moins de 4 ms par image sur une RTX 5070 Ti, et ceux que rien ne remue ne coûtent presque plus rien.
 - **Des sols de sable, de neige et de boue dans les jeux (phase 176).** Une roue y creuse son ornière, une bille lourde s'y enfonce, les pas marquent, une dune s'éboule à son vrai angle sans perdre un gramme. Une voiture lancée dans la neige profonde ralentit, s'enlise, et passe dans quelques centimètres ; un marcheur y avance plus lentement, puis profite du chemin qu'il a tassé ; une pelleteuse y remplit son godet ; un tout-terrain passe là où une propulsion patine. Tous les joueurs voient le même sol, même arrivés en cours de partie.
@@ -25,17 +30,16 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des voitures simples à l'arrêt ou en ligne droite plus légères** : leurs ombres ne se recalculent plus à chaque image, et les petits modèles se dessinent en moins d'étapes.
 - **Un carambolage plus léger en ligne** : seuls les enfoncements qui changent sont envoyés, pas toute la tôle à chaque fois.
 - **Le moteur au point mort suit la pédale** : démarreur, ralenti et coups de gaz sont comparés à un calcul de référence, dans le tableau de fidélité.
-- **Lancer de rayons plus rapide, même image.** Un village fait d'un seul modèle n'est plus fouillé morceau par morceau, et l'ombre d'une lampe dans son globe ne se calcule plus deux fois.
 - **La lumière traverse les feuilles.** Un feuillage éclairé par derrière devient vert clair au lieu de noir, sans couture entre ses deux faces. Reconnu tout seul sur les modèles de plantes ; `se_leaf` (0 à 1, propriété de la matière dans Blender) le règle.
 - **Une herbe de vraie taille.** Brins de 8 à 14 mm au lieu de 7 à 11 cm, qui retombent, jaunissent au pied, reçoivent l'ombre du décor et la lumière des lampes.
 - **Des montagnes nettes par temps clair.** L'air les bleuit avec la distance, comme en vrai, au lieu de les noyer dans un voile jaune.
 - **Un lac qui reflète ce qui est hors de l'image.** Montagnes, arbres et maisons au-dessus du cadre se voient dans l'eau ; plus de points blancs dans le reflet des arbres ni de coupure nette au bas de l'image. Les reflets gardent la brume des montagnes, et l'eau passe à l'ombre avec elles. Sous l'eau, le fond garde sa vraie profondeur derrière un quai et ne brille plus en traits clairs.
-- **Forêts et prairies plus rapides, même image.** Une feuille cachée par une autre n'est plus éclairée, et l'herbe hors du champ n'est plus calculée. Sur le lac de montagne, la passe des objets prend quatre fois moins de temps en rendu logiciel.
 - **Les pieds des grands décors ne sont plus dans le noir.** Un terrain ou un village fait d'un seul grand modèle éteignait la lumière du ciel sur tout ce qu'il porte. La lumière indirecte voit maintenant sa vraie hauteur.
 - **Un monde de référence pour juger le rendu.** `demos/lac-de-montagne` : un village au bord d'un lac au coucher du soleil, 119 lampes, 10 000 arbres, des montagnes et un ciel vivant, filmés par un travelling toujours identique. `banc_jeu --cine` suit ce trajet, mesure chaque passe et enregistre les images à comparer.
 - **De vrais vêtements, d'un seul nom.** « Mets-lui un t-shirt ample et une veste, et fais-le courir » suffit : dix vêtements (short, pantalon, jupe, t-shirt, chemise, robe, pull, veste, blouson, cape) sont taillés sur le corps du personnage, tombent, flottent à la course et au vent, et suivent la peau sans la traverser. Outils `clothes_dress`, `clothes_remove`, `clothes_state`, `clothes_catalog`, module Luau `clothes`, section « Vêtements » de l'éditeur avec essayage à l'arrêt, en marche et en course.
 - **Six étoffes aux grandeurs réelles** : jersey, toile, polyester, laine, cuir et soie, avec leur masse, leur raideur à l'étirement et au pliage. Tout se règle.
-- **Les vêtements d'un personnage arrêté se posent et ne coûtent plus rien**, puis repartent au premier mouvement. Une foule habillée s'allège d'elle-même : les personnages proches gardent un tissu fin, les plus lointains un tissu plus simple, sans que le short perce le t-shirt, de dos comme de face.
+- **Les vêtements d'un personnage arrêté se posent et ne coûtent plus rien**, puis repartent au premier mouvement. Une foule habillée s'allège d'elle-même : les personnages proches gardent un tissu fin, les plus lointains un tissu plus simple, et le short ne perce presque plus le t-shirt. Dix personnages en course, vus de près et vêtus de deux pièces, prennent 2 ms par image à une RTX 5070 Ti.
+- **La peau ne perce plus le short d'un coureur**, ni sur la cuisse ni sur la hanche.
 - **Un vêtement sent la vitesse de celui qui le porte.** Courir dans l'air calme ou sur place face au vent gonfle le t-shirt de la même façon.
 - **Des chocs de voiture comme en vrai (phase 187).** Contre un mur à 50 km/h, une voiture du catalogue freine, rebondit et se plie comme de vraies voitures d'essai, sans réglage : l'avant s'écrase, l'habitacle tient, l'arrière reste droit. Citadine, berline et utilitaire réagissent selon leur masse et la longueur de leur avant (`front_length`). La tôle se plie peu à peu à l'écran, même entre deux pas du jeu.
 - **Une boîte noire dans chaque voiture** : décélération, vitesse, force, enfoncement et énergie de ses quatre derniers chocs, avec leurs courbes. Outil MCP `vehicle_black_box`, `vehicle.black_box` en Luau, atelier de l'éditeur.
@@ -122,7 +126,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Modifié
 - **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.
 - **Les corps du catalogue suivent mieux leurs os** : les flancs ne partent plus avec les bras, ni les cuisses avec le bassin.
-- **Une ville vivante demande environ un quart de temps de calcul en moins au serveur.** Piétons, circulation et envoi aux joueurs ne refont plus le travail qui ne change rien. Le résultat est identique.
 - **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
 - **Cent voitures réalistes se calculent plus de trois fois plus vite**, même avec tous les cœurs du processeur : 0,12 ms par tick au lieu de 0,41 sur un Ryzen 7 9800X3D. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne coûte presque plus rien.
 - **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
@@ -134,24 +137,21 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Interne
 - **Protocole réseau 29** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil ; cordes et ponts suspendus.
-- **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
-- **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
-- **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.
+- **La 3D demande moins de travail aux téléphones.** Sur un Galaxy S22, Circuit passe de 42 à 58 images par seconde et Arène de 53 à 58. Elle se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. Si le téléphone ralentit ou chauffe, la qualité baisse toute seule, puis remonte. `render_scale` et `budget` dans les `RenderSettings` de la scène changent ces choix.
+- **Exemple Circuit :** la voiture qui sort du terrain revient au départ, et la consigne parle du manche quand on joue au doigt.
+- **Le compteur d'images ne cache plus le haut du jeu.** Il s'affiche en bas, au centre, et le journal du téléphone donne le temps de chaque étape de la 3D.
+- **La qualité automatique ne baisse plus à cause d'une seule image très longue**, comme la première d'une scène.
+- **Un jeu 3D garde ses shaders sur le téléphone.** Chaque lancement les recompilait tous. Sur un Galaxy S22, Circuit s'ouvre en 20 secondes la première fois, puis en 1 seconde.
 - **Le brouillard revient au sol.** Depuis l'air des montagnes, brume et brouillard ne cachaient plus rien de ce que l'on voit en regardant vers le bas : une forêt à 400 m restait nette par temps de brouillard.
 - **Grandes régions.** Le terrain d'une région de 4 km² demandait à la carte graphique un tampon de lumière deux fois trop grand, et l'image échouait. Les plus grands champs de distance grossissent maintenant pour tenir dans ce que la carte accepte. En debug, sa première image demande 1 min 30 au lieu de plus de 9 minutes.
-- **Décollage d'un vaisseau en ligne.** À l'écran du pilote, la navette sautait parfois d'un mètre puis revenait au sol avant de partir : sa trajectoire était prolongée avant l'heure du départ.
 - **La pluie assombrit vraiment le jour.** À l'échelle réelle de lumière, un ciel de pluie laissait passer presque la moitié du soleil ; il en laisse 16 %, comme mesuré.
-- **Le personnage par défaut ne saute plus de trois centimètres à chaque boucle** de marche ou de recul : la première image du clip gardait la hauteur du bassin du clip précédent.
-- **Des foules qui se laissent passer.** Une personne arrêtée au milieu d'une rue s'écarte dès qu'elle voit arriver quelqu'un de bloqué, et ses voisins avec elle. Sur mille piétons qui se croisent et restent à leur arrivée, tous arrivent, avec 4 longs blocages en moyenne au lieu de 126.
 - En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
 - **Un ralenti fluide sur une machine lente.** Au ralenti extrême, l'image restait figée d'un pas du jeu à l'autre quand les pas étaient longs à calculer.
-- **Terrain vallonné : les reflets montrent le bon décor.** Sans `ReflectionProbe`, la scène était vue d'un point placé sous la colline : le métal et la peinture reflétaient le ciel par en dessous et le sol par au-dessus. Ce point reste maintenant au-dessus du sol.
 - **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.
 - Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
-- **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.
 - **Un sol en terre (`earth`) comptait comme du goudron** : la voiture y adhérait et y crissait comme sur la route. Il glisse maintenant comme de la terre. La pelouse de la piste d'essais est devenue de la vraie herbe.
 - Deux objets mous qui se touchaient ne donnaient pas le même résultat à chaque lancement ; il est maintenant identique, quel que soit le nombre de cœurs.
 - **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
@@ -160,17 +160,58 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une ruine ne casse plus d'elle-même au redémarrage du serveur.** Un gravat coincé pressait une poutre de plusieurs fois son poids ; il compte maintenant pour ce qu'il pèse, et reste posé après un redémarrage même s'il n'est calé que par le côté.
 - **Un objet en vol suit la parabole exacte.** Le solveur prenait un peu de retard dès le départ : un petit saut perdait jusqu'à 3 % de sa hauteur. Les rebonds aussi sont maintenant justes à 0,1 % près. Une partie (`.sesession`) enregistrée avant ce changement avec de la physique 3D ne se rejoue plus à l'identique : l'enregistrer de nouveau.
 - **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
-- **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
 - **Liquides versés plus légers.** Leur finesse suit la taille à l'écran, le cœur utilise de plus grosses particules et la pression se calcule bien plus vite. Une flaque posée s'endort au lieu de trembler.
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
-- **Une ville se fige bien moins longtemps à l'ouverture.** La carte du vent se calcule sur tous les cœurs, quatre fois plus vite sur quatre cœurs, avec exactement le même vent.
-- **Des foules un peu plus légères.** Chaque piéton lit ses voisins rangés côte à côte en mémoire, sans rien changer à sa marche.
 - **Rejoindre un serveur qui a des mods n'attend plus devant rien.** Les mods se téléchargeaient avant l'ouverture de la fenêtre ; ils arrivent maintenant derrière l'écran de chargement, qui compte leurs mégaoctets.
-- **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.
 - **Un sol en maillage garde sa matière sous les pneus** : gravier, herbe et béton accrochent comme il faut.
+- **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 7,1 ms, contre 8,2 dans la 0.2.2.
+
+## [0.2.3] - 2026-12-26
+
+Notes courtes, en français et en anglais : [`docs/versions/0.2.3.md`](docs/versions/0.2.3.md).
+
+### Ajouté
+- **La souris va au jeu pendant l'essai dans l'éditeur.** Un jeu qui tourne sa caméra à la souris la prend dès « Jouer » : elle est cachée et ne sort plus de la vue. Maj + ² (la touche à gauche du 1) la rend, un clic dans le jeu la lui redonne.
+- **Lumière « ultra » 1,7 fois plus rapide.** Mesuré sur une RTX 5070 Ti en 1080p avec la version de développement, elle passe de 10,5 à 6,3 ms dans une rue mouillée de nuit et de 2,9 à 1,7 ms en plein soleil. Le moteur prépare à côté du jeu un programme de lumière qui ne contient que ce que montre la scène : sans verre s'il n'y en a pas, sans neige l'été. Rien à régler ; `path_fitted` le coupe, et `get_ray_tracing` dit s'il sert déjà.
+- **Se promener dans la scène de l'éditeur comme dans un jeu.** Clic droit maintenu et ZQSD (ou WASD) pour avancer, molette qui zoome vers la souris sans jamais bloquer, glisser dans le vide pour tourner autour de ce qu'on montre, double-clic pour aller à un objet, flèches et Espace + glisser, pincement au pavé tactile. Des boutons sur la vue font la même chose : main, + et −, tout voir, axes X, Y, Z. `focus_view` accepte `from` (de face, du dessus…), et les parcours savent se promener (`look`, `eye`).
+- **Des objets prêts à poser.** Un seul fichier relie un modèle 3D, ses scripts, ses sons, ses lampes, ses collisions et ses réglages ; il se pose d'un geste, autant de fois que voulu. « Fais une porte qui s'ouvre toute seule avec ces deux modèles, et poses-en trois » suffit (`prefab_assemble`, `prefab_instantiate`). Dans l'éditeur : **En faire un objet prêt à poser**.
+- **Changer le modèle met à jour tous les objets posés**, dans toutes les scènes du projet, sans toucher à ce qui a été réglé sur chacun (`prefab_edit`, `prefab_set`, `prefab_apply`, `prefab_revert`, `prefab_detach`).
+- **Plusieurs scripts sur un même objet**, et `entity.part(self, "lanterne")` pour retrouver une partie de son propre objet en Luau.
+- **L'IA pense d'abord aux technologies du moteur.** « Fais un ciel réaliste » : au lieu d'en coder un, l'assistant trouve une fiche qui lui dit quoi utiliser, avec une suite d'appels prête à jouer, les réglages réalistes, le coût mesuré et comment alléger. Vingt sujets, du ciel à la performance : outil MCP `tech_guide`, signalé par `find_tools` et par la consigne de connexion.
+- **Les images par seconde d'un jeu sur téléphone, à l'écran.** `show_fps = true` dans la section `[mobile]` du projet (ou `set_mobile_settings` par MCP) affiche la vitesse du moment, la moyenne, les images les plus lentes, le modèle du téléphone et sa puce graphique : une capture d'écran suffit pour rapporter un essai.
+
+### Modifié
+- **Forêts et prairies plus rapides, même image.** Une feuille cachée par une autre n'est plus éclairée, et l'herbe hors du champ n'est plus calculée.
+- **Lancer de rayons plus rapide, même image.** Un village fait d'un seul modèle n'est plus fouillé morceau par morceau, et l'ombre d'une lampe dans son globe ne se calcule plus deux fois.
+- **Une ville vivante demande environ un quart de temps de calcul en moins au serveur.** Piétons, circulation et envoi aux joueurs ne refont plus le travail qui ne change rien. Le résultat est identique.
+- **Une ville se fige bien moins longtemps à l'ouverture.** La carte du vent se calcule sur tous les cœurs, quatre fois plus vite sur quatre cœurs, avec exactement le même vent.
+- **Des foules un peu plus légères.** Chaque piéton lit ses voisins rangés côte à côte en mémoire, sans rien changer à sa marche.
+
+### Interne
+- **Protocole réseau inchangé (25)** depuis la 0.2.2.
+- **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
+
+### Corrigé
+- **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
+- **Un jeu 3D se relance en 1 seconde sur téléphone, au lieu de 20** (Galaxy S22). Chaque lancement recompilait tous ses shaders ; ils sont maintenant gardés après le premier.
+- **Exemple Arène :** le viseur, maintenant rouge, n'est plus posé sur un rectangle noir qui cachait la cible.
+- **Les jeux 3D se chargent sur téléphone.** Ils se fermaient après une minute, faute de mémoire : le moteur préparait d'avance tous ses shaders, sur tous les cœurs à la fois. Il ne prépare plus que ceux de la scène, deux à la fois. Au même essai sur PC, le chargement passe de 59 à 13 secondes et de 3,6 à 1,1 Go.
+- **Un jeu Android occupe tout l'écran.** Les boutons du système restaient affichés au bord ; un glissement depuis le bord les remontre un instant.
+- **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.
+- **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
+- **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.
+- **Décollage d'un vaisseau en ligne.** À l'écran du pilote, la navette sautait parfois d'un mètre puis revenait au sol avant de partir : sa trajectoire était prolongée avant l'heure du départ.
+- **Des foules qui se laissent passer.** Une personne arrêtée au milieu d'une rue s'écarte dès qu'elle voit arriver quelqu'un de bloqué, et ses voisins avec elle. Sur mille piétons qui se croisent et restent à leur arrivée, tous arrivent, avec 4 longs blocages en moyenne au lieu de 126.
+- **Le personnage par défaut ne saute plus de trois centimètres à chaque boucle** de marche ou de recul : la première image du clip gardait la hauteur du bassin du clip précédent.
+- **Les avions pilotés par l'ordinateur volent sans trembler.** Leur nez et leurs ailes ne vibrent plus : ils s'inclinent franchement, tiennent leur virage, puis se remettent à plat.
+- **Un objet posé sans réglage a un poids crédible** : par l'IA ou l'éditeur, il pèse 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
 - **Moins de travail caché après l'ouverture d'un jeu 3D.** Le moteur compilait à côté du jeu les shaders de réglages, de liquides et de matières dont la scène ne se servait pas. Il ne prépare plus que ceux qu'elle utilise ; un changement de qualité garde l'ancien réglage jusqu'à ce que tout soit prêt, sans rien cacher entre-temps.
+- **Terrain vallonné : les reflets montrent le bon décor.** Sans `ReflectionProbe`, la scène était vue d'un point placé sous la colline : le métal et la peinture reflétaient le ciel par en dessous et le sol par au-dessus. Ce point reste maintenant au-dessus du sol.
+- **Plus de petits triangles gris sur une vitre au soleil.** Penchée par rapport au soleil, elle se faisait de l'ombre à elle-même par endroits.
+- **Sol mouillé la nuit : reflets à leur place en marchant** (ultra) et bien moins de tirets clairs autour des reflets de lampes (haut).
+- **Une capture est aussi lisse que le jeu.** L'outil `screenshot` dessine plusieurs images de la même scène figée : fini les joints de carrosserie et les nuages en pointillés.
 - **Lumière ultra : le paysage se voit de nouveau à travers le pare-brise.** Vue de derrière et inclinée, une vitre faite d'une simple feuille réfléchissait tout : du volant, on voyait l'habitacle à la place de la route.
 - **Lumière ultra : bien moins de grain dans les reflets d'une boule chromée** (environ 40 % de moins à l'arrêt, un quart en marchant). Il en reste quand la caméra tourne très vite.
 - **Lumière ultra : un sol en plein soleil garde sa luminosité quand on marche**, au lieu de s'éclaircir dans un sens et de s'assombrir dans l'autre.
@@ -180,13 +221,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Lumière ultra : le bord des objets vus dans un miroir ou une boule de verre est lisse** quand la caméra bouge, au lieu d'être en marches d'escalier.
 - **Lumière ultra : à l'arrêt, des contours plus fins et des ombres de contact plus justes** (sous un toit, au pied d'un mur), et moins de taches pâles dans une pièce sombre.
 - **Lumière ultra : plus de traînée derrière un objet vu dans un miroir ou à travers une vitre** quand la caméra bouge, et plus de pointillés noirs au bord d'une vitre.
-- **Plus de petits triangles gris sur une vitre au soleil.** Penchée par rapport au soleil, elle se faisait de l'ombre à elle-même par endroits.
 - **Lumière ultra : des vitres lisses.** Un pare-brise au soleil n'est plus moucheté de points clairs.
-- **Sol mouillé la nuit : reflets à leur place en marchant** (ultra) et bien moins de tirets clairs autour des reflets de lampes (haut).
-- **Une capture est aussi lisse que le jeu.** L'outil `screenshot` dessine plusieurs images de la même scène figée : fini les joints de carrosserie et les nuages en pointillés.
 - **Lumière ultra : plus de points clairs le long des arêtes** des objets, dans une pièce sombre ou en mouvement.
-- **Les avions pilotés par l'ordinateur volent sans trembler.** Leur nez et leurs ailes ne vibrent plus : ils s'inclinent franchement, tiennent leur virage, puis se remettent à plat.
-- **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 7,1 ms, contre 8,2 dans la 0.2.2.
 
 ## [0.2.2] - 2026-12-25
 

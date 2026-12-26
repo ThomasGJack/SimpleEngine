@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use glam::{Mat4, Vec3};
 use se_render::{GpuContext, GpuTimer};
 
+use super::body::{JOINED, RIM};
 use super::cpu::{
     APART, CELL, CREASE, DEEPEST, EDGE, FACING, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST,
-    SLACK, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
+    SLACK, SLID, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -307,7 +308,7 @@ impl Fixed {
             faces: self.push(body.faces.iter().flatten().copied()),
             ring_start: self.push(body.rings.start.iter().copied()),
             rings: self.push(ring_corners(&body.rings, |f| body.faces[f as usize])),
-            open: self.push(body.open.iter().map(|o| u32::from(*o))),
+            open: self.push(body.open.iter().copied()),
             // Leur place au repos est à côté : la recherche les écarte sans détour.
             seeds: self.push(body.seeds.iter().flat_map(|[v, face]| {
                 let at = body.rest[*v as usize].to_array().map(f32::to_bits);
@@ -402,8 +403,7 @@ enum Stage {
     PosePiece,
     Refine,
     Clear,
-    InsertSeeds,
-    InsertCloth,
+    Sort,
     LookAround,
     Predict,
     Tighten,
@@ -425,13 +425,12 @@ impl Stage {
     }
 }
 
-const STAGES: [(Stage, &str); 14] = [
+const STAGES: [(Stage, &str); 13] = [
     (Stage::PoseBody, "pose_body"),
     (Stage::PosePiece, "pose_piece"),
     (Stage::Refine, "refine"),
     (Stage::Clear, "clear"),
-    (Stage::InsertSeeds, "insert_seeds"),
-    (Stage::InsertCloth, "insert_cloth"),
+    (Stage::Sort, "sort"),
     (Stage::LookAround, "look_around"),
     (Stage::Predict, "predict"),
     (Stage::Tighten, "tighten"),
@@ -470,6 +469,11 @@ impl Plan {
             }
         }
         (first, self.blocks.len() as u32 - first)
+    }
+
+    /// Deux parts ajoutées l'une après l'autre, menées par le même lancement.
+    fn joined(first: Span, second: Span) -> Span {
+        (first.0, first.1 + second.1)
     }
 
     fn settings(&mut self, pass: Pass) -> u32 {
@@ -551,6 +555,8 @@ fn constants(near: u32) -> String {
     for (name, value) in [
         ("STEP", STEP),
         ("CELL", CELL),
+        ("SLID", SLID),
+        ("RIM", RIM),
         ("HALF_AIR", HALF_AIR),
         ("SHORTEST", SHORTEST),
         ("PLATE", PLATE),
@@ -573,6 +579,7 @@ fn constants(near: u32) -> String {
     let _ = writeln!(out, "const GROUPS_WIDE: u32 = {GROUPS_WIDE}u;");
     let _ = writeln!(out, "const SEARCH: u32 = {SEARCH}u;");
     let _ = writeln!(out, "const NEAR: u32 = {near}u;");
+    let _ = writeln!(out, "const JOINED: u32 = {JOINED}u;");
     out
 }
 
@@ -1092,6 +1099,7 @@ impl GpuLoom {
                         .map_or([0; 2], |w| [w.grid, w.mask + 1]),
                     grid: [piece.grid, piece.mask + 1],
                     stat: outfit.stats + k as u32,
+                    layers: neighbours.map(|o| o != NONE),
                     shape: Arc::clone(shape),
                     shown: piece.output.as_ref().map_or(0, |(o, _)| o.map.len() as u32),
                 });
@@ -1123,14 +1131,21 @@ impl GpuLoom {
             [Some(t.grid), body].into_iter().flatten()
         });
         let empty = plan.span(grids.map(|[at, n]| [at, 0, n]), NONE);
-        plan.stage(Stage::Clear, empty, base);
         let still = plan.span(tasks.iter().map(|t| [t.stat, 0, 1]), 0);
-        plan.stage(Stage::Clear, still, base);
-        let seeds = plan.span(tasks.iter().filter_map(|t| Some([t.body?, 0, t.seeds])), 0);
-        plan.stage(Stage::InsertSeeds, seeds, base);
+        plan.stage(Stage::Clear, Plan::joined(empty, still), base);
+        let seeds = plan.span(tasks.iter().filter_map(|t| Some([t.body?, 0, t.seeds])), 1);
         let moving = plan.span(tasks.iter().map(|t| [t.rec, 0, count(t, t.level)]), 0);
-        plan.stage(Stage::InsertCloth, moving, base);
-        plan.stage(Stage::LookAround, moving, base);
+        plan.stage(Stage::Sort, Plan::joined(seeds, moving), base);
+        // Chaque recherche a ses groupes : peau, repli, puis chaque couche voisine.
+        let part = |t: &Task| [t.rec, 0, count(t, t.level)];
+        let dressed = tasks.iter().filter(|t| t.skin > 0).map(part);
+        let mut seek = plan.span(dressed, 0);
+        seek = Plan::joined(seek, plan.span(tasks.iter().map(part), 1));
+        for k in 0..4 {
+            let beside = tasks.iter().filter(|t| t.layers[k]).map(part);
+            seek = Plan::joined(seek, plan.span(beside, 2 + k as u32));
+        }
+        plan.stage(Stage::LookAround, seek, base);
         // Un groupe par pièce : elle se tend en entier, lot après lot.
         // Une pièce trop grande pour y tenir n'y mène que ses maillages grossiers.
         let [small, most] = self.near;
@@ -1559,6 +1574,8 @@ struct Task {
     body_grid: [u32; 2],
     grid: [u32; 2],
     stat: u32,
+    /// Couches voisines qui existent.
+    layers: [bool; 4],
     shape: Arc<Shape>,
     shown: u32,
 }

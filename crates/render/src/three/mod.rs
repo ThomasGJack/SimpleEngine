@@ -139,14 +139,16 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, Heavens, LiquidKinds,
-    LiquidLook, MAX_TANK_LAYERS, Meteor, MoonLook, NatureRenderer, OLD_SUN_RADIUS, PlanetBelow,
-    PlanetPoint, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail, WaterSurface,
-    fold_normal, sky_radiance_cpu, sun_transmittance,
+    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassMap, GrassPatch, Heavens,
+    LiquidKinds, LiquidLook, MAX_TANK_LAYERS, Meteor, MoonLook, NatureRenderer, OLD_SUN_RADIUS,
+    PlanetBelow, PlanetPoint, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+    WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use pipelines::ShaderCount;
+#[cfg(not(target_arch = "wasm32"))]
+pub use pipelines::{limit_shader_threads, use_pipeline_cache};
 pub use post::{
     AntiAliasing, Bloom, Cadence, CameraReading, ColorGrading, ContactShadows, Culling,
     DepthOfField, EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode,

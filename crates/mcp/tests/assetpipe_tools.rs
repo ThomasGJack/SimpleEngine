@@ -167,7 +167,7 @@ fn ai_drives_asset_pipeline_and_prefabs() {
     );
     let text = std::fs::read_to_string(h.assets.join("prefabs/paire.seprefab")).unwrap();
     assert!(
-        text.contains("\"version\": 2") && text.contains("\"b\""),
+        text.contains("\"version\": 3") && text.contains("\"b\""),
         "{text}"
     );
     h.ok("prefab_create", json!({"path": "prefabs/groupe.seprefab", "entities": [

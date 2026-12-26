@@ -13,7 +13,7 @@
     {"key": "Échap"},
     {"expect": {"selection": 0}},
     {"click": {"entity": "a"}},
-    {"scroll": {"at": {"world": [0, 0]}, "by": -500}},
+    {"scroll": {"at": {"world": [0, 0]}, "by": -250}},
     {"hold": "Ctrl"},
     {"click": {"entity": "b"}},
     {"hold": ""},

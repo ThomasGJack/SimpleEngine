@@ -1351,7 +1351,10 @@ const NO_WINDOW: &str = "fenêtre pas encore ouverte";
 type View2d = (crate::split_view::ActiveView, Camera2d);
 
 /// Cache la souris et la garde dans `window` (`true`), ou la rend.
-pub(crate) fn grab_mouse(window: &Window, wanted: bool) -> Result<(), winit::error::ExternalError> {
+///
+/// # Errors
+/// Le système refuse de garder la souris ; elle est quand même cachée.
+pub fn grab_mouse(window: &Window, wanted: bool) -> Result<(), winit::error::ExternalError> {
     window.set_cursor_visible(!wanted);
     if !wanted {
         return window.set_cursor_grab(CursorGrabMode::None);
@@ -2171,6 +2174,7 @@ impl App {
             return false;
         };
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
+        ui.use_touch(&self.game_io.take_touched());
         let events = ui.frame(
             &mut self.engine.world,
             &self.engine.registry,
@@ -2678,6 +2682,13 @@ impl App {
                 self.fps_frames = 0;
                 self.fps_window = Instant::now();
                 say!("{:.1} FPS — tick {}", self.fps, self.engine.tick_count());
+                if is_3d
+                    && let Some(renderer) = &mut self.renderer
+                    && let Ok(three) = renderer.renderer_3d()
+                    && let Some(cost) = self.fps_overlay.cost(three.profile())
+                {
+                    say!("{cost}");
+                }
                 self.update_title();
                 self.update_refresh();
             }

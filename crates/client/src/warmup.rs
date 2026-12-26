@@ -11,7 +11,7 @@
 //! image dure plusieurs secondes : la barre s'arrête alors ([`GpuTaken`]), et la fenêtre répond.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,7 @@ use se_ecs::world::World;
 use se_loading::{Loading, Unit, Wait, steps};
 use se_render::{GpuContext, Renderer3d, ShaderCount, WindowRenderer};
 
+use crate::shader_cache::ShaderCache;
 use crate::view3d::{self, SceneModels, Sent, WindowFrame};
 
 /// Attente la plus longue des modèles avant chaque image de préparation, et nombre d'images : un
@@ -29,6 +30,12 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const ROUNDS: u32 = 3;
 /// Attente la plus longue des réglages de la scène avant de compiler les shaders sans eux.
 const SETTINGS_PATIENCE: Duration = Duration::from_secs(1);
+/// Shaders compilés à la fois sur un téléphone. Sur un Galaxy S22, tous les cœurs ensemble
+/// montaient à 2,8 Go, et le pilote fermait le jeu faute de mémoire.
+const PHONE_SHADERS: usize = 2;
+
+/// Délai avant d'enregistrer aussi les shaders compilés pendant le début de la partie.
+const LATE_SHADERS: Duration = Duration::from_secs(40);
 
 /// Le jeu tourne sur un téléphone, ou doit s'y comporter comme (`SE_WARMUP=1`, pour essayer) :
 /// une seule fenêtre, et rien de long sur le fil des événements.
@@ -100,6 +107,8 @@ pub struct Warmup {
     /// La compilation des shaders est lancée.
     compiling: bool,
     gpu_taken: GpuTaken,
+    /// Shaders gardés d'un lancement à l'autre (téléphone).
+    kept: Arc<OnceLock<Option<ShaderCache>>>,
     spent: Spent,
 }
 
@@ -124,7 +133,14 @@ impl Warmup {
         self.step = match std::mem::take(&mut self.step) {
             Step::Waiting => {
                 let (gpu, format) = (renderer.gpu().clone(), renderer.format());
-                let open = move || Ok((Renderer3d::new(&gpu, format)?, Duration::ZERO));
+                if like_a_phone() {
+                    se_render::limit_shader_threads(PHONE_SHADERS);
+                }
+                let shaders = Arc::clone(&self.kept);
+                let open = move || {
+                    let _ = shaders.set(ShaderCache::open(&gpu));
+                    Ok((Renderer3d::new(&gpu, format)?, Duration::ZERO))
+                };
                 loading.start(steps::ENGINE);
                 Step::Opening(spawn(open)?, Instant::now())
             }
@@ -177,6 +193,7 @@ impl Warmup {
                         let backend = format!("{:?}", renderer.gpu().adapter.get_info().backend);
                         println!("{}", self.spent.report(self.rounds, &backend));
                         loading.finish(steps::PREPARE);
+                        self.keep_shaders()?;
                         Step::Ready
                     } else {
                         self.rounds += 1;
@@ -218,6 +235,25 @@ impl Warmup {
             }
         };
         Ok(!matches!(self.step, Step::Ready))
+    }
+
+    /// Enregistre les shaders compilés sur un autre fil, puis ceux que la partie a encore demandés.
+    fn keep_shaders(&self) -> Result<()> {
+        if !matches!(self.kept.get(), Some(Some(_))) {
+            return Ok(());
+        }
+        let kept = Arc::clone(&self.kept);
+        std::thread::Builder::new()
+            .name("shaders gardés".to_owned())
+            .spawn(move || {
+                if let Some(Some(shaders)) = kept.get() {
+                    shaders.save();
+                    std::thread::sleep(LATE_SHADERS);
+                    shaders.save();
+                }
+            })
+            .context("fil d'enregistrement des shaders impossible à créer")?;
+        Ok(())
     }
 
     /// Modèles lus et shaders prêts.
@@ -281,13 +317,12 @@ fn hidden_frame(
     let size = renderer.size();
     let (gpu_taken, compiled) = (Arc::clone(gpu_taken), Arc::clone(compiled));
     let draw = move || {
-        // Un téléphone a trop peu de cœurs pour compiler le reste pendant le jeu.
         let phone = like_a_phone();
         let ready = || {
             compiled.store(true, Ordering::Release);
             *gpu_taken.lock().unwrap_or_else(PoisonError::into_inner) = phone;
         };
-        let compiling = frame.warm_up(&gpu, &mut three, size, phone, ready)?;
+        let compiling = frame.warm_up(&gpu, &mut three, size, ready)?;
         Ok((three, compiling))
     };
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))

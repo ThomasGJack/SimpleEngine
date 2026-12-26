@@ -97,8 +97,8 @@ pub const ARTICLES: &[Article] = &[
     a(
         "camera-vue",
         "Se déplacer dans la vue",
-        "zoom caméra tourner molette souris perdu cadrer",
-        "Molette pour zoomer, clic droit maintenu pour bouger la vue. La touche F montre toute la scène : pratique quand on ne voit plus rien.",
+        "zoom caméra tourner molette souris perdu cadrer marcher avancer zqsd flèches pavé tactile",
+        "En 3D, garde le clic droit enfoncé et avance avec Z, Q, S et D, comme dans un jeu. Glisse dans le vide pour tourner autour de ce que tu montres. En 2D, le clic droit fait glisser la vue. La molette zoome vers la souris. Double-clique sur un objet pour y aller. Perdu ? Maj+F montre toute la scène. Les boutons en haut à droite de la vue font la même chose, pratiques au pavé tactile.",
         "Editeur",
         Some(Open::Guide("monde-3d")),
     ),
