@@ -255,17 +255,21 @@ impl Renderer3d {
                     samples: msaa,
                     layers_and_style: true,
                     detail: false,
+                    living: false,
                 },
             );
-            if self.detail_used {
-                self.ensure_pbr(
-                    &gpu.device,
-                    PbrVariant {
-                        samples: msaa,
-                        layers_and_style: true,
-                        detail: true,
-                    },
-                );
+            for living in [false, true] {
+                if self.detail_used && (!living || self.living_used) {
+                    self.ensure_pbr(
+                        &gpu.device,
+                        PbrVariant {
+                            samples: msaa,
+                            layers_and_style: true,
+                            detail: true,
+                            living,
+                        },
+                    );
+                }
             }
         }
         self.ensure_detail(&gpu.device, msaa);
@@ -911,6 +915,17 @@ impl Renderer3d {
             rt_group.as_ref(),
         );
         self.mark_pass(gpu, encoder, "scène (opaques, ciel, foules)");
+        if self.living_used && !order.is_empty() && !std::env::var_os("SE_NOSPREAD").is_some() {
+            self.spread_skin(
+                gpu,
+                encoder,
+                frame,
+                (proj * view, size, msaa),
+                (&culled.main, culled.occlusion.as_ref()),
+                rt_group.as_ref(),
+            );
+            self.mark_pass(gpu, encoder, "lumière sous la peau");
+        }
         // Phase 124 : vitesse des objets, pour l'éclairage ultra, la TAA et le flou de mouvement.
         self.velocity_pass(
             gpu,

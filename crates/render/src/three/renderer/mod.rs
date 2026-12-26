@@ -18,6 +18,7 @@ mod rays;
 mod readiness;
 mod reference_pass;
 mod setup;
+mod skin_pass;
 mod sky_alone;
 mod streaming;
 mod velocity;
@@ -52,6 +53,7 @@ use crate::three::lights_gpu::{
     SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot,
     slot_buffer, write_slots,
 };
+use crate::three::living::{LivingLook, Nature};
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats, MeshField,
 };
@@ -156,6 +158,8 @@ pub struct Renderer3d {
     cut_shadow: Option<[RenderPipeline; 2]>,
     /// Un modèle chargé a des cartes ou des couleurs de sommets.
     detail_used: bool,
+    /// Un modèle chargé a de la peau, des yeux ou des cheveux (phase 193).
+    living_used: bool,
     map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
@@ -381,6 +385,8 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Étalement sous la peau (phase 193), créé au premier visage proche.
+    skin: Option<skin_pass::SkinPass>,
     /// Phase 113 : origine de la dernière image.
     origin: DVec3,
 }

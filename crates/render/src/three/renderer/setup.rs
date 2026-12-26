@@ -276,6 +276,7 @@ impl Renderer3d {
             samples: 1,
             layers_and_style: false,
             detail: false,
+            living: false,
         };
         let ray_traced = || {
             let support = gpu.ray_tracing();
@@ -500,6 +501,7 @@ impl Renderer3d {
         Ok(Self {
             cut_shadow: None,
             detail_used: false,
+            living_used: false,
             map_sampler,
             base_module: shader,
             base,
@@ -613,6 +615,7 @@ impl Renderer3d {
             main_probes: [false; 2],
             view_histories: Vec::new(),
             velocity: None,
+            skin: None,
             origin: DVec3::ZERO,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
@@ -755,14 +758,15 @@ impl Renderer3d {
             }
         }
         // Ni quand apparaît le premier objet à couches ou à style.
-        for detail in [false, true] {
-            if !detail || self.detail_used {
+        for (detail, living) in [(false, false), (true, false), (true, true)] {
+            if (!detail || self.detail_used) && (!living || self.living_used) {
                 self.ensure_pbr(
                     &gpu.device,
                     PbrVariant {
                         samples: msaa,
                         layers_and_style: true,
                         detail,
+                        living,
                     },
                 );
             }
@@ -905,8 +909,20 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: true,
+                living: false,
             },
         );
+        if self.living_used {
+            self.ensure_pbr(
+                device,
+                PbrVariant {
+                    samples,
+                    layers_and_style: false,
+                    detail: true,
+                    living: true,
+                },
+            );
+        }
         if self.cut_shadow.is_none() {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.cut_shadow_layout"),
@@ -970,6 +986,7 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: false,
+                living: false,
             },
         );
         if for_samples(&self.outlines, samples).is_none() {

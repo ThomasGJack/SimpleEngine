@@ -112,7 +112,8 @@ impl Fiber {
     }
 
     fn scale(&self) -> f32 {
-        0.626_657_07 * (0.265 * self.around + 1.194 * self.around.powi(2) + 5.372 * self.around.powi(22))
+        0.626_657_07
+            * (0.265 * self.around + 1.194 * self.around.powi(2) + 5.372 * self.around.powi(22))
     }
 
     /// Part de la lumière prise par chaque chemin, pour une fibre touchée à `h` de son axe
@@ -180,7 +181,9 @@ impl Fiber {
 #[must_use]
 pub fn absorption_of(color: [f32; 3], around: f32) -> [f32; 3] {
     let b = around;
-    let k = 5.969 - 0.215 * b + 2.532 * b * b - 10.73 * b.powi(3) + 5.574 * b.powi(4) + 0.245 * b.powi(5);
+    let k = 5.969 - 0.215 * b + 2.532 * b * b - 10.73 * b.powi(3)
+        + 5.574 * b.powi(4)
+        + 0.245 * b.powi(5);
     color.map(|c| (c.clamp(0.001, 0.98).ln() / k).powi(2))
 }
 
@@ -216,7 +219,9 @@ pub fn measure_highlight(fiber: &Fiber, lobe: usize) -> Highlight {
         }
     }
     let over = samples.iter().filter(|(_, v)| *v >= 0.5 * top.1);
-    let (low, high) = over.fold((f32::MAX, f32::MIN), |(a, b), (x, _)| (a.min(*x), b.max(*x)));
+    let (low, high) = over.fold((f32::MAX, f32::MIN), |(a, b), (x, _)| {
+        (a.min(*x), b.max(*x))
+    });
     Highlight {
         // x va vers la pointe : un reflet décalé vers la racine culmine du côté négatif.
         shift: -top.0.to_degrees(),

@@ -298,6 +298,17 @@ fn living_teeth(p: vec3<f32>, fine: f32) -> Living {
     return s;
 }
 
+// Matériau d'une matière vivante vue depuis `v` : reflet `f0`, diffus sans relief.
+fn living_view(color: vec3<f32>, f0: f32, roughness: f32, n_dot_v: f32) -> BrdfView {
+    var m = brdf_view(color, 0.0, roughness, n_dot_v);
+    let e = brdf_energy(m.n_dot_v, m.roughness);
+    m.f0 = vec3<f32>(f0);
+    m.multi = vec3<f32>(0.0);
+    m.specular_albedo = vec3<f32>(f0 * e.x + (1.0 - f0) * e.y);
+    m.relief = vec3<f32>(0.0, 1.0, 0.0);
+    return m;
+}
+
 // --- Peau : étalement --------------------------------------------------------------------------
 
 fn living_burley_shape(albedo: vec3<f32>) -> vec3<f32> {

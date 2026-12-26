@@ -15,7 +15,7 @@ use super::*;
 use crate::three::pipelines::Job;
 
 /// Variantes d'un maillage : un bit par combinaison de [`mesh_kind`].
-pub(super) type Kinds = u16;
+pub(super) type Kinds = u32;
 
 /// Maillage simple et opaque : le sol, les murs. Sans son pipeline, rien ne se dessine.
 const PLAIN: Kinds = 1;
@@ -23,9 +23,10 @@ const PLAIN: Kinds = 1;
 /// Maillage simple et transparent : n'importe quel objet peut le devenir en jeu.
 const GLASS: Kinds = 1 << 8;
 
-/// Combinaison cartes, squelette, blend shapes, transparent, en numéro de 0 à 15.
-fn mesh_kind(detail: bool, skinned: bool, morph: bool, glass: bool) -> u32 {
+/// Combinaison cartes, squelette, blend shapes, transparent, vivant, en numéro de 0 à 31.
+fn mesh_kind((detail, living): (bool, bool), skinned: bool, morph: bool, glass: bool) -> u32 {
     u32::from(detail)
+        | u32::from(living) << 4
         | u32::from(skinned) << 1
         // Le verre ignore les blend shapes.
         | u32::from(morph && !glass) << 2
@@ -39,7 +40,7 @@ pub(super) fn mesh_kinds<'a>(meshes: impl Iterator<Item = &'a GpuMesh>) -> [Kind
         for (kinds, transparent) in kinds.iter_mut().zip([false, true]) {
             *kinds |= 1
                 << mesh_kind(
-                    mesh.detail.is_some(),
+                    (mesh.detail.is_some(), mesh.living),
                     mesh.skin.is_some(),
                     mesh.morph.is_some(),
                     transparent || mesh.see_through,
@@ -87,8 +88,8 @@ impl Renderer3d {
         }
     }
 
-    /// Pipelines d'une famille, sans puis avec les matières à cartes.
-    fn family_sets(&self, source: Source, (shader, layers): Family) -> [Option<&PbrSet>; 2] {
+    /// Pipelines d'une famille : matières simples, à cartes, vivantes.
+    fn family_sets(&self, source: Source, (shader, layers): Family) -> [Option<&PbrSet>; 3] {
         let traced = self
             .rt
             .as_ref()
@@ -98,22 +99,32 @@ impl Renderer3d {
         let sets = traced
             .or(custom.map(|c| &c.pipelines))
             .unwrap_or(&self.base);
-        [false, true].map(|detail| {
+        [(false, false), (true, false), (true, true)].map(|(detail, living)| {
             let variant = PbrVariant {
                 samples: source.msaa,
                 layers_and_style: layers,
                 detail,
+                living,
             };
             for_variant(sets, variant)
         })
     }
 
+    /// Pipelines de [`Self::family_sets`] que demande une variante.
+    fn set_of(kind: u32) -> usize {
+        if kind & 16 != 0 {
+            2
+        } else {
+            (kind & 1) as usize
+        }
+    }
+
     /// Variantes d'une famille prêtes à dessiner.
     fn ready_kinds(&self, source: Source, family: Family) -> Kinds {
         let sets = self.family_sets(source, family);
-        (0..16)
+        (0..32)
             .filter(|kind| {
-                sets[(kind & 1) as usize].is_some_and(|set| {
+                sets[Self::set_of(*kind)].is_some_and(|set| {
                     set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                         .ready()
                 })
@@ -124,8 +135,8 @@ impl Renderer3d {
     /// Ajoute à `jobs` les variantes `kinds` d'une famille.
     fn plan_kinds(&self, source: Source, family: Family, kinds: Kinds, jobs: &mut Vec<Job>) {
         let sets = self.family_sets(source, family);
-        for kind in (0..16).filter(|kind| kinds >> kind & 1 == 1) {
-            if let Some(set) = sets[(kind & 1) as usize] {
+        for kind in (0..32).filter(|kind| kinds >> kind & 1 == 1) {
+            if let Some(set) = sets[Self::set_of(kind)] {
                 set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                     .plan(jobs);
             }
@@ -155,15 +166,15 @@ impl Renderer3d {
 
     /// Prévoit tous les pipelines des matières pour `source`, sans les compiler.
     fn ensure_source(&mut self, gpu: &GpuContext, source: Source) {
-        for (layers_and_style, detail) in
-            [(false, false), (false, true), (true, false), (true, true)]
-        {
+        for kind in 0..6 {
+            let (layers_and_style, detail, living) = (kind >= 3, kind % 3 > 0, kind % 3 == 2);
             let variant = PbrVariant {
                 samples: source.msaa,
                 layers_and_style,
                 detail,
+                living,
             };
-            if !detail || self.detail_used {
+            if (!detail || self.detail_used) && (!living || self.living_used) {
                 self.ensure_pbr(&gpu.device, variant);
             }
         }
@@ -575,7 +586,7 @@ mod tests {
         let family = (None, false);
         let ready = three.ready_kinds(used, family);
         assert_ne!(ready & GLASS, 0);
-        let animated = 1 << mesh_kind(false, true, false, false);
+        let animated = 1 << mesh_kind((false, false), true, false, false);
         assert_eq!(ready & animated, 0, "aucun modèle animé");
         let other = Source { msaa: 1, ..used };
         // Le verre sert à tous les MSAA.

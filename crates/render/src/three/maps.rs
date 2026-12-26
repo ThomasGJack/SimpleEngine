@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 
+use super::living::Nature;
 use super::model::{MeshData, ModelData, Vertex3d};
 use crate::ImageData;
 
@@ -116,6 +117,8 @@ pub struct MaterialMaps {
     /// Sol vu de près : grain fin calculé sans image (0 = aucun, 1 = terre ou herbe). Fichier
     /// glTF : nombre `se_ground` dans les `extras` de la matière.
     pub ground: f32,
+    /// Peau, œil, poils ou dents (phase 193). Fichier glTF : `extras.se_nature` de la matière.
+    pub nature: Nature,
 }
 
 impl Default for MaterialMaps {
@@ -135,6 +138,7 @@ impl Default for MaterialMaps {
             alpha: AlphaMode::Plain,
             unlit: false,
             ground: 0.0,
+            nature: Nature::None,
         }
     }
 }

@@ -12,7 +12,7 @@ Ce que lit le rendu (`living.wgsl`) :
 - matière « extras.se_nature » : peau, oeil, poils ou dents ;
 - peau : TEXCOORD_0 = (lèvres, sang), TEXCOORD_1 = (paupières, racines des cheveux ou de la barbe
   si négatif) ;
-- œil : TEXCOORD_0 = position sur l'œil, en rayons, vue de face ; TEXCOORD_1.x = 1 à gauche ;
+- œil : TEXCOORD_0 = position sur l'œil, en rayons, vue de face ; TEXCOORD_1 = (1 à gauche, part du ciel vue entre les paupières) ;
 - poils : TEXCOORD_0 = (place en travers de −1 à 1, place le long de 0 à 1), tangente = la fibre.
 
 Dépendance : numpy.
@@ -98,12 +98,13 @@ class Glb:
         moved = np.nonzero(np.abs(delta).max(1) > 2e-6)[0]
         entry = {"componentType": 5126, "type": "VEC3", "count": len(delta),
                  "min": np.minimum(delta.min(0), 0).tolist(), "max": np.maximum(delta.max(0), 0).tolist()}
-        if len(moved):
-            entry["sparse"] = {
-                "count": len(moved),
-                "indices": {"bufferView": self.view(moved.astype("<u4")), "componentType": 5125},
-                "values": {"bufferView": self.view(delta[moved])},
-            }
+        # Rien ne bouge : un seul sommet, à zéro. Certains lecteurs refusent un accesseur sans données.
+        moved = moved if len(moved) else np.zeros(1, np.int64)
+        entry["sparse"] = {
+            "count": len(moved),
+            "indices": {"bufferView": self.view(moved.astype("<u4")), "componentType": 5125},
+            "values": {"bufferView": self.view(delta[moved])},
+        }
         self.accessors.append(entry)
         return len(self.accessors) - 1
 
@@ -436,7 +437,35 @@ def brows_and_lashes(src, skin, points, eyes, rng):
     return join(parts)
 
 
-def eyeballs(eyes, radius, moves):
+def openness(points, normals, face, rays=64, reach=0.04):
+    """Part du ciel que chaque point voit entre les paupières (0 à 1), par lancer de rayons."""
+    corners = face["points"][face["faces"]]
+    middle = points.mean(0)
+    corners = corners[np.linalg.norm(corners.mean(1) - middle, axis=1) < 0.045]
+    a, e1, e2 = corners[:, 0], corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    k = np.arange(rays) + 0.5
+    r, phi = np.sqrt(k / rays), k * np.pi * (3 - np.sqrt(5))
+    local = np.stack([r * np.cos(phi), r * np.sin(phi), np.sqrt(1 - r**2)], 1)
+    out = np.zeros(len(points))
+    for i in np.nonzero(normals[:, 2] > 0.1)[0]:
+        n = normals[i]
+        x = np.cross([0.0, 1.0, 0.0], n)
+        x /= np.linalg.norm(x)
+        d = local @ np.stack([x, np.cross(n, x), n])
+        h = np.cross(d[:, None], e2[None])
+        det = np.einsum("tk,rtk->rt", e1, h)
+        det = np.where(np.abs(det) < 1e-14, 1e-14, det)
+        s = points[i] + n * 1e-5 - a
+        u = np.einsum("tk,rtk->rt", s, h) / det
+        q = np.cross(s, e1)
+        v = d @ q.T / det
+        t = np.einsum("tk,tk->t", e2, q)[None] / det
+        hit = (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (t < reach)
+        out[i] = 1 - hit.any(1).mean()
+    return out
+
+
+def eyeballs(eyes, radius, moves, face):
     """Deux globes avec leur cornée bombée ; ils suivent les blend shapes qui déplacent l'œil."""
     rings, turns = 40, 48
     limbus = LIMBUS / GLOBE
@@ -464,7 +493,8 @@ def eyeballs(eyes, radius, moves):
         count = len(local)
         parts.append({
             "points": local * radius + eye, "normals": n, "faces": quads,
-            "uv0": local[:, :2], "uv1": np.stack([np.full(count, float(eye[0] > 0)), local[:, 2]], 1),
+            "uv0": local[:, :2], "uv1": np.stack([np.full(count, float(eye[0] > 0)),
+                                                   openness(local * radius + eye, n, face)], 1),
             "tangents": np.concatenate([tangent, np.ones((count, 1))], 1), "head": np.ones(count),
             "morphs": {m: (np.tile(d[k], (count, 1)), np.zeros((count, 3))) for m, d in moves.items()},
         })
@@ -489,7 +519,8 @@ def main(data):
         path = OUT / f"tete/{name}.glb"
         Glb(path).save(path, name, [face, teeth(src, points, morphs), hairs], names, materials)
         print("  yeux", eyes.round(4).tolist())
-    points, morphs, *_ = head(src, shapes["tete_ovale"])
+    points, morphs, skin, masks = head(src, shapes["tete_ovale"])
+    face = take(points, morphs, skin, masks)
     eyes = src.eyes(points)
     radius = src.eye_radius(points)
     moves = {}
@@ -498,9 +529,10 @@ def main(data):
         if np.abs(shift).max() > 2e-5:
             moves[m] = shift
     print("rayon de l'œil", radius, "blend shapes suivis", list(moves))
+    balls = eyeballs(eyes, radius * 0.985, moves, face)
     for name in ("yeux_amande", "yeux_grands", "yeux_ronds"):
         path = OUT / f"yeux/{name}.glb"
-        Glb(path).save(path, name, [eyeballs(eyes, radius * 0.985, moves)], list(moves),
+        Glb(path).save(path, name, [balls], list(moves),
                        [nature("oeil", (1, 1, 1), 0.08)])
 
 

@@ -57,7 +57,16 @@ impl MaterialUniform {
         Self {
             base_color: m.base_color,
             emissive: [r, g, b, 0.0],
-            params: [average.metallic, average.roughness, textured, maps.ground],
+            params: [
+                average.metallic,
+                average.roughness,
+                textured,
+                // Un sol n'est pas vivant : la même place, en négatif, porte la nature.
+                match maps.nature {
+                    Nature::None => maps.ground,
+                    nature => -nature.code(),
+                },
+            ],
             factors: [
                 m.metallic,
                 m.roughness,
@@ -151,6 +160,10 @@ pub(super) struct GpuMesh {
     pub(super) skin: Option<wgpu::Buffer>,
     /// Tangentes et couleurs des sommets ; `None` : matière simple.
     pub(super) detail: Option<wgpu::Buffer>,
+    /// Peau, œil, poils ou dents (phase 193).
+    pub(super) living: bool,
+    /// Peau, où la lumière s'étale.
+    pub(super) skin_deep: bool,
     /// Dessiné avec les transparents (verre ou matière mélangée du modèle).
     pub(super) see_through: bool,
     /// Matière découpée par l'alpha de sa texture.
@@ -186,6 +199,8 @@ pub(super) struct GpuModel {
     /// Phase 105 : rang de dessin, tiré du nom du modèle et non de son ordre de chargement
     /// (voir [`Renderer3d::rank_models`]).
     pub(super) rank: u32,
+    /// Un maillage a de la peau, des yeux ou des cheveux (phase 193).
+    pub(super) living: bool,
     /// Carré de décor lointain fusionné (HLOD).
     pub(super) merged: bool,
     pub(super) origin: String,
@@ -765,6 +780,8 @@ impl RaySurfaces {
             material: mesh.material,
             skin: None,
             detail: detail_buffer(device, mesh),
+            living: maps.nature != Nature::None,
+            skin_deep: maps.nature == Nature::Skin,
             see_through,
             cut,
             open: mesh.is_open(),
@@ -778,6 +795,7 @@ impl RaySurfaces {
                 metallic: average.map_or(m.metallic, |a| a.metallic),
                 roughness: average.map_or(m.roughness, |a| a.roughness),
                 emissive: average.map_or(m.emissive, |a| a.emissive),
+                nature: maps.nature,
                 texture: m
                     .base_color_texture
                     .map(|i| self.uses.slot(i, MapRole::Color)),
@@ -1113,6 +1131,10 @@ impl Renderer3d {
         };
         let device = &gpu.device;
         self.detail_used |= model.meshes.iter().any(|m| !m.detail.is_empty());
+        self.living_used |= model
+            .materials
+            .iter()
+            .any(|m| m.maps.nature != Nature::None);
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
             return Err(RenderError::Model {
@@ -1239,6 +1261,7 @@ impl Renderer3d {
         }
         let every = meshes.iter().chain(lods.iter().flat_map(|l| &l.meshes));
         let gpu_model = GpuModel {
+            living: meshes.iter().any(|m| m.living),
             kinds: readiness::mesh_kinds(every),
             revision,
             // Carrés fusionnés : après tous les modèles du jeu.

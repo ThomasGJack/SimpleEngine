@@ -27,6 +27,7 @@ use super::ies::LightProfile;
 use super::lamp::{LAMP_WGSL, RayLamps};
 use super::light::DirectionalLight;
 use super::lighting::PointLight;
+use super::living::{LIVING_WGSL, LivingLook, Nature};
 use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings};
 use super::raytrace::SceneTlas;
@@ -105,6 +106,8 @@ pub(crate) struct MeshSurface {
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
+    /// Peau, œil, poils ou dents (phase 193).
+    pub nature: Nature,
     /// Image du modèle utilisée comme texture de couleur.
     pub texture: Option<usize>,
 }
@@ -171,6 +174,8 @@ pub(crate) struct SceneInstance<'a> {
     pub cut: bool,
     /// Matière vernie : « ultra » garde aussi son rendu ordinaire.
     pub coated: bool,
+    /// Aspect de la peau, des yeux et des cheveux (phase 193).
+    pub living: Option<LivingLook>,
     /// Rayon et centre de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
     pub center: Vec3,
@@ -382,6 +387,11 @@ fn trace_source(reuse: bool) -> String {
         .replacen("//#reuse", include_str!("reuse.wgsl"), 1)
         .replacen("//#kept", &format!("const REUSE: bool = {reuse};"), 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
+        .replacen(
+            "//#living",
+            &format!("{LIVING_WGSL}\n{}", include_str!("living_trace.wgsl")),
+            1,
+        )
 }
 
 /// Empreinte FNV-1a de mots de 32 bits.
@@ -757,6 +767,12 @@ impl ReferenceTracer {
                 .collect();
             trees[1] = lights.len() as f32;
             lights.extend(tree::build(&sources).0);
+        }
+        for (raw, look) in raw.iter_mut().zip(instances.iter().map(|i| i.living)) {
+            if let Some(look) = look {
+                raw.params[2] = lights.len() as f32;
+                lights.extend(look.rows());
+            }
         }
         if lights.is_empty() {
             lights.push([0.0; 4]);
@@ -1173,7 +1189,7 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
         tint: i.tint,
         base_color: s.base_color,
         emissive: [s.emissive[0], s.emissive[1], s.emissive[2], 0.0],
-        params: [s.metallic, s.roughness, 0.0, 0.0],
+        params: [s.metallic, s.roughness, 0.0, s.nature.code()],
         mesh: [
             vertices,
             indices,

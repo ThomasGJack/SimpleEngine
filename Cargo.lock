@@ -6579,6 +6579,7 @@ dependencies = [
  "se_astro",
  "se_color",
  "se_ecs",
+ "se_living",
  "se_physics",
  "se_shader",
  "se_sky",

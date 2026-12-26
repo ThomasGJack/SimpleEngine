@@ -221,18 +221,24 @@ fn eye_curves(nm: f32) -> [f32; 3] {
     ]
 }
 
-/// Part de lumière renvoyée par la peau à la longueur d'onde `nm` : l'épiderme filtre deux fois,
-/// le derme diffuse.
+/// Part de lumière renvoyée par la peau à la longueur d'onde `nm` : l'épiderme absorbe et diffuse
+/// un peu, le derme renvoie le reste.
 fn spectrum(nm: f32, melanin: f32, blood: f32) -> f32 {
-    // Épiderme de 0,06 mm : mélanosomes (Jacques), dans la part de volume `melanin`.
-    let melanosome = 6.6e10 * nm.powf(-3.33);
     let baseline = 0.0244 + 8.53 * (-(nm - 154.0) / 66.2).exp();
-    // La lumière diffuse traverse l'épiderme en biais : √3 fois son épaisseur.
-    let filter = (-2.0 * 1.732 * 0.06 * (melanin * melanosome + baseline)).exp();
-    // Derme : fibres de collagène, et `blood` part de sang.
     let scattering = 4.6 * (nm / 500.0).powf(-1.421);
+    // Derme : fibres de collagène, et `blood` part de sang.
     let absorption = blood * blood_absorption(nm) + baseline;
-    filter * dipole_reflectance(scattering / (scattering + absorption), 1.4)
+    let dermis = dipole_reflectance(scattering / (scattering + absorption), 1.4);
+    // Épiderme de 0,06 mm : mélanosomes (Jacques), dans la part de volume `melanin`. Lame de
+    // Kubelka et Munk : ce qu'elle renvoie seule garde une peau foncée brune, et non rouge.
+    let absorbed = melanin * 6.6e10 * nm.powf(-3.33) + baseline;
+    let (k, s) = (2.0 * absorbed, 0.75 * scattering);
+    let a = (s + k) / s;
+    let b = (a * a - 1.0).max(1e-9).sqrt();
+    let (sinh, cosh) = ((b * s * 0.06).sinh(), (b * s * 0.06).cosh());
+    let back = sinh / (a * sinh + b * cosh);
+    let through = b / (a * sinh + b * cosh);
+    back + through * through * dermis / (1.0 - back * dermis)
 }
 
 /// Teinte (RVB linéaire sous la lumière du jour) d'une peau de part de mélanosomes `melanin`
@@ -355,10 +361,16 @@ mod tests {
     #[test]
     fn la_melanine_fonce_et_le_sang_rougit() {
         let (fair, dark) = (tone(0.015, 0.02), tone(0.35, 0.02));
-        assert!(fair[0] > 0.5 && fair[0] > fair[1] && fair[1] > fair[2], "{fair:?}");
+        assert!(
+            fair[0] > 0.5 && fair[0] > fair[1] && fair[1] > fair[2],
+            "{fair:?}"
+        );
         assert!(dark[0] < 0.2 && dark[0] > dark[2], "{dark:?}");
         let flushed = tone(0.015, 0.06);
-        assert!(flushed[1] / flushed[0] < fair[1] / fair[0] * 0.9, "{flushed:?}");
+        assert!(
+            flushed[1] / flushed[0] < fair[1] / fair[0] * 0.9,
+            "{flushed:?}"
+        );
     }
 
     #[test]
@@ -368,7 +380,10 @@ mod tests {
             let (m2, b2) = composition(wanted);
             let got = tone(m2, b2);
             for k in 0..3 {
-                assert!((got[k] / wanted[k] - 1.0).abs() < 0.03, "{got:?} {wanted:?}");
+                assert!(
+                    (got[k] / wanted[k] - 1.0).abs() < 0.03,
+                    "{got:?} {wanted:?}"
+                );
             }
         }
     }

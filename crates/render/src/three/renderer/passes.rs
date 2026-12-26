@@ -891,6 +891,7 @@ impl Renderer3d {
                 samples: msaa,
                 layers_and_style: g.layers_and_style,
                 detail: false,
+                living: false,
             };
             let sets = |variant: PbrVariant| {
                 let rt = match (rt_group, &self.rt, g.shader) {
@@ -915,13 +916,19 @@ impl Renderer3d {
                 detail: true,
                 ..variant
             });
+            let living = sets(PbrVariant {
+                detail: true,
+                living: true,
+                ..variant
+            });
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
                 // Verre du modèle : avec les transparents, même si l'objet est opaque.
                 if !g.transparent && mesh.see_through != transparent {
                     continue;
                 }
                 let detail = mesh.detail.as_ref().filter(|_| detailed.is_some());
-                let Some((rt, set)) = detail.and(detailed).or(plain) else {
+                let alive = living.filter(|_| mesh.living);
+                let Some((rt, set)) = detail.and(alive.or(detailed)).or(plain) else {
                     continue;
                 };
                 if let Some(detail) = detail {

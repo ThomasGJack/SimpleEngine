@@ -1,0 +1,335 @@
+// Phase 193 — peau, yeux et cheveux dans la scène tramée. Le matériau et les lois viennent de
+// `living.wgsl`, communs avec l'image de référence.
+
+var<private> living_at: u32;
+
+fn living_row(row: u32) -> vec4<f32> {
+    return overrides[living_at + row];
+}
+
+// Quatre épaisseurs (m) de matière entre `p` et le soleil, lues autour du point dans la carte
+// d'ombre ; −1 : inconnues.
+fn sun_depths(p: vec3<f32>, spread: f32, pixel: vec2<f32>) -> vec4<f32> {
+    if lights.sun_dir.w < 0.5 {
+        return vec4<f32>(-1.0);
+    }
+    let count = i32(lights.main_cam_pos.w);
+    let dist = dot(p - lights.main_cam_pos.xyz, lights.main_cam_fwd.xyz);
+    var index = count;
+    for (var i = 0; i < count; i++) {
+        if dist < lights.cascade_far[i] {
+            index = i;
+            break;
+        }
+    }
+    if index >= count {
+        return vec4<f32>(-1.0);
+    }
+    let m = lights.cascade_vp[index];
+    let q = m * vec4<f32>(p, 1.0);
+    let uv = vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
+    let size = vec2<f32>(textureDimensions(shadow_map));
+    let range = 1.0 / max(length(vec3<f32>(m[0].z, m[1].z, m[2].z)), 1e-6);
+    // Avec des ombres par rayons, les personnages animés ont leurs cartes après les cascades.
+    let layer = index + select(0, count, rays_shade_sun() && lights.sun_dir.w > 1.5);
+    let around = clamp(spread / lights.cascade_texel[index], 0.5, 3.0);
+    let turn = interleaved(pixel) * 1.5707963;
+    let c = vec2<f32>(cos(turn), sin(turn)) * around;
+    var out = vec4<f32>(-1.0);
+    let steps = array<vec2<f32>, 4>(c, vec2<f32>(-c.y, c.x), -c, vec2<f32>(c.y, -c.x));
+    for (var k = 0; k < 4; k++) {
+        let at = clamp(vec2<i32>(uv * size + steps[k]), vec2<i32>(0), vec2<i32>(size) - 1);
+        // Dans une carte grossière, l'épaisseur n'est sûre qu'à un texel près : au loin, la lumière
+        // qui traverse s'efface d'elle-même.
+        out[k] = max((q.z - textureLoad(shadow_map, at, layer, 0)) * range, 0.0) + 1.5 * lights.cascade_texel[index];
+    }
+    return out;
+}
+
+fn interleaved(pixel: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(pixel), vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// La même chose pour une lampe à carte d'ombre.
+fn lamp_depth(index: i32, p: vec3<f32>) -> f32 {
+    let light = lights.points[index];
+    let d = p - light.pos_range.xyz;
+    let a = abs(d);
+    var face = 0;
+    if a.x >= a.y && a.x >= a.z {
+        face = select(1, 0, d.x > 0.0);
+    } else if a.y >= a.z {
+        face = select(3, 2, d.y > 0.0);
+    } else {
+        face = select(5, 4, d.z > 0.0);
+    }
+    let layer = i32(light.color_shadow.w) * 6 + face;
+    let m = lights.point_vp[layer];
+    let q = m * vec4<f32>(p, 1.0);
+    let uv = vec2<f32>(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5);
+    let size = vec2<f32>(textureDimensions(point_shadow_map));
+    let at = clamp(vec2<i32>(uv * size), vec2<i32>(0), vec2<i32>(size) - 1);
+    let seen = textureLoad(point_shadow_map, at, layer, 0);
+    // z = k + b / w : la profondeur dans l'axe revient de la matrice elle-même.
+    let forward = vec3<f32>(m[0].w, m[1].w, m[2].w);
+    let k = dot(vec3<f32>(m[0].z, m[1].z, m[2].z), forward) / max(dot(forward, forward), 1e-9);
+    let b = m[3].z - k * m[3].w;
+    let depth = b / min(seen - k, -1e-9);
+    // Comme pour le soleil : sûr à un texel près (une face couvre 90°).
+    return max((q.w - depth) * length(d) / max(q.w, 1e-4), 0.0) + 3.0 * q.w / size.x;
+}
+
+// L'épaisseur est mesurée depuis un point enfoncé d'autant sous la peau (m), puis complétée : juste
+// après la limite de l'ombre, une facette du maillage encore tournée vers la lumière donnait une
+// épaisseur nulle, et une bande claire en dents de scie.
+// Face à une lumière franche, ce n'est plus nécessaire.
+fn skin_inset(behind: f32) -> f32 {
+    return mix(0.002, 0.0002, smoothstep(0.05, 0.4, behind));
+}
+
+// Lumière qui traverse la peau depuis l'autre côté, prête à multiplier par la part renvoyée.
+fn skin_through(p: vec3<f32>, n: vec3<f32>, color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let spread = living_row(0u).rgb;
+    let l = normalize(-scene.light_dir.xyz);
+    var sum = vec3<f32>(0.0);
+    let behind = -dot(n, l);
+    if behind > 0.0 {
+        let inset = skin_inset(behind);
+        let t = sun_depths(p - n * inset, spread.r, pixel);
+        // Au-delà de 25 mm, plus rien ne passe.
+        if t.x >= 0.0 && min(min(t.x, t.y), min(t.z, t.w)) * behind < 0.025 {
+            // Épaisseur de face, et non le long du rayon : c'est elle qui compte dans une lame.
+            let d = t * behind + inset;
+            let through = living_through(d.x, spread, color) + living_through(d.y, spread, color)
+                + living_through(d.z, spread, color) + living_through(d.w, spread, color);
+            sum += through * (0.25 * behind) * scene.light_color.rgb * cloud_shadow(p);
+        }
+    }
+    for (var i = 0; i < i32(lights.shadow.z); i++) {
+        let light = lights.points[i];
+        if light.color_shadow.w < 0.0 {
+            continue;
+        }
+        let to = light.pos_range.xyz - p;
+        let d2 = dot(to, to);
+        let facing = -dot(n, to) / sqrt(max(d2, 1e-8));
+        if facing <= 0.0 || d2 >= light.pos_range.w * light.pos_range.w {
+            continue;
+        }
+        let inset = skin_inset(facing);
+        let depth = lamp_depth(i, p - n * inset) * facing + inset;
+        if depth < 0.025 {
+            sum += living_through(depth, spread, color) * light.color_shadow.rgb * (facing * light_falloff(d2, light.pos_range.w));
+        }
+    }
+    return sum;
+}
+
+struct LivingPoint {
+    s: Living,
+    nature: u32,
+    // Normale du maillage, du côté de l'œil.
+    n: vec3<f32>,
+};
+
+// Surface vivante sous le pixel. À appeler en flot de contrôle uniforme (dérivées).
+fn living_point(in: DetailOut, front: bool, v: vec3<f32>) -> LivingPoint {
+    let wx = dpdx(in.world_pos);
+    let wy = dpdy(in.world_pos);
+    let lx = dpdx(in.local_pos);
+    let ly = dpdy(in.local_pos);
+    let fine = max(length(lx), length(ly));
+    let eye_fine = max(length(dpdx(in.uv)), length(dpdy(in.uv)));
+    living_at = 7u * (in.material_index + 1u);
+    ray_start = 0.05;
+    var out: LivingPoint;
+    out.nature = u32(0.5 - material.params.w);
+    out.n = normalize(in.normal) * select(-1.0, 1.0, front);
+    let tint = in.tint.rgb * material.base_color.rgb;
+    switch out.nature {
+        case LIVING_EYE: {
+            out.s = living_eye(in.uv, in.uv1.x > 0.5, in.uv1.y, out.n, in.tangent.xyz, v, eye_fine);
+        }
+        case LIVING_TEETH: {
+            out.s = living_teeth(in.local_pos, fine);
+            out.s.normal = out.n;
+            out.s.inner = out.n;
+        }
+        default: {
+            var slope = vec3<f32>(0.0);
+            out.s = living_skin(tint, vec4<f32>(in.uv, in.uv1), in.local_pos, fine, &slope);
+            out.s.normal = living_bump(out.n, slope, wx, wy, lx, ly);
+            out.s.inner = out.n;
+        }
+    }
+    let facing = dot(out.s.normal, v);
+    if facing < 1e-3 {
+        out.s.normal = normalize(out.s.normal + v * (1e-3 - facing));
+    }
+    return out;
+}
+
+// Éclairement direct reçu et diffusé par `n` (soleil, lampes), par unité de couleur ; sert à la
+// scène et à l'étalement.
+fn living_received(in: DetailOut, n: vec3<f32>, v: vec3<f32>, roughness: f32, shadow: vec3<f32>, myriade_on: bool) -> vec3<f32> {
+    var m = living_view(vec3<f32>(1.0), 0.0, roughness, 1.0);
+    m.diffuse = vec3<f32>(1.0);
+    m.diffuse_albedo = vec3<f32>(1.0);
+    m.diffuse_scale = 1.0 / BRDF_PI;
+    let l = normalize(-scene.light_dir.xyz);
+    living_parts = vec2<f32>(1.0, 0.0);
+    var sum = brdf_eval(m, n, v, l).diffuse * shadow * scene.light_color.rgb;
+    sum += mapped_point_lights(in.world_pos, n, v, m, myriade_on, sum);
+    if myriade_on {
+        sum += myriade_shade(in.clip.xy, in.world_pos, n, v, m);
+    }
+    living_parts = vec2<f32>(1.0);
+    return sum;
+}
+
+fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
+    let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
+    let v = normalize(scene.camera_pos.xyz - in.world_pos);
+    let l = normalize(-scene.light_dir.xyz);
+    let myriade_on = myriade_active();
+    let at = living_point(in, front, v);
+    if at.nature == LIVING_HAIR {
+        return living_hair(in, at.n, v, l);
+    }
+    let s = at.s;
+    let n_dot_l = max(dot(at.n, l), dot(s.inner, l));
+    var shadow = vec3<f32>(0.0);
+    if n_dot_l > 0.0 {
+        shadow = sun_shadow_over(in.world_pos, at.n, max(n_dot_l, 0.0), in.clip.xy, footprint) * cloud_shadow(in.world_pos);
+    }
+    let m = living_view(s.color, s.f0, s.roughness, max(dot(s.normal, v), 1e-4));
+    // Diffus : la lumière reçue, puis la part que la surface laisse ressortir vers l'œil.
+    let out_share = s.color * (m.diffuse_scale * BRDF_PI);
+    var received = living_received(in, s.inner, v, s.roughness, shadow, myriade_on);
+    if at.nature == LIVING_SKIN && s.deep > 0.0 {
+        received += skin_through(in.world_pos, at.n, s.color, in.clip.xy) / BRDF_PI * s.deep;
+    }
+    let diffuse = received * out_share;
+    // Reflet du soleil et des lampes.
+    var bare = m;
+    bare.diffuse = vec3<f32>(0.0);
+    bare.diffuse_albedo = vec3<f32>(0.0);
+    living_parts = vec2<f32>(0.0, 1.0);
+    let sun_shine = brdf_eval(bare, s.normal, v, l).specular * shadow * scene.light_color.rgb;
+    var shine = sun_shine + mapped_point_lights(in.world_pos, s.normal, v, bare, myriade_on, diffuse);
+    if myriade_on {
+        shine += myriade_shade(in.clip.xy, in.world_pos, s.normal, v, bare);
+    }
+    var indirect = indirect_light(in.world_pos, s.normal, v, m, s.color, 0.0, s.roughness);
+    indirect.diffuse *= s.open;
+    indirect.env *= mix(s.open, 1.0, 0.3);
+    var direct = diffuse + shine;
+    let sunlight = min(brdf_eval(m, at.n, v, l).diffuse * shadow * scene.light_color.rgb + sun_shine, direct);
+    if s.film > 0.0 {
+        let film = max(s.film_roughness, 0.04);
+        living_parts = vec2<f32>(0.0, 1.0);
+        let vertex = plain_vertex(in);
+        let wet = varnished(vertex, s.normal, v, l, 1.0, s.film, film, shadow, direct, sunlight, s.normal, m, indirect);
+        living_parts = vec2<f32>(1.0);
+        return wet;
+    }
+    living_parts = vec2<f32>(1.0);
+    return scene_out_lit(direct, sunlight, 1.0, s.normal, m, indirect, 1.0);
+}
+
+// --- Cheveux ------------------------------------------------------------------------------------
+
+// Lumière d'une direction `l` sur la mèche, à travers les `depth` mètres de chevelure devant elle.
+fn hair_from(f: Fiber, x: vec3<f32>, y: vec3<f32>, z: vec3<f32>, h: f32, v: vec3<f32>, l: vec3<f32>, depth: f32) -> vec3<f32> {
+    let color = living_row(6u).rgb;
+    // Les cheveux traversés : la lumière qui les passe prend leur couleur et s'étale.
+    let crossed = max(depth, 0.0) * living_row(11u).z;
+    let kept = exp(-0.35 * crossed);
+    let tinted = pow(clamp(color, vec3<f32>(0.004), vec3<f32>(0.96)), vec3<f32>(0.16)) * 0.93;
+    let forward = pow(tinted, vec3<f32>(min(crossed, 60.0))) * (1.0 - kept);
+    let lobes = fiber_eval(f, x, y, z, h, v, l);
+    // Lumière renvoyée de cheveu en cheveu : plus elle vient de cheveux clairs, plus elle compte.
+    let sin_l = dot(l, x);
+    let around = sqrt(max(1.0 - sin_l * sin_l, 0.0)) / (LIVING_PI * LIVING_PI);
+    let bounced = color * around * (kept + forward);
+    return lobes * (kept + 0.5 * forward) + bounced * 1.6;
+}
+
+fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> FragmentOut {
+    let f = living_fiber();
+    let x = normalize(in.tangent.xyz);
+    let h = clamp(in.uv.x, -0.98, 0.98);
+    // Repère en travers : la place sur le ruban donne la place sur le cheveu, vue de l'œil.
+    var y = v - x * dot(v, x);
+    y = normalize(select(n, y, dot(y, y) > 1e-6));
+    let z = cross(x, y);
+    var sum = vec3<f32>(0.0);
+    let t = sun_depths(in.world_pos, 0.002, in.clip.xy);
+    let clouds = cloud_shadow(in.world_pos);
+    if t.x >= 0.0 {
+        for (var k = 0; k < 4; k++) {
+            sum += hair_from(f, x, y, z, h, v, l, t[k] - 0.0015) * 0.25;
+        }
+    } else {
+        sum = hair_from(f, x, y, z, h, v, l, 0.0) * sun_shadow_over(in.world_pos, n, 0.5, in.clip.xy, mat2x3<f32>());
+    }
+    let sunlight = sum * scene.light_color.rgb * clouds;
+    sum = sunlight;
+    for (var i = 0; i < i32(lights.shadow.z); i++) {
+        let light = lights.points[i];
+        let to = light.pos_range.xyz - in.world_pos;
+        let d2 = dot(to, to);
+        if d2 >= light.pos_range.w * light.pos_range.w {
+            continue;
+        }
+        var depth = 0.0;
+        if light.color_shadow.w >= 0.0 {
+            depth = lamp_depth(i, in.world_pos) - 0.0015;
+        }
+        sum += hair_from(f, x, y, z, h, v, to / sqrt(max(d2, 1e-8)), depth) * light.color_shadow.rgb * light_falloff(d2, light.pos_range.w);
+    }
+    // Lumière de partout : la chevelure renvoie sa couleur, par une normale entre la tête et l'œil.
+    let color = living_row(6u).rgb;
+    let turned = normalize(n + y);
+    let m = living_view(color, 0.046, 0.45, max(dot(turned, v), 1e-3));
+    var indirect = indirect_light(in.world_pos, turned, v, m, color, 0.0, 0.45);
+    indirect.env *= 0.5;
+    let shown = clamp(in.uv.y, 0.0, 1.0);
+    indirect.diffuse *= 0.45 + 0.55 * shown;
+    return scene_out_lit(sum, min(sunlight, sum), 1.0, turned, m, indirect, 1.0);
+}
+
+// --- Étalement sous la peau -----------------------------------------------------------------------
+
+struct SkinLight {
+    // Lumière diffuse entrée dans la peau ; w : 1 sur la peau.
+    @location(0) light: vec4<f32>,
+    // Couleur × part qui ressort vers l'œil ; w : 1.
+    @location(1) share: vec4<f32>,
+};
+
+// Ne garde que ce que `fs_skin_spread` redistribue : la lumière directe de la peau proche.
+@fragment
+fn fs_skin_light(in: DetailOut, @builtin(front_facing) front: bool) -> SkinLight {
+    let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
+    let v = normalize(scene.camera_pos.xyz - in.world_pos);
+    let l = normalize(-scene.light_dir.xyz);
+    let at = living_point(in, front, v);
+    let myriade_on = myriade_active();
+    let n_dot_l = dot(at.n, l);
+    var shadow = vec3<f32>(0.0);
+    if n_dot_l > 0.0 {
+        shadow = sun_shadow_over(in.world_pos, at.n, n_dot_l, in.clip.xy, footprint) * cloud_shadow(in.world_pos);
+    }
+    var received = living_received(in, at.s.inner, v, at.s.roughness, shadow, myriade_on);
+    if at.nature != LIVING_SKIN || at.s.deep < 0.5 {
+        discard;
+    }
+    received += skin_through(in.world_pos, at.n, at.s.color, in.clip.xy) / BRDF_PI;
+    let m = living_view(at.s.color, at.s.f0, at.s.roughness, max(dot(at.s.normal, v), 1e-4));
+    var under = 1.0;
+    if at.s.film > 0.0 {
+        under -= living_view(vec3<f32>(0.0), BRDF_DIELECTRIC_F0, at.s.film_roughness, max(dot(at.s.normal, v), 1e-4)).specular_albedo.x * at.s.film;
+    }
+    return SkinLight(vec4<f32>(received, 1.0), vec4<f32>(at.s.color * (m.diffuse_scale * BRDF_PI * under), 1.0));
+}
