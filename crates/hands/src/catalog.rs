@@ -220,7 +220,7 @@ pub fn things() -> Vec<Thing> {
         "bouteille d'eau",
         Grip::LargeWrap,
         1.05,
-        "polyethylene",
+        "hdpe",
         [0.35, 0.6, 0.75],
         lathe(
             &[
@@ -246,7 +246,7 @@ pub fn things() -> Vec<Thing> {
         "poignée",
         Grip::MediumWrap,
         0.6,
-        "aluminium",
+        "aluminium_alloy",
         steel,
         lying(cylinder(0.018, 0.30)),
     );
@@ -254,7 +254,7 @@ pub fn things() -> Vec<Thing> {
         "tournevis",
         Grip::SmallWrap,
         0.12,
-        "polyethylene",
+        "hdpe",
         [0.75, 0.2, 0.12],
         lying(lathe(
             &[
@@ -288,7 +288,7 @@ pub fn things() -> Vec<Thing> {
         "marteau",
         Grip::Hammer,
         0.55,
-        "oak",
+        "wood_oak_white_white",
         wood,
         join([
             lying(moved(cylinder(0.014, 0.30), Vec3::ZERO)),
@@ -299,7 +299,7 @@ pub fn things() -> Vec<Thing> {
         "valise",
         Grip::Hook,
         9.0,
-        "polyethylene",
+        "hdpe",
         [0.2, 0.25, 0.35],
         join([
             slab(0.45, 0.34, 0.16),
@@ -323,7 +323,7 @@ pub fn things() -> Vec<Thing> {
         "plateau",
         Grip::Tray,
         0.7,
-        "oak",
+        "wood_oak_white_white",
         wood,
         slab(0.40, 0.014, 0.28),
     );
@@ -342,7 +342,7 @@ pub fn things() -> Vec<Thing> {
         "tube court",
         Grip::Ring,
         0.05,
-        "polyethylene",
+        "hdpe",
         [0.9, 0.5, 0.2],
         cylinder(0.023, 0.028),
     );
@@ -350,7 +350,7 @@ pub fn things() -> Vec<Thing> {
         "balle de ping-pong",
         Grip::ThreeFingerSphere,
         0.0027,
-        "polyethylene",
+        "hdpe",
         [0.95, 0.95, 0.9],
         ball(0.020),
     );
@@ -445,7 +445,7 @@ pub fn things() -> Vec<Thing> {
         "carte bancaire",
         Grip::Key,
         0.005,
-        "polyethylene",
+        "hdpe",
         [0.15, 0.3, 0.6],
         slab(0.0856, 0.0008, 0.054),
     );
@@ -453,7 +453,7 @@ pub fn things() -> Vec<Thing> {
         "baguettes",
         Grip::Chopsticks,
         0.02,
-        "oak",
+        "wood_oak_white_white",
         wood,
         lying(lathe(
             &[(0.0, 0.0), (0.0025, 0.0), (0.005, 0.23), (0.0, 0.23)],
@@ -514,7 +514,7 @@ pub fn things() -> Vec<Thing> {
         "dé à jouer",
         Grip::Tripod,
         0.005,
-        "polyethylene",
+        "hdpe",
         [0.93, 0.9, 0.85],
         slab(0.018, 0.018, 0.018),
     );
@@ -522,7 +522,7 @@ pub fn things() -> Vec<Thing> {
         "gros dé",
         Grip::Quadpod,
         0.03,
-        "oak",
+        "wood_oak_white_white",
         wood,
         slab(0.032, 0.032, 0.032),
     );
@@ -530,7 +530,7 @@ pub fn things() -> Vec<Thing> {
         "flûte",
         Grip::Fingertips,
         0.12,
-        "oak",
+        "wood_oak_white_white",
         wood,
         lying(cylinder(0.0095, 0.33)),
     );
@@ -538,7 +538,7 @@ pub fn things() -> Vec<Thing> {
         "bol",
         Grip::PrecisionDisk,
         0.2,
-        "oak",
+        "wood_oak_white_white",
         wood,
         cup(0.030, 0.048, 0.045, 0.003),
     );
@@ -546,7 +546,7 @@ pub fn things() -> Vec<Thing> {
         "stylo",
         Grip::Pen,
         0.011,
-        "polyethylene",
+        "hdpe",
         [0.1, 0.2, 0.6],
         lying(lathe(
             &[

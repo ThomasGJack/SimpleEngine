@@ -104,6 +104,22 @@ impl Mesh {
         Self::new(out)
     }
 
+    /// Volume (m³). Une surface ouverte donne celui de ses parois, en gros.
+    #[must_use]
+    pub fn volume(&self) -> f32 {
+        let (low, high) = self.bounds();
+        let center = low.midpoint(high);
+        let sum: f32 = self
+            .triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|p| p - center);
+                a.dot(b.cross(c)) / 6.0
+            })
+            .sum();
+        sum.abs()
+    }
+
     /// Triangles, dans l'ordre de l'arbre.
     #[must_use]
     pub fn triangles(&self) -> &[[Vec3; 3]] {

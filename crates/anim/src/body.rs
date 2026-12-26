@@ -39,6 +39,8 @@ pub const BONE_ALIASES: [&str; 5] = ["main_droite", "main_gauche", "tete", "tors
 
 /// Pulsation du ressort des mains (rad/s) : geste fini en un tiers de seconde.
 const HAND_OMEGA: f32 = 14.0;
+/// Pulsation du ressort qui baisse le corps (rad/s).
+const STOOP_OMEGA: f32 = 7.0;
 /// Pulsation du ressort du regard (rad/s).
 const GAZE_OMEGA: f32 = 9.0;
 /// Pulsation du ressort des doigts (rad/s) : une main se ferme en un cinquième de seconde.
@@ -118,6 +120,8 @@ pub struct BodyState {
     pitch: Spring,
     gaze: Spring,
     lost: bool,
+    /// De combien le corps se baisse, 0 à 1 ([`crate::stoop`]).
+    stoop: Spring,
 }
 
 /// Bras d'un squelette et repère de sa main.
@@ -379,6 +383,7 @@ pub(crate) fn step_body(world: &mut World, dt: f32, authority: bool) {
             && clasps == [None, None]
             && look.is_none()
             && idle(state.gaze)
+            && idle(state.stoop)
             && state.hands.iter().all(|h| idle(h.weight) && idle(h.clasp));
         if done {
             world.entity_mut(entity).remove::<BodyState>();
@@ -428,6 +433,9 @@ fn advance_body(
         .get::<crate::ActiveRagdoll>()
         .is_some_and(crate::ActiveRagdoll::drives_pose);
 
+    let bend = crate::stoop::Stoop::of(&skeleton, &rig, &globals, &root);
+    let scale = root.transform_vector3(Vec3::X).length().max(1e-6);
+    let mut stoop = 0.0f32;
     for (i, hand) in state.hands.iter_mut().enumerate() {
         let before = hand_goal(world, hand, None, origin);
         if let Some(target) = wanted[i] {
@@ -465,8 +473,15 @@ fn advance_body(
                 ) else {
                     return false;
                 };
-                let scale = root.transform_vector3(Vec3::X).length();
-                let to = goal.at - shoulder;
+                // Pour une prise calculée, le corps se baisse autant qu'il faut.
+                let low = bend.filter(|_| goal.turn.is_some()).map_or(shoulder, |bend| {
+                    let at = inverse.transform_point3(shoulder);
+                    let wanted = inverse.transform_point3(goal.at);
+                    let part = bend.needed(at, wanted, 0.97 * (arm.length + arm.palm), scale);
+                    stoop = stoop.max(part);
+                    root.transform_point3(bend.moved(at, part, scale))
+                });
+                let to = goal.at - low;
                 // Une main posée lâche un peu plus loin qu'elle n'attrape.
                 let slack = if hand.weight.goal > 0.0 { 0.14 } else { 0.10 };
                 let side = inverse.transform_vector3(to).x * arm.side;
@@ -502,6 +517,9 @@ fn advance_body(
             *spring = spring.after(FINGER_OMEGA, dt);
         }
     }
+
+    state.stoop.goal = if limp { 0.0 } else { stoop };
+    state.stoop = state.stoop.after(STOOP_OMEGA, dt);
 
     let head = rig
         .head
@@ -555,6 +573,12 @@ pub(crate) fn apply_body(
     let gaze = state.gaze.after(GAZE_OMEGA, extra).value.clamp(0.0, 1.0);
     let yaw = state.yaw.after(GAZE_OMEGA, extra).value;
     let pitch = state.pitch.after(GAZE_OMEGA, extra).value;
+
+    // 0. Le corps se baisse vers ce qui est au sol.
+    let stoop = state.stoop.after(STOOP_OMEGA, extra).value.clamp(0.0, 1.0);
+    if stoop > 1e-3 {
+        crate::stoop::apply(skeleton, pose, root, &rig, stoop);
+    }
 
     // 1. Buste : il accompagne le regard, puis se penche si un objet est un peu trop loin.
     if let Some(torso) = rig.torso {
@@ -763,6 +787,51 @@ fn shoulder_excess(skeleton: &Skeleton, rest: &[Mat4], pose: &LocalPose, arm: &A
             limits,
         }
         .excess()
+    })
+}
+
+/// Une main d'un personnage telle qu'elle est maintenant, dans le repère du personnage (m, sans
+/// son échelle).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HandPlace {
+    /// Creux de la paume.
+    pub palm: Vec3,
+    /// Orientation de la main ([`BoneSocket`]).
+    pub turn: Quat,
+    /// Épaule du corps debout, même s'il est baissé.
+    pub shoulder: Vec3,
+    /// Longueur du bras jusqu'au creux de la paume.
+    pub reach: f32,
+    /// Échelle du personnage.
+    pub scale: f32,
+    /// Part de la main dans son but, 0 (animation) à 1.
+    pub weight: f32,
+    /// Distance entre la paume et son but.
+    pub off: f32,
+}
+
+/// Où en est la main droite ou gauche de `entity`.
+#[must_use]
+pub fn hand_place(world: &World, entity: Entity, right: bool) -> Option<HandPlace> {
+    let pose = evaluate_entity(world, entity, 0.0, None)?;
+    let rig = Rig::new(&pose.skeleton);
+    let index = usize::from(!right);
+    let arm = rig.arms[index]?;
+    let name = BONE_ALIASES[index];
+    let (at, axes) = rig.socket(&pose.skeleton, &pose.globals, name)?;
+    let facing = rotation(&pose.root).inverse();
+    let own = |p: Vec3| facing * (p - position(&pose.root));
+    let state = world.get::<BodyState>(entity).map(|s| s.hands[index]);
+    let goal = state.and_then(|s| hand_goal(world, &s, None, pose.origin));
+    let scale = pose.root.transform_vector3(Vec3::X).length();
+    Some(HandPlace {
+        palm: own(at),
+        turn: facing * axes,
+        shoulder: own(position(&(pose.root * *rig.rest.get(arm.chain[0])?))),
+        reach: (arm.length + arm.palm) * scale,
+        scale,
+        weight: state.map_or(0.0, |s| s.weight.value),
+        off: goal.map_or(0.0, |g| g.at.distance(at)),
     })
 }
 

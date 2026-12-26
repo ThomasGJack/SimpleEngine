@@ -52,6 +52,8 @@ struct Space3d<'a> {
     /// Point du monde d'où sont mesurées les positions.
     origin: rp::Vector,
     exclude: Option<Entity>,
+    /// Ce que le personnage porte ne l'arrête pas.
+    families: Option<&'a crate::family::Families>,
 }
 
 impl Space3d<'_> {
@@ -62,7 +64,10 @@ impl Space3d<'_> {
             let me = CollisionMask::ALL.groups(CollisionLayer::Character);
             layers.contains(layer_of(c))
                 && groups.filter.intersects(me.memberships)
-                && self.exclude != Some(owner(c))
+                && self.exclude.is_none_or(|e| {
+                    let other = owner(c);
+                    e != other && !self.families.is_some_and(|f| f.same(e, other))
+                })
         };
         run(rp::QueryFilter::default()
             .exclude_sensors()
@@ -209,6 +214,7 @@ impl Physics3d {
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude,
+            families: Some(&self.families),
         };
         step(&space, config, feet, state, input, dt, false)
     }
@@ -233,6 +239,7 @@ impl Physics3d {
             world: self.rapier(),
             origin: exact(origin),
             exclude,
+            families: Some(&self.families),
         };
         let feet = (feet - origin).as_vec3();
         let mut out = step(&space, config, feet, state, input, dt, false);
@@ -284,6 +291,7 @@ impl Physics3d {
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude: None,
+            families: None,
         };
         let raised = Vec3::Y * config.step_height;
         let mut capsule = config.capsule(false);
@@ -337,6 +345,7 @@ impl Physics3d {
             world: self.rapier(),
             origin: exact(origin),
             exclude: None,
+            families: None,
         };
         let capsule = config.capsule(false);
         let down = |from: Vec3| {

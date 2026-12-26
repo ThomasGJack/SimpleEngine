@@ -842,7 +842,7 @@ pub struct Physics3d {
     /// Durée du tick en cours (s).
     tick_dt: f32,
     /// Objets attachés les uns aux autres.
-    families: Families,
+    pub(crate) families: Families,
     /// Vrais matériaux des objets (phase 116).
     pairs: Pairs,
     /// Articulations (phase 116).

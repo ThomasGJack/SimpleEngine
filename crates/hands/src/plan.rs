@@ -10,6 +10,7 @@
 use glam::{Affine3A, Mat3, Quat, Vec3};
 use se_anim::fingers::{Bead, HandShape, Posture};
 use se_ecs::Grip;
+use serde::{Deserialize, Serialize};
 
 use crate::choice::{Need, wishes};
 use crate::mesh::Mesh;
@@ -24,13 +25,15 @@ const TOUCH: f32 = 0.0004;
 pub const VISIBLE_GAP: f32 = 0.003;
 /// Écartement en plus quand la main s'ouvre pour prendre (m).
 const OPENING: f32 = 0.022;
-/// Prises gardées par objet et par main.
+/// Prises gardées par objet et par main, dont la moitié au plus d'une même famille.
 const KEPT: usize = 24;
+/// Prises d'une famille à partir desquelles les moins bonnes ne sont plus essayées.
+const ENOUGH: usize = 6;
 /// Prises essayées au plus par objet et par main.
 const TRIED: usize = 72;
 
 /// Contact d'une main sur l'objet, dans le repère de la main.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Touch {
     /// Doigt, du pouce (0) à l'auriculaire (4) ; 5 : la paume.
     pub digit: usize,
@@ -74,14 +77,55 @@ pub struct Item {
     pub survey: Survey,
     /// Ce que l'on sait de lui.
     pub need: Need,
+    /// Axes autour desquels l'objet est rond (centre et direction) : une prise y vaut sous tous
+    /// les angles.
+    pub axes: Vec<(Vec3, Vec3)>,
 }
+
+/// Axes autour desquels l'objet se ressemble, à un millimètre près.
+fn round_axes(mesh: &Mesh, survey: &Survey) -> Vec<(Vec3, Vec3)> {
+    let (low, high) = mesh.bounds();
+    let points: Vec<Vec3> = {
+        let all = mesh.triangles();
+        let step = (all.len() / 60).max(1);
+        all.iter().step_by(step).flatten().copied().collect()
+    };
+    let within = (0.012 * (high - low).max_element()).clamp(0.0005, 0.003);
+    let mut found: Vec<(Vec3, Vec3)> = Vec::new();
+    let boxed = low.midpoint(high);
+    let own = [Vec3::Y, Vec3::X, Vec3::Z].map(|a| (boxed, a));
+    let measured = survey.axes.map(|a| (survey.center, a));
+    for (center, axis) in own.into_iter().chain(measured) {
+        if found.iter().any(|f| f.1.dot(axis).abs() > 0.99) {
+            continue;
+        }
+        let same = [0.61f32, 1.57, 2.9].into_iter().all(|angle| {
+            let turn = Quat::from_axis_angle(axis, angle);
+            points.iter().all(|p| {
+                let at = center + turn * (*p - center);
+                mesh.distance(at, 2.0 * within) < within
+            })
+        });
+        if same {
+            found.push((center, axis));
+        }
+    }
+    found
+}
+
 
 impl Item {
     /// Étudie un objet.
     #[must_use]
     pub fn new(mesh: Mesh, need: Need) -> Self {
         let survey = survey(&mesh);
-        Self { mesh, survey, need }
+        let axes = round_axes(&mesh, &survey);
+        Self {
+            mesh,
+            survey,
+            need,
+            axes,
+        }
     }
 }
 
@@ -138,6 +182,31 @@ impl Search {
         }
         // Les plus prometteuses d'abord, sans qu'une seule famille prenne toute la place.
         poses.sort_by(|a, b| a.prior.total_cmp(&b.prior).then(a.index.cmp(&b.index)));
+        // Autour d'un objet rond, deux présentations qui se déduisent l'une de l'autre n'en
+        // font qu'une.
+        for (center, axis) in &item.axes {
+            let mut seen: Vec<(Grip, Vec3, Quat)> = Vec::new();
+            let side = axis.any_orthonormal_vector();
+            poses.retain(|p| {
+                let from = Vec3::from(p.place.translation) - *center;
+                let out = from.reject_from_normalized(*axis).normalize_or(side);
+                let back = Quat::from_mat3(&Mat3::from_cols(out, *axis, out.cross(*axis))).inverse();
+                let own = (
+                    p.grip,
+                    back * from,
+                    back * Quat::from_mat3a(&p.place.matrix3),
+                );
+                let same = seen.iter().any(|s| {
+                    s.0 == own.0
+                        && s.1.distance(own.1) < 0.006
+                        && s.2.angle_between(own.2) < 0.14
+                });
+                if !same {
+                    seen.push(own);
+                }
+                !same
+            });
+        }
         let mut used: Vec<(Grip, usize)> = Vec::new();
         poses.retain(|p| {
             let at = used.iter().position(|u| u.0 == p.grip).unwrap_or_else(|| {
@@ -163,17 +232,24 @@ impl Search {
                 return true;
             };
             self.next += 1;
-            // Rien de ce qui reste ne peut battre ce que l'on tient déjà.
-            if self.found.len() >= KEPT / 2 && self.found[0].cost + 0.3 < pose.prior {
-                self.next = self.poses.len();
-                return true;
+            // Assez de prises de cette famille, et celle-ci ne peut pas les battre. Les autres
+            // familles restent : contre une table ou dans une autre main, la meilleure change.
+            let mut same = self.found.iter().filter(|p| p.grip == pose.grip);
+            let best = same.clone().map(|p| p.cost).fold(f32::INFINITY, f32::min);
+            if same.nth(ENOUGH - 1).is_some() && best + 0.3 < pose.prior {
+                continue;
             }
             let width = opening_width(pose.grip, pose.site.width);
             let open = opening(&mut self.openings, pose.grip, shape, width);
             if let Some(plan) = grasp(item, shape, &pose, &open) {
                 let at = self.found.partition_point(|p| p.cost <= plan.cost);
                 self.found.insert(at, plan);
-                self.found.truncate(KEPT);
+                let of = |p: &Plan| p.grip == pose.grip;
+                if self.found.iter().filter(|p| of(p)).count() > KEPT / 2
+                    && let Some(worst) = self.found.iter().rposition(of)
+                {
+                    self.found.remove(worst);
+                }
             }
         }
         self.next >= self.poses.len()
@@ -182,7 +258,9 @@ impl Search {
     /// Prises trouvées, la meilleure d'abord.
     #[must_use]
     pub fn plans(self) -> Vec<Plan> {
-        self.found
+        let mut found = self.found;
+        found.truncate(2 * KEPT);
+        found
     }
 }
 

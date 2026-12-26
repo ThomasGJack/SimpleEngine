@@ -3,15 +3,23 @@
 //!
 //! Aucun point d'attache à placer : la forme du modèle, sa masse et son nom suffisent.
 
+pub mod act;
 pub mod catalog;
 pub mod choice;
+pub mod force;
+pub mod live;
 pub mod mesh;
 pub mod plan;
 pub mod poles;
+mod rank;
 pub mod sites;
 pub mod skin;
+pub mod study;
 
+pub use act::{HandEvents, hands_step, install_hands, register_hands};
 pub use choice::Need;
+pub use live::{Act, HANDS, HandEvent, Hands, Hold, Order, Side, Step, What, Work};
 pub use mesh::Mesh;
 pub use plan::{Item, Plan, Search, Touch, plans};
 pub use skin::HandSkin;
+pub use study::BuiltinShapes;
