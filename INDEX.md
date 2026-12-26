@@ -2093,7 +2093,7 @@ Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/ned
 |---|---|---|---|
 | `shape` | `crates/cloth/src/living/shape.rs` | `Shape`, `Mesh`, `Cut`, `sheet` | Patron : maillages de plus en plus fins, chaîne et trame, lots sans sommet commun |
 | `cpu` | `crates/cloth/src/living/cpu.rs` | `Loom` (référence), `Piece`, `Breeze` (air relatif), `Pose`, `STEP` | Calcul de référence sur processeur |
-| `gpu` | `crates/cloth/src/living/gpu.rs`, `loom.wgsl` | `GpuLoom` (`add`, `remove`, `frame`, `read`, `speeds`, `gpu_ms`, `profile`, `costs`), `Drive`, `Output`, `OutfitId`, `StageCost` | Les mêmes étapes sur la carte graphique, écrites dans le tampon de sommets du rendu |
+| `gpu` | `crates/cloth/src/living/gpu.rs`, `loom.wgsl` | `GpuLoom` (`add`, `remove`, `frame`, `read`, `speeds`, `gpu_ms`, `profile`, `costs`, `leave_out`), `Drive`, `Output`, `OutfitId`, `StageCost` | Les mêmes étapes sur la carte graphique, écrites dans le tampon de sommets du rendu |
 | `body` | `crates/cloth/src/living/body.rs` | `Body`, `nearest` | Peau de contact, triangles réels |
 | `tailor` | `crates/cloth/src/living/tailor.rs` | `Mannequin`, `tailor`, `Fitting`, `DRESSING` | Taille une tenue sur un corps, et la lui enfile |
 | `wear`, `trial` | `crates/cloth/src/living/` | `Wear`, `Runner` (`reference`, `run`), `Measures`, `flag`, `Flag` | Pièce portée ; coureur et drapeau de référence, et leurs mesures |

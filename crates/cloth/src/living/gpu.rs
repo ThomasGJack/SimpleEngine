@@ -9,8 +9,8 @@ use glam::{Mat4, Vec3};
 use se_render::{GpuContext, GpuTimer};
 
 use super::cpu::{
-    APART, CELL, CREASE, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, SPREAD,
-    WAKE, WAKE_REACH, bend_limit, neighbours,
+    APART, CELL, CREASE, DEEPEST, EDGE, FACING, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST,
+    SLACK, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -20,7 +20,7 @@ const GROUPS_WIDE: u32 = 1024;
 /// Mots d'une fiche.
 const RECORD: usize = 77;
 /// Mots de la description d'un niveau.
-const MESH: usize = 18;
+const MESH: usize = 19;
 /// Finesses décrites dans une fiche.
 const LEVELS: usize = 4;
 /// Régions de l'état d'une pièce, d'un corps, et de ses triangles suivis.
@@ -166,6 +166,7 @@ struct BodyAt {
     seeds: u32,
     rest: u32,
     skin: u32,
+    across: u32,
 }
 
 /// Données fixes, partagées par tous ceux qui portent la même chose.
@@ -199,6 +200,17 @@ fn spans(shape: &Shape, mesh: &super::shape::Mesh) -> Vec<u32> {
             ([a, b, c].into_iter()).chain(numbers.into_iter().chain(soft).map(f32::to_bits))
         })
         .collect()
+}
+
+/// Triangles voisins de chaque triangle, chacun suivi de ses coins : une lecture de moins à attendre.
+fn ring_corners(
+    rings: &super::Links,
+    corners: impl Fn(u32) -> [u32; 3],
+) -> impl Iterator<Item = u32> {
+    rings.items.iter().flat_map(move |f| {
+        let [a, b, c] = corners(*f);
+        [*f, a, b, c]
+    })
 }
 
 fn key<T>(of: &Arc<T>) -> usize {
@@ -263,7 +275,9 @@ impl Fixed {
                 self.push(mesh.bends.items.iter().copied()),
                 self.floats(mesh.stiffness.iter().copied()),
                 self.push(mesh.rings.start.iter().copied()),
-                self.push(mesh.rings.items.iter().copied()),
+                self.push(ring_corners(&mesh.rings, |f| {
+                    mesh.panels[f as usize].corners
+                })),
                 self.push(mesh.border.iter().map(|b| u32::from(*b))),
                 self.floats(mesh.area.iter().copied()),
                 mesh.edge.to_bits(),
@@ -276,8 +290,9 @@ impl Fixed {
                 mesh.batches.len() as u32 - 1,
                 self.push(fans),
                 self.push(spans),
+                self.push(mesh.across.iter().flatten().copied()),
             ];
-            const { assert!(MESH == 18) };
+            const { assert!(MESH == 19) };
             at.meshes[level] = self.push(head);
         }
         self.shapes.insert(key(shape), (Arc::clone(shape), at));
@@ -291,7 +306,7 @@ impl Fixed {
         let at = BodyAt {
             faces: self.push(body.faces.iter().flatten().copied()),
             ring_start: self.push(body.rings.start.iter().copied()),
-            rings: self.push(body.rings.items.iter().copied()),
+            rings: self.push(ring_corners(&body.rings, |f| body.faces[f as usize])),
             open: self.push(body.open.iter().map(|o| u32::from(*o))),
             seeds: self.push(body.seeds.iter().flatten().copied()),
             rest: self.floats(
@@ -299,6 +314,7 @@ impl Fixed {
                     .flat_map(|(p, n)| [p.x, p.y, p.z, n.x, n.y, n.z]),
             ),
             skin: self.influences(&body.skin),
+            across: self.push(body.across.iter().flatten().copied()),
         };
         self.bodies.insert(key(body), (Arc::clone(body), at));
         at
@@ -386,10 +402,11 @@ enum Stage {
     Tighten,
     TightenNear,
     HoldApart,
+    Lay,
     Show,
 }
 
-const STAGES: [(Stage, &str); 12] = [
+const STAGES: [(Stage, &str); 13] = [
     (Stage::PoseBody, "pose_body"),
     (Stage::PosePiece, "pose_piece"),
     (Stage::Refine, "refine"),
@@ -401,6 +418,7 @@ const STAGES: [(Stage, &str); 12] = [
     (Stage::Tighten, "tighten"),
     (Stage::TightenNear, "tighten_near"),
     (Stage::HoldApart, "hold_apart"),
+    (Stage::Lay, "lay"),
     (Stage::Show, "show"),
 ];
 
@@ -471,6 +489,7 @@ type Speeds = Arc<Mutex<HashMap<OutfitId, Vec<f32>>>>;
 /// Calcul de tous les tissus d'un moteur de rendu.
 pub struct GpuLoom {
     layout0: wgpu::BindGroupLayout,
+    layout_shown: wgpu::BindGroupLayout,
     layout1: wgpu::BindGroupLayout,
     pipelines: Vec<wgpu::ComputePipeline>,
     fixed: Fixed,
@@ -489,6 +508,8 @@ pub struct GpuLoom {
     reading: Arc<std::sync::atomic::AtomicU32>,
     /// Temps de chaque étape, quand on le demande.
     costs: Option<Vec<StageCost>>,
+    /// Étapes sautées, pour savoir ce qu'elles coûtent.
+    left_out: Vec<String>,
 }
 
 /// Sommets qu'un groupe garde dans sa mémoire.
@@ -511,6 +532,7 @@ fn constants(near: u32) -> String {
         ("FACING", FACING),
         ("PART", PART),
         ("CREASE", CREASE),
+        ("EDGE", EDGE),
         ("SPREAD", SPREAD),
         ("DEEPEST", DEEPEST),
         ("BUCKLED", BUCKLED),
@@ -520,6 +542,7 @@ fn constants(near: u32) -> String {
         let _ = writeln!(out, "const {name}: f32 = {value:?};");
     }
     let _ = writeln!(out, "const GROUPS_WIDE: u32 = {GROUPS_WIDE}u;");
+    let _ = writeln!(out, "const SEARCH: u32 = {SEARCH}u;");
     let _ = writeln!(out, "const NEAR: u32 = {near}u;");
     out
 }
@@ -563,6 +586,16 @@ impl GpuLoom {
                 storage(7, true),
             ],
         });
+        let layout_shown = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_cloth.shown"),
+            entries: &[
+                entry(0, wgpu::BufferBindingType::Uniform, true),
+                storage(1, true),
+                storage(2, true),
+                storage(3, true),
+                storage(4, true),
+            ],
+        });
         let layout1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_cloth.loom1"),
             entries: &[storage(0, false)],
@@ -579,7 +612,7 @@ impl GpuLoom {
             }),
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_cloth.loom_show"),
-                bind_group_layouts: &[Some(&layout0), Some(&layout1)],
+                bind_group_layouts: &[Some(&layout_shown), Some(&layout1)],
                 immediate_size: 0,
             }),
         ];
@@ -610,6 +643,7 @@ impl GpuLoom {
         let storage = wgpu::BufferUsages::STORAGE;
         Self {
             layout0,
+            layout_shown,
             layout1,
             pipelines,
             fixed: Fixed::default(),
@@ -630,6 +664,7 @@ impl GpuLoom {
             speeds: Speeds::default(),
             reading: Arc::default(),
             costs: None,
+            left_out: Vec::new(),
         }
     }
 
@@ -816,6 +851,12 @@ impl GpuLoom {
         }
     }
 
+    /// Saute les étapes de ces noms jusqu'au prochain appel. Bancs : l'horodatage de chaque étape ne
+    /// dit pas toujours vrai, le temps qu'une image gagne sans elle, si.
+    pub fn leave_out(&mut self, stages: &[&str]) {
+        self.left_out = stages.iter().map(|s| (*s).to_string()).collect();
+    }
+
     /// Relève désormais le temps de chaque étape. Bancs : chaque image attend la carte.
     pub fn profile(&mut self, on: bool) {
         let can = (self.timer.is_some()).then(Vec::new);
@@ -879,7 +920,7 @@ impl GpuLoom {
                 let at = self.fixed.body(&worn.body);
                 let base = records.len();
                 records.resize(base + RECORD, 0);
-                records[base..base + 16].copy_from_slice(&[
+                records[base..base + 17].copy_from_slice(&[
                     worn.state,
                     worn.body.count as u32,
                     worn.grid,
@@ -896,6 +937,7 @@ impl GpuLoom {
                     shift[0],
                     shift[1],
                     shift[2],
+                    at.across,
                 ]);
                 base as u32
             });
@@ -1039,8 +1081,8 @@ impl GpuLoom {
         plan.stage(Stage::LookAround, moving, base);
         // Un groupe par pièce : elle se tend en entier, lot après lot.
         let fits = |t: &&Task| {
-            let moved = t.level.checked_sub(1).map_or(0, |l| count(t, l));
-            count(t, t.level) + moved <= self.near
+            let moved = t.level.checked_sub(1).map_or(0, |l| 2 * count(t, l));
+            count(t, t.level).max(moved) <= self.near
         };
         let whole = |t: &Task| [t.rec, 0, 1];
         let near = plan.span(tasks.iter().filter(fits).map(whole), 0);
@@ -1060,6 +1102,8 @@ impl GpuLoom {
             plan.stage(Stage::HoldApart, moving, at);
         }
         let end = Pass {
+            from_t: 1.0,
+            to_t: 1.0,
             flip: steps & 1,
             ..base
         };
@@ -1082,6 +1126,9 @@ impl GpuLoom {
                 },
             );
         }
+        let shown = tasks.iter().filter(|t| t.shown > 0);
+        let laid = plan.span(shown.map(|t| [t.rec, 0, count(t, t.finest)]), 0);
+        plan.stage(Stage::Lay, laid, end);
         for t in tasks.iter().filter(|t| t.shown > 0) {
             let span = plan.span(std::iter::once([t.rec, 0, t.shown]), 0);
             plan.stage(Stage::Show, span, end);
@@ -1158,6 +1205,12 @@ impl GpuLoom {
             layout: &self.layout0,
             entries: &entries,
         });
+        let shown = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_cloth.shown"),
+            layout: &self.layout_shown,
+            entries: &entries[..5],
+        });
+        let groups = [&group, &shown];
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1168,7 +1221,7 @@ impl GpuLoom {
             timer.begin(&mut encoder);
         }
         if self.costs.is_some() {
-            self.costs = Some(self.time_stages(gpu, &mut encoder, plan, &group));
+            self.costs = Some(self.time_stages(gpu, &mut encoder, plan, groups));
         } else {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("tissus"),
@@ -1176,12 +1229,16 @@ impl GpuLoom {
             });
             let mut current = None;
             for (stage, settings, blocks, output) in &plan.steps {
+                if self.skips(*stage) {
+                    continue;
+                }
                 if current != Some(*stage) {
                     let k = STAGES.iter().position(|(s, _)| s == stage).unwrap_or(0);
                     pass.set_pipeline(&self.pipelines[k]);
                     current = Some(*stage);
                 }
-                pass.set_bind_group(0, &group, &[*settings]);
+                let common = groups[usize::from(*stage == Stage::Show)];
+                pass.set_bind_group(0, common, &[*settings]);
                 if let Some((id, k)) = output {
                     let shown = (self.outfits.get(id)).and_then(|o| o.pieces[*k].output.as_ref());
                     let Some((_, group)) = shown else { continue };
@@ -1205,13 +1262,18 @@ impl GpuLoom {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
     }
 
+    fn skips(&self, stage: Stage) -> bool {
+        let name = STAGES.iter().find(|(s, _)| *s == stage).map(|(_, n)| *n);
+        !self.left_out.is_empty() && self.left_out.iter().any(|n| Some(n.as_str()) == name)
+    }
+
     /// Joue les étapes une à une, chacune entre deux horodatages, et attend leurs temps.
     fn time_stages(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         plan: &Plan,
-        group: &wgpu::BindGroup,
+        groups: [&wgpu::BindGroup; 2],
     ) -> Vec<StageCost> {
         let mut costs: Vec<StageCost> = (STAGES.iter())
             .map(|(_, name)| StageCost {
@@ -1251,7 +1313,8 @@ impl GpuLoom {
                     }),
                 });
                 pass.set_pipeline(&self.pipelines[k]);
-                pass.set_bind_group(0, group, &[*settings]);
+                let common = groups[usize::from(*stage == Stage::Show)];
+                pass.set_bind_group(0, common, &[*settings]);
                 if let Some((id, k)) = output {
                     let shown = (self.outfits.get(id)).and_then(|o| o.pieces[*k].output.as_ref());
                     let Some((_, group)) = shown else { continue };
