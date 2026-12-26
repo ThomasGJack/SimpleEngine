@@ -127,6 +127,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.
 - **Le brouillard revient au sol.** Depuis l'air des montagnes, brume et brouillard ne cachaient plus rien de ce que l'on voit en regardant vers le bas : une forêt à 400 m restait nette par temps de brouillard.
 - **Grandes régions.** Le terrain d'une région de 4 km² demandait à la carte graphique un tampon de lumière deux fois trop grand, et l'image échouait. Les plus grands champs de distance grossissent maintenant pour tenir dans ce que la carte accepte. En debug, sa première image demande 1 min 30 au lieu de plus de 9 minutes.
 - **Décollage d'un vaisseau en ligne.** À l'écran du pilote, la navette sautait parfois d'un mètre puis revenait au sol avant de partir : sa trajectoire était prolongée avant l'heure du départ.
