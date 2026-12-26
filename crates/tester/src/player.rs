@@ -126,7 +126,11 @@ impl Pilot {
             return;
         }
         self.used = used.to_vec();
-        if self.goal.as_ref().is_some_and(|g| g.about.is_some_and(|id| used.last() == Some(&id))) {
+        if self
+            .goal
+            .as_ref()
+            .is_some_and(|g| g.about.is_some_and(|id| used.last() == Some(&id)))
+        {
             self.goal = None;
         }
     }
@@ -316,7 +320,12 @@ impl Pilot {
         };
         if self.reverse > 0 {
             self.reverse -= 1;
-            return back | if self.reverse % 40 < 20 { *left } else { *right };
+            return back
+                | if self.reverse % 40 < 20 {
+                    *left
+                } else {
+                    *right
+                };
         }
         if self.blocked() && self.dice.chance(0.2) {
             self.reverse = 25;
@@ -401,11 +410,13 @@ impl Pilot {
         let odd = |id: u64| lens.hollow.contains_key(&id) && notes.tries(id) < 6;
         let mut best: Option<(f32, u64, Vec3)> = None;
         for thing in &lens.scenery.things {
-            if Some(thing.id) == hero || thing.look.is_empty() || !(solid || odd(thing.id) || thing.invites()) {
+            if Some(thing.id) == hero
+                || thing.look.is_empty()
+                || !(solid || odd(thing.id) || thing.invites())
+            {
                 continue;
             }
-            let Some(point) =
-                peek_entity(world, EntityId(thing.id)).and_then(|e| place(world, e))
+            let Some(point) = peek_entity(world, EntityId(thing.id)).and_then(|e| place(world, e))
             else {
                 continue;
             };
@@ -443,7 +454,10 @@ impl Pilot {
             ways.push((across, scenery.high[across] - at[across]));
         }
         let mut point = at;
-        if let Some((axis, gap)) = ways.into_iter().min_by(|a, b| a.1.abs().total_cmp(&b.1.abs())) {
+        if let Some((axis, gap)) = ways
+            .into_iter()
+            .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        {
             point[axis] += gap + past * gap.signum();
         }
         point

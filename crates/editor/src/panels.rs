@@ -37,7 +37,6 @@ mod destruction;
 mod detail;
 mod electric;
 mod fidelity;
-mod tester;
 mod gas;
 mod heat;
 mod heavens;
@@ -56,6 +55,7 @@ mod smoke_fire;
 mod soil;
 mod structure;
 mod talk;
+mod tester;
 mod travel;
 mod wind;
 pub use blind::BlindPanel;
@@ -64,11 +64,11 @@ pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
 pub use fidelity::FidelityPanel;
-pub use tester::TesterPanel;
 pub use layers::LayersPanel;
 pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
+pub use tester::TesterPanel;
 mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
@@ -953,6 +953,15 @@ impl EditorUi {
                 self.os_windows.clear();
                 self.dock = layout(self.prefs.simple);
                 self.dock_width = 0.0;
+            }
+            PaletteAction::TestGame => {
+                self.focus_tab(Tab::Tester);
+                let running = state.tester().progress(&state.assets_root.clone()).running;
+                if running.is_none()
+                    && let Err(e) = state.test_my_game(se_tester::Options::default())
+                {
+                    state.say(Severity::Error, e);
+                }
             }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),

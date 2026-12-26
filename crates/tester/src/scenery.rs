@@ -105,7 +105,11 @@ impl Thing {
         let stem = self
             .name
             .trim_end_matches(|c: char| c.is_ascii_digit() || " _-()#".contains(c));
-        format!("{stem}|{}|{}", self.look, self.script.as_deref().unwrap_or(""))
+        format!(
+            "{stem}|{}|{}",
+            self.look,
+            self.script.as_deref().unwrap_or("")
+        )
     }
 
     /// Dernier nombre du nom (« porte 5 » : 5).
@@ -236,7 +240,8 @@ mod tests {
             "Sprite": { "image": "images/plateforme.png", "size": [4.0, 1.0] },
         });
         if solid {
-            parts["Collider"] = serde_json::json!({ "shape": { "box": { "half_extents": [2.0, 0.5] } } });
+            parts["Collider"] =
+                serde_json::json!({ "shape": { "box": { "half_extents": [2.0, 0.5] } } });
         }
         entity(id, parts)
     }
@@ -250,8 +255,18 @@ mod tests {
         ]);
         assert!(scenery.flat);
         assert_eq!(scenery.hollow(), [(3, 1)]);
-        assert!(scenery.things[2].holds(Vec3::new(2.0, 0.5, 0.0), Vec3::new(12.5, 0.1, 0.0), 0.1, true));
-        assert!(!scenery.things[2].holds(Vec3::new(2.0, 0.5, 0.0), Vec3::new(15.0, 0.1, 0.0), 0.1, true));
+        assert!(scenery.things[2].holds(
+            Vec3::new(2.0, 0.5, 0.0),
+            Vec3::new(12.5, 0.1, 0.0),
+            0.1,
+            true
+        ));
+        assert!(!scenery.things[2].holds(
+            Vec3::new(2.0, 0.5, 0.0),
+            Vec3::new(15.0, 0.1, 0.0),
+            0.1,
+            true
+        ));
         // Un décor sans aucune forme solide est un choix, pas un oubli.
         let clouds = Scenery::read(&[platform(1, 0.0, false), platform(2, 6.0, false)]);
         assert!(clouds.hollow().is_empty());

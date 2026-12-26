@@ -164,9 +164,7 @@ fn explore(
                 let mut dice = Dice::new(options.seed.wrapping_mul(7919) + worker as u64);
                 let ready = || Game::new(workshop, scouted.buttons.clone());
                 let mut explorer = match ready() {
-                    Ok(game) => {
-                        Explorer::new(game, scouted.lens.clone(), shared, dice.roll())
-                    }
+                    Ok(game) => Explorer::new(game, scouted.lens.clone(), shared, dice.roll()),
                     Err(e) => {
                         *lock(error) = Some(e);
                         done.store(true, Ordering::Relaxed);
@@ -222,7 +220,12 @@ fn explore(
                         done.store(true, Ordering::Relaxed);
                     }
                     let fraction = elapsed.as_secs_f32() / options.budget.as_secs_f32().max(0.1);
-                    (outside.progress)(status("Les joueurs explorent le jeu", fraction, scouted, &notes));
+                    (outside.progress)(status(
+                        "Les joueurs explorent le jeu",
+                        fraction,
+                        scouted,
+                        &notes,
+                    ));
                 }
             });
         }
@@ -267,7 +270,11 @@ fn target(
     dice.pick(&doubts).copied()
 }
 
-fn panicked(explorer: &Explorer<'_>, player: Player, cause: &(dyn std::any::Any + Send)) -> Suspect {
+fn panicked(
+    explorer: &Explorer<'_>,
+    player: Player,
+    cause: &(dyn std::any::Any + Send),
+) -> Suspect {
     let message = cause
         .downcast_ref::<String>()
         .cloned()
@@ -322,9 +329,7 @@ fn examine(
         .map(|p| Zone::of(p, notes.zone_size, 0))
     {
         for (trap, part) in review::traps(lens, &notes, home) {
-            if !late()
-                && review::no_way_out(game, lens, &trap.moves, &part, notes.zone_size)?
-            {
+            if !late() && review::no_way_out(game, lens, &trap.moves, &part, notes.zone_size)? {
                 found.push(trap);
             }
         }
@@ -399,7 +404,10 @@ pub fn test(
     let mut suspects: Vec<Suspect> = notes.suspects.values().cloned().collect();
     // Les plus graves d'abord, puis les plus vite rejoués, au cas où le temps manque.
     suspects.sort_by_key(|s| (s.kind.severity(), s.moves.ticks()));
-    tell("Le testeur vérifie chaque défaut en rejouant la partie", 0.88);
+    tell(
+        "Le testeur vérifie chaque défaut en rejouant la partie",
+        0.88,
+    );
     let end = started + options.budget.mul_f32(1.1) + Duration::from_secs(20);
     let (proofs, checked) = confirm(workshop, &scouted, options, &suspects, end)?;
     let dropped = checked - proofs.len();
@@ -631,7 +639,11 @@ pub fn check(
             game.restart()?;
             game.repeat(&path, |_, _| {});
             let size = scouted.notes.zone_size;
-            let Some(at) = lens.bearings.hero.and_then(|h| bearings::position(&game, h)) else {
+            let Some(at) = lens
+                .bearings
+                .hero
+                .and_then(|h| bearings::position(&game, h))
+            else {
                 return Ok(State::Fixed);
             };
             let part = BTreeSet::from([Zone::of(at, size, 0)]);

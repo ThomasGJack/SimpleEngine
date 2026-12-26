@@ -49,10 +49,7 @@ fn tallies(label: u64, text: &str, out: &mut Vec<Tally>) {
     let mut rest = text;
     while let Some(at) = rest.find('/') {
         let before = rest[..at].trim_end();
-        let digits = before.len()
-            - before
-                .trim_end_matches(|c: char| c.is_ascii_digit())
-                .len();
+        let digits = before.len() - before.trim_end_matches(|c: char| c.is_ascii_digit()).len();
         let after = rest[at + 1..].trim_start();
         let wanted: String = after.chars().take_while(char::is_ascii_digit).collect();
         let number = |text: &str| text.parse::<i64>();

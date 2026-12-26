@@ -15,8 +15,8 @@ use client::{game_io, game_ui, race_view};
 use se_command::{Command, CommandSource, EntityId, IdAllocator, entity_by_id};
 use se_core::Engine;
 use se_ecs::resource::Resource;
-use se_render::{ScreenshotRequest, TextureFilter};
 use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
+use se_render::{ScreenshotRequest, TextureFilter};
 use se_script_api::creator::PlayerData;
 use se_tester::{
     Defect, Desk, Edit, HUMAN_NOTE, MAP_FILE, Options, Painter, Player, Report, State, Workshop,
@@ -87,8 +87,7 @@ impl Workshop for GameWorkshop {
                 se_command::assign_ids(&mut engine.world, &engine.registry);
             }
             Start::Open(entities, ids) => {
-                let lost =
-                    restore_entities(&mut engine.world, &engine.registry, entities.clone());
+                let lost = restore_entities(&mut engine.world, &engine.registry, entities.clone());
                 if let Some(first) = lost.first() {
                     return Err(first.clone());
                 }
@@ -261,8 +260,9 @@ impl EditorState {
     /// quand des objets ont été supprimés.
     fn is_still(&mut self, id: EntityId, name: Option<&str>) -> bool {
         let world = &mut self.engine.world;
-        entity_by_id(world, id)
-            .is_ok_and(|e| name.is_none() || Some(se_tester::game::name_of(world, e).as_str()) == name)
+        entity_by_id(world, id).is_ok_and(|e| {
+            name.is_none() || Some(se_tester::game::name_of(world, e).as_str()) == name
+        })
     }
 
     fn tester_defect(&mut self, number: usize) -> Result<(Arc<Report>, Defect), String> {
@@ -293,7 +293,9 @@ impl EditorState {
         let Some(id) = object else {
             return Ok(defect.place.map_or_else(
                 || "Aucun objet n'est en cause : voir l'image et la partie.".to_owned(),
-                |[x, y, z]| format!("Aucun objet n'est en cause. Endroit : {x:.1}, {y:.1}, {z:.1}."),
+                |[x, y, z]| {
+                    format!("Aucun objet n'est en cause. Endroit : {x:.1}, {y:.1}, {z:.1}.")
+                },
             ));
         };
         self.selected = Some(id);
@@ -403,7 +405,10 @@ impl EditorState {
                 "{} Ctrl+Z annule. La même partie est rejouée pour vérifier.{save}",
                 fix.label
             ),
-            Err(e) => format!("{} Ctrl+Z annule. Pas encore vérifié : {e}.{save}", fix.label),
+            Err(e) => format!(
+                "{} Ctrl+Z annule. Pas encore vérifié : {e}.{save}",
+                fix.label
+            ),
         })
     }
 
@@ -516,7 +521,12 @@ fn options(args: &Map<String, Value>) -> Result<Options, String> {
     if let Some(games) = args.get("games").and_then(Value::as_u64) {
         options.games = usize::try_from(games).unwrap_or(usize::MAX);
     }
-    for name in args.get("players").and_then(Value::as_array).into_iter().flatten() {
+    for name in args
+        .get("players")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let name = name.as_str().unwrap_or_default();
         options.players.push(Player::from_name(name).ok_or_else(|| {
             format!("joueur « {name} » inconnu ; joueurs : curious, rushed, clumsy, breaker, quest")

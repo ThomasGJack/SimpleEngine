@@ -30,6 +30,7 @@
 <summary><b>Créer</b></summary>
 
 - [L'éditeur](Editeur)
+- [Tester son jeu](Tester-son-jeu)
 - [Objets prêts à poser](Objets-prets-a-poser)
 - [Créer des matières](Creer-des-matieres)
 - [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)

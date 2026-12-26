@@ -20,7 +20,13 @@ use crate::watch::Lens;
 /// Essais visant un objet avant de le dire hors d'atteinte.
 pub const TRIES: u32 = 40;
 
-fn suspect(kind: Kind, key: impl Into<String>, moves: Moves, what: String, cause: String) -> Suspect {
+fn suspect(
+    kind: Kind,
+    key: impl Into<String>,
+    moves: Moves,
+    what: String,
+    cause: String,
+) -> Suspect {
     Suspect {
         kind,
         key: key.into(),
@@ -81,7 +87,8 @@ pub fn doubts(lens: &Lens, notes: &Notes) -> Vec<u64> {
 
 /// Tous ceux qui ont servi portent un plus petit numéro que tous les autres.
 fn ordered(done: &[&Thing], left: &[&Thing]) -> bool {
-    let ranks = |things: &[&Thing]| -> Option<Vec<i64>> { things.iter().map(|t| t.rank()).collect() };
+    let ranks =
+        |things: &[&Thing]| -> Option<Vec<i64>> { things.iter().map(|t| t.rank()).collect() };
     match (ranks(done), ranks(left)) {
         (Some(done), Some(left)) if left.len() > 1 => done.iter().max() < left.iter().min(),
         _ => false,
@@ -282,15 +289,18 @@ fn mentioned(dir: &Path, word: &str, depth: u8) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
-    entries.filter_map(Result::ok).map(|e| e.path()).any(|path| {
-        if path.is_dir() {
-            return depth < 8 && mentioned(&path, word, depth + 1);
-        }
-        let text = path
-            .extension()
-            .is_some_and(|e| e == "luau" || e == "seui" || e == "sescene");
-        text && std::fs::read_to_string(&path).is_ok_and(|t| t.contains(word))
-    })
+    entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .any(|path| {
+            if path.is_dir() {
+                return depth < 8 && mentioned(&path, word, depth + 1);
+            }
+            let text = path
+                .extension()
+                .is_some_and(|e| e == "luau" || e == "seui" || e == "sescene");
+            text && std::fs::read_to_string(&path).is_ok_and(|t| t.contains(word))
+        })
 }
 
 /// État du jeu après `moves`, puis `held` pendant trois ticks.
@@ -299,7 +309,10 @@ fn effect(game: &mut Game<'_>, moves: &Moves, held: Held) -> Result<(u64, usize)
     game.repeat(moves, |_, _| {});
     let mut sounds = 0;
     for tick in 0..12 {
-        sounds += game.play(if tick < 3 { held } else { 0 }, None).sounds.len();
+        sounds += game
+            .play(if tick < 3 { held } else { 0 }, None)
+            .sounds
+            .len();
     }
     let screen = game
         .engine
@@ -348,9 +361,11 @@ pub fn dead_button(
 /// Champs qui gardent un record exprès.
 fn kept_on_purpose(field: &str) -> bool {
     let field = field.to_lowercase();
-    ["best", "record", "meilleur", "high", "unlock", "option", "start"]
-        .iter()
-        .any(|w| field.contains(w))
+    [
+        "best", "record", "meilleur", "high", "unlock", "option", "start",
+    ]
+    .iter()
+    .any(|w| field.contains(w))
 }
 
 /// Après avoir avancé puis recommencé, ce qui n'est pas revenu comme au départ.
@@ -406,9 +421,7 @@ pub fn bad_restart(
         .iter()
         .filter(|t| t.invites())
         .map(|t| t.id)
-        .filter(|id| {
-            se_ecs::find_entity(&mut game.engine.world, se_ecs::EntityId(*id)).is_none()
-        })
+        .filter(|id| se_ecs::find_entity(&mut game.engine.world, se_ecs::EntityId(*id)).is_none())
         .collect();
     if left.is_empty() && gone.is_empty() {
         return Ok(None);
@@ -423,7 +436,12 @@ pub fn bad_restart(
             names.push(n);
         }
     }
-    let shown = names.iter().take(3).cloned().collect::<Vec<_>>().join("», « ");
+    let shown = names
+        .iter()
+        .take(3)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("», « ");
     let fields: BTreeSet<&str> = left.iter().map(|(_, f)| f.as_str()).collect();
     let cause = if fields.is_empty() {
         "Ces objets ont été supprimés, et rien ne les recrée.".to_owned()
@@ -441,7 +459,9 @@ pub fn bad_restart(
         Kind::BadRestart,
         "recommencer",
         full,
-        format!("Recommencer la partie ne remet pas tout au départ : « {shown} » reste comme avant."),
+        format!(
+            "Recommencer la partie ne remet pas tout au départ : « {shown} » reste comme avant."
+        ),
         cause,
     );
     found.about = left.first().map(|(id, _)| *id).or(gone.first().copied());
@@ -462,7 +482,11 @@ pub fn no_way_out(
     let Some(hero) = lens.bearings.hero else {
         return Ok(false);
     };
-    let home = lens.scenery.thing(hero).map(|t| t.place).unwrap_or_default();
+    let home = lens
+        .scenery
+        .thing(hero)
+        .map(|t| t.place)
+        .unwrap_or_default();
     let notes = Notes::new(size);
     for turn in 0..12_u64 {
         game.restart()?;
@@ -478,9 +502,9 @@ pub fn no_way_out(
             }
             // Un pas dehors ne suffit pas : on peut y sauter et retomber dedans.
             let zone = Zone::of(at, size, 0);
-            let far = part.iter().all(|z| {
-                (0..3).map(|i| (z.cell[i] - zone.cell[i]).abs()).max() > Some(2)
-            });
+            let far = part
+                .iter()
+                .all(|z| (0..3).map(|i| (z.cell[i] - zone.cell[i]).abs()).max() > Some(2));
             if far {
                 return Ok(false);
             }
@@ -559,7 +583,10 @@ mod tests {
     fn a_pit_is_a_trap_but_the_way_forward_is_not() {
         let lens = lens(1);
         let mut notes = Notes::new(1.0);
-        let zone = |x: i32| Zone { scene: 0, cell: [x, 0, 0] };
+        let zone = |x: i32| Zone {
+            scene: 0,
+            cell: [x, 0, 0],
+        };
         let mut moves = Moves::default();
         moves.push(1, None);
         for x in 0..12 {

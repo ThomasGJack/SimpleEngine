@@ -83,10 +83,7 @@ impl<'a> Game<'a> {
     ///
     /// # Errors
     /// Moteur impossible à monter.
-    pub fn new(
-        workshop: &'a dyn Workshop,
-        buttons: Arc<[Press]>,
-    ) -> Result<Self, TesterError> {
+    pub fn new(workshop: &'a dyn Workshop, buttons: Arc<[Press]>) -> Result<Self, TesterError> {
         let mut engine = workshop.engine().map_err(TesterError::Start)?;
         // Un cœur par partie : plusieurs parties tournent côte à côte.
         engine.set_parallel_systems(se_core::ParallelSystems::Never);

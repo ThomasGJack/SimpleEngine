@@ -635,6 +635,15 @@ impl EditorUi {
         };
         let menu = ui.menu_button(label, |ui| {
             ui.set_min_width(230.0);
+            if ui
+                .button("Tester mon jeu")
+                .on_hover_text("L'IA joue seule à ton jeu et liste ce qui ne va pas")
+                .clicked()
+            {
+                self.run(PaletteAction::TestGame, state);
+                ui.close();
+            }
+            ui.separator();
             let game = ui
                 .add_enabled(!building, egui::Button::new("Jeu pour ordinateur"))
                 .on_hover_text(

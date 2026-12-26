@@ -97,6 +97,19 @@ fn median(values: &VecDeque<f64>) -> f64 {
     sorted.get(sorted.len() / 2).copied().unwrap_or(0.0)
 }
 
+/// L'explication en français d'abord, le message de Luau ensuite.
+fn plain_cause(message: &str) -> String {
+    match message.split_once(". ") {
+        Some((raw, help)) if !help.trim().is_empty() => {
+            format!(
+                "{}. Message exact : {raw}.",
+                help.trim().trim_end_matches('.')
+            )
+        }
+        _ => message.to_owned(),
+    }
+}
+
 /// Texte sans ses nombres : la même erreur à deux moments est une seule erreur.
 fn stem(text: &str) -> String {
     let mut out = String::new();
@@ -220,10 +233,18 @@ impl Watch {
             self.suspect(
                 game,
                 Kind::ScriptError,
-                format!("{}:{} {}", error.file, error.line.unwrap_or(0), stem(&error.message)),
+                format!(
+                    "{}:{} {}",
+                    error.file,
+                    error.line.unwrap_or(0),
+                    stem(&error.message)
+                ),
                 None,
-                format!("Le script « {} » s'arrête sur une erreur{line}.", error.file),
-                error.message.clone(),
+                format!(
+                    "Le script « {} » s'arrête sur une erreur{line}.",
+                    error.file
+                ),
+                plain_cause(&error.message),
             );
         }
         let sounds: Vec<String> = heard
@@ -252,7 +273,7 @@ impl Watch {
         if self.costs.len() > 60 {
             self.costs.pop_front();
         }
-        if tick % 60 != 0 {
+        if !tick.is_multiple_of(60) {
             return;
         }
         let now = median(&self.costs);
@@ -263,7 +284,11 @@ impl Watch {
             self.counts.pop_front();
         }
         let growing = self.counts.len() == 8
-            && self.counts.iter().zip(self.counts.iter().skip(1)).all(|(a, b)| b >= a);
+            && self
+                .counts
+                .iter()
+                .zip(self.counts.iter().skip(1))
+                .all(|(a, b)| b >= a);
         if growing && count > self.first_count * 3 && count > self.first_count + 200 {
             let name = self.newest(game);
             self.suspect(
@@ -286,7 +311,8 @@ impl Watch {
                 "calcul",
                 None,
                 format!("Le jeu ralentit : un pas de calcul passe de {first:.1} à {now:.1} ms."),
-                "Un script ou la physique fait de plus en plus de travail à cet endroit.".to_owned(),
+                "Un script ou la physique fait de plus en plus de travail à cet endroit."
+                    .to_owned(),
             );
         }
     }
@@ -367,7 +393,8 @@ impl Watch {
                 continue;
             }
             let entity = id.and_then(|i| se_ecs::find_entity(&mut game.engine.world, EntityId(i)));
-            let name = entity.map_or_else(|| "un objet".to_owned(), |e| name_of(&game.engine.world, e));
+            let name =
+                entity.map_or_else(|| "un objet".to_owned(), |e| name_of(&game.engine.world, e));
             let at = entity.and_then(|e| place(&game.engine.world, e));
             self.suspect(
                 game,
@@ -409,13 +436,18 @@ impl Watch {
             }
             let mut tallies = Progress::default();
             crate::progress::read_tallies(*id, &label.text, &mut tallies);
-            if let Some(t) = tallies.tallies.iter().find(|t| t.done < 0 || t.done > t.wanted) {
+            if let Some(t) = tallies
+                .tallies
+                .iter()
+                .find(|t| t.done < 0 || t.done > t.wanted)
+            {
                 now.push((
                     format!("compte {id}"),
                     Kind::BrokenText,
                     *id,
                     format!("Le compteur affiche {} sur {}.", t.done, t.wanted),
-                    "Le script compte deux fois la même chose, ou ne s'arrête pas au total.".to_owned(),
+                    "Le script compte deux fois la même chose, ou ne s'arrête pas au total."
+                        .to_owned(),
                 ));
             }
             let Some(font) = &lens.font else {
@@ -452,7 +484,11 @@ impl Watch {
                         format!("recouvre {a} {b}"),
                         Kind::CutText,
                         *b,
-                        format!("Les textes « {} » et « {} » se recouvrent.", short(la), short(lb)),
+                        format!(
+                            "Les textes « {} » et « {} » se recouvrent.",
+                            short(la),
+                            short(lb)
+                        ),
                         "Leurs positions sont trop proches.".to_owned(),
                     ));
                 }
@@ -521,7 +557,8 @@ impl Watch {
                     "chute",
                     None,
                     "Le joueur tombe sous le décor et ne revient jamais.".to_owned(),
-                    "Il y a un trou, ou un bord sans rien pour ramener le joueur au départ.".to_owned(),
+                    "Il y a un trou, ou un bord sans rien pour ramener le joueur au départ."
+                        .to_owned(),
                 );
             }
             return;

@@ -32,6 +32,7 @@ enum Wish {
     Show(usize),
     Fix(usize),
     Check(usize),
+    Open(String),
 }
 
 fn severity_color(severity: Severity) -> Color32 {
@@ -67,7 +68,7 @@ impl TesterPanel {
         let Some(texture) = self.texture(ui, folder, name) else {
             return;
         };
-        let size = texture.size_vec2();
+        let size = texture.resolution_vec2();
         let width = PICTURE.min(ui.available_width()).min(size.x);
         ui.add(
             egui::Image::new((texture.id(), Vec2::new(width, width * size.y / size.x)))
@@ -135,6 +136,13 @@ impl TesterPanel {
                     wish = Some(Wish::Check(number));
                 }
             });
+            // « heros.luau:34 message » : le script en cause s'ouvre d'un clic.
+            let script = defect.key.split(':').next().filter(|f| f.ends_with(".luau"));
+            if let Some(script) = script
+                && ui.button("Ouvrir le script").clicked()
+            {
+                wish = Some(Wish::Open(script.to_owned()));
+            }
             if let Some((about, answer)) = &self.answer
                 && *about == number
             {
@@ -256,6 +264,10 @@ impl Viewer<'_> {
         }
         let (number, answer) = match wish {
             None => return,
+            Some(Wish::Open(script)) => {
+                self.code_show(&script);
+                return;
+            }
             Some(Wish::Show(n)) => {
                 let panel = &mut self.ui_state.tester;
                 panel.open = if panel.open == Some(n) { None } else { Some(n) };

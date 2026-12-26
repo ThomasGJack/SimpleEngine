@@ -1456,7 +1456,10 @@ impl EditorState {
             if let (Ok(parts), Some(ignored)) = (&mut result, ignored) {
                 parts.push(ToolContent::Text(ignored));
             }
-            let told = result.as_ref().map(|_| "fait".to_owned()).map_err(Clone::clone);
+            let told = result
+                .as_ref()
+                .map(|_| "fait".to_owned())
+                .map_err(Clone::clone);
             self.mcp_log.push(&client, &tool, Value::Object(args), told);
             let _ = reply.send(result);
             return None;

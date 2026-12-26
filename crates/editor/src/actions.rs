@@ -1168,6 +1168,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Testeur",
         mcp: tools(&["tester_check"]),
     },
+    EditorAction {
+        label: "Ouvrir le script",
+        place: "Testeur",
+        mcp: tools(&["read_script"]),
+    },
+    EditorAction {
+        label: "Tester mon jeu",
+        place: "Barre d'outils > Exporter",
+        mcp: tools(&["tester_play"]),
+    },
     // Panneau Fidélité (phase 192)
     EditorAction {
         label: "Vérifier le moteur",

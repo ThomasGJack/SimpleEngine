@@ -91,7 +91,11 @@ pub fn buttons(assets: &Path, low: Vec3, high: Vec3) -> Result<Vec<Press>, Teste
             if looks {
                 // Un quart de tour par seconde à 20 Hz : un regard, pas une toupie.
                 let wheel = bindings.iter().any(|b| matches!(b, Binding::Wheel(_)));
-                let amount = if wheel { 1.0 } else { settings.stick_speed / 40.0 };
+                let amount = if wheel {
+                    1.0
+                } else {
+                    settings.stick_speed / 40.0
+                };
                 out.push(Press::Look(name.to_owned(), amount));
             }
             if !looks || bindings.len() > 1 {
@@ -376,8 +380,14 @@ fn fall(game: &Game<'_>, hero: u64, found: &mut Bearings) {
     let registry = &game.engine.registry;
     found.gravity |= registry.has(world, entity, "CharacterController");
     if let Ok(Some(body)) = registry.get(world, entity, "RigidBody") {
-        found.gravity |= body.get("gravity_scale").and_then(serde_json::Value::as_f64) != Some(0.0)
-            && found.movers.iter().all(|(_, v)| v.y.abs() < v.length() * 0.5);
+        found.gravity |= body
+            .get("gravity_scale")
+            .and_then(serde_json::Value::as_f64)
+            != Some(0.0)
+            && found
+                .movers
+                .iter()
+                .all(|(_, v)| v.y.abs() < v.length() * 0.5);
     }
 }
 
@@ -462,7 +472,11 @@ mod tests {
         let found = buttons(&dir, Vec3::ZERO, Vec3::ONE).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(found.contains(&Press::Action("jump".to_owned())));
-        assert!(found.iter().any(|b| matches!(b, Press::Look(n, _) if n == "look")));
+        assert!(
+            found
+                .iter()
+                .any(|b| matches!(b, Press::Look(n, _) if n == "look"))
+        );
         assert!(found.contains(&Press::Key("d".to_owned())));
         assert!(found.contains(&Press::Key("space".to_owned())));
         assert_eq!(found.len(), 4);

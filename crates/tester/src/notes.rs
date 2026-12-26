@@ -264,9 +264,9 @@ impl Notes {
     /// L'objet a déjà changé d'état dans cette partie (pièce prise, porte ouverte).
     #[must_use]
     pub fn spent(&self, game: &Game<'_>, id: u64) -> bool {
-        self.fresh.get(&id).is_some_and(|fresh| {
-            state_of(game, id).is_some_and(|now| now != *fresh)
-        })
+        self.fresh
+            .get(&id)
+            .is_some_and(|fresh| state_of(game, id).is_some_and(|now| now != *fresh))
     }
 
     /// Zones où un joueur est vraiment allé.
@@ -307,7 +307,13 @@ impl Notes {
         if self.spots.is_empty() || dice.chance(0.08) {
             return Moves::default();
         }
-        let top = self.spots.values().map(|s| s.rank).max().unwrap_or(0).max(1);
+        let top = self
+            .spots
+            .values()
+            .map(|s| s.rank)
+            .max()
+            .unwrap_or(0)
+            .max(1);
         // Quelques endroits au hasard, puis le meilleur d'entre eux : assez pour ne pas toujours
         // repartir du même.
         let count = self.spots.len();

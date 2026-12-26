@@ -390,8 +390,8 @@ pub fn free(game: &mut Game<'_>, lens: &Lens, mut play: impl FnMut(&mut Game<'_>
         for leap in [0, jump] {
             for tick in 0..12_u32 {
                 play(game, mover | if tick % 6 < 3 { leap } else { 0 });
-                let moved = crate::bearings::position(game, hero)
-                    .is_none_or(|p| (p - from).length() > 0.3);
+                let moved =
+                    crate::bearings::position(game, hero).is_none_or(|p| (p - from).length() > 0.3);
                 if moved {
                     return true;
                 }

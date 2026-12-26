@@ -105,7 +105,11 @@ impl Trapped {
     }
 
     fn remove(&mut self, name: &str, component: &str) {
-        self.object(name).as_object_mut().unwrap().remove(component).unwrap();
+        self.object(name)
+            .as_object_mut()
+            .unwrap()
+            .remove(component)
+            .unwrap();
     }
 
     fn add(&mut self, components: Value) {
@@ -117,7 +121,9 @@ impl Trapped {
 
     fn script(&self, file: &str, from: &str, to: &str) {
         let path = self.bench.state.assets_root.join("scripts").join(file);
-        let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
         assert!(text.contains(from), "« {from} » absent de {file}");
         std::fs::write(path, text.replace(from, to)).unwrap();
     }
@@ -192,9 +198,17 @@ fn trapped_platformer() -> Trapped {
         "RigidBody": { "kind": "fixed" },
         "Collider": { "shape": { "box": { "half_extents": [0.25, 2] } } }
     }));
-    game.hide("puits sans sortie derrière le muret", |d| d.kind == Kind::Trap);
-    game.script("partie.luau", "data.taken = false", "data.taken = data.taken");
-    game.hide("recommencer garde les pièces prises", |d| d.kind == Kind::BadRestart);
+    game.hide("puits sans sortie derrière le muret", |d| {
+        d.kind == Kind::Trap
+    });
+    game.script(
+        "partie.luau",
+        "data.taken = false",
+        "data.taken = data.taken",
+    );
+    game.hide("recommencer garde les pièces prises", |d| {
+        d.kind == Kind::BadRestart
+    });
     game
 }
 
@@ -205,8 +219,14 @@ fn trapped_island() -> Trapped {
     game.hide("arbre que l'on traverse", |d| {
         d.kind == Kind::Hole && about(d, "arbre 4")
     });
-    game.script("heros.luau", "p[2] < -8 or settings.respawn", "settings.respawn");
-    game.hide("chute sans fin au bord de l'île", |d| d.kind == Kind::EndlessFall);
+    game.script(
+        "heros.luau",
+        "p[2] < -8 or settings.respawn",
+        "settings.respawn",
+    );
+    game.hide("chute sans fin au bord de l'île", |d| {
+        d.kind == Kind::EndlessFall
+    });
     for (name, x, z, sx, sz) in [
         ("mur nord", 12.0, 5.5, 5.4, 0.4),
         ("mur sud", 12.0, 10.5, 5.4, 0.4),
@@ -238,7 +258,9 @@ fn trapped_island() -> Trapped {
         "    local label = entity.get(self, \"UiLabel\")",
         "    if crystals >= 2 then\n        text = text .. \" Bonus : \" .. tostring(data.bonus)\n    end\n    local label = entity.get(self, \"UiLabel\")",
     );
-    game.hide("« nil » affiché au score", |d| d.kind == Kind::BrokenText);
+    game.hide("« nil » affiché au score", |d| {
+        d.kind == Kind::BrokenText
+    });
     game
 }
 
@@ -258,7 +280,9 @@ fn trapped_circuit() -> Trapped {
         "data.speed = math.max(data.speed, -6)",
         "if data.speed < -5 then\n        data.speed += data.reverse_grip\n    end\n    data.speed = math.max(data.speed, -6)",
     );
-    game.hide("erreur de script en marche arrière", |d| d.kind == Kind::ScriptError);
+    game.hide("erreur de script en marche arrière", |d| {
+        d.kind == Kind::ScriptError
+    });
     game.script("course.luau", "audio/tour.ogg", "audio/tours.ogg");
     game.hide("son du tour absent", |d| d.kind == Kind::MissingSound);
     game.object("arbre 7")["Model3d"]["model"] = json!("@arbr");
@@ -321,7 +345,11 @@ fn jeux_intacts() {
     ] {
         let report = tested(&mut bench, search_time());
         println!("{}", report.text());
-        assert!(report.defects.len() < 3, "{} reproches", report.defects.len());
+        assert!(
+            report.defects.len() < 3,
+            "{} reproches",
+            report.defects.len()
+        );
     }
 }
 
@@ -347,7 +375,11 @@ fn reachable(id: &str, size: f32) -> BTreeSet<[i32; 3]> {
         }
         return out;
     }
-    let (wide, deep) = if id == "circuit" { (65.0, 50.0) } else { (20.0, 20.0) };
+    let (wide, deep) = if id == "circuit" {
+        (65.0, 50.0)
+    } else {
+        (20.0, 20.0)
+    };
     for x in cell(-wide)..=cell(wide) {
         for z in cell(-deep)..=cell(deep) {
             let center = |c: i32| (c as f32 + 0.5) * size;
@@ -380,7 +412,13 @@ fn neuf_zones_sur_dix() {
         let seen: BTreeSet<[i32; 3]> = report
             .zones
             .iter()
-            .map(|a| if flat { a.cell } else { [a.cell[0], 0, a.cell[2]] })
+            .map(|a| {
+                if flat {
+                    a.cell
+                } else {
+                    [a.cell[0], 0, a.cell[2]]
+                }
+            })
             .collect();
         let count = wanted.intersection(&seen).count();
         let share = count as f64 / wanted.len() as f64;
@@ -428,13 +466,14 @@ fn une_ia_teste_corrige_et_verifie() {
     std::fs::write(&path, game.scene.to_string()).unwrap();
     game.bench.state.open_scene(&path);
     let bench = &mut game.bench;
-    let error = bench.state.run_tool("tester_report", json!({})).unwrap_err();
+    let error = bench
+        .state
+        .run_tool("tester_report", json!({}))
+        .unwrap_err();
     assert!(error.contains("tester_play"), "{error}");
-    let scene = se_core::scene_to_string(
-        &mut bench.state.engine.world,
-        &bench.state.engine.registry,
-    )
-    .unwrap();
+    let scene =
+        se_core::scene_to_string(&mut bench.state.engine.world, &bench.state.engine.registry)
+            .unwrap();
 
     bench.tool("tester_play", json!({ "minutes": 0.4 }));
     let error = bench.state.run_tool("tester_play", json!({})).unwrap_err();
@@ -456,11 +495,8 @@ fn une_ia_teste_corrige_et_verifie() {
             .clone()
     };
     // Le jeu n'a pas été touché.
-    let now = se_core::scene_to_string(
-        &mut bench.state.engine.world,
-        &bench.state.engine.registry,
-    )
-    .unwrap();
+    let now = se_core::scene_to_string(&mut bench.state.engine.world, &bench.state.engine.registry)
+        .unwrap();
     assert!(now == scene, "la scène a changé pendant le test");
 
     for kind in ["missing_sound", "cut_text"] {
@@ -475,11 +511,19 @@ fn une_ia_teste_corrige_et_verifie() {
         assert_eq!(find(kind, &after)["state"], "fixed", "{kind}");
     }
     let script = bench.state.assets_root.join("scripts/piece.luau");
-    assert!(std::fs::read_to_string(&script).unwrap().contains("audio/piece.ogg"));
+    assert!(
+        std::fs::read_to_string(&script)
+            .unwrap()
+            .contains("audio/piece.ogg")
+    );
     // Chaque correction s'annule d'un seul geste.
     bench.tool("undo", json!({}));
     bench.tool("undo", json!({}));
-    assert!(std::fs::read_to_string(&script).unwrap().contains("audio/pieces.ogg"));
+    assert!(
+        std::fs::read_to_string(&script)
+            .unwrap()
+            .contains("audio/pieces.ogg")
+    );
     let error = bench
         .state
         .run_tool("tester_show", json!({ "defect": 99 }))
@@ -540,7 +584,9 @@ fn un_clic_puis_la_liste_des_defauts() {
 /// Le testeur reste dans l'éditeur : ni le jeu exporté ni le serveur ne l'embarquent.
 #[test]
 fn rien_dans_le_jeu_exporte() {
-    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap();
     for entry in std::fs::read_dir(crates).unwrap() {
         let path = entry.unwrap().path().join("Cargo.toml");
         let Ok(text) = std::fs::read_to_string(&path) else {

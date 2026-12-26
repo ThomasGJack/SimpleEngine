@@ -59,9 +59,12 @@ pub fn shows(
         Kind::Impossible => still_impossible(game, lens, suspect),
         Kind::TooHard => died,
         // Vérifié en se débattant, après l'enregistrement.
-        Kind::Stuck => record || !free(game, lens, |game, held| {
-            game.play(held, None);
-        }),
+        Kind::Stuck => {
+            record
+                || !free(game, lens, |game, held| {
+                    game.play(held, None);
+                })
+        }
         // Établis par une comparaison de parties, pas par une seule.
         Kind::Trap | Kind::DeadButton | Kind::BadRestart => true,
         _ => seen,

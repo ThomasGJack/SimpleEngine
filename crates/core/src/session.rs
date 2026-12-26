@@ -1028,7 +1028,7 @@ mod tests {
         engine.run_ticks(3);
         let start = engine.start_point().unwrap();
         assert_eq!(start.entities().len(), 5);
-        let mut play = |engine: &mut Engine| {
+        let play = |engine: &mut Engine| {
             engine.return_to(&start, 7).unwrap();
             for tick in 0..40 {
                 let mut keys = PressedKeys::default();

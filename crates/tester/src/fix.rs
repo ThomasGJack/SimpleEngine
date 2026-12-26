@@ -14,11 +14,7 @@ use crate::report::{Edit, Fix};
 use crate::watch::Lens;
 
 fn part<'e>(entities: &'e [SessionEntity], id: u64, name: &str) -> Option<&'e Value> {
-    entities
-        .iter()
-        .find(|e| e.id == id)?
-        .components
-        .get(name)
+    entities.iter().find(|e| e.id == id)?.components.get(name)
 }
 
 fn change(entity: u64, component: &str, value: Value) -> Edit {
@@ -151,7 +147,12 @@ fn picture(id: u64, wanted: &str, lens: &Lens, entities: &[SessionEntity]) -> Op
         .scenery
         .things
         .iter()
-        .find(|t| t.id != id && t.look != wanted && !t.look.is_empty() && stem(&t.name) == stem(&thing.name))
+        .find(|t| {
+            t.id != id
+                && t.look != wanted
+                && !t.look.is_empty()
+                && stem(&t.name) == stem(&thing.name)
+        })
         .map(|t| t.look.clone());
     let found = twin.or_else(|| best_match(&lens.assets, wanted))?;
     let (component, field) = if part(entities, id, "Sprite").is_some() {
