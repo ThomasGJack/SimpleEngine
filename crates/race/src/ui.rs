@@ -241,7 +241,8 @@ pub fn follow_phase(world: &mut World) -> Result<(), String> {
     // Les écrans sont dans `<assets>/ui`.
     let assets = flow.dir().parent().map(std::path::Path::to_path_buf);
     world.insert_non_send(flow);
-    if phase == Phase::Menu
+    // Une voiture par image : un joueur pressé qui quitte le menu les voit finir au départ.
+    if matches!(phase, Phase::Menu | Phase::Countdown)
         && let Some(assets) = assets
         && let Err(e) = garage::paint_rivals(world, &assets, &game)
     {
