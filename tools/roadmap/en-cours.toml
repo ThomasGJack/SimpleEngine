@@ -16,7 +16,7 @@ reste = "Une écoute à l'aveugle par une personne."
 
 [147]
 etat = "mesure"
-reste = "Mesurer sur un vrai téléphone Android. iOS viendra après."
+reste = "Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac."
 
 [165]
 etat = "mesure"
