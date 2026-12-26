@@ -38,6 +38,16 @@ pub fn spawn<T>(_name: &str, work: impl FnOnce() -> T) -> io::Result<Job<T>> {
     Ok(Job(work()))
 }
 
+/// Numéro de ce programme, pour nommer un fichier temporaire. Une page n'en a pas, et le demander
+/// l'arrêterait.
+#[must_use]
+pub fn process_number() -> u32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::process::id();
+    #[cfg(target_arch = "wasm32")]
+    0
+}
+
 impl<T> Job<T> {
     /// Le résultat est prêt : [`Self::join`] n'attend pas.
     pub fn is_finished(&self) -> bool {

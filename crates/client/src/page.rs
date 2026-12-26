@@ -61,7 +61,7 @@ impl Page {
 }
 
 impl App {
-    /// À chaque image : la carte graphique a-t-elle répondu, le jeu est-il à l'écran ?
+    /// À chaque tour : la carte graphique a-t-elle répondu, le jeu est-il à l'écran ?
     pub(super) fn page_turn(&mut self) -> Result<()> {
         let answer = (self.page.opening.as_ref()).and_then(|(_, opened)| opened.take());
         if let Some(renderer) = answer

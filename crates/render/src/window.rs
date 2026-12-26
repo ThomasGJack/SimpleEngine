@@ -95,6 +95,15 @@ pub struct WindowRenderer {
     white: Option<WhiteScale>,
 }
 
+/// Format dans lequel le jeu dessine sur un écran de format `surface`.
+fn drawn_format(surface: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    if cfg!(target_arch = "wasm32") {
+        surface.add_srgb_suffix()
+    } else {
+        surface
+    }
+}
+
 impl WindowRenderer {
     /// Initialise wgpu pour `window` (bloquant).
     ///
@@ -160,9 +169,13 @@ impl WindowRenderer {
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
         let present_modes = caps.present_modes.clone();
+        // Une page n'a que des écrans sans sRGB : le jeu y dessine par une vue sRGB.
+        if drawn_format(config.format) != config.format {
+            config.view_formats.push(drawn_format(config.format));
+        }
         surface.configure(&gpu.device, &config);
 
-        let sprites = SpriteRenderer::new(&gpu, config.format);
+        let sprites = SpriteRenderer::new(&gpu, drawn_format(config.format));
         let timer = GpuTimer::new(&gpu);
         Ok(Self {
             window,
@@ -425,7 +438,7 @@ impl WindowRenderer {
     /// Voir [`Renderer3d::new`].
     pub fn renderer_3d(&mut self) -> Result<&mut Renderer3d, RenderError> {
         if self.three.is_none() {
-            self.three = Some(Renderer3d::new(&self.gpu, self.config.format)?);
+            self.three = Some(Renderer3d::new(&self.gpu, self.format())?);
         }
         self.three
             .as_mut()
@@ -600,7 +613,7 @@ impl WindowRenderer {
     /// Format de la surface (pour créer un pipeline externe, ex. `se_render2d`).
     #[must_use]
     pub fn format(&self) -> wgpu::TextureFormat {
-        self.config.format
+        drawn_format(self.config.format)
     }
 
     /// Rend et présente une image dessinée par `draw` (encodeur, vue de la surface, taille).
@@ -656,7 +669,10 @@ impl WindowRenderer {
     ) -> Result<FrameStatus, RenderError> {
         let view = frame
             .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+            .create_view(&wgpu::TextureViewDescriptor {
+                format: Some(self.format()),
+                ..wgpu::TextureViewDescriptor::default()
+            });
         let mut encoder = self
             .gpu
             .device
@@ -692,7 +708,7 @@ impl WindowRenderer {
                 self.draw_overlay(&mut encoder, &view, size)?;
             }
             Content::Split(rects, draw) => {
-                let format = self.config.format;
+                let format = self.format();
                 let split = self
                     .split
                     .get_or_insert_with(|| SplitScreen::new(&self.gpu, format));
@@ -715,13 +731,14 @@ impl WindowRenderer {
             timer.end(&mut encoder);
         }
         // Après la mesure GPU : le compteur ne compte pas dans le temps qu'il affiche.
+        let format = self.format();
         if let Some(perf) = self.perf.as_mut() {
             let gpu_ms = self.timer.as_ref().and_then(GpuTimer::last_ms);
             perf.draw(
                 &self.gpu,
                 &mut encoder,
                 &view,
-                self.config.format,
+                format,
                 size,
                 preset,
                 gpu_ms,

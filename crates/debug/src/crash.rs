@@ -228,6 +228,11 @@ pub fn write_report_to(dir: &Path, report: &CrashReport) -> Result<PathBuf, Debu
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
+    // Une page web n'a pas de numéro de programme.
+    #[cfg(target_arch = "wasm32")]
+    let process = 0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let process = std::process::id();
     let mut n = 0u32;
     let path = loop {
         let suffix = if n == 0 {
@@ -238,7 +243,7 @@ pub fn write_report_to(dir: &Path, report: &CrashReport) -> Result<PathBuf, Debu
         let candidate = dir.join(format!(
             "{app}-{}-{}{suffix}.{CRASH_EXTENSION}",
             report.time_unix,
-            std::process::id()
+            process
         ));
         if !candidate.exists() {
             break candidate;

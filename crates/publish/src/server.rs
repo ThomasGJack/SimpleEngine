@@ -99,6 +99,9 @@ struct Account {
     /// Jour du dernier envoi, et envois de ce jour.
     #[serde(default)]
     uploads: (u64, u32),
+    /// Fichiers envoyés qu'aucune version ne cite encore.
+    #[serde(default)]
+    pending: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -348,6 +351,18 @@ impl Data {
                 .is_some_and(|age| age.as_secs() > ORPHAN_SECONDS);
             if old && !used.contains(name.as_str()) {
                 let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
+    /// Efface les envois restés sans suite de `account`, un compte qui vient d'être fermé.
+    fn drop_pending(&self, account: &Account) {
+        for hash in &account.pending {
+            let published = self.games.values().flat_map(|g| &g.versions).any(|v| {
+                v.pak == *hash || v.image.as_ref().is_some_and(|(image, _)| image == hash)
+            });
+            if !published && !self.accounts.values().any(|a| a.pending.contains(hash)) {
+                let _ = std::fs::remove_file(self.object(hash));
             }
         }
     }
@@ -626,6 +641,7 @@ async fn open_account(State(s): State<Shared>) -> Response {
         let account = Account {
             created: now_unix(),
             uploads: (0, 0),
+            pending: BTreeSet::new(),
         };
         d.accounts.insert(sha256_hex(key.as_bytes()), account);
         d.save_accounts()?;
@@ -648,7 +664,9 @@ async fn close_account(State(s): State<Shared>, headers: HeaderMap) -> Response 
                 d.forget(&game.versions);
             }
         }
-        d.accounts.remove(&owner);
+        if let Some(account) = d.accounts.remove(&owner) {
+            d.drop_pending(&account);
+        }
         d.save_accounts()?;
         Ok(json!({ "erased": ids.len() }))
     }))
@@ -677,6 +695,7 @@ async fn put_object(
                 ));
             }
             account.uploads.1 += 1;
+            account.pending.insert(hash.clone());
         }
         d.save_accounts()?;
         let part = format!("{hash}.{}.part", random_id(4).map_err(broken)?);
@@ -735,7 +754,13 @@ async fn publish(State(s): State<Shared>, headers: HeaderMap, body: Bytes) -> Re
         let owner = d.account(&headers)?;
         let upload: Upload =
             serde_json::from_slice(&body).map_err(|e| bad(format!("demande illisible : {e}")))?;
-        d.publish(&owner, upload)
+        let used = [Some(upload.pak.clone()), upload.image.clone()];
+        let published = d.publish(&owner, upload)?;
+        if let Some(account) = d.accounts.get_mut(&owner) {
+            account.pending.retain(|hash| !used.iter().flatten().any(|u| u == hash));
+            d.save_accounts()?;
+        }
+        Ok(published)
     }))
 }
 

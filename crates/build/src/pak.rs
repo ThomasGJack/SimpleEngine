@@ -329,7 +329,7 @@ fn extract(pak: &Path, cache_root: &Path, root: &Path) -> Result<(), BuildError>
         path: pak.display().to_string(),
         reason,
     };
-    let tmp = cache_root.join(format!(".extract-{}", std::process::id()));
+    let tmp = cache_root.join(format!(".extract-{}", se_core::beside::process_number()));
     if tmp.exists() {
         std::fs::remove_dir_all(&tmp).map_err(|e| BuildError::io(&tmp, &e))?;
     }

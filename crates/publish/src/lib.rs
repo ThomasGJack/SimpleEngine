@@ -30,5 +30,5 @@ pub use client::{Published, Service, Upload, VersionInfo};
 pub use desk::{Desk, LOCAL_SERVICE, Plan, State};
 pub use engine::Engine;
 pub use error::PublishError;
-pub use page::{ExportReport, Package, export, pack, qr_svg};
+pub use page::{ExportReport, Package, export, pack, qr_cells, qr_svg};
 pub use sheet::{AGES, KeyLine, PageSheet, Place, SHEET_FILE, Visibility};

@@ -48,6 +48,7 @@ mod matter;
 mod particles;
 mod pixel;
 mod players;
+mod publish;
 mod prefab;
 mod profiler;
 mod sky;
@@ -71,6 +72,7 @@ mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
 pub use players::PlayersWindow;
+pub use publish::PublishWindow;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
 pub use ui_editor::UiEditorPanel;
@@ -470,6 +472,8 @@ pub struct EditorUi {
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
+    /// Fenêtre « Publier » (phase 214).
+    pub publish: PublishWindow,
     /// Fenêtre « Serveur d'équipe ».
     pub team: team::TeamWindow,
     /// Panneau cinématique.
@@ -634,6 +638,7 @@ impl Default for EditorUi {
             fidelity: FidelityPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
+            publish: PublishWindow::default(),
             team: team::TeamWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
@@ -783,6 +788,7 @@ impl EditorUi {
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
+        self.publish.show(ui.ctx(), state);
         state.team.files.editing = self.code.unsaved_file(state);
         self.team.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);

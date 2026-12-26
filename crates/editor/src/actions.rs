@@ -561,6 +561,87 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
     },
+    // Fenêtre Publier (phase 214)
+    EditorAction {
+        label: "Publier…",
+        place: "Barre d'outils > Exporter (phase 214)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Vérifier le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Vérifier de nouveau",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Oui, publier",
+        place: "Publier",
+        mcp: tools(&["publish_game"]),
+    },
+    EditorAction {
+        label: "Pas maintenant",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Retour à la page du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Prendre l'image du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Exporter la page",
+        place: "Publier",
+        mcp: tools(&["publish_export"]),
+    },
+    EditorAction {
+        label: "Remettre en ligne",
+        place: "Publier",
+        mcp: tools(&["publish_version"]),
+    },
+    EditorAction {
+        label: "Retirer le jeu…",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Oui, retirer",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Garder le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Enlever",
+        place: "Publier (commandes de la page)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Ajouter une commande",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Copier le lien",
+        place: "Publier",
+        mcp: tools(&["publish_status"]),
+    },
+    EditorAction {
+        label: "Ouvrir la page",
+        place: "Publier",
+        mcp: tools(&["publish_status"]),
+    },
     // Fenêtre Joueurs et plantages (phase 164)
     EditorAction {
         label: "Joueurs et plantages…",

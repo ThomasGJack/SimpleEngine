@@ -2359,8 +2359,6 @@ impl App {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        #[cfg(target_os = "wasi")]
-        self.page_turn()?;
         let now = Instant::now();
         // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
@@ -2878,6 +2876,11 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "wasi")]
+        if let Err(e) = self.page_turn() {
+            self.error = Some(e);
+            event_loop.exit();
+        }
         if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }

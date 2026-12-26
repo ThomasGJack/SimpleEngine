@@ -3449,3 +3449,33 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Publier en un clic (phase 214) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Le jeu dans la page | Le programme du PC (`crates/client`), compilé en `wasm32-wasip1` par `crates/page`, et non le client en ligne `se_web` | Le même jeu, avec ses scripts Luau, ses menus, son son et ses parties. Un second lecteur de jeux aurait toujours eu des fonctions en retard |
+| WASI | Fourni par la page (`crates/page/web/wasi.js`) : fichiers en mémoire, dossier du joueur gardé | Luau est du C++ : il lui faut une bibliothèque C, que `wasm32-unknown-unknown` n'a pas |
+| Dépendances corrigées | `scripts/moteur-navigateur.sh` copie six paquets de `Cargo.lock` et y remplace la condition « WASI » | Ils supposent qu'un programme WASI n'est jamais dans un navigateur. Rien n'est recopié dans le dépôt |
+| Publier ne compile rien | Un moteur unique, livré avec l'installation, sert à tous les jeux | Moins de 3 minutes du clic au lien, sans Rust ni terminal |
+| Isolement | Le jeu tourne dans un cadre sans origine (`sandbox`, sans `allow-same-origin`) et sans réseau. La page lui donne ses fichiers et range ses parties, une armoire par jeu | Un jeu ne voit ni le site ni les parties d'un autre, même servi à la même adresse |
+| Ce que reçoit le service | Archive, image et fiche. La page et le programme viennent du service | Un auteur ne peut pas y déposer une page ou un programme à lui |
+| Compte | Une clé au hasard, créée au premier envoi et gardée hors du projet. Ni adresse ni mot de passe | Rien de technique à créer pour un débutant, aucune donnée personnelle à protéger. Le prix : une clé perdue ne se retrouve pas |
+| Le « oui » | Dans l'éditeur, seul un clic dans la fenêtre « Publier » envoie. Sans fenêtre, l'outil MCP montre le résumé et attend `confirm: true` | Une IA prépare tout, mais ne répond jamais à la place de la personne |
+| Lien | Privé par défaut, avec 128 bits au hasard. Changer entre privé et partagé change le lien | Un lien privé déjà donné ne doit pas mener à un jeu devenu public |
+| Public | Servi et listé seulement après relecture ; une nouvelle version repasse en relecture. Trois signalements de personnes différentes cachent le jeu jusqu'à la relecture | Rien d'inconnu n'est mis en avant par le site. À revoir par le mainteneur avant l'ouverture |
+| Signalements | L'adresse du joueur sert à ne compter qu'une fois la même personne, hachée avec un sel du jour, jamais écrite | Rien à protéger ni à effacer |
+| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
+| Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
+| Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
+| Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
+| `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |
+
+À décider par le mainteneur avant d'ouvrir le service à d'autres (rien n'est en ligne) :
+
+| Choix | Proposition | Autre voie |
+|---|---|---|
+| Hébergement | Un serveur déjà loué en Europe, avec une adresse réservée aux jeux, distincte du site | Stockage objet avec diffusion gratuite, pour des milliers de joueurs par jour (Cloudflare R2 : 0,015 $ par Go et par mois, 0,0185 $ à partir de 2027, diffusion comprise) |
+| Poids d'une première partie | Le moteur pour navigateur, gardé ensuite par le navigateur et commun à tous les jeux, plus le jeu | |
+| Relecture | Liens privés et partagés ouverts tout de suite ; public après l'accord d'une personne | Aucun jeu public au début : liens seulement |
+| Règles | Une page de conditions, un contact, le bouton « Signaler », un motif écrit pour chaque retrait : le règlement européen sur les services numériques les demande aussi aux petits hébergeurs | |

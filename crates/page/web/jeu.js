@@ -44,7 +44,8 @@ function show(text, part) {
   $("barre").setAttribute("aria-valuenow", Math.round(part * 100));
 }
 async function download({ url, bytes, gzip }) {
-  const answer = await fetch(url);
+  const cut = () => { throw new Error("Le téléchargement a été coupé. Vérifie ta connexion, puis réessaie."); };
+  const answer = await fetch(url).catch(cut);
   if (!answer.ok) throw new Error(`« ${url} » ne répond pas (erreur ${answer.status}).`);
   let got = 0;
   const count = new TransformStream({
@@ -58,7 +59,7 @@ async function download({ url, bytes, gzip }) {
   let body = answer.body.pipeThrough(count);
   // Certains hébergeurs décompressent d'eux-mêmes les fichiers .gz.
   if (gzip && !answer.headers.get("content-encoding")) body = body.pipeThrough(new DecompressionStream("gzip"));
-  const content = await new Response(body).arrayBuffer();
+  const content = await new Response(body).arrayBuffer().catch(cut);
   if (got === 0 && bytes > 0) throw new Error(`« ${url} » est vide.`);
   return content;
 }
@@ -102,7 +103,7 @@ async function play() {
     frame.title = document.title;
     // Sans « allow-same-origin » : le jeu ne voit ni cette page, ni les autres jeux du site.
     frame.sandbox = "allow-scripts allow-pointer-lock allow-orientation-lock";
-    frame.allow = "autoplay; fullscreen; gamepad; gyroscope; accelerometer; webgpu";
+    frame.allow = "autoplay; fullscreen; gamepad; gyroscope; accelerometer";
     frame.srcdoc = shell;
     const text = (data) => new TextDecoder().decode(data);
     addEventListener("message", function hear({ source, data }) {
@@ -151,7 +152,7 @@ if (!document.fullscreenEnabled) $("plein").hidden = true;
 
 const here = location.href.split(/[?#]/)[0];
 $("adresse").value = here;
-if (info.qr) $("code").hidden = false;
+if (info.qr) Object.assign($("code"), { src: "./qr.svg", hidden: false });
 $("partager").addEventListener("click", () => $("partage").showModal());
 $("copier").addEventListener("click", async () => {
   $("adresse").select();

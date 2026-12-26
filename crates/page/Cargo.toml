@@ -20,6 +20,8 @@ crate-type = ["cdylib"]
 client = { path = "../client", default-features = false }
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
+# Le son de la page : cpal ne parle au navigateur qu'avec cette option.
+cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
 
 [build-dependencies]
 cc = "1"

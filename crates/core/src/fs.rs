@@ -20,7 +20,7 @@ fn temp_path(path: &Path) -> PathBuf {
         .file_name()
         .map_or_else(|| "fichier".into(), |n| n.to_string_lossy().into_owned());
     let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
-    path.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()))
+    path.with_file_name(format!(".{name}.{}-{n}.tmp", crate::beside::process_number()))
 }
 
 /// Lit un fichier texte. Un dossier donné à la place reçoit une réponse claire : Windows ne

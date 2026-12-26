@@ -319,20 +319,32 @@ fn game_id(sheet: &PageSheet, project: &ProjectFile) -> String {
     )
 }
 
-/// Code à photographier (SVG) qui ouvre `address` ; vide si l'adresse est trop longue.
+/// Cases noires du code à photographier qui ouvre `address`, ligne par ligne ; vide si l'adresse
+/// est trop longue.
+#[must_use]
+pub fn qr_cells(address: &str) -> Vec<Vec<bool>> {
+    let Ok(code) = qrcodegen::QrCode::encode_text(address, qrcodegen::QrCodeEcc::Medium) else {
+        return Vec::new();
+    };
+    let side = 0..code.size();
+    side.clone()
+        .map(|y| side.clone().map(|x| code.get_module(x, y)).collect())
+        .collect()
+}
+
+/// Le même code en SVG, avec sa marge blanche.
 #[must_use]
 pub fn qr_svg(address: &str) -> String {
     use std::fmt::Write as _;
-    let Ok(code) = qrcodegen::QrCode::encode_text(address, qrcodegen::QrCodeEcc::Medium) else {
+    let cells = qr_cells(address);
+    if cells.is_empty() {
         return String::new();
-    };
-    let side = code.size() + 8;
+    }
+    let side = cells.len() + 8;
     let mut path = String::new();
-    for y in 0..code.size() {
-        for x in 0..code.size() {
-            if code.get_module(x, y) {
-                let _ = write!(path, "M{},{}h1v1h-1z", x + 4, y + 4);
-            }
+    for (y, line) in cells.iter().enumerate() {
+        for x in (0..line.len()).filter(|x| line[*x]) {
+            let _ = write!(path, "M{},{}h1v1h-1z", x + 4, y + 4);
         }
     }
     format!(

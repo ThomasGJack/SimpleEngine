@@ -51,6 +51,13 @@ if (Test-Path "target\android-runtime") {
 } else {
     Write-Host "attention : target\android-runtime absent, installeur sans build Android" -ForegroundColor Yellow
 }
+# Moteur pour navigateur (phase 214), fabrique avant par « scripts/moteur-navigateur.sh ». Sans lui,
+# l'editeur installe ne publie pas de jeu.
+if (Test-Path "target\moteur-navigateur") {
+    Copy-Item -Recurse "target\moteur-navigateur" (Join-Path $stage "bin\runtime\navigateur")
+} else {
+    Write-Host "attention : target\moteur-navigateur absent, installeur sans publication" -ForegroundColor Yellow
+}
 Copy-Item -Recurse assets (Join-Path $stage "assets")
 Copy-Item -Recurse examples (Join-Path $stage "examples")
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null

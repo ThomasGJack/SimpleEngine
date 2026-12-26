@@ -38,7 +38,7 @@ tokio-util = { workspace = true, features = ["io"], optional = true }
 qrcodegen = "1.8"
 
 [dev-dependencies]
-se_starter.workspace = true
+se_starter = { workspace = true, features = ["course"] }
 
 [lints]
 workspace = true

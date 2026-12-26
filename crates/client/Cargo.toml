@@ -133,6 +133,7 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+se_publish = { workspace = true, features = ["server"] }
 se_assetpipe.workspace = true
 mlua.workspace = true
 se_mcp.workspace = true

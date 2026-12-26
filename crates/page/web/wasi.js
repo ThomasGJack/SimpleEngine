@@ -382,6 +382,12 @@ export function path_rename(fd, ptr, length, toFd, toPtr, toLength) {
   }
   return OK;
 }
+// Aucune connexion dans la page.
+export const sock_accept = () => NOSYS;
+export const sock_recv = () => NOSYS;
+export const sock_send = () => NOSYS;
+export const sock_shutdown = () => NOSYS;
+
 export const path_link = () => NOSYS;
 export const path_symlink = () => NOSYS;
 export const path_readlink = () => INVAL;
@@ -403,13 +409,29 @@ export function random_get(ptr, length) {
   return OK;
 }
 
+// Un écran qu'on touche du doigt, sans souris : le jeu prend ses réglages de téléphone.
+const touch = () => matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+const environment = touch() ? [encoder.encode("SE_DEVICE=mobile\0")] : [];
+
 export function environ_sizes_get(count, size) {
+  view().setUint32(count, environment.length, true);
+  view().setUint32(size, environment.reduce((sum, line) => sum + line.length, 0), true);
+  return OK;
+}
+export function environ_get(places, text) {
+  for (const line of environment) {
+    view().setUint32(places, text, true);
+    bytes(text, line.length).set(line);
+    places += 4;
+    text += line.length;
+  }
+  return OK;
+}
+export function args_sizes_get(count, size) {
   view().setUint32(count, 0, true);
   view().setUint32(size, 0, true);
   return OK;
 }
-export const environ_get = () => OK;
-export const args_sizes_get = environ_sizes_get;
 export const args_get = () => OK;
 export const sched_yield = () => OK;
 /** Une seule attente possible : l'horloge (`thread::sleep`). La page n'a qu'un fil. */

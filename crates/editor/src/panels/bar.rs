@@ -635,6 +635,19 @@ impl EditorUi {
         };
         let menu = ui.menu_button(label, |ui| {
             ui.set_min_width(230.0);
+            if ui
+                .button("Publier…")
+                .on_hover_text(
+                    "Un lien qui ouvre le jeu dans un navigateur, sans rien installer. Le jeu est \
+                     vérifié d'abord ; rien ne part sans ton accord",
+                )
+                .clicked()
+            {
+                self.code.save_if_dirty(state);
+                self.publish.open(state);
+                ui.close();
+            }
+            ui.separator();
             let game = ui
                 .add_enabled(!building, egui::Button::new("Jeu pour ordinateur"))
                 .on_hover_text(

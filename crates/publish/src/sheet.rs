@@ -20,7 +20,9 @@ const MAX_DESCRIPTION: usize = 4000;
 const MAX_KEYS: usize = 40;
 
 /// Qui peut trouver le jeu.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {
     /// Un lien impossible à deviner, à donner à qui l'on veut.
@@ -268,13 +270,15 @@ fn propose_keys(assets: &Path) -> Vec<KeyLine> {
     let Ok(map) = InputMap::load(assets.join("input.toml")) else {
         return Vec::new();
     };
-    let (mut lines, mut moves) = (Vec::new(), Vec::new());
+    let mut lines = Vec::new();
+    // Clavier et flèches des déplacements : quatre actions, une ligne.
+    let (mut letters, mut arrows, mut others) = (false, false, Vec::new());
     for action in map.actions() {
         let keys: Vec<String> = map
             .bindings(action)
             .iter()
             .filter(|b| !b.is_gamepad())
-            .map(Binding::label)
+            .map(french_label)
             .fold(Vec::new(), |mut all, label| {
                 if !all.contains(&label) {
                     all.push(label);
@@ -284,19 +288,30 @@ fn propose_keys(assets: &Path) -> Vec<KeyLine> {
         if keys.is_empty() {
             continue;
         }
-        let keys = keys.join(" ou ");
         match action {
             "left" | "right" | "up" | "down" | "move_left" | "move_right" | "move_up"
-            | "move_down" | "forward" | "back" => moves.push(keys),
+            | "move_down" | "forward" | "back" => {
+                for key in keys {
+                    match key.as_str() {
+                        "Z" | "Q" | "S" | "D" => letters = true,
+                        "←" | "→" | "↑" | "↓" => arrows = true,
+                        _ => others.push(key),
+                    }
+                }
+            }
             _ => lines.push(KeyLine {
-                keys,
+                keys: keys.join(" ou "),
                 action: action_name(action),
             }),
         }
     }
+    let mut moves = Vec::new();
+    moves.extend(letters.then(|| "ZQSD".to_owned()));
+    moves.extend(arrows.then(|| "flèches".to_owned()));
+    moves.extend(others);
     if !moves.is_empty() {
         let line = KeyLine {
-            keys: moves.join(", "),
+            keys: moves.join(" ou "),
             action: "Se déplacer".to_owned(),
         };
         lines.insert(0, line);
@@ -307,6 +322,19 @@ fn propose_keys(assets: &Path) -> Vec<KeyLine> {
     }
     lines.truncate(MAX_KEYS);
     lines
+}
+
+/// Touche telle qu'elle est gravée sur un clavier français : la page est en français, et une
+/// liaison désigne une place sur le clavier.
+fn french_label(binding: &Binding) -> String {
+    let label = binding.label();
+    match label.as_str() {
+        "W" => "Z".to_owned(),
+        "Z" => "W".to_owned(),
+        "A" => "Q".to_owned(),
+        "Q" => "A".to_owned(),
+        _ => label,
+    }
 }
 
 /// Nom d'une action pour un joueur : les plus courantes sont traduites.
@@ -330,7 +358,12 @@ fn action_name(action: &str) -> String {
         "race_right" | "steer_right" => "Tourner à droite",
         "race_handbrake" | "handbrake" => "Frein à main",
         "race_camera" | "camera" => "Changer de vue",
-        "race_reset" | "reset" => "Remettre la voiture sur ses roues",
+        "race_respawn" | "race_reset" | "reset" => "Remettre la voiture sur ses roues",
+        "race_lights" => "Phares",
+        "race_aids" => "Aides à la conduite",
+        "race_indicator_left" => "Clignotant gauche",
+        "race_indicator_right" => "Clignotant droit",
+        "restart" => "Recommencer",
         "race_horn" | "horn" => "Klaxonner",
         _ => "",
     };

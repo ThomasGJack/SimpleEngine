@@ -313,7 +313,8 @@ fn licence_files(dir: &Path) -> Vec<String> {
             let (path, name) = (entry.path(), entry.file_name());
             let name = name.to_string_lossy();
             if path.is_dir() {
-                if name != "target" && name != ".git" {
+                // `patched` : paquets de Cargo.lock recopiés le temps d'une compilation.
+                if !["target", ".git", "patched"].contains(&&*name) {
                     walk(base, &path, out);
                 }
             } else if is_licence_file(&name) {

@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
@@ -106,7 +107,7 @@ struct Pending {
 struct Inner {
     dir: PathBuf,
     root: PathBuf,
-    asks_in_window: bool,
+    asks_in_window: AtomicBool,
     state: Mutex<(State, Option<Pending>)>,
     server: Mutex<Option<PublishServer>>,
 }
@@ -135,13 +136,12 @@ fn player(root: &Path) -> Option<PathBuf> {
 
 impl Desk {
     /// Bureau rangé dans `dir` (dossier de l'utilisateur), pour le moteur installé dans `root`.
-    /// `asks_in_window` : une fenêtre affiche les demandes et reçoit le « oui ».
     #[must_use]
-    pub fn new(dir: &Path, root: &Path, asks_in_window: bool) -> Self {
+    pub fn new(dir: &Path, root: &Path) -> Self {
         Self(Arc::new(Inner {
             dir: dir.to_path_buf(),
             root: root.to_path_buf(),
-            asks_in_window,
+            asks_in_window: AtomicBool::new(false),
             state: Mutex::default(),
             server: Mutex::default(),
         }))
@@ -150,7 +150,18 @@ impl Desk {
     /// Le « oui » se donne dans une fenêtre, pas par MCP.
     #[must_use]
     pub fn asks_in_window(&self) -> bool {
-        self.0.asks_in_window
+        self.0.asks_in_window.load(Ordering::Relaxed)
+    }
+
+    /// Une fenêtre affiche désormais les demandes et reçoit le « oui ».
+    pub fn ask_in_window(&self) {
+        self.0.asks_in_window.store(true, Ordering::Relaxed);
+    }
+
+    /// Moteur installé pour lequel ce bureau publie.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.0.root
     }
 
     /// Où en est la publication.

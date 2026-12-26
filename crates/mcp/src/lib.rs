@@ -35,6 +35,7 @@ mod community;
 mod components;
 mod config;
 mod creator;
+mod publish;
 mod crowd;
 mod debug;
 mod debugger;
@@ -139,6 +140,7 @@ pub use components::{ENGINE_COMPONENTS, USUAL_DENSITY, starting_value};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
+pub use publish::{IMAGE_FILE, PublishDesk, export_page, page_dir, publish_desk};
 pub use creator::{CreatorStudio, creator_api, creator_local, prepare_saves};
 pub use debug::{GoldenShot, golden_shots};
 pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
