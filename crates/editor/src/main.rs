@@ -229,8 +229,8 @@ struct App {
     detached: Vec<Detached>,
     /// Fenêtre où la souris est cachée et gardée pour le jeu.
     mouse_window: Option<WindowId>,
-    /// Majuscule enfoncée.
-    shift: bool,
+    /// Majuscule, Ctrl et Alt enfoncées.
+    modifiers: winit::keyboard::ModifiersState,
     last: Instant,
     started: Instant,
     /// Première image affichée : l'accueil peut se fermer.
@@ -303,6 +303,7 @@ impl App {
         if let Some(viewport) = &mut self.viewport {
             viewport.gpu_restored(&gfx.gpu);
         }
+        self.state.shots.gpu_lost();
         self.gfx = Some(gfx);
         let seconds = started.elapsed().as_secs_f32();
         let world = &mut self.state.engine.world;
@@ -388,7 +389,8 @@ impl App {
             if let Some(main_id) = swapped {
                 viewport.texture_id = main_id;
             }
-            d.gfx.paint(&gfx.gpu, output);
+            let shots = (d.tab == Tab::Viewport).then_some(&mut self.state.shots);
+            d.gfx.paint(&gfx.gpu, output, shots);
         }
     }
 
@@ -427,7 +429,8 @@ impl App {
         let captured = self.ui.game_mouse.captured();
         let typing = wants_keyboard && !captured;
         if playing && pressed && !typing {
-            let free = self.shift && key.physical_key == PhysicalKey::Code(KeyCode::Backquote);
+            let free = self.modifiers.shift_key()
+                && key.physical_key == PhysicalKey::Code(KeyCode::Backquote);
             // Échap rend aussi la souris, comme dans le jeu exporté, si le jeu ne s'en sert pas.
             let escape = captured
                 && key.physical_key == PhysicalKey::Code(KeyCode::Escape)
@@ -442,6 +445,13 @@ impl App {
                 return;
             }
         }
+        if pressed && self.is_shot(key) {
+            // Souris au jeu : l'interface n'a pas vu la touche.
+            if captured && !key.repeat {
+                self.ui.take_shot(&mut self.state);
+            }
+            return;
+        }
         let to_game = playing && self.ui.game_focus && !typing;
         if to_game || !pressed {
             self.state.game_io.handle_key_event(key);
@@ -450,6 +460,24 @@ impl App {
             }
             client::keys::apply_event(&mut self.state.engine.world, key);
         }
+    }
+
+    /// Le raccourci des captures d'écran : il ne va pas au jeu.
+    fn is_shot(&self, key: &winit::event::KeyEvent) -> bool {
+        use winit::keyboard::Key;
+        let name = match &key.logical_key {
+            Key::Named(named) => format!("{named:?}"),
+            Key::Character(text) => text.to_uppercase(),
+            _ => return false,
+        };
+        let modifiers = egui::Modifiers {
+            alt: self.modifiers.alt_key(),
+            ctrl: self.modifiers.control_key(),
+            shift: self.modifiers.shift_key(),
+            mac_cmd: self.modifiers.super_key(),
+            command: self.modifiers.control_key(),
+        };
+        egui::Key::from_name(&name).is_some_and(|key| self.ui.shot_shortcut().is(modifiers, key))
     }
 
     /// Phase 131 : souris et molette vont au jeu pendant la lecture, sur le viewport.
@@ -588,7 +616,7 @@ impl App {
                 self.ui.game_mouse.window_left();
                 self.release_game();
             }
-            WindowEvent::ModifiersChanged(m) => self.shift = m.state().shift_key(),
+            WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             _ => {}
         }
         if response.repaint
@@ -627,16 +655,14 @@ impl App {
         {
             gfx.gpu.health.force_loss(&gfx.gpu.device);
         }
-        let game_camera = self.state.mode() == PlayMode::Playing;
         let rendered = {
             let _s = profiler.scope("rendu");
-            viewport.render(
+            editor::shot::render_view(
+                viewport,
                 &gfx.gpu,
                 &mut gfx.main.renderer,
-                &mut self.state.engine,
+                &mut self.state,
                 self.ui.viewport_pixels,
-                game_camera,
-                self.state.game.ui.as_mut(),
             )
         };
         if let Err(e) = rendered {
@@ -664,7 +690,10 @@ impl App {
             let output = main
                 .egui
                 .run_ui(input, |ui| ui_state.show(ui, state, viewport));
-            main.paint(&gfx.gpu, output);
+            // La vue dans sa propre fenêtre : c'est celle-là qu'on capture.
+            let away = self.detached.iter().any(|d| d.tab == Tab::Viewport);
+            let shots = (!away).then_some(&mut self.state.shots);
+            main.paint(&gfx.gpu, output, shots);
             self.sync_windows(event_loop);
             self.draw_detached();
             self.update_mouse();
@@ -818,7 +847,7 @@ impl ApplicationHandler for App {
                 }
                 self.release_game();
             }
-            WindowEvent::ModifiersChanged(m) => self.shift = m.state().shift_key(),
+            WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             _ => {}
         }
         if repaint && let Some(gfx) = &self.gfx {
@@ -946,7 +975,7 @@ fn run(options: Options) -> Result<()> {
         viewport: None,
         detached: Vec::new(),
         mouse_window: None,
-        shift: false,
+        modifiers: winit::keyboard::ModifiersState::empty(),
         last: now,
         started: now,
         shown: false,

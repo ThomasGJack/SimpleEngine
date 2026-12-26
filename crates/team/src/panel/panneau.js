@@ -224,6 +224,7 @@ const pages = {
   projet: { show: projectPage },
   fichiers: { show: filesPage },
   historique: { show: historyPage },
+  travail: { show: workPage },
   comptes: { title: "Comptes", show: accountsPage, admin: true },
   roles: { title: "Rôles", show: rolesPage, admin: true },
   journal: { title: "Journal", show: journalPage, admin: true },
@@ -254,7 +255,7 @@ async function render() {
   const mine = ++drawing;
   const [name, ...rest] = location.hash.slice(1).split("/").map(decodeURIComponent);
   const id = pages[name] && (!pages[name].admin || me.admin) ? name : "projets";
-  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && ["projet", "fichiers", "historique"].includes(id)) ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
+  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && ["projet", "fichiers", "historique", "travail"].includes(id)) ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
   let content;
   try {
     me = await api("GET", "/me");
@@ -327,7 +328,8 @@ async function projectPage(id) {
   const edit = () => ask("Fiche du projet", [
     field("name", "Nom", { value: p.name, required: true, maxlength: 60 }),
     field("description", "Description", { long: true, value: p.description, maxlength: 300 }),
-  ], "Enregistrer", async (d) => { await api("PATCH", base, Object.fromEntries(d)); render(); });
+    field("hold_minutes", "Réservation oubliée", { type: "number", min: 5, max: 1440, required: true, value: p.hold_minutes }, "Minutes sans activité avant qu'elle se libère toute seule."),
+  ], "Enregistrer", async (d) => { await api("PATCH", base, { ...Object.fromEntries(d), hold_minutes: Number(d.get("hold_minutes")) }); render(); });
   const remove = () => ask("Supprimer ce projet ?", [
     h("p", {}, "Tous ses fichiers partagés et leur historique sont retirés du serveur. Les copies sur les PC de l'équipe restent. Une sauvegarde est faite juste avant ; elle est gardée 14 jours."),
     field("name", "Écrivez le nom du projet pour confirmer : " + p.name, { required: true }),
