@@ -222,6 +222,8 @@ async function invitationPage(code) {
 const pages = {
   projets: { title: "Projets", show: projectsPage },
   projet: { show: projectPage },
+  fichiers: { show: filesPage },
+  historique: { show: historyPage },
   comptes: { title: "Comptes", show: accountsPage, admin: true },
   roles: { title: "Rôles", show: rolesPage, admin: true },
   journal: { title: "Journal", show: journalPage, admin: true },
@@ -252,7 +254,7 @@ async function render() {
   const mine = ++drawing;
   const [name, ...rest] = location.hash.slice(1).split("/").map(decodeURIComponent);
   const id = pages[name] && (!pages[name].admin || me.admin) ? name : "projets";
-  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && id === "projet") ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
+  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && ["projet", "fichiers", "historique"].includes(id)) ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
   let content;
   try {
     me = await api("GET", "/me");
@@ -289,7 +291,7 @@ async function projectsPage() {
     location.hash = "projet/" + url(r.id);
   });
   return [
-    heading("Projets", me.admin && h("button", { class: "primary", onclick: create }, "Nouveau projet")),
+    heading("Projets", me.admin && [h("button", { onclick: () => importProject() }, "Importer un projet"), h("button", { class: "primary", onclick: create }, "Nouveau projet")]),
     projects.length ? h("div", { class: "grid" }, projects.map((p) => h("a", { class: "card", href: "#projet/" + url(p.id) },
       h("b", {}, p.name), h("span", { class: "muted" }, p.description || "Sans description"),
       h("span", { class: "row small" }, badge(p.role, "accent"), h("span", { class: "muted" }, plural(p.members, "membre"))))))
@@ -304,7 +306,7 @@ async function projectPage(id) {
   const can = (x) => p.permissions.includes(x);
   const manages = can("members");
   const base = "/projects/" + url(id);
-  const entries = can("view") ? (await api("GET", base + "/journal")).entries : [];
+  const [entries, state] = can("view") ? await Promise.all([api("GET", base + "/journal").then((r) => r.entries), api("GET", base + "/state")]) : [[], null];
   const choices = roles.map((r) => [r.id, r.name]);
   const add = () => ask("Ajouter un membre", [
     p.candidates.length ? field("account", "Compte", { choices: p.candidates.map((c) => [c.key, c.name]) })
@@ -327,7 +329,7 @@ async function projectPage(id) {
     field("description", "Description", { long: true, value: p.description, maxlength: 300 }),
   ], "Enregistrer", async (d) => { await api("PATCH", base, Object.fromEntries(d)); render(); });
   const remove = () => ask("Supprimer ce projet ?", [
-    h("p", {}, "Tous ses fichiers partagés sont retirés du serveur. Une sauvegarde est faite juste avant ; elle est gardée 14 jours."),
+    h("p", {}, "Tous ses fichiers partagés et leur historique sont retirés du serveur. Les copies sur les PC de l'équipe restent. Une sauvegarde est faite juste avant ; elle est gardée 14 jours."),
     field("name", "Écrivez le nom du projet pour confirmer : " + p.name, { required: true }),
   ], "Supprimer", async (d) => {
     await api("DELETE", base, { name: d.get("name") });
@@ -336,6 +338,7 @@ async function projectPage(id) {
   return [
     heading(p.name, manages && h("button", { onclick: edit }, "Modifier la fiche"), me.admin && h("button", { class: "danger", onclick: remove }, "Supprimer")),
     h("p", { class: "muted" }, p.description),
+    state && filesCard(p, state, can),
     h("section", { class: "card" },
       h("div", { class: "head" }, h("h2", {}, "Membres"), h("div", { class: "side" }, manages && h("button", { class: "primary", onclick: add }, "Ajouter un membre"))),
       table(["Nom", "Rôle", "En plus", ""], p.members.map((m) => h("tr", {},
@@ -483,7 +486,7 @@ async function serverPage() {
       h("div", { class: "side" }, h("button", { onclick: lookForUpdate }, "Chercher une mise à jour")))),
     h("section", { class: "card" },
       h("div", { class: "head" }, h("h2", {}, "Sauvegardes"), h("div", { class: "side" }, h("button", { class: "primary", onclick: () => act(api("POST", "/backups", {}), "Sauvegarde faite") }, "Sauvegarder maintenant"))),
-      h("p", { class: "muted small" }, `Gardées ${keep_days} jours sur ce serveur. Téléchargez-en une de temps en temps : elle suffit à tout retrouver sur une autre machine. Elle contient les comptes de l'équipe, gardez-la pour vous.`),
+      h("p", { class: "muted small" }, `Gardées ${keep_days} jours sur ce serveur. Téléchargez-en une de temps en temps : la copie téléchargée contient aussi tous les fichiers des projets et suffit à tout retrouver sur une autre machine. Elle contient les comptes de l'équipe, gardez-la pour vous.`),
       table(["Date", "Raison", "Contenu", "Taille", ""], backups.map((b) => h("tr", {},
         h("td", {}, date(b.time)), h("td", { class: "muted" }, reasons[b.reason] || b.reason),
         h("td", { class: "muted" }, plural(b.projects.length, "projet") + ", " + plural(b.accounts, "compte")), h("td", { class: "muted" }, size(b.bytes)),

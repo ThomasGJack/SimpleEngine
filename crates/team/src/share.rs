@@ -168,6 +168,20 @@ pub fn ignored(path: &str) -> Option<&'static str> {
     None
 }
 
+/// Fin de l'en-tête d'une clé privée, tous formats confondus.
+pub(crate) const PRIVATE_KEY: &str = "PRIVATE KEY-----";
+/// Débuts connus de jetons, et nombre de caractères qui suivent au moins.
+pub(crate) const TOKENS: [(&str, usize); 8] = [
+    ("AKIA", 16),
+    ("ghp_", 30),
+    ("github_pat_", 30),
+    ("glpat-", 18),
+    ("sk_live_", 16),
+    ("sk-ant-", 20),
+    ("xoxb-", 20),
+    ("AIza", 35),
+];
+
 /// Raison de penser qu'un fichier contient un secret, d'après son nom et son début.
 #[must_use]
 pub fn suspect(path: &str, start: &[u8]) -> Option<&'static str> {
@@ -190,7 +204,7 @@ pub fn suspect(path: &str, start: &[u8]) -> Option<&'static str> {
         return Some("fichier de mots de passe ou de jetons");
     }
     let has = |needle: &str| start.windows(needle.len()).any(|w| w == needle.as_bytes());
-    if has("PRIVATE KEY-----") {
+    if has(PRIVATE_KEY) {
         return Some("clé privée");
     }
     // Début connu d'un jeton, suivi d'assez de caractères pour en être un.
@@ -203,17 +217,7 @@ pub fn suspect(path: &str, start: &[u8]) -> Option<&'static str> {
                     .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
         })
     };
-    let known = [
-        ("AKIA", 16),
-        ("ghp_", 30),
-        ("github_pat_", 30),
-        ("glpat-", 18),
-        ("sk_live_", 16),
-        ("sk-ant-", 20),
-        ("xoxb-", 20),
-        ("AIza", 35),
-    ];
-    known
+    TOKENS
         .iter()
         .any(|(p, n)| token(p, *n))
         .then_some("jeton d'accès à un service")

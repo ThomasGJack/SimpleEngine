@@ -292,6 +292,10 @@ fn router(app: App) -> Router {
         )
         .route("/projects/{id}/archive", post(archive))
         .route(
+            "/projects/{id}/check",
+            post(check_names).layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
+        .route(
             "/projects/{id}/members/{account}",
             put(set_member).delete(remove_member),
         )
@@ -344,6 +348,15 @@ fn router(app: App) -> Router {
                 page(
                     "text/javascript; charset=utf-8",
                     include_bytes!("panel/panneau.js"),
+                )
+            }),
+        )
+        .route(
+            "/fichiers.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/fichiers.js"),
                 )
             }),
         )
@@ -950,6 +963,15 @@ async fn objects(
 ) -> Reply {
     let lot = run(&app, move |t| t.objects(&who, &id, &n.names)).await?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], lot).into_response())
+}
+
+async fn check_names(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(n): Json<Names>,
+) -> Reply {
+    reply(run(&app, move |t| t.check_names(&who, &id, &n.names)).await?)
 }
 
 async fn uploads(

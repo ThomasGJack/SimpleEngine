@@ -159,6 +159,7 @@ fn chaque_route_verifie_les_droits() {
             ("GET", "files".to_owned(), None, reads),
             ("GET", "versions".to_owned(), None, reads),
             ("POST", "objects".to_owned(), Some(nothing.clone()), reads),
+            ("POST", "check".to_owned(), Some(nothing.clone()), writes),
             ("POST", "uploads".to_owned(), Some(nothing), writes),
             ("POST", "versions".to_owned(), Some(json!({})), writes),
         ] {

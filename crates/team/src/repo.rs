@@ -349,7 +349,7 @@ impl Team {
         let bytes: u64 = repo.files.values().map(|f| f.size).sum();
         Ok(json!({
             "version": repo.number(), "engine": repo.engine(), "files": repo.files.len(),
-            "bytes": bytes, "role": role,
+            "bytes": bytes, "role": role, "server_engine": env!("CARGO_PKG_VERSION"),
             "last": repo.versions.last().map(|v| json!({
                 "time": v.time, "who": v.who, "ai": v.ai, "message": v.message,
             })),
@@ -621,6 +621,28 @@ impl Team {
             self.mark_received(id, &f.hash)?;
         }
         Ok(json!({ "received": files.len() }))
+    }
+
+    /// Trie des chemins avant un envoi depuis le panneau : ce qui ne partira pas, et ce qui
+    /// ressemble à un secret par son nom. Donne aussi de quoi repérer un secret par son contenu,
+    /// que le navigateur vérifie sans l'envoyer.
+    ///
+    /// # Errors
+    /// Droits manquants.
+    pub fn check_names(&self, who: &Caller, id: &str, paths: &[String]) -> Res<Value> {
+        self.require(who, id, Permission::Edit)?;
+        let (mut left, mut suspects) = (BTreeMap::new(), BTreeMap::new());
+        for path in paths {
+            if let Err(why) = check_path(path) {
+                left.insert(path, why);
+            } else if let Some(why) = suspect(path, b"") {
+                suspects.insert(path, why);
+            }
+        }
+        Ok(json!({
+            "ignored": left, "suspects": suspects,
+            "tokens": crate::share::TOKENS, "private_key": crate::share::PRIVATE_KEY,
+        }))
     }
 
     /// Ouvre un `.zip` déjà envoyé et range ses fichiers, sans rien changer au projet. Renvoie

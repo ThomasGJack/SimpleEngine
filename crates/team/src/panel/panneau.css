@@ -100,3 +100,14 @@ dialog .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8
 .yes { color: var(--ok); font-weight: 700; } .no { color: var(--muted); }
 .card > .head { margin-bottom: 10px; } .card > .head h2 { margin: 0; }
 [hidden] { display: none !important; }
+.pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.pick button { padding: 16px; text-align: left; }
+.pick button span { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.list { max-height: 190px; overflow: auto; margin: 0 0 14px; padding: 0; list-style: none; font-size: 13px; }
+.list li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.facts { display: flex; gap: 10px 32px; flex-wrap: wrap; margin-bottom: 6px; }
+.facts b { display: block; font-size: 17px; }
+summary { cursor: pointer; margin-bottom: 8px; }
+.crumbs { margin-bottom: 14px; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .pick { grid-template-columns: 1fr; } }
