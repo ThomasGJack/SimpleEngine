@@ -14,7 +14,7 @@ use egui::accesskit::{Node, Role, Toggled};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use se_render::{GpuContext, ImageData};
 
-use crate::gfx::{draw_egui, update_textures};
+use crate::gfx::{update_textures, window_texture};
 use crate::panels::EditorUi;
 use crate::state::{EditorState, PlayMode};
 use crate::viewport::Viewport;
@@ -149,16 +149,14 @@ impl HeadlessEditor {
                 .change_project(&self.gpu, &self.state.assets_root);
         }
         let updated = std::time::Instant::now();
-        let game_camera = self.state.mode() == PlayMode::Playing;
         let scaled = |pixels: u32| ((pixels as f32 * self.render_scale) as u32).max(1);
         let (width, height) = self.ui.viewport_pixels;
-        self.viewport.render(
+        crate::shot::render_view(
+            &mut self.viewport,
             &self.gpu,
             &mut self.renderer,
-            &mut self.state.engine,
+            &mut self.state,
             (scaled(width), scaled(height)),
-            game_camera,
-            self.state.game.ui.as_mut(),
         )?;
         let rendered = std::time::Instant::now();
         self.time += FRAME.as_secs_f64();
@@ -196,6 +194,10 @@ impl HeadlessEditor {
             .tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
         for id in &unused {
             self.renderer.free_texture(id);
+        }
+        if self.state.shots.wants_window() {
+            let texture = self.window_texture();
+            self.state.shots.window_drawn(&self.gpu, &texture);
         }
         self.times = FrameTimes {
             update: updated - start,
@@ -236,28 +238,26 @@ impl HeadlessEditor {
     /// # Errors
     /// Lecture de l'image impossible.
     pub fn screenshot(&mut self) -> Result<ImageData, String> {
+        let texture = self.window_texture();
+        se_render::read_texture(&self.gpu, &texture).map_err(|e| e.to_string())
+    }
+
+    /// Image de la vue seule, telle que la dernière image l'a affichée.
+    ///
+    /// # Errors
+    /// Vue jamais dessinée, ou lecture impossible.
+    pub fn view_image(&self) -> Result<ImageData, String> {
+        let texture = self.viewport.texture().ok_or("vue jamais dessinée")?;
+        se_render::read_texture(&self.gpu, texture).map_err(|e| e.to_string())
+    }
+
+    fn window_texture(&mut self) -> wgpu::Texture {
         let size = [self.size.x, self.size.y].map(|v| (v * self.density).round() as u32);
-        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("editor.headless"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: size,
             pixels_per_point: self.density,
         };
-        draw_egui(&self.gpu, &mut self.renderer, &view, &self.jobs, &screen);
-        se_render::read_texture(&self.gpu, &texture).map_err(|e| e.to_string())
+        window_texture(&self.gpu, &mut self.renderer, FORMAT, &self.jobs, &screen)
     }
 
     /// Écrit [`Self::screenshot`] en PNG.

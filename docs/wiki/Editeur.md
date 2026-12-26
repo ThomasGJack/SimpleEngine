@@ -139,6 +139,14 @@ Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'
 
 Un jeu qui tourne sa caméra à la souris (`capture_mouse`, voir [Commandes et manettes](Commandes-et-manettes)) la prend dès le lancement : elle est cachée et reste dans la vue. **Maj+²**, la touche à gauche du 1, te la rend sans arrêter la partie ; un clic dans le jeu la lui redonne. Un menu ouvert, une pause ou une autre fenêtre la rendent aussi. Un jeu qui se joue au curseur garde son curseur.
 
+### Prendre une capture d'écran
+
+Clique sur l'appareil photo, en haut à droite de la vue, ou appuie sur **F12**. L'image est celle de la scène, sans la grille, les poignées ni les panneaux. Pendant une partie, c'est celle du jeu avec son interface : le jeu continue, et F12 marche même quand il tient la souris.
+
+Un aperçu s'affiche avec **Ouvrir le dossier** et **Copier l'image**. Les captures sont datées et rangées dans le dossier `captures/` du projet. Elles n'entrent pas dans le jeu exporté.
+
+Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci.
+
 ### Jouer à plusieurs
 
 Quand le projet a une section `[multiplayer]`, la barre d'outils affiche **Jouer à plusieurs**. L'éditeur enregistre la scène, lance un serveur sur ton ordinateur et ouvre deux fenêtres de jeu reliées à lui. **Arrêter la partie** ferme le tout.
@@ -175,6 +183,7 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 | Ctrl+S | Enregistrer la scène |
 | Ctrl+Z / Ctrl+Y | Annuler / rétablir |
 | F5 / Maj+F5 | Lancer / arrêter |
+| F12 | Prendre une capture d'écran |
 | Maj+² (la touche à gauche du 1) | Reprendre la souris au jeu, ou la lui rendre |
 | A, Z, E, R (clavier AZERTY) | Outils Sélection, Déplacer, Tourner, Échelle |
 | Q, W, E, R (clavier QWERTY) | Les mêmes outils |
