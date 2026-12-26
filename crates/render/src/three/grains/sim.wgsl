@@ -724,7 +724,9 @@ fn follow(
             }
         }
         case 1u: {
-            let crush = sim.law.y * exp(sim.law.z * packed);
+            // Pas plus que ce que la matière assouplie peut porter, écrasée de moitié : au-delà, le
+            // cisaillement monterait sans que la pression puisse suivre, et la neige exploserait.
+            let crush = min(sim.law.y * exp(sim.law.z * packed), sim.stiff.x);
             let hold = sim.law.w * max(1.0 + min(packed, 0.0) / sim.law_end.x, 0.0);
             let half = 0.5 * (crush + hold);
             let middle = 0.5 * (crush - hold);
@@ -834,10 +836,12 @@ fn cs_scatter(
         let r1 = vec3<f32>(tx.y, ty.y, tz.y) * c;
         let r2 = vec3<f32>(tx.z, ty.z, tz.z) * c;
         // Un grain ne quitte pas sa fenêtre entre deux rangements.
-        let own = fresh.xyz + (g.velocity.xyz - before_v.xyz) * sim.tuning.x;
+        let most = 0.24 * cell;
+        var own = fresh.xyz + (g.velocity.xyz - before_v.xyz) * sim.tuning.x;
+        // Pas plus vite que ce qu'il peut avancer : pincé, il gagnerait sans fin de la vitesse.
+        own *= min(1.0, most / max(length(own) * dt, 1e-9));
         g.velocity = vec4<f32>(own, g.velocity.w);
         let moved = fresh.xyz * dt;
-        let most = 0.24 * cell;
         var at = g.at.xyz + moved * min(1.0, most / max(length(moved), 1e-9));
         if sim.stiff.w < 0.0 {
             // Ni dans un pied ou une paroi : il revient vers leur surface, sans quitter sa fenêtre.
