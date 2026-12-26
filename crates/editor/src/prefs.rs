@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::quality::PreviewQuality;
+
 /// Thème voulu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,6 +45,8 @@ pub struct Prefs {
     pub motion: bool,
     /// Taille de l'interface (1 : normale).
     pub zoom: f32,
+    /// Qualité de l'image de la scène et de l'essai.
+    pub quality: PreviewQuality,
 }
 
 impl Default for Prefs {
@@ -53,6 +57,7 @@ impl Default for Prefs {
             simple: true,
             motion: true,
             zoom: 1.0,
+            quality: PreviewQuality::default(),
         }
     }
 }
@@ -121,6 +126,10 @@ mod tests {
             simple: false,
             motion: false,
             zoom: 1.5,
+            quality: PreviewQuality {
+                scene: Some(se_ecs::RenderQuality::Low),
+                play: None,
+            },
             ..Prefs::default()
         };
         mine.save(&file).unwrap();

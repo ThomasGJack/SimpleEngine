@@ -26,6 +26,7 @@ pub mod panels;
 pub mod placing;
 pub mod prefs;
 pub mod project;
+pub mod quality;
 pub mod reader;
 pub mod scenes;
 pub mod selection;

@@ -391,6 +391,16 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::SET,
         },
         ToolDef {
+            name: "set_view_quality",
+            description: "Qualité de l'image dans l'éditeur, sur cet ordinateur seulement : `scene` pour la vue où l'on se promène et construit, `play` pour l'essai (Jouer, Jouer à plusieurs). game : celle du jeu (défaut) ; low : le plus fluide. À proposer quand l'éditeur rame. Le projet, le jeu exporté et screenshot n'en dépendent pas : pour la qualité du jeu lui-même, set_render_quality. Sans argument : lit les réglages.",
+            schema: object(json!({
+                "scene": { "type": "string", "enum": crate::quality::CHOICES.map(|c| c.1) },
+                "play": { "type": "string", "enum": crate::quality::CHOICES.map(|c| c.1) }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
             name: "clear_console",
             description: "Vide la console de l'éditeur (les logs restent lisibles par get_logs).",
             schema: object(json!({})),
@@ -835,6 +845,20 @@ impl EditorState {
                 let ids = self.known_ids(args)?;
                 let freed = self.ungroup(&ids)?;
                 Ok(json!({ "ids": raw(&freed) }).to_string())
+            }
+            "set_view_quality" => {
+                let mut quality = self.quality();
+                for (key, slot) in [("scene", &mut quality.scene), ("play", &mut quality.play)] {
+                    if let Some(name) = text(args, key)? {
+                        *slot = crate::quality::parse(name)?;
+                    }
+                }
+                self.set_quality(quality);
+                Ok(json!({
+                    "scene": crate::quality::name(quality.scene),
+                    "play": crate::quality::name(quality.play),
+                })
+                .to_string())
             }
             "set_snap" => {
                 let mut snap = self.snap;

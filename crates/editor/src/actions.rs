@@ -245,6 +245,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["search_assets"]),
     },
     EditorAction {
+        label: "Qualité de l'image",
+        place: "barre d'outils et Affichage : vue de la scène, essai",
+        mcp: tools(&["set_view_quality"]),
+    },
+    EditorAction {
         label: "(menu Aimant) grille et pas de rotation",
         place: "barre d'outils",
         mcp: tools(&["set_snap"]),

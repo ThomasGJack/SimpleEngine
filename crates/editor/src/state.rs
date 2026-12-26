@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
 use client::capture::Capturer;
+use client::view_quality::at_game_quality;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
@@ -222,6 +223,8 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Qualité de l'image de l'éditeur ; `None` : pas encore lue dans les préférences.
+    pub(crate) quality: Option<crate::quality::PreviewQuality>,
     /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
     pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
@@ -407,6 +410,7 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            quality: None,
             projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
             guide: None,
@@ -1281,6 +1285,7 @@ impl EditorState {
         self.autosave_tick();
         self.update_tutorial();
         self.update_guide();
+        self.follow_quality();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1482,7 +1487,8 @@ impl EditorState {
         world
             .get_resource_or_insert_with(se_ecs::LightMeter::default)
             .ask(NAME, request)?;
-        self.capturer.measure_light(&mut self.engine);
+        let capturer = &mut self.capturer;
+        at_game_quality(&mut self.engine, |engine| capturer.measure_light(engine));
         self.engine
             .world
             .get_resource_mut::<se_ecs::LightMeter>()
@@ -1501,8 +1507,9 @@ impl EditorState {
             .map(|rel| self.assets_root.join(rel));
         let last = self.history.last_serial();
         let capturer = &mut self.capturer;
-        let mut capture =
-            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut capture = |engine: &mut Engine, req: &ScreenshotRequest| {
+            at_game_quality(engine, |engine| capturer.capture(engine, req))
+        };
         let mut ctx = ToolContext {
             engine: &mut self.engine,
             history: &mut self.history,

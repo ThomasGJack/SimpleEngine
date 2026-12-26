@@ -84,6 +84,15 @@ Au pavé tactile : deux doigts vers le haut ou le bas pour zoomer, vers le côt�
 
 Pendant la lecture, la vue montre l'image de la caméra du jeu.
 
+### L'éditeur n'est pas fluide ?
+
+Dans la barre d'outils, le bouton **Qualité de l'image** (des curseurs, à droite de « Jouer ») propose deux choix, de **Faible** à **Ultra** :
+
+- **Vue de la scène** : pour te promener et construire. **Faible** est le plus fluide.
+- **Pendant « Jouer »** : pour l'essai, seul ou à plusieurs.
+
+Le choix reste sur ton ordinateur : le jeu exporté garde sa propre qualité. Une scène en 2D n'en dépend pas.
+
 ## Construire une scène
 
 1. Dans **Fichiers**, cherche un objet (« chaise », « lampe »…) et glisse-le dans la scène. Il se pose au sol, sur la table ou contre le mur que tu vises. **R** le tourne d'un quart de tour avant de le lâcher.

@@ -70,7 +70,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_render_settings",
-            description: "Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé. Faire une capture (screenshot) d'abord si « effective » est absent.",
+            description: "Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé. `editor_quality` présent : « effective » décrit la vue de l'éditeur, à la qualité choisie par set_view_quality, pas le jeu. Faire une capture (screenshot) d'abord si « effective » est absent.",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,
@@ -368,6 +368,7 @@ impl ToolContext<'_> {
             "effective": info.as_ref().map(|i| i.effective.clone()),
             "gpu": info.as_ref().map(|i| i.gpu.clone()),
             "detected_quality": info.as_ref().map(|i| i.detected_quality.clone()),
+            "editor_quality": info.as_ref().and_then(|i| i.editor_quality.clone()),
             "error": info.as_ref().and_then(|i| i.error.clone()),
             "effects": EFFECTS,
         });
