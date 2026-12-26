@@ -46,6 +46,8 @@ const MAX_HOLDS: usize = 200;
 const MAX_ROOMS: usize = 64;
 /// Une note sans son auteur s'efface après un jour.
 const NOTE_SECONDS: u64 = 86_400;
+/// Un salon vide et enregistré attend ce temps ceux qu'une coupure a fait sortir.
+const LINGER: u64 = 60;
 /// Une IA reste affichée après sa dernière action.
 const AI_SECONDS: u64 = 600;
 const WORK_FILE: &str = "travail.json";
@@ -189,6 +191,8 @@ struct Room {
     /// À qui on a demandé la scène de départ, et son numéro.
     first: Option<(String, u32)>,
     fresh: HashMap<u64, (Who, u64)>,
+    /// Vide depuis cette heure.
+    empty: Option<u64>,
     file: Option<std::fs::File>,
 }
 
@@ -409,7 +413,7 @@ pub(crate) struct Hall {
 }
 
 impl Hall {
-    fn load(dir: &Path) -> Self {
+    fn load(dir: &Path, now: u64) -> Self {
         let mut hall = Self::default();
         if let Ok(bytes) = std::fs::read(dir.join(WORK_FILE)) {
             // Un fichier abîmé fait perdre des réservations, pas de travail.
@@ -421,10 +425,12 @@ impl Hall {
             .flatten()
         {
             if let Some((path, mut room)) = Room::read(&entry.path()) {
-                if room_file(dir, &path) != entry.path() || !room.dirty() {
+                if room_file(dir, &path) != entry.path() {
                     let _ = std::fs::remove_file(entry.path());
                     continue;
                 }
+                // Ceux qui étaient là vont revenir ; sinon la première seconde le ferme.
+                room.empty = Some(now);
                 let _ = room.rewrite(dir, &path);
                 hall.rooms.insert(path, room);
             } else if entry.path().extension().is_some_and(|e| e == "jsonl") {
@@ -432,7 +438,32 @@ impl Hall {
                 let _ = std::fs::rename(entry.path(), entry.path().with_extension("illisible"));
             }
         }
+        let rooms = &hall.rooms;
+        hall.board
+            .holds
+            .retain(|h| h.target.objects.is_empty() || rooms.contains_key(&h.target.path));
         hall
+    }
+
+    /// Ferme un salon. Les numéros d'objets changent à la prochaine ouverture de la scène : ce
+    /// qui était réservé par numéro n'a plus de sens.
+    fn close_room(&mut self, dir: &Path, scene: &str) {
+        if self.rooms.remove(scene).is_some() {
+            let _ = std::fs::remove_file(room_file(dir, scene));
+            let before = self.board.holds.len();
+            self.board
+                .holds
+                .retain(|h| h.target.path != scene || h.target.objects.is_empty());
+            self.changed |= self.board.holds.len() != before;
+        }
+    }
+
+    /// `true` si une scène est partagée en ce moment : des gens dedans, ou du travail pas encore
+    /// enregistré.
+    fn in_use(&self, scene: &str) -> bool {
+        self.rooms.get(scene).is_some_and(|r| {
+            r.entities.is_some() && (r.dirty() || self.in_room(scene).next().is_some())
+        })
     }
 
     fn store(&mut self, dir: &Path) {
@@ -529,6 +560,7 @@ impl Hall {
         let rooms: Vec<Value> = self
             .rooms
             .iter()
+            .filter(|(path, _)| self.in_use(path))
             .map(|(path, r)| {
                 json!({ "path": path, "unsaved": r.dirty(),
                         "people": self.in_room(path).map(|(_, p)| &p.who.name).collect::<Vec<_>>() })
@@ -597,7 +629,7 @@ impl Team {
     fn hall<'a>(&self, halls: &'a mut BTreeMap<String, Hall>, id: &str) -> &'a mut Hall {
         halls
             .entry(id.to_owned())
-            .or_insert_with(|| Hall::load(&project_dir(&self.root, id)))
+            .or_insert_with(|| Hall::load(&project_dir(&self.root, id), self.now()))
     }
 
     pub(crate) fn close_hall(&self, id: &str) {
@@ -658,7 +690,7 @@ impl Team {
         let hall = self.hall(&mut halls, id);
         let person = Person {
             caller: caller.clone(),
-            who,
+            who: who.clone(),
             out,
             scene: scene.to_owned(),
             peer: 0,
@@ -666,7 +698,11 @@ impl Team {
             edits: 0,
             since: now,
         };
-        person.send(&json!({ "t": "hello", "link": link }).to_string().into());
+        person.send(
+            &json!({ "t": "hello", "link": link, "me": who })
+                .to_string()
+                .into(),
+        );
         hall.people.insert(link.clone(), person);
         if !scene.is_empty() {
             if !hall.rooms.contains_key(scene) {
@@ -706,6 +742,7 @@ impl Team {
         let Some(room) = hall.rooms.get_mut(&scene) else {
             return;
         };
+        room.empty = None;
         let Some(entities) = room.entities.clone() else {
             let waiting = room
                 .first
@@ -814,6 +851,19 @@ impl Team {
         });
     }
 
+    /// Un éditeur annonce qu'il sort.
+    ///
+    /// # Errors
+    /// Connexion perdue, ou d'un autre.
+    pub fn live_leave(&self, caller: &Caller, id: &str, link: &str) -> Res<()> {
+        {
+            let mut halls = self.halls();
+            Self::present(self.hall(&mut halls, id), caller, link)?;
+        }
+        self.leave(id, link);
+        Ok(())
+    }
+
     /// Un éditeur est parti.
     pub fn leave(&self, id: &str, link: &str) {
         let (minutes, now) = (self.hold_minutes(id), self.now());
@@ -847,11 +897,9 @@ impl Team {
             return;
         }
         if hall.in_room(scene).next().is_none() {
-            if !room.dirty() {
-                hall.rooms.remove(scene);
-                let _ = std::fs::remove_file(room_file(&project_dir(&self.root, id), scene));
-            } else if let Some(room) = hall.rooms.get_mut(scene) {
+            if let Some(room) = hall.rooms.get_mut(scene) {
                 room.writer = None;
+                room.empty.get_or_insert(self.now());
             }
             return;
         }
@@ -869,7 +917,8 @@ impl Team {
     // ----- Scène en direct -------------------------------------------------------------
 
     /// Scène de départ d'un salon : de la première personne entrée, ou plus tard du rédacteur
-    /// pour raccourcir la suite.
+    /// pour raccourcir la suite. `file` : fichier de la scène d'où elle vient (première entrée),
+    /// pour ne pas repartir d'une version dépassée.
     ///
     /// # Errors
     /// Pas demandée à cette personne, scène illisible.
@@ -878,10 +927,12 @@ impl Team {
         caller: &Caller,
         id: &str,
         link: &str,
-        seq: u64,
-        unsaved: bool,
+        (seq, unsaved): (u64, bool),
+        file: &str,
         entities: &Value,
     ) -> Res<()> {
+        // Tenu jusqu'au bout : personne n'enregistre cette scène pendant ce temps.
+        let mut repos = self.repos();
         let (minutes, now) = (self.hold_minutes(id), self.now());
         let fresh = mirror(entities).map_err(TeamError::Invalid)?;
         let dir = project_dir(&self.root, id);
@@ -894,6 +945,12 @@ impl Team {
         let Some(room) = hall.rooms.get_mut(&scene) else {
             return Err(TeamError::Conflict("cette scène n'est plus ouverte".into()));
         };
+        let now_there = self.file_hash(&mut repos, id, &scene)?;
+        if room.entities.is_none() && now_there.is_some_and(|h| h != file) {
+            return Err(TeamError::Conflict(
+                "la scène a changé sur le serveur : la recevoir d'abord".to_owned(),
+            ));
+        }
         let text: Line = entities.to_string().into();
         if room.entities.is_none() {
             let Some((_, peer)) = room.first.take_if(|(l, _)| l == link) else {
@@ -1068,13 +1125,22 @@ impl Team {
         let mut halls = self.halls();
         let hall = self.hall(&mut halls, id);
         hall.release_old(now);
-        if let Some(room) = hall.rooms.get(path).filter(|r| r.entities.is_some()) {
-            let writer = room.writer.as_ref().and_then(|w| hall.people.get(w));
-            if live.contains_key(path) && writer.is_some_and(|p| p.who.session == caller.session) {
-                return None;
-            }
-            return Some(room_reason(hall, path));
+        if hall.in_use(path)
+            && let Some(room) = hall.rooms.get(path)
+        {
+            let said = live.get(path);
+            let allowed = match room.writer.as_ref().and_then(|w| hall.people.get(w)) {
+                Some(writer) => said.is_some() && writer.who.session == caller.session,
+                // Le dernier est sorti, puis enregistre ce qu'il a laissé.
+                None => said.is_some_and(|seq| *seq >= room.last),
+            };
+            return (!allowed).then(|| room_reason(hall, path));
         }
+        if live.contains_key(path) {
+            return Some("cette scène n'est plus ouverte en direct".to_owned());
+        }
+        // Vide et enregistré : le fichier va changer, le salon ne vaut plus rien.
+        hall.close_room(&project_dir(&self.root, id), path);
         hall.blocking(&who, |h| h.target.covers(path))
             .map(|h| h.refusal(now))
     }
@@ -1117,9 +1183,9 @@ impl Team {
             .collect();
         let open: BTreeSet<String> = hall
             .rooms
-            .iter()
-            .filter(|(_, r)| r.entities.is_some())
-            .map(|(path, _)| path.clone())
+            .keys()
+            .filter(|path| hall.in_use(path))
+            .cloned()
             .collect();
         for path in &open {
             out.insert(path.clone(), room_reason(hall, path));
@@ -1169,8 +1235,7 @@ impl Team {
             hall.active(&who, now, |t| t.covers(path));
             if let Some(room) = hall.rooms.get_mut(path) {
                 if reset {
-                    hall.rooms.remove(path);
-                    let _ = std::fs::remove_file(room_file(&dir, path));
+                    hall.close_room(&dir, path);
                     let line: Line = json!({ "t": "reset" }).to_string().into();
                     hall.people.retain(|_, p| {
                         if p.scene == *path {
@@ -1256,7 +1321,17 @@ impl Team {
         let hall = self.hall(&mut halls, id);
         hall.release_old(now);
         hall.acted(&who, now);
-        let mirror = hall.rooms.get(&target.path).map(|r| &r.mirror);
+        let mirror = hall
+            .in_use(&target.path)
+            .then(|| hall.rooms.get(&target.path).map(|r| &r.mirror))
+            .flatten();
+        if mirror.is_none() && !target.objects.is_empty() {
+            return invalid(format!(
+                "des objets se réservent dans une scène ouverte en direct : ouvrir {} dans \
+                 l'éditeur connecté, ou réserver toute la scène",
+                target.path
+            ));
+        }
         if let Some(m) = mirror
             && let Some(lost) = target.objects.iter().find(|o| !m.contains(**o))
         {
@@ -1484,6 +1559,11 @@ impl Team {
             let scenes: Vec<String> = hall.rooms.keys().cloned().collect();
             for scene in scenes {
                 self.tidy_if_needed(hall, &id, &scene);
+                let over = |r: &Room| !r.dirty() && r.empty.is_some_and(|t| t + LINGER <= now);
+                if hall.rooms.get(&scene).is_some_and(over) {
+                    hall.close_room(&dir, &scene);
+                    told = true;
+                }
                 let Some(room) = hall.rooms.get_mut(&scene) else {
                     continue;
                 };

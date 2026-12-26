@@ -214,6 +214,7 @@ fn chaque_route_verifie_les_droits() {
             ("live/edit", reads),
             ("live/select", reads),
             ("live/save", reads),
+            ("live/leave", reads),
         ] {
             let path = format!("/projects/ar-ne/{path}");
             let mut body = place.clone();

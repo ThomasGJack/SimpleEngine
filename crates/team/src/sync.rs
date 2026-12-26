@@ -31,6 +31,7 @@ use crate::{TeamError, share};
 /// Dossier privé du projet, jamais partagé.
 const PRIVATE_DIR: &str = ".simpleengine";
 const LINK_FILE: &str = "equipe.json";
+const COPIES_FILE: &str = "direct.json";
 const LOCK_FILE: &str = "equipe.lock";
 const RECEIVED_DIR: &str = "recu";
 /// Versions qui se sont croisées. Hors de `assets/` et `resources/` : le jeu ne les charge pas.
@@ -183,7 +184,8 @@ pub enum Live {
     /// Cet éditeur vient de l'enregistrer pour tous, jusqu'à ce changement : sa version remplace
     /// celle du serveur, qu'elle contient déjà.
     Writer(u64),
-    /// Un autre l'enregistre : prendre sa version. Celle d'ici n'a rien de plus.
+    /// Un autre l'enregistre : prendre sa version dès qu'elle arrive. Celle d'ici n'a rien de
+    /// plus que le salon.
     Follow,
     /// Sur le point d'entrer : si d'autres y sont déjà, une version changée ici à part est rangée
     /// dans `conflits/`.
@@ -433,6 +435,26 @@ pub struct Linked {
 
 fn link_path(root: &Path) -> PathBuf {
     root.join(PRIVATE_DIR).join(LINK_FILE)
+}
+
+fn read_copies(root: &Path) -> BTreeMap<String, String> {
+    fs::read(root.join(PRIVATE_DIR).join(COPIES_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Retient que le fichier `path` de `root`, d'empreinte `hash`, est la copie d'une scène en
+/// direct : tout ce qu'il contient est déjà sur le serveur, il ne donnera jamais de conflit.
+///
+/// # Errors
+/// Dossier privé du projet impossible à écrire.
+pub fn note_live_copy(root: &Path, path: &str, hash: &str) -> Res<()> {
+    let file = root.join(PRIVATE_DIR).join(COPIES_FILE);
+    let mut all = read_copies(root);
+    all.insert(path.to_owned(), hash.to_owned());
+    let bytes = serde_json::to_vec(&all).map_err(|e| TeamError::file(&file, e))?;
+    se_core::write_atomic(&file, &bytes).map_err(|e| TeamError::file(&file, e))
 }
 
 fn read_link(root: &Path) -> Res<Option<Link>> {
@@ -728,6 +750,13 @@ impl Shared {
         out: &mut Outcome,
     ) -> Res<()> {
         let mut wanted: Vec<(String, Option<FileRef>)> = Vec::new();
+        for (path, hash) in read_copies(&self.root) {
+            let mine = local.get(&path).filter(|f| f.hash == hash);
+            // Écrite d'un salon qui l'a enregistrée depuis : rien à mettre de côté.
+            if mine.is_some() && self.link.base(&path) != self.link.remote.get(&path) {
+                self.link.late.insert(path, mine.cloned());
+            }
+        }
         for (path, live) in options.live {
             let mine = local.get(path);
             let theirs = self.link.remote.get(path).cloned();
@@ -736,10 +765,11 @@ impl Shared {
             }
             match live {
                 Live::Writer(_) => self.link.set_base(path, theirs),
-                Live::Follow => {
+                Live::Follow if self.link.base(path) != theirs.as_ref() => {
                     // Rien à mettre de côté : ma version est la version commune.
                     self.link.late.insert(path.clone(), mine.cloned());
                 }
+                Live::Follow => {}
                 Live::Enter
                     if theirs.is_some() && open.contains(path) && !options.hold.contains(path) =>
                 {

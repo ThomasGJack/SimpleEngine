@@ -289,6 +289,7 @@ fn router(app: App) -> Router {
         )
         .route("/projects/{id}/live/select", post(live_select))
         .route("/projects/{id}/live/save", post(live_save))
+        .route("/projects/{id}/live/leave", post(live_leave))
         .route("/projects/{id}/work", get(work))
         .route("/projects/{id}/work/hold", post(work_hold))
         .route("/projects/{id}/work/free", post(work_free))
@@ -986,6 +987,8 @@ struct LiveScene {
     seq: u64,
     #[serde(default)]
     unsaved: bool,
+    #[serde(default)]
+    file: String,
     entities: Value,
 }
 
@@ -996,7 +999,8 @@ async fn live_scene(
     Json(b): Json<LiveScene>,
 ) -> Reply {
     run(&app, move |t| {
-        t.live_scene(&who, &id, &b.link, b.seq, b.unsaved, &b.entities)
+        let at = (b.seq, b.unsaved);
+        t.live_scene(&who, &id, &b.link, at, &b.file, &b.entities)
     })
     .await?;
     done()
@@ -1046,6 +1050,16 @@ async fn live_save(
     Json(b): Json<LiveLink>,
 ) -> Reply {
     run(&app, move |t| t.live_save(&who, &id, &b.link)).await?;
+    done()
+}
+
+async fn live_leave(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveLink>,
+) -> Reply {
+    run(&app, move |t| t.live_leave(&who, &id, &b.link)).await?;
     done()
 }
 

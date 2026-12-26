@@ -33,6 +33,7 @@ pub enum LiveEvent {
 enum Out {
     Edit { first: u64, items: Vec<Value> },
     Post { path: &'static str, body: Value },
+    Leave,
 }
 
 #[derive(Default)]
@@ -104,13 +105,11 @@ impl LiveLink {
                     Err(e) => return lost(e.to_string()),
                 };
                 let key = Arc::new(Key::default());
-                let (their_key, their_stop) = (Arc::clone(&key), Arc::clone(&stopped));
+                let their_key = Arc::clone(&key);
                 let events = send_event.clone();
                 let started = std::thread::Builder::new()
                     .name("se_equipe_envoi".into())
-                    .spawn(move || {
-                        send_all(&client, &base, &orders, &their_key, &events, &their_stop)
-                    });
+                    .spawn(move || send_all(&client, &base, &orders, &their_key, &events));
                 if let Err(e) = started {
                     return lost(e.to_string());
                 }
@@ -167,9 +166,10 @@ impl LiveLink {
         let _ = self.send.send(Out::Edit { first, items });
     }
 
-    /// Donne la scène, à la place `seq` de l'ordre.
-    pub fn scene(&self, seq: u64, unsaved: bool, entities: Value) {
-        let body = json!({ "seq": seq, "unsaved": unsaved, "entities": entities });
+    /// Donne la scène, à la place `seq` de l'ordre. `file` : empreinte du fichier d'où elle
+    /// vient.
+    pub fn scene(&self, seq: u64, unsaved: bool, file: &str, entities: Value) {
+        let body = json!({ "seq": seq, "unsaved": unsaved, "file": file, "entities": entities });
         self.post("live/scene", body);
     }
 
@@ -191,6 +191,8 @@ impl LiveLink {
 
 impl Drop for LiveLink {
     fn drop(&mut self) {
+        // Ce qui attendait part d'abord, puis le serveur sait tout de suite qu'on est sorti.
+        let _ = self.send.send(Out::Leave);
         self.stop.store(true, Ordering::Relaxed);
     }
 }
@@ -201,7 +203,6 @@ fn send_all(
     orders: &Receiver<Out>,
     key: &Key,
     events: &Sender<LiveEvent>,
-    stop: &AtomicBool,
 ) {
     let link = {
         let guard = key.link.lock().unwrap_or_else(PoisonError::into_inner);
@@ -238,14 +239,19 @@ fn send_all(
                 ("live/edit", json!({ "first": first, "items": items }))
             }
             Out::Post { path, body } => (path, body),
+            Out::Leave => {
+                let _ = client.call(
+                    "POST",
+                    &format!("{base}/live/leave"),
+                    Some(&json!({ "link": link })),
+                );
+                return;
+            }
         };
         body["link"] = json!(link);
         let path = format!("{base}/{path}");
         let mut tries = 0;
         loop {
-            if stop.load(Ordering::Relaxed) {
-                return;
-            }
             // Renvoyer est sans risque : le serveur compte les commandes de chacun.
             match client.call("POST", &path, Some(&body)) {
                 Ok(_) => break,

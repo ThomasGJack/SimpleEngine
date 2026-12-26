@@ -309,7 +309,7 @@ impl Drop for Sending<'_> {
     }
 }
 
-type Repos = BTreeMap<String, Repo>;
+pub(crate) type Repos = BTreeMap<String, Repo>;
 
 /// Fichiers d'une version, et s'ils existent encore après elle.
 fn touched_paths(changes: &BTreeMap<String, Option<FileRef>>) -> Vec<(String, bool)> {
@@ -326,6 +326,17 @@ impl Team {
 
     fn history_path(&self, project: &str) -> PathBuf {
         project_dir(&self.root, project).join(HISTORY_FILE)
+    }
+
+    /// Empreinte actuelle d'un fichier du projet.
+    pub(crate) fn file_hash(
+        &self,
+        repos: &mut Repos,
+        project: &str,
+        path: &str,
+    ) -> Res<Option<String>> {
+        let repo = self.repo(repos, project)?;
+        Ok(repo.files.get(path).map(|f| f.hash.clone()))
     }
 
     fn repo<'a>(&self, repos: &'a mut Repos, project: &str) -> Res<&'a mut Repo> {

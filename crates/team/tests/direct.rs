@@ -109,12 +109,22 @@ fn stage(name: &str) -> Set {
     Set { lab, thomas, lea }
 }
 
+impl Set {
+    fn file_hash(&self) -> String {
+        let files = self.thomas.get(&format!("{JEU}/files")).unwrap();
+        files["files"][SCENE]["hash"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+}
+
 /// Thomas ouvre la scène, puis Léa l'y rejoint. Renvoie aussi le nom du salon.
 fn both(s: &Set) -> (Ed, Ed, String) {
     let mut t = Ed::enter(&s.thomas, None);
     let empty = t.wait("empty");
     assert_eq!(empty["peer"], 1);
-    t.link.scene(0, false, entities());
+    t.link.scene(0, false, &s.file_hash(), entities());
     assert_eq!(t.wait("writer")["you"], true);
     let mut l = Ed::enter(&s.lea, None);
     let scene = l.wait("scene");
@@ -408,6 +418,68 @@ fn un_arret_du_serveur_ne_perd_rien() {
     assert_eq!(other.seen.last().unwrap()["seq"], last);
     assert_eq!(other.wait("writer")["you"], true);
     other.wait("save");
+}
+
+/// Une scène dépassée ne devient pas celle de l'équipe, et un salon vide se ferme.
+#[test]
+fn une_scene_depassee_est_refusee() {
+    let s = stage("depassee");
+    commit(&s.thomas, SCENE, "v1", json!({})).unwrap();
+    let old = s.file_hash();
+    commit(&s.lea, SCENE, "v2", json!({})).unwrap();
+    let mut t = Ed::enter(&s.thomas, None);
+    t.wait("empty");
+    t.link.scene(0, false, &old, entities());
+    assert!(
+        t.wait("perdu")["why"]
+            .as_str()
+            .unwrap()
+            .contains("a changé")
+    );
+    drop(t);
+    let (t, l, room) = both(&s);
+    let hold = json!({ "target": { "path": SCENE, "objects": [3] } });
+    post(&s.lea, &format!("{JEU}/work/hold"), hold).unwrap();
+    drop((t, l));
+    let left = |n| {
+        let start = Instant::now();
+        loop {
+            let work = s.lea.get(&format!("{JEU}/work")).unwrap();
+            if work["scenes"].as_array().unwrap().is_empty()
+                && work["holds"].as_array().unwrap().len() == n
+            {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5), "{work}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    left(1);
+    // Une courte coupure : le même salon attend.
+    let mut t = Ed::enter(&s.thomas, Some((room, 1, 1)));
+    t.wait("resume");
+    drop(t);
+    left(1);
+    s.lab.team().advance_clock(61);
+    left(0);
+}
+
+/// Le dernier sorti enregistre ce qu'il laisse, et lui seul.
+#[test]
+fn le_dernier_enregistre_en_partant() {
+    let s = stage("dernier");
+    let (mut t, l, _) = both(&s);
+    t.color(0, false, 1);
+    let seq = t.wait("do")["seq"].as_u64().unwrap();
+    drop((t, l));
+    std::thread::sleep(Duration::from_millis(200));
+    for (who, seq) in [(&s.lea, seq - 1), (&s.lea, 0)] {
+        let r = commit(who, SCENE, "vieux", json!({ SCENE: seq }));
+        assert!(matches!(r, Err(TeamError::Conflict(_))), "{r:?}");
+    }
+    commit(&s.thomas, SCENE, "complet", json!({ SCENE: seq })).unwrap();
+    // Plus rien en cours : le fichier se change de nouveau comme les autres.
+    commit(&s.lea, SCENE, "ailleurs", json!({})).unwrap();
 }
 
 /// Relais qui retarde chaque paquet, comme un réseau lointain.
