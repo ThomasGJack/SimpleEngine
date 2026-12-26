@@ -630,6 +630,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         ]),
     },
     EditorAction {
+        label: "Ôter",
+        place: "Inspecteur, tenue d'un personnage",
+        mcp: tools(&["clothes_remove"]),
+    },
+    EditorAction {
         label: "(nom d'un matériau réel), finition et Mouillé",
         place: "Inspecteur (Matière réelle)",
         mcp: tools(&["matter_list", "matter_info", "matter_apply"]),
