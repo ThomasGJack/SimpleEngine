@@ -136,4 +136,4 @@ SimpleEngine est un logiciel libre, sous licence [GNU GPL v3](LICENSE) avec une 
 
 Ce résumé n'a pas de valeur juridique, seuls les textes liés font foi. Les éléments de tiers gardent leur licence, dont la police Manrope (OFL) et les [mesures KEMAR](crates/audio/data/LISEZMOI.md) de Bill Gardner et Keith Martin, MIT Media Lab.
 
-<p align="center"><sub>Un projet <a href="https://simplegames.fr">SimpleGames</a></sub></p>
+<p align="center"><sub>Un projet <a href="https://simplegames.fr">SimpleGames</a> · <a href="https://youtube.com/@JackLania">YouTube</a></sub></p>

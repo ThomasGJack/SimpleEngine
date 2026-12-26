@@ -139,4 +139,4 @@ SimpleEngine is free software under the [GNU GPL v3](LICENSE), with the ["Free g
 
 This summary has no legal value; only the linked texts are binding. Third-party material keeps its own license, including the Manrope font (OFL) and the [KEMAR measurements](crates/audio/data/LISEZMOI.md) by Bill Gardner and Keith Martin, MIT Media Lab.
 
-<p align="center"><sub>A <a href="https://simplegames.fr">SimpleGames</a> project</sub></p>
+<p align="center"><sub>A <a href="https://simplegames.fr">SimpleGames</a> project · <a href="https://youtube.com/@JackLania">YouTube</a></sub></p>
