@@ -150,6 +150,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un joueur glissé parmi des PNJ arrêtés n'arrête plus le jeu.** Quand un passant coincé leur demandait de s'écarter, le jeu pouvait se fermer.
 - **Édition à plusieurs : deux objets pouvaient recevoir le même numéro** après un enregistrement, quand un autre éditeur avait déjà créé des objets.
 - **Lumière ultra : un métal mat n'est plus trop clair.** Une partie de sa lumière directe était comptée deux fois (6 % de trop sur une boule d'acier brossé).
 - **Lumière ultra : une pièce qu'on regarde sans bouger ne s'assombrit plus.** L'image perdait un peu plus de 1 % de sa lumière en quelques secondes, à cause d'un arrondi répété.
