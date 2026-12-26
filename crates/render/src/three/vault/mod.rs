@@ -196,8 +196,10 @@ struct View {
     living: bool,
     layers: [wgpu::TextureView; 2],
     rays: [wgpu::TextureView; 2],
-    /// Par couche écrite : groupe des rayons, de la reprise et de l'écran.
-    groups: [[wgpu::BindGroup; 3]; 2],
+    /// Ce que disent les rayons voisins de chaque rayon (`Around` dans `vault.wgsl`).
+    around: [wgpu::TextureView; 3],
+    /// Par couche écrite : groupe des rayons, de leurs voisins, de la reprise et de l'écran.
+    groups: [[wgpu::BindGroup; 4]; 2],
     /// Groupe de la mesure des rebonds, qui ne lit pas son résultat.
     plain: wgpu::BindGroup,
     /// Les groupes lisent la mesure des rebonds.
@@ -223,7 +225,7 @@ impl View {
     fn shown(&self) -> (&wgpu::TextureView, &wgpu::BindGroup) {
         match &self.lit {
             Some(lit) if self.flashing => (&lit.layer, &lit.group),
-            _ => (&self.layers[self.current], &self.groups[self.current][2]),
+            _ => (&self.layers[self.current], &self.groups[self.current][3]),
         }
     }
 }
@@ -239,6 +241,7 @@ struct Pipelines {
     air: RenderPipeline,
     rays: RenderPipeline,
     whole: RenderPipeline,
+    around: RenderPipeline,
     blend: RenderPipeline,
     lit: RenderPipeline,
     shader: wgpu::ShaderModule,
@@ -494,7 +497,7 @@ impl Vault {
             let shader = module(device, "se_render.vault", source(living, ""));
             let make =
                 |entry, formats: &[_]| full_screen(device, layout, (&shader, entry), formats);
-            let ((air, rays), (whole, (blend, lit))) = pipelines::both(
+            let ((air, rays), ((whole, around), (blend, lit))) = pipelines::both(
                 || {
                     pipelines::both(
                         || make("fs_air", &[COLOR, COLOR]),
@@ -503,7 +506,12 @@ impl Vault {
                 },
                 || {
                     pipelines::both(
-                        || make("fs_whole", &[COLOR]),
+                        || {
+                            pipelines::both(
+                                || make("fs_whole", &[COLOR]),
+                                || make("fs_around", &[COLOR, COLOR, COLOR]),
+                            )
+                        },
                         || {
                             pipelines::both(
                                 || make("fs_blend", &[COLOR]),
@@ -517,6 +525,7 @@ impl Vault {
                 air,
                 rays,
                 whole,
+                around,
                 blend,
                 lit,
                 shader,
@@ -658,6 +667,7 @@ impl Vault {
             target(device, "se_render.vault_rays", ray_size, COLOR),
             target(device, "se_render.vault_far", ray_size, FAR),
         ];
+        let around = [(); 3].map(|()| target(device, "se_render.vault_around", ray_size, COLOR));
         let uniform = uniform_buffer(device);
         let own = (&uniform, &self.sampler);
         let [r, m] = &self.air;
@@ -666,6 +676,7 @@ impl Vault {
             [
                 [r, m, &self.dummy, &self.dummy, old],
                 [r, m, &rays[0], &rays[1], old],
+                [&around[0], &around[1], &rays[0], &around[2], old],
                 [r, m, &rays[0], &rays[1], new],
             ]
             .map(|textures| {
@@ -687,6 +698,7 @@ impl Vault {
             living,
             layers,
             rays,
+            around,
             groups,
             plain,
             bounced: ratio.is_some(),
@@ -831,13 +843,16 @@ impl Vault {
             );
         }
         let layer = &view.layers[view.current];
-        let [ray_group, blend_group, screen_group] = &view.groups[view.current];
+        let [ray_group, around_group, blend_group, screen_group] = &view.groups[view.current];
         if travel.is_some() || view.flashing {
             let [color, far] = &view.rays;
             let rays = pass(encoder, "se_render.vault_rays", [color, far]);
             shared.draw(rays, &pipelines.rays, ray_group);
         }
         if travel.is_some() {
+            let [low, high, far] = &view.around;
+            let around = pass(encoder, "se_render.vault_around", [low, high, far]);
+            shared.draw(around, &pipelines.around, around_group);
             let blend = pass(encoder, "se_render.vault_blend", [layer]);
             shared.draw(blend, &pipelines.blend, blend_group);
         } else {
@@ -951,7 +966,7 @@ impl Vault {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, shared.nature, &[]);
             pass.set_bind_group(1, shared.clouds, &[]);
-            pass.set_bind_group(2, &view.groups[view.current][2], &[]);
+            pass.set_bind_group(2, &view.groups[view.current][3], &[]);
             pass.set_bind_group(3, own, &[]);
             pass.draw(0..3, 0..1);
         };
