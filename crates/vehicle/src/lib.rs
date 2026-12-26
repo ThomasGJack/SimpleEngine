@@ -66,6 +66,7 @@ pub mod righting;
 pub mod road;
 pub mod seats;
 mod skid;
+pub mod soft;
 pub mod solid;
 pub mod sonar;
 pub mod sound;

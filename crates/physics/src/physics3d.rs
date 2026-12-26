@@ -856,6 +856,7 @@ pub struct Physics3d {
     reactions: BTreeMap<Entity, Reaction>,
     /// Eau où marchent les personnages.
     pub(crate) waters: Option<crate::WaterMap>,
+    pub(crate) soils: Option<crate::SoilMap>,
     /// Impulsions à rendre au prochain pas (choc réglé par un autre système, N·s).
     owed: BTreeMap<Entity, Reaction>,
 }
@@ -940,6 +941,7 @@ impl Default for Physics3d {
             pushers: Default::default(),
             reactions: Default::default(),
             waters: None,
+            soils: None,
             owed: Default::default(),
             knocks: Default::default(),
             listened: Default::default(),

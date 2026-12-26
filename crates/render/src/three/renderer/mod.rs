@@ -39,6 +39,9 @@ use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
 };
+use crate::three::grains::{
+    GrainFrame, GrainMatter, GrainPool, GrainRenderer, GrainRoom, GrainView,
+};
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
 use crate::three::ies::LightProfile;
 use crate::three::lamp::{LampTable, LightProfileId, MAX_PROFILES};
@@ -255,6 +258,8 @@ pub struct Renderer3d {
     models: Vec<GpuModel>,
     /// Chemin foule (phase 33), créé au premier modèle de foule.
     crowd: Option<CrowdRenderer>,
+    /// Phase 176 : grains de sable, de neige et de boue près du joueur.
+    grains: Option<GrainRenderer>,
     /// Phase 24 : ray tracing matériel (GPU compatibles seulement).
     rt: Option<RtState>,
     /// Ombres RT dans la dernière image.
@@ -592,6 +597,75 @@ impl Renderer3d {
     fn crowd_or_new(&mut self, gpu: &GpuContext) -> &mut CrowdRenderer {
         self.crowd
             .get_or_insert_with(|| CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout))
+    }
+
+    /// Phase 176 : avance d'une image les grains de la zone `key` et les montre jusqu'à
+    /// [`Self::drop_grains`]. Faux si cette carte graphique ne peut pas les calculer, ou tant que
+    /// ses shaders se préparent : le sol reste alors un simple relief.
+    pub fn advance_grains(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        (matter, room): (GrainMatter, GrainRoom),
+        view: &GrainView,
+        frame: &GrainFrame<'_>,
+    ) -> bool {
+        let samples = self.prepared_msaa.unwrap_or(1);
+        let grains = self.grains.get_or_insert_with(|| {
+            GrainRenderer::new(&gpu.device, &self.scene_layout, &self.material_layout)
+        });
+        grains.ensure_samples(&gpu.device, samples);
+        let wait = self.patient || self.loading_frame;
+        if !wait {
+            let mut jobs = Vec::new();
+            grains.plan(&mut jobs);
+            self.spare.first(jobs);
+        }
+        grains.advance(gpu, (key, wait), (matter, room), view, frame)
+    }
+
+    /// Phase 188 : montre des grains déjà placés (un essai enregistré), de volume `volume` (m³),
+    /// jusqu'à [`Self::drop_grains`]. `places` part de `view.corner` ; `None` : rien n'a bougé.
+    pub fn place_grains(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        volume: f32,
+        view: &GrainView,
+        places: Option<&[Vec3]>,
+    ) {
+        let samples = self.prepared_msaa.unwrap_or(1);
+        let grains = self.grains.get_or_insert_with(|| {
+            GrainRenderer::new(&gpu.device, &self.scene_layout, &self.material_layout)
+        });
+        grains.ensure_samples(&gpu.device, samples);
+        grains.place(gpu, key, volume, view, places);
+    }
+
+    /// Phase 188 : garde l'état présent des grains de la zone `key`, une seule fois.
+    pub fn remember_grains(&mut self, gpu: &GpuContext, key: u64) {
+        if let Some(pool) = self.grains.as_mut().and_then(|g| g.pool_mut(key)) {
+            pool.remember(gpu);
+        }
+    }
+
+    /// Ramène les grains de la zone `key` à l'état gardé. Faux si aucun ne l'est.
+    pub fn rewind_grains(&mut self, gpu: &GpuContext, key: u64) -> bool {
+        let pool = self.grains.as_mut().and_then(|g| g.pool_mut(key));
+        pool.is_some_and(|pool| pool.rewind(gpu))
+    }
+
+    /// Oublie les grains de la zone `key`.
+    pub fn drop_grains(&mut self, key: u64) {
+        if let Some(grains) = &mut self.grains {
+            grains.drop_pool(key);
+        }
+    }
+
+    /// Grains de la zone `key`, pour les essais et les mesures.
+    #[must_use]
+    pub fn grains(&self, key: u64) -> Option<&GrainPool> {
+        self.grains.as_ref()?.pool(key)
     }
 
     /// Chemin foule (réglages, statistiques), s'il a été créé.

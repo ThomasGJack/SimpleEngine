@@ -128,7 +128,8 @@ impl GpuContext {
             .limits()
             .max_storage_buffers_per_shader_stage
             .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
-        // Phase 189 : un groupe de calcul garde une pièce de tissu entière dans sa mémoire.
+        // Phase 189 : un groupe de calcul garde une pièce de tissu entière dans sa mémoire ;
+        // phase 176 : une fenêtre de grains en occupe 16 Ko.
         base_limits.max_compute_workgroup_storage_size = adapter
             .limits()
             .max_compute_workgroup_storage_size

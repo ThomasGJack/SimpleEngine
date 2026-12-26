@@ -32,7 +32,7 @@ Un mot t'échappe ? Le [glossaire](Glossaire) l'explique. Quelque chose bloque ?
 | partir d'un jeu qui marche | [Modèles et exemples](Exemples) |
 | partir d'une page blanche | [Créer son jeu de zéro](Creer-son-jeu-de-zero) |
 | construire le décor | [Éditeur](Editeur), [Monde et génération](Monde-et-generation), [Lumière](Lumiere), [Rendu](Rendu-2D-et-3D) |
-| faire bouger et casser des choses | [Physique et matières](Physique-et-matieres), [Eau et liquides](Eau-et-liquides), [Voitures](Voitures-realistes) |
+| faire bouger et casser des choses | [Physique et matières](Physique-et-matieres), [Eau et liquides](Eau-et-liquides), [Sable, neige et boue](Sable-neige-et-boue), [Voitures](Voitures-realistes) |
 | construire un véhicule ou partir dans l'espace | [Atelier de véhicules](Atelier-de-vehicules), [Vaisseaux spatiaux](Vaisseaux-spatiaux) |
 | suivre le rythme des saisons | [Saisons et nature](Saisons-et-nature) |
 | peupler le monde | [Personnages](Personnages-et-animation), [PNJ et foules](PNJ-et-foules), [Mini IA](Creer-sa-premiere-mini-IA) |

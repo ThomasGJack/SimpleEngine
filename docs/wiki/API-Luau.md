@@ -21,6 +21,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (26)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
+- [soil](#soil) : Sable, neige et boue : sols, dunes, traces, force du sol, essais (6)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
@@ -1740,6 +1741,84 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## soil
+
+Sable, neige et boue : sols, dunes, traces, force du sol, essais.
+
+### soil.ground
+
+`soil.ground(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, soil: string?, depth: number?, cell: number?, mounds: {any}?, reset: boolean?}): EntityId`
+
+Pose une étendue de sable, de neige ou de boue où l'on s'enfonce (soil : sand, snow, mud), ou change celle de id.
+
+```lua
+local neige = soil.ground({ soil = "snow", size = { 20, 20 } })
+soil.ground({ id = neige, reset = true })
+```
+
+### soil.shape
+
+`soil.shape(args: {shape: string, position: {number}, soil: string?, radius: {number}?, height: number?, liters: number?, yaw: number?, leave: boolean?}): EntityId`
+
+Façonne un sol meuble : dune, hole (un trou) ou heap (un tas versé).
+
+```lua
+soil.shape({ shape = "dune", position = { 0, 0, -6 } })
+```
+
+### soil.state
+
+`soil.state(args: {id: EntityId?, points: {{number}}?}): {grounds: {any}, points: {any}, felt: {any}}`
+
+Masse, relief et traces des sols meubles, surface à chaque point, et force reçue par tout ce qui les touche.
+
+```lua
+local etat = soil.state({ points = { { 0, 0, 0 } } })
+local ici = etat.points[1]
+if ici then
+    log.info(ici.height)
+end
+```
+
+### soil.felt
+
+`soil.felt(args: {id: EntityId}): {id: EntityId, by: string, soil: string, force: number, peak_force: number?, sink: number, speed: number, pace: number?, drag: number?}?`
+
+Ce que le sol meuble rend à une entité : force (N), enfoncement (m), vitesse (m/s) et part de l'allure gardée (pace). Rien si elle ne touche ni sable, ni neige, ni boue.
+
+```lua
+for _, trace in soil.state({}).felt do
+    local sol = soil.felt({ id = trace.id })
+    if sol and sol.sink > 0.1 then
+        log.info("enfoncé", sol.soil, sol.force)
+    end
+end
+```
+
+### soil.bench
+
+`soil.bench(args: {id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, trial: string?, soil: string?, load: number?, slope: number?, speed: number?, at: number?}): EntityId`
+
+Pose un banc où un essai se rejoue en vrais grains (trial : cylinder, step, wheel, slope), ou change celui de id.
+
+```lua
+local banc = soil.bench({ trial = "step", soil = "snow", position = { 0, 0, -2 } })
+soil.bench({ id = banc, soil = "mud" })
+```
+
+### soil.trial
+
+`soil.trial(args: {of: EntityId?, trial: string?, soil: string?, load: number?, slope: number?}): any`
+
+Résultat d'un essai de sable, de neige ou de boue : forces, enfoncement, écart avec la valeur attendue. Le premier appel lance le calcul et rend progress (0 à 1) ; rappeler jusqu'à verdict.
+
+```lua
+local essai = soil.trial({ trial = "step", soil = "sand", load = 80 })
+if essai.verdict then
+    log.info(essai.verdict)
+end
 ```
 
 ## detail

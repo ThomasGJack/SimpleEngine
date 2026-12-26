@@ -35,6 +35,7 @@
 - [Monde et génération](Monde-et-generation)
 - [Physique et matières](Physique-et-matieres) · [Casse](Casse-en-laboratoire)
 - [Eau et liquides](Eau-et-liquides)
+- [Sable, neige et boue](Sable-neige-et-boue)
 - [Saisons et nature](Saisons-et-nature)
 - [Voitures](Voitures-realistes) · [Déformation](Voitures-deformables)
 - [Mécanique visible](Mecanique-visible)
