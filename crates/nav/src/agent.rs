@@ -2156,6 +2156,7 @@ impl Passages {
                 target: Some(id.0),
                 point: point / scale,
                 normal: Some(normal),
+                turn: None,
             };
             // Celle qui tient un objet s'écarte le long du corps, pour ne pas le passer à
             // travers la porte.
@@ -2165,6 +2166,7 @@ impl Passages {
                     target: Some(world.get::<EntityId>(*who)?.0),
                     point: ASIDE.with_x(x),
                     normal: None,
+                    turn: None,
                 })
             });
             let reach = Reach {

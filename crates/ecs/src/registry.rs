@@ -358,6 +358,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::PrefabLink>(crate::PREFAB_LINK);
         // Phase 127 : objets tenus, mains posées, regard.
         let _ = registry.register::<crate::BoneSocket>("BoneSocket");
+        let _ = registry.register::<crate::Grasp>(crate::GRASP);
         let _ = registry.register::<crate::Reach>(crate::REACH);
         let _ = registry.register::<crate::LookAt>(crate::LOOK_AT);
         registry.link_entities(crate::REACH, |v, map| {

@@ -392,6 +392,7 @@ mod tests {
             skins: Vec::new(),
             clips: Vec::new(),
             body: None,
+            hands: [None, None],
         }
     }
 

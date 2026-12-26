@@ -10,6 +10,7 @@ members = [
     "crates/detail",
     "crates/liquid",
     "crates/grains",
+    "crates/hands",
     "crates/space",
     "crates/wind",
     "crates/loading",
@@ -192,6 +193,7 @@ se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_detail = { path = "crates/detail" }
 se_grains = { path = "crates/grains" }
+se_hands = { path = "crates/hands" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
@@ -445,6 +447,9 @@ opt-level = 2
 # Phase 155 : couper un quartier parmi 10 000 appareils, faire brûler une pièce ; sans optimisation,
 # un seul de ces tests prenait plus de deux minutes.
 [profile.dev.package.se_electric]
+opt-level = 2
+
+[profile.dev.package.se_hands]
 opt-level = 2
 
 [profile.dev.package.se_heat]

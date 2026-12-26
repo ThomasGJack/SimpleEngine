@@ -6308,6 +6308,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_hands"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "gltf",
+ "image 0.25.9",
+ "se_anim",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_heat"
 version = "0.2.3"
 dependencies = [

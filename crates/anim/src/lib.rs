@@ -22,6 +22,7 @@
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
 //! - [`body`] : mains posées sur les objets, regard et objets tenus (phase 127).
+//! - [`fingers`] : doigts articulés, forme de la main relevée sur sa peau (phase 201).
 //! - [`sitting`] : corps assis dans un véhicule, qui y monte et qui en descend.
 //! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
 //!   de lecture choisis d'après le déplacement, phase du pas gardée ; passants ([`Stroll`]).
@@ -47,6 +48,7 @@ pub mod emote;
 pub mod error;
 pub mod eval;
 pub mod falls;
+pub mod fingers;
 pub mod flesh;
 pub mod foot_ik;
 pub mod gait;
@@ -90,6 +92,7 @@ pub use eval::{
     evaluate_entity, has_advanced_anim, has_told_anim, is_authored_clip,
 };
 pub use falls::{Block, FallScene, REFERENCE_MASS, ReferenceFall, Staging};
+pub use fingers::{Bead, Digit, FINGERS, Hand, HandShape, Posture, encode, posed, posture_of};
 pub use flesh::{BodySkin, BoneSkin, ImpactSample, ImpactTrace, Impulses};
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use gait::{GaitProbe, GaitReport, GaitSummary};

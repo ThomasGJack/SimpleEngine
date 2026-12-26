@@ -247,6 +247,7 @@ pub(crate) mod tests {
                 ..AnimationClip::default()
             }],
             body: None,
+            hands: [None, None],
         }
     }
 

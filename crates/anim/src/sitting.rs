@@ -17,7 +17,7 @@ use se_ecs::world::World;
 use se_ecs::{HandWheel, SeatSpace, SeatStyle, Sitting};
 use serde::Serialize;
 
-use crate::body::{Rig, place_hand, position, rotation, set_global_rotation, standard_bone};
+use crate::body::{Goal, Rig, place_hand, position, rotation, set_global_rotation, standard_bone};
 use crate::eval::evaluate_entity;
 use crate::ik::{align_hinge, two_bone_ik};
 use crate::pose::LocalPose;
@@ -513,12 +513,26 @@ fn hands(
     out
 }
 
+/// Doigts fermés sur la jante d'un volant ou un guidon (3 cm de diamètre), radians.
+const WHEEL_GRIP: crate::fingers::Posture = [
+    [0.5, 0.15, 0.35, 0.4],
+    [0.0, 0.95, 1.25, 0.55],
+    [0.0, 1.0, 1.25, 0.6],
+    [0.0, 1.0, 1.25, 0.6],
+    [0.0, 1.05, 1.2, 0.6],
+];
+
 /// Ferme les doigts d'une main sur le volant, si le modèle en a.
 fn curl(skeleton: &Skeleton, rig: &Rig, pose: &mut LocalPose, root: Mat4, index: usize, w: f32) {
     // `rig.arms` : droite puis gauche.
     let Some(arm) = rig.arms[1 - index] else {
         return;
     };
+    if let Some(hand) = &skeleton.hands[1 - index] {
+        let posture = hand.shape.clamp(&WHEEL_GRIP);
+        crate::fingers::apply(skeleton, pose, hand, arm.grip, &rig.rest, &posture, w);
+        return;
+    }
     let hand = arm.chain[2];
     let globals = pose.globals(skeleton, root);
     let Some(palm) = globals.get(hand).map(rotation) else {
@@ -606,8 +620,11 @@ pub(crate) fn apply_sitting(
             root,
             &rig,
             &arm,
-            goal,
-            Some(normal),
+            Goal {
+                at: goal,
+                normal: Some(normal),
+                turn: None,
+            },
             1.0,
         );
         if space.wheel.is_some() {

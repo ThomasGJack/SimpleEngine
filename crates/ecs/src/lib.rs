@@ -87,8 +87,8 @@ mod wind;
 
 pub use aim_target::AimTarget;
 pub use body::{
-    BoneSocket, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach, SeatSpace, SeatStyle,
-    Sitting, Thrown, map_body_targets,
+    BoneSocket, GRASP, Grasp, Grip, HandGrip, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach,
+    SeatSpace, SeatStyle, Sitting, Thrown, map_body_targets,
 };
 pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use clothes::{

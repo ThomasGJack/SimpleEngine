@@ -23,7 +23,7 @@ use se_ecs::entity::Entity;
 use se_ecs::query::{Or, With};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
-use se_ecs::{BoneSocket, HandTarget, LookAt, Model3d, Parent, Reach, Transform3d};
+use se_ecs::{BoneSocket, Grasp, HandTarget, LookAt, Model3d, Parent, Reach, Transform3d};
 use se_physics::{ColliderShape3d, Physics3d, QueryFilter3d};
 
 use crate::anatomy::BodyPart;
@@ -41,6 +41,8 @@ pub const BONE_ALIASES: [&str; 5] = ["main_droite", "main_gauche", "tete", "tors
 const HAND_OMEGA: f32 = 14.0;
 /// Pulsation du ressort du regard (rad/s).
 const GAZE_OMEGA: f32 = 9.0;
+/// Pulsation du ressort des doigts (rad/s) : une main se ferme en un cinquième de seconde.
+const FINGER_OMEGA: f32 = 24.0;
 /// Rotation maximale tête + buste, puis angle où le personnage renonce (degrés).
 const GAZE_YAW: f32 = 85.0;
 const GAZE_GIVE_UP: f32 = 115.0;
@@ -89,6 +91,22 @@ struct HandState {
     weight: Spring,
     /// Écart entre l'ancien et le nouveau but, résorbé en douceur (repère du personnage).
     slide: [Spring; 3],
+    /// Même chose pour l'orientation d'une prise : vecteur rotation, dans le même repère.
+    twist: [Spring; 3],
+    /// Angles des doigts (radians) et part de la prise dans leur pose.
+    fingers: [[Spring; 4]; 5],
+    clasp: Spring,
+}
+
+/// But d'une main dans le monde.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Goal {
+    /// Point à toucher.
+    pub(crate) at: Vec3,
+    /// Direction sortante de la surface.
+    pub(crate) normal: Option<Vec3>,
+    /// Orientation complète de la main.
+    pub(crate) turn: Option<Quat>,
 }
 
 /// État local des gestes : ressorts en cours. Jamais sauvegardé ni envoyé.
@@ -261,22 +279,22 @@ fn yaw_pitch(dir: Vec3) -> (f32, f32) {
 }
 
 /// But d'une main dans le monde : point et direction sortante de la surface.
-fn hand_goal(
-    world: &World,
-    hand: &HandState,
-    alpha: Option<f32>,
-    origin: DVec3,
-) -> Option<(Vec3, Option<Vec3>)> {
+fn hand_goal(world: &World, hand: &HandState, alpha: Option<f32>, origin: DVec3) -> Option<Goal> {
     let target = hand.target?;
+    let straight = |q: Quat| q.is_finite().then(|| q.normalize());
     if target.target.is_none() {
-        let point = (target.point.as_dvec3() - origin).as_vec3();
-        return Some((point, target.normal.and_then(Vec3::try_normalize)));
+        return Some(Goal {
+            at: (target.point.as_dvec3() - origin).as_vec3(),
+            normal: target.normal.and_then(Vec3::try_normalize),
+            turn: target.turn.and_then(straight),
+        });
     }
     let t = shown_transform(world, hand.entity?, alpha)?.seen_from(origin);
-    Some((
-        t.matrix().transform_point3(target.point),
-        target.normal.and_then(|n| (t.quat() * n).try_normalize()),
-    ))
+    Some(Goal {
+        at: t.matrix().transform_point3(target.point),
+        normal: target.normal.and_then(|n| (t.quat() * n).try_normalize()),
+        turn: target.turn.and_then(straight).map(|q| t.quat() * q),
+    })
 }
 
 /// Point que regarde `look`.
@@ -330,7 +348,7 @@ fn resolve(world: &mut World, id: u64, authority: bool) -> Option<Entity> {
 }
 
 /// `true` si l'entité a un geste demandé ou en cours.
-pub(crate) type HasBody = Or<(With<Reach>, With<LookAt>, With<BodyState>)>;
+pub(crate) type HasBody = Or<(With<Reach>, With<LookAt>, With<Grasp>, With<BodyState>)>;
 
 /// Un pas des gestes : cibles, portée, ressorts. `dt` en secondes.
 pub(crate) fn step_body(world: &mut World, dt: f32, authority: bool) {
@@ -340,6 +358,8 @@ pub(crate) fn step_body(world: &mut World, dt: f32, authority: bool) {
     for entity in entities {
         let reach = world.get::<Reach>(entity).copied().unwrap_or_default();
         let look = world.get::<LookAt>(entity).copied();
+        let grasp = world.get::<Grasp>(entity).copied().unwrap_or_default();
+        let clasps = [grasp.right, grasp.left];
         let mut state = world.get::<BodyState>(entity).cloned().unwrap_or_default();
         let wanted = [reach.right, reach.left];
         let mut entities = [None; 2];
@@ -352,13 +372,14 @@ pub(crate) fn step_body(world: &mut World, dt: f32, authority: bool) {
             .and_then(|l| l.target)
             .and_then(|id| resolve(world, id, authority));
         advance_body(
-            world, entity, &mut state, &wanted, entities, look, watched, dt,
+            world, entity, &mut state, &wanted, entities, look, watched, clasps, dt,
         );
         let idle = |s: Spring| s.goal == 0.0 && s.still();
         let done = wanted == [None, None]
+            && clasps == [None, None]
             && look.is_none()
             && idle(state.gaze)
-            && state.hands.iter().all(|h| idle(h.weight));
+            && state.hands.iter().all(|h| idle(h.weight) && idle(h.clasp));
         if done {
             world.entity_mut(entity).remove::<BodyState>();
         } else if world.get::<BodyState>(entity) != Some(&state) {
@@ -376,6 +397,7 @@ fn advance_body(
     targets: [Option<Entity>; 2],
     look: Option<LookAt>,
     watched: Option<Entity>,
+    clasps: [Option<se_ecs::HandGrip>; 2],
     dt: f32,
 ) {
     let (Some(assets), Ok(e)) = (world.get_resource::<AnimAssets>(), world.get_entity(entity))
@@ -407,34 +429,44 @@ fn advance_body(
         .is_some_and(crate::ActiveRagdoll::drives_pose);
 
     for (i, hand) in state.hands.iter_mut().enumerate() {
-        let before = hand_goal(world, hand, None, origin).map(|g| g.0);
+        let before = hand_goal(world, hand, None, origin);
         if let Some(target) = wanted[i] {
             let changed = hand.target != Some(target) || hand.entity != targets[i];
             hand.target = Some(target);
             hand.entity = targets[i];
             if changed && hand.weight.value > 0.05 {
-                if let (Some(old), Some((new, _))) = (before, hand_goal(world, hand, None, origin))
-                {
-                    let jump = inverse.transform_vector3(old - new);
+                if let (Some(old), Some(new)) = (before, hand_goal(world, hand, None, origin)) {
+                    let jump = inverse.transform_vector3(old.at - new.at);
                     for (axis, spring) in hand.slide.iter_mut().enumerate() {
                         spring.value += jump[axis];
+                    }
+                    if let (Some(old), Some(new)) = (old.turn, new.turn) {
+                        let facing = rotation(&root);
+                        let seen = facing.inverse() * twist_of(hand, 0.0, facing) * old;
+                        let jump = (seen * (facing.inverse() * new).inverse()).normalize();
+                        let jump = if jump.w < 0.0 { -jump } else { jump };
+                        let jump = jump.to_scaled_axis();
+                        for (axis, spring) in hand.twist.iter_mut().enumerate() {
+                            spring.value = jump[axis];
+                        }
                     }
                 }
             } else if changed {
                 hand.slide = Default::default();
+                hand.twist = Default::default();
             }
         }
         let close = wanted[i].is_some()
             && !limp
             && rig.arms[i].is_some_and(|arm| {
-                let (Some((goal, _)), Some(shoulder)) = (
+                let (Some(goal), Some(shoulder)) = (
                     hand_goal(world, hand, None, origin),
                     globals.get(arm.chain[0]).map(position),
                 ) else {
                     return false;
                 };
                 let scale = root.transform_vector3(Vec3::X).length();
-                let to = goal - shoulder;
+                let to = goal.at - shoulder;
                 // Une main posée lâche un peu plus loin qu'elle n'attrape.
                 let slack = if hand.weight.goal > 0.0 { 0.14 } else { 0.10 };
                 let side = inverse.transform_vector3(to).x * arm.side;
@@ -444,8 +476,30 @@ fn advance_body(
             });
         hand.weight.goal = if close { 1.0 } else { 0.0 };
         hand.weight = hand.weight.after(HAND_OMEGA, dt);
-        for spring in &mut hand.slide {
+        for spring in hand.slide.iter_mut().chain(&mut hand.twist) {
             *spring = spring.after(HAND_OMEGA, dt);
+        }
+        let clasp = if limp { None } else { clasps[i] };
+        if let Some(posture) = clasp.map(|g| crate::fingers::posture_of(&g.fingers)) {
+            let fresh = hand.clasp.value < 1e-3;
+            for (spring, goal) in hand
+                .fingers
+                .iter_mut()
+                .flatten()
+                .zip(posture.as_flattened())
+            {
+                spring.goal = *goal;
+                if fresh {
+                    // Les doigts quittent l'animation par leur poids, pas par leurs angles.
+                    spring.value = *goal;
+                    spring.rate = 0.0;
+                }
+            }
+        }
+        hand.clasp.goal = f32::from(u8::from(clasp.is_some()));
+        hand.clasp = hand.clasp.after(FINGER_OMEGA, dt);
+        for spring in hand.fingers.iter_mut().flatten() {
+            *spring = spring.after(FINGER_OMEGA, dt);
         }
     }
 
@@ -511,7 +565,7 @@ pub(crate) fn apply_body(
         let mut lean = Vec3::ZERO;
         for (hand, arm) in state.hands.iter().zip(rig.arms) {
             let weight = hand.weight.after(HAND_OMEGA, extra).value.clamp(0.0, 1.0);
-            let (true, Some(arm), Some((goal, _))) =
+            let (true, Some(arm), Some(Goal { at: goal, .. })) =
                 (weight > 1e-3, arm, hand_goal(world, hand, alpha, origin))
             else {
                 continue;
@@ -552,36 +606,59 @@ pub(crate) fn apply_body(
     // 3. Mains.
     for (hand, arm) in state.hands.iter().zip(rig.arms) {
         let weight = hand.weight.after(HAND_OMEGA, extra).value.clamp(0.0, 1.0);
-        let (true, Some(arm), Some((goal, normal))) =
+        let (true, Some(arm), Some(mut goal)) =
             (weight > 1e-3, arm, hand_goal(world, hand, alpha, origin))
         else {
             continue;
         };
         let slide = Vec3::from(hand.slide.map(|s| s.after(HAND_OMEGA, extra).value));
-        let goal = goal + root.transform_vector3(slide);
-        place_hand(skeleton, pose, root, &rig, &arm, goal, normal, weight);
+        goal.at += root.transform_vector3(slide);
+        goal.turn = goal.turn.map(|q| twist_of(hand, extra, facing) * q);
+        place_hand(skeleton, pose, root, &rig, &arm, goal, weight);
+    }
+
+    // 4. Doigts.
+    for (hand, (shape, arm)) in state.hands.iter().zip(skeleton.hands.iter().zip(rig.arms)) {
+        let part = hand.clasp.after(FINGER_OMEGA, extra).value.clamp(0.0, 1.0);
+        let (true, Some(shape), Some(arm)) = (part > 1e-3, shape, arm) else {
+            continue;
+        };
+        let posture = hand
+            .fingers
+            .map(|f| f.map(|s| s.after(FINGER_OMEGA, extra).value));
+        crate::fingers::apply(skeleton, pose, shape, arm.grip, &rig.rest, &posture, part);
     }
 }
 
-/// Amène une main sur `goal`, paume contre la surface de direction sortante `normal`.
-#[allow(clippy::too_many_arguments)]
+/// Écart d'orientation qui reste à refermer, en rotation du monde.
+fn twist_of(hand: &HandState, extra: f32, facing: Quat) -> Quat {
+    let left = Vec3::from(hand.twist.map(|s| s.after(HAND_OMEGA, extra).value));
+    facing * Quat::from_scaled_axis(left) * facing.inverse()
+}
+
+/// Amène une main sur `goal`, paume contre la surface ou dans l'orientation demandée.
 pub(crate) fn place_hand(
     skeleton: &Skeleton,
     pose: &mut LocalPose,
     root: Mat4,
     rig: &Rig,
     arm: &Arm,
-    goal: Vec3,
-    normal: Option<Vec3>,
+    goal: Goal,
     weight: f32,
 ) {
+    let Goal {
+        at: goal,
+        normal,
+        turn,
+    } = goal;
     let globals = pose.globals(skeleton, root);
     let scale = root.transform_vector3(Vec3::X).length();
     let shoulder = globals.get(arm.chain[0]).map_or(goal, position);
     let toward = (goal - shoulder).normalize_or(root.transform_vector3(Vec3::NEG_Z));
     // Doigts : dans le prolongement du bras, couchés sur la surface (vers le haut si le bras
     // lui arrive dessus tout droit).
-    let palm = normal.and_then(|n| {
+    let given = turn.map(|q| (q * Vec3::NEG_Z, q, Vec3::ZERO));
+    let laid = |n: Vec3| {
         let along = toward + Vec3::Y * 0.6;
         let fingers = (along - n * along.dot(n)).try_normalize()?;
         // Droite : paume = pouce × doigts ; gauche : l'inverse. Donc pouce = doigts × paume.
@@ -591,7 +668,8 @@ pub(crate) fn place_hand(
             Quat::from_mat3(&Mat3::from_cols(thumb.cross(-fingers), thumb, -fingers)),
             n,
         ))
-    });
+    };
+    let palm = given.or_else(|| normal.and_then(laid));
     let wrist = match palm {
         Some((fingers, _, n)) => goal - fingers * (arm.palm * scale) + n * (0.025 * scale),
         None => goal - toward * (arm.palm * scale),
@@ -817,7 +895,7 @@ pub fn body_report(world: &World, entity: Entity) -> Option<serde_json::Value> {
     let rig = Rig::new(&pose.skeleton);
     let hand = |i: usize, name: &str| {
         let s = &state.hands[i];
-        let goal = hand_goal(world, s, None, pose.origin)?.0;
+        let goal = hand_goal(world, s, None, pose.origin)?.at;
         let palm = rig.socket(&pose.skeleton, &pose.globals, name)?.0;
         Some(serde_json::json!({
             "weight": s.weight.value,

@@ -1,6 +1,6 @@
 """Corps de référence (phase 181) : assets/models/corps_reference.glb.
 
-Un homme de 1,78 m, en short, avec le squelette et les clips de personnage.glb.
+Un homme de 1,78 m, en short, avec le squelette et les clips de personnage.glb, plus trois os par doigt (phase 201).
 
 Source de la peau : maillage de base et cibles « male-young » de MPFB2 (MakeHuman), domaine
 public CC0 1.0. Le paquet PyPI `anny` les redistribue avec leur licence :
@@ -9,7 +9,7 @@ public CC0 1.0. Le paquet PyPI `anny` les redistribue avec leur licence :
     python -m zipfile -e /tmp/anny/anny-0.6.2-py3-none-any.whl /tmp/anny/x
     python tools/corps/corps_reference.py /tmp/anny/x/anny/data/mpfb2
 
-Le reste (pose bras le long du corps, short, poids ramenés aux quinze os du moteur, blend shapes
+Le reste (pose bras le long du corps, short, poids ramenés aux os du moteur, blend shapes
 « corpulence », « maigreur » et « muscles ») est fait ici. Dépendance : numpy.
 """
 
@@ -39,11 +39,13 @@ GROUPS = {
 LIMBS = {
     "bras": ["upperarm01", "upperarm02"],
     "avant-bras": ["lowerarm01", "lowerarm02"],
-    "main": ["wrist", "metacarpal", "finger"],
+    "main": ["wrist", "metacarpal"],
     "cuisse": ["upperleg01", "upperleg02"],
     "tibia": ["lowerleg01", "lowerleg02"],
     "pied": ["foot", "toe"],
 }
+# Doigts (phase 201) : trois os chacun, du pouce à l'auriculaire, enfants de la main.
+FINGERS = ["pouce", "index", "majeur", "annulaire", "auriculaire"]
 
 
 def read_obj(path):
@@ -113,10 +115,13 @@ def main(data):
     raw = json.loads((data / "rigs/standard/weights.default.json").read_text())["weights"]
     names = ["bassin", "torse", "tete"]
     names += [f"{limb}.{side}" for side in "GD" for limb in LIMBS]
+    names += [f"{f}{k}.{side}" for side in "GD" for f in FINGERS for k in (1, 2, 3)]
     weights = np.zeros((count, len(names)))
     for bone, pairs in raw.items():
         side = {"L": "D", "R": "G"}.get(bone.rpartition(".")[2])
         target = next((g for g, bones in GROUPS.items() if bone in bones), None)
+        if bone.startswith("finger"):
+            target = f"{FINGERS[int(bone[6]) - 1]}{bone[8]}.{side}"
         if target is None:
             limb = next((l for l, b in LIMBS.items() if bone.startswith(tuple(b)) and side), None)
             target = f"{limb}.{side}" if limb else "tete"
@@ -136,10 +141,11 @@ def main(data):
         at[name][0] = 0
     at["bassin"][2] = at["torse"][2] = at["cuisse.G"][2]
     down = np.array([0, -1.0, 0])
-    place = {n: (np.eye(3), at[n], at[n]) for n in names}
+    place = {n: (np.eye(3), at[n], at[n]) for n in names if n in at}
     rest = {n: at[n].copy() for n in ("bassin", "torse", "tete")}
     for side in "GD":
         out = 1 if side == "G" else -1
+        r_hand = None
         for top, mid, end in (("bras", "avant-bras", "main"), ("cuisse", "tibia", "pied")):
             a, b, c = (f"{x}.{side}" for x in (top, mid, end))
             hang = down + (np.array([0.06 * out, 0, 0]) if top == "bras" else 0)
@@ -149,6 +155,16 @@ def main(data):
             rest[c] = rest[b] + r2 @ (at[c] - at[b])
             place[a], place[b] = (r1, at[a], rest[a]), (r2, at[b], rest[b])
             place[c] = (r2 if top == "bras" else np.eye(3), at[c], rest[c])
+            r_hand = r2 if top == "bras" else r_hand
+        # La main garde sa forme : ses doigts la suivent d'un bloc, le bout compris.
+        hand = f"main.{side}"
+        for f, finger in enumerate(FINGERS):
+            for k in (1, 2, 3, 4):
+                name = f"{finger}{k}.{side}"
+                here = joint(f"{'l' if side == 'D' else 'r'}-finger-{f + 1}-{k}")
+                rest[name] = rest[hand] + r_hand @ (here - at[hand])
+                if k < 4:
+                    place[name] = (r_hand, here, rest[name])
     posed = np.zeros_like(points)
     turned = {k: np.zeros_like(d) for k, d in morphs.items()}
     for k, n in enumerate(names):
@@ -172,7 +188,8 @@ def main(data):
             near[b].add(a)
     crotch = rest["cuisse.G"][1]
     hem, belt = crotch - 0.23, crotch + 0.09
-    arm = [names.index(f"{b}.{s}") for s in "GD" for b in ("bras", "avant-bras", "main")]
+    arms = ("bras", "avant-bras", "main", *FINGERS)
+    arm = [i for i, n in enumerate(names) if n[:-2].rstrip("123") in arms]
     legs = weights[:, arm].sum(1) < 0.2
     covered = (points[:, 1] > hem) & (points[:, 1] < belt) & legs
     shorts = [f for f in body if all(covered[c[0]] for c in f)]
@@ -282,6 +299,15 @@ def write(parts, uvs, weights, names, rest, morphs, materials):
         return len(accessors) - 1
 
     nodes = json.loads(json.dumps(old["nodes"]))
+    # Doigts, et leur bout (sans poids : il donne la longueur de la dernière phalange).
+    for side in "GD":
+        above = next(n for n in nodes if n["name"] == f"main.{side}")
+        for finger in FINGERS:
+            up = above
+            for k in (1, 2, 3, 4):
+                up.setdefault("children", []).append(len(nodes))
+                up = {"name": f"{finger}{k}.{side}"}
+                nodes.append(up)
     parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
 
     def rotation(q):
