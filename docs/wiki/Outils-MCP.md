@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 827 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 828 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -1033,6 +1033,7 @@ Elle est produite à partir du moteur de la branche `main` : 827 outils, en 76 g
 | `open_example` | scenes | Copie un exemple du moteur dans `folder` (défaut Documents/SimpleEngine) et ouvre la copie |
 | `open_project` | scenes | Ouvre un projet existant à la place du projet actuel |
 | `read_console` | read | Dernières lignes de la console de l'éditeur (moteur, scripts, build, serveur et joueurs de play_multiplayer) |
+| `reports_status` | read | Rapports envoyés à l'équipe du moteur : état des deux choix de la personne, `crashes` (plantages et journaux) et `usage` (statistiques d'usage), tous deux refusés par défaut, durée de conservation, et `preview` : le contenu exact qui partirait |
 | `run_built_game` | run | Lance sur cet ordinateur le jeu produit par le dernier build_game réussi de la session |
 | `search_help` | read | Cherche dans l'aide de l'éditeur, avec des mots simples (« éclairer », « jouer à plusieurs ») |
 | `set_start_scene` | scenes | Choisit la scène sur laquelle le jeu démarre (ligne start_scene du .seproj) |
