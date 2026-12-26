@@ -915,6 +915,7 @@ impl ReferenceTracer {
     /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `spread` : les échantillons
     /// couvrent tout le pixel au lieu de viser son centre. `fit` : programme taillé
     /// pour la scène (phase 173), et travaux où ajouter celui qui manque ; vrai s'il a servi.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch_light(
         &mut self,
         gpu: &GpuContext,
