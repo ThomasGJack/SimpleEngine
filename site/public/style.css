@@ -52,9 +52,25 @@ pre code { background: none; padding: 0; }
 .barre__int { max-width: var(--large); margin: 0 auto; padding: 0 20px; height: 64px; display: flex; align-items: center; gap: 24px; }
 .barre__logo img { height: 34px; width: auto; }
 .nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.nav a { white-space: nowrap; color: var(--texte-2); text-decoration: none; font-weight: 600; font-size: .94rem; padding: 8px 12px; border-radius: 8px; }
-.nav a:hover, .nav a[aria-current="true"] { color: var(--texte); background: var(--panel); }
-.nav__github { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--bord); margin-left: 8px; }
+.nav > a, .nav__titre { white-space: nowrap; color: var(--texte-2); text-decoration: none; font: inherit; font-weight: 600; font-size: .94rem; padding: 8px 12px; border-radius: 8px; background: none; border: 0; cursor: pointer; }
+.nav > a:hover, .nav > a[aria-current="true"], .nav__titre:hover, .nav__titre[aria-expanded="true"], .nav__groupe--actif > .nav__titre { color: var(--texte); background: var(--panel); }
+.nav__titre { display: inline-flex; align-items: center; gap: 6px; }
+.nav__chevron { transition: transform .2s; opacity: .7; }
+.nav__titre[aria-expanded="true"] .nav__chevron { transform: rotate(180deg); }
+.nav__groupe { position: relative; }
+.sous-nav { display: none; position: absolute; top: calc(100% + 8px); left: -8px; min-width: 290px; padding: 8px; background: var(--bg-2); border: 1px solid var(--bord); border-radius: 12px; box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .9); }
+.sous-nav::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
+.nav__titre[aria-expanded="true"] + .sous-nav { display: grid; gap: 2px; animation: sous-nav-entree .16s ease-out; }
+@keyframes sous-nav-entree { from { opacity: 0; transform: translateY(-4px); } }
+.sous-nav a { display: block; padding: 9px 12px; border-radius: 8px; text-decoration: none; color: var(--texte); }
+.sous-nav a[hidden] { display: none; }
+.sous-nav a b { display: block; font-size: .93rem; font-weight: 600; }
+.sous-nav a small { display: block; font-size: .8rem; color: var(--texte-2); margin-top: 1px; }
+.sous-nav a:hover, .sous-nav a:focus-visible, .sous-nav a[aria-current="true"] { background: var(--panel); }
+.sous-nav a[aria-current="page"] b, .sous-nav a[aria-current="true"] b { color: var(--accent); }
+.nav .nav__telecharger { margin-left: 8px; color: var(--sur-accent); background: var(--accent); }
+.nav .nav__telecharger:hover, .nav .nav__telecharger[aria-current="true"] { color: var(--sur-accent); background: var(--accent); filter: brightness(1.08); }
+.nav__github { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--bord); margin-left: 4px; }
 .nav__etoiles { font-size: .8rem; color: var(--accent); }
 .barre__menu { display: none; margin-left: auto; background: none; border: 1px solid var(--bord); color: var(--texte); border-radius: 8px; width: 42px; height: 38px; font-size: 1.2rem; cursor: pointer; }
 
@@ -242,8 +258,13 @@ pre code { background: none; padding: 0; }
 @media (max-width: 1200px) {
   .barre__menu { display: block; }
   .nav { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; align-items: stretch; background: var(--bg); border-bottom: 1px solid var(--bord); padding: 10px 16px 16px; }
-  .nav.ouvert { display: flex; }
+  .nav.ouvert { display: flex; max-height: calc(100vh - 64px); overflow-y: auto; }
   .nav__github { margin-left: 0; }
+  .nav__titre { width: 100%; justify-content: space-between; text-align: left; }
+  .sous-nav { position: static; min-width: 0; padding: 2px 0 6px 10px; background: none; border: 0; box-shadow: none; }
+  .sous-nav::before { display: none; }
+  .nav__titre[aria-expanded="true"] + .sous-nav { animation: none; }
+  .nav .nav__telecharger { margin: 8px 0 4px; text-align: center; }
 }
 @media (max-width: 620px) {
   .section { padding: 64px 16px; }
@@ -541,7 +562,7 @@ li:not(.fait) > .fiche__etat, .fiche__etat--avenir { color: var(--accent); backg
 .barre__logo { flex: none; }
 .barre__logo img { width: 168px; height: auto; }
 @media (max-width: 1200px) { .langues { margin-left: auto; } .barre__menu { order: 3; margin-left: -12px; } }
-@media (min-width: 1201px) { .barre__int { gap: 16px; } .nav a { padding: 8px 9px; font-size: .9rem; } }
+@media (min-width: 1201px) { .barre__int { gap: 16px; } }
 
 /* Page introuvable, en deux langues */
 .introuvable img { margin: 0 auto 24px; }

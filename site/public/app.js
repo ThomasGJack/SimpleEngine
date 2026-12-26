@@ -64,15 +64,51 @@ function traduireRoadmap(r, en) {
   return { ...r, vagues, blocs };
 }
 
-/* Menu mobile */
+/* Menu : bouton mobile et sous-menus (souris, clavier, toucher) */
 function menu() {
   const b = $(".barre__menu"), nav = $("#nav");
-  if (!b) return;
-  b.addEventListener("click", () => {
+  if (!nav) return;
+  const titres = $$(".nav__titre", nav);
+  const mobile = () => b && getComputedStyle(b).display !== "none";
+  const fermer = (sauf) => titres.forEach((t) => { if (t !== sauf) t.setAttribute("aria-expanded", "false"); });
+  const fermerTout = () => { fermer(); if (b) { nav.classList.remove("ouvert"); b.setAttribute("aria-expanded", "false"); } };
+  if (b) b.addEventListener("click", () => {
     const ouvert = nav.classList.toggle("ouvert");
     b.setAttribute("aria-expanded", String(ouvert));
+    if (!ouvert) fermer();
   });
-  $$("a", nav).forEach((a) => a.addEventListener("click", () => { nav.classList.remove("ouvert"); b.setAttribute("aria-expanded", "false"); }));
+  titres.forEach((t) => {
+    const groupe = t.parentElement, sous = $(".sous-nav", groupe);
+    const liens = () => $$("a:not([hidden])", sous);
+    t.addEventListener("click", (e) => {
+      // À la souris, le survol a déjà ouvert le menu : un clic le laisse ouvert.
+      const ouvert = (e.pointerType === "mouse" && !mobile()) || t.getAttribute("aria-expanded") !== "true";
+      fermer(t);
+      t.setAttribute("aria-expanded", String(ouvert));
+    });
+    t.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); fermer(t); t.setAttribute("aria-expanded", "true"); const l = liens(); if (l[0]) l[0].focus(); }
+    });
+    sous.addEventListener("keydown", (e) => {
+      const l = liens(), i = l.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") { e.preventDefault(); l[(i + 1) % l.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) t.focus(); else l[i - 1].focus(); }
+      else if (e.key === "Home") { e.preventDefault(); l[0].focus(); }
+      else if (e.key === "End") { e.preventDefault(); l[l.length - 1].focus(); }
+    });
+    // Survol à la souris sur grand écran : ouvre sans clic, referme en sortant.
+    groupe.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse" && !mobile()) { fermer(t); t.setAttribute("aria-expanded", "true"); } });
+    groupe.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !mobile()) t.setAttribute("aria-expanded", "false"); });
+    groupe.addEventListener("focusout", (e) => { if (!mobile() && !groupe.contains(e.relatedTarget)) t.setAttribute("aria-expanded", "false"); });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const ouvert = titres.find((t) => t.getAttribute("aria-expanded") === "true");
+    if (ouvert) { ouvert.setAttribute("aria-expanded", "false"); ouvert.focus(); }
+    else if (b && nav.classList.contains("ouvert")) { fermerTout(); b.focus(); }
+  });
+  document.addEventListener("click", (e) => { if (!nav.contains(e.target) && !(b && b.contains(e.target))) { fermer(); if (b && nav.classList.contains("ouvert")) fermerTout(); } });
+  $$("a", nav).forEach((a) => a.addEventListener("click", fermerTout));
 }
 
 /* Galerie : agrandir une image */
@@ -100,6 +136,7 @@ function suivi() {
       const a = liens.get(e.target.id);
       if (a) a.setAttribute("aria-current", String(e.isIntersecting));
     }
+    $$("#nav .nav__groupe").forEach((g) => g.classList.toggle("nav__groupe--actif", !!$(".sous-nav a[aria-current='true']", g)));
   }, { rootMargin: "-45% 0px -50% 0px" });
   liens.forEach((_, id) => { const s = document.getElementById(id); if (s) obs.observe(s); });
 }
@@ -541,6 +578,7 @@ function medias(m, suivre) {
           el("span", { class: "demo__jouer", text: T("Lancer dans le navigateur →", "Play in your browser →") }))));
     }
     $("[data-section-demos]").hidden = false;
+    $$("[data-nav-demos]").forEach((a) => { a.hidden = false; });
   }
   if (suivre) suivre();
 }
