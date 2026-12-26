@@ -3118,3 +3118,11 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 **Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau. Le pilote logiciel des conteneurs (lavapipe) n'applique pas l'anisotropie aux images lues au fond du relief : au loin, un mur vu en rasant y paraît lisse, même sans aucun creux. Sur une vraie carte, ces murs restent détaillés.
 
 **Coût.** RTX 5070 Ti, Vulkan, 1920x1080, ruelle pavée où presque tout l'écran est creusé (`--example creux`, médiane de 180 images) : temps GPU par image, relief coupé puis complet avec ombres. Moyen : 1,62 puis 1,79 ms ; haut : 4,70 puis 4,93 ms ; ultra : 8,41 puis 8,66 ms. Au ras du sol, le surcoût va jusqu'à 0,30 ms. Les préréglages restent donc à 16, 32 et 64 pas.
+
+## Des rayons moins chers — 2026-12-26
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
+| Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
+| Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |

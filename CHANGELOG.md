@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Lancer de rayons plus rapide, même image.** Un village fait d'un seul modèle n'est plus fouillé morceau par morceau, et l'ombre d'une lampe dans son globe ne se calcule plus deux fois.
 - **Des chocs de voiture comme en vrai (phase 187).** Contre un mur à 50 km/h, une voiture du catalogue freine, rebondit et se plie comme de vraies voitures d'essai, sans réglage : l'avant s'écrase, l'habitacle tient, l'arrière reste droit. Citadine, berline et utilitaire réagissent selon leur masse et la longueur de leur avant (`front_length`). La tôle se plie peu à peu à l'écran, même entre deux pas du jeu.
 - **Une boîte noire dans chaque voiture** : décélération, vitesse, force, enfoncement et énergie de ses quatre derniers chocs, avec leurs courbes. Outil MCP `vehicle_black_box`, `vehicle.black_box` en Luau, atelier de l'éditeur.
 - **« Lance cette voiture contre un mur à 50 km/h »** : `trial` de `vehicle_crash` joue un essai normalisé et rend le tableau face aux vrais essais, avec une image. Trois scènes au ralenti dans `demos/voiture-reference`, et vingt et une lignes au tableau de fidélité.

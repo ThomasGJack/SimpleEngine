@@ -1,6 +1,11 @@
+// Rang du matériau touché : les maillages opaques d'un modèle partagent une instance.
+fn material_of(hit: RayIntersection) -> u32 {
+    return hit.instance_custom_data + hit.geometry_index;
+}
+
 // Phase 121 : part de chaque couleur laissée par les objets transparents entre un point et une
 // lampe : le verre teinte la lumière. Demande `mask_blocked(origin, dir, t_max, mask) -> bool`,
-// `tlas`, `tlas_moving` et `materials`.
+// `anything_moves() -> bool` (`tlas_moving` n'est pas vide), `tlas`, `tlas_moving` et `materials`.
 //
 // Ici, un objet transparent est déjà connu sur le chemin. Le parcours s'arrête quand il ne reste
 // plus un millième de la lumière.
@@ -10,12 +15,15 @@ fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     var rq: ray_query;
     rayQueryInitialize(&rq, tlas, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
     for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&rq); i++) {
-        through *= materials[rayQueryGetCandidateIntersection(&rq).instance_custom_data].through;
+        through *= materials[material_of(rayQueryGetCandidateIntersection(&rq))].through;
+    }
+    if !anything_moves() {
+        return through;
     }
     var moving: ray_query;
     rayQueryInitialize(&moving, tlas_moving, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
     for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&moving); i++) {
-        through *= materials[rayQueryGetCandidateIntersection(&moving).instance_custom_data].through;
+        through *= materials[material_of(rayQueryGetCandidateIntersection(&moving))].through;
     }
     return through;
 }
@@ -30,16 +38,16 @@ fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     rayQueryProceed(&any);
     let hit = rayQueryGetCommittedIntersection(&any);
     var found = hit.kind != RAY_QUERY_INTERSECTION_NONE;
-    if found && all(materials[hit.instance_custom_data].through <= vec3<f32>(0.0)) {
+    if found && all(materials[material_of(hit)].through <= vec3<f32>(0.0)) {
         return vec3<f32>(0.0);
     }
-    if !found {
+    if !found && anything_moves() {
         var moving: ray_query;
         rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, 0x03u, 0.001, t_max, origin, dir));
         rayQueryProceed(&moving);
         let other = rayQueryGetCommittedIntersection(&moving);
         found = other.kind != RAY_QUERY_INTERSECTION_NONE;
-        if found && all(materials[other.instance_custom_data].through <= vec3<f32>(0.0)) {
+        if found && all(materials[material_of(other)].through <= vec3<f32>(0.0)) {
             return vec3<f32>(0.0);
         }
     }
@@ -58,11 +66,9 @@ const LAMP_CASE: f32 = 0.3;
 
 // Comme `light_past` jusqu'à une lampe, sans l'objet fermé qui la contient : vu d'elle, il montre
 // d'abord l'envers d'une face. Même règle que les cartes d'ombre, qui ne dessinent pas l'envers.
+// Il est cherché en premier, sur un trajet très court : presque toute lampe a son globe, et le long
+// trajet n'est alors parcouru qu'une fois.
 fn lamp_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
-    let light = light_past(origin, dir, t_max);
-    if any(light > vec3<f32>(0.0)) {
-        return light;
-    }
     let lamp = origin + dir * t_max;
     let reach = min(LAMP_CASE, t_max);
     // 1 opaque.
@@ -70,16 +76,18 @@ fn lamp_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     rayQueryInitialize(&still, tlas, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
     rayQueryProceed(&still);
     var hit = rayQueryGetCommittedIntersection(&still);
-    var moving: ray_query;
-    rayQueryInitialize(&moving, tlas_moving, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
-    rayQueryProceed(&moving);
-    let other = rayQueryGetCommittedIntersection(&moving);
-    let none = hit.kind == RAY_QUERY_INTERSECTION_NONE;
-    if other.kind != RAY_QUERY_INTERSECTION_NONE && (none || other.t < hit.t) {
-        hit = other;
+    if anything_moves() {
+        var moving: ray_query;
+        rayQueryInitialize(&moving, tlas_moving, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
+        rayQueryProceed(&moving);
+        let other = rayQueryGetCommittedIntersection(&moving);
+        let none = hit.kind == RAY_QUERY_INTERSECTION_NONE;
+        if other.kind != RAY_QUERY_INTERSECTION_NONE && (none || other.t < hit.t) {
+            hit = other;
+        }
     }
     if hit.kind == RAY_QUERY_INTERSECTION_NONE || hit.front_face {
-        return light;
+        return light_past(origin, dir, t_max);
     }
     return light_past(origin, dir, max(t_max - hit.t * 1.001 - 1e-3, 0.002));
 }
