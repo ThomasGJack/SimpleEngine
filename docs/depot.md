@@ -47,6 +47,17 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
 - Une PR = un sujet. Elle suit le modèle `.github/pull_request_template.md` et complète la section **Non publié** de `CHANGELOG.md`.
 - La CI (`.github/workflows/ci.yml`) vérifie le format, clippy et les tests.
 
+## Tenir la feuille de route à jour
+
+`ROADMAP.md` dit ce qui est terminé (cases cochées), `tools/roadmap/en-cours.toml` dit en mots simples ce qui reste sur chaque phase ouverte. Après avoir changé l'un ou l'autre :
+
+```bash
+python3 tools/roadmap/tableau.py             # récrit les résumés de ROADMAP.md et des deux README
+python3 tools/roadmap/tableau.py --publier   # met à jour le tableau GitHub Projects
+```
+
+La seconde commande demande `gh` avec le droit « project » (`gh auth refresh -s project`). Elle met à jour le [tableau public](https://github.com/users/ThomasGJack/projects/2) ; s'il n'existe plus, elle en crée un, privé.
+
 ## Sortir une version
 
 1. Dans `CHANGELOG.md`, renomme **Non publié** en `## [X.Y.Z] - AAAA-MM-JJ` et rouvre une section **Non publié** vide au-dessus.

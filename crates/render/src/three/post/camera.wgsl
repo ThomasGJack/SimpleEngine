@@ -4,7 +4,7 @@
 // EV à 100 ISO : log2(N² / t) pour un réglage, log2(L · 100 / 12,5) pour une lumière L (cd/m²)
 // mesurée par une cellule de constante K = 12,5 (ISO 2720).
 
-const COLUMNS: i32 = 24;
+// La cellule : 24 cases sur 16 (`METER_SIZE` dans `mod.rs`).
 const ROWS: i32 = 16;
 // Poids du ciel dans la mesure.
 const SKY_WEIGHT: f32 = 0.2;
@@ -14,37 +14,71 @@ fn eye_key(l: f32) -> f32 {
     return EXPOSURE_KEY * key / 0.679;
 }
 
+// Lumière (log2) et poids de chaque case de la cellule. Une petite passe à part : la carte lit les
+// cases en même temps, alors que les additionner toutes dans un seul pixel les lit une à une.
+@fragment
+fn fs_meter(in: FsIn) -> @location(0) vec4<f32> {
+    var w = 1.0 - 0.6 * length(in.uv - 0.5);
+    if post.camera0.w > 0.5 && depth_at(in.uv) >= 1.0 {
+        // Un ciel gris clair ferait poser trop court : la cellule expose pour le sol, comme
+        // une mesure matricielle.
+        w *= SKY_WEIGHT;
+    }
+    let l = max(luma(textureSampleLevel(src_tex, lin_sampler, in.uv, 0.0).rgb), 1e-6);
+    return vec4<f32>(log2(l), w, 0.0, 0.0);
+}
+
+// Huit cases voisines d'une rangée. Des lectures écrites côte à côte partent ensemble.
+struct Cells {
+    light: mat2x4<f32>,
+    weight: mat2x4<f32>,
+};
+
+fn cells(x: i32, y: i32) -> Cells {
+    let a = textureLoad(src_tex, vec2<i32>(x, y), 0).xy;
+    let b = textureLoad(src_tex, vec2<i32>(x + 1, y), 0).xy;
+    let c = textureLoad(src_tex, vec2<i32>(x + 2, y), 0).xy;
+    let d = textureLoad(src_tex, vec2<i32>(x + 3, y), 0).xy;
+    let e = textureLoad(src_tex, vec2<i32>(x + 4, y), 0).xy;
+    let f = textureLoad(src_tex, vec2<i32>(x + 5, y), 0).xy;
+    let g = textureLoad(src_tex, vec2<i32>(x + 6, y), 0).xy;
+    let h = textureLoad(src_tex, vec2<i32>(x + 7, y), 0).xy;
+    return Cells(
+        mat2x4<f32>(vec4<f32>(a.x, b.x, c.x, d.x), vec4<f32>(e.x, f.x, g.x, h.x)),
+        mat2x4<f32>(vec4<f32>(a.y, b.y, c.y, d.y), vec4<f32>(e.y, f.y, g.y, h.y)),
+    );
+}
+
+// Somme des lumières (log2) et des poids.
+fn logs(c: Cells) -> vec2<f32> {
+    return vec2<f32>(
+        dot(c.light[0], c.weight[0]) + dot(c.light[1], c.weight[1]),
+        dot(c.weight[0] + c.weight[1], vec4<f32>(1.0)),
+    );
+}
+
+// Somme des lumières, chacune limitée à `most`.
+fn lights(c: Cells, most: f32) -> f32 {
+    let top = vec4<f32>(most);
+    return dot(min(exp2(c.light[0]), top), c.weight[0]) + dot(min(exp2(c.light[1]), top), c.weight[1]);
+}
+
 // Lumière moyenne de l'image, en EV.
 fn metered_ev() -> f32 {
-    let metered = post.camera0.w > 0.5;
-    var light: array<f32, 384>;
-    var weights: array<f32, 384>;
-    var sum = 0.0;
-    var weight = 0.0;
-    for (var i = 0; i < COLUMNS * ROWS; i++) {
-        let uv = (vec2<f32>(f32(i % COLUMNS), f32(i / COLUMNS)) + 0.5) / vec2<f32>(f32(COLUMNS), f32(ROWS));
-        var w = 1.0 - 0.6 * length(uv - 0.5);
-        if metered && depth_at(uv) >= 1.0 {
-            // Un ciel gris clair ferait poser trop court : la cellule expose pour le sol, comme
-            // une mesure matricielle.
-            w *= SKY_WEIGHT;
-        }
-        weights[i] = w;
-        let l = max(luma(textureSampleLevel(src_tex, lin_sampler, uv, 0.0).rgb), 1e-6);
-        light[i] = l;
-        sum += log2(l) * w;
-        weight += w;
+    var total = vec2<f32>(0.0);
+    for (var y = 0; y < ROWS; y++) {
+        total += logs(cells(0, y)) + logs(cells(8, y)) + logs(cells(16, y));
     }
-    var mean = exp2(sum / weight);
-    if metered {
+    var mean = exp2(total.x / total.y);
+    if post.camera0.w > 0.5 {
         // Une cellule fait la moyenne des lumières, pas de leurs logarithmes ; ce qui dépasse
         // largement le reste (soleil, ampoule nue) est ignoré, comme en mesure matricielle.
         let most = 4.0 * mean;
-        sum = 0.0;
-        for (var i = 0; i < COLUMNS * ROWS; i++) {
-            sum += min(light[i], most) * weights[i];
+        var sum = 0.0;
+        for (var y = 0; y < ROWS; y++) {
+            sum += lights(cells(0, y), most) + lights(cells(8, y), most) + lights(cells(16, y), most);
         }
-        mean = sum / weight;
+        mean = sum / total.y;
     }
     return clamp(log2(mean * post.camera2.w * 8.0), -8.0, 24.0);
 }

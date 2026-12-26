@@ -2,12 +2,13 @@
 //!
 //! ```text
 //! cargo run --release -p client --example vetements -- film dossier [--people 0,1,2,3] [--away 4] [--eye 1.5] [--seconds 4] [--size 1280x720]
-//! cargo run --release -p client --example vetements -- cost [--bodies 10,100] [--size 1920x1080] [--stages]
+//! cargo run --release -p client --example vetements -- cost [--bodies 10,100] [--size 1920x1080] [--stages] [--shot dossier]
 //! ```
 //!
 //! `film` écrit les images d'une petite scène : corps réaliste qui court, marche et s'arrête,
 //! personnages du catalogue, drapeau. `cost` donne le prix des tenues (deux vêtements par corps)
-//! de près, en foule et au repos ; avec `--stages`, le temps de chaque étape du calcul.
+//! de près, en foule et au repos ; avec `--stages`, le temps de chaque étape du calcul ; avec
+//! `--shot`, l'image de chaque mesure.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -41,6 +42,8 @@ struct Options {
     quality: Quality,
     /// Détaille le coût étape par étape.
     stages: bool,
+    /// Dossier où écrire l'image de chaque mesure.
+    shot: Option<PathBuf>,
 }
 
 fn parse() -> Result<Options> {
@@ -56,6 +59,7 @@ fn parse() -> Result<Options> {
         seconds: 4.0,
         quality: Quality::High,
         stages: false,
+        shot: None,
     };
     match mode.as_str() {
         "film" => o.folder = Some(args.next().context("film : dossier attendu")?.into()),
@@ -85,6 +89,7 @@ fn parse() -> Result<Options> {
                     })
                     .collect::<Result<_>>()?;
             }
+            "--shot" => o.shot = Some(value.into()),
             "--eye" => o.eye = value.parse()?,
             "--away" => o.away = Some(value.parse()?),
             "--size" => {
@@ -99,7 +104,7 @@ fn parse() -> Result<Options> {
                     .with_context(|| format!("qualité « {value} » inconnue"))?;
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --bodies, --people, --away, --eye, --size, --seconds, --quality, --stages"
+                "option « {other} » inconnue ; options : --bodies, --people, --away, --eye, --size, --seconds, --quality, --stages, --shot"
             ),
         }
     }
@@ -328,6 +333,18 @@ fn cost(renderer: &mut OffscreenRenderer, o: &Options, assets: &Path) -> Result<
             println!(
                 "{bodies} corps {name}, deux vêtements : carte graphique {gpu:.3} ms (pire {gpu_most:.3}), processeur {cpu:.3} ms (pire {cpu_most:.3}) ; {states:?}"
             );
+            if let Some(folder) = &o.shot {
+                std::fs::create_dir_all(folder)?;
+                let image =
+                    with_offscreen_frame(renderer, o.size, &mut engine, &mut models, |r, f| {
+                        let mut f = f.clone();
+                        f.post = post.clone();
+                        r.render_3d(&f)
+                    })?;
+                let place = folder.join(format!("{bodies}-{}.png", name.replace(' ', "-")));
+                std::fs::write(&place, image.to_png()?)?;
+                println!("    image : {}", place.display());
+            }
             if o.stages {
                 stages(renderer, o, &mut engine, &mut models)?;
             }

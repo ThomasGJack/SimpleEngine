@@ -10,7 +10,9 @@ use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
 use se_cloth::living::{Body, Fitting, Mannequin, Shape, Wear, tailor};
 use se_ecs::{Clothes, Garment};
-use se_render::{ImageData, MaterialData, MeshData, ModelData, Skeleton, SkinVertex, Vertex3d};
+use se_render::{
+    ImageData, MaterialData, MaterialMaps, MeshData, ModelData, Skeleton, SkinVertex, Vertex3d,
+};
 
 /// Maillages de plus en plus fins au-dessus de celui du patron (4 cm, puis 2 cm).
 const SPLITS: usize = 1;
@@ -210,6 +212,10 @@ fn look(wear: &Wear, garment: &Garment, (skeleton, sets): (&Skeleton, usize)) ->
                 base_color: [1.0; 4],
                 base_color_texture: Some(0),
                 roughness: roughness(fabric),
+                maps: MaterialMaps {
+                    fine: true,
+                    ..MaterialMaps::default()
+                },
                 ..MaterialData::default()
             }],
             images: vec![weave(fabric)?],

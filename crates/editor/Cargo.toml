@@ -27,6 +27,7 @@ se_command.workspace = true
 se_heat.workspace = true
 se_electric.workspace = true
 se_rope.workspace = true
+se_grains.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
 se_gas.workspace = true

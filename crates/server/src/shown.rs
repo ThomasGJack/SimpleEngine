@@ -26,6 +26,7 @@ pub const SHOWN: &[&str] = &[
     "DetailSettings",
     "GrassField",
     "LiquidTank",
+    "LooseGround",
     "Maille",
     "ParticleEmitter",
     "PhotoCamera",
@@ -37,6 +38,7 @@ pub const SHOWN: &[&str] = &[
     "RopeLine",
     "ScatterField",
     "SmokeFire",
+    "SoilBench",
     "TyreEffects",
     "Water",
     "WetFilm",
@@ -107,6 +109,7 @@ type Resized = (
             Changed<se_ecs::LiquidFlow>,
             Changed<Everywhere>,
             Changed<se_ecs::GrassField>,
+            Or<(Changed<se_ecs::LooseGround>, Changed<se_ecs::SoilBench>)>,
             Changed<se_ecs::ScatterField>,
             Changed<se_ecs::PointLight>,
             Changed<se_ecs::WindSource>,
@@ -198,6 +201,7 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
         || entity.contains::<se_ecs::Planting>()
         || entity.contains::<se_ecs::Water>()
         || entity.contains::<se_ecs::LiquidFlow>()
+        || entity.contains::<se_ecs::LooseGround>()
         // Voies ferrées (phase 167).
         || entity.contains::<Everywhere>()
         || entity.contains::<se_ecs::ParallaxLayer>()

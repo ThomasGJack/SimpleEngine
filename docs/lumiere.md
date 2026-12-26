@@ -37,9 +37,13 @@ Mesuré le 26 décembre 2026 (rendu logiciel du conteneur, mêmes calculs que su
 | Feuille, nuit, une lampe puis deux | 189,7 puis 211,7 lux | 190,2 puis 212,2 lux |
 | Part reçue après 1, 2, 4 et 8 rebonds, jour | 38, 65, 87 et 98 % | 38,4, 64,5, 86,8 et 97,9 % |
 | Bords de la tache de soleil | 0,78 et −0,15 m (sur le tapis) | 0,775 et −0,150 m |
-| 576 zones en « ultra » 1080p, jour | 5 % en médiane, 10 % au pire | 0,9 et 5,3 % |
-| 576 zones en « ultra » 1080p, nuit | 5 % en médiane, 10 % au pire | 1,3 et 3,7 % |
-| Image entière, nuit, face à la photo | FLIP de 0,05 | 0,045 |
+| 576 zones en « ultra » 1080p, jour (RTX 5070 Ti) | 5 % en médiane, 10 % au pire | 0,9 et 3,3 % |
+| 576 zones en « ultra » 1080p, nuit (RTX 5070 Ti) | 5 % en médiane, 10 % au pire | 0,9 et 2,8 % |
+| Image entière en « ultra » 1080p, jour, face à la photo (RTX 5070 Ti) | FLIP de 0,05 | 0,049 |
+| Image entière en « ultra » 1080p, nuit, face à la photo (RTX 5070 Ti) | FLIP de 0,05 | 0,036 |
+| Une image en « haute » 1080p, caméra en mouvement (RTX 5070 Ti) | 16,7 ms | 9,5 ms de jour, 13,2 ms de nuit |
+
+Ces images sont prises après 240 images immobiles. L'écart de jour dépend de cette attente : en « haute », il vaut 0,058 après 60 images, 0,050 après 240 et 0,047 après 600. L'objectif n'est donc tenu qu'une fois la vue posée quelques secondes, avec une marge mince. De nuit, l'image s'assombrit un peu avec l'attente (de 0,2 à 1 % entre 60 et 600 images), sans que la cause soit trouvée. Le coût des tirages ajoutés à l'arrêt n'est pas mesuré.
 
 La lumière directe se juge avec 16 millions de tirages par point (`--most 1048576`) : à un million, un coin de ciel aperçu entre le dossier et l'assise d'une chaise donnait encore 4 % d'erreur.
 
@@ -443,7 +447,7 @@ RTX 5070 Ti, 1920 × 1080, scène de la branche `feat/demo-maison-electrique`.
 
 Une lampe placée dans une boule opaque éclaire maintenant la pièce en ultra et dans l'image de référence, comme elle le faisait déjà en haute qualité. Salon, 480 × 270, nouvelle référence de 256 rayons : lumière moyenne 0,128 en ultra pour 0,127, contre 0,025 avant.
 
-`get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`).
+`get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`), et s'il utilise déjà le programme taillé pour la scène (`path_fitted`, phase 173).
 
 ### Fin des phases 121 et 151 (25 décembre 2026)
 
@@ -478,6 +482,24 @@ RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --samples 4096 --bou
 | Rue mouillée de nuit | 10,24 ms | 10,22 ms |
 
 Le premier lancement d'un nouveau programme met environ 60 s à préparer les shaders de l'ultra, avant comme après. Sur ce PC, le cache de shaders du pilote est plein (1 Gio) et l'attente revient parfois aux lancements suivants. Un jeu ne l'attend pas : il s'affiche en « haut » jusque-là.
+
+### Lumière ultra moins chère (phase 173, 26 décembre 2026)
+
+RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --bounces 32`. « Avant » est la fin de la phase 151, « après » le commit `1b49fcfd`, mesurés le même après-midi, chacun dans un programme lancé à neuf : dans un programme qui rejoue plusieurs scènes, la même rue a donné de 6,7 à 9,9 ms. Écarts à 4 096 tirages, chaque version face à sa propre référence.
+
+| Scène | Lumière, avant | Lumière, après | Gain | Arrêt : avant, après | Mouvement : avant, après |
+|---|---|---|---|---|---|
+| Rue mouillée de nuit | 10,48 ms | 6,30 ms | ÷1,66 | 0,040, 0,040 | 0,065, 0,067 |
+| Verre | 7,62 ms | 4,51 ms | ÷1,69 | 0,027, 0,027 | 0,036, 0,037 |
+| Extérieur | 2,88 ms | 1,73 ms | ÷1,67 | 0,033, 0,032 | 0,044, 0,042 |
+| Salle des lampes | 8,22 ms | 4,66 ms | ÷1,77 | 0,045, 0,044 | 0,048, 0,048 |
+| Métal rugueux | | | | 0,032, 0,032 | 0,044, 0,045 |
+| Miroir | | | | 0,019, 0,019 | 0,023, 0,023 |
+| Pièce avec fenêtre | | | | 0,045, 0,049 | 0,057, 0,062 |
+
+- **Programme taillé pour la scène :** le plus gros du gain, avec une image de référence identique au pixel près.
+- **Lissage du grain :** 1,32 ms avant et 0,99 après dehors, 1,9 et 1,4 dans la rue.
+- **Reste à corriger :** la pièce avec fenêtre est un peu moins juste qu'à la fin de la phase 151. Le lot 27, avant ce travail, donnait déjà 0,052 et 0,064. La phase n'est donc pas cochée.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 
