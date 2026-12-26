@@ -33,7 +33,7 @@ fn main() -> Result<()> {
             id.context("plus de place sur la carte")
         })
         .collect::<Result<Vec<_>>>()?;
-    let mut advance = |loom: &mut GpuLoom, n: usize| {
+    let advance = |loom: &mut GpuLoom, n: usize| {
         let drives: Vec<Drive> = (ids.iter())
             .map(|id| Drive {
                 id: *id,
