@@ -234,6 +234,7 @@ pub fn render_texture(
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
+        size,
     );
     // Phase 210 : la caméra libre de l'éditeur reste nette ; celle du jeu a son appareil photo.
     if scene.camera == Some(camera)

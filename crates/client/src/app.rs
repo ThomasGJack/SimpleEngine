@@ -2678,6 +2678,13 @@ impl App {
                 self.fps_frames = 0;
                 self.fps_window = Instant::now();
                 say!("{:.1} FPS — tick {}", self.fps, self.engine.tick_count());
+                if is_3d
+                    && let Some(renderer) = &mut self.renderer
+                    && let Ok(three) = renderer.renderer_3d()
+                    && let Some(cost) = self.fps_overlay.cost(three.profile())
+                {
+                    say!("{cost}");
+                }
                 self.update_title();
                 self.update_refresh();
             }
