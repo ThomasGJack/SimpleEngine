@@ -242,3 +242,35 @@ impl Default for NavAlarm {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// L'entité bascule autour de ses pieds, et l'on retrouve le milieu du corps.
+    #[test]
+    fn a_fallen_person_lies_on_the_ground() {
+        let body = DVec3::new(3.0, 0.0, -2.0);
+        for stance in [
+            PressStance::Standing,
+            PressStance::Falling,
+            PressStance::Down,
+            PressStance::Rising,
+        ] {
+            let p = NavPress {
+                stance,
+                since: 0.4,
+                yaw: 0.0,
+                ..NavPress::default()
+            };
+            let (pitch, feet) = p.pose();
+            assert!(p.center(body + feet.as_dvec3()).distance(body) < 1e-6);
+            match stance {
+                PressStance::Standing => assert_eq!((pitch, feet), (0.0, Vec3::ZERO)),
+                // Tombe vers l'avant (−Z) : les pieds restent derrière le milieu.
+                PressStance::Down => assert!(pitch == -90.0 && (feet.z - 0.85).abs() < 1e-5),
+                _ => assert!(pitch < 0.0 && pitch > -90.0),
+            }
+        }
+    }
+}

@@ -363,3 +363,36 @@ fn smoke_blocked_doors_and_guides_change_the_way_out() {
     println!("guidés {guided:?}, feu {burning:?}");
     assert_eq!(burning.iter().sum::<u32>(), 60, "{burning:?}");
 }
+
+/// Une bousculade donne la même suite, au bit près, avec un seul fil ou tous.
+#[test]
+fn the_push_does_not_depend_on_threads() {
+    let run = || {
+        let mut engine = engine(Vec2::splat(14.0));
+        wall(&mut engine, Vec2::new(-12.0, 4.0), Vec2::new(-0.6, 4.4));
+        wall(&mut engine, Vec2::new(0.6, 4.0), Vec2::new(12.0, 4.4));
+        let mut rng = Rng::new(11);
+        for _ in 0..250 {
+            let press = NavPress {
+                goal: Some(Vec3::new(0.0, 0.0, 11.0)),
+                hurry: rng.range(0.5, 1.0),
+                ..NavPress::default()
+            };
+            let place = at(rng.range(-5.0, 5.0), rng.range(-8.0, 3.0));
+            engine.world.spawn((place, press));
+        }
+        assign_ids(&mut engine.world, &engine.registry);
+        for _ in 0..300 {
+            engine.tick();
+        }
+        let mut people = engine.world.query::<(&NavPress, &Transform3d)>();
+        let mut all: Vec<_> = people
+            .iter(&engine.world)
+            .map(|(p, t)| (t.translation.to_array(), p.velocity, p.stance, p.falls))
+            .collect();
+        all.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        all
+    };
+    let one = se_core::par_aside(usize::MAX, run);
+    assert_eq!(one, run());
+}

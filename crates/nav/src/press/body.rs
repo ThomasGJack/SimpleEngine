@@ -449,7 +449,7 @@ mod tests {
     use super::super::grid::Grid;
     use super::*;
 
-    fn run(bodies: &mut Vec<Body>, walls: &Walls, ticks: usize) {
+    fn run(bodies: &mut [Body], walls: &Walls, ticks: usize) {
         let mut solver = Solver::default();
         let mut grid = Grid::default();
         for _ in 0..ticks {
