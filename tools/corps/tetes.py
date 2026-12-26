@@ -206,7 +206,8 @@ class Source:
         t = self.target
         self.morphs |= {
             "nez": t("nose/nose-scale-depth-incr") + 0.5 * t("nose/nose-scale-vert-incr"),
-            "machoire": t("chin/chin-width-incr") + t("chin/chin-bones-incr") + 0.6 * t("head/head-square"),
+            "machoire": t("chin/chin-width-incr") + t("chin/chin-bones-incr") + 0.4 * t("head/head-square")
+            * (1 - smooth(self.base[:, 1], 7.25, 7.9))[:, None],
             "sourire": unit("mouth-corner-puller") + 0.35 * unit("eye-left-slit") + 0.35 * unit("eye-right-slit"),
             "bouche_ouverte": unit("mouth-open"),
             "levres_rondes": unit("mouth-pursing") + 0.5 * unit("mouth-protusion"),
@@ -508,6 +509,10 @@ def main(data):
         "tete_ronde": src.target("head/head-round") * 0.8 + src.target("head/head-fat-incr") * 0.35,
         "tete_carree": src.target("head/head-square") * 0.8 + src.target("chin/chin-width-incr") * 0.4,
     }
+    # Le crâne reste humain : la forme choisie change la mâchoire et les joues.
+    low = 1 - smooth(src.base[:, 1], 7.25, 7.9)
+    for name in ("tete_ronde", "tete_carree"):
+        shapes[name] = shapes[name] * low[:, None]
     materials = [nature("peau", (1, 1, 1), 0.5), nature("dents", (0.8, 0.76, 0.66), 0.25),
                  nature("poils", (1, 1, 1), 0.3)]
     names = list(src.morphs)

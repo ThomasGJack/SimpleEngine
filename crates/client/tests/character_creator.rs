@@ -135,6 +135,7 @@ fn blend_shapes_are_read_and_applied_on_gpu() {
             (240, 240),
             &[(base.clone(), glam::Mat4::IDENTITY, lip)],
             None,
+            None,
             Some(camera),
         )
     };

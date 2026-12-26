@@ -351,11 +351,17 @@ impl ToolContext<'_> {
             }
         };
         let (w, h) = (dim("width", 256)?, dim("height", 384)?);
+        let figure = match args.get("id") {
+            Some(_) if args.get("path").is_none() => {
+                self.component(Self::entity_id(args)?, "Figure").ok()
+            }
+            _ => None,
+        };
         let world = &mut self.engine.world;
         let Some(mut previewer) = world.remove_non_send::<CharacterPreviewer>() else {
             return Err("aperçu indisponible : ce moteur n'a pas de GPU (lancer le client ou l'éditeur avec --mcp)".into());
         };
-        let png = (previewer.0)(&character, w, h);
+        let png = (previewer.0)(&character, figure.as_ref(), w, h);
         world.insert_non_send(previewer);
         let png = png?;
         let summary = format!("aperçu de « {} » ({w}×{h})", character.name);

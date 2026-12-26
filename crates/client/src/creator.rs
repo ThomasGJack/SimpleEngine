@@ -504,6 +504,7 @@ impl CharacterCreator {
         self.preview.render(
             size,
             &[(character, Mat4::IDENTITY, lip)],
+            None,
             Some(("repos", time)),
             Some(camera),
         )

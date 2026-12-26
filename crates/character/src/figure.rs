@@ -102,6 +102,9 @@ pub const FACE_PRESETS: [(&str, [f32; 13]); 6] = [
     ),
 ];
 
+/// Origines des traits du visage (`face.origines`).
+pub const ORIGINS: [&str; 3] = ["africain", "asiatique", "europeen"];
+
 /// Coiffures.
 pub const HAIR_STYLES: [&str; 10] = [
     "chauve", "rase", "court", "mi_long", "long", "boucle", "afro", "chignon", "queue", "herisse",
@@ -152,6 +155,17 @@ fn version() -> u32 {
 fn half() -> f32 {
     0.5
 }
+fn oily() -> f32 {
+    0.4
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_oily(v: &f32) -> bool {
+    *v == oily()
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_dry(v: &f32) -> bool {
+    *v == 0.0
+}
 fn default_age() -> u32 {
     30
 }
@@ -166,6 +180,9 @@ pub struct Face {
     /// Poids des visages types (voir [`FACE_PRESETS`]), normalisés à l'usage.
     #[serde(default)]
     pub blend: BTreeMap<String, f32>,
+    /// Origines des traits ([`ORIGINS`], 0 à 1) ; vide : tirées de la graine et de la teinte.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub origines: BTreeMap<String, f32>,
 }
 
 /// Maquillage.
@@ -192,6 +209,12 @@ pub struct Makeup {
 pub struct Skin {
     /// Teinte « #rrggbb ».
     pub teinte: String,
+    /// Film gras qui fait briller (0 à 1).
+    #[serde(default = "oily", skip_serializing_if = "is_oily")]
+    pub gras: f32,
+    /// Sueur (0 à 1).
+    #[serde(default, skip_serializing_if = "is_dry")]
+    pub sueur: f32,
     /// Pores (0 à 1).
     #[serde(default = "half")]
     pub pores: f32,
@@ -476,6 +499,8 @@ impl Figure {
         let old = age.saturating_sub(25) as f32 / 60.0;
         let skin = Skin {
             teinte: shade(&tone, &mut rng, 0.04),
+            gras: oily(),
+            sueur: 0.0,
             pores: round2(rng.range(0.2, 0.8)),
             rides: round2((old + rng.range(-0.1, 0.1)).clamp(0.0, 1.0)),
             rousseur: if rng.unit() < 0.15 {
@@ -574,7 +599,11 @@ impl Figure {
             age,
             feminite: round2(feminite),
             body,
-            face: Face { sliders, blend },
+            face: Face {
+                sliders,
+                blend,
+                origines: BTreeMap::new(),
+            },
             skin,
             hair,
             eyes,
@@ -813,6 +842,18 @@ impl Figure {
                 self.skin.teinte = shade(SKIN_TONES[rng_index(rng, 8, 10)], rng, 0.03);
                 "peau noire".to_owned()
             }
+            "africain" | "asiatique" | "europeen" => {
+                self.face.origines = BTreeMap::from([(w.to_owned(), 1.0)]);
+                format!("traits {w}s")
+            }
+            "sueur" | "transpirant" | "sueurs" => {
+                self.skin.sueur = 0.8;
+                "sueur".to_owned()
+            }
+            "luisant" | "gras" | "brillant" if matches!(*ctx, "peau" | "teint" | "visage") => {
+                self.skin.gras = 0.85;
+                "peau grasse".to_owned()
+            }
             "heterochrome" | "heterochromie" => {
                 let other = EYE_COLORS[rng_index(rng, 0, EYE_COLORS.len())].1;
                 self.eyes.iris_gauche = Some(other.to_owned());
@@ -996,8 +1037,11 @@ impl Figure {
         check("curseur du visage", &self.face.sliders, &FACE_SLIDERS, -1.0)?;
         let presets: Vec<&str> = FACE_PRESETS.iter().map(|(n, _)| *n).collect();
         check("visage type", &self.face.blend, &presets, 0.0)?;
+        check("origine", &self.face.origines, &ORIGINS, 0.0)?;
         let unit = [
             ("feminite", self.feminite),
+            ("skin.gras", self.skin.gras),
+            ("skin.sueur", self.skin.sueur),
             ("skin.pores", self.skin.pores),
             ("skin.rides", self.skin.rides),
             ("skin.rousseur", self.skin.rousseur),
@@ -1070,11 +1114,62 @@ impl Figure {
     pub fn patched(&self, patch: &Value, catalog: &Catalog) -> Result<Self, CharacterError> {
         let mut value = serde_json::to_value(self)
             .map_err(|e| CharacterError::Invalid(format!("Figure : {e}")))?;
-        merge(&mut value, patch);
+        let mut patch = patch.clone();
+        self.mix_tone(&mut patch)?;
+        merge(&mut value, &patch);
         let next: Self = serde_json::from_value(value)
             .map_err(|e| CharacterError::Invalid(format!("modification invalide : {e}")))?;
         next.validate(catalog)?;
         Ok(next)
+    }
+
+    /// `skin.melanine` et `skin.sang` d'une modification : remplacés par la teinte que cette
+    /// mélanine et ce sang donnent à la peau.
+    fn mix_tone(&self, patch: &mut Value) -> Result<(), CharacterError> {
+        let Some(skin) = patch.get_mut("skin").and_then(Value::as_object_mut) else {
+            return Ok(());
+        };
+        let mut take = |key: &str, most: f32| match skin.remove(key) {
+            None => Ok(None),
+            Some(v) => match v.as_f64().map(|v| v as f32) {
+                Some(v) if (0.0..=most).contains(&v) => Ok(Some(v)),
+                _ => Err(CharacterError::Invalid(format!(
+                    "« skin.{key} » = {v} hors de 0 à {most}"
+                ))),
+            },
+        };
+        let (melanine, sang) = (take("melanine", 0.5)?, take("sang", 0.12)?);
+        if melanine.is_none() && sang.is_none() {
+            return Ok(());
+        }
+        let now = parse_hex(&self.skin.teinte).map_err(CharacterError::Invalid)?;
+        let (m, b) = se_living::skin::composition(now.map(crate::srgb_to_linear));
+        let tint = se_living::skin::tone(melanine.unwrap_or(m), sang.unwrap_or(b));
+        skin.insert("teinte".to_owned(), Value::String(crate::to_hex(tint)));
+        Ok(())
+    }
+
+    /// Blend shapes des traits de la tête : sexe, âge, origines.
+    #[must_use]
+    pub fn traits(&self) -> BTreeMap<String, f32> {
+        // Avant seize ans, les traits du sexe s'effacent.
+        let grown = ((self.age as f32 - 8.0) / 10.0).clamp(0.0, 1.0);
+        let mut out = crate::character::gender(0.5 + (self.feminite - 0.5) * grown);
+        out.insert(
+            "age".to_owned(),
+            ((self.age as f32 - 30.0) / 55.0).clamp(0.0, 0.9),
+        );
+        if self.face.origines.is_empty() {
+            let mut rng = Rng::new(self.seed ^ 0x0719);
+            out.extend(crate::character::origins(&self.skin.teinte, &mut rng));
+        } else {
+            let sum: f32 = self.face.origines.values().sum();
+            for (name, w) in &self.face.origines {
+                out.insert(name.clone(), w / sum.max(1.0));
+            }
+        }
+        out.values_mut().for_each(|w| *w = round2(*w));
+        out
     }
 
     /// Personnage modulaire équivalent (phase 32) pour le rendu : pièces choisies d'après la
@@ -1145,6 +1240,7 @@ impl Figure {
         morphs.insert("nez".to_owned(), unit(fv("nez_longueur")));
         morphs.insert("machoire".to_owned(), unit(fv("machoire")));
         morphs.insert("sourire".to_owned(), 0.15);
+        morphs.extend(self.traits());
         let mut character = Character {
             version: CHARACTER_VERSION,
             name: self.name.clone(),

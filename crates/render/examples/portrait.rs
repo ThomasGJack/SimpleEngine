@@ -107,14 +107,14 @@ fn main() -> Result<()> {
                 seed: 4,
             };
             let start = std::time::Instant::now();
-            if let Some(hair) = HairModel::new(&still, &style, true, false) {
+            if let Some(hair) = HairModel::new(&still, &style, 0, false) {
                 println!(
                     "{cut:?} : {} triangles, {:.1} Mo, {:.0} ms",
                     hair.model.triangle_count(),
                     hair.bytes() as f32 / 1e6,
                     start.elapsed().as_secs_f32() * 1e3
                 );
-                ids.push(r.load_part_model(&hair.model, hair.levels)?);
+                ids.push(r.load_hair(&hair)?);
             }
         }
     }

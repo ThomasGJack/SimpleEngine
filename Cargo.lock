@@ -1032,6 +1032,7 @@ dependencies = [
  "se_i18n",
  "se_input",
  "se_liquid",
+ "se_living",
  "se_living_city",
  "se_loading",
  "se_look",
@@ -5727,6 +5728,7 @@ version = "0.2.2"
 dependencies = [
  "se_core",
  "se_ecs",
+ "se_living",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

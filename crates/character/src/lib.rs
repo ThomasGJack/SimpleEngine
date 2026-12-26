@@ -25,14 +25,14 @@ pub use catalog::{
 };
 pub use character::{
     CHARACTER_EXTENSION, CHARACTER_VERSION, COLOR_KEYS, Character, MOUTH_MORPHS, PROPORTION_RANGE,
-    PartDraw, Proportions, Rng, color_key, parse_hex,
+    PartDraw, Proportions, Rng, TRAIT_MORPHS, color_key, parse_hex, srgb_to_linear, to_hex,
 };
 pub use cloth::{CLOTH_SOLVERS, Cloth};
 pub use error::CharacterError;
 pub use figure::{
     BEARD_STYLES, BODY_SLIDERS, DescriptionReport, Eyes, FACE_PRESETS, FACE_SLIDERS,
     FIGURE_EXTENSION, FIGURE_VERSION, Face, Figure, FigureLod, HAIR_STYLES, Hair, HairStrand,
-    Makeup, OUTFIT_SLOTS, Skin, Teeth,
+    Makeup, ORIGINS, OUTFIT_SLOTS, Skin, Teeth,
 };
 pub use lipsync::{LipSync, Viseme, VisemeKey, advance_lipsync, phonemes_fr};
 pub use mirror::{
@@ -66,10 +66,11 @@ pub fn install_character(engine: &mut Engine) -> Result<(), EcsError> {
     Ok(())
 }
 
-/// Fonction d'aperçu PNG d'un personnage (largeur, hauteur), fournie par l'application qui a
+/// Fonction d'aperçu PNG d'un personnage et de sa `Figure` (largeur, hauteur), fournie par l'application qui a
 /// un GPU (le client) et rangée dans le monde comme ressource non-`Send` : l'outil MCP
 /// `character_preview` s'en sert.
-pub type PreviewFn = Box<dyn FnMut(&Character, u32, u32) -> Result<Vec<u8>, String>>;
+pub type PreviewFn =
+    Box<dyn FnMut(&Character, Option<&Figure>, u32, u32) -> Result<Vec<u8>, String>>;
 
 /// Ressource non-`Send` : aperçu des personnages (voir [`PreviewFn`]).
 pub struct CharacterPreviewer(pub PreviewFn);

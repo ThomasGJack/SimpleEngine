@@ -287,23 +287,16 @@ impl OffscreenRenderer {
         }
     }
 
-    /// Charge un modèle avec ses niveaux de détail déjà faits (chevelure, pièce découpée).
+    /// Charge une chevelure ou une barbe (phase 193).
     ///
     /// # Errors
-    /// Voir [`Renderer3d::load_part_model`].
-    pub fn load_part_model(
-        &mut self,
-        model: &ModelData,
-        levels: Vec<crate::LodLevel>,
-    ) -> Result<ModelId, RenderError> {
+    /// Voir [`Renderer3d::load_hair`].
+    pub fn load_hair(&mut self, hair: &crate::HairModel) -> Result<ModelId, RenderError> {
         self.renderer_3d()?;
         let Some(three) = self.three.as_mut() else {
-            return Err(RenderError::Model {
-                origin: model.origin.clone(),
-                message: "rendu 3D indisponible".to_owned(),
-            });
+            return Err(RenderError::Readback("moteur 3D indisponible".to_owned()));
         };
-        three.load_part_model(&self.gpu, model, levels, None)
+        three.load_hair(&self.gpu, hair, None)
     }
 
     /// Dessine le contenu d'un panneau placé dans la scène (phase 144).

@@ -34,28 +34,28 @@ pub const HAIR_BONES: [&str; 2] = ["tete", "pointes"];
 pub struct HairModel {
     /// Mèches du niveau le plus fin demandé.
     pub model: ModelData,
-    /// Niveaux plus simples, à donner avec [`crate::Renderer3d::load_part_model`].
+    /// Niveaux plus simples, voir [`crate::Renderer3d::load_hair`].
     pub levels: Vec<LodLevel>,
 }
 
 impl HairModel {
-    /// Fait pousser `style` sur la tête `head` (figée par [`ModelData::frozen`]). `near` : avec
-    /// les mèches fines du gros plan, sinon à partir du premier niveau simplifié. `soft` : les
+    /// Fait pousser `style` sur la tête `head` (figée par [`ModelData::frozen`]). `tier` : 0
+    /// avec les mèches fines du gros plan, 1 à partir du premier niveau simplifié, 2 du second. `soft` : les
     /// longueurs suivent l'os « pointes » ([`HAIR_BONES`]). `None` : la tête n'a pas de racines
     /// à cet endroit.
     #[must_use]
-    pub fn new(head: &ModelData, style: &Style, near: bool, soft: bool) -> Option<Self> {
+    pub fn new(head: &ModelData, style: &Style, tier: u8, soft: bool) -> Option<Self> {
         let strands = grow(&skull(head)?, style);
-        Self::of(&strands, near, soft)
+        Self::of(&strands, tier, soft)
     }
 
     /// Rubans de mèches déjà tracées.
     #[must_use]
-    pub fn of(strands: &[Strand], near: bool, soft: bool) -> Option<Self> {
+    pub fn of(strands: &[Strand], tier: u8, soft: bool) -> Option<Self> {
         if strands.is_empty() {
             return None;
         }
-        let mut levels: Vec<LodLevel> = LEVELS
+        let mut levels: Vec<LodLevel> = LEVELS[usize::from(tier.clamp(1, 2)) - 1..]
             .iter()
             .map(|(every, wide, points)| LodLevel {
                 meshes: vec![ribbons(
@@ -67,7 +67,7 @@ impl HairModel {
                 error: WIDTH * wide / THIN,
             })
             .collect();
-        let first = if near {
+        let first = if tier == 0 {
             ribbons(strands, WIDTH, 1.0, soft)
         } else {
             levels.remove(0).meshes.pop()?
@@ -233,7 +233,7 @@ mod tests {
             hat: false,
             seed: 3,
         };
-        let hair = HairModel::new(&head, &style, true, true).unwrap();
+        let hair = HairModel::new(&head, &style, 0, true).unwrap();
         let area = |m: &MeshData| -> f32 {
             let p = |i: u32| Vec3::from(m.vertices[i as usize].position);
             (m.indices.as_chunks::<3>().0.iter())
@@ -248,7 +248,7 @@ mod tests {
         }
         let triangles = |m: &MeshData| m.indices.len() / 3;
         assert!(triangles(&hair.levels[3].meshes[0]) < 1_500);
-        let far = HairModel::new(&head, &style, false, true).unwrap();
+        let far = HairModel::new(&head, &style, 1, true).unwrap();
         assert!(far.bytes() * 3 < hair.bytes());
         assert_eq!(far.model.skeleton.joint_count(), 2);
     }

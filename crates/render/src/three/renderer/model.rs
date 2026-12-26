@@ -325,6 +325,8 @@ pub(super) enum UploadKind {
     /// Pièce d'un objet découpé, avec ses niveaux de détail déjà calculés, et le modèle
     /// dynamique dont elle prend les matériaux.
     Part(Vec<LodLevel>, Option<ModelId>),
+    /// Chevelure (phase 193), dans l'emplacement donné s'il y en a un.
+    Hair(Vec<LodLevel>, Option<ModelId>),
     /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
     Dressed(Option<ModelId>, ModelId),
 }
@@ -1100,6 +1102,23 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Part(lods, like))
     }
 
+    /// Chevelure ou barbe (phase 193) ; `slot` : ancienne chevelure qui ne sert plus, remplacée.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_model`].
+    pub fn load_hair(
+        &mut self,
+        gpu: &GpuContext,
+        hair: &crate::HairModel,
+        slot: Option<ModelId>,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(
+            gpu,
+            &hair.model,
+            UploadKind::Hair(hair.levels.clone(), slot),
+        )
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -1126,6 +1145,10 @@ impl Renderer3d {
             UploadKind::Part(lods, _) => {
                 levels = lods;
                 (None, None, Vec::new(), None)
+            }
+            UploadKind::Hair(lods, slot) => {
+                levels = lods;
+                (slot, None, Vec::new(), None)
             }
             UploadKind::Dynamic(slot) | UploadKind::Dressed(slot, _) => {
                 (slot, None, Vec::new(), None)

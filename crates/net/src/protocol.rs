@@ -81,8 +81,10 @@ pub struct AccountProof {
 /// composants `Fissures` et `TestBench` ;
 /// 28 = phase 194 : pluie et séchage des dernières heures dans le ciel (`LivingSky.falls`), essuie-
 /// glaces automatiques ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
-/// `RopeLine`).
-pub const PROTOCOL_VERSION: u32 = 29;
+/// `RopeLine`) ;
+/// 33 = phase 193 : origines du visage, film gras et sueur dans `Figure` (30 à 32 sont pris par des
+/// phases du même lot).
+pub const PROTOCOL_VERSION: u32 = 33;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
