@@ -158,7 +158,7 @@ fn shift(world: &mut se_ecs::world::World, id: EntityId, by: DVec3) -> Option<Co
 }
 
 /// Une pièce, sa mesure écrite et sa place.
-fn piece<'a>(list: &'a [Piece], id: EntityId) -> Result<(&'a Piece, Place), String> {
+fn piece(list: &[Piece], id: EntityId) -> Result<(&Piece, Place), String> {
     let found = list.iter().find(|p| p.id == id);
     let Some(found) = found else {
         let ids: Vec<String> = list.iter().take(30).map(|p| p.id.0.to_string()).collect();
