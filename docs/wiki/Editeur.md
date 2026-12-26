@@ -174,6 +174,17 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 
 **Ctrl+Z** annule tes actions et celles de l'IA. L'éditeur garde une sauvegarde automatique toutes les 2 minutes ; après un plantage, il propose de la restaurer. Il demande aussi confirmation avant de quitter une scène modifiée.
 
+## Aider à corriger l'éditeur
+
+**Paramètres > Rapports et statistiques…** propose deux choix séparés, refusés tant que tu n'as rien coché :
+
+- **Plantages et journaux** : si l'éditeur se ferme tout seul, l'erreur, l'endroit du code du moteur, ta carte graphique et les dernières fonctions utilisées partent au lancement suivant ;
+- **Statistiques d'usage** : fonctions utilisées, durée, images par seconde et matériel, à la fermeture.
+
+La fenêtre montre le contenu exact avant l'envoi. Ton projet, tes scripts, tes échanges avec l'IA, tes mots de passe et tes clés ne partent jamais ; les chemins, ton nom et ceux de tes projets sont effacés. Tout est gardé 90 jours, et **Effacer mes données** retire tout plus tôt. Une IA branchée peut lire ces choix, pas les changer.
+
+La réception n'est pas encore ouverte : aujourd'hui, l'éditeur n'envoie rien.
+
 ## Raccourcis essentiels
 
 | Raccourci | Action |

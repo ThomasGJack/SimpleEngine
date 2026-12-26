@@ -52,6 +52,7 @@ mod pixel;
 mod players;
 mod prefab;
 mod profiler;
+mod reports;
 mod shots;
 mod sky;
 mod smoke_fire;
@@ -390,6 +391,10 @@ pub struct EditorUi {
     pub show_settings: bool,
     /// Fenêtre « Paramètres d'affichage » ouverte.
     pub show_display: bool,
+    /// Rapports de plantage et statistiques d'usage.
+    pub reports: reports::ReportsWindow,
+    /// Dernier panneau compté dans les statistiques.
+    used_tab: Option<Tab>,
     /// Préférences d'affichage.
     pub prefs: Prefs,
     prefs_loaded: bool,
@@ -587,6 +592,8 @@ impl Default for EditorUi {
             dock: default_layout(),
             show_settings: false,
             show_display: false,
+            reports: reports::ReportsWindow::default(),
+            used_tab: None,
             prefs: Prefs::default(),
             prefs_loaded: false,
             dock_width: 0.0,
@@ -725,6 +732,7 @@ impl EditorUi {
             if self.show_settings {
                 self.settings_window(ui.ctx(), state);
             }
+            self.reports_window(ui.ctx(), state);
             return;
         }
         self.shortcuts(ui, state, viewport);
@@ -789,6 +797,12 @@ impl EditorUi {
         }
         if self.show_display {
             self.display_window(ui.ctx(), state);
+        }
+        self.reports_window(ui.ctx(), state);
+        let tab = self.dock.find_active_focused().map(|(_, tab)| *tab);
+        if let Some(tab) = tab.filter(|_| tab != self.used_tab) {
+            self.used_tab = Some(tab);
+            state.used(tab.title());
         }
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
@@ -919,6 +933,7 @@ impl EditorUi {
 
     /// Exécute une action de la palette ou d'un raccourci.
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
+        state.used_action(&action);
         match action {
             PaletteAction::Welcome => self.welcome.show(),
             PaletteAction::MakeMultiplayer => self.make_multiplayer(state),
@@ -986,6 +1001,7 @@ impl EditorUi {
             PaletteAction::Stop => state.stop(),
             PaletteAction::Build => self.export(state, EditorState::build),
             PaletteAction::Settings => self.show_settings = true,
+            PaletteAction::Reports => self.reports.show(),
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
             }
