@@ -714,7 +714,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** la berline du catalogue, posée et conduite au clavier, tient ces valeurs sans rien régler ; les aides à la conduite de départ évitent le tête-à-queue et se coupent d'un bouton ;
   - par MCP, « compare cette voiture à la référence » rend le tableau, et une capture montre les charges de chaque roue.
 
-### [ ] Phase 183 — Mécanique visible
+### [x] Phase 183 — Mécanique visible
 - **Vague :** feuille de route 3
 - **Pourquoi :** le moteur calcule le régime, le rapport, le son de chaque cylindre et la charge des roues, mais sous le capot il n'y a rien à voir. Un créateur ne peut pas faire un jeu de garage, une vue en transparence ou une panne que le joueur trouve de ses yeux.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md), cycle complet d'un 4 cylindres de 2,0 L. Le niveau et le timbre de ses sons ne sont pas des cibles.

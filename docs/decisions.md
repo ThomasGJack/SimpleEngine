@@ -3087,6 +3087,15 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Petits maillages de même matière | Réunis à l'envoi au GPU (`ModelData::joined`), jusqu'à 8 000 sommets et 12 m | Un dessin par matière au lieu d'un par objet |
 | Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
 
+**Coût.** PC fixe (RTX 5070 Ti, 1920x1080, préréglage haut, dec09107), médiane GPU de trois passages :
+
+| Vue | Fermée | Ouverte | Écart | Permis |
+|---|---|---|---|---|
+| Une voiture transparente, toutes ses pièces | 3,95 ms | 4,68 ms | 0,73 ms | 1,5 ms |
+| Dix capots ouverts | 3,67 ms | 4,47 ms | 0,80 ms | 2 ms |
+
+Cent voitures fermées : 3,86 ms avec le modèle d'avant la phase, 3,93 ms avec le nouveau, soit +1,9 % pour 2 % permis (médiane de cinq tours alternés, de 1,7 à 2,0 % ; la marge est mince). Côté processeur, l'écart se perd dans la variation d'un passage à l'autre. Refaire la mesure : `cargo run --release -p client --example mecanique -- --banc`.
+
 ## Tissu vivant, drapeaux et vêtements (phase 189) — 2026-12-25
 
 - **Calcul :** petits pas de 1/900 s (« small steps », Macklin et al., 2019), une seule passe d'étirement par pas, dans un ordre de lots fixe. L'ordre alterné faisait bourdonner un tissu tendu. Un balayage sur le maillage grossier, qui n'agit que sur ce qui est tendu, transmet vite les longues tractions.
