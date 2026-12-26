@@ -1,6 +1,8 @@
 //! L'hôte coupe, s'en va ou redémarre : la partie passe à un ami en moins de dix secondes, ou
 //! attend.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod monde;
 
 use monde::{Network, Player, World, ms, table};

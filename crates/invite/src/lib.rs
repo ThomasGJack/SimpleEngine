@@ -8,21 +8,35 @@
 //! - [`limits`] : un code ne se devine pas en essayant ;
 //! - [`peer`] : l'hôte et ses invités, le passage du relais au direct et retour.
 //!
-//! Ces modules ne touchent ni au réseau ni à l'horloge : les essais simulent huit sortes de
+//! - [`service`] : tout cela dans un fil, prêt pour un jeu ; [`server`] : le relais public.
+//!
+//! Hors `service` et `server`, ces modules ne touchent ni au réseau ni à l'horloge : les essais simulent huit sortes de
 //! réseaux et des heures de partie sans attendre.
 #![warn(missing_docs)]
 
+pub mod address;
 pub mod arq;
+#[cfg(feature = "native")]
+mod carrier;
 pub mod code;
 pub mod crypto;
 mod error;
+#[cfg(feature = "native")]
+mod lan;
 pub mod limits;
 mod link;
 pub mod peer;
 pub mod relay;
+#[cfg(feature = "relay")]
+pub mod server;
+#[cfg(feature = "native")]
+pub mod service;
 mod tunnel;
+#[cfg(feature = "native")]
+mod websocket;
 pub mod wire;
 
+pub use address::RelayAddress;
 pub use code::{Invitation, InviteCode, LinkSecret};
 pub use error::InviteError;
 pub use wire::{RoomKind, Ticket};

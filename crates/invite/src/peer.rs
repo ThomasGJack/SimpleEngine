@@ -826,6 +826,12 @@ impl Guest {
         &self.state
     }
 
+    /// La partie existe : le code est bon.
+    #[must_use]
+    pub fn found(&self) -> bool {
+        self.chosen.is_some()
+    }
+
     /// Le code n'est pas encore trouvé : il faut aussi le chercher sur le réseau local.
     #[must_use]
     pub fn is_searching(&self) -> bool {
@@ -982,7 +988,7 @@ impl Guest {
             return None;
         }
         let turn = LOCAL_TURN * u32::from(self.rank?);
-        (lost? >= turn).then(|| Handover {
+        (lost? >= turn).then_some(Handover {
             ticket: None,
             invitation: self.invitation,
         })
@@ -1089,7 +1095,8 @@ impl Guest {
             }
             FromRelay::TakeOver { ticket } if mine => {
                 self.offer = Some(Handover {
-                    ticket: Some(ticket),
+                    // Le relais de la maison s'arrête avec l'hôte : son droit ne vaut plus rien.
+                    ticket: Some(ticket).filter(|_| !self.local[index]),
                     invitation: self.invitation,
                 });
             }

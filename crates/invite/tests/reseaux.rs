@@ -1,6 +1,8 @@
 //! Critère (a) de la phase 215 : sur huit réseaux simulés, dont deux qui interdisent la
 //! connexion directe, la partie s'ouvre cent fois sur cent.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod monde;
 
 use monde::{NETWORKS, Network, World, ms};

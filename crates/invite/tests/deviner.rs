@@ -1,5 +1,7 @@
 //! Critère (c) de la phase 215 : un million de codes tapés au hasard n'ouvrent aucune partie.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod monde;
 
 use std::net::IpAddr;

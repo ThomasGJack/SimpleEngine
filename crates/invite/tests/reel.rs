@@ -1,0 +1,227 @@
+//! Vrais paquets, vrais programmes : le relais, l'hôte, l'invité et un faux serveur de jeu.
+#![cfg(feature = "relay")]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::net::{SocketAddr, UdpSocket};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use se_invite::crypto::KeyPair;
+use se_invite::peer::{GuestState, Table};
+use se_invite::relay::RelaySettings;
+use se_invite::server::RelayServer;
+use se_invite::service::{GuestService, HostService, Settings};
+use se_invite::{Invitation, InviteError, RelayAddress, RoomKind};
+
+/// Les essais partagent les ports de la maison.
+static ALONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ALONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Relais dans un fil. `udp` : faux, il n'est joignable que par le web.
+fn relay(udp: bool) -> RelayAddress {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let keys = KeyPair::random();
+            let key = keys.public();
+            let local = Some([127, 0, 0, 1].into());
+            let server = RelayServer::bind(local, 0, keys, RelaySettings::default());
+            let server = server.await.unwrap();
+            send.send((server.port(), key)).unwrap();
+            server.run(|_| {}).await;
+        });
+    });
+    let (port, key) = receive.recv().unwrap();
+    // Port UDP où personne n'écoute.
+    let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let silent = silent.local_addr().unwrap().port();
+    RelayAddress {
+        host: "127.0.0.1".to_owned(),
+        port: if udp { port } else { silent },
+        key,
+        web: Some(format!("ws://127.0.0.1:{port}/")),
+    }
+}
+
+/// Faux serveur de jeu : renvoie chaque paquet à l'envers.
+fn game() -> SocketAddr {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let mut buffer = [0; 2_048];
+        while let Ok((size, from)) = socket.recv_from(&mut buffer) {
+            buffer[..size].reverse();
+            let _ = socket.send_to(&buffer[..size], from);
+        }
+    });
+    address
+}
+
+fn settings(name: &str, relay: Option<&RelayAddress>, hide_address: bool) -> Settings {
+    Settings {
+        table: Table {
+            kind: RoomKind::Game,
+            app: "essai 1".to_owned(),
+            name: name.to_owned(),
+            hide_address,
+        },
+        relay: relay.cloned(),
+    }
+}
+
+fn until(limit: u64, what: &str, mut done: impl FnMut() -> bool) -> Duration {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(limit), "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    start.elapsed()
+}
+
+fn host(relay: Option<&RelayAddress>) -> (HostService, Invitation) {
+    let host = HostService::open(settings("Zoé", relay, false), 4, game(), None).unwrap();
+    until(8, "pas de code", || host.status().invitation.is_some());
+    let invitation = host.status().invitation.unwrap();
+    (host, invitation)
+}
+
+/// Aller-retour du jeu à travers la partie, le meilleur de vingt.
+fn play(guest: &GuestService) -> Duration {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let wait = Some(Duration::from_millis(500));
+    socket.set_read_timeout(wait).unwrap();
+    let mut best = Duration::MAX;
+    let mut buffer = [0; 2_048];
+    for n in 0..20 {
+        let mut packet = vec![n; 1_200];
+        packet[0] = 255;
+        let start = Instant::now();
+        socket.send_to(&packet, guest.address()).unwrap();
+        if let Ok((size, _)) = socket.recv_from(&mut buffer) {
+            assert_eq!((size, buffer[1_199]), (1_200, 255));
+            best = best.min(start.elapsed());
+        }
+    }
+    assert!(best < Duration::from_secs(1), "aucun paquet revenu");
+    best
+}
+
+fn is_open(guest: &GuestService) -> bool {
+    matches!(guest.status().state, GuestState::Open(_))
+}
+
+#[test]
+fn a_friend_joins_through_a_real_relay() {
+    let _alone = alone();
+    let relay = relay(true);
+    let (host, invitation) = host(Some(&relay));
+    assert!(host.status().online);
+    // Le code tel qu'un ami le tape.
+    let typed: Invitation = invitation.code.spaced().to_lowercase().parse().unwrap();
+    let guest = GuestService::join(settings("Ali", Some(&relay), true), typed).unwrap();
+    let took = until(5, "pas entré", || is_open(&guest));
+    let trip = play(&guest);
+    println!("entrée en {took:?}, aller-retour par le relais {trip:?}");
+    assert!(trip < Duration::from_millis(20), "{trip:?}");
+    assert_eq!(guest.status().host, "Zoé");
+    assert!(!guest.status().direct);
+    let guests = host.status().guests;
+    assert_eq!((guests.len(), guests[0].name.as_str()), (1, "Ali"));
+    drop(guest);
+    until(3, "l'hôte n'a pas vu le départ", || {
+        host.status().guests.is_empty()
+    });
+}
+
+#[test]
+fn a_network_without_udp_goes_through_the_web() {
+    let _alone = alone();
+    let (udp, web) = {
+        let udp = relay(true);
+        let mut web = udp.clone();
+        let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+        web.port = silent.local_addr().unwrap().port();
+        (udp, web)
+    };
+    let (_host, invitation) = host(Some(&udp));
+    let guest = GuestService::join(settings("Ali", Some(&web), true), invitation).unwrap();
+    let took = until(5, "pas entré", || is_open(&guest));
+    let trip = play(&guest);
+    println!("entrée en {took:?}, aller-retour par le web {trip:?}");
+    assert!(trip < Duration::from_millis(30), "{trip:?}");
+}
+
+#[test]
+fn two_machines_find_the_direct_path() {
+    let _alone = alone();
+    let relay = relay(true);
+    let (_host, invitation) = host(Some(&relay));
+    let guest = GuestService::join(settings("Ali", Some(&relay), false), invitation).unwrap();
+    until(5, "pas entré", || is_open(&guest));
+    // Sans carte réseau, il n'y a que la machine locale, que l'on n'essaie jamais.
+    if se_invite::service::has_network() {
+        until(6, "pas de direct", || guest.status().direct);
+        println!("aller-retour en direct {:?}", play(&guest));
+    }
+}
+
+#[test]
+fn a_home_without_internet_plays_with_the_same_code() {
+    let _alone = alone();
+    let (host, invitation) = host(None);
+    assert!(!host.status().online);
+    let typed = Invitation {
+        secret: None,
+        ..invitation
+    };
+    let guest = GuestService::join(settings("Ali", None, false), typed).unwrap();
+    let took = until(5, "pas entré", || is_open(&guest));
+    println!("entrée sans internet en {took:?}");
+    play(&guest);
+
+    // L'hôte et son relais disparaissent : l'ami rouvre la partie avec le même code.
+    host.set_heirs(vec![1]);
+    std::thread::sleep(Duration::from_millis(500));
+    let third = GuestService::join(settings("Bob", None, false), invitation).unwrap();
+    until(5, "troisième", || is_open(&third));
+    host.leave();
+    let mut offer = None;
+    let took = until(12, "personne ne reprend", || {
+        if let GuestState::TakeOver(handover) = guest.status().state {
+            offer = Some(handover);
+        }
+        offer.is_some()
+    });
+    println!("reprise proposée après {took:?}");
+    drop(guest);
+    let handover = offer.unwrap();
+    let new = HostService::open(settings("Ali", None, false), 4, game(), Some(handover)).unwrap();
+    until(10, "le troisième n'est pas revenu", || {
+        is_open(&third) && third.status().host == "Ali"
+    });
+    assert_eq!(new.status().invitation, Some(invitation));
+    play(&third);
+}
+
+#[test]
+fn a_wrong_code_and_a_dead_relay_say_so() {
+    let _alone = alone();
+    let up = relay(true);
+    let wrong: Invitation = "ABC DEF".parse().unwrap();
+    let guest = GuestService::join(settings("Ali", Some(&up), false), wrong).unwrap();
+    let error = guest.wait_found(Duration::from_secs(5)).unwrap_err();
+    assert_eq!(error, InviteError::UnknownCode);
+
+    let dead = RelayAddress {
+        port: 9,
+        web: Some("ws://127.0.0.1:9/".to_owned()),
+        ..up
+    };
+    let guest = GuestService::join(settings("Ali", Some(&dead), false), wrong).unwrap();
+    let error = guest.wait_found(Duration::from_secs(20)).unwrap_err();
+    assert_eq!(error, InviteError::Unreachable);
+}

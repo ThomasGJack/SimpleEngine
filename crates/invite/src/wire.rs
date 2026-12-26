@@ -233,7 +233,7 @@ pub fn key_from_hex(text: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut key = [0; 32];
-    for (byte, pair) in key.iter_mut().zip(text.chunks_exact(2)) {
+    for (byte, pair) in key.iter_mut().zip(text.as_chunks::<2>().0) {
         let digit = |c: u8| char::from(c).to_digit(16);
         *byte = (digit(pair[0])? * 16 + digit(pair[1])?) as u8;
     }

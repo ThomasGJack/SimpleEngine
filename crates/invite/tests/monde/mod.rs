@@ -1,5 +1,5 @@
 //! Internet en miniature : des box, des pertes, des délais et un relais, en temps simulé.
-#![allow(dead_code)]
+#![allow(dead_code, clippy::unwrap_used, clippy::large_enum_variant)]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -407,7 +407,7 @@ impl World {
                 To::Relay(place) if self.relay_on => {
                     let mut out = Vec::new();
                     self.relay.receive(place, &packet, relay_now, &mut out);
-                    self.from_relay(out);
+                    self.relay_posts(out);
                 }
                 To::Relay(_) => {}
                 To::Machine(index, hop) => {
@@ -429,7 +429,7 @@ impl World {
         if self.relay_on {
             let mut out = Vec::new();
             self.relay.tick(relay_now, &mut out);
-            self.from_relay(out);
+            self.relay_posts(out);
         }
         for index in 0..self.machines.len() {
             let mut out = Vec::new();
@@ -442,13 +442,13 @@ impl World {
         }
     }
 
-    fn from_relay(&mut self, out: Vec<(Place, Vec<u8>)>) {
+    fn relay_posts(&mut self, out: Vec<(Place, Vec<u8>)>) {
         for (place, packet) in out {
             let index = match place {
                 Place::Web(id, _) => id as usize,
                 Place::Udp(to) => {
                     let from = self.relay_addr;
-                    match self.back_from_relay(from, to) {
+                    match self.back_relay_posts(from, to) {
                         Some(index) => index,
                         None => continue,
                     }
@@ -465,7 +465,7 @@ impl World {
         }
     }
 
-    fn back_from_relay(&self, from: SocketAddr, to: SocketAddr) -> Option<usize> {
+    fn back_relay_posts(&self, from: SocketAddr, to: SocketAddr) -> Option<usize> {
         let mut addr = to;
         while let Some(nat) = self
             .nats
