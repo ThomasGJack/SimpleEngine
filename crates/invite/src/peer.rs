@@ -455,7 +455,9 @@ impl Host {
             && !self.opened[local]
             && self.links[local].is_ready()
             && !self.links[local].asked
-            && (self.code.is_some() || now.saturating_sub(started) >= INTERNET_WAIT)
+            && (self.code.is_some()
+                || self.links.len() == 1
+                || now.saturating_sub(started) >= INTERNET_WAIT)
         {
             self.links[local].asked = true;
             self.open_at(local);

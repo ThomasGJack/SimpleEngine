@@ -147,8 +147,8 @@ pub struct MultiplayerSettings {
     /// code). Un jeu qui a son propre menu (`menu`) y met un bouton d'action `invite`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub friends: bool,
-    /// Phase 215 : relais des parties entre amis, `serelais://nom:port/CLÉ` (absent : celui du
-    /// moteur ; dans la même maison, il n'en faut pas).
+    /// Phase 215 : relais des parties entre amis, `serelais://nom:port/CLÉ` (absent :
+    /// les codes ne marchent que dans la même maison).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<String>,
     /// Phase 215 : page web où le jeu se joue ; les liens d'invitation y mènent.

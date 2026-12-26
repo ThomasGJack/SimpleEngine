@@ -97,4 +97,4 @@ Sur le serveur, en ligne de commande :
 
 Les données sont dans `/var/lib/simpleengine-equipe`.
 
-**Suite :** [Multijoueur](Multijoueur) · [Déployer un serveur de jeu](Deployer-un-serveur)
+**Suite :** [Créer à deux avec un code, sans serveur](Jouer-entre-amis#créer-à-deux) · [Multijoueur](Multijoueur) · [Déployer un serveur de jeu](Deployer-un-serveur)

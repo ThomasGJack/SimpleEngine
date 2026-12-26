@@ -12,7 +12,7 @@ use se_invite::peer::{GuestState, Table};
 use se_invite::relay::RelaySettings;
 use se_invite::server::RelayServer;
 use se_invite::service::{GuestService, HostService, Settings};
-use se_invite::{Invitation, InviteError, RelayAddress, RoomKind};
+use se_invite::{GuestPipe, HostPipe, Invitation, InviteError, RelayAddress, RoomKind};
 
 /// Les essais partagent les ports de la maison.
 static ALONE: Mutex<()> = Mutex::new(());
@@ -266,6 +266,50 @@ fn the_game_survives_its_host_without_internet() {
     let _alone = alone();
     handed_over(None, false);
     handed_over(None, true);
+}
+
+/// Édition à deux : ce qui part en TCP d'un côté arrive entier et dans l'ordre de l'autre.
+#[test]
+fn the_shared_editor_goes_through_the_same_code() {
+    use std::io::{Read, Write};
+    let _alone = alone();
+    let relay = relay(true);
+    let session = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let pipe = HostPipe::open(session.local_addr().unwrap(), "jeton-secret").unwrap();
+    let editor = |name: &str| {
+        let mut settings = settings(name, Some(&relay), true);
+        settings.table.kind = RoomKind::Editor;
+        settings
+    };
+    let host = HostService::open(editor("Zoé"), 4, pipe.address(), None).unwrap();
+    until(8, "pas de code", || host.status().invitation.is_some());
+    let invitation = host.status().invitation.unwrap();
+    let guest = GuestService::join(editor("Ali"), invitation).unwrap();
+    let mine = GuestPipe::open(guest.address()).unwrap();
+    until(8, "pas de jeton", || mine.session().is_some());
+    let (address, token) = mine.session().unwrap();
+    assert_eq!(token, "jeton-secret");
+    let mut ali = std::net::TcpStream::connect(address).unwrap();
+    let (mut zoe, _) = session.accept().unwrap();
+    let scene: Vec<u8> = (0..900_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let start = Instant::now();
+    ali.write_all(b"bonjour").unwrap();
+    let mut hello = [0; 7];
+    zoe.read_exact(&mut hello).unwrap();
+    assert_eq!(&hello, b"bonjour");
+    println!("aller en {:?}", start.elapsed());
+    let sent = scene.clone();
+    let writer = std::thread::spawn(move || {
+        zoe.write_all(&sent).unwrap();
+        zoe
+    });
+    let mut got = vec![0; scene.len()];
+    ali.read_exact(&mut got).unwrap();
+    println!("scène de 900 Ko en {:?}", start.elapsed());
+    assert!(got == scene);
+    // L'hôte ferme : l'ami le voit.
+    drop(writer.join().unwrap());
+    assert_eq!(ali.read(&mut hello).unwrap(), 0);
 }
 
 #[test]

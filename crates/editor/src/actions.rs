@@ -1271,6 +1271,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Collaboration",
         mcp: tools(&["collab_host"]),
     },
+    // Inviter par un code (phase 215)
+    EditorAction {
+        label: "Inviter à jouer",
+        place: "Collaboration",
+        mcp: tools(&["invite_open", "invite_status"]),
+    },
+    EditorAction {
+        label: "Inviter à créer",
+        place: "Collaboration",
+        mcp: tools(&["invite_open", "invite_status"]),
+    },
+    EditorAction {
+        label: "Entrer avec un code",
+        place: "Collaboration",
+        mcp: tools(&["invite_join"]),
+    },
+    EditorAction {
+        label: "Accepter / Retirer un ami",
+        place: "Collaboration",
+        mcp: tools(&["invite_accept"]),
+    },
+    EditorAction {
+        label: "Changer le code",
+        place: "Collaboration",
+        mcp: tools(&["invite_revoke"]),
+    },
+    EditorAction {
+        label: "Fermer l'invitation",
+        place: "Collaboration",
+        mcp: tools(&["invite_close"]),
+    },
     // Serveur d'équipe (phase 221)
     EditorAction {
         label: "Serveur d'équipe…",

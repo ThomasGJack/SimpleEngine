@@ -11,7 +11,7 @@
 2. Clique sur **Jouer à plusieurs**. L'éditeur lance un serveur local et deux fenêtres de jeu.
 3. **Arrêter la partie** ferme tout.
 
-Ce serveur d'essai n'est joignable que depuis ton ordinateur.
+Ce serveur d'essai n'est joignable que depuis ton ordinateur. Pour y faire entrer un ami, voir [Jouer entre amis avec un code](Jouer-entre-amis).
 
 Pour passer un jeu solo en ligne, demande à l'IA de le faire avec `make_multiplayer` : l'outil écrit les réglages du serveur et signale ce qui reste à adapter.
 
@@ -99,7 +99,7 @@ Avec `menu = true` dans la section `[multiplayer]` du `.seproj`, le jeu compilé
 | `menu` | Pendant la partie : revient à l'accueil |
 | `quit` | Ferme le jeu |
 
-Pour des amis hors de chez toi, ouvre le port UDP du `.seserver` sur ta box.
+Pour des amis hors de chez toi, le plus simple est un [code à six caractères](Jouer-entre-amis) : aucun port à ouvrir. Sans code, il faut ouvrir le port UDP du `.seserver` sur la box.
 
 ## Les scripts du joueur
 

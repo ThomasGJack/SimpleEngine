@@ -98,6 +98,13 @@
             "width": 392
           },
           {
+            "type": "button",
+            "id": "online.friends",
+            "text": "Inviter ou rejoindre avec un code",
+            "action": "open:entre_amis",
+            "width": 392
+          },
+          {
             "type": "text",
             "text": "",
             "size": 14,

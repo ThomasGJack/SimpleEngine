@@ -224,3 +224,45 @@ fn the_host_is_cut_and_a_friend_carries_on() {
 fn the_host_leaves_and_a_friend_carries_on() {
     handed_over("depart", true);
 }
+
+/// Hôte et ami PC de `crates/web/tests/amis.mjs`, qui ajoute un joueur dans un vrai navigateur.
+/// Le script donne le relais (`SE_RELAY`) et ses ordres sur l'entrée standard.
+#[test]
+#[ignore = "lancé par crates/web/tests/amis.mjs"]
+fn with_a_friend_in_a_browser() {
+    let relay = std::env::var("SE_RELAY").unwrap();
+    let table = Table::new("navigateur");
+    let text = std::fs::read_to_string(&table.project).unwrap();
+    let with_relay = format!("[multiplayer]\nrelay = \"{relay}\"");
+    std::fs::write(&table.project, text.replace("[multiplayer]", &with_relay)).unwrap();
+    let (say, orders) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if say.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let mut zoe = table.host("Zoe");
+    play(&mut [&mut zoe], 15.0, "code absent", |p| {
+        p[0].friends.invitation().is_some() && here(p[0])
+    });
+    let mut ali = table.guest("Ali", &zoe.friends.link().unwrap());
+    let ready = |p: &mut [&mut NetSession]| p[0].friends.heir().is_some() && here(p[1]);
+    play(&mut [&mut zoe, &mut ali], 20.0, "ami absent", ready);
+    println!("PROJET {}", table.project.display());
+    println!("LIEN {}", zoe.friends.link().unwrap());
+    let cut = |_: &mut [&mut NetSession]| orders.try_recv().is_ok_and(|o| o == "coupe");
+    play(&mut [&mut zoe, &mut ali], 600.0, "pas d'ordre", cut);
+    zoe.friends.vanish();
+    drop(zoe);
+    play(&mut [&mut ali], 12.0, "partie non reprise", |p| {
+        p[0].friends.is_host()
+    });
+    println!("REPRISE");
+    let end = |_: &mut [&mut NetSession]| orders.try_recv().is_ok_and(|o| o == "fin");
+    play(&mut [&mut ali], 60.0, "pas d'ordre", end);
+    println!("AMIS {:?}", ali.friends.guests());
+    ali.friends.leave();
+    std::fs::remove_dir_all(&table.root).unwrap();
+}

@@ -38,6 +38,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `script_api` (paquet `se_script_api`) | Fonctions Luau physique, caméra, interface, navigation, réseau | 136 | Phase 136 faite |
 | `senses` (paquet `se_senses`) | Sens des PNJ : vue avec obstacles, ouïe en décibels, mémoire, recherche | 138 | Phase 138 faite |
 | `collab` (paquet `se_collab`) | Édition à plusieurs (humains + IA) | 58 | Phase 58 faite |
+| `invite` (paquet `se_invite`, binaire `serelais` avec la feature `relay`) | Jouer entre amis par un code : codes, chiffrement, relais, connexion directe, départ de l'hôte | 215 | Codé ; mesures et essai à quatre joueurs à faire |
 | `team` (paquet `se_team`, binaire `se_team` avec la feature `server`) | Serveur d'équipe : comptes, rôles par projet, panneau web chiffré, fichiers et historique des projets, sauvegardes, installation en une commande | 221, 222 | Phases 221 et 222 faites |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) ; phase 14 : 7 outils pixel art ; phase 16 : `build_game`, `build_status` |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
@@ -1645,6 +1646,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels::collab` | `crates/editor/src/panels/collab.rs` | `CollabWindow` | Phase 58 : fenêtre Fichier > Collaboration… (héberger, rejoindre avec jeton, présents humain / IA, sélection, nombre de modifications) ; la hiérarchie affiche qui a sélectionné quoi |
 | `collab` | `crates/editor/src/collab.rs` | `EditorState::collab_host` / `collab_join` / `collab_leave` / `collab_status` / `collab_watchers`, `DEFAULT_PORT` | Phase 58 : édition à plusieurs (`se_collab`) branchée sur l'historique de l'éditeur ; une image = envoyer les commandes locales, appliquer celles des autres, présence |
 | `team_files` | `crates/editor/src/team_files.rs` | `TeamFiles` (`TeamLink::files` : `progress`, `linked`, `stop`, `soon`, `report`, `last`, `history`), `EditorState` (`team_tick`, `team_examine`, `team_send`, `team_open`, `team_sync`, `team_ask`, `team_unlink`), `FILE_TOOLS`, `size_text` | Phase 222 : projet ouvert partagé avec l'équipe, échanges sur un autre fil, scène rechargée si elle a changé ailleurs |
+| `invites` | `crates/editor/src/invites.rs` | `Invites` (`EditorState::invites`), `Shared` (`Game`, `Editor`), `EditorState::{invite_open, invite_join, invite_status, invite_answer, invite_revoke, invite_close}` | Phase 215 : un code ouvre la partie d'essai ou la scène ; fenêtre Collaboration et outils `invite_*` (`crates/editor/tests/invitations.rs`) |
 | `team` | `crates/editor/src/team.rs` | `TeamLink` (`EditorState::team` : `probe`, `enter`, `refresh`, `sign_out`, `poll`, `answer`, `saved`, `view`), `Ask`, `Entry`, `OpenTeam`, `InstallTarget`, `install_command`, `INSTALL_URL`, `ONLINE_TOOLS` | Phase 221 : lien avec le serveur d'équipe, sur d'autres fils ; jeton gardé dans le dossier de la personne. Fenêtre : `panels/team.rs` (`TeamWindow`, **Fichier > Serveur d'équipe…**) |
 | `game_mouse` | `crates/editor/src/game_mouse.rs` | `GameMouse` (`play`, `free`, `toggle`, `click`, `window_left`, `update`, `captured`, `waiting`, `game_has_input`), `FREE_KEY` ; `EditorState::game_wants_mouse` | À qui est la souris pendant l'essai : au jeu qui vise avec elle, rendue par Maj + ² ; test `crates/editor/tests/souris.rs` |
 | `game_view` (phase 171) | `crates/editor/src/game_view.rs` | `GameView` | Écrans d'un jeu de voiture pendant la lecture ; route refaite quand un point du circuit bouge |
@@ -2527,6 +2529,22 @@ Client : `GameSource::apply_mods`, `start_mod_scripts`, `finish_mods`, `prepare_
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | (racine) | `crates/native_mods/src/lib.rs` | `load_native`, `warning`, `NativeMod` (`call`, champs `id`, `api_version`), `NativeWarning`, `NativeConsent` (`open`, `is_granted`, `grant`, `revoke`), `NativeError`, `NATIVE_API_VERSION`, `CONSENT_FILE` | DLL chargée seulement après l'accord du joueur (gardé par empreinte), ABI C `se_native_mod_api_version` / `se_native_mod_init` / `se_native_mod_call` ; exception à `unsafe` limitée à ce crate. Bibliothèque de test : `crates/native_mods/fixture`. **Validation** `crates/native_mods/tests/native.rs` |
+
+### invite (`se_invite`) — phase 215
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `service` | `crates/invite/src/service.rs` | `HostService` (`open`, `status`, `event`, `accept`, `dismiss`, `renew`, `revoke`, `freeze`, `leave`, `close`, `vanish`), `GuestService` (`join`, `status`, `address`, `wait_found`, `leave`), `Settings` | Une partie ouverte ou rejointe, dans un fil ; le jeu se connecte à une adresse de son propre ordinateur |
+| `pipe` | `crates/invite/src/pipe.rs` | `HostPipe`, `GuestPipe` | TCP fiable au-dessus d'une invitation (édition à deux) |
+| `code` | `crates/invite/src/code.rs` | `InviteCode`, `Invitation` (`link`), `LinkSecret`, `qr`, `LINK_SCHEME` | Six caractères, lien, QR code |
+| `address` | `crates/invite/src/address.rs` | `RelayAddress` (`choose`, `web_url`), `RELAY_ENV` (`SE_RELAY`) | Adresse d'un relais |
+| `peer` | `crates/invite/src/peer.rs` | `Host`, `Guest`, `Hop`, `Table`, `GuestInfo`, `GuestState`, `HostEvent`, `Handover` | L'hôte et ses invités, sans réseau ni horloge (le navigateur s'en sert tel quel) |
+| `relay`, `server` | `crates/invite/src/relay.rs`, `server.rs` | `RelaySettings`, `RelayServer` | Mise en relation, transport, choix du prochain hôte ; relais public en UDP et WebSocket |
+| `crypto`, `limits`, `arq`, `wire`, `error` | `crates/invite/src/` | `KeyPair`, `PublicKey`, `Attempts`, `Bucket`, `Reliable`, `InviteError` | Chiffrement, essais comptés, messages fiables, erreurs lisibles |
+
+Ailleurs : `crates/client/src/friends.rs` (`Friends`, `FriendsSetup`, écrans « Inviter » et « Jouer entre amis »), `crates/client/src/online_menu.rs` (`Hosting`, actions `host`, `invite`, `join`), `crates/net/src/client.rs` (`NetClient::hold`, `resume_at`, `is_held`), `crates/server/src/keep.rs` (options `--keep` et `--take-over`), `crates/web/src/friends.rs` (navigateur).
+
+Essais : `crates/invite/tests/reseaux.rs` (huit réseaux), `deviner.rs` (un million de codes), `depart_hote.rs`, `reel.rs` (vraies prises), `crates/server/tests/entre_amis.rs` (vrai serveur, à lancer seul), `crates/client/tests/entre_amis.rs` (écrans), `crates/web/tests/amis.mjs` (Chromium).
 
 ### team (`se_team`) — phases 221 et 222
 
