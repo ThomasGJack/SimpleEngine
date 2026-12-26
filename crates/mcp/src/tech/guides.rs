@@ -1527,7 +1527,6 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "prefab_revert",
             "prefab_detach",
             "prefab_variant",
-            "place_assets",
         ],
         page: "Objets-prets-a-poser",
     },
