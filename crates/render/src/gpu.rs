@@ -165,6 +165,12 @@ impl GpuContext {
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
 
+    /// Nom de la carte ou de la puce graphique.
+    #[must_use]
+    pub fn adapter_name(&self) -> String {
+        self.adapter.get_info().name
+    }
+
     /// Attend que le GPU ait fini tout le travail soumis (mesure du temps GPU, `--bench`).
     ///
     /// # Errors

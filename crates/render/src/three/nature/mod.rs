@@ -1082,6 +1082,9 @@ impl NatureRenderer {
         let Some(pipelines) = self.scene(samples) else {
             return;
         };
+        if grass.is_empty() {
+            return;
+        }
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(2, clouds, &[]);
         pass.set_pipeline(&pipelines.grass);

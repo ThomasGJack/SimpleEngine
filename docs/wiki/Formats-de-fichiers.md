@@ -158,6 +158,7 @@ application_id = "com.monstudio.monjeu"  # à choisir avant de publier, ne chang
 orientation = "landscape"                # landscape, portrait ou auto
 icon = "icone.png"                       # PNG, dans assets/
 version_code = 3                         # facultatif, calculé depuis game_version
+show_fps = true                          # compteur d'images par seconde, le temps d'un essai
 ```
 
 Les commandes à l'écran sont dans `assets/touch.toml`. Positions de 0 à 1 depuis le coin en haut à gauche, tailles en part de la hauteur :
