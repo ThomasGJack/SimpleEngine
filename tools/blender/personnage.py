@@ -230,7 +230,9 @@ def record(action_name, duration, pose_at):
     rig.animation_data_create()
     rig.animation_data.action = action
     frames = round(duration * FPS)
-    for f in range(frames + 1):
+    # L'image 0 est refaite à la fin : à sa première pose, les pistes déjà rangées tiennent encore
+    # le bassin du clip précédent, et la boucle sauterait de trois centimètres.
+    for f in [*range(frames + 1), 0]:
         t = f / FPS
         apply_pose(pose_at(t))
         for name in bones:

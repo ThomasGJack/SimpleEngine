@@ -222,7 +222,7 @@ pub(super) fn key_transparent(key: u128) -> bool {
 }
 
 /// La clé compacte (sans indice) désigne-t-elle un voile ?
-fn key_veil(key: u128) -> bool {
+pub(super) fn key_veil(key: u128) -> bool {
     (key >> 69) & 1 == 1
 }
 

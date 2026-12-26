@@ -193,9 +193,27 @@ Dans l'éditeur, la section **Corps** de l'inspecteur a les mêmes réglages et 
 
 La chute est décidée par le serveur ; la chair est calculée par chaque joueur, sans rien de plus sur le réseau. Elle s'allège avec la distance.
 
+## Habiller un personnage
+
+« Mets-lui un t-shirt ample et une veste, et fais-le courir » suffit. Le moteur taille les vêtements sur le corps, puis calcule leur tissu : il tombe, se plisse, flotte avec la course et le vent, et ne traverse pas la peau.
+
+- **Vêtements :** short, pantalon, jupe, t-shirt, chemise, robe, pull, veste, blouson, cape. Ils se portent en couches, le t-shirt sous la veste.
+- **Étoffes :** jersey, toile, polyester, laine, cuir, soie, avec leur vraie masse et leur vraie souplesse. Ampleur, longueur, couleur, raideur et poids se règlent pièce par pièce.
+- **Outils :** `clothes_dress`, `clothes_remove`, `clothes_state`, `clothes_catalog`.
+- **Dans l'éditeur :** sélectionne le personnage, puis **Mettre un vêtement** dans l'inspecteur. Les boutons **Immobile**, **Marcher** et **Courir** lancent un essayage ; **Arrêter** rend la scène comme avant.
+
+En Luau :
+
+```lua
+clothes.wear({ id = self, pieces = { "short", { garment = "tshirt", ease = 1.5 } } })
+clothes.remove({ id = self, garments = { "short" } })
+```
+
+Il faut un corps humain avec un squelette. Chaque joueur calcule le tissu chez lui, plus grossièrement au loin et plus du tout quand rien ne bouge. Une main peut traverser une cape, et la veste n'a pas d'ouverture devant.
+
 ## Vêtements, bouche et visage
 
-- **Tissu.** « Fais bouger sa cape » simule le vêtement (`cloth_attach`, puis `cloth_set_params` pour le poids ou la raideur). C'est un effet visuel : chaque joueur le calcule chez lui.
+- **Tissu des pièces du catalogue.** « Fais bouger sa cape » simule une pièce déjà modelée (`cloth_attach`, puis `cloth_set_params` pour le poids ou la raideur). C'est un effet visuel : chaque joueur le calcule chez lui.
 - **Vent.** Une cape et des cheveux longs se soulèvent avec le vent de la scène.
 - **Bouche.** `lipsync_say` fait articuler une phrase en français, ou suit un fichier son.
 - **Visage.** Miroir transforme une vidéo de visage en animation, sur ta machine et sans rien envoyer : `mirror_from_video` attend un dossier d'images PNG numérotées, `mirror_from_voice` se contente d'un enregistrement. `mirror_apply` joue le résultat (`.seface`) sur un personnage.

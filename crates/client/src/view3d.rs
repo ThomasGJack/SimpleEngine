@@ -1435,23 +1435,23 @@ impl Scene3d {
         }
     }
 
-    /// Tissus simulés : drapeaux et voiles (phase 158), puis vêtements. `capture` : image
-    /// isolée, qui rattrape le temps écoulé depuis la précédente.
+    /// Tissus simulés : vêtements, puis drapeaux et voiles (phase 158).
     pub fn simulate_cloth(
         &mut self,
         world: &mut World,
         gpu: &se_render::GpuContext,
         renderer: &mut Renderer3d,
-        capture: bool,
+        look: Look<'_>,
     ) {
-        self.simulate_garments(world, gpu, renderer, capture);
+        self.simulate_garments(world, gpu, renderer, look.capture);
+        self.simulate_clothes(world, gpu, renderer, &look);
         let eye = self.camera.as_ref().map_or(Vec3::ZERO, |c| c.position);
         let instances = &mut self.instances;
         let clock = (self.instant, self.alpha);
         let from = (eye, self.origin);
-        crate::loose_view::draw(world, gpu, renderer, from, clock, capture, instances);
+        crate::loose_view::draw(world, gpu, renderer, from, clock, look.capture, instances);
         let now = (self.instant, self.origin);
-        crate::soil_bench_view::draw(world, gpu, renderer, now, capture, instances);
+        crate::soil_bench_view::draw(world, gpu, renderer, now, look.capture, instances);
         self.entities
             .resize(self.instances.len(), Entity::PLACEHOLDER);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
@@ -1459,19 +1459,69 @@ impl Scene3d {
             return;
         }
         let mut system = known.unwrap_or_default();
-        system.simulate(
-            gpu,
-            renderer,
-            &self.flags,
-            self.wind.as_ref(),
-            (
-                self.instant,
-                self.camera.as_ref().map(|c| c.position),
-                self.origin,
-            ),
-            capture,
-            &mut self.instances,
-        );
+        let eyes = self.eyes(&look);
+        let moment = crate::clothes_view::Moment {
+            wind: self.wind.as_ref(),
+            time: self.instant,
+            eyes,
+            capture: look.capture,
+        };
+        let (flags, origin, out) = (&self.flags, self.origin, &mut self.instances);
+        let shared = se_detail::with_detail(world, |_, detail| {
+            system.simulate(gpu, renderer, flags, &moment, origin, detail, out);
+        });
+        if shared.is_none() {
+            let mut own = std::mem::take(&mut system.own);
+            system.simulate(gpu, renderer, flags, &moment, origin, &mut own, out);
+            system.own = own;
+        }
+        self.entities
+            .resize(self.instances.len(), Entity::PLACEHOLDER);
+        world.insert_non_send(system);
+    }
+
+    /// Caméras de l'image, pour juger de ce qui se voit.
+    fn eyes(&self, look: &Look<'_>) -> Vec<se_detail::Eye> {
+        let tall = look.height.max(1) as f32;
+        (self.view_list(look.camera).iter())
+            .map(|(_, c)| {
+                let at = self.origin + c.position.as_dvec3();
+                // Large : un tissu qui entre dans l'image est déjà en place.
+                se_detail::Eye::new(at, c.target - c.position, c.fov_y, 2.5 * tall, tall)
+            })
+            .collect()
+    }
+
+    /// Vêtements vivants (phase 189) : composant `Clothes`.
+    fn simulate_clothes(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+        look: &Look<'_>,
+    ) {
+        use crate::clothes_view::{LivingClothes, Moment};
+        let known = world.remove_non_send::<LivingClothes>();
+        if known.is_none()
+            && world
+                .query::<&se_ecs::Clothes>()
+                .iter(world)
+                .next()
+                .is_none()
+        {
+            return;
+        }
+        let mut system = known.unwrap_or_else(|| LivingClothes::new(look.asset_root));
+        let eyes = self.eyes(look);
+        let wind = self.wind.take();
+        let moment = Moment {
+            wind: wind.as_ref(),
+            time: self.instant,
+            eyes,
+            capture: look.capture,
+        };
+        system.simulate(gpu, renderer, self, world, &moment);
+        self.wind = wind;
         self.entities
             .resize(self.instances.len(), Entity::PLACEHOLDER);
         world.insert_non_send(system);
@@ -1569,6 +1619,40 @@ impl Scene3d {
             Camera3d::framing(min, max, Vec3::new(0.9, 0.75, 1.3), aspect)
         })
     }
+}
+
+/// Le personnage sans les habits du catalogue que `clothes` remplace.
+fn undressed(
+    character: &se_character::Character,
+    clothes: &se_ecs::Clothes,
+) -> se_character::Character {
+    use se_ecs::Covers;
+    let mut character = character.clone();
+    for info in clothes.pieces.iter().filter_map(|g| g.info().ok()) {
+        let slots: &[&str] = match info.covers {
+            Covers::Top => &["haut"],
+            Covers::Bottom => &["bas"],
+            Covers::Whole => &["haut", "bas"],
+            Covers::Back => &["cape"],
+        };
+        for slot in slots {
+            character.parts.remove(*slot);
+        }
+    }
+    character
+}
+
+/// Point de vue de l'image pour laquelle on calcule les tissus.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    /// Dossier des assets.
+    pub asset_root: &'a Path,
+    /// Caméra, si la scène ne partage pas l'écran.
+    pub camera: Camera3d,
+    /// Hauteur de l'image (pixels).
+    pub height: u32,
+    /// Image isolée, qui rattrape le temps écoulé depuis la précédente.
+    pub capture: bool,
 }
 
 /// Donne à chaque instance l'identifiant de son shader de matériau (chargé ou rechargé à
@@ -2271,10 +2355,14 @@ where
                 continue;
             };
             let mut load_part = |path: &str| models.get_or_load(path, load);
+            let character = match entity_ref.get::<se_ecs::Clothes>() {
+                Some(clothes) => std::borrow::Cow::Owned(undressed(character, clothes)),
+                None => std::borrow::Cow::Borrowed(character),
+            };
             let mut slot = crate::character_view::push_character(
                 &mut scene.instances,
                 &catalog,
-                character,
+                &character,
                 (scene.wind.as_ref())
                     .and_then(|w| {
                         se_anim::gale::character_lean(w, &entity_ref, &transform.matrix(), origin)
@@ -3176,12 +3264,17 @@ pub fn extract_window(
     }
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
-    let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(world, gpu, three, false);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let mut camera = scene.camera_or_framing(three, aspect);
+    let look = Look {
+        asset_root: &models.asset_root,
+        camera,
+        height: h,
+        capture: false,
+    };
+    scene.simulate_cloth(world, gpu, three, look);
     scene.map_wind(world, camera.position);
     let mut post = prepare_post(
         world,
@@ -3672,8 +3765,7 @@ fn offscreen_frame<T>(
     if strict {
         animated?;
     }
-    let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(&mut engine.world, gpu, three, strict);
+    let three = renderer.renderer_3d()?;
     for (entity, found) in &mut models.boxes {
         let parts = se_ecs::descendants_of(&engine.world, *entity);
         let mine = |e: &Entity| e == entity || parts.contains(e);
@@ -3721,6 +3813,14 @@ fn offscreen_frame<T>(
         let (world, lens) = (&mut engine.world, (&mut camera, aspect));
         crate::photo_camera::apply(world, three, &scene, &photo, lens, &mut post);
     }
+    let look = Look {
+        asset_root: &models.asset_root,
+        camera,
+        height: size.1,
+        capture: strict,
+    };
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.simulate_cloth(&mut engine.world, gpu, three, look);
     scene.map_wind(&mut engine.world, camera.position);
     let frame = FrameSettings {
         post,

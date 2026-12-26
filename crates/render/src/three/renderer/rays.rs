@@ -242,6 +242,12 @@ impl Renderer3d {
                 if !instance.transform.is_finite() {
                     continue;
                 }
+                // Un voile n'arrête aucun rayon, sauf quand l'image vient d'eux.
+                if !path_tracing
+                    && (instance.material.as_ref()).is_some_and(MaterialOverride::is_veil)
+                {
+                    continue;
+                }
                 for (version, parts) in &groups {
                     // Une seule clé pour la BLAS, celle de son premier maillage : elle change avec
                     // le matériau de chacun.
@@ -285,6 +291,18 @@ impl Renderer3d {
                     let look = models.get(key.model as usize)?.meshes.get(mesh)?;
                     let instance = instances.get(key.rank as usize)?;
                     Some(traced(instance, mesh, look, key.rank))
+                },
+                |key| {
+                    if key.model & MAILLE_RAY_KEY != 0 {
+                        return None;
+                    }
+                    // Une forme qui change peut sortir de sa boîte.
+                    let model = (models.get(key.model as usize))
+                        .filter(|m| !m.reshaped && !m.is_animated())
+                        .filter(|m| m.morph_names.is_empty())?;
+                    let (lo, hi) = model.bounds;
+                    let instance = instances.get(key.rank as usize)?;
+                    (lo.cmple(hi).all()).then(|| world_box(&instance.transform, (lo, hi)))
                 },
                 |m, i| {
                     if m & MAILLE_RAY_KEY != 0 {

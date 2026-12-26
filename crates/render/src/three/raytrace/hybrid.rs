@@ -56,6 +56,8 @@ struct TraceParams {
     opts: [u32; 4],
     tune: [f32; 4],
     full: [u32; 4],
+    moving_lo: [f32; 4],
+    moving_hi: [f32; 4],
 }
 
 #[repr(C)]
@@ -733,6 +735,7 @@ impl HybridTracer {
         flags: u32,
         tune: [f32; 4],
         full: [u32; 4],
+        (lo, hi): (Vec3, Vec3),
     ) -> TraceParams {
         TraceParams {
             inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
@@ -749,6 +752,8 @@ impl HybridTracer {
             opts: [size.0, size.1, self.frame, flags],
             tune,
             full,
+            moving_lo: lo.extend(0.0).to_array(),
+            moving_hi: hi.extend(0.0).to_array(),
         }
     }
 
@@ -1011,6 +1016,7 @@ impl HybridTracer {
             1 | (u32::from(scene.tlas.any_moving) << 6),
             [0.0, 1.0, 0.0, f.lod_gap],
             [g.size.0, g.size.1, scene.lamps.count, rays],
+            scene.tlas.moving_box,
         );
         gpu.queue
             .write_buffer(&self.glass_params, 0, bytemuck::bytes_of(&params));
@@ -1085,6 +1091,7 @@ impl HybridTracer {
                 scene.lamps.count,
                 req.rays_multiplier.clamp(1, 32),
             ],
+            scene.tlas.moving_box,
         );
         gpu.queue
             .write_buffer(&self.stage.params, 0, bytemuck::bytes_of(&params));
@@ -1382,7 +1389,7 @@ mod tests {
 
     #[test]
     fn uniforms_have_wgsl_sizes() {
-        assert_eq!(std::mem::size_of::<TraceParams>(), 256);
+        assert_eq!(std::mem::size_of::<TraceParams>(), 288);
         assert_eq!(std::mem::size_of::<DenoiseParams>(), 400);
         assert!(std::mem::size_of::<DenoiseParams>() as u64 <= DENOISE_SLOT);
     }

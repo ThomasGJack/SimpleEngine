@@ -1,3 +1,4 @@
+# Tissu vivant (phase 189). Les drapeaux volent deux minutes : mode complet seulement.
 version = 1
 id = "tissu"
 title = "Tissu"
@@ -11,7 +12,9 @@ expected = 0.43
 accept = [0.35, 0.48]
 unit = "m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "flag7/height"
+full = true
 
 [[line]]
 id = "drapeau-14-hauteur"
@@ -20,7 +23,9 @@ expected = 0.48
 unit = "m"
 tolerance = "0.05 m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "flag14/height"
+full = true
 
 [[line]]
 id = "drapeau-7-portee"
@@ -29,7 +34,9 @@ expected = 1.4
 unit = "m"
 tolerance = "0.05 m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "flag7/reach"
+full = true
 
 [[line]]
 id = "drapeau-14-portee"
@@ -38,7 +45,9 @@ expected = 1.41
 unit = "m"
 tolerance = "0.05 m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "flag14/reach"
+full = true
 
 [[line]]
 id = "drapeau-7-battement"
@@ -47,7 +56,9 @@ expected = 0.6
 unit = "m"
 tolerance = "30 %"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "flag7/swing"
+full = true
 
 [[line]]
 id = "drapeau-14-battement"
@@ -56,7 +67,9 @@ expected = 0.73
 unit = "m"
 tolerance = "30 %"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "flag14/swing"
+full = true
 
 [[line]]
 id = "ourlet-dos"
@@ -65,7 +78,8 @@ expected = 88.6
 unit = "cm"
 tolerance = "2 cm"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "runner/back_hem"
 
 [[line]]
 id = "ourlet-montee"
@@ -74,7 +88,8 @@ expected = 12.1
 unit = "cm"
 tolerance = "2 cm"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "runner/back_rise"
 
 [[line]]
 id = "ourlet-devant"
@@ -83,4 +98,45 @@ expected = 85.4
 unit = "cm"
 tolerance = "2 cm"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
-phase = 189
+probe = "cloth"
+measure = "runner/front_hem"
+
+[[line]]
+id = "ourlet-devant-montee"
+title = "T-shirt en course : montée et descente de l'ourlet de devant"
+expected = 11.9
+unit = "cm"
+tolerance = "2 cm"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+probe = "cloth"
+measure = "runner/front_rise"
+
+[[line]]
+id = "ecart-dos"
+title = "T-shirt en course : écart moyen du dos au corps"
+expected = 3.3
+unit = "cm"
+tolerance = "1 cm"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+probe = "cloth"
+measure = "runner/back_gap"
+
+[[line]]
+id = "ventre"
+title = "T-shirt en course : le ventre reste au contact"
+expected = 0.3
+unit = "cm"
+tolerance = "1 cm"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+probe = "cloth"
+measure = "runner/belly"
+
+[[line]]
+id = "traversee"
+title = "T-shirt et short en course : enfoncement dans le corps"
+expected = 0.0
+unit = "mm"
+tolerance = "2 mm"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+probe = "cloth"
+measure = "runner/inside"

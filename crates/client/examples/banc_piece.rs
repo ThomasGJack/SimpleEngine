@@ -14,6 +14,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use client::fidelity::light::stand;
 use client::fidelity::room::{
     self, BOUNCES, ROOMS, ZoneGap, compare_zones, measure_points, undo_display, with_room,
     with_room_set,
@@ -179,7 +180,21 @@ fn main() -> Result<()> {
             Ok((out.clone(), out.exposure_ev))
         })?;
         save(format!("{name}_reference"), &truth.image)?;
-        let white: Vec<bool> = room::zone_luminance(&undo_display(&truth.image, ev))
+        let photo = match &args.photos {
+            Some(dir) => {
+                let file = match name.as_str() {
+                    "piece_reference_jour" => "11a_jour_ciel_uniforme_photo.png",
+                    "piece_reference_nuit" => "11b_nuit_lampe1_photo.png",
+                    _ => "11b_nuit_deux_lampes_photo.png",
+                };
+                Some(ImageData::from_png_file(dir.join(file))?)
+            }
+            None => None,
+        };
+        // Zones blanches lues sur la photo : avec peu de tirages, le grain de notre référence en
+        // ajoute partout.
+        let seen = photo.as_ref().unwrap_or(&truth.image);
+        let white: Vec<bool> = room::zone_luminance(&undo_display(seen, ev))
             .iter()
             .map(Option::is_none)
             .collect();
@@ -205,14 +220,7 @@ fn main() -> Result<()> {
                 |r, frame| {
                     let mut f = frame.clone();
                     f.dt = 1.0 / 60.0;
-                    f.continuous = false;
-                    r.draw_3d(&f)?;
-                    f.continuous = true;
-                    for _ in 2..args.settle {
-                        r.draw_3d(&f)?;
-                        r.gpu().wait_idle()?;
-                    }
-                    r.render_3d(&f)
+                    stand(r, &f, args.settle, true)
                 },
             )?;
             save(format!("{name}_{quality:?}").to_lowercase(), &image)?;
@@ -221,14 +229,8 @@ fn main() -> Result<()> {
                 "  {quality:?} : FLIP {flip:.3} face à la référence du moteur ({:.0} s)",
                 start.elapsed().as_secs_f32()
             );
-            if let Some(dir) = &args.photos {
-                let photo = match name.as_str() {
-                    "piece_reference_jour" => "11a_jour_ciel_uniforme_photo.png",
-                    "piece_reference_nuit" => "11b_nuit_lampe1_photo.png",
-                    _ => "11b_nuit_deux_lampes_photo.png",
-                };
-                let photo = ImageData::from_png_file(dir.join(photo))?;
-                let flip = compare_images(&photo, &image, CompareSettings::default())?.mean;
+            if let Some(photo) = &photo {
+                let flip = compare_images(photo, &image, CompareSettings::default())?.mean;
                 println!("  {quality:?} : FLIP {flip:.3} face à la photo de Cycles");
             }
             let light = undo_display(&image, ev);

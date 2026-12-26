@@ -3079,11 +3079,46 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Débit d'un choc | Le capot et les roues du modèle simple sont devenus des pièces qui s'arrachent : sept voitures qui cassent tout passaient de 18,9 à 21 Ko/s. Une liste d'objets n'envoie plus que ses éléments changés, la forme d'une pièce que personne ne touche reste au serveur, et l'orientation d'un objet à plus de 20 m part un tick sur deux, sauf s'il tourne vite. Au pire 19,6 Ko/s sur sept départs | La limite est de 20 Ko/s par joueur ; la relever aurait caché le problème |
 | Carrosserie transparente | Un voile (`ShadingModel::Veil`) éclairé par le ciel et le soleil seulement, avec son propre dessin ; il ne lance pas les reflets tracés des vitres | Chaque couche était éclairée en entier, pour une part invisible de l'image |
 | Un voile ne dessine que ses faces avant | Chacune compte pour deux ; pistons lancés, gaz et ventilateur sont des voiles aussi | Deux fois moins de couches à trier pour la même image, et plus aucun reflet tracé dans cette vue |
+| Un voile ne fait pas d'ombre | Absent des cartes d'ombre, de la teinte du soleil derrière le verre et des rayons ; seule l'image de référence le garde | Chaque rayon du soleil comptait une à une toutes les couches de la voiture, pour assombrir le sol de quelques centièmes |
+| Rayons vers ce qui bouge | La boîte de tous les objets mobiles est donnée aux rayons : ceux qui la manquent ne fouillent pas la deuxième structure. L'image est la même au bit près | Un piston lancé faisait chercher deux fois chaque rayon de l'image |
 | Voiture simple au repos | À plus de 8 m, droite et posée depuis 0,5 s, elle redevient un seul modèle : ses roues toutes rondes ne montrent pas leur tour | Les roues à part faisaient refaire les ombres à chaque image : +5,6 % sur cent voitures |
 | Pièces regroupées | Celles qui ne bougent pas depuis 20 images dans leur moteur sont réunies en un modèle par groupe et par matière, calculé hors de l'image ; une pièce lancée qui tourne sur place compte comme immobile, une chaîne ou un roulement lancés sont dessinés deux fois, à mi-pas | 198 objets dans la vue transparente, 79 ensuite : le GPU attendait 0,6 ms que le processeur les envoie |
 | Tubes d'échappement en vue transparente | Un voile, comme les carters | Leur ancien mélange dépendait de l'ordre de dessin, et cachait les gaz |
 | Petits maillages de même matière | Réunis à l'envoi au GPU (`ModelData::joined`), jusqu'à 8 000 sommets et 12 m | Un dessin par matière au lieu d'un par objet |
 | Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
+
+**Coût.** PC fixe (RTX 5070 Ti, 1920x1080, préréglage haut, dec09107), médiane GPU de trois passages :
+
+| Vue | Fermée | Ouverte | Écart | Permis |
+|---|---|---|---|---|
+| Une voiture transparente, toutes ses pièces | 3,95 ms | 4,68 ms | 0,73 ms | 1,5 ms |
+| Dix capots ouverts | 3,67 ms | 4,47 ms | 0,80 ms | 2 ms |
+
+Cent voitures fermées : 3,86 ms avec le modèle d'avant la phase, 3,93 ms avec le nouveau, soit +1,9 % pour 2 % permis (médiane de cinq tours alternés, de 1,7 à 2,0 % ; la marge est mince). Côté processeur, l'écart se perd dans la variation d'un passage à l'autre. Refaire la mesure : `cargo run --release -p client --example mecanique -- --banc`.
+
+## Tissu vivant, drapeaux et vêtements (phase 189) — 2026-12-25
+
+- **Calcul :** petits pas de 1/900 s (« small steps », Macklin et al., 2019), une seule passe d'étirement par pas, dans un ordre de lots fixe. L'ordre alterné faisait bourdonner un tissu tendu. Un balayage sur le maillage grossier, qui n'agit que sur ce qui est tendu, transmet vite les longues tractions.
+- **Air :** ½ρ|u|(1,2 normal + frottement tangentiel) sur l'air **relatif**, vitesse du tissu comprise, bornée implicitement. Le battement approché reste, avec une vitesse de travers de 8 % du vent : c'est elle qui donne le balancement mesuré. Aucune seconde force d'air.
+- **Vêtement :** taillé une fois par corps, en pose de tailleur, sur une surface à distance constante de la peau, puis enfilé en 40 images. Il faut 1 à 4 s, sur un autre fil ; l'ancienne tenue reste portée pendant ce temps.
+- **Contact :** vrais triangles de la peau, frottement de l'étoffe. Entre deux étoffes, chacune fait la moitié du chemin et se sépare à 0,1 m/s au plus, sans élan ajouté. À l'image seulement, deux couches s'écartent de 6 mm et la première de 3 mm de la peau : entre deux sommets, l'une perçait l'autre d'un ou deux millimètres.
+- **Corps en pièces détachées** (catalogue) : la peau de contact est une surface fondue. Le corps réaliste garde la sienne.
+- **Poids d'os du catalogue corrigés** dans les `.glb` et dans `tools/blender/personnage_pieces.py` : les flancs suivaient les bras à 100 % et froissaient tout vêtement.
+- **Couches :** chaque pièce touche les deux rangs dessous et les deux rangs dessus. Une veste plus longue que son t-shirt repose ainsi sur le pantalon.
+- **Mains hors contact :** un pouce accrochait l'ourlet du short. Une main peut donc traverser une cape ; le bras, lui, la pousse.
+- **Détail variable (socle 184) :** mailles de 2 cm de près, 4 cm plus loin, vêtement mené par les os au-delà, sommeil après 30 images calmes sans vent nouveau, réveil au premier mouvement ; une tenue endormie ne s'allège pas et s'affine à son tour, quatre à la fois. Les drapeaux suivent la même règle.
+- **Vitesse :** une pièce se tend en un seul lancement de calcul, ses lots séparés par une simple barrière, ses sommets gardés dans la mémoire du groupe tant qu'ils y tiennent (32 Kio, environ 2 700 sommets ; au-delà, la mémoire de la carte). L'image demande une cinquantaine de lancements au lieu de 435, pour le même résultat. Les plis d'un sommet se résument à une ligne de raideurs. Chercher le triangle voisin un pas sur trois allait plus vite, mais laissait un sommet du ventre s'écarter de 1,1 cm dans un essai sur seize : écarté. Banc : `cargo run --release -p se_cloth --example banc_tissu`.
+- **Repos :** un pli serré tremble d'un ou deux millimètres sans aller nulle part, et empêchait tout sommeil. Sur un corps arrêté et dans moins de 0,5 m/s d'air, on juge l'écart de chaque sommet à sa place moyenne des 15 dernières images. Après 45 images de repos, un freinage de 8 par seconde au plus, qui tient lieu de frottement interne de l'étoffe, finit de l'arrêter. Il ne joue jamais sur un corps qui bouge ni dans le vent.
+- **Plafond de travail :** l'ensemble des vêtements vaut au plus 16 tenues fines par image, une grossière comptant pour 0,3. Au-delà, les plus lointaines s'allègent. Le plafond est un travail et non un temps : le même vêtement est calculé sur toutes les machines, et une carte lente allège encore par son budget.
+- **Creux de la peau :** à l'entrejambe et à l'aine, un sommet sorti d'un triangle pouvait rester 3 mm dans le voisin. Quand la correction dépasse 1 mm, on regarde une seconde fois. Sur seize courses décalées de quelques millionièmes de mètre, l'enfoncement passe de 3,0 mm au pire à 0.
+- **Mesures d'une course :** un décalage d'un millionième de mètre au départ fait varier la montée de l'ourlet du dos de 10,7 à 12 cm environ. Un écart qui grandit au tableau sans sortir de la tolérance se juge donc sur plusieurs courses, pas sur une.
+- **Horloge :** celle de la partie. Une capture isolée rejoue 1,2 s du clip pour montrer le tissu en mouvement, une seule fois après l'habillage : les images suivantes d'un film continuent la même course.
+- **Coupe reproductible :** le tailleur parcourt arêtes et os dans un ordre fixe. Deux machines qui habillent le même corps obtiennent le même vêtement, au bit près sur une même machine.
+- **Clips du personnage par défaut corrigés** dans les `.glb` : le bassin sautait de 3 cm à chaque boucle et tirait la veste. La première clé du bassin (et des os qui le suivent) reprend la dernière. `tools/blender/personnage.py` est corrigé aussi, sans avoir été rejoué sous Blender. La démo Dernier Virage garde sa copie d'origine.
+- **Rien sur le réseau que la tenue :** le composant `Clothes` voyage, chaque client calcule son tissu.
+- **Un personnage habillé quitte le dessin en foule**, car sa tenue suit ses os image par image.
+- **Ancien composant `Cloth` gardé** (réseau NeDO, habits souples du catalogue) pour les scènes qui l'utilisent.
+- **Écarts laissés, sans paramètre changé pour les cacher :** va-et-vient de l'ourlet par rapport à la taille de 5,1 cm au lieu de 3,0 (± 1,5), retard de 20 ms au lieu de 11 (± 10) ; tissu pincé entre le bras et le flanc, ou entre les cuisses, où deux peaux se touchent et où aucune place ne reste.
 
 ## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25
 
@@ -3194,6 +3229,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Exposition automatique | Clarté visée d'après Krawczyk et al. (2005), de −4 à 16 EV, et 0,3 fois la vitesse vers le noir | Une pièce sombre reste un peu sombre, comme pour un œil ; l'ancienne ne remontait que d'un cran |
 | Qualité « haute » à la vraie échelle | Lumière exacte (`path_lighting`, 32 rebonds), comme en « ultra » | Les sondes de Lueur laissent passer la lumière du dehors à travers les murs : pièce de jour trop claire de 33 % |
 | Plafonds du calcul exact | Comptés dans l'unité du jour | En valeur absolue, ils retiraient jusqu'à 37 % de la lumière au bord de la tache de soleil |
+| Tirage des rebonds en « ultra » et « haute » exacte | 30 % visent le ciel et 30 % les surfaces éclairées, d'après la direction moyenne retenue par case du cache ; le reste suit le matériau | La moyenne reste exacte (la densité compte toutes les façons de viser), avec un quart de grain large en moins par image. Lire aussi le cache au premier rebond en retirait davantage, mais éclaircissait un mur de 3 % : écarté |
 | Lampes neuves | 800 lumens (une ampoule de salon) à la vraie échelle, dans l'éditeur, par MCP et pour un appareil électrique | L'ancienne valeur par défaut vaut environ 10 000 lumens |
 
 **Écart gardé.** En qualité « moyenne », la pièce de jour reste trop claire de 30 % (18,7 % en médiane des 576 zones), avec des taches près de la fenêtre : la lumière du dehors traverse les murs dans les sondes. Rien n'a été réglé pour le cacher.

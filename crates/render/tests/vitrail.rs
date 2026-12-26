@@ -308,3 +308,61 @@ fn a_veil_tints_what_is_behind_and_hides_behind_solid_objects() {
         );
     }
 }
+
+/// Un voile sert à voir au travers : hors du cadre, entre le soleil et le sol, il ne change rien à
+/// l'image, avec des cartes d'ombre ou des rayons. Une vitre teintée au même endroit l'assombrit.
+#[test]
+fn a_veil_casts_no_shadow() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 180) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let plate = |y: f32, material| ModelInstance {
+        material: Some(material),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::Y * y) * Mat4::from_scale(Vec3::new(20.0, 0.1, 20.0)),
+        )
+    };
+    let floor = plate(0.0, MaterialOverride::default());
+    let veil = MaterialOverride {
+        shading: ShadingModel::Veil,
+        ..glass([0.1, 0.1, 0.8], 0.5)
+    };
+    let tinted = MaterialOverride {
+        shading: ShadingModel::Glass,
+        ..glass([0.1, 0.1, 0.8], 0.5)
+    };
+    let mut look = |instances: &[ModelInstance], rays: bool| {
+        let mut post = settings(TransparencyMode::Exact);
+        post.ray_tracing.enabled = rays;
+        let frame = Frame3d {
+            light: DirectionalLight {
+                direction: Vec3::NEG_Y,
+                ..DirectionalLight::default()
+            },
+            post,
+            ..Frame3d::new(
+                Camera3d::look_at(Vec3::new(0.0, 2.0, 3.0), Vec3::ZERO),
+                instances,
+            )
+        };
+        renderer.render_3d(&frame).unwrap()
+    };
+    for rays in [false, true] {
+        let bare = pixel(&look(&[floor], rays), 160, 90);
+        let veiled = pixel(&look(&[floor, plate(6.0, veil)], rays), 160, 90);
+        let shaded = pixel(&look(&[floor, plate(6.0, tinted)], rays), 160, 90);
+        assert!(
+            close(bare, veiled, 1),
+            "rayons {rays} : {bare:?} puis {veiled:?} sous un voile"
+        );
+        assert!(
+            shaded[0] + 10 < bare[0],
+            "rayons {rays} : {bare:?} puis {shaded:?} sous une vitre"
+        );
+    }
+}

@@ -136,6 +136,11 @@ impl Fixture {
         let mut player = se_script_api::creator::PlayerData::default();
         player.set_dir(assets.join("parties"));
         engine.world.insert_resource(player);
+        // Relevé déjà rendu par le luxmètre, pour `light.read`.
+        let mut meter = se_ecs::LightMeter::default();
+        let reading = se_ecs::LightReading::default();
+        meter.read.insert("table".to_owned(), Ok(reading));
+        engine.world.insert_resource(meter);
         engine
             .world
             .insert_resource(se_core::MousePoint(Some([2.0, 1.0])));

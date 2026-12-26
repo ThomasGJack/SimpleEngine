@@ -217,6 +217,9 @@ pub(crate) fn forget_in_world(world: &mut World) {
     if let Some(mut flags) = world.get_non_send_mut::<crate::flag_view::FlagSystem>() {
         flags.gpu_lost();
     }
+    if let Some(mut clothes) = world.get_non_send_mut::<crate::clothes_view::LivingClothes>() {
+        clothes.gpu_lost();
+    }
     world.remove_resource::<se_ecs::GpuCapabilities>();
 }
 

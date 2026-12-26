@@ -86,7 +86,8 @@ pub struct AccountProof {
 /// 31 = phase 183 : mécanique visible (composants `VehicleMechanics` et
 /// `VehicleGears`), air dans l'admission et pannes dans l'état de la voiture conduite (huit
 /// octets), éléments changés d'une liste dans les correctifs (`"#"`, voir [`crate::patch`]) ;
-/// 32 = phase 189 ; 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176).
+/// 32 = phase 189 : tenue d'un personnage (composant `Clothes`), étoffe d'un drapeau ;
+/// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176).
 pub const PROTOCOL_VERSION: u32 = 33;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

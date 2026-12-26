@@ -934,7 +934,9 @@ impl ReferenceTracer {
         params.scene[0] = request.bounces;
         params.misc[1] = f32::from(u8::from(request.stratified));
         params.misc[2] = f32::from(u8::from(spread));
-        params.cache = [f32::from(u8::from(request.cached)), CACHE_CELL, 0.0, 0.0];
+        // Phase 186 : 2 si les rebonds visent aussi la lumière déjà trouvée.
+        let kept = u8::from(request.cached) * (1 + u8::from(request.guided));
+        params.cache = [f32::from(kept), CACHE_CELL, 0.0, 0.0];
         if request.guided {
             [params.cache[2], params.cache[3]] = scene.trees;
         }

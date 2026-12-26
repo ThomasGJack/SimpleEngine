@@ -30,8 +30,8 @@ fn every_wired_line_is_measured_and_faithful() {
         if row.status.measured() {
             assert!(row.cost.is_some(), "{} : coût absent", row.id);
         } else {
-            // Lumière, images et vitesse : leurs sondes sont dans le client, qui a ses tests.
-            let in_client = ["lumiere/", "images/", "vitesse/"]
+            // Lumière, images, vitesse et photo : leurs sondes sont dans le client, qui a ses tests.
+            let in_client = ["lumiere/", "images/", "vitesse/", "photo/"]
                 .iter()
                 .any(|s| row.id.starts_with(s));
             assert!(

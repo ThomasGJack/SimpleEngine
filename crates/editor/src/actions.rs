@@ -620,6 +620,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Inspecteur
     EditorAction {
+        label: "Mettre un vêtement, étoffe, ampleur, couleur et Ôter",
+        place: "Inspecteur (Vêtements)",
+        mcp: tools(&[
+            "clothes_dress",
+            "clothes_remove",
+            "clothes_state",
+            "clothes_catalog",
+        ]),
+    },
+    EditorAction {
+        label: "Ôter",
+        place: "Inspecteur, tenue d'un personnage",
+        mcp: tools(&["clothes_remove"]),
+    },
+    EditorAction {
         label: "(nom d'un matériau réel), finition et Mouillé",
         place: "Inspecteur (Matière réelle)",
         mcp: tools(&["matter_list", "matter_info", "matter_apply"]),

@@ -1261,6 +1261,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("message", "Messages entre scripts"),
     ("zone", "Qui est dans une zone"),
     ("physics", "Rayons, vitesses, poussées, articulations"),
+    ("clothes", "Vêtements taillés sur un personnage"),
     (
         "material",
         "Matériaux réels : poids, frottement, son, aspect",

@@ -3,7 +3,7 @@
 // Phase 104 : ombres douces — rayons tirés dans le cône du disque solaire (liaison 30 :
 // x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image, w = 1 : des objets animés manquent aux rayons), le TAA et le
 // temps lissent la pénombre. Deuxième ligne, x : écart d'un modèle simplifié à l'écran, en tangente ;
-// y : 1 si `tlas_moving` n'est pas vide.
+// y : 1 si `tlas_moving` n'est pas vide. Les deux dernières : boîte de ce qui bouge.
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(31) var tlas_moving: acceleration_structure;
 struct HitMaterial {
@@ -17,7 +17,7 @@ struct HitMaterial {
 @group(0) @binding(32) var<storage, read> materials: array<HitMaterial>;
 // Reflets des vitres (rgb) et distance de la vitre (a, 0 : aucun).
 @group(0) @binding(36) var glass_seen: texture_2d<f32>;
-@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 2>;
+@group(0) @binding(30) var<uniform> rt_shadow_rows: array<vec4<f32>, 4>;
 
 // Les rayons voient le modèle complet, l'écran un modèle simplifié (Tamis) dont la surface passe
 // parfois dessous : sans cet écart, un terrain lointain se couvre de points d'ombre. Il reste sous la
@@ -36,7 +36,7 @@ fn mask_blocked(origin: vec3<f32>, d: vec3<f32>, t_max: f32, mask: u32) -> bool 
     if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
         return true;
     }
-    if !anything_moves() {
+    if !meets_moving(origin, d, t_max) {
         return false;
     }
     var moving: ray_query;
@@ -47,6 +47,20 @@ fn mask_blocked(origin: vec3<f32>, d: vec3<f32>, t_max: f32, mask: u32) -> bool 
 
 fn anything_moves() -> bool {
     return rt_shadow_rows[1].y > 0.5;
+}
+
+// Faux si le rayon passe à côté de tout ce qui bouge : `tlas_moving` n'est alors pas fouillée.
+fn meets_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
+    if !anything_moves() {
+        return false;
+    }
+    // Une direction nulle sur un axe donnerait 0 / 0.
+    let slope = 1.0 / select(dir, vec3<f32>(1e-9), abs(dir) < vec3<f32>(1e-9));
+    let a = (rt_shadow_rows[2].xyz - origin) * slope;
+    let b = (rt_shadow_rows[3].xyz - origin) * slope;
+    let near = min(a, b);
+    let far = max(a, b);
+    return max(max(near.x, near.y), max(near.z, 0.0)) <= min(min(far.x, far.y), min(far.z, t_max));
 }
 
 //#transmission
