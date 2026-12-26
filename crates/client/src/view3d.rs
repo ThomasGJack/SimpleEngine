@@ -1729,38 +1729,40 @@ impl Scene3d {
             .enumerate()
             .filter_map(|(i, (_, camera))| {
                 let instances = instances.get(i).or_else(|| instances.first())?;
-                Some(se_render::Frame3d {
-                    light: self.light,
-                    post: self.space_exposure(settings.post.clone()),
-                    dt: settings.dt,
-                    continuous: settings.continuous,
-                    joint_palette: &self.joint_palette,
-                    flesh: self.flesh.cells(),
-                    morph_weights: &self.morph_weights,
-                    sky: self.sky,
-                    clouds: self.clouds.as_ref(),
-                    wind_map: self.wind_map.as_ref(),
-                    water: &self.water,
-                    tanks: &self.tanks,
-                    grass: &self.grass,
-                    crowd: agents,
-                    movers,
-                    point_lights: &self.point_lights,
-                    reflection_probe: self.reflection_probe,
-                    // Dans la fenêtre, les effets avancent entre deux ticks.
-                    time: self.time + settings.ahead,
-                    particles: &self.particles,
-                    volumes: &self.volumes,
-                    obstacles: &self.obstacles,
-                    grounds: &self.grounds,
-                    decals: &self.decals,
-                    style: self.style,
-                    upscaling: settings.upscaling,
-                    origin: self.origin,
-                    panels: panels.get(i).map_or(&[], Vec::as_slice),
-                    ..se_render::Frame3d::new(*camera, instances)
-                }
-                .in_light_scale())
+                Some(
+                    se_render::Frame3d {
+                        light: self.light,
+                        post: self.space_exposure(settings.post.clone()),
+                        dt: settings.dt,
+                        continuous: settings.continuous,
+                        joint_palette: &self.joint_palette,
+                        flesh: self.flesh.cells(),
+                        morph_weights: &self.morph_weights,
+                        sky: self.sky,
+                        clouds: self.clouds.as_ref(),
+                        wind_map: self.wind_map.as_ref(),
+                        water: &self.water,
+                        tanks: &self.tanks,
+                        grass: &self.grass,
+                        crowd: agents,
+                        movers,
+                        point_lights: &self.point_lights,
+                        reflection_probe: self.reflection_probe,
+                        // Dans la fenêtre, les effets avancent entre deux ticks.
+                        time: self.time + settings.ahead,
+                        particles: &self.particles,
+                        volumes: &self.volumes,
+                        obstacles: &self.obstacles,
+                        grounds: &self.grounds,
+                        decals: &self.decals,
+                        style: self.style,
+                        upscaling: settings.upscaling,
+                        origin: self.origin,
+                        panels: panels.get(i).map_or(&[], Vec::as_slice),
+                        ..se_render::Frame3d::new(*camera, instances)
+                    }
+                    .in_light_scale(),
+                )
             })
             .collect()
     }
@@ -2575,10 +2577,10 @@ fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
 fn project_light(world: &mut World, asset_root: &Path) -> Option<se_ecs::LightScaleMode> {
     if world.get_resource::<se_ecs::ProjectRender>().is_none() {
         let path = se_core::asset_path(asset_root, se_ecs::RENDER_FILE);
-        let read = std::fs::read_to_string(&path)
-            .map_or_else(|_| Ok(se_ecs::ProjectRender::default()), |text| {
-                se_ecs::ProjectRender::from_toml(&text)
-            });
+        let read = std::fs::read_to_string(&path).map_or_else(
+            |_| Ok(se_ecs::ProjectRender::default()),
+            |text| se_ecs::ProjectRender::from_toml(&text),
+        );
         world.insert_resource(read.unwrap_or_else(|e| {
             eprintln!("[rendu] {e}");
             se_ecs::ProjectRender::default()

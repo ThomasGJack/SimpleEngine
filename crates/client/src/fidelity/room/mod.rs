@@ -14,8 +14,8 @@ use glam::Vec3;
 use se_core::Engine;
 use se_ecs::{RenderQuality, RenderSettings};
 use se_render::{
-    CANDELA_PER_UNIT, Frame3d, HdrImage, ImageData, LightProbe, MeterSettings,
-    OffscreenRenderer, RenderError,
+    CANDELA_PER_UNIT, Frame3d, HdrImage, ImageData, LightProbe, MeterSettings, OffscreenRenderer,
+    RenderError,
 };
 
 use crate::view3d::{SceneModels, with_offscreen_frame};

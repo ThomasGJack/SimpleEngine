@@ -55,6 +55,7 @@ mod heavens;
 mod hierarchy;
 mod id;
 mod layers;
+mod light_meter;
 mod lights;
 mod links;
 mod liquid;
@@ -69,7 +70,6 @@ mod player_view;
 mod real_material;
 mod registry;
 mod removals;
-mod light_meter;
 mod render_settings;
 mod rope;
 mod scatter;
@@ -128,6 +128,7 @@ pub use id::{EntityId, EntityIndex, IdAllocator, assign_ids, ensure_id, find_ent
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
+pub use light_meter::{LightMeter, LightProbeRequest, LightReading};
 pub use lights::{LampKind, PointLight, ReflectionProbe};
 pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
@@ -152,14 +153,14 @@ pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
 pub use removals::{RemovalsForgotten, forget_removals};
-pub use light_meter::{LightMeter, LightProbeRequest, LightReading};
 pub use render_settings::{
-    AntiAliasingMode, BloomOverride, LightScaleMode, ProjectRender, RENDER_FILE, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
+    AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
-    LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
-    ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
-    ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
-    StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
+    LightScaleMode, LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride,
+    ProjectRender, RENDER_FILE, RayTracingOverride, ReflectionsOverride, RenderInfo, RenderQuality,
+    RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SkyVaultOverride,
+    SsaoOverride, SsrOverride, StreamingOverride, TonemapMode, TransparencyModeOption,
+    TransparencyOverride, VignetteOverride,
 };
 pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;

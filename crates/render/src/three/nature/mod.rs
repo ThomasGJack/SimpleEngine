@@ -284,11 +284,10 @@ impl Sky {
     /// la lumière du soleil. Sert à l'ambiante et à l'éclairage indirect (Lueur).
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
-        self.ground_diffuse()
-            .lerp(
-                Vec3::splat(0.01 * self.scale()),
-                self.vacuum.clamp(0.0, 1.0),
-            )
+        self.ground_diffuse().lerp(
+            Vec3::splat(0.01 * self.scale()),
+            self.vacuum.clamp(0.0, 1.0),
+        )
     }
 
     fn ground_diffuse(&self) -> Vec3 {

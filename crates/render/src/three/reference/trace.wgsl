@@ -1104,12 +1104,12 @@ fn cache_find(place: vec2<u32>, create: bool) -> u32 {
 
 // Moyenne d'une case (rgb) et nombre de tirages (w).
 fn cache_read(at: u32) -> vec4<f32> {
-    return vec4<f32>(
+    let light = vec3<f32>(
         bitcast<f32>(atomicLoad(&cache[at + 5u])),
         bitcast<f32>(atomicLoad(&cache[at + 6u])),
         bitcast<f32>(atomicLoad(&cache[at + 7u])),
-        bitcast<f32>(atomicLoad(&cache[at + 8u])),
     );
+    return vec4<f32>(light * daylight_scale(), bitcast<f32>(atomicLoad(&cache[at + 8u])));
 }
 
 fn cache_add(at: u32, light: vec3<f32>) {
@@ -1117,7 +1117,7 @@ fn cache_add(at: u32, light: vec3<f32>) {
         return;
     }
     // Arrondi au hasard : une lumière très faible garde sa moyenne.
-    let kept = finite_or_zero(light);
+    let kept = finite_or_zero(light) / daylight_scale();
     let v = vec3<u32>(kept * min(1.0, CACHE_BRIGHTEST / max(max(kept.r, max(kept.g, kept.b)), 1e-6)) * CACHE_SCALE + vec3<f32>(rand(), rand(), rand()));
     atomicAdd(&cache[at + 1u], v.x);
     atomicAdd(&cache[at + 2u], v.y);
@@ -1594,7 +1594,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
             c = vec3<f32>(0.0);
         }
         if params.camera.w > 0.0 {
-            c *= min(1.0, params.camera.w / max(max(c.r, max(c.g, c.b)), 1e-6));
+            c *= min(1.0, params.camera.w * daylight_scale() / max(max(c.r, max(c.g, c.b)), 1e-6));
         }
         total += c;
     }
@@ -1683,7 +1683,13 @@ fn bounded(c: vec3<f32>) -> vec3<f32> {
     if params.camera.w <= 0.0 {
         return f;
     }
-    return f * min(1.0, params.camera.w / max(max(f.r, max(f.g, f.b)), 1e-6));
+    return f * min(1.0, params.camera.w * daylight_scale() / max(max(f.r, max(f.g, f.b)), 1e-6));
+}
+
+// Phase 186 : force du jour dans l'unité de la scène. Les plafonds et les nombres à 16 bits, prévus
+// pour un jour ordinaire, sont comptés dans cette unité (1 : échelle d'origine, ou nuit).
+fn daylight_scale() -> f32 {
+    return max(bitcast<f32>(params.rays.z), 1.0);
 }
 
 fn octahedral(n: vec3<f32>) -> u32 {
@@ -1937,8 +1943,11 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
     let approximate = !center.glass && (instances[center.instance].mesh.w & 36u) != 0u;
     let mean_distance = select(0.0, reach.x / max(reach.y, reach.x * 1e-3), reach.x > 0.0);
-    textureStore(diffuse_out, p, vec4<f32>(diffuse / same, select(-1.0, moments.x / same, lit)));
-    textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
+    // Rangé dans l'unité du jour ; `fs_compose` défait la division.
+    let unit = 1.0 / daylight_scale();
+    let squares = moments * unit * unit / same;
+    textureStore(diffuse_out, p, vec4<f32>(diffuse * unit / same, select(-1.0, squares.x, lit)));
+    textureStore(specular_out, p, vec4<f32>(specular * unit / same, squares.y));
     // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
     // centre (moins de 1). Négatif si le soleil atteint la surface.
     let packed = floor(min(mean_distance, 1000.0) * 64.0) + part * 0.99;

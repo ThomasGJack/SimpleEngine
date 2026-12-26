@@ -81,7 +81,9 @@ pub fn answer(
         let found = found.map_err(|e| format!("{e:#}"))?;
         read.extend(requests.into_iter().map(|(name, _)| name).zip(found));
     }
-    let mut meter = engine.world.get_resource_or_insert_with(LightMeter::default);
+    let mut meter = engine
+        .world
+        .get_resource_or_insert_with(LightMeter::default);
     meter.wanted.retain(|name, _| !read.contains_key(name));
     meter.read.extend(read);
     Ok(())

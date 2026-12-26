@@ -66,7 +66,10 @@ impl ProbeLight {
 
 /// Taille de la texture de sortie pour `count` mesures.
 pub(crate) fn target_size(count: u32) -> (u32, u32) {
-    (count.clamp(1, ROW) * TILE, count.div_ceil(ROW).max(1) * TILE)
+    (
+        count.clamp(1, ROW) * TILE,
+        count.div_ceil(ROW).max(1) * TILE,
+    )
 }
 
 /// Mesures rangées pour `cs_meter` : une colonne chacune.
@@ -75,8 +78,7 @@ pub(crate) fn probe_texture(
     queue: &wgpu::Queue,
     probes: &[LightProbe],
 ) -> wgpu::Texture {
-    let seen =
-        |at: Vec3, eye: Vec3, kind| [at.extend(kind), Vec3::Y.extend(0.0), eye.extend(0.0)];
+    let seen = |at: Vec3, eye: Vec3, kind| [at.extend(kind), Vec3::Y.extend(0.0), eye.extend(0.0)];
     let mut rows = [const { Vec::<[f32; 4]>::new() }; 3];
     for p in probes {
         let cells = match *p {

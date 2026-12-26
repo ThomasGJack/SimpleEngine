@@ -448,7 +448,7 @@ impl PathLight {
                 sun_dir: (-f.sun_dir.normalize_or(Vec3::NEG_Y))
                     .extend(f32::from(u8::from(f.sun_on)))
                     .to_array(),
-                sun_light: f.sun_color.extend(0.0).to_array(),
+                sun_light: (f.sun_color / f.daylight).extend(f.daylight).to_array(),
             };
             gpu.queue
                 .write_buffer(&self.params, pass * SLOT, bytemuck::bytes_of(&params));

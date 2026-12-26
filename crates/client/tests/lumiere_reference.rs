@@ -195,6 +195,46 @@ fn an_ai_compares_a_scene_with_the_reference() {
     s.call("new_scene", json!({"confirm": true})).ok();
 }
 
+/// Phase 186 : « donne-moi les lux sur la feuille », la nuit puis le jour. Les valeurs viennent du
+/// calcul de référence 11 (189,7 et 1756 lux).
+#[test]
+fn an_ai_reads_the_light_on_a_sheet() {
+    let mut s = Session::new();
+    let traced = s.can_trace();
+    for (scene, lux, tolerance, words) in [
+        ("piece_reference_nuit", 189.7, 0.03, "soir"),
+        ("piece_reference_jour", 1756.0, 0.05, "jour"),
+    ] {
+        s.load(scene);
+        s.settings(json!({"quality": "low", "light_scale": "real"}));
+        let found = s
+            .json("query_entities", json!({"name_contains": "feuille A4"}))
+            .unwrap();
+        let id = first_id(&found).unwrap();
+        let args = json!({"id": id, "width": 96, "height": 54});
+        let reply = s.call("light_measure", args);
+        if !traced {
+            let err = reply.unwrap_err();
+            assert!(err.contains("ray tracing"), "{err}");
+            return;
+        }
+        let reply = reply.unwrap();
+        assert!(matches!(reply[0], ToolContent::Png(_)));
+        let read = json_of(&reply);
+        println!("{scene} : {read}");
+        let got = read["lux"].as_f64().unwrap();
+        assert!((got / lux - 1.0).abs() < tolerance, "{scene} : {read}");
+        let parts = read["direct_lux"].as_f64().unwrap() + read["bounce_lux"].as_f64().unwrap();
+        assert!((parts / got - 1.0).abs() < 1e-3, "{read}");
+        assert!(read["usual"].as_str().unwrap().contains(words), "{read}");
+    }
+    // Rien à mesurer là : dire quoi donner.
+    let err = s.call("light_measure", json!({})).unwrap_err();
+    assert!(err.contains("id") && err.contains("at"), "{err}");
+    let err = s.call("light_measure", json!({"id": 99_999})).unwrap_err();
+    assert!(err.contains("99999"), "{err}");
+}
+
 /// Phase 121 : une pièce noire s'éclaire d'une phrase (« ajoute une dalle de 3000 lumens au
 /// plafond »), et le jeu montre la même lumière que la référence.
 #[test]

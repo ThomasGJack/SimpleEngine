@@ -1324,6 +1324,13 @@ impl PostSettings {
         let mut s = self.clone();
         s.light_scale = LightScale::Real;
         (s.exposure.min_ev, s.exposure.max_ev) = (-4.0, 16.0);
+        // Dehors, le jour éclaire cent fois plus qu'une pièce : les sondes de Lueur en laissent
+        // passer un peu à travers les murs, et la pièce de référence sortait 33 % trop claire. Les
+        // chemins de lumière suivent les murs exacts.
+        if s.quality == Quality::High {
+            s.ray_tracing.path_lighting = true;
+            s.ray_tracing.path_bounces = 32;
+        }
         s
     }
 

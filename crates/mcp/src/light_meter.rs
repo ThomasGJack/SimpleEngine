@@ -28,7 +28,8 @@ fn usual(lux: f32) -> &'static str {
 }
 
 pub(crate) fn def() -> ToolDef {
-    let point = json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
+    let point =
+        json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
     ToolDef {
         name: "light_measure",
         description: "Luxmètre et luminancemètre de la scène 3D. Pose le capteur sur un objet (`id` : au milieu de son dessus, par exemple une table) ou sur la surface vue en visant le point `at` depuis `eye` (défaut : la caméra). Renvoie une capture et un JSON : `lux` (lumière reçue), `direct_lux` (venue tout droit du soleil, du ciel et des lampes), `bounce_lux` (venue des rebonds), `luminance` (cd/m² renvoyés vers l'œil), `color`, `uncertainty`, et `usual`, un repère en mots. `normal` pose le capteur en `at`, tourné dans cette direction, sans chercher de surface. Repères : salon le soir 100 à 300 lux, bureau 500, pièce de jour 500 à 5000, dehors 10 000 à 100 000. `width`, `height`, `look_at` règlent la capture ; `image` false = JSON seul. Pour éclairer d'abord : set_environment et light_add. Erreur explicite sans ray tracing matériel.",

@@ -3,7 +3,7 @@
 //! ```text
 //! cargo run --release -p client --example banc_piece -- [--rooms piece_reference_jour]
 //!     [--what points,reference,image] [--size 1920x1080] [--quality ultra,high] [--samples 1024]
-//!     [--settle 60] [--precision 0.003] [--points feuille_centre] [--png dossier]
+//!     [--set '{"lueur":{"reflections":false}}'] [--settle 60] [--precision 0.003] [--points feuille_centre] [--png dossier]
 //! ```
 //!
 //! - `points` : lux et cd/m² aux 37 points, après 0, 1, 2, 4, 8 et 32 rebonds ;
@@ -15,8 +15,9 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use client::fidelity::room::{
     self, BOUNCES, ROOMS, ZoneGap, compare_zones, measure_points, undo_display, with_room,
+    with_room_set,
 };
-use se_ecs::RenderQuality;
+use se_ecs::{RenderQuality, RenderSettings};
 use se_render::{CompareSettings, ImageData, OffscreenRenderer, PathTraceSettings, compare_images};
 
 struct Args {
@@ -29,6 +30,8 @@ struct Args {
     precision: f32,
     points: Vec<String>,
     png: Option<PathBuf>,
+    /// Réglages de rendu essayés par-dessus ceux de la scène (`RenderSettings`).
+    set: serde_json::Value,
 }
 
 fn args() -> Result<Args> {
@@ -42,6 +45,7 @@ fn args() -> Result<Args> {
         precision: 0.003,
         points: Vec::new(),
         png: None,
+        set: serde_json::json!({}),
     };
     let list = |v: &str| v.split(',').map(str::to_owned).collect::<Vec<_>>();
     let mut it = std::env::args().skip(1);
@@ -68,13 +72,26 @@ fn args() -> Result<Args> {
             "--settle" => out.settle = v.parse()?,
             "--precision" => out.precision = v.parse()?,
             "--points" => out.points = list(&v),
+            "--set" => out.set = serde_json::from_str(&v).context("--set")?,
             "--png" => out.png = Some(v.into()),
             _ => bail!(
-                "option inconnue « {a} » ; options : --rooms, --what, --size, --quality, --samples, --settle, --precision, --points, --png"
+                "option inconnue « {a} » ; options : --rooms, --what, --size, --quality, --samples, --settle, --precision, --points, --set, --png"
             ),
         }
     }
     Ok(out)
+}
+
+/// `settings` avec les champs de `over`, objet par objet.
+fn with_set(settings: &RenderSettings, over: &serde_json::Value) -> Result<RenderSettings> {
+    let mut all = serde_json::to_value(settings)?;
+    for (key, value) in over.as_object().into_iter().flatten() {
+        match (all.get_mut(key).and_then(|v| v.as_object_mut()), value) {
+            (Some(known), serde_json::Value::Object(new)) => known.extend(new.clone()),
+            _ => all[key] = value.clone(),
+        }
+    }
+    Ok(serde_json::from_value(all)?)
 }
 
 fn percent(v: f32) -> String {
@@ -147,32 +164,48 @@ fn main() -> Result<()> {
             Ok((out.clone(), out.exposure_ev))
         })?;
         save(format!("{name}_reference"), &truth.image)?;
-        let white: Vec<bool> =
-            room::zone_luminance(&undo_display(&truth.image, ev))
-                .iter()
-                .map(Option::is_none)
-                .collect();
+        let white: Vec<bool> = room::zone_luminance(&undo_display(&truth.image, ev))
+            .iter()
+            .map(Option::is_none)
+            .collect();
         show("référence", &compare_zones(name, &truth.hdr, &white)?);
         if !wants("image") {
             continue;
         }
         for quality in &args.qualities {
-            let look = (args.size, *quality);
-            let image = with_room(&mut renderer, &assets, name, look, |r, frame| {
-                let mut f = frame.clone();
-                f.dt = 1.0 / 60.0;
-                f.continuous = false;
-                r.draw_3d(&f)?;
-                f.continuous = true;
-                for _ in 2..args.settle {
+            let set = |s: &mut RenderSettings| {
+                let own = with_set(s, &args.set);
+                *s = own.unwrap_or_else(|e| {
+                    eprintln!("--set ignoré : {e:#}");
+                    s.clone()
+                });
+                s.quality = Some(*quality);
+            };
+            let start = std::time::Instant::now();
+            let image = with_room_set(
+                &mut renderer,
+                &assets,
+                name,
+                (args.size, &set),
+                |r, frame| {
+                    let mut f = frame.clone();
+                    f.dt = 1.0 / 60.0;
+                    f.continuous = false;
                     r.draw_3d(&f)?;
-                    r.gpu().wait_idle()?;
-                }
-                r.render_3d(&f)
-            })?;
+                    f.continuous = true;
+                    for _ in 2..args.settle {
+                        r.draw_3d(&f)?;
+                        r.gpu().wait_idle()?;
+                    }
+                    r.render_3d(&f)
+                },
+            )?;
             save(format!("{name}_{quality:?}").to_lowercase(), &image)?;
             let flip = compare_images(&truth.image, &image, CompareSettings::default())?.mean;
-            println!("  {quality:?} : FLIP {flip:.3} face à la référence du moteur");
+            println!(
+                "  {quality:?} : FLIP {flip:.3} face à la référence du moteur ({:.0} s)",
+                start.elapsed().as_secs_f32()
+            );
             let light = undo_display(&image, ev);
             show("temps réel", &compare_zones(name, &light, &white)?);
         }

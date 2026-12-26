@@ -121,6 +121,8 @@ pub(crate) struct RtFrame {
     pub sky: [f32; 4],
     /// Lumière ambiante, sans Lueur.
     pub ambient: Vec3,
+    /// Force du jour dans l'unité de la scène ([`crate::Frame3d::drawn_light`]), au moins 1.
+    pub daylight: f32,
     /// Historique à oublier (coupure de caméra, capture).
     pub reset: bool,
 }

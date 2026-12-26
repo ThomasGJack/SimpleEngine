@@ -852,6 +852,7 @@ impl Renderer3d {
             self.mark_pass(gpu, encoder, "pré-passe et occlusion (Hi-Z)");
         }
         let rt_frame = RtFrame {
+            daylight: frame.drawn_light.max(1.0),
             lod_gap: lod_gap(&settings, focal),
             view_proj: jitter_ndc * proj * view,
             steady_view_proj: proj * view,

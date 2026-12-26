@@ -27,7 +27,7 @@ struct Params {
     pace: vec4<u32>,
     // xyz : vers le soleil ; w : 1 s'il éclaire.
     sun_dir: vec4<f32>,
-    // rgb : lumière du soleil.
+    // rgb : lumière du soleil, dans l'unité des tirages ; w : cette unité (`daylight_scale`).
     sun_light: vec4<f32>,
 };
 
@@ -1018,7 +1018,7 @@ fn fs_compose(@builtin(position) pos: vec4<f32>) -> Composed {
     let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
     let clip = params.view_proj * vec4<f32>(world, 1.0);
     var out: Composed;
-    out.color = vec4<f32>(direct.rgb + lit * (fract(abs(direct.a)) / 0.99), 1.0);
+    out.color = vec4<f32>(direct.rgb + lit * params.sun_light.w * (fract(abs(direct.a)) / 0.99), 1.0);
     out.normal = vec4<f32>(g.normal, g.roughness);
     out.indirect = vec4<f32>(0.0, 0.0, 0.0, -1.0);
     out.specular = vec4<f32>(0.0);

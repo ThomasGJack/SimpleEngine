@@ -53,7 +53,10 @@ fn lines(r: &LightReading) -> [String; 2] {
 
 impl Viewer<'_> {
     pub(super) fn measure_click(&mut self, response: &egui::Response, rect: Rect) {
-        let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) else {
+        let Some(pos) = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked())
+        else {
             return;
         };
         let (from, toward) = self.viewport.ray(rect, pos);

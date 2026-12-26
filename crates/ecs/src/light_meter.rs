@@ -78,7 +78,12 @@ impl LightMeter {
             return Err(format!(
                 "{} mesures au plus à la fois ; réutiliser un nom : {}",
                 Self::MOST,
-                self.read.keys().take(8).cloned().collect::<Vec<_>>().join(", ")
+                self.read
+                    .keys()
+                    .take(8)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         self.wanted.insert(name.to_owned(), request);

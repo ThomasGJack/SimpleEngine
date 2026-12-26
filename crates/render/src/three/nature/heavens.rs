@@ -144,7 +144,11 @@ impl Heavens {
         let unit = FULL_MOON_LIGHT / FULL_MOON * scale;
         if !self.measured {
             return Night {
-                moon: Some((Vec3::new(-0.3, 1.0, -0.2), Vec3::new(0.6, 0.7, 1.0), 0.08 * scale)),
+                moon: Some((
+                    Vec3::new(-0.3, 1.0, -0.2),
+                    Vec3::new(0.6, 0.7, 1.0),
+                    0.08 * scale,
+                )),
                 air: MOONLIT_AIR * scale,
                 town: Vec3::ZERO,
                 gain: unit * 3.0,
@@ -265,7 +269,10 @@ impl HeavensUniform {
         let dusk = dusk(sky);
         let light = star_light(sky);
         // L'œil ouvert dans le noir profite surtout aux étoiles faibles.
-        let gain = light * POINTS / (night.gain / (FULL_MOON_LIGHT / FULL_MOON * scale)).max(1.0).sqrt();
+        let gain = light * POINTS
+            / (night.gain / (FULL_MOON_LIGHT / FULL_MOON * scale))
+                .max(1.0)
+                .sqrt();
         // Un ciel simple couvert cache ses étoiles : ses nuages ne sont pas tous dessinés.
         let clear = if sky.living {
             1.0

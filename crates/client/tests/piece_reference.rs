@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use client::fidelity::room::with_room_set;
 use se_ecs::{ExposureOverride, LightScaleMode, RenderQuality, RenderSettings};
 use se_render::{
-    CompareSettings, HdrImage, ImageData, OffscreenRenderer, PathTraceSettings, REAL_DAYLIGHT,
-    compare_images,
+    CompareSettings, Frame3d, HdrImage, ImageData, OffscreenRenderer, PathTraceSettings,
+    REAL_DAYLIGHT, RenderError, compare_images,
 };
 
 const SIZE: (u32, u32) = (160, 90);
@@ -23,6 +23,13 @@ fn assets() -> PathBuf {
 /// Lumière moyenne d'une image.
 fn mean(image: &HdrImage) -> f32 {
     image.mean()[1]
+}
+
+/// Image isolée : rien ne reste de l'image précédente.
+fn shot(r: &mut OffscreenRenderer, frame: &Frame3d<'_>) -> Result<ImageData, RenderError> {
+    let mut alone = frame.clone();
+    alone.continuous = false;
+    r.render_3d(&alone)
 }
 
 fn exposed(s: &mut RenderSettings, scale: LightScaleMode, compensation: f32) {
@@ -41,7 +48,7 @@ fn the_real_scale_keeps_the_daylight_image() {
     let mut r = OffscreenRenderer::new(SIZE.0, SIZE.1).unwrap();
     let mut draw = |scale, compensation| -> ImageData {
         let set = move |s: &mut RenderSettings| exposed(s, scale, compensation);
-        with_room_set(&mut r, &assets(), DAY, (SIZE, &set), |r, f| r.render_3d(f)).unwrap()
+        with_room_set(&mut r, &assets(), DAY, (SIZE, &set), shot).unwrap()
     };
     let day = 3.8783;
     let classic = draw(LightScaleMode::Classic, day);
@@ -60,8 +67,7 @@ fn the_eye_reads_the_room_by_day_and_by_night() {
             exposed(s, LightScaleMode::Real, 0.0);
             s.exposure = None;
         };
-        let image =
-            with_room_set(&mut r, &assets(), room, (SIZE, &set), |r, f| r.render_3d(f)).unwrap();
+        let image = with_room_set(&mut r, &assets(), room, (SIZE, &set), shot).unwrap();
         let data = image.rgba();
         data.chunks_exact(4).map(|p| f64::from(p[1])).sum::<f64>() / (data.len() / 4) as f64
     };
@@ -75,7 +81,7 @@ fn the_eye_reads_the_room_by_day_and_by_night() {
 #[test]
 fn the_reference_follows_the_scale() {
     let mut r = OffscreenRenderer::new(SIZE.0, SIZE.1).unwrap();
-    if !r.gpu().capabilities().path_tracing {
+    if !r.gpu().ray_tracing().ray_query {
         return;
     }
     let settings = PathTraceSettings {
