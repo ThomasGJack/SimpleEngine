@@ -62,6 +62,7 @@ members = [
     "crates/chat",
     "crates/voice",
     "crates/character",
+    "crates/living",
     "crates/cloth",
     "crates/shader",
     "crates/rope",
@@ -137,6 +138,7 @@ se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
 se_debug = { path = "crates/debug" }
 se_character = { path = "crates/character" }
+se_living = { path = "crates/living" }
 se_cloth = { path = "crates/cloth" }
 se_chat = { path = "crates/chat" }
 se_voice = { path = "crates/voice" }

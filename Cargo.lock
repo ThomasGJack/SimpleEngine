@@ -6170,6 +6170,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_living"
+version = "0.2.2"
+
+[[package]]
 name = "se_living_city"
 version = "0.2.2"
 dependencies = [
