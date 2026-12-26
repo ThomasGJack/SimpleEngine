@@ -241,6 +241,8 @@ pub struct EditorState {
     pub machine: crate::guides::software::Machine,
     /// Captures d'écran (phase 220).
     pub shots: crate::shot::Shots,
+    /// Rapports de plantage et statistiques (phase 226) ; `None` hors de la vraie fenêtre.
+    pub reports: Option<Box<crate::reports::Reports>>,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -427,6 +429,7 @@ impl EditorState {
             machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
             link_dir,
             shots: crate::shot::Shots::default(),
+            reports: None,
             local_match: None,
         };
         state.flush_game_messages();
@@ -730,6 +733,7 @@ impl EditorState {
                 self.scene_path = Some(path.to_path_buf());
                 self.mark_saved();
                 self.autosave_offer = newer_autosave(path);
+                self.used("scène ouverte");
                 se_debug::crash::set_scene(Some(&path.display().to_string()));
                 self.say(
                     Severity::Info,
@@ -818,6 +822,7 @@ impl EditorState {
         self.scene_path = None;
         self.mark_saved();
         se_debug::crash::set_scene(None);
+        self.used("nouvelle scène");
         self.say(Severity::Info, "nouvelle scène");
     }
 
@@ -1180,6 +1185,7 @@ impl EditorState {
 
     /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
     pub fn play(&mut self) {
+        self.used("partie lancée");
         self.remember_scene();
         se_mcp::prepare_saves(&mut self.engine.world, &self.assets_root);
         self.run.paused = false;
@@ -1481,6 +1487,7 @@ impl EditorState {
         let Some(server) = &self.mcp else { return };
         let requests: Vec<_> = server.requests.try_iter().collect();
         for request in requests {
+            self.used_tool(&request.tool);
             self.ask_tool(request);
         }
     }

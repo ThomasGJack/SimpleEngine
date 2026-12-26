@@ -77,3 +77,7 @@ reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
 [220]
 etat = "mesure"
 reste = "Mesurer une capture 4K pendant une partie."
+
+[226]
+etat = "mesure"
+reste = "Ouvrir la réception des rapports sur le serveur du projet. Rien n'est envoyé avant."

@@ -170,6 +170,10 @@ impl EditorUi {
                     self.show_settings = true;
                     ui.close();
                 }
+                if ui.button("Rapports et statistiques…").clicked() {
+                    self.reports.show();
+                    ui.close();
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let light = self.prefs.light(ui.ctx());

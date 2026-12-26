@@ -510,6 +510,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         ),
     },
     EditorAction {
+        label: "Rapports et statistiques…",
+        place: "Paramètres",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Actualiser l'aperçu",
+        place: "Rapports et statistiques",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Effacer mes données",
+        place: "Rapports et statistiques",
+        mcp: Mcp::UiOnly("sécurité : seule la personne décide de ses données"),
+    },
+    EditorAction {
+        label: "Voir et choisir…",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne donne pas l'accord à la place de la personne"),
+    },
+    EditorAction {
+        label: "Non merci",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne répond pas à la place de la personne"),
+    },
+    EditorAction {
         label: "+ Ajouter un client",
         place: "Paramètres > IA",
         mcp: Mcp::UiOnly("sécurité : seul l'utilisateur crée un jeton d'accès MCP"),
