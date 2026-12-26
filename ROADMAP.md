@@ -28,7 +28,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Phase | Ce qui reste |
 |---|---|
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
-| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Vitesse atteinte (dix coureurs habillés sous 2 ms). La peau traverse encore l'arrière du short pendant quelques images de course. |
 | [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
@@ -45,6 +44,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
+| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Remesurer le coût de dix coureurs habillés après la correction de la peau sous le short (1,96 ms avant, 2 demandées). |
 | [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
