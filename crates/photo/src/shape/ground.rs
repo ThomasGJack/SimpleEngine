@@ -278,7 +278,110 @@ pub fn measure(pictures: &[Picture], layout: &Layout, what: Yardstick) -> Option
         }
         k += 1;
     }
-    best.map(|b| b.1)
+    let found = best?.1;
+    Some(if what == Yardstick::Sheet { edges(&gray, side, texel, half, found) } else { found })
+}
+
+/// Bord d'une feuille : décalage depuis le bord supposé (texels), et part du côté qui s'y accorde.
+fn edge(gray: &[f32], side: usize, mid: DVec2, along: DVec2, out: DVec2) -> Option<(f64, f64)> {
+    let look = |p: DVec2| -> Option<f32> {
+        let q = (p - DVec2::splat(0.5)).max(DVec2::ZERO);
+        let (x, y) = (q.x as usize, q.y as usize);
+        if x + 1 >= side || y + 1 >= side {
+            return None;
+        }
+        let (u, v) = (q.x.fract() as f32, q.y.fract() as f32);
+        let at = |i: usize| (gray[i] >= 0.0).then_some(gray[i]);
+        let (a, b) = (at(y * side + x)?, at(y * side + x + 1)?);
+        let (c, d) = (at((y + 1) * side + x)?, at((y + 1) * side + x + 1)?);
+        Some((a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v)
+    };
+    let n = out.normalize();
+    let reach = 0.16 * out.length();
+    let count = 160;
+    let mut steps: Vec<DVec2> = Vec::new();
+    for i in 0..count {
+        let s = ((f64::from(i) + 0.5) / f64::from(count) * 2.0 - 1.0) * 0.94;
+        let p = mid + out + along * s;
+        let mut best = (12.0f32, 0.0);
+        let mut o = -reach;
+        while o < reach {
+            // La feuille est plus claire que ce qui la borde, même là où une ombre la couvre.
+            if let (Some(a), Some(b)) = (look(p + n * (o - 1.5)), look(p + n * (o + 1.5))) {
+                if a - b > best.0 {
+                    best = (a - b, o);
+                }
+            }
+            o += 0.25;
+        }
+        if best.0 > 12.0 {
+            steps.push(DVec2::new(s, best.1));
+        }
+    }
+    let near = |a: f64, b: f64| {
+        steps.iter().filter(|q| (a + b * q.x - q.y).abs() < 1.2).copied().collect::<Vec<DVec2>>()
+    };
+    let mut best: Vec<DVec2> = Vec::new();
+    for (i, p) in steps.iter().enumerate() {
+        for q in &steps[..i] {
+            let b = (p.y - q.y) / (p.x - q.x);
+            // Le rectangle de départ est déjà presque droit.
+            if (p.x - q.x).abs() > 0.3 && b.abs() < 0.08 * along.length() {
+                let on = near(p.y - b * p.x, b);
+                if on.len() > best.len() {
+                    best = on;
+                }
+            }
+        }
+    }
+    if best.len() < 24 {
+        return None;
+    }
+    let k = best.len() as f64;
+    let m = best.iter().sum::<DVec2>() / k;
+    let (mut xy, mut xx) = (0.0, 0.0);
+    for q in &best {
+        let d = *q - m;
+        (xy, xx) = (xy + d.x * d.y, xx + d.x * d.x);
+    }
+    let b = if xx > 0.05 * k { xy / xx } else { 0.0 };
+    Some((m.y - b * m.x, k / f64::from(count)))
+}
+
+/// Reprend la feuille par ses bords : une ombre ou un coin caché par l'objet faussent sa surface,
+/// pas la droite que suit chaque bord.
+fn edges(gray: &[f32], side: usize, texel: f64, half: f64, mut found: Found) -> Found {
+    let mid = (found.at + DVec2::splat(half)) / texel;
+    let sides = found.sides.map(|s| s / texel);
+    let pair = |along: DVec2, out: DVec2| {
+        let (a, b) = (edge(gray, side, mid, along, out)?, edge(gray, side, mid, along, -out)?);
+        Some((2.0 * out.length() + a.0 + b.0, (a.0 - b.0) * 0.5, a.1.min(b.1)))
+    };
+    let all = [pair(sides[1], sides[0]), pair(sides[0], sides[1])];
+    let long = usize::from(sides[1].length() > sides[0].length());
+    let real = |i: usize| if i == long { 0.297 } else { 0.21 };
+    let size = match all {
+        [Some(a), Some(b)] => {
+            let (u, v) = (a.0 / real(0), b.0 / real(1));
+            if (u / v - 1.0).abs() < 0.02 {
+                (u * a.2 + v * b.2) / (a.2 + b.2)
+            } else if a.2 > b.2 {
+                u
+            } else {
+                v
+            }
+        }
+        [Some(a), None] => a.0 / real(0),
+        [None, Some(b)] => b.0 / real(1),
+        [None, None] => return found,
+    };
+    found.scale = 1.0 / (size * texel);
+    for i in 0..2 {
+        let n = sides[i].normalize();
+        found.at += n * all[i].map_or(0.0, |p| p.1) * texel;
+        found.sides[i] = n * (0.5 * real(i) * size * texel);
+    }
+    found
 }
 
 /// Gris à mi-chemin entre l'intérieur d'une tache et ses abords.

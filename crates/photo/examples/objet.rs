@@ -26,7 +26,7 @@ fn main() -> anyhow::Result<()> {
             }
         });
     }
-    let kept: Vec<bool> = (0..views.len()).map(|i| i % 10 != 5).collect();
+    let kept: Vec<bool> = (0..views.len()).map(|i| i % 10 != 5 || std::env::var_os("SE_TOUTES").is_some()).collect();
     let start = std::time::Instant::now();
     let order = Order {
         scale: Scale::Beside(Yardstick::Sheet),
@@ -96,6 +96,18 @@ fn main() -> anyhow::Result<()> {
             })
             .collect();
         std::fs::write(dir.join(format!("nu{n}.png")), Picture { size: [500, 400], data, focal: None }.png()?)?;
+    }
+    if std::env::var_os("SE_COUPES").is_some() {
+        let s = &o.levels[0].surface;
+        let (lo, hi) = s.bounds().context("vide")?;
+        let axis = o.size;
+        println!("  taille {axis:?}");
+        for k in 0..12 {
+            let (a, b) = (lo.z + (hi.z - lo.z) * k as f32 / 12.0, lo.z + (hi.z - lo.z) * (k + 1) as f32 / 12.0);
+            let q: Vec<Vec3> = s.points.iter().copied().filter(|p| p.z >= a && p.z <= b).collect();
+            let part = se_photo::geom::Surface { points: q, faces: vec![] };
+            println!("  {k:2} {} pts {:?}", part.points.len(), part.size().map(|s| (s.length, s.width)));
+        }
     }
     let _ = DMat3::IDENTITY;
     println!(

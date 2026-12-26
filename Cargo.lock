@@ -1828,6 +1828,7 @@ dependencies = [
  "se_mods",
  "se_net",
  "se_patine",
+ "se_photo",
  "se_physics",
  "se_pixel",
  "se_populate",

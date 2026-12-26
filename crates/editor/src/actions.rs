@@ -1550,6 +1550,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Patine",
         mcp: tools(&["patine_import"]),
     },
+    // Photo en objet (phase 216)
+    EditorAction {
+        label: "(glisser une photo sur l'éditeur) faire un objet, Refaire avec ces réglages",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object"]),
+    },
+    EditorAction {
+        label: "Avancement, Arrêter",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object_status"]),
+    },
+    EditorAction {
+        label: "Télécharger les modèles",
+        place: "Photo en objet",
+        mcp: tools(&["photo_models"]),
+    },
     // Écran de chargement (phase 180)
     EditorAction {
         label: "Écrire les réglages de l'écran de chargement (style, couleurs, logo, astuces…)",

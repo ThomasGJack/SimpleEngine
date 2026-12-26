@@ -56,6 +56,19 @@ fn main() -> anyhow::Result<()> {
     }
     ratio.sort_by(f64::total_cmp);
     let mid = ratio[ratio.len() / 2];
+    if std::env::var_os("SE_PLACES").is_some() {
+        let slots: Vec<usize> =
+            (0..views.len()).filter(|i| layout.cameras[*i].is_some()).collect();
+        for (i, slot) in slots.iter().enumerate() {
+            let mut far: Vec<f64> = (0..both.len())
+                .filter(|j| *j != i)
+                .map(|j| (both[i].0.distance(both[j].0) / both[i].1.distance(both[j].1) / mid - 1.0).abs())
+                .collect();
+            far.sort_by(f64::total_cmp);
+            let seen = layout.points.iter().filter(|p| p.seen.iter().any(|s| s.0 as usize == *slot));
+            println!("  photo {} : écart {:.4}, {} points", slot + 1, far[far.len() / 2], seen.count());
+        }
+    }
     println!("rapports de distance : {:.4} … 1 … {:.4}", ratio[0] / mid, ratio[ratio.len() - 1] / mid);
     let spread = settle(&mut layout)?;
     println!("table : écart {:.5} de la distance", spread);
@@ -66,6 +79,9 @@ fn main() -> anyhow::Result<()> {
     let eyes: Vec<DVec3> = layout.cameras.iter().flatten().map(|c| c.center()).collect();
     let real: f64 = both[0].1.distance(both[1].1) / eyes[0].distance(eyes[1]);
     println!("échelle : {:.4} de la vraie, feuille en {:?}, {:.1} s", found.scale / real, found.at, start.elapsed().as_secs_f32());
+    if std::env::var_os("SE_ECHELLE").is_some() {
+        return Ok(());
+    }
     let views: Vec<View> = layout
         .cameras
         .iter()

@@ -172,6 +172,14 @@ pub fn measured(
             lost.join(", ")
         ));
     }
+    if placed * 5 < pictures.len() * 2 {
+        return Err(PhotoError::Photo(format!(
+            "seules {placed} photos sur {} ont pu être placées : posez l'objet sur un support qui a \
+             du motif (journal, nappe à dessins, magazine ouvert), avancez par petits pas (15 à 20 \
+             degrés), et ne bougez pas l'objet entre les photos",
+            pictures.len()
+        )));
+    }
     settle(&mut layout)?;
     let found = match order.scale {
         Scale::Beside(what) => Some(measure(pictures, &layout, what).ok_or_else(|| {

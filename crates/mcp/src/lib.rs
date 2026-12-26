@@ -149,6 +149,7 @@ pub use journal::{McpLog, McpLogEntry};
 pub use loading::game_name;
 pub use photo_object::{
     PhotoJobs, PhotoModels, PhotoState, fetch_photo_models, finish_photo_object,
+    photo_object_ready,
 };
 pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
 pub use populate::{DEFAULT_KIT_PATH, install_populate};

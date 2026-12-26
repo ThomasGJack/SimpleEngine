@@ -269,6 +269,124 @@ impl Work<'_> {
         }
     }
 
+    /// Cherche un écart à combler : la photo n'a pas assez de liens sûrs avec une seule autre, mais
+    /// un peu avec chacune. Ses points sont comparés à tous ceux déjà placés dans l'espace.
+    fn rescue(&mut self, photo: usize, limit: f64) -> bool {
+        let Some(lens) = self.cameras.iter().flatten().next().copied() else { return false };
+        let here = Camera { size: lens.size, ..lens };
+        let mut votes: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut spots: Vec<HashMap<u32, u32>> = vec![HashMap::new(); self.cameras.len()];
+        for (t, track) in self.tracks.iter().enumerate() {
+            if self.solid[t].is_some() {
+                for (c, f) in track {
+                    if !self.bad.contains(&(t as u32, *c)) {
+                        spots[*c as usize].insert(*f, t as u32);
+                    }
+                }
+            }
+        }
+        let mine = &self.features[photo];
+        let all: Vec<Vec<(u32, u32)>> = (0..self.cameras.len())
+            .into_par_iter()
+            .filter(|&j| j != photo && self.cameras[j].is_some() && !spots[j].is_empty())
+            .map(|j| {
+                mine.pair(&self.features[j], 0.92)
+                    .iter()
+                    .filter_map(|[a, b]| Some((*a, *spots[j].get(b)?)))
+                    .collect()
+            })
+            .collect();
+        for link in all.into_iter().flatten() {
+            *votes.entry(link).or_default() += 1;
+        }
+        // Une seule place par point remarquable et par point commun : la plus souvent trouvée.
+        let mut ranked: Vec<((u32, u32), u32)> = votes.into_iter().collect();
+        ranked.sort_unstable_by_key(|(link, n)| (std::cmp::Reverse(*n), *link));
+        let (mut used, mut taken) =
+            (std::collections::HashSet::new(), std::collections::HashSet::new());
+        ranked.retain(|((f, t), _)| {
+            !used.contains(f) && !taken.contains(t) && used.insert(*f) && taken.insert(*t)
+        });
+        let world: Vec<DVec3> =
+            ranked.iter().filter_map(|((_, t), _)| self.solid[*t as usize]).collect();
+        let view: Vec<DVec2> =
+            ranked.iter().map(|((f, _), _)| here.undistort(self.px(photo as u32, *f))).collect();
+        let Some((rot, t, good)) = place(&world, &view, limit / lens.focal, photo as u64 + 500)
+        else {
+            return false;
+        };
+        if good < 14 || good * 12 < world.len() {
+            return false;
+        }
+        let mut camera = Camera { rot, t, ..here };
+        // Place trouvée : chaque point connu est cherché là où il doit tomber.
+        let words = |c: u32, f: u32| {
+            let k = f as usize * super::features::WORDS;
+            &self.features[c as usize].words[k..k + super::features::WORDS]
+        };
+        for reach in [4.0 * limit, 2.0 * limit] {
+            let mut found: Vec<(u32, u32, f32)> = (0..self.tracks.len())
+                .into_par_iter()
+                .with_min_len(64)
+                .filter_map(|t| {
+                    let q = camera.project(self.solid[t]?)?;
+                    let mut best: Option<(u32, f32)> = None;
+                    for f in 0..mine.len() as u32 {
+                        if self.px(photo as u32, f).distance_squared(q) > reach * reach {
+                            continue;
+                        }
+                        let a = words(photo as u32, f);
+                        for (c, g) in self.tracks[t].iter().filter(|(c, _)| *c != photo as u32) {
+                            let same: f32 = a.iter().zip(words(*c, *g)).map(|(a, b)| a * b).sum();
+                            if same > best.map_or(0.72, |b| b.1) {
+                                best = Some((f, same));
+                            }
+                        }
+                    }
+                    best.map(|(f, same)| (t as u32, f, same))
+                })
+                .collect();
+            found.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+            used.clear();
+            found.retain(|(_, f, _)| used.insert(*f));
+            let mut points = Vec::new();
+            let mut sights = Vec::new();
+            for (t, f, _) in &found {
+                if let Some(p) = self.solid[*t as usize] {
+                    let point = points.len() as u32;
+                    sights.push(Sight { camera: 0, point, at: self.px(photo as u32, *f) });
+                    points.push(p);
+                }
+            }
+            if points.len() < 14 {
+                return false;
+            }
+            let mut one = [camera];
+            adjust(&mut one, &mut points.clone(), &sights, false, false, 1.0, 15);
+            camera = one[0];
+            let near = |p: &DVec3, s: &Sight| {
+                camera.project(*p).is_some_and(|q| q.distance(s.at) < limit)
+            };
+            let good: Vec<bool> = points.iter().zip(&sights).map(|(p, s)| near(p, s)).collect();
+            let count = good.iter().filter(|g| **g).count();
+            if count < 14 || count * 3 < points.len() {
+                return false;
+            }
+            if reach < 3.0 * limit {
+                for ((t, f, _), good) in found.iter().zip(good) {
+                    let track = &mut self.tracks[*t as usize];
+                    if good && track.iter().all(|(c, _)| *c != photo as u32) {
+                        track.push((photo as u32, *f));
+                        track.sort_unstable();
+                        self.of[photo].push((*t, *f));
+                    }
+                }
+            }
+        }
+        self.cameras[photo] = Some(camera);
+        true
+    }
+
     fn known(&self, photo: usize) -> Vec<(u32, u32)> {
         self.of[photo]
             .iter()
@@ -457,15 +575,29 @@ impl Layout {
         w.clean(NEAR);
         let mut placed = 2;
         let mut failed = vec![0usize; n];
+        // Taille de l'ensemble au dernier essai de repêchage de chaque photo.
+        let mut tried = vec![0usize; n];
         loop {
             let next = (0..n)
                 .filter(|&i| w.cameras[i].is_none() && failed[i] < placed)
                 .map(|i| (w.known(i).len(), i))
-                .max();
-            let Some((many, i)) = next else { break };
-            if many < 12 {
-                break;
-            }
+                .max()
+                .filter(|(many, _)| *many >= 12);
+            let Some((many, i)) = next else {
+                let lost = (0..n)
+                    .filter(|&i| w.cameras[i].is_none() && tried[i] < placed)
+                    .max_by_key(|&i| (w.known(i).len(), std::cmp::Reverse(i)));
+                let Some(i) = lost else { break };
+                tried[i] = placed;
+                if w.rescue(i, 2.0 * NEAR) {
+                    placed += 1;
+                    w.triangulate(NEAR * 1.5);
+                    w.bundle(placed >= 4, if placed < 8 { 12 } else { 5 });
+                    w.clean(NEAR);
+                    go(0.7 + 0.25 * placed as f32 / n as f32)?;
+                }
+                continue;
+            };
             let lens = w.cameras.iter().flatten().next().copied();
             let Some(lens) = lens else { break };
             let links = w.known(i);
@@ -513,6 +645,31 @@ impl Layout {
             w.triangulate(limit);
             w.bundle(true, 15);
             w.clean(limit);
+        }
+        // Une photo qui a perdu presque tous ses points est mal placée : on la remet, ou on s'en
+        // passe.
+        let mut seen = vec![0usize; n];
+        for t in 0..w.tracks.len() {
+            if w.solid[t].is_some() {
+                for (c, _) in w.sights(t) {
+                    seen[c as usize] += 1;
+                }
+            }
+        }
+        let lost: Vec<usize> =
+            (0..n).filter(|&i| w.cameras[i].is_some() && seen[i] < 20).collect();
+        if n - lost.len() >= 3 {
+            for &i in &lost {
+                w.cameras[i] = None;
+            }
+            for &i in &lost {
+                w.rescue(i, NEAR);
+            }
+            if !lost.is_empty() {
+                w.triangulate(1.5);
+                w.bundle(true, 15);
+                w.clean(1.5);
+            }
         }
         w.bundle(true, 20);
         go(1.0)?;

@@ -19,6 +19,7 @@ fn main() -> anyhow::Result<()> {
         .collect::<anyhow::Result<Vec<_>>>()?;
     let ask = Ask {
         photos,
+        cutouts: Vec::new(),
         scale: scale.map(|s| scale_from_text(&s)).transpose()?,
         material: None,
         hollow: None,

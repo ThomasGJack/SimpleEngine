@@ -27,6 +27,9 @@ const USUAL: f64 = 0.3;
 pub struct Ask {
     /// Photos : nom et contenu du fichier (PNG ou JPEG).
     pub photos: Vec<(String, Vec<u8>)>,
+    /// Détourage déjà fait de chaque photo (image claire sur l'objet, noire ailleurs), s'il y en a :
+    /// même longueur que `photos`, ou vide.
+    pub cutouts: Vec<Option<Vec<u8>>>,
     /// Taille réelle ; absente : feuille A4 si elle est là, sinon taille courante de l'objet.
     pub scale: Option<Scale>,
     /// Matière imposée (identifiant ou nom de la bibliothèque).
@@ -132,6 +135,19 @@ pub fn scale_from_text(text: &str) -> Result<Scale, PhotoError> {
     })
 }
 
+/// Détourage donné avec la photo, ramené à sa taille.
+fn given_mask(bytes: &[u8], p: &Picture, name: &str) -> Result<Vec<u8>, PhotoError> {
+    let m = Picture::decode(bytes, name)?;
+    let (a, b) = (m.size.map(|v| v as f32), p.size.map(|v| v as f32));
+    if (a[0] / a[1] - b[0] / b[1]).abs() > 0.02 * b[0] / b[1] {
+        return Err(PhotoError::Photo(format!(
+            "le détourage de « {name} » fait {} × {} pixels et n'a pas la forme de la photo ({} × {})",
+            m.size[0], m.size[1], p.size[0], p.size[1]
+        )));
+    }
+    Ok(m.crop([0.0; 2], a, p.size).as_chunks::<3>().0.iter().map(|c| c[0]).collect())
+}
+
 /// Volume de matière dans l'objet : plein, creux mesuré, ou coque.
 fn matter_volume(object: &Object, kind: Option<&Kind>, wall: Option<f64>) -> f64 {
     // Creux ouvert : la forme elle-même s'arrête déjà aux parois.
@@ -142,7 +158,7 @@ fn matter_volume(object: &Object, kind: Option<&Kind>, wall: Option<f64>) -> f64
         return object.volume;
     };
     let area = object.levels.first().map_or(0.0, |l| l.surface.area());
-    match wall.filter(|_| kind.cased) {
+    match wall.filter(|_| kind.cased || kind.hollow) {
         Some(wall) => (area * wall).min(object.volume),
         None => object.volume * kind.fill,
     }
@@ -203,18 +219,31 @@ fn run<C: Compute>(
     }
     let pictures = if several { pictures } else { &pictures[..1] };
     // Ce qui manque se dit avant de calculer.
-    let cutout = store.open(Model::Cutout)?;
-    let shape = if several { None } else { Some(store.open(Model::Shape)?) };
     let mut masks = Vec::new();
-    {
-        let net = Cutout::new(&cutout)?;
-        for (i, p) in pictures.iter().enumerate() {
+    for (i, p) in pictures.iter().enumerate() {
+        let given = ask.cutouts.get(i).and_then(Option::as_ref);
+        masks.push(given.map(|b| given_mask(b, p, &ask.photos[i].0)).transpose()?);
+    }
+    let cutout = if masks.iter().any(Option::is_none) {
+        Some(store.open(Model::Cutout)?)
+    } else {
+        None
+    };
+    let shape = if several { None } else { Some(store.open(Model::Shape)?) };
+    let mut done = Vec::new();
+    if let Some(weights) = &cutout {
+        let net = Cutout::new(weights)?;
+        for (i, p) in pictures.iter().enumerate().filter(|(i, _)| masks[*i].is_none()) {
             if !tick("détourage", 0.3 * i as f32 / pictures.len() as f32) {
                 return Err(PhotoError::Cancelled);
             }
-            masks.push(trim(c, &net, p)?);
+            done.push((i, trim(c, &net, p)?));
         }
     }
+    for (i, m) in done {
+        masks[i] = Some(m);
+    }
+    let masks: Vec<Vec<u8>> = masks.into_iter().flatten().collect();
     if !tick("matière et genre d'objet", 0.3) {
         return Err(PhotoError::Cancelled);
     }

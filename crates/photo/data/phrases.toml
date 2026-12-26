@@ -88,6 +88,7 @@ name = "plastique dur"
 texts = ["a hard plastic electronic device", "a plastic game console"]
 [[material]]
 id = "rubber"
+wall = 0.003
 name = "caoutchouc"
 texts = ["an object made of rubber", "a rubber tire"]
 [[material]]
@@ -101,14 +102,17 @@ name = "papier"
 texts = ["a book", "a stack of paper"]
 [[material]]
 id = "leather"
+wall = 0.003
 name = "cuir"
 texts = ["an object made of leather", "a leather shoe", "a leather bag"]
 [[material]]
 id = "cotton_curtain"
+wall = 0.002
 name = "tissu"
 texts = ["an object made of fabric", "a cloth towel", "a canvas bag", "a textile sneaker"]
 [[material]]
 id = "felt"
+wall = 0.003
 name = "peluche, feutre"
 texts = ["a plush stuffed toy", "an object made of felt"]
 [[material]]
@@ -267,7 +271,7 @@ made_of = ["cotton_curtain", "felt"]
 texts = ["a photo of a hat"]
 fill = 1.0
 size = 0.3
-hollow = true
+cased = true
 [[kind]]
 id = "vêtement"
 made_of = ["cotton_curtain"]

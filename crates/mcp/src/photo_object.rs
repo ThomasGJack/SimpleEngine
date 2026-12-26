@@ -216,7 +216,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Une ou plusieurs photos d'un objet réel → objet du jeu prêt à jouer, posé dans la scène : forme complète, vraie taille, matière reconnue, poids, texture sans la lumière de la pièce, niveaux de détail, collisions, son, casse, prise en main. Une photo : la forme est devinée (la part inventée est dite). 8 à 40 photos prises tout autour (20 conseillées : deux tours, plus quatre d'en haut) : la forme est mesurée. Taille : `size`, ou une feuille A4 posée à plat à côté de l'objet. Tout est calculé sur la machine, rien n'est envoyé. Rend la main tout de suite : suivre avec photo_object_status. Demande des modèles facultatifs : voir photo_models. Une seule annulation retire tout.",
             schema: object(
                 json!({
-                    "photos": { "type": ["array", "string"], "items": { "type": "string" }, "description": "Fichiers JPEG ou PNG, ou un dossier : chemin relatif aux assets, ou complet sur cette machine" },
+                    "photos": { "type": ["array", "string"], "items": { "type": "string" }, "description": "Fichiers JPEG ou PNG, ou un dossier : chemin relatif aux assets, ou complet sur cette machine. Un détourage corrigé à la main se pose à côté : vase.jpg, vase.masque.png (blanc sur l'objet)" },
                     "name": { "type": "string", "description": "Nom de l'objet (lettres, chiffres, _ et -)" },
                     "size": { "type": "string", "description": "Taille réelle dite simplement : « 80 cm de haut », « 1,2 m de large », « 80 cm » (plus grand côté), « feuille A4 » ou « pièce de 1 euro » posée à côté. Absente : feuille A4 si elle est là, sinon taille courante d'un tel objet" },
                     "material": { "type": "string", "description": "Matière, si celle reconnue n'est pas la bonne (« chêne », « acier »… voir matter_list)" },
@@ -258,9 +258,17 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 }
 
 fn is_photo(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| ["jpg", "jpeg", "png"].contains(&e.to_ascii_lowercase().as_str()))
+    !path.to_string_lossy().ends_with(MASK)
+        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "png"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Fin du nom d'un détourage fait à la main, à côté de sa photo : `vase.jpg`, `vase.masque.png`.
+const MASK: &str = ".masque.png";
+
+/// Détourage posé à côté d'une photo.
+fn mask_of(photo: &Path) -> PathBuf {
+    let stem = photo.file_stem().unwrap_or_default().to_string_lossy();
+    photo.with_file_name(format!("{stem}{MASK}"))
 }
 
 /// Fichiers demandés ; un dossier donne toutes ses photos, par nom.
@@ -538,6 +546,14 @@ fn prepare(
     Ok(Ready { name: name.to_owned(), at, files, entry, components, report, size })
 }
 
+/// `true` si un objet calculé attend d'être posé.
+#[must_use]
+pub fn photo_object_ready(world: &World) -> bool {
+    world
+        .get_resource::<PhotoJobs>()
+        .is_some_and(|jobs| jobs.with(|j| matches!(j.work, Work::Ready(_))))
+}
+
 /// Écrit et pose l'objet terminé, s'il y en a un. L'éditeur l'appelle à chaque image ; les outils,
 /// quand on demande l'avancement. Rend l'entité posée.
 ///
@@ -687,10 +703,12 @@ impl ToolContext<'_> {
         let world = &mut self.engine.world;
         let store = world.get_resource_or_init::<PhotoModels>().0.clone();
         let several = paths.len() >= se_photo::maker::ENOUGH;
+        let traced = paths.iter().take(if several { paths.len() } else { 1 });
+        let traced = traced.fold(true, |all, p| all && mask_of(p).is_file());
         // Le dire tout de suite, pas après une minute de calcul.
         for model in Model::ALL {
             let needed = match model {
-                Model::Cutout => true,
+                Model::Cutout => !traced,
                 Model::Looker => false,
                 Model::Shape => !several,
             };
@@ -708,15 +726,17 @@ impl ToolContext<'_> {
         let count = paths.len();
         let shown = name.clone();
         jobs.start(&name.clone(), move |tick| {
-            let mut photos = Vec::new();
+            let (mut photos, mut cutouts) = (Vec::new(), Vec::new());
             for path in paths {
                 let short = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let bytes = std::fs::read(&path).map_err(|e| format!("photo « {short} » : {e}"))?;
                 photos.push((short, bytes));
+                cutouts.push(std::fs::read(mask_of(&path)).ok());
             }
             let names = photos.iter().map(|(n, _)| n.clone()).collect();
             let ask = Ask {
                 photos,
+                cutouts,
                 scale,
                 material,
                 hollow,
