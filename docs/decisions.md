@@ -3236,6 +3236,8 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Pleine lumière à grande ouverture | Un filtre gris s'ajoute et s'affiche dans les réglages | C'est ce que fait un chef opérateur ; sinon l'image serait blanche |
 | Flou | Lentille mince, premier plan et fond calculés à part, à demi-taille, puis réunis | Un objet flou devant un sujet net doit déborder sur lui |
 | Flou de mouvement | Nouvelle reconstruction : des instants de même poids pendant la pose. Elle sert à tous les flous de mouvement du moteur | L'ancienne donnait un filé trop court. Les scènes qui en ont un changent un peu |
+| Bords d'un objet net ou en mouvement | Près d'un bord, la part de flou est moyennée sur les pixels voisins ; en mouvement, un pixel du bord prend la vitesse de l'objet et le décor sa couleur un peu plus loin | L'image est lissée, la profondeur et la vitesse ne le sont pas : il restait des marches d'escalier et une ligne nette |
+| Cellule | 24 × 16 cases dans une petite passe, puis une addition | Tout lire dans un seul pixel coûtait 0,125 ms sur RTX 5070 Ti |
 | Zones sombres | `shadow_lift` éclaircit par grandes zones ; à zéro par défaut | Le bas d'un habitacle en plein soleil est juste mais presque noir. Changer l'image de tous sans demander serait une surprise |
 | Accessibilité | « Image nette » coupe flous, défauts et bruit ; « Réduire les animations » coupe le flou de mouvement et la respiration | Le confort du joueur passe avant le choix du créateur |
 | Capture en mouvement | Une photo avec flou de mouvement calcule aussi l'instant d'avant | Une image isolée n'a pas de vitesse, donc pas de filé |
