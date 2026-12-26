@@ -6,11 +6,11 @@ $exe = "E:\se-173\target\release\examples\banc_ecart_lumiere.exe"
 $set = @{ taille = '{\"ray_tracing\":{\"path_fitted\":true}}'; general = '{\"ray_tracing\":{\"path_fitted\":false}}' }
 $three = "rue_mouillee_nuit,verre,exterieur_soleil,salle_lampes"
 $common = "--size", "1920x1080", "--settle", "60", "--start", "game"
-$runs = switch ($Pass) {
+$runs = @(switch ($Pass) {
     "prepare" { , @("prepare", "taille", $three, 16) }
     "temps" { @("t1", "general", $three, 16), @("t2", "taille", $three, 16), @("t3", "general", $three, 16), @("t4", "taille", $three, 16) }
-    "ecarts" { , @("e-taille", "taille", "", 4096) ; , @("e-general", "general", $three, 4096) }
-}
+    "ecarts" { , @("e-taille", "taille", $three, 4096) ; , @("e-general", "general", "", 4096) }
+})
 foreach ($r in $runs) {
     $a = $common + @("--samples", $r[3], "--bounces", "32", "--set", $set[$r[1]], "--json", "$Out\$($r[0]).json")
     if ($r[2]) { $a += @("--scenes", $r[2]) }
