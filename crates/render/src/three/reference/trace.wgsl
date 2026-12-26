@@ -1093,6 +1093,10 @@ const CACHE_SURE: f32 = 256.0;
 const CACHE_REFRESH: f32 = 0.125;
 // Rugosité à partir de laquelle la lumière qui repart ne dépend presque plus du regard.
 const CACHE_ROUGHNESS: f32 = 0.5;
+// Premier genre de case d'un quart d'espace (`cache_side`). Quatre fois plus de cases, donc deux
+// fois plus larges : elles se remplissent presque aussi vite.
+const CACHE_SIDES: u32 = 8u;
+const CACHE_SIDED: f32 = 2.0;
 // Côté d'une case large, en cases ordinaires.
 const CACHE_WIDE: f32 = 8.0;
 // Côté des plus grandes, en cases larges.
@@ -1110,7 +1114,8 @@ fn cache_size(p: vec3<f32>) -> f32 {
     return exp2(ceil(log2(max(distance(p, params.camera.xyz), 0.5) * params.cache.y)));
 }
 
-// Case de `p` sur une surface de normale `n`, `kind` 1 pour une case large (place dans la table, clé jamais nulle).
+// Case de `p` sur une surface de normale `n`, `kind` 1 pour une case large,
+// `CACHE_SIDES` et suivants pour un quart d'espace (place dans la table, clé jamais nulle).
 fn cache_place(p: vec3<f32>, n: vec3<f32>, size: f32, kind: u32) -> vec2<u32> {
     let cell = vec3<u32>(vec3<i32>(floor(p / size)));
     let a = abs(n);
@@ -1124,6 +1129,14 @@ fn cache_place(p: vec3<f32>, n: vec3<f32>, size: f32, kind: u32) -> vec2<u32> {
     let h = hash_u(cell.x + hash_u(cell.y + hash_u(cell.z + hash_u(level))));
     let key = hash_u(cell.z + 31u * hash_u(cell.x + 17u * hash_u(cell.y + 7u * level)));
     return vec2<u32>(h & (CACHE_CELLS - 1u), max(key, 1u));
+}
+
+// Quart d'espace d'où un point est regardé. Une surface à relief (Oren-Nayar) renvoie plus de
+// lumière vers sa source : une seule moyenne pour tous les regards éclaircissait de 3 % un mur vu
+// de l'autre côté.
+fn cache_side(n: vec3<f32>, v: vec3<f32>) -> u32 {
+    let m = basis(n);
+    return u32(dot(v, m[0]) > 0.0) + 2u * u32(dot(v, m[1]) > 0.0);
 }
 
 // Premier mot de la case, `CACHE_NONE` si elle n'existe pas (et que `create` est faux ou que la
@@ -1519,7 +1532,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
             if cached && bounce > 0u && s.shading != 4u && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
-                let size = cache_size(s.position);
+                let size = cache_size(s.position) * CACHE_SIDED;
+                let side = CACHE_SIDES + cache_side(s.geometric, v);
                 let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
                 let gain = through * albedo;
                 // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
@@ -1531,7 +1545,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                     let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                     let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
-                    let at = cache_find(cache_place(near, s.geometric, size, 0u), false);
+                    let at = cache_find(cache_place(near, s.geometric, size, side), false);
                     if at != CACHE_NONE {
                         let known = cache_read(at);
                         if known.w >= CACHE_ENOUGH {
@@ -1548,7 +1562,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     }
                 }
                 if deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
-                    let at = cache_find(cache_place(s.position, s.geometric, size, 0u), true);
+                    let at = cache_find(cache_place(s.position, s.geometric, size, side), true);
                     if at != CACHE_NONE {
                         deposits[deposit_count] = Deposit(at, radiance, gain);
                         deposit_count += 1u;

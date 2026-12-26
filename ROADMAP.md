@@ -805,7 +805,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 *Six sujets de [`docs/references-calculees/`](docs/references-calculees/README.md), à lire avant toute phase de ce bloc. Règles communes : la valeur publiée passe avant le CSV, et le CSV avant la vidéo ; ce que la fiche marque « ne pas viser » n'est jamais une cible ; aucun paramètre physique ne change pour cacher un écart, qui se note dans `docs/decisions.md` ; tout est calculé en direct dans le jeu. Chaque phase commence par ouvrir ses scènes, qui n'ont jamais tourné dans le moteur, et ajoute ses essais à l'outil MCP `physics_reference` ou, pour l'image, à `compare_with_reference`.*
 
-### [ ] Phase 186 — Pièce de référence, jour et nuit
+### [x] Phase 186 — Pièce de référence, jour et nuit
 - **Vague :** feuille de route 3 (après la phase 121)
 - **Pourquoi :** les scènes de la phase 149 comparent le moteur à son propre traceur. Une pièce calculée par un autre logiciel, en lux et en candelas, montre aussi les erreurs que les deux partageraient.
 - **Référence :** fiche [`11_lumiere.md`](docs/references-calculees/docs/11_lumiere.md) : pièce de 4,50 × 3,60 × 2,50 m, une fenêtre, trois scènes cibles (`11a_jour_ciel_uniforme`, `11b_nuit_lampe1`, `11b_nuit_deux_lampes`).

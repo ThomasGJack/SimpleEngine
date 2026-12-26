@@ -263,6 +263,8 @@ fn same_image(a: f32, b: f32) -> bool {
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
 const CALM_GRAIN: f32 = 0.6;
 const STILL_GRAIN: f32 = 0.15;
+// Sous ce grain-ci, un pixel immobile n'est plus éclairé qu'une image sur quatre.
+const FADING_GRAIN: f32 = 0.08;
 // En mouvement, un pixel au grain très faible n'est éclairé qu'une image sur huit.
 const QUIET_GRAIN: f32 = 0.3;
 const QUIET_DRAWS: f32 = 16.0;
@@ -328,11 +330,15 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     if spread.x + spread.y > CALM_GRAIN * (l.x + l.y) + 1e-4 {
         return ALWAYS;
     }
+    // Vue immobile : tant qu'il reste du grain, chaque image compte, et la carte graphique a le temps.
+    if still && spread.x + spread.y > STILL_GRAIN * (l.x + l.y) {
+        return ALWAYS;
+    }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
     // Un tirage sur deux plus longtemps à l'arrêt, ou tant qu'il reste du grain, sinon les pièces peu
     // éclairées gardent des taches larges et pâles.
-    let grainy = still && spread.x + spread.y > STILL_GRAIN * (l.x + l.y);
+    let grainy = still && spread.x + spread.y > FADING_GRAIN * (l.x + l.y);
     if count < select(12.0, STILL_DRAWS, still) || grainy {
         return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }

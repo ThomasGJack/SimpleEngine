@@ -37,9 +37,13 @@ Mesuré le 26 décembre 2026 (rendu logiciel du conteneur, mêmes calculs que su
 | Feuille, nuit, une lampe puis deux | 189,7 puis 211,7 lux | 190,2 puis 212,2 lux |
 | Part reçue après 1, 2, 4 et 8 rebonds, jour | 38, 65, 87 et 98 % | 38,4, 64,5, 86,8 et 97,9 % |
 | Bords de la tache de soleil | 0,78 et −0,15 m (sur le tapis) | 0,775 et −0,150 m |
-| 576 zones en « ultra » 1080p, jour | 5 % en médiane, 10 % au pire | 0,9 et 5,3 % |
-| 576 zones en « ultra » 1080p, nuit | 5 % en médiane, 10 % au pire | 1,3 et 3,7 % |
-| Image entière, nuit, face à la photo | FLIP de 0,05 | 0,045 |
+| 576 zones en « ultra » 1080p, jour (RTX 5070 Ti) | 5 % en médiane, 10 % au pire | 0,9 et 3,3 % |
+| 576 zones en « ultra » 1080p, nuit (RTX 5070 Ti) | 5 % en médiane, 10 % au pire | 0,9 et 2,8 % |
+| Image entière en « ultra » 1080p, jour, face à la photo (RTX 5070 Ti) | FLIP de 0,05 | 0,049 |
+| Image entière en « ultra » 1080p, nuit, face à la photo (RTX 5070 Ti) | FLIP de 0,05 | 0,036 |
+| Une image en « haute » 1080p, caméra en mouvement (RTX 5070 Ti) | 16,7 ms | 9,5 ms de jour, 13,2 ms de nuit |
+
+Ces images sont prises après 240 images immobiles. L'écart de jour dépend de cette attente : en « haute », il vaut 0,058 après 60 images, 0,050 après 240 et 0,047 après 600. L'objectif n'est donc tenu qu'une fois la vue posée quelques secondes, avec une marge mince. De nuit, l'image s'assombrit un peu avec l'attente (de 0,2 à 1 % entre 60 et 600 images), sans que la cause soit trouvée. Le coût des tirages ajoutés à l'arrêt n'est pas mesuré.
 
 La lumière directe se juge avec 16 millions de tirages par point (`--most 1048576`) : à un million, un coin de ciel aperçu entre le dossier et l'assise d'une chaise donnait encore 4 % d'erreur.
 
