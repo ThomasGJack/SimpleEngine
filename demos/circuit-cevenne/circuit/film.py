@@ -102,6 +102,9 @@ try:
     entite = next(e for e in json.loads((JEU / "assets/scenes/course.sescene").read_text(encoding="utf8"))["entities"]
                   if "RaceGame" in e["components"])
     outil("set_component", id=entite["id"], component="RaceGame", value=entite["components"]["RaceGame"] | {"difficulty": "difficile"})
+    for _ in range(40):                                        # le menu peint les adversaires, un par image
+        outil("step", n=1)
+        time.sleep(.25)
     outil("race_control", action="start")
     outil("race_control", action="autopilot", on=True)
     fait, numero = 0, 0
