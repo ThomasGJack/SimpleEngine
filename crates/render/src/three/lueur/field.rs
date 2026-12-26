@@ -173,6 +173,84 @@ impl MeshField {
         };
         outside.max(d - outside) * self.voxel
     }
+
+    /// Mots pris dans le tampon du GPU.
+    pub(super) fn words(&self) -> usize {
+        self.data.len() + self.emission.len()
+    }
+
+    /// Même champ en voxels deux fois plus gros, soit huit fois moins de mots : chaque voxel lit
+    /// la distance en son centre, au coin commun de huit anciens.
+    #[must_use]
+    pub(super) fn coarser(&self) -> Self {
+        let dims = self.dims.map(|n| n.div_ceil(2));
+        let count = (dims[0] * dims[1] * dims[2]) as usize;
+        let mut data = Vec::with_capacity(count);
+        let mut emission = Vec::with_capacity(if self.emission.is_empty() { 0 } else { count });
+        for z in 0..dims[2] {
+            for y in 0..dims[1] {
+                for x in 0..dims[0] {
+                    let cells: [usize; 8] = std::array::from_fn(|i| {
+                        let at = |v: u32, axis: usize| {
+                            (2 * v + (i as u32 >> axis & 1)).min(self.dims[axis] - 1)
+                        };
+                        (at(x, 0) + self.dims[0] * (at(y, 1) + self.dims[1] * at(z, 2))) as usize
+                    });
+                    let codes = cells.map(|k| self.data[k] >> 24);
+                    let signed = codes.iter().all(|c| *c >= SIGNED_FROM);
+                    let distance = codes.map(|c| match c {
+                        c if c < SIGNED_FROM => c as f32 / DIST_STEPS_PER_VOXEL,
+                        c if signed => (c as f32 - SIGNED_ZERO) / SIGNED_STEPS,
+                        c => ((c as f32 - SIGNED_ZERO) / SIGNED_STEPS).abs(),
+                    });
+                    // Moyenne des huit, en nouveaux voxels.
+                    let d = distance.iter().sum::<f32>() / 16.0;
+                    let q = if signed {
+                        (d * SIGNED_STEPS + SIGNED_ZERO)
+                            .round()
+                            .clamp(SIGNED_FROM as f32, 255.0)
+                    } else {
+                        (d * DIST_STEPS_PER_VOXEL)
+                            .round()
+                            .clamp(0.0, (SIGNED_FROM - 1) as f32)
+                    };
+                    let nearest = (0..8)
+                        .min_by(|a, b| distance[*a].abs().total_cmp(&distance[*b].abs()))
+                        .map_or(cells[0], |i| cells[i]);
+                    data.push((self.data[nearest] & 0x00FF_FFFF) | ((q as u32) << 24));
+                    if let Some(light) = self.emission.get(nearest) {
+                        emission.push(*light);
+                    }
+                }
+            }
+        }
+        Self {
+            origin: self.origin,
+            voxel: self.voxel * 2.0,
+            dims,
+            data,
+            emission,
+            surface_voxels: self.surface_voxels.div_ceil(4),
+        }
+    }
+}
+
+/// Grossit les plus grands champs jusqu'à ce que tous tiennent dans `most` mots : une région de
+/// 4 km² a 64 morceaux de terrain de 4 Mo, plus que ce qu'une carte graphique lit d'un tenant.
+pub(super) fn fit(fields: &mut [&mut MeshField], most: usize) {
+    let mut total: usize = fields.iter().map(|f| f.words()).sum();
+    while total > most {
+        let Some(largest) = fields.iter_mut().max_by_key(|f| f.words()) else {
+            return;
+        };
+        let before = largest.words();
+        let smaller = largest.coarser();
+        if smaller.words() >= before {
+            return;
+        }
+        total = total - before + smaller.words();
+        **largest = smaller;
+    }
 }
 
 /// Voxelisation d'un modèle en cours.
@@ -682,6 +760,19 @@ mod tests {
         assert!(worst < 0.25 * field.voxel, "écart : {worst} m");
         // Aucun voxel du sol n'est resté dans l'ancien code, qui l'épaissit.
         assert!(field.data.iter().filter(|w| *w >> 24 == 0).count() < 200);
+
+        // Trop de terrains pour la carte : ils grossissent tour à tour, à la même hauteur.
+        let mut many = vec![field.clone(); 4];
+        let most = field.words() * 2;
+        fit(&mut many.iter_mut().collect::<Vec<_>>(), most);
+        assert!(many.iter().map(MeshField::words).sum::<usize>() <= most);
+        let coarse = many.iter().find(|f| f.voxel > field.voxel).unwrap();
+        assert_eq!(coarse.voxel, 2.0 * field.voxel);
+        for i in 0..200 {
+            let (x, z) = ((i * 37 % 480) as f32 - 240.0, (i * 91 % 480) as f32 - 240.0);
+            let on = coarse.distance(Vec3::new(x, height(x, z), z));
+            assert!(on < 0.75 * coarse.voxel, "({x}, {z}) à {on} m du sol");
+        }
     }
 
     #[test]
