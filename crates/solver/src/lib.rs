@@ -15,6 +15,7 @@ mod body;
 mod contact;
 mod joint;
 mod lanes;
+mod load;
 mod sparse;
 
 pub use body::{BodyInput, BodyOutput, Spin};
@@ -27,6 +28,7 @@ use contact::{Chunk, Pass};
 use glam::Quat;
 use joint::{Articulation, Beat, Phase};
 use lanes::Lane;
+use load::Loads;
 
 /// Réglages d'un tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,6 +58,7 @@ pub struct Group {
     /// Les articulations.
     pub joints: Vec<JointInput>,
     articulation: Articulation,
+    loads: Loads,
     motions: Vec<Motion>,
     ballast: Vec<Ballast>,
     chunks: Vec<Chunk>,
@@ -81,7 +84,8 @@ impl Group {
             linear: settings.max_linear,
             angular: settings.max_angular,
         };
-        if !self.joints.is_empty() {
+        self.loads.find(&self.bodies, &self.contacts, &self.chunks);
+        if !self.joints.is_empty() || !self.loads.list.is_empty() {
             return self.solve_joined(settings, &pass, limits);
         }
         for _ in 0..settings.substeps {
@@ -111,8 +115,10 @@ impl Group {
     fn solve_joined(&mut self, settings: &Settings, pass: &Pass, limits: Limits) {
         let Self {
             bodies,
+            contacts,
             joints,
             articulation,
+            loads,
             motions,
             ballast,
             chunks,
@@ -123,7 +129,7 @@ impl Group {
             max_push: f64::from(settings.max_push),
         };
         let rounds = if chunks.is_empty() { 1 } else { 2 };
-        articulation.prepare(bodies, joints);
+        articulation.prepare(bodies, joints, contacts, loads);
         for _ in 0..settings.substeps {
             // Les corps tournent sous leurs articulations : les appuis repartent de leurs propres
             // efforts, pas de la vitesse qu'ils avaient donnée.
@@ -135,19 +141,53 @@ impl Group {
                 chunk.warm(motions);
             }
             articulation.measure(bodies, joints, motions, beat, Phase::Move);
+            articulation.press(
+                contacts,
+                loads,
+                motions,
+                settings.softness,
+                beat,
+                Phase::Move,
+            );
             for _ in 0..rounds {
                 for chunk in chunks.iter_mut() {
                     chunk.solve::<true>(motions, pass);
                 }
-                articulation.solve(bodies, joints, motions, ballast, beat, Phase::Move);
+                articulation.solve(
+                    bodies,
+                    joints,
+                    motions,
+                    ballast,
+                    beat,
+                    Phase::Move,
+                    chunks,
+                    loads,
+                );
             }
             advance(motions, ballast, settings.substep, limits);
             articulation.measure(bodies, joints, motions, beat, Phase::Rest);
+            articulation.press(
+                contacts,
+                loads,
+                motions,
+                settings.softness,
+                beat,
+                Phase::Rest,
+            );
             for _ in 0..rounds {
                 for chunk in chunks.iter_mut() {
                     chunk.solve::<false>(motions, pass);
                 }
-                articulation.solve(bodies, joints, motions, ballast, beat, Phase::Rest);
+                articulation.solve(
+                    bodies,
+                    joints,
+                    motions,
+                    ballast,
+                    beat,
+                    Phase::Rest,
+                    chunks,
+                    loads,
+                );
             }
             chunks.iter_mut().for_each(Chunk::tally);
         }

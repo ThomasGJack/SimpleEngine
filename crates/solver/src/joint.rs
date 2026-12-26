@@ -6,6 +6,8 @@
 //! chaîne ne perd ni énergie ni moment cinétique avec le temps, sans itérations de plus.
 
 use crate::body::{Ballast, BodyInput, Motion, drift, inertia, row, vec};
+use crate::contact::{Chunk, ContactInput, Softness};
+use crate::load::Loads;
 use crate::sparse::{Sparse, Vec6, add_outer, dot};
 use glam::{DMat3, DQuat, DVec3};
 
@@ -72,12 +74,18 @@ enum Kind {
     Lock,
     Limit,
     Motor,
+    /// Point d'un appui chargé : l'axe est son numéro.
+    Contact,
 }
 
 /// Une équation : la vitesse relative le long d'un axe, et l'impulsion qui la tient.
 #[derive(Debug, Clone, Copy)]
 struct Row {
+    /// Articulation, ou charge pour un appui.
     joint: u32,
+    bodies: [u32; 2],
+    /// Leur place dans le système.
+    slots: [u32; 2],
     axis: u8,
     kind: Kind,
     /// Effort de l'axe sur chaque corps : force puis couple.
@@ -91,6 +99,9 @@ struct Row {
     slack: f64,
     impulse: f64,
     bounds: [f64; 2],
+    /// Vitesse qui reste à rendre, corps pris tels quels.
+    gap: f64,
+    /// L'effort suit la vitesse ; sinon il est à une de ses bornes.
     active: bool,
 }
 
@@ -100,6 +111,7 @@ struct Part {
     body: u32,
     inv_mass: DVec3,
     inv_inertia: DMat3,
+    inertia: DMat3,
 }
 
 /// Étape d'un sous-pas.
@@ -118,9 +130,13 @@ pub(crate) struct Articulation {
     /// Place de chaque corps du groupe dans le système.
     slots: Vec<u32>,
     rows: Vec<Row>,
+    /// Équations des articulations ; celles des appuis chargés suivent.
+    held: usize,
     system: Sparse,
     factored: bool,
     right: Vec<Vec6>,
+    /// Changement de vitesse cherché, par corps.
+    moved: Vec<Vec6>,
 }
 
 const NONE: u32 = u32::MAX;
@@ -128,6 +144,12 @@ const NONE: u32 = u32::MAX;
 /// Part de la masse déplacée laissée souple dans un axe rigide : assez pour que le système
 /// reste bien posé en double précision, trop peu pour se mesurer.
 const RIGID: f64 = 1e-9;
+
+/// Même chose pour un appui chargé : une pile d'une tonne s'enfonce de quelques microns.
+const PRESSED: f64 = 1e-6;
+
+/// Pas de la recherche des appuis qui portent ; quelques-uns suffisent.
+const STEPS: usize = 24;
 
 /// Corrections d'une étape : deux suffisent presque toujours, les butées qui s'ouvrent et les
 /// moteurs à bout de force en demandent plus.
@@ -190,7 +212,7 @@ impl Reading {
         match kind {
             Kind::Lock => 2.0 * x,
             Kind::Limit => 2.0 * x.atan2(self.turn.w),
-            Kind::Motor => 2.0 * x.clamp(-1.0, 1.0).asin(),
+            Kind::Motor | Kind::Contact => 2.0 * x.clamp(-1.0, 1.0).asin(),
         }
     }
 
@@ -235,6 +257,12 @@ fn angle_between(a: f64, b: f64) -> f64 {
 }
 
 impl Part {
+    fn momentum(&self, v: &Vec6) -> Vec6 {
+        let t = self.inertia * DVec3::new(v[3], v[4], v[5]);
+        let l = [0, 1, 2].map(|k| heavy(self.inv_mass[k]) * v[k]);
+        [l[0], l[1], l[2], t.x, t.y, t.z]
+    }
+
     fn mobility(&self, j: &Vec6) -> Vec6 {
         let l = self.inv_mass * DVec3::new(j[0], j[1], j[2]);
         let a = self.inv_inertia * DVec3::new(j[3], j[4], j[5]);
@@ -257,11 +285,24 @@ fn double(m: &Motion) -> (DVec3, DQuat) {
 
 impl Articulation {
     /// Prépare le système d'un tick.
-    pub fn prepare(&mut self, bodies: &[BodyInput], joints: &[JointInput]) {
+    pub fn prepare(
+        &mut self,
+        bodies: &[BodyInput],
+        joints: &[JointInput],
+        contacts: &[ContactInput],
+        loads: &Loads,
+    ) {
         self.slots.clear();
         self.slots.resize(bodies.len(), NONE);
         self.parts.clear();
-        for id in joints.iter().flat_map(|j| j.bodies) {
+        let pairs = || {
+            let loads = loads
+                .list
+                .iter()
+                .map(|l| contacts[l.contact as usize].bodies);
+            joints.iter().map(|j| j.bodies).chain(loads)
+        };
+        for id in pairs().flatten() {
             let b = &bodies[id as usize];
             let slot = &mut self.slots[id as usize];
             if *slot == NONE && (b.inv_mass != glam::Vec3::ZERO || b.inv_inertia != [0.0; 6]) {
@@ -270,12 +311,12 @@ impl Articulation {
                     body: id,
                     inv_mass: b.inv_mass.as_dvec3(),
                     inv_inertia: DMat3::ZERO,
+                    inertia: DMat3::ZERO,
                 });
             }
         }
-        let links: Vec<[u32; 2]> = joints
-            .iter()
-            .map(|j| j.bodies.map(|b| self.slots[b as usize]))
+        let links: Vec<[u32; 2]> = pairs()
+            .map(|p| p.map(|b| self.slots[b as usize]))
             .filter(|l| !l.contains(&NONE))
             .collect();
         self.system.shape(self.parts.len(), &links);
@@ -294,6 +335,7 @@ impl Articulation {
         for part in &mut self.parts {
             let id = part.body as usize;
             part.inv_inertia = inertia(&bodies[id], &motions[id]);
+            part.inertia = resistance(part.inv_inertia);
         }
         let fresh = phase == Phase::Move;
         if fresh {
@@ -323,7 +365,7 @@ impl Articulation {
                             dot(&part.mobility(&push[s]), &push[s])
                         })
                         .sum();
-                    let row = Row::new(joint, index, axis, kind, push, value, stiff, beat);
+                    let row = Row::new(joint, index, axis, kind, slots, push, value, stiff, beat);
                     if fresh {
                         self.rows.push(row);
                     } else {
@@ -349,9 +391,71 @@ impl Articulation {
                 }
             }
         }
+        self.held = n;
+    }
+
+    /// Ajoute les points des appuis chargés, là où sont les corps.
+    pub fn press(
+        &mut self,
+        contacts: &[ContactInput],
+        loads: &Loads,
+        motions: &[Motion],
+        softness: [Softness; 2],
+        beat: Beat,
+        phase: Phase,
+    ) {
+        self.rows.truncate(self.held);
+        for (index, load) in loads.list.iter().enumerate() {
+            let c = &contacts[load.contact as usize];
+            let n = c.normal.as_dvec3();
+            let rate = f64::from(softness[usize::from(c.anchored)].push);
+            let places = c.bodies.map(|id| double(&motions[id as usize]));
+            for (k, p) in c.points.iter().enumerate().take(usize::from(c.count)) {
+                let arms = p.arms.map(|a| a.as_dvec3());
+                let moved = [0, 1].map(|s| {
+                    let (shift, turn) = places[s];
+                    (shift + turn * arms[s] - arms[s]).dot(n)
+                });
+                let gap = f64::from(p.gap) + moved[0] - moved[1];
+                let on = |s: usize, sign: f64| {
+                    let t = arms[s].cross(n);
+                    [n.x, n.y, n.z, t.x, t.y, t.z].map(|v| v * sign)
+                };
+                let push = [on(0, 1.0), on(1, -1.0)];
+                let stiff: f64 = (0..2)
+                    .filter_map(|s| {
+                        let slot = self.slots[c.bodies[s] as usize];
+                        let part = self.parts.get(slot as usize)?;
+                        Some(dot(&part.mobility(&push[s]), &push[s]))
+                    })
+                    .sum();
+                let back = if phase == Phase::Move {
+                    (gap * rate).min(0.0).max(-beat.max_push)
+                } else {
+                    0.0
+                };
+                self.rows.push(Row {
+                    joint: index as u32,
+                    bodies: c.bodies,
+                    slots: c.bodies.map(|id| self.slots[id as usize]),
+                    gap: 0.0,
+                    axis: k as u8,
+                    kind: Kind::Contact,
+                    push,
+                    exact: false,
+                    goal: 0.0,
+                    bias: gap.max(0.0) / beat.h + back,
+                    slack: stiff.max(1e-12) * PRESSED,
+                    impulse: 0.0,
+                    bounds: [0.0, f64::INFINITY],
+                    active: false,
+                });
+            }
+        }
     }
 
     /// Trouve les impulsions qui ferment toutes les équations à la fois.
+    #[allow(clippy::too_many_arguments)]
     pub fn solve(
         &mut self,
         bodies: &[BodyInput],
@@ -360,14 +464,19 @@ impl Articulation {
         ballast: &[Ballast],
         beat: Beat,
         phase: Phase,
+        chunks: &mut [Chunk],
+        loads: &Loads,
     ) {
+        for r in &mut self.rows[self.held..] {
+            let at = loads.list[r.joint as usize];
+            r.impulse = f64::from(chunks[at.chunk as usize].load(r.axis, at.lane));
+        }
         for _ in 0..ROUNDS {
-            let (mut worst, mut changed) = (0.0f64, false);
+            let mut worst = 0.0f64;
             let mut readings: Option<(u32, Reading)> = None;
-            let mut gaps = Vec::with_capacity(self.rows.len());
             for r in &mut self.rows {
-                let joint = &joints[r.joint as usize];
                 let gap = if r.exact && phase == Phase::Move {
+                    let joint = &joints[r.joint as usize];
                     if readings.as_ref().is_none_or(|(j, _)| *j != r.joint) {
                         let places = joint.bodies.map(|id| {
                             let i = id as usize;
@@ -393,7 +502,7 @@ impl Articulation {
                     off / beat.h
                 } else {
                     let speed: f64 = (0..2)
-                        .map(|s| dot(&r.push[s], &speed(motions, joint.bodies[s])))
+                        .map(|s| dot(&r.push[s], &speed(motions, r.bodies[s])))
                         .sum();
                     speed
                         + if r.exact {
@@ -402,77 +511,133 @@ impl Articulation {
                             r.bias + r.slack * r.impulse
                         }
                 };
-                // Une équation à bout de force, ou une butée libre, ne revient que si elle
-                // tire dans le bon sens.
-                let stuck = (r.impulse >= r.bounds[1] && gap <= 0.0)
-                    || (r.impulse <= r.bounds[0] && gap >= 0.0);
-                if r.active == stuck {
-                    r.active = !stuck;
-                    changed = true;
-                }
-                if r.active {
-                    worst = worst.max(gap.abs());
-                }
-                gaps.push(gap);
+                worst = worst.max((r.answer(gap) - r.impulse).abs() * r.slack);
+                r.gap = gap;
             }
             if worst < CLOSED {
                 break;
             }
-            if changed || !self.factored {
-                self.assemble(joints);
-            }
-            self.right.clear();
-            self.right.resize(self.parts.len(), [0.0; 6]);
-            for (r, gap) in self.rows.iter().zip(&gaps).filter(|(r, _)| r.active) {
-                for (s, id) in joints[r.joint as usize].bodies.into_iter().enumerate() {
-                    if let Some(x) = self.right.get_mut(self.slots[id as usize] as usize) {
-                        for (x, p) in x.iter_mut().zip(&r.push[s]) {
-                            *x -= p * gap / r.slack;
-                        }
-                    }
-                }
-            }
-            self.system.solve(&mut self.right);
-            for (r, gap) in self.rows.iter_mut().zip(&gaps) {
-                if !r.active {
-                    continue;
-                }
-                let ids = joints[r.joint as usize].bodies;
-                let slots = ids.map(|id| self.slots[id as usize]);
-                let moved: f64 = (0..2)
-                    .filter_map(|s| Some(dot(&r.push[s], self.right.get(slots[s] as usize)?)))
-                    .sum();
-                let wanted = r.impulse - (gap + moved) / r.slack;
-                let impulse = wanted.clamp(r.bounds[0], r.bounds[1]);
+            self.settle();
+            for r in &mut self.rows {
+                let gap = r.gap + along(r, &self.moved);
+                let impulse = r.answer(gap);
                 let d = impulse - r.impulse;
                 r.impulse = impulse;
                 for s in 0..2 {
-                    if let Some(part) = self.parts.get(slots[s] as usize) {
+                    if let Some(part) = self.parts.get(r.slots[s] as usize) {
                         let [x, y, z, a, b, c] = part.mobility(&r.push[s]).map(|v| (v * d) as f32);
-                        let m = &mut motions[ids[s] as usize];
+                        let m = &mut motions[r.bodies[s] as usize];
                         m.linear += row(glam::Vec3::new(x, y, z));
                         m.angular += row(glam::Vec3::new(a, b, c));
                     }
                 }
             }
         }
+        self.hand_back(chunks, loads);
     }
 
-    fn assemble(&mut self, joints: &[JointInput]) {
+    /// Trouve le changement de vitesse des corps où chaque effort répond à la vitesse qu'il
+    /// laisse, dans ses bornes. C'est le minimum d'une énergie convexe : chaque pas la fait
+    /// baisser, quels que soient les appuis qui s'ouvrent ou se ferment en route.
+    fn settle(&mut self) {
+        self.moved.clear();
+        self.moved.resize(self.parts.len(), [0.0; 6]);
+        for _ in 0..STEPS {
+            // La pente : ce qui manque pour que la quantité de mouvement soit juste.
+            let mut right = std::mem::take(&mut self.right);
+            right.clear();
+            right.extend(self.parts.iter().zip(&self.moved).map(|(part, v)| {
+                let push = part.momentum(v);
+                push.map(|x| -x)
+            }));
+            let mut same = self.factored;
+            for i in 0..self.rows.len() {
+                let gap = self.rows[i].gap + along(&self.rows[i], &self.moved);
+                let r = &mut self.rows[i];
+                let (answer, free) = (r.answer(gap), r.free(gap));
+                same &= free == r.active;
+                r.active = free;
+                for s in 0..2 {
+                    if let Some(x) = right.get_mut(r.slots[s] as usize) {
+                        for (x, p) in x.iter_mut().zip(&r.push[s]) {
+                            *x += p * (answer - r.impulse);
+                        }
+                    }
+                }
+            }
+            if !same {
+                self.assemble();
+            }
+            self.system.solve(&mut right);
+            let step = self.stride(&right);
+            let mut size = 0.0f64;
+            for (v, d) in self.moved.iter_mut().zip(&right) {
+                for (v, d) in v.iter_mut().zip(d) {
+                    *v += d * step;
+                    size = size.max(d.abs());
+                }
+            }
+            self.right = right;
+            // Aucune équation n'a changé de camp : le système linéaire disait vrai.
+            let settled = self.rows.iter().all(|r| {
+                let gap = r.gap + along(r, &self.moved);
+                r.free(gap) == r.active
+            });
+            if (settled && step == 1.0) || size < 1e-12 {
+                break;
+            }
+        }
+    }
+
+    /// Longueur du pas : là où l'énergie est au plus bas le long de `way`.
+    fn stride(&self, way: &[Vec6]) -> f64 {
+        let lines: Vec<[f64; 2]> = (self.rows.iter())
+            .map(|r| [r.gap + along(r, &self.moved), along(r, way)])
+            .collect();
+        let (mut start, mut rise) = (0.0, 0.0);
+        for ((part, v), d) in self.parts.iter().zip(&self.moved).zip(way) {
+            start += dot(&part.momentum(v), d);
+            rise += dot(&part.momentum(d), d);
+        }
+        let slope = |t: f64| {
+            let pushed: f64 = (self.rows.iter().zip(&lines))
+                .map(|(r, [gap, speed])| (r.answer(gap + speed * t) - r.impulse) * speed)
+                .sum();
+            start + rise * t - pushed
+        };
+        // La pente monte toujours le long du pas.
+        let scale = slope(0.0).abs();
+        if slope(1.0) <= 1e-6 * scale {
+            return 1.0;
+        }
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..40 {
+            let middle = 0.5 * (low + high);
+            if slope(middle) > 0.0 {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        0.5 * (low + high)
+    }
+
+    /// Rend aux appuis la poussée trouvée ici : leur frottement en dépend.
+    fn hand_back(&self, chunks: &mut [Chunk], loads: &Loads) {
+        for r in &self.rows[self.held..] {
+            let at = loads.list[r.joint as usize];
+            chunks[at.chunk as usize].set_load(r.axis, at.lane, r.impulse as f32);
+        }
+    }
+
+    fn assemble(&mut self) {
         self.system.clear();
         for (i, part) in self.parts.iter().enumerate() {
             let m = self.system.diagonal(i as u32);
             for k in 0..3 {
                 m[k][k] = heavy(part.inv_mass[k]);
             }
-            let ii = part.inv_inertia;
-            let size = ii.x_axis.x + ii.y_axis.y + ii.z_axis.z;
-            let turn = if size > 0.0 {
-                // Un axe de rotation bloqué laisse la matrice sans inverse.
-                (ii + DMat3::from_diagonal(DVec3::splat(size * 1e-12))).inverse()
-            } else {
-                DMat3::from_diagonal(DVec3::splat(heavy(0.0)))
-            };
+            let turn = part.inertia;
             for r in 0..3 {
                 for c in 0..3 {
                     m[r + 3][c + 3] = turn.col(c)[r];
@@ -480,9 +645,7 @@ impl Articulation {
             }
         }
         for r in self.rows.iter().filter(|r| r.active) {
-            let slots = joints[r.joint as usize]
-                .bodies
-                .map(|id| self.slots[id as usize]);
+            let slots = r.slots;
             let weight = 1.0 / r.slack;
             for s in 0..2 {
                 if slots[s] != NONE {
@@ -512,6 +675,7 @@ impl Articulation {
                 Kind::Lock => &mut o.locks,
                 Kind::Limit => &mut o.limits,
                 Kind::Motor => &mut o.motors,
+                Kind::Contact => continue,
             };
             list[usize::from(r.axis)] = r.impulse;
         }
@@ -524,6 +688,23 @@ fn heavy(inverse: f64) -> f64 {
     if inverse > 0.0 { 1.0 / inverse } else { 1e18 }
 }
 
+/// Vitesse le long d'une équation.
+fn along(r: &Row, motion: &[Vec6]) -> f64 {
+    (0..2)
+        .filter_map(|s| Some(dot(&r.push[s], motion.get(r.slots[s] as usize)?)))
+        .sum()
+}
+
+/// Inertie d'un corps ; un axe bloqué est hors d'atteinte.
+fn resistance(inverse: DMat3) -> DMat3 {
+    let size = inverse.x_axis.x + inverse.y_axis.y + inverse.z_axis.z;
+    if size > 0.0 {
+        (inverse + DMat3::from_diagonal(DVec3::splat(size * 1e-12))).inverse()
+    } else {
+        DMat3::from_diagonal(DVec3::splat(heavy(0.0)))
+    }
+}
+
 fn speed(motions: &[Motion], id: u32) -> Vec6 {
     let m = &motions[id as usize];
     let (l, a) = (vec(m.linear), vec(m.angular));
@@ -531,12 +712,23 @@ fn speed(motions: &[Motion], id: u32) -> Vec6 {
 }
 
 impl Row {
+    /// Impulsion que l'équation oppose à l'écart de vitesse `gap`.
+    fn answer(&self, gap: f64) -> f64 {
+        (self.impulse - gap / self.slack).clamp(self.bounds[0], self.bounds[1])
+    }
+
+    fn free(&self, gap: f64) -> bool {
+        let wanted = self.impulse - gap / self.slack;
+        wanted > self.bounds[0] && wanted < self.bounds[1]
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn new(
         joint: &JointInput,
         index: usize,
         axis: usize,
         kind: Kind,
+        slots: [u32; 2],
         push: [Vec6; 2],
         value: f64,
         stiff: f64,
@@ -546,6 +738,8 @@ impl Row {
         let rigid = joint.push * beat.h > 0.99;
         let mut row = Self {
             joint: index as u32,
+            bodies: joint.bodies,
+            slots,
             axis: axis as u8,
             kind,
             push,
@@ -555,6 +749,7 @@ impl Row {
             slack: stiff * if rigid { RIGID } else { joint.give.max(RIGID) },
             impulse: 0.0,
             bounds: [f64::NEG_INFINITY, f64::INFINITY],
+            gap: 0.0,
             active: true,
         };
         let rule = &joint.axes[axis];

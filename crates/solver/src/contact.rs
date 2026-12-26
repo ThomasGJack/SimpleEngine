@@ -247,6 +247,24 @@ impl Chunk {
         chunk
     }
 
+    /// Nombre d'appuis tenus.
+    pub fn lanes(&self) -> u8 {
+        self.lanes
+    }
+
+    /// Poussée d'un point.
+    pub fn load(&self, point: u8, lane: u8) -> f32 {
+        self.points[usize::from(point)].load.to_array()[usize::from(lane)]
+    }
+
+    /// Impose la poussée d'un point, déjà rendue aux corps.
+    pub fn set_load(&mut self, point: u8, lane: u8, value: f32) {
+        let p = &mut self.points[usize::from(point)];
+        let mut loads = p.load.to_array();
+        loads[usize::from(lane)] = value;
+        p.load = Lane::from_array(loads);
+    }
+
     /// Ajoute aux corps ce que l'appui portait déjà.
     pub fn warm(&self, motions: &mut [Motion]) {
         let [mut v1, mut w1] = velocities(motions, self.bodies[0]);

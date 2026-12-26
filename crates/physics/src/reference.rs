@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::physics3d::{from_v, single};
 use crate::{
     BodyKind, Collider3d, ColliderShape3d, Physics3d, Physics3dConfig, PhysicsDriver, RigidBody3d,
+    SolverKind,
 };
 
 /// Durée d'un tick du moteur (s).
@@ -32,6 +33,9 @@ pub const SCENES: [&str; 7] = [
     "stack",
     "articulated",
 ];
+
+/// Scène que seul le solveur maison tient : elle ne fait partie de « all » qu'avec lui.
+pub const HEAVY_LOAD: &str = "heavy_load";
 
 /// Matières du banc : à tirer de la bibliothèque de matériaux.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -139,12 +143,17 @@ pub fn run(
         "collision" => Some(collision(matter, config)),
         "stack" => Some(stack(matter, config)),
         "articulated" => Some(articulated(matter, config)),
+        HEAVY_LOAD => Some(heavy_load(matter, config)),
         _ => None,
     };
     if scene == "all" {
         // Scènes indépendantes : une par cœur.
+        let mut scenes = SCENES.to_vec();
+        if config.solver == SolverKind::Simple {
+            scenes.push(HEAVY_LOAD);
+        }
         return Ok(
-            se_core::par_map(&SCENES, 1, |_, s| one(s).unwrap_or_default())
+            se_core::par_map(&scenes, 1, |_, s| one(s).unwrap_or_default())
                 .into_iter()
                 .flatten()
                 .collect(),
@@ -152,7 +161,7 @@ pub fn run(
     }
     one(scene).ok_or_else(|| {
         format!(
-            "scène « {scene} » inconnue ; scènes du banc : all, {}",
+            "scène « {scene} » inconnue ; scènes du banc : all, {}, {HEAVY_LOAD}",
             SCENES.join(", ")
         )
     })
@@ -567,6 +576,66 @@ fn collision(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measure>
             kinetic(v1, v2),
             kinetic(want1, want2),
             2.0,
+        ),
+    ]
+}
+
+/// Un bloc d'une tonne posé sur cinq caisses d'un kilo : rien ne bouge ni ne s'enfonce.
+fn heavy_load(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measure> {
+    const SIDE: f32 = 0.5;
+    const LIGHT: usize = 5;
+    let config = Physics3dConfig {
+        sleep: false,
+        ..*config
+    };
+    let mut b = Bench::new(&config, down());
+    b.body(
+        Transform3d::from_xyz(0.0, -0.5, 0.0),
+        RigidBody3d::new(BodyKind::Fixed),
+        Bench::collider(
+            matter,
+            ColliderShape3d::Box {
+                half_extents: Vec3::new(10.0, 0.5, 10.0),
+            },
+        ),
+    );
+    let weighing = |side: f32, mass: f32| Collider3d {
+        density: mass / side.powi(3),
+        ..Bench::collider(matter, cube(side))
+    };
+    let mut stack: Vec<Entity> = (0..LIGHT)
+        .map(|i| {
+            let at = Vec3::Y * SIDE * (i as f32 + 0.5);
+            b.ball(at, Vec3::ZERO, weighing(SIDE, 1.0))
+        })
+        .collect();
+    let top = Vec3::Y * (SIDE * LIGHT as f32 + 0.5);
+    stack.push(b.ball(top, Vec3::ZERO, weighing(1.0, 1000.0)));
+    let start: Vec<Vec3> = stack.iter().map(|e| b.position(*e)).collect();
+    let (mut moved, mut sunk) = (0.0f32, 0.0f32);
+    for _ in 0..1200 {
+        b.tick();
+        let mut below = 0.0;
+        for (i, (e, at)) in stack.iter().zip(&start).enumerate() {
+            let now = b.position(*e);
+            moved = moved.max(now.distance(*at));
+            let half = if i < LIGHT { SIDE * 0.5 } else { 0.5 };
+            sunk = sunk.max(below + half - now.y);
+            below = now.y + half;
+        }
+    }
+    vec![
+        Measure::absolute(
+            (HEAVY_LOAD, "déplacement en 60 s", "m"),
+            f64::from(moved),
+            0.0,
+            0.005,
+        ),
+        Measure::absolute(
+            (HEAVY_LOAD, "pénétration", "m"),
+            f64::from(sunk),
+            0.0,
+            0.005,
         ),
     ]
 }
