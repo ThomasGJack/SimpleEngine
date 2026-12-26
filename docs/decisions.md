@@ -3046,3 +3046,25 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
 
 **Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.
+
+## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Têtes et yeux | Refaits depuis le corps de base de MakeHuman (CC0) ; noms des pièces, armature et expressions gardés | Les anciennes têtes étaient des ellipsoïdes : aucune loi de la peau ne s'y voyait. Les personnages déjà créés s'ouvrent sans changement. Aucune photo de personne n'a servi |
+| Étalement sous la peau | Profil de Burley avec les distances mesurées par Weyrich, appliqué à l'écran sur la lumière directe seule | Une passe qui n'existe que devant un visage proche : une scène sans gros plan ne paie rien |
+| Image de référence | Marche au hasard dans la peau, sans approximation | Il faut un juge plus exact que ce qu'il juge |
+| Couleur d'une seule diffusion | Courbe recalée sur la solution exacte de Chandrasekhar, à moins de 1 % | La formule publiée la plus courante éclaircissait les peaux foncées de 4 % |
+| Joues, tempes, nez | Lumière corrigée par la courbure moyenne de la peau, gardée dans chaque sommet | Une bosse perd de la lumière par ses côtés, un creux en reçoit. Sans cela, l'écart dépassait 5 % sur les peaux foncées |
+| Peau trop claire | Une couleur de peau plus claire que toute peau mesurée est ramenée au bord des peaux possibles | Une couleur choisie à la main donnait un visage de craie. Les matières qui ne sont pas de la peau gardent leur couleur |
+| Ombre des lampes sur un visage | Le rayon part vers la lampe, au lieu de s'écarter de la surface | Le nez perdait le bord de son ombre |
+| Cheveux | Fibre de Marschner ; la lumière qui les traverse est atténuée par le nombre réel de mèches croisées | Une coiffure crépue ou rase n'a pas la même densité qu'une coiffure longue |
+| Finesse des mèches | Trois niveaux, à 3 et 10 m ; au loin, les chevelures semblables sont partagées | Le volume et la couleur restent les mêmes : le passage ne se voit pas |
+| Pendant que les mèches poussent | La pièce « cheveux » du catalogue reste à l'écran | Personne n'attend et personne n'apparaît chauve |
+| Pupille | Watson et Yellott, sur la lumière que reçoit le visage, sans attendre la carte graphique ; mise à jour à moins de 10 m | Au loin, elle ne se voit pas |
+| « Sans chapeau », « sans barbe » | Retirés après le tirage au sort | La phrase a toujours le dernier mot |
+| Réseau | Protocole 33 (31 : phase 183, 32 : phase 189) | Un client d'avant n'a pas les nouvelles pièces |
+
+**Mesuré.** Écart moyen entre le jeu et l'image de référence, par blocs de 10 pixels, sur un visage clair, moyen et foncé : soleil 2,5, 2,5 et 3,5 % ; ombre 3,1, 3,2 et 3,9 % ; lampe 4,2, 3,9 et 4,9 % ; contre-jour 3,4, 3,7 et 4,9 %. Toutes les lignes sont dans `88_visage.seref`.
+
+**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.

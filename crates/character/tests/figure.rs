@@ -173,6 +173,19 @@ fn visage_curseurs_et_melanges() {
 }
 
 #[test]
+fn what_a_sentence_refuses_is_taken_off() {
+    let catalog = catalog();
+    let text = "homme de 40 ans, sans chapeau, sans barbe, sans cape";
+    for seed in 0..40 {
+        let (fig, report) = Figure::from_description(text, seed, &catalog);
+        assert!(!fig.outfit.contains_key("chapeau"), "{seed}");
+        assert!(!fig.outfit.contains_key("cape"), "{seed}");
+        assert_eq!(fig.hair.barbe, "aucune", "{seed}");
+        assert!(report.ignored.is_empty(), "{:?}", report.ignored);
+    }
+}
+
+#[test]
 fn lod_meches_et_peau() {
     let catalog = catalog();
     let (fig, _) = Figure::from_description("une femme aux cheveux longs", 1, &catalog);

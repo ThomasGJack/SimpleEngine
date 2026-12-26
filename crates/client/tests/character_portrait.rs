@@ -65,7 +65,7 @@ fn a_sentence_becomes_a_portrait_compared_with_the_reference() {
     let made = ia
         .call(
             "figure_create",
-            json!({ "description": "femme noire aux longs cheveux bouclés", "seed": 5 }),
+            json!({ "description": "femme noire aux longs cheveux bouclés, sans chapeau", "seed": 5 }),
         )
         .unwrap();
     let id = table(&made)["id"].clone();

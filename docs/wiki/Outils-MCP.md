@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 786 outils, en 74 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 787 outils, en 74 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -913,6 +913,7 @@ Elle est produite à partir du moteur : 786 outils, en 74 groupes. La colonne «
 |---|---|---|
 | `character_create` | scenes | Crée un personnage (entité avec Character + Transform3d) |
 | `character_list_parts` | read | Liste les pièces de personnage par emplacement (corps, tete, yeux obligatoires ; cheveux, haut, bas, chaussures, chapeau, cape), leurs blend shapes, les clés de couleur et les bornes des proportions |
+| `character_portrait` | read | Portrait d'un personnage dessiné par le jeu et par l'image de référence, côte à côte, avec l'écart zone par zone ; `light` : contre-jour, soleil, ombre ou lampe |
 | `character_preview` | read | Image PNG d'un personnage seul, de face (`id` d'une entité ou `path` d'un .secharacter), pour vérifier le résultat |
 | `character_randomize` | scenes | Tire au hasard un personnage existant avec `seed` |
 | `character_save` | scenes | Sauvegarde un personnage dans un fichier .secharacter (JSON versionné, relatif aux assets, ex. "characters/pnj/alix.secharacter") |

@@ -670,6 +670,13 @@ impl Figure {
             }
             let b = base(w);
             let next = words.get(i + 1).map(|n| base(n)).unwrap_or_default();
+            if w == "sans"
+                && let Some(effect) = fig.go_without(&next)
+            {
+                report.understood.push(effect);
+                i += 2;
+                continue;
+            }
             if let Some(effect) = fig.apply_word(&b, &next, &mut ctx, &mut rng, catalog) {
                 report.understood.push(format!("{w} : {effect}"));
             } else if !is_stopword(&b) && w.parse::<u32>().is_err() {
@@ -678,6 +685,25 @@ impl Figure {
             i += 1;
         }
         (fig, report)
+    }
+
+    /// « sans chapeau », « sans barbe » : retire ce que le tirage avait pu mettre.
+    fn go_without(&mut self, w: &str) -> Option<String> {
+        match w {
+            "chapeau" | "bonnet" | "casquette" => {
+                self.outfit.remove("chapeau");
+                self.outfit_colors.remove("chapeau");
+            }
+            "cape" => {
+                self.outfit.remove("cape");
+                self.outfit_colors.remove("cape");
+            }
+            "barbe" | "moustache" | "bouc" => self.hair.barbe = no_beard(),
+            "maquillage" => self.skin.maquillage = Makeup::default(),
+            "cheveu" | "cheveux" => self.hair.style = "chauve".to_owned(),
+            _ => return None,
+        }
+        Some(format!("sans {w}"))
     }
 
     #[allow(clippy::too_many_lines)]

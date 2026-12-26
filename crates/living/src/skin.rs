@@ -270,6 +270,15 @@ pub fn tone(melanin: f32, blood: f32) -> [f32; 3] {
     .map(|c| c.clamp(0.002, 0.95))
 }
 
+/// Ce qu'une peau courbée renvoie de plus qu'une peau plate de même matière : sur une bosse de
+/// courbure moyenne `bend` (1/m, inverse du rayon d'une boule), la lumière ressort plus vite ; dans
+/// un creux, elle repart dans la chair. Même loi que `living_bent` (`living.wgsl`).
+#[must_use]
+pub fn bent_gain(bend: f32, spread: f32, albedo: f32) -> f32 {
+    let x = (bend * spread).clamp(-0.3, 0.3);
+    1.0 + 1.35 * (1.0 - albedo) * x * (1.0 + x)
+}
+
 /// Teinte de peau `color` (RVB linéaire) ramenée à ce qu'une vraie peau renvoie : une couleur choisie
 /// à l'œil pour paraître claire vaut souvent la neige, alors que la peau la plus claire renvoie la
 /// moitié de la lumière (mesures de Jensen et coll.). La nuance ne change pas, les teintes foncées
@@ -319,6 +328,56 @@ pub fn composition(color: [f32; 3]) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Part de la lumière qui ressort d'une boule de rayon `radius` éclairée en un point, par une
+    /// marche au hasard.
+    fn ball(albedo: f32, radius: f32, count: u32) -> f32 {
+        let alpha = single_albedo(albedo);
+        let path = free_path(alpha);
+        let mut state = 0x9e37_79b9_u32;
+        let mut rand = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as f32 / u32::MAX as f32
+        };
+        let mut back = 0.0;
+        for _ in 0..count {
+            let (s, a) = (rand().sqrt(), std::f32::consts::TAU * rand());
+            let mut p = [0.0, 0.0, radius];
+            let mut d = [s * a.cos(), s * a.sin(), -(1.0 - s * s).sqrt()];
+            let mut weight = 1.0;
+            while weight > 1e-3 {
+                let step = -path * (1.0 - rand()).max(1e-9).ln();
+                let b: f32 = (0..3).map(|k| p[k] * d[k]).sum();
+                let c = p.iter().map(|v| v * v).sum::<f32>() - radius * radius;
+                if step >= -b + (b * b - c).max(0.0).sqrt() {
+                    back += weight;
+                    break;
+                }
+                p = [0, 1, 2].map(|k| p[k] + d[k] * step);
+                weight *= alpha;
+                let (z, a) = (2.0 * rand() - 1.0, std::f32::consts::TAU * rand());
+                let r = (1.0 - z * z).sqrt();
+                d = [r * a.cos(), r * a.sin(), z];
+            }
+        }
+        back / count as f32
+    }
+
+    #[test]
+    fn une_bosse_rend_plus_de_lumiere_qu_une_joue_plate() {
+        for albedo in [0.1, 0.3, 0.6] {
+            for radius in [8.0, 16.0] {
+                let real = ball(albedo, radius, 400_000) / albedo;
+                let law = bent_gain(1.0 / radius, 1.0, albedo);
+                assert!(
+                    (law / real - 1.0).abs() < 0.05,
+                    "albédo {albedo}, rayon {radius} : {law} au lieu de {real}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn aucune_peau_n_est_plus_claire_que_la_plus_claire_des_vraies() {

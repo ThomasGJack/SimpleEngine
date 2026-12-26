@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Une peau, des yeux et des cheveux calculés.** La lumière entre dans la peau et ressort plus loin, surtout dans le rouge : les oreilles rougissent à contre-jour, le bord d'une ombre reste doux. La cornée est bombée, la pupille suit la lumière, et chaque chevelure est faite de mèches qui brillent, laissent passer le jour et font de l'ombre sur le front. Tous les personnages en profitent sans réglage, ceux déjà créés compris, et toutes les couleurs de peau sont jugées avec la même mesure.
+- **« Fais son portrait à contre-jour et compare-le à la référence ».** L'outil `character_portrait` rend l'image du jeu, l'image de référence et l'écart zone par zone, sous quatre lumières.
+- **Teint par la mélanine et le sang**, peau grasse, sueur, rousseurs, barbe rasée : un mot dans la phrase ou un curseur suffit. « Sans chapeau » et « sans barbe » sont compris.
 - **Une pluie comme dehors.** Les gouttes ont la taille et la vitesse mesurées pour leur intensité, et le vent les penche. Le sol s'assombrit selon sa matière, l'eau rejoint les creux du décor, des ronds s'y forment, puis la route sèche par les bords et sous le passage des roues. L'eau coule sur les murs et perle sur les vitres, qui s'embuent par temps froid.
 - **« Fais pleuvoir ».** L'outil `make_it_rain`, ou les boutons **Faire pleuvoir** et **Faire venir un orage** de l'inspecteur, jouent toute la scène : tonnerre au loin, vent qui se lève, pluie, éclaircie, route qui sèche. Rien à régler.
 - **Des voitures sur l'eau.** Hauteur d'eau, sculptures et pression décident ensemble de l'adhérence de chaque roue. Les roues lèvent des gerbes et de la brume, et les essuie-glaces, automatiques par défaut, nettoient vraiment le pare-brise.

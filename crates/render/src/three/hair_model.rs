@@ -240,9 +240,10 @@ mod tests {
         };
         let full = area(&hair.model.meshes[0]);
         assert_eq!(hair.levels.len(), LEVELS.len());
+        // Des rubans plus rares se cachent moins entre eux : il en faut moins pour couvrir autant.
         for level in &hair.levels {
             let ratio = area(&level.meshes[0]) / full;
-            assert!((0.45..0.95).contains(&ratio), "surface × {ratio}");
+            assert!((0.3..0.95).contains(&ratio), "surface × {ratio}");
         }
         let triangles = |m: &MeshData| m.indices.len() / 3;
         assert!(triangles(&hair.levels[3].meshes[0]) < 1_500);
