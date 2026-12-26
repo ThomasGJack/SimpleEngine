@@ -22,6 +22,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Forêts et prairies plus rapides, même image.** Une feuille cachée par une autre n'est plus éclairée, et l'herbe hors du champ n'est plus calculée. Sur le lac de montagne, la passe des objets prend quatre fois moins de temps en rendu logiciel.
 - **Les pieds des grands décors ne sont plus dans le noir.** Un terrain ou un village fait d'un seul grand modèle éteignait la lumière du ciel sur tout ce qu'il porte. La lumière indirecte voit maintenant sa vraie hauteur.
 - **Un monde de référence pour juger le rendu.** `demos/lac-de-montagne` : un village au bord d'un lac au coucher du soleil, 119 lampes, 10 000 arbres, des montagnes et un ciel vivant, filmés par un travelling toujours identique. `banc_jeu --cine` suit ce trajet, mesure chaque passe et enregistre les images à comparer.
+- **De vrais vêtements, d'un seul nom.** « Mets-lui un t-shirt ample et une veste, et fais-le courir » suffit : dix vêtements (short, pantalon, jupe, t-shirt, chemise, robe, pull, veste, blouson, cape) sont taillés sur le corps du personnage, tombent, flottent à la course et au vent, et suivent la peau sans la traverser. Outils `clothes_dress`, `clothes_remove`, `clothes_state`, `clothes_catalog`, module Luau `clothes`, section « Vêtements » de l'éditeur avec essayage à l'arrêt, en marche et en course.
+- **Six étoffes aux grandeurs réelles** : jersey, toile, polyester, laine, cuir et soie, avec leur masse, leur raideur à l'étirement et au pliage. Tout se règle.
+- **Les vêtements d'un personnage arrêté se posent et ne coûtent plus rien**, puis repartent au premier mouvement. Une foule habillée s'allège d'elle-même : les personnages proches gardent un tissu fin, les plus lointains un tissu plus simple.
+- **Un vêtement sent la vitesse de celui qui le porte.** Courir dans l'air calme ou sur place face au vent gonfle le t-shirt de la même façon.
 - **Des chocs de voiture comme en vrai (phase 187).** Contre un mur à 50 km/h, une voiture du catalogue freine, rebondit et se plie comme de vraies voitures d'essai, sans réglage : l'avant s'écrase, l'habitacle tient, l'arrière reste droit. Citadine, berline et utilitaire réagissent selon leur masse et la longueur de leur avant (`front_length`). La tôle se plie peu à peu à l'écran, même entre deux pas du jeu.
 - **Une boîte noire dans chaque voiture** : décélération, vitesse, force, enfoncement et énergie de ses quatre derniers chocs, avec leurs courbes. Outil MCP `vehicle_black_box`, `vehicle.black_box` en Luau, atelier de l'éditeur.
 - **« Lance cette voiture contre un mur à 50 km/h »** : `trial` de `vehicle_crash` joue un essai normalisé et rend le tableau face aux vrais essais, avec une image. Trois scènes au ralenti dans `demos/voiture-reference`, et vingt et une lignes au tableau de fidélité.
@@ -103,6 +107,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.
+- **Les corps du catalogue suivent mieux leurs os** : les flancs ne partent plus avec les bras, ni les cuisses avec le bassin.
 - **Une ville vivante demande environ un quart de temps de calcul en moins au serveur.** Piétons, circulation et envoi aux joueurs ne refont plus le travail qui ne change rien. Le résultat est identique.
 - **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
 - **Cent voitures réalistes se calculent plus de trois fois plus vite**, même avec tous les cœurs du processeur : 0,12 ms par tick au lieu de 0,41 sur un Ryzen 7 9800X3D. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne coûte presque plus rien.
@@ -121,6 +127,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Décollage d'un vaisseau en ligne.** À l'écran du pilote, la navette sautait parfois d'un mètre puis revenait au sol avant de partir : sa trajectoire était prolongée avant l'heure du départ.
 - **La pluie assombrit vraiment le jour.** À l'échelle réelle de lumière, un ciel de pluie laissait passer presque la moitié du soleil ; il en laisse 16 %, comme mesuré.
+- **Le personnage par défaut ne saute plus de trois centimètres à chaque boucle** de marche ou de recul : la première image du clip gardait la hauteur du bassin du clip précédent.
 - **Des foules qui se laissent passer.** Une personne arrêtée au milieu d'une rue s'écarte dès qu'elle voit arriver quelqu'un de bloqué, et ses voisins avec elle. Sur mille piétons qui se croisent et restent à leur arrivée, tous arrivent, avec 4 longs blocages en moyenne au lieu de 126.
 - En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
 - **Un ralenti fluide sur une machine lente.** Au ralenti extrême, l'image restait figée d'un pas du jeu à l'autre quand les pas étaient longs à calculer.

@@ -19,6 +19,7 @@
 
 mod authoring;
 mod drag;
+mod dress;
 mod field;
 mod flow;
 mod gust;
@@ -33,6 +34,10 @@ pub use authoring::{
     describe_state, source_command, speed_beaufort, wind_command,
 };
 pub use drag::{AIR_DENSITY, AirPush, Airfoil, FreeBody};
+pub use dress::{
+    DressRequest, PieceRequest, UndressRequest, describe_catalogue, describe_clothes,
+    dress_command, undress_command,
+};
 pub use field::WindField;
 pub use flow::FlowLimits;
 pub use patch::WindPatch;

@@ -101,7 +101,7 @@ pub use graph::{
 pub use ik::two_bone_ik;
 pub use interaction::{HANDSHAKE, Interaction};
 pub use interaction::{step_interactions, sync_interaction_clock};
-pub use joints::{JointReading, joint_limits, joint_strength, mass_center, read_joints};
+pub use joints::{JointReading, joint_limits, joint_strength, mass_center, part_of, read_joints};
 pub use pantin::{AuthoredClip, CLIP_EXTENSION, CLIP_VERSION, Curve, LayerMode};
 pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;

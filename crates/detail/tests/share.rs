@@ -136,6 +136,21 @@ fn the_error_is_shared_evenly_and_a_limit_only_touches_its_system() {
     assert_eq!(of("b").tolerance, 1.0);
 }
 
+/// Un système qui se donne un plafond le tient même quand l'image a du temps libre.
+#[test]
+fn a_ceiling_holds_when_the_frame_has_time_left() {
+    let mut d = Detail::default();
+    let id = joined(&mut d, "a", Pool::Gpu, 300);
+    d.set_target(1000.0);
+    d.plan(Pool::Gpu, 0.05);
+    let free = planned(&d);
+    assert!(free > 2.0, "{free}");
+    let law = d.law(id).clone();
+    d.join(se_detail::Spec::new("a", "a", Pool::Gpu, law).ceiling(free * 0.5 / 0.001));
+    d.plan(Pool::Gpu, 0.05);
+    assert!(planned(&d) <= free * 0.5, "{}", planned(&d));
+}
+
 /// Deux serveurs, dont un dix fois plus lent : mêmes niveaux, tick après tick.
 #[test]
 fn the_speed_of_a_machine_never_changes_the_game() {

@@ -68,6 +68,10 @@ pub struct Spec {
     /// Coût (ms) d'une unité de travail sur la machine de référence. Fait foi dans
     /// [`Pool::Game`] ; ailleurs, le temps mesuré le remplace vite.
     pub reference: f32,
+    /// Travail qu'il ne dépasse pas, même quand l'image a encore du temps : un détail qui laisse la
+    /// place au reste. Le même sur toutes les machines ; une plus lente allège encore, par son
+    /// budget. Vaut dans [`Pool::Cpu`] et [`Pool::Gpu`].
+    pub ceiling: Option<f32>,
 }
 
 impl Spec {
@@ -82,6 +86,7 @@ impl Spec {
             pool,
             law,
             reference: 0.001,
+            ceiling: None,
         }
     }
 
@@ -103,6 +108,13 @@ impl Spec {
     #[must_use]
     pub fn reference(mut self, ms: f32) -> Self {
         self.reference = ms.max(0.0);
+        self
+    }
+
+    /// Travail qu'il ne dépasse pas.
+    #[must_use]
+    pub fn ceiling(mut self, work: f32) -> Self {
+        self.ceiling = Some(work.max(0.0));
         self
     }
 }
@@ -277,6 +289,11 @@ impl Detail {
                     s.forecast();
                 }
             }
+        }
+        // Plafond que chaque système se donne.
+        for s in systems.iter_mut().filter(|s| s.spec.pool == pool) {
+            let ceiling = s.spec.ceiling.filter(|_| pool != Pool::Game);
+            s.floor = ceiling.map_or(0, |work| lowest(|b| s.cost[b], work * s.unit));
         }
         // Limites posées sur un système ou une famille.
         for limit in &settings.limits {

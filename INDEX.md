@@ -67,7 +67,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `debug` (paquet `se_debug`) | Profileur CPU/GPU, Tracy (feature `tracy`), rapports de crash `.secrash`, golden images, régressions de perf `.seperf` | 63 | Phase 63 faite |
 | `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` ; `Figure` / `.sefigure` (personnage réaliste) ; capture faciale Miroir (`FaceClip` / `.seface`) | 32, 77, 78 | Phases 32, 77 et 78 faites |
-| `cloth` (paquet `se_cloth`) | Tissu simulé : énergie + NeDO (poids réels) ou repli classique, CPU (référence) et WGSL | 32 | Phase 32 faite |
+| `cloth` (paquet `se_cloth`) | Tissu simulé : vêtements et drapeaux vivants (`living`, phase 189) ; ancien solveur NeDO ou classique (phase 32) | 32, 189 | En cours |
 | `shard` (paquet `se_shard`) | Sharding : zones sur plusieurs serveurs, transferts invisibles, fantômes, instances | 34 | Phase 34 faite (`.secluster`, hystérésis, fantômes, instances à la demande, 6 outils MCP) |
 | `gameplay` (paquet `se_gameplay`) | Gameplay prêt à l'emploi des ressources officielles : transactions atomiques, actions = fonctions Luau = outils MCP | 48–54 | Phases 48-49 faites (inventaire, fabrication, boutiques, échanges, grand livre + audit ; quêtes, dialogues, compétences, métiers) |
 | `combat` (paquet `se_combat`) | Combat serveur : compensation de lag, validation des tirs, santé | 35 | Phase 35 faite (`Combat`, `PositionHistory`, `Health`, `Weapon`) |
@@ -265,7 +265,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `board` | `crates/fidelity/src/board.rs` | `Board` (`builtin`, `add_probe`, `add_folder`, `run`), `Options`, `Mode`, `Report`, `SubjectReport`, `Row`, `Status`, `Verdict` | Mesurer, comparer, juger : une ligne par essai, une phrase par sujet |
 | `file` | `crates/fidelity/src/file.rs` | `Subject`, `Line`, `Scene`, `Take`, `Tolerance` | Fichiers `.seref` ; ceux du moteur sont dans `crates/fidelity/references/` |
 | `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
-| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Crashes` (essais de choc, phase 187), `Lab` (phase 204), `Trials` (dix essais, phase 179), `SoftDetail` (objets mous à détail variable, phase 184), `Vehicles`, `Engines` (ralenti et coups de gaz, phase 183), `Liquids`, `Sounds`, `Rain` (phase 194), `Scenes`, `Gait` (marche, phase 190) | Bancs sans carte graphique, et scènes jouées sans code |
+| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Crashes` (essais de choc, phase 187), `Lab` (phase 204), `Trials` (dix essais, phase 179), `SoftDetail` (objets mous à détail variable, phase 184), `Vehicles`, `Engines` (ralenti et coups de gaz, phase 183), `Liquids`, `Sounds`, `Rain` (phase 194), `Scenes`, `Gait` (marche, phase 190), `Cloths` (tissu, phase 189) | Bancs sans carte graphique, et scènes jouées sans code |
 | `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
 | `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
@@ -422,7 +422,7 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/detail/src/lib.rs` | | Mode d'emploi pour brancher un système |
-| `plan` | `crates/detail/src/plan.rs` | `Detail` (ressource : `join`, `find`, `zones`, `zones_mut`, `law`, `plan`, `plan_system`, `spent`, `spent_late`, `measured`, `set_target`, `tolerance`, `tolerance_of`), `Pool` (`Game`, `Cpu`, `Gpu`), `Spec`, `SystemId` | Partage du temps : une seule tolérance pour tous les systèmes d'une part |
+| `plan` | `crates/detail/src/plan.rs` | `Detail` (ressource : `join`, `find`, `zones`, `zones_mut`, `law`, `plan`, `plan_system`, `spent`, `spent_late`, `measured`, `set_target`, `tolerance`, `tolerance_of`), `Pool` (`Game`, `Cpu`, `Gpu`), `Spec` (`group`, `eases`, `reference`, `ceiling`), `SystemId` | Partage du temps : une seule tolérance pour tous les systèmes d'une part |
 | `zones` | `crates/detail/src/zones.rs` | `Zones` (`add`, `remove`, `clear`, `link`, `set`, `place`, `placed`, `raise`, `level`, `fade`, `ids`, `error`), `ZoneId`, `Need`, `FADE` | Demande et niveau de chaque zone, sans clignotement, un niveau d'écart au plus entre voisines |
 | `law` | `crates/detail/src/law.rs` | `Law` (`new`, `table`, `levels`, `finest`, `work`, `error`), `MAX_LEVELS` | Ce qu'un niveau de plus gagne et coûte |
 | `eye` | `crates/detail/src/eye.rs` | `Eye` (`new`, `pixels`, `place`, `alike`), `touch_error` | Erreur en pixels (client) ou en part d'un seuil physique (serveur) |
@@ -492,6 +492,7 @@ Composants : `PhysicsTrial` (`crates/ecs/src/trial.rs`), `ImposedDrag` (`crates/
 | `patch` | `crates/wind/src/patch.rs` | `WindPatch` | Vent autour de la caméra pour l'herbe, les arbres et la pluie |
 | `sound` | `crates/wind/src/sound.rs` | `WindSound`, `leaves_near`, `WindField::sound` | Souffle, sifflement et feuillage entendus en un point |
 | `authoring` | `crates/wind/src/authoring.rs` | `WindRequest`, `SourceRequest`, `ClothRequest`, `Plan`, `*_command`, `describe_at`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
+| `dress` (phase 189) | `crates/wind/src/dress.rs` | `DressRequest`, `PieceRequest`, `UndressRequest`, `dress_command`, `undress_command`, `describe_clothes`, `describe_catalogue` | Habiller un personnage : demandes communes au MCP, à Luau et à l'éditeur |
 
 Composants : `WindSource`, `WindCloth`, `WindBlocker` dans `crates/ecs/src/wind.rs` ; `gusts` et `roughness` dans `Environment`. Image : `crates/client/src/flag_view.rs` (`FlagSystem`, `DisplayClock`), `crates/render/src/three/wind_map.rs` (`WindMap`), `ClothAir` dans `crates/cloth/src/params.rs`. Son : `crates/client/src/wind_sound.rs` (`WindVoices`), pluie dans `rain_sound.rs` (`RainVoices`), `AudioEngine::play_loop`, `set_voice_pitch`. Véhicules : `crates/vehicle/src/wind.rs`, `Ground::wind`.
 
@@ -2063,6 +2064,19 @@ Tests : `crates/character/tests/catalog.rs`, `crates/character/tests/mirror.rs` 
 | `capsule`, `params`, `error` | `crates/cloth/src/*.rs` | `Capsule` (`closest`, `distance`, `push_out`), `MAX_CAPSULES`, `ClothParams`, `SolverKind`, `ClothError` | Corps, paramètres (défauts = NeDO), erreurs |
 
 Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/nedo_reference.json`, WGSL = CPU < 1e-4 sur un carré, tissu qui ne traverse pas une capsule). Outils hors moteur : `tools/nedo/convert.py` (`.pt` → `.senedo`), `tools/nedo/reference.py`. Poids : `assets/nedo/nedo-2026-12-05.senedo` (Apache 2.0).
+
+### Tissu vivant (`se_cloth::living`) — phase 189
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `shape` | `crates/cloth/src/living/shape.rs` | `Shape`, `Mesh`, `Cut`, `sheet` | Patron : maillages de plus en plus fins, chaîne et trame, lots sans sommet commun |
+| `cpu` | `crates/cloth/src/living/cpu.rs` | `Loom` (référence), `Piece`, `Breeze` (air relatif), `Pose`, `STEP` | Calcul de référence sur processeur |
+| `gpu` | `crates/cloth/src/living/gpu.rs`, `loom.wgsl` | `GpuLoom` (`add`, `remove`, `frame`, `read`, `speeds`, `gpu_ms`, `profile`, `costs`), `Drive`, `Output`, `OutfitId`, `StageCost` | Les mêmes étapes sur la carte graphique, écrites dans le tampon de sommets du rendu |
+| `body` | `crates/cloth/src/living/body.rs` | `Body`, `nearest` | Peau de contact, triangles réels |
+| `tailor` | `crates/cloth/src/living/tailor.rs` | `Mannequin`, `tailor`, `Fitting`, `DRESSING` | Taille une tenue sur un corps, et la lui enfile |
+| `wear`, `trial` | `crates/cloth/src/living/` | `Wear`, `Runner` (`reference`, `run`), `Measures`, `flag`, `Flag` | Pièce portée ; coureur et drapeau de référence, et leurs mesures |
+
+Étoffes, vêtements et composant `Clothes` : `crates/ecs/src/clothes.rs` (`Fabric`, `FABRICS`, `GARMENTS`, `Garment`, `ClothesReport`). À l'écran : `crates/client/src/clothes_view.rs` (`LivingClothes` : finesse, sommeil, habillage), `crates/client/src/wardrobe.rs` (tailleur sur un autre fil, trames), `crates/client/src/flag_view.rs` (drapeaux). Outils MCP : `crates/mcp/src/clothes.rs`. Luau : `crates/script/src/clothes.rs`. Éditeur : `crates/editor/src/panels/clothes.rs`. Tests : `crates/cloth/tests/living.rs` (coureur et drapeau contre la référence, GPU = CPU), `crates/cloth/tests/tailor.rs` (dix vêtements en marche), `crates/client/tests/vetements189.rs` (critère MCP). Images et coût : `cargo run --release -p client --example vetements`.
 
 ### Phase 32 dans les autres crates
 

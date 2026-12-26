@@ -12,6 +12,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
+- [clothes](#clothes) : Vêtements taillés sur un personnage (4)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
@@ -819,6 +820,56 @@ Change la gravité : deux nombres pour le monde 2D, trois pour le monde 3D.
 
 ```lua
 physics.set_gravity({ 0, -1.62, 0 }) -- comme sur la Lune
+```
+
+## clothes
+
+Vêtements taillés sur un personnage.
+
+### clothes.wear
+
+`clothes.wear(args: {id: EntityId, pieces: {string | {garment: string, fabric: string?, color: {number}?, ease: number?, length: number?, density: number?, stretch: number?, bend: number?}}, replace: boolean?}): string`
+
+Met des vêtements simulés : un nom suffit (short, pantalon, jupe, tshirt, chemise, robe, pull, veste, blouson, cape) ; ease va de 0 (près du corps) à 2 (très ample).
+
+```lua
+clothes.wear({ id = self, pieces = { { garment = "tshirt", ease = 1.6 }, { garment = "veste", fabric = "cuir" } } })
+```
+
+### clothes.remove
+
+`clothes.remove(args: {id: EntityId, garments: {string}?}): string`
+
+Ôte des vêtements simulés, ou tous si garments est absent.
+
+```lua
+clothes.wear({ id = self, pieces = { "tshirt", "cape" } })
+clothes.remove({ id = self, garments = { "cape" } })
+```
+
+### clothes.worn
+
+`clothes.worn(id: EntityId): {{garment: string, layer: number, fabric: string, color: {number}, ease: number, length: number, density_kg_m2: number, stretch_n_m: {number}, bend_n_m: number}}`
+
+Vêtements simulés que porte un personnage, de la peau vers l'extérieur.
+
+```lua
+clothes.wear({ id = self, pieces = { "pull" } })
+for _, piece in clothes.worn(self) do
+    log.info(piece.garment, piece.fabric)
+end
+```
+
+### clothes.catalog
+
+`clothes.catalog(): {garments: {{garment: string, label: string, covers: string, layer: number, fabric: string}}, fabrics: {{fabric: string, label: string, usage: string, density_kg_m2: number, stretch_n_m: {number}, shear_n_m: number, bend_n_m: number, thickness_mm: number, friction: number}}}`
+
+Vêtements que l'on sait tailler et étoffes, avec leurs grandeurs réelles.
+
+```lua
+for _, etoffe in clothes.catalog().fabrics do
+    log.info(etoffe.fabric, etoffe.density_kg_m2, "kg/m2")
+end
 ```
 
 ## material
@@ -1886,9 +1937,9 @@ wind.source({ id = ventilo, on = false })
 
 ### wind.cloth
 
-`wind.cloth(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}): EntityId`
+`wind.cloth(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, fabric: string?, density: number?, stretch: number?, bend: number?, colors: {{number}}?}): EntityId`
 
-Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
+Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile) ; fabric : jersey, toile, polyester, laine, cuir ou soie.
 
 ```lua
 local drapeau = wind.cloth({ position = { 0, 6, 0 }, size = { 1.8, 1.2 }, colors = { { 0, 0.1, 0.5 }, { 1, 1, 1 }, { 0.8, 0, 0.05 } } })

@@ -3085,6 +3085,30 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Petits maillages de même matière | Réunis à l'envoi au GPU (`ModelData::joined`), jusqu'à 8 000 sommets et 12 m | Un dessin par matière au lieu d'un par objet |
 | Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
 
+## Tissu vivant, drapeaux et vêtements (phase 189) — 2026-12-25
+
+- **Calcul :** petits pas de 1/900 s (« small steps », Macklin et al., 2019), une seule passe d'étirement par pas, dans un ordre de lots fixe. L'ordre alterné faisait bourdonner un tissu tendu. Un balayage sur le maillage grossier, qui n'agit que sur ce qui est tendu, transmet vite les longues tractions.
+- **Air :** ½ρ|u|(1,2 normal + frottement tangentiel) sur l'air **relatif**, vitesse du tissu comprise, bornée implicitement. Le battement approché reste, avec une vitesse de travers de 8 % du vent : c'est elle qui donne le balancement mesuré. Aucune seconde force d'air.
+- **Vêtement :** taillé une fois par corps, en pose de tailleur, sur une surface à distance constante de la peau, puis enfilé en 40 images. Il faut 1 à 4 s, sur un autre fil ; l'ancienne tenue reste portée pendant ce temps.
+- **Contact :** vrais triangles de la peau, frottement de l'étoffe. Entre deux étoffes, chacune fait la moitié du chemin et se sépare à 0,1 m/s au plus, sans élan ajouté. À l'image seulement, deux couches s'écartent de 6 mm et la première de 3 mm de la peau : entre deux sommets, l'une perçait l'autre d'un ou deux millimètres.
+- **Corps en pièces détachées** (catalogue) : la peau de contact est une surface fondue. Le corps réaliste garde la sienne.
+- **Poids d'os du catalogue corrigés** dans les `.glb` et dans `tools/blender/personnage_pieces.py` : les flancs suivaient les bras à 100 % et froissaient tout vêtement.
+- **Couches :** chaque pièce touche les deux rangs dessous et les deux rangs dessus. Une veste plus longue que son t-shirt repose ainsi sur le pantalon.
+- **Mains hors contact :** un pouce accrochait l'ourlet du short. Une main peut donc traverser une cape ; le bras, lui, la pousse.
+- **Détail variable (socle 184) :** mailles de 2 cm de près, 4 cm plus loin, vêtement mené par les os au-delà, sommeil après 30 images calmes sans vent nouveau, réveil au premier mouvement ; une tenue endormie ne s'allège pas et s'affine à son tour, quatre à la fois. Les drapeaux suivent la même règle.
+- **Vitesse :** une pièce se tend en un seul lancement de calcul, ses lots séparés par une simple barrière, ses sommets gardés dans la mémoire du groupe tant qu'ils y tiennent (32 Kio, environ 2 700 sommets ; au-delà, la mémoire de la carte). L'image demande une cinquantaine de lancements au lieu de 435, pour le même résultat. Les plis d'un sommet se résument à une ligne de raideurs. Chercher le triangle voisin un pas sur trois allait plus vite, mais laissait un sommet du ventre s'écarter de 1,1 cm dans un essai sur seize : écarté. Banc : `cargo run --release -p se_cloth --example banc_tissu`.
+- **Repos :** un pli serré tremble d'un ou deux millimètres sans aller nulle part, et empêchait tout sommeil. Sur un corps arrêté et dans moins de 0,5 m/s d'air, on juge l'écart de chaque sommet à sa place moyenne des 15 dernières images. Après 45 images de repos, un freinage de 8 par seconde au plus, qui tient lieu de frottement interne de l'étoffe, finit de l'arrêter. Il ne joue jamais sur un corps qui bouge ni dans le vent.
+- **Plafond de travail :** l'ensemble des vêtements vaut au plus 16 tenues fines par image, une grossière comptant pour 0,3. Au-delà, les plus lointaines s'allègent. Le plafond est un travail et non un temps : le même vêtement est calculé sur toutes les machines, et une carte lente allège encore par son budget.
+- **Creux de la peau :** à l'entrejambe et à l'aine, un sommet sorti d'un triangle pouvait rester 3 mm dans le voisin. Quand la correction dépasse 1 mm, on regarde une seconde fois. Sur seize courses décalées de quelques millionièmes de mètre, l'enfoncement passe de 3,0 mm au pire à 0.
+- **Mesures d'une course :** un décalage d'un millionième de mètre au départ fait varier la montée de l'ourlet du dos de 10,7 à 12 cm environ. Un écart qui grandit au tableau sans sortir de la tolérance se juge donc sur plusieurs courses, pas sur une.
+- **Horloge :** celle de la partie. Une capture isolée rejoue 1,2 s du clip pour montrer le tissu en mouvement, une seule fois après l'habillage : les images suivantes d'un film continuent la même course.
+- **Coupe reproductible :** le tailleur parcourt arêtes et os dans un ordre fixe. Deux machines qui habillent le même corps obtiennent le même vêtement, au bit près sur une même machine.
+- **Clips du personnage par défaut corrigés** dans les `.glb` : le bassin sautait de 3 cm à chaque boucle et tirait la veste. La première clé du bassin (et des os qui le suivent) reprend la dernière. `tools/blender/personnage.py` est corrigé aussi, sans avoir été rejoué sous Blender. La démo Dernier Virage garde sa copie d'origine.
+- **Rien sur le réseau que la tenue :** le composant `Clothes` voyage, chaque client calcule son tissu.
+- **Un personnage habillé quitte le dessin en foule**, car sa tenue suit ses os image par image.
+- **Ancien composant `Cloth` gardé** (réseau NeDO, habits souples du catalogue) pour les scènes qui l'utilisent.
+- **Écarts laissés, sans paramètre changé pour les cacher :** va-et-vient de l'ourlet par rapport à la taille de 5,1 cm au lieu de 3,0 (± 1,5), retard de 20 ms au lieu de 11 (± 10) ; tissu pincé entre le bras et le flanc, ou entre les cuisses, où deux peaux se touchent et où aucune place ne reste.
+
 ## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25
 
 | Sujet | Décision | Raison |
