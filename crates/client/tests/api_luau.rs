@@ -139,6 +139,20 @@ impl Fixture {
         engine
             .world
             .insert_resource(se_core::MousePoint(Some([2.0, 1.0])));
+        // Un relevé du luxmètre déjà fait : sans image, aucune mesure n'arrive ici.
+        let reading = se_ecs::LightReading {
+            position: [0.0, 0.01, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            lux: 300.0,
+            direct_lux: 200.0,
+            bounce_lux: 100.0,
+            luminance: 50.0,
+            color: [1.0; 3],
+            uncertainty: 1.0,
+        };
+        let mut meter = se_ecs::LightMeter::default();
+        meter.read.insert("table".to_owned(), Ok(reading));
+        engine.world.insert_resource(meter);
         se_script::install_matter(&mut engine.world, assets).unwrap();
         se_brain::install_brains(&mut engine, assets.join("resources")).unwrap();
         se_brain::living::install_living(&mut engine).unwrap();
