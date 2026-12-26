@@ -25,7 +25,7 @@ pub enum ShadingModel {
     Unlit,
     /// Voile presque transparent, pour voir à travers un objet : éclairé d'un coup par le ciel et
     /// le soleil, sans ombre, ni lampe, ni lumière rebondie, qui coûteraient cher à chaque couche
-    /// pour une part invisible de l'image.
+    /// pour une part invisible de l'image. Il ne fait pas d'ombre et n'arrête aucun rayon.
     Veil,
 }
 

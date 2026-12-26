@@ -344,7 +344,8 @@ impl Renderer3d {
         ));
 
         // Phase 20 : cascades, lumières ponctuelles, sondes de GI et de réflexion.
-        let glass = keys.iter().any(|&k| key_transparent(k));
+        // Un voile ne fait pas d'ombre.
+        let glass = (keys.iter()).any(|&k| key_transparent(k) && !key_veil(k));
         self.vitrail.tinted = glass
             && order.iter().any(|i| {
                 i.material
@@ -452,7 +453,9 @@ impl Renderer3d {
             } else {
                 1
             };
-            let moves = rt.tracer.tlas().is_some_and(|t| t.any_moving);
+            let tlas = rt.tracer.tlas();
+            let moves = tlas.is_some_and(|t| t.any_moving);
+            let (lo, hi) = tlas.map_or_else(Default::default, |t| t.moving_box);
             gpu.queue.write_buffer(
                 &rt.shadow_params,
                 0,
@@ -464,6 +467,14 @@ impl Renderer3d {
                     lod_gap(&settings, focal),
                     f32::from(u8::from(moves)),
                     0.0,
+                    0.0,
+                    lo.x,
+                    lo.y,
+                    lo.z,
+                    0.0,
+                    hi.x,
+                    hi.y,
+                    hi.z,
                     0.0,
                 ]),
             );

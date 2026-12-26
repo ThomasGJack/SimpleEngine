@@ -11,6 +11,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Voir à travers une voiture** : transparence, coupe, vue éclatée avec le nom de chaque pièce en 13 langues, chemin du couple allumé, ralenti. « Montre le moteur en vue éclatée, puis passe la troisième au ralenti » suffit (`vehicle_mechanics`, `vehicle.show_mechanics` en Luau, section **Mécanique** de l'atelier).
 - **Des pannes qu'on voit, qu'on entend et qu'on sent** : cylindre mort, courroie cassée, silentbloc mort, pignon abîmé, pièce démontée. En ligne, tout le monde voit la même. Un objet Blender remplace une pièce par son nom.
 - **Une carrosserie transparente plus légère** : même image, sans calculer les ombres, les lampes ni les reflets à chaque couche de tôle, et deux fois moins de couches. Les pièces qui ne bougent pas se dessinent ensemble, et les gaz se voient passer dans les tubes d'échappement.
+- **Rayons plus rapides quand peu de choses bougent, même image** : un rayon qui passe loin des objets mobiles ne les cherche plus. Une seule roue qui tourne faisait payer toute l'image.
 - **Des voitures simples à l'arrêt ou en ligne droite plus légères** : leurs ombres ne se recalculent plus à chaque image, et les petits modèles se dessinent en moins d'étapes.
 - **Un carambolage plus léger en ligne** : seuls les enfoncements qui changent sont envoyés, pas toute la tôle à chaque fois.
 - **Le moteur au point mort suit la pédale** : démarreur, ralenti et coups de gaz sont comparés à un calcul de référence, dans le tableau de fidélité.
