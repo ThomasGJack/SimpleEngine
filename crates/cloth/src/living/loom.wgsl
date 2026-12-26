@@ -1131,51 +1131,13 @@ struct Search {
     apart: f32,
 };
 
-struct Nodes {
-    away: vec4<f32>,
-    after: vec4<u32>,
-};
-
-/// Distance à `p` des quatre points `at`, et le suivant de chacun ; `NONE` reste `NONE`.
-fn visit(points: u32, at: vec4<u32>, p: vec3<f32>) -> Nodes {
-    let none = at == vec4(NONE);
-    let to = points + select(at, vec4(0u), none) * NODE;
-    let x = vec4(sorted[to.x], sorted[to.y], sorted[to.z], sorted[to.w]);
-    let y = vec4(
-        sorted[to.x + 1u], sorted[to.y + 1u],
-        sorted[to.z + 1u], sorted[to.w + 1u],
-    );
-    let z = vec4(
-        sorted[to.x + 2u], sorted[to.y + 2u],
-        sorted[to.z + 2u], sorted[to.w + 2u],
-    );
-    let after = vec4(
-        sorted[to.x + 3u], sorted[to.y + 3u],
-        sorted[to.z + 3u], sorted[to.w + 3u],
-    );
-    let dx = bitcast<vec4<f32>>(x) - p.x;
-    let dy = bitcast<vec4<f32>>(y) - p.y;
-    let dz = bitcast<vec4<f32>>(z) - p.z;
-    return Nodes(sqrt(dx * dx + dy * dy + dz * dz), select(after, vec4(NONE), none));
-}
-
-/// Tête de la prochaine case utile autour de `p`, à partir de la `k`-ième ; `NONE` : plus aucune.
-fn door(s: Search, p: vec3<f32>, k: ptr<function, i32>, best: f32) -> u32 {
-    while *k < 27 {
-        let c = cell_around(p, *k);
-        *k += 1;
-        if cell_away(p, c) <= best { return s.base + bucket(c, s.mask); }
-    }
-    return NONE;
-}
-
 /// Le point rangé `i` n'est pas un voisin au repos.
 fn stranger(s: Search, i: u32) -> bool {
-    return distance(vec(s.rest + select(i, 0u, i == NONE) * s.stride), s.here) > s.apart;
+    return distance(vec(s.rest + i * s.stride), s.here) > s.apart;
 }
 
-/// `closest`, une case après l'autre.
-fn closest_in_turn(s: Search, p: vec3<f32>, reach: f32) -> u32 {
+/// Point rangé le plus proche de `p`, à moins de `reach` (au plus `CELL`) ; à égalité, le premier.
+fn closest(s: Search, p: vec3<f32>, reach: f32) -> u32 {
     let points = s.base + s.mask + 1u;
     var best = reach;
     var found = NONE;
@@ -1194,54 +1156,6 @@ fn closest_in_turn(s: Search, p: vec3<f32>, reach: f32) -> u32 {
             }
             i = after;
         }
-    }
-    return found;
-}
-
-const FOUR_CELLS: bool = true;
-
-/// Point rangé le plus proche de `p`, à moins de `reach` (au plus `CELL`) ; à égalité, le premier.
-/// Quatre cases se lisent à la fois : la carte attend une lecture bien plus qu'elle ne calcule.
-fn closest(s: Search, p: vec3<f32>, reach: f32) -> u32 {
-    if !FOUR_CELLS { return closest_in_turn(s, p, reach); }
-    let points = s.base + s.mask + 1u;
-    var best = reach;
-    var found = NONE;
-    var at = vec4(NONE);
-    var k = 0;
-    // Aucune chaîne ne boucle : la borne ne sert qu'à ne jamais figer la carte.
-    for (var turns = 0; turns < 4096; turns++) {
-        var doors = vec4(NONE);
-        if at.x == NONE { doors.x = door(s, p, &k, best); }
-        if at.y == NONE { doors.y = door(s, p, &k, best); }
-        if at.z == NONE { doors.z = door(s, p, &k, best); }
-        if at.w == NONE { doors.w = door(s, p, &k, best); }
-        let opened = doors != vec4(NONE);
-        if any(opened) {
-            let to = select(vec4(s.base), doors, opened);
-            let heads = vec4(
-                sorted[to.x], sorted[to.y], sorted[to.z], sorted[to.w],
-            );
-            at = select(at, heads, opened);
-        }
-        let live = at != vec4(NONE);
-        if !any(live) {
-            if k >= 27 { break; }
-            continue;
-        }
-        let nodes = visit(points, at, p);
-        var fit = live & (nodes.away <= vec4(best));
-        if s.apart > 0.0 && any(fit) {
-            fit &= vec4(stranger(s, at.x), stranger(s, at.y), stranger(s, at.z), stranger(s, at.w));
-        }
-        for (var lane = 0; lane < 4; lane++) {
-            let d = nodes.away[lane];
-            if fit[lane] && (d < best || (d <= best && at[lane] < found)) {
-                best = d;
-                found = at[lane];
-            }
-        }
-        at = nodes.after;
     }
     return found;
 }
