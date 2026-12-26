@@ -223,12 +223,12 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "fontaine",
             "verser",
         ],
-        use_first: "liquid_surface pour une étendue calme (mer, lac), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
+        use_first: "sea_create pour une mer et sa plage (le vent lève les vagues), liquid_surface pour une étendue calme (lac, étang), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
         recipe: &[
             step(
-                "liquid_surface",
-                r#"{"name": "mer", "position": [0, 0, 0], "size": [400, 400], "depth": 20, "liquid": "eau de mer", "wave_height": 0.5}"#,
-                "Une mer avec sa houle ; les objets y flottent selon leur densité.",
+                "sea_create",
+                r#"{"wind": 9, "beach": true}"#,
+                "Une plage avec du vent : les vagues s'y brisent, mouillent le sable et portent les bateaux.",
             ),
             step(
                 "liquid_flow",
@@ -242,9 +242,9 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             ),
         ],
         realistic: &[
-            "Vagues : 0,1 à 0,3 m sur un lac, 0,5 à 1,5 m en mer par vent moyen.",
+            "Vent en mer : 4 m/s petite brise, 9 vagues de plage, 15 mer de 5 m, 20 tempête de 9 m. La hauteur des vagues ne se règle pas : sea_check la compare aux lois.",
             "Choisir le vrai liquide (« eau de mer », « huile de tournesol », « lave ») : densité, viscosité et couleur viennent de mesures.",
-            "Plage avec des vagues qui se brisent : liquid_flow avec un bord `swell` {level, height, period}.",
+            "Lac ou baie : `fetch_km` de sea_create, la largeur d'eau libre devant le vent.",
             "`cell`, la finesse du calcul, se choisit seule : 0,25 m pour 100 m de côté, 2 m pour 1 km.",
             "Laisser `erosion` à 0 sauf si l'eau doit creuser le terrain.",
         ],

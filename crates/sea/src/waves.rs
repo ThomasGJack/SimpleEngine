@@ -34,6 +34,8 @@ type Pack = [f32; LANES];
 /// Une vague de la réserve.
 #[derive(Debug, Clone, Copy)]
 struct Wave {
+    /// Place dans la réserve.
+    id: u16,
     /// Fréquence (Hz).
     frequency: f64,
     toward: Vec2,
@@ -64,6 +66,7 @@ static STOCK: LazyLock<Vec<Wave>> = LazyLock::new(|| {
             let u = (place as f64 + draw(3 * n)) / WAYS as f64;
             let angle = (w as f64 + draw(3 * n + 1)) * TAU / WAYS as f64;
             waves.push(Wave {
+                id: n as u16,
                 frequency: low * (high / low).powf(u),
                 toward: Vec2::new(angle.cos() as f32, angle.sin() as f32),
                 phase: draw(3 * n + 2) * TAU,
@@ -175,6 +178,8 @@ pub struct SeaNow {
     omega: [Pack; PACKS],
     /// Où lire chaque vague dans la carte de la côte.
     slots: [[Slot; LANES]; PACKS],
+    /// Place dans la réserve.
+    id: [[u16; LANES]; PACKS],
     /// Phase à l'origine du monde, à cet instant (rad).
     phase: [[f64; LANES]; PACKS],
     used: usize,
@@ -190,6 +195,23 @@ pub struct SeaNow {
     pub toward: Vec2,
     /// Fond autour de la mer.
     pub coast: Option<Arc<Coast>>,
+}
+
+/// Une vague telle que la dessine la carte graphique.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Row {
+    /// Place dans la réserve : la même vague la garde d'un instant à l'autre.
+    pub id: u16,
+    /// Nombre d'onde au large (rad/m, X et Z).
+    pub number: Vec2,
+    /// Demi-hauteur au large (m).
+    pub amplitude: f32,
+    /// Phase (rad) au point demandé, à l'instant de la mer.
+    pub phase: f32,
+    /// Pulsation (rad/s).
+    pub omega: f32,
+    /// Place dans la carte de la côte.
+    pub slot: Slot,
 }
 
 /// Ce que la surface fait en un point.
@@ -236,6 +258,7 @@ impl SeaNow {
     #[must_use]
     pub fn regular(train: Train, time: f64, coast: Option<Arc<Coast>>) -> Self {
         let wave = Wave {
+            id: 0,
             frequency: 1.0 / f64::from(train.period.max(0.1)),
             toward: train.toward.normalize_or(Vec2::X),
             phase: 0.0,
@@ -258,6 +281,7 @@ impl SeaNow {
             amplitude: [[0.0; LANES]; PACKS],
             omega: [[1.0; LANES]; PACKS],
             slots: [[Slot::default(); LANES]; PACKS],
+            id: [[0; LANES]; PACKS],
             phase: [[0.0; LANES]; PACKS],
             used: waves.len().div_ceil(LANES),
             wind,
@@ -277,6 +301,7 @@ impl SeaNow {
             out.amplitude[p][l] = *a;
             out.omega[p][l] = omega as f32;
             out.slots[p][l] = Slot::of(omega as f32, wave.toward);
+            out.id[p][l] = wave.id;
             out.phase[p][l] = (wave.phase - omega * time).rem_euclid(TAU);
             energy += a * a;
             turning += a * a * omega as f32;
@@ -295,22 +320,24 @@ impl SeaNow {
         crate::GRAVITY * self.period * self.period / std::f32::consts::TAU
     }
 
-    /// Vagues pour la carte graphique : nombre d'onde (X, Z), demi-hauteur, phase en `origin` ;
-    /// puis sa place dans la carte de la côte. Celles de hauteur nulle ferment la liste.
+    /// Les vagues une à une, de la plus longue à la plus courte, vues depuis `origin` : pour la
+    /// carte graphique.
     #[must_use]
-    pub fn rows(&self, origin: DVec2) -> Vec<([f32; 4], Slot)> {
+    pub fn rows(&self, origin: DVec2) -> Vec<Row> {
         let mut rows = Vec::with_capacity(self.used * LANES);
         for p in 0..self.used {
             for l in 0..LANES {
-                let (kx, kz) = (self.kx[p][l], self.kz[p][l]);
                 if self.amplitude[p][l] <= 0.0 {
                     continue;
                 }
-                let phase = self.phase_at(p, l, origin).rem_euclid(TAU);
-                rows.push((
-                    [kx, kz, self.amplitude[p][l], phase as f32],
-                    self.slots[p][l],
-                ));
+                rows.push(Row {
+                    id: self.id[p][l],
+                    number: Vec2::new(self.kx[p][l], self.kz[p][l]),
+                    amplitude: self.amplitude[p][l],
+                    phase: within_turn(self.phase_at(p, l, origin)) as f32,
+                    omega: self.omega[p][l],
+                    slot: self.slots[p][l],
+                });
             }
         }
         rows

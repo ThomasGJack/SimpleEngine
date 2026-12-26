@@ -9,6 +9,7 @@ La page montre aussi comment faire couler une rivière et inonder une vallée.
 
 | Besoin | Composant | Outil MCP | Menu Autre |
 |---|---|---|---|
+| Mer avec ses vagues et sa plage | `Water` et `Sea` | `sea_create` | |
 | Océan ou lac dont le niveau ne change pas | `Water` | `liquid_surface` | Étendue d'eau |
 | Bidon, aquarium, citerne avec robinet | `LiquidTank` | `liquid_tank` | Cuve d'eau |
 | Rivière, inondation, plage, bassin qui se remplit | `LiquidFlow` | `liquid_flow` | Eau qui coule |
@@ -26,6 +27,18 @@ local lac = liquid.surface({ position = { 0, 0, 0 }, size = { 40, 40 }, depth = 
 ```
 
 La hauteur de `position` est le niveau de l'eau. Le fond n'est pas créé : creuse le terrain ou pose un sol dessous. `wave_height` règle les vagues et `flow` le courant.
+
+## Une mer
+
+Dis « une plage avec du vent » : `sea_create` pose le sable, la mer et le vent. En script :
+
+```lua
+local mer = liquid.sea({ wind = 9, toward = { 1, 0 } })
+```
+
+La hauteur des vagues ne se règle pas, le vent la donne : 4 m/s pour une petite brise, 9 pour des vagues de plage, 15 pour une mer de 5 m, 20 pour une tempête de 9 m. Pour un lac ou une baie, `fetch_km` donne la largeur d'eau libre devant le vent. Les vagues se brisent selon la pente du fond : douce, elles moussent de loin ; raide, elles roulent près du bord.
+
+Dis ensuite « vérifie la mer » : `sea_check` compare une bouée virtuelle aux lois publiées et joint une image.
 
 ## Une cuve
 

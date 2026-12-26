@@ -839,11 +839,23 @@ impl Renderer3d {
                 .prepare(
                     gpu,
                     (msaa, size),
-                    frame.camera.position,
+                    &SeaEye {
+                        at: frame.camera.position,
+                        view_proj: main_view_proj,
+                        origin: frame.origin,
+                        time: frame.time,
+                        side: match settings.quality {
+                            Quality::Low | Quality::Medium => 256,
+                            Quality::High | Quality::Ultra => 512,
+                        },
+                    },
                     (frame.water, frame.tanks),
                     has_glass,
                 );
             self.hurry_liquids(frame, msaa);
+            if let Some(liquid) = &self.liquid {
+                liquid.draw_seas(encoder, self.patient || self.loading_frame);
+            }
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(

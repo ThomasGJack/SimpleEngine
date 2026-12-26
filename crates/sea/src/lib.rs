@@ -23,8 +23,8 @@ pub mod waves;
 
 pub use coast::{Coast, CoastPlan, Ground};
 pub use spectrum::{Limits, SeaKey, Train, WindSea, dispersion, wave_speed};
-pub use surf::{Breaker, breaker_index, iribarren, run_up, whitecaps};
-pub use waves::{ACTIVE, Patch, Point, SeaNow, Spread};
+pub use surf::{Breaker, breaker_index, iribarren, run_up, run_up_2, whitecaps};
+pub use waves::{ACTIVE, Patch, Point, Row, SeaNow, Spread};
 
 /// Pesanteur (m/s²).
 pub const GRAVITY: f32 = 9.81;

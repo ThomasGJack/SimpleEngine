@@ -537,6 +537,21 @@ impl Slot {
     }
 }
 
+impl Slot {
+    /// Les quatre trajets lus : rang, poids du retard, poids de la hauteur.
+    fn parts(self) -> [(usize, f32, f32); 4] {
+        let (r, w) = (usize::from(self.ring), usize::from(self.way));
+        let next = (w + 1) % WAYS;
+        let (up, aside) = (self.up, self.aside);
+        [
+            (r * WAYS + w, self.late[0], (1.0 - up) * (1.0 - aside)),
+            (r * WAYS + next, self.late[1], (1.0 - up) * aside),
+            ((r + 1) * WAYS + w, self.late[2], up * (1.0 - aside)),
+            ((r + 1) * WAYS + next, self.late[3], up * aside),
+        ]
+    }
+}
+
 /// Ce que le fond a fait à une vague.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bend {
@@ -559,22 +574,8 @@ impl Felt {
     /// Effet sur une vague.
     #[must_use]
     pub fn of(&self, slot: Slot) -> Bend {
-        let (r, w) = (usize::from(slot.ring), usize::from(slot.way));
-        let next = (w + 1) % WAYS;
-        let tall = [
-            (1.0 - slot.up) * (1.0 - slot.aside),
-            (1.0 - slot.up) * slot.aside,
-            slot.up * (1.0 - slot.aside),
-            slot.up * slot.aside,
-        ];
-        let rows = [
-            r * WAYS + w,
-            r * WAYS + next,
-            (r + 1) * WAYS + w,
-            (r + 1) * WAYS + next,
-        ];
         let mut out = [0.0f32; 4];
-        for ((row, late), tall) in rows.into_iter().zip(slot.late).zip(tall) {
+        for (row, late, tall) in slot.parts() {
             if let Some(row) = self.rows.get(row) {
                 out[0] += row[0] * late;
                 out[1] += row[1] * late;
@@ -668,8 +669,22 @@ impl Coast {
         (self.size.map(|s| s as u32), self.cell)
     }
 
-    /// Retard et hauteur du trajet `layer` en chaque point.
-    pub fn layer(&self, layer: usize) -> impl Iterator<Item = [f32; 2]> + '_ {
-        self.paths.iter().skip(layer).step_by(LAYERS).copied()
+    /// Effet du fond sur la vague `slot` en chaque point de la carte, par rangées selon X.
+    #[must_use]
+    pub fn along(&self, slot: Slot) -> Vec<[f32; 2]> {
+        let parts = slot.parts();
+        self.paths
+            .chunks_exact(LAYERS)
+            .map(|rows| {
+                let mut out = [0.0; 2];
+                for (row, late, tall) in parts {
+                    if let Some([l, g]) = rows.get(row) {
+                        out[0] += l * late;
+                        out[1] += g * tall;
+                    }
+                }
+                out
+            })
+            .collect()
     }
 }

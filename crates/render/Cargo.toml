@@ -22,6 +22,7 @@ se_anim.workspace = true
 zstd.workspace = true
 se_shader.workspace = true
 se_color.workspace = true
+se_sea.workspace = true
 ab_glyph.workspace = true
 
 # Réserve de fils partagée avec `se_core` ; le navigateur n'a pas de fils.

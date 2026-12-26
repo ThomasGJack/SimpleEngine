@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::path::Path;
+
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::EntityId;
@@ -12,23 +14,31 @@ use serde_json::{Value, json};
 const RATE: f64 = 2e-5;
 
 fn call(engine: &mut Engine, tool: &str, args: Value) -> Value {
+    call_in(engine, &std::env::temp_dir(), tool, args).unwrap()
+}
+
+fn call_error(engine: &mut Engine, tool: &str, args: Value) -> String {
+    call_in(engine, &std::env::temp_dir(), tool, args).unwrap_err()
+}
+
+fn call_in(engine: &mut Engine, assets: &Path, tool: &str, args: Value) -> Result<Value, String> {
     let (request, rx) = McpRequest::new("test", tool, args);
     let mut ctx = ToolContext {
         engine,
         history: &mut CommandHistory::default(),
         run: &mut RunState::default(),
         log: &mut McpLog::default(),
-        assets_root: &std::env::temp_dir(),
+        assets_root: assets,
         screenshot: None,
         asset_server: None,
     };
     handle_request(&mut ctx, request);
-    let content = rx.blocking_recv().unwrap().unwrap();
-    match content.into_iter().next() {
+    let content = rx.blocking_recv().unwrap()?;
+    Ok(match content.into_iter().next() {
         Some(ToolContent::Json(v)) => v,
         Some(ToolContent::Text(t)) => serde_json::from_str(&t).unwrap_or(Value::String(t)),
         _ => Value::Null,
-    }
+    })
 }
 
 fn run(engine: &mut Engine, ticks: u32) {
@@ -198,4 +208,60 @@ fn a_name_and_a_place_are_enough_to_pour() {
         assert!((liters / poured - 1.0).abs() < 0.08, "{liquid} : {liters}");
         assert!(drops["full_flow"]["cells"].as_u64().unwrap() > 50);
     }
+}
+
+fn seaside() -> Engine {
+    let mut engine = Engine::new(20.0).unwrap();
+    se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+    se_liquid::install_liquids(&mut engine);
+    se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+    engine
+}
+
+/// « Mets une tempête et vérifie la mer ».
+#[test]
+fn a_storm_is_asked_by_its_wind_and_checked_against_the_laws() {
+    let mut engine = seaside();
+    let made = call(&mut engine, "sea_create", json!({ "wind": 20 }));
+    let id = made["id"].as_u64().unwrap();
+    run(&mut engine, 2);
+    let seen = call(&mut engine, "sea_check", json!({ "id": id }));
+    assert_eq!(seen["all_ok"], json!(true), "{seen}");
+    let height = seen["height"].as_f64().unwrap();
+    assert!((height - 9.0).abs() < 0.9, "{seen}");
+    // Sans écran, le tableau reste, et la raison est dite.
+    assert!(
+        seen["image"].as_str().unwrap().contains("capture"),
+        "{seen}"
+    );
+    // Le même outil calme la mer, sans hauteur à régler.
+    call(&mut engine, "sea_create", json!({ "id": id, "wind": 5 }));
+    run(&mut engine, 2);
+    let calm = call(&mut engine, "sea_check", json!({ "image": false }));
+    assert!(calm["height"].as_f64().unwrap() < 1.0, "{calm}");
+    let refused = call_error(&mut engine, "sea_create", json!({ "wave_height": 3 }));
+    assert!(refused.contains("wave_height"), "{refused}");
+}
+
+/// « Une plage avec du vent ».
+#[test]
+fn a_beach_with_wind_breaks_its_waves() {
+    let mut engine = seaside();
+    let folder = std::env::temp_dir().join(format!("se-plage-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let made = call_in(&mut engine, &folder, "sea_create", json!({ "beach": true })).unwrap();
+    run(&mut engine, 3);
+    let seen = call(
+        &mut engine,
+        "sea_check",
+        json!({ "image": false, "points": [[-200, 0, 0], [60, 0, 0]] }),
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(made["height"].as_f64().unwrap() > 1.0, "{made}");
+    let shore = &seen["shore"];
+    let slope = shore["slope"].as_f64().unwrap();
+    assert!((slope - 0.05).abs() < 0.015, "{seen}");
+    assert_eq!(shore["breaker"], "plongeant", "{seen}");
+    let depth = |i: usize| seen["points"][i]["depth"].as_f64().unwrap();
+    assert!((depth(0) - 10.0).abs() < 2.5 && depth(1) < 0.0, "{seen}");
 }

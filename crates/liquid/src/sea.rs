@@ -42,6 +42,8 @@ const SMALL: f32 = 4.0;
 #[derive(Resource, Default)]
 struct Seas {
     known: BTreeMap<Entity, Known>,
+    /// Instant du dernier tick qui les a préparées.
+    ran: Option<f64>,
 }
 
 #[derive(Default)]
@@ -137,7 +139,7 @@ fn limits(sea: &Sea) -> Limits {
 }
 
 /// Mer au début de la partie : établie, sauf si le vent vient de se lever.
-fn opening(sea: &Sea, wind: Vec2) -> SeaState {
+pub(crate) fn opening(sea: &Sea, wind: Vec2) -> SeaState {
     let limits = Limits {
         duration: sea.wind_hours.map(|h| finite(h).max(0.0) * 3600.0),
         ..limits(sea)
@@ -222,6 +224,15 @@ fn after(state: &SeaState, sea: &Sea, wind: Vec2, pace: f64, now: f64) -> Option
 
 /// Met à jour le fond et les vagues gardés. Ne coûte presque rien quand rien ne change.
 pub(crate) fn prepare(world: &mut World) {
+    refresh(world, false);
+    let now = crate::water_seconds(world);
+    if let Some(mut seas) = world.get_resource_mut::<Seas>() {
+        seas.ran = Some(now);
+    }
+}
+
+/// `still` : le temps du monde est arrêté, le fond suit dès que son calcul est fini.
+fn refresh(world: &mut World, still: bool) {
     let mut query = world.query::<(Entity, &Sea, &Water, &Transform3d, Option<&SeaState>)>();
     let found: Vec<_> = query
         .iter(world)
@@ -259,18 +270,28 @@ pub(crate) fn prepare(world: &mut World) {
             known.spreads = Some([from, to]);
             known.state = Some(wanted);
         }
-        known.survey(world, place, tick);
+        known.survey(world, place, tick, still);
     }
     world.insert_resource(seas);
 }
 
 impl Known {
     /// Relit le fond s'il a changé.
-    fn survey(&mut self, world: &World, (center, half, depth): (DVec3, Vec2, f32), tick: u64) {
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|p| tick >= p.due || p.due > tick + SETTLE)
+    fn survey(
+        &mut self,
+        world: &World,
+        (center, half, depth): (DVec3, Vec2, f32),
+        tick: u64,
+        still: bool,
+    ) {
+        let due = |p: &Pending| {
+            if still {
+                p.work.is_done()
+            } else {
+                tick >= p.due || p.due > tick + SETTLE
+            }
+        };
+        if self.pending.as_ref().is_some_and(due)
             && let Some(done) = self.pending.take()
         {
             self.coast = done.work.finish(&done.seen).map(Arc::new);
@@ -348,6 +369,14 @@ impl Work {
         }
         let _ = seen;
         Self::Later(scenery)
+    }
+
+    fn is_done(&self) -> bool {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Aside(handle) => handle.is_finished(),
+            Self::Later(_) => true,
+        }
     }
 
     fn finish(self, seen: &Seabed) -> Option<Coast> {
@@ -442,9 +471,20 @@ pub fn sea_now(world: &World, entity: Entity, time: f64) -> Option<SeaNow> {
 }
 
 /// Prépare les mers d'un monde qui ne tourne pas (éditeur arrêté) : elles s'affichent établies
-/// sous le vent réglé.
+/// sous le vent réglé. Sans effet quand les ticks s'en chargent.
 pub fn prepare_seas(world: &mut World) {
-    prepare(world);
+    // Client en ligne : l'horloge est celle du serveur.
+    if world.contains_resource::<crate::WaterClock>() {
+        return;
+    }
+    let now = crate::water_seconds(world);
+    if (world.get_resource::<Seas>()).is_some_and(|s| s.ran == Some(now)) {
+        return;
+    }
+    let mut physics = world.remove_resource::<Physics3d>().unwrap_or_default();
+    physics.mirror(world);
+    world.insert_resource(physics);
+    refresh(world, true);
 }
 
 /// Toutes les mers à l'instant des vagues.

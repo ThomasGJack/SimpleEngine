@@ -27,6 +27,7 @@ mod flow_authoring;
 mod geometry;
 mod ripples;
 mod sea;
+mod sea_authoring;
 mod tank;
 mod waves;
 mod wetting;
@@ -76,6 +77,7 @@ pub use flow_authoring::{
 pub use geometry::{Cut, Solid};
 pub use ripples::{RIPPLE_SIDE, TankRipples};
 pub use sea::{prepare_seas, sea_key, sea_now};
+pub use sea_authoring::{SeaRequest, describe_sea, sea_command};
 pub use tank::{TankChange, step_tank};
 pub use waves::{WavePoint, Waves};
 
