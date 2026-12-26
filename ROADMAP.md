@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 226**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 227**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 3 | 7 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 0 | 5 |
+| Aides pour les débutants | 1 | 0 | 6 |
 | Créer en équipe | 0 | 0 | 5 |
 
 **En cours**
@@ -1819,6 +1819,26 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - le bouton se trouve sans aide, et marche dans un projet 2D comme 3D ;
   - par MCP, « prends une capture du jeu » range le même fichier au même endroit et rend l'image.
 
+### [ ] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
+- **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)
+- **Pourquoi :** quand l'éditeur se ferme tout seul chez quelqu'un, l'équipe n'en sait rien. Des rapports envoyés avec l'accord de la personne montrent quoi corriger d'abord, et sur quelles cartes graphiques.
+- **Déjà là, à réutiliser :** rapports `.secrash` (63) ; accord, regroupement et serveur de `se_creator` (164), qui servent aujourd'hui aux jeux des créateurs.
+- **Ce qui manque :** la question posée par l'éditeur, le tri de ce qui part, la réception pour le moteur lui-même.
+- **Livrables :** l'éditeur demande, puis envoie seulement ce qui a été accepté.
+  - **deux choix séparés, refusés par défaut :** « Plantages et journaux » et « Statistiques d'usage » (outils utilisés, durée, images par seconde, matériel) ;
+  - **aperçu** du contenu exact avant l'envoi ; choix modifiable à tout moment dans les paramètres ;
+  - **réception** sur le serveur dédié du projet, en HTTPS, avec une taille et un nombre d'envois limités ;
+  - **tri :** plantages identiques regroupés, par version et par carte graphique ;
+  - **GitHub, en option :** une tâche par groupe de plantages, sans donnée personnelle, créée par le serveur ou d'un clic par l'équipe. L'éditeur ne parle jamais à GitHub : il lui faudrait une clé, et le dépôt est public ;
+  - **suppression** des données sur demande, et durée de conservation limitée et affichée.
+- **À respecter :** jamais de projet, de script, de conversation avec l'IA, de mot de passe, de clé ni de jeton ; chemins de fichiers et nom d'utilisateur masqués. Une IA ne peut pas donner l'accord à la place de la personne. Le moteur marche pareil après un refus ou sans Internet.
+- **Validé si :**
+  - sans accord, ou après un retrait, aucune requête ne part, vérifié en écoutant le réseau ;
+  - un rapport rempli exprès de chemins, de clés et de noms arrive sans aucun d'eux ;
+  - cent plantages identiques et trois différents donnent quatre groupes ;
+  - une demande de suppression efface les données du serveur et de ses sauvegardes dans le délai annoncé ;
+  - par MCP, une IA lit l'état des deux choix et l'aperçu, et ne peut pas les activer.
+
 ## Bloc BD — Un cœur à nous
 
 ### [ ] Phase 218 — Notre propre ECS, à partir de Bevy
@@ -1942,7 +1962,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
-| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220, 226 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
 | Pour la version 0.3 | 221, 222, 223, 224, 225 | Serveur d'équipe : chaque phase s'appuie sur les précédentes ; 224 peut commencer dès la fin de 222 |
 
 ## Références que le mainteneur peut encore fournir

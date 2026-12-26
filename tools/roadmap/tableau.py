@@ -30,7 +30,7 @@ WAVES = [
     ("C. Matières, météo et voitures", "C. Materials, weather and cars", [183, 187, 188, 189, 191, 193, 194, 195, 205, 210]),
     ("D. Nature, gestes et machines", "D. Nature, gestures and machines", [178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219]),
     ("E. Petite IA qui allège le calcul", "E. A small AI that lightens the work", [213]),
-    ("Aides pour les débutants", "Help for beginners", [180, 214, 215, 216, 217, 220]),
+    ("Aides pour les débutants", "Help for beginners", [180, 214, 215, 216, 217, 220, 226]),
     ("Créer en équipe", "Creating as a team", [221, 222, 223, 224, 225]),
 ]
 
