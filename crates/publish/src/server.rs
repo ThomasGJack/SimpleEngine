@@ -153,7 +153,11 @@ impl Game {
 
     fn path(&self) -> String {
         // Un lien privé se reconnaît : il ne se met pas dans une liste par erreur.
-        let kind = if self.visibility == Visibility::Private { "p" } else { "j" };
+        let kind = if self.visibility == Visibility::Private {
+            "p"
+        } else {
+            "j"
+        };
         format!("{kind}/{}", self.key)
     }
 
@@ -227,7 +231,11 @@ fn slug(title: &str) -> String {
         }
     }
     let out = out.trim_end_matches('-');
-    if out.is_empty() { "jeu".to_owned() } else { out.to_owned() }
+    if out.is_empty() {
+        "jeu".to_owned()
+    } else {
+        out.to_owned()
+    }
 }
 
 fn new_key(visibility: Visibility, title: &str) -> Result<String, Failure> {
@@ -293,12 +301,13 @@ impl Data {
 
     fn account(&self, headers: &HeaderMap) -> Result<String, Failure> {
         let hash = bearer(headers).map(|key| sha256_hex(key.as_bytes()));
-        hash.filter(|h| self.accounts.contains_key(h)).ok_or_else(|| {
-            no(
-                StatusCode::UNAUTHORIZED,
-                "clé de compte absente ou inconnue de ce service",
-            )
-        })
+        hash.filter(|h| self.accounts.contains_key(h))
+            .ok_or_else(|| {
+                no(
+                    StatusCode::UNAUTHORIZED,
+                    "clé de compte absente ou inconnue de ce service",
+                )
+            })
     }
 
     fn check_moderator(&self, headers: &HeaderMap) -> Result<(), Failure> {
@@ -306,7 +315,10 @@ impl Data {
         if hash.is_some() && hash == self.moderator {
             Ok(())
         } else {
-            Err(no(StatusCode::UNAUTHORIZED, "réservé à la modération du service"))
+            Err(no(
+                StatusCode::UNAUTHORIZED,
+                "réservé à la modération du service",
+            ))
         }
     }
 
@@ -339,11 +351,18 @@ impl Data {
             .games
             .values()
             .flat_map(|g| &g.versions)
-            .flat_map(|v| [Some(v.pak.as_str()), v.image.as_ref().map(|(hash, _)| hash.as_str())])
+            .flat_map(|v| {
+                [
+                    Some(v.pak.as_str()),
+                    v.image.as_ref().map(|(hash, _)| hash.as_str()),
+                ]
+            })
             .flatten()
             .collect();
         for path in files_of(&self.root.join("objets")) {
-            let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+            let name = path
+                .file_name()
+                .map_or(String::new(), |n| n.to_string_lossy().into_owned());
             let old = std::fs::metadata(&path)
                 .and_then(|m| m.modified())
                 .ok()
@@ -378,7 +397,9 @@ impl Data {
                 }
             }
             if let Some((hash, _)) = &old.image
-                && !left.iter().any(|v| v.image.as_ref().is_some_and(|(h, _)| h == hash))
+                && !left
+                    .iter()
+                    .any(|v| v.image.as_ref().is_some_and(|(h, _)| h == hash))
             {
                 let _ = std::fs::remove_file(self.object(hash));
             }
@@ -387,7 +408,9 @@ impl Data {
 
     /// Version à télécharger déjà préparée.
     fn archive(&self, pak: &str, system: &str) -> PathBuf {
-        self.root.join("telechargements").join(format!("{pak}-{system}.zip"))
+        self.root
+            .join("telechargements")
+            .join(format!("{pak}-{system}.zip"))
     }
 
     fn publish(&mut self, owner: &str, upload: Upload) -> Answer {
@@ -412,10 +435,16 @@ impl Data {
         if let Some(id) = &upload.game
             && self.owned(id, owner)?.removed.is_some()
         {
-            return Err(no(StatusCode::FORBIDDEN, "ce jeu a été retiré par la modération"));
+            return Err(no(
+                StatusCode::FORBIDDEN,
+                "ce jeu a été retiré par la modération",
+            ));
         }
         let removed = self.games.values().filter(|g| g.removed.is_some());
-        if removed.flat_map(|g| &g.versions).any(|v| v.pak == upload.pak) {
+        if removed
+            .flat_map(|g| &g.versions)
+            .any(|v| v.pak == upload.pak)
+        {
             return Err(no(
                 StatusCode::FORBIDDEN,
                 "ce jeu a été retiré par la modération sous un autre lien",
@@ -432,8 +461,15 @@ impl Data {
                 json!({ "missing": missing, "error": "fichiers à envoyer d'abord" }),
             ));
         }
-        let bytes = std::fs::metadata(self.object(&upload.pak)).map_err(broken)?.len();
-        let used: u64 = self.games.values().filter(|g| g.owner == owner).map(Game::bytes).sum();
+        let bytes = std::fs::metadata(self.object(&upload.pak))
+            .map_err(broken)?
+            .len();
+        let used: u64 = self
+            .games
+            .values()
+            .filter(|g| g.owner == owner)
+            .map(Game::bytes)
+            .sum();
         if bytes > self.limits.game_bytes || used + bytes > self.limits.account_bytes {
             return Err(no(
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -462,7 +498,10 @@ impl Data {
                 if count >= self.limits.games {
                     return Err(no(
                         StatusCode::FORBIDDEN,
-                        format!("{count} jeux publiés, {} au plus : en effacer un", self.limits.games),
+                        format!(
+                            "{count} jeux publiés, {} au plus : en effacer un",
+                            self.limits.games
+                        ),
                     ));
                 }
                 let id = random_id(8).map_err(broken)?;
@@ -488,7 +527,9 @@ impl Data {
         let number = game.versions.last().map_or(1, |v| v.info.number + 1);
         // Une page publique relue ne change pas de contenu sans nouvelle relecture.
         let same = game.live().is_some_and(|v| {
-            v.pak == upload.pak && v.image == image && v.sheet.title == upload.sheet.title
+            v.pak == upload.pak
+                && v.image == image
+                && v.sheet.title == upload.sheet.title
                 && v.sheet.description == upload.sheet.description
         });
         game.approved &= same;
@@ -544,7 +585,12 @@ impl Data {
             .games
             .values()
             .find(|g| g.key == key && g.path().starts_with(&format!("{kind}/")))
-            .ok_or_else(|| no(StatusCode::NOT_FOUND, "Ce jeu n'existe pas ou n'existe plus."))?;
+            .ok_or_else(|| {
+                no(
+                    StatusCode::NOT_FOUND,
+                    "Ce jeu n'existe pas ou n'existe plus.",
+                )
+            })?;
         if game.removed.is_some() {
             return Err(no(StatusCode::GONE, "Ce jeu a été retiré."));
         }
@@ -566,11 +612,16 @@ impl Data {
     }
 
     fn has_program(&self) -> bool {
-        PROGRAMS.iter().any(|(_, system, ext)| self.program(system, ext).is_file())
+        PROGRAMS
+            .iter()
+            .any(|(_, system, ext)| self.program(system, ext).is_file())
     }
 
     fn program(&self, system: &str, ext: &str) -> PathBuf {
-        self.root.join("programmes").join(system).join(format!("jeu{ext}"))
+        self.root
+            .join("programmes")
+            .join(system)
+            .join(format!("jeu{ext}"))
     }
 }
 
@@ -619,7 +670,10 @@ fn notice(status: StatusCode, message: &str) -> Response {
 }
 
 fn refused(failure: &Failure) -> Response {
-    notice(failure.0, failure.1["error"].as_str().unwrap_or("Erreur du service."))
+    notice(
+        failure.0,
+        failure.1["error"].as_str().unwrap_or("Erreur du service."),
+    )
 }
 
 // ── Auteurs ─────────────────────────────────────────────────────────────────────────────
@@ -723,7 +777,10 @@ async fn receive(mut body: Body, part: &Path, hash: &str, limit: u64) -> Result<
     let mut file = tokio::fs::File::create(part).await.map_err(broken)?;
     let (mut size, mut digest) = (0, sha2::Sha256::new());
     while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
-        let Ok(data) = frame.map_err(|e| bad(format!("envoi coupé : {e}")))?.into_data() else {
+        let Ok(data) = frame
+            .map_err(|e| bad(format!("envoi coupé : {e}")))?
+            .into_data()
+        else {
             continue;
         };
         size += data.len() as u64;
@@ -737,11 +794,14 @@ async fn receive(mut body: Body, part: &Path, hash: &str, limit: u64) -> Result<
         file.write_all(&data).await.map_err(broken)?;
     }
     file.flush().await.map_err(broken)?;
-    let found = digest.finalize().iter().fold(String::new(), |mut text, byte| {
-        use std::fmt::Write as _;
-        let _ = write!(text, "{byte:02x}");
-        text
-    });
+    let found = digest
+        .finalize()
+        .iter()
+        .fold(String::new(), |mut text, byte| {
+            use std::fmt::Write as _;
+            let _ = write!(text, "{byte:02x}");
+            text
+        });
     if found == hash {
         Ok(())
     } else {
@@ -757,7 +817,9 @@ async fn publish(State(s): State<Shared>, headers: HeaderMap, body: Bytes) -> Re
         let used = [Some(upload.pak.clone()), upload.image.clone()];
         let published = d.publish(&owner, upload)?;
         if let Some(account) = d.accounts.get_mut(&owner) {
-            account.pending.retain(|hash| !used.iter().flatten().any(|u| u == hash));
+            account
+                .pending
+                .retain(|hash| !used.iter().flatten().any(|u| u == hash));
             d.save_accounts()?;
         }
         Ok(published)
@@ -782,7 +844,11 @@ async fn roll_back(
         let owner = d.account(&headers)?;
         let body: Value = serde_json::from_slice(&body).map_err(|e| bad(e.to_string()))?;
         let game = d.owned(&id, &owner)?;
-        let known: Vec<String> = game.versions.iter().map(|v| v.info.number.to_string()).collect();
+        let known: Vec<String> = game
+            .versions
+            .iter()
+            .map(|v| v.info.number.to_string())
+            .collect();
         let found = game
             .versions
             .iter()
@@ -791,7 +857,10 @@ async fn roll_back(
         let Some(number) = found else {
             return Err(no(
                 StatusCode::NOT_FOUND,
-                format!("version introuvable ; versions gardées : {}", known.join(", ")),
+                format!(
+                    "version introuvable ; versions gardées : {}",
+                    known.join(", ")
+                ),
             ));
         };
         if game.live != number {
@@ -799,7 +868,10 @@ async fn roll_back(
             game.approved = false;
         }
         d.save_game(&id)?;
-        d.games.get(&id).map(|g| d.describe(g)).ok_or_else(|| broken("jeu perdu"))
+        d.games
+            .get(&id)
+            .map(|g| d.describe(g))
+            .ok_or_else(|| broken("jeu perdu"))
     }))
 }
 
@@ -822,7 +894,10 @@ async fn visibility(
             .map_or(String::new(), |v| v.sheet.title.clone());
         d.change_visibility(&id, wanted.visibility, &title)?;
         d.save_game(&id)?;
-        d.games.get(&id).map(|g| d.describe(g)).ok_or_else(|| broken("jeu perdu"))
+        d.games
+            .get(&id)
+            .map(|g| d.describe(g))
+            .ok_or_else(|| broken("jeu perdu"))
     }))
 }
 
@@ -897,7 +972,10 @@ async fn moderate(
             }
         }
         d.save_game(&id)?;
-        d.games.get(&id).map(|g| d.describe(g)).ok_or_else(|| broken("jeu perdu"))
+        d.games
+            .get(&id)
+            .map(|g| d.describe(g))
+            .ok_or_else(|| broken("jeu perdu"))
     }))
 }
 
@@ -936,7 +1014,10 @@ async fn report(
         }
         d.recent.1.1 += 1;
         if d.recent.1.1 > MAX_REPORTS_MINUTE {
-            return Err(no(StatusCode::TOO_MANY_REQUESTS, "réessayer dans une minute"));
+            return Err(no(
+                StatusCode::TOO_MANY_REQUESTS,
+                "réessayer dans une minute",
+            ));
         }
         if d.reporters.0 != day {
             d.reporters = (day, random_id(16).map_err(broken)?, BTreeSet::new());
@@ -1012,7 +1093,8 @@ fn page_file(d: &Data, kind: &str, key: &str, name: &str) -> Result<Content, Fai
         download: (version.sheet.download && d.has_program()).then_some("./telecharger"),
     };
     let text = |text: Result<String, PublishError>| {
-        text.map(|t| Content::Text(content_type(name), t)).map_err(broken)
+        text.map(|t| Content::Text(content_type(name), t))
+            .map_err(broken)
     };
     let image = version
         .image
@@ -1152,7 +1234,10 @@ async fn download(s: &Shared, kind: &str, key: &str, headers: &HeaderMap) -> Res
     let job = with(s, |d| {
         let (_, version) = d.served(kind, key)?;
         if !version.sheet.download {
-            return Err(no(StatusCode::NOT_FOUND, "Ce jeu se joue seulement dans sa page."));
+            return Err(no(
+                StatusCode::NOT_FOUND,
+                "Ce jeu se joue seulement dans sa page.",
+            ));
         }
         let mut systems = PROGRAMS;
         if linux {
@@ -1183,8 +1268,12 @@ async fn download(s: &Shared, kind: &str, key: &str, headers: &HeaderMap) -> Res
         Ok(Ok(zip)) => {
             let mut response =
                 send(Content::File("application/zip", zip), headers, "no-cache").await;
-            if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}.zip\"")) {
-                response.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+            if let Ok(value) =
+                HeaderValue::from_str(&format!("attachment; filename=\"{name}.zip\""))
+            {
+                response
+                    .headers_mut()
+                    .insert(header::CONTENT_DISPOSITION, value);
             }
             response
         }
@@ -1212,7 +1301,11 @@ impl Bundle {
             platform: self.platform,
             steam: false,
         };
-        let licences = format!("{}\n{}", self.licences, se_build::third_party_text(program)?);
+        let licences = format!(
+            "{}\n{}",
+            self.licences,
+            se_build::third_party_text(program)?
+        );
         if let Some(dir) = self.zip.parent() {
             std::fs::create_dir_all(dir).map_err(|e| PublishError::file(dir, e))?;
         }
@@ -1234,7 +1327,11 @@ impl Bundle {
         let options = zip::write::SimpleFileOptions::default();
         let files = [
             // Le programme se compresse, pas l'archive du jeu, qui l'est déjà.
-            (&self.program, &self.program_name, options.unix_permissions(0o755)),
+            (
+                &self.program,
+                &self.program_name,
+                options.unix_permissions(0o755),
+            ),
             (
                 &self.pak,
                 &se_build::DIST_PAK_NAME.to_owned(),
@@ -1242,12 +1339,17 @@ impl Bundle {
             ),
         ];
         for (from, name, options) in files {
-            zip.start_file(format!("{}/{name}", self.name), options).map_err(|e| fail(&e))?;
-            let mut from_file = std::fs::File::open(from).map_err(|e| PublishError::file(from, e))?;
+            zip.start_file(format!("{}/{name}", self.name), options)
+                .map_err(|e| fail(&e))?;
+            let mut from_file =
+                std::fs::File::open(from).map_err(|e| PublishError::file(from, e))?;
             std::io::copy(&mut from_file, &mut zip).map_err(|e| fail(&e))?;
         }
-        zip.start_file(format!("{}/{}", self.name, se_build::LICENCES_FILE), options)
-            .map_err(|e| fail(&e))?;
+        zip.start_file(
+            format!("{}/{}", self.name, se_build::LICENCES_FILE),
+            options,
+        )
+        .map_err(|e| fail(&e))?;
         zip.write_all(licences.as_bytes()).map_err(|e| fail(&e))?;
         zip.finish().map(|_| ()).map_err(|e| fail(&e))
     }
@@ -1314,7 +1416,11 @@ impl PublishServer {
     ///
     /// # Errors
     /// Données illisibles ou adresse déjà prise.
-    pub fn start(root: &Path, bind: SocketAddr, address: Option<&str>) -> Result<Self, PublishError> {
+    pub fn start(
+        root: &Path,
+        bind: SocketAddr,
+        address: Option<&str>,
+    ) -> Result<Self, PublishError> {
         let fail = |e: &dyn std::fmt::Display| PublishError::Service {
             url: bind.to_string(),
             reason: e.to_string(),
@@ -1396,7 +1502,9 @@ pub fn install(root: &Path, engine: &Engine, program: Option<&Path>) -> Result<(
     let copy = |from: &Path, to: &Path| {
         let dir = to.parent().unwrap_or(root);
         std::fs::create_dir_all(dir).map_err(|e| PublishError::file(dir, e))?;
-        std::fs::copy(from, to).map(|_| ()).map_err(|e| PublishError::file(to, e))
+        std::fs::copy(from, to)
+            .map(|_| ())
+            .map_err(|e| PublishError::file(to, e))
     };
     let dir = root.join("moteurs").join(engine.id());
     if Engine::open(&dir).is_err() {
@@ -1406,9 +1514,16 @@ pub fn install(root: &Path, engine: &Engine, program: Option<&Path>) -> Result<(
             }
         }
     }
-    let here = if cfg!(windows) { &PROGRAMS[0] } else { &PROGRAMS[1] };
+    let here = if cfg!(windows) {
+        &PROGRAMS[0]
+    } else {
+        &PROGRAMS[1]
+    };
     if let Some(program) = program {
-        let to = root.join("programmes").join(here.1).join(format!("jeu{}", here.2));
+        let to = root
+            .join("programmes")
+            .join(here.1)
+            .join(format!("jeu{}", here.2));
         copy(program, &to)?;
     }
     Ok(())

@@ -157,7 +157,10 @@ pub(crate) fn reply(value: &Value, summary: String) -> Out {
 }
 
 /// Projet `project` des arguments, ou le seul du dossier.
-pub(crate) fn project_of(assets: &Path, args: &Map<String, Value>) -> Result<(PathBuf, ProjectFile), String> {
+pub(crate) fn project_of(
+    assets: &Path,
+    args: &Map<String, Value>,
+) -> Result<(PathBuf, ProjectFile), String> {
     let root = assets.parent().unwrap_or(Path::new("."));
     let path = find_project(root, args)?;
     let project = ProjectFile::load(&path).map_err(|e| e.to_string())?;

@@ -242,8 +242,7 @@ pub fn write_report_to(dir: &Path, report: &CrashReport) -> Result<PathBuf, Debu
         };
         let candidate = dir.join(format!(
             "{app}-{}-{}{suffix}.{CRASH_EXTENSION}",
-            report.time_unix,
-            process
+            report.time_unix, process
         ));
         if !candidate.exists() {
             break candidate;

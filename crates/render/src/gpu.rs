@@ -136,7 +136,8 @@ impl GpuContext {
             .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 16);
         // Navigateur sans WebGPU : assez pour la 2D.
         if cfg!(target_arch = "wasm32") && adapter.get_info().backend == wgpu::Backend::Gl {
-            base_limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+            base_limits =
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
         }
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),

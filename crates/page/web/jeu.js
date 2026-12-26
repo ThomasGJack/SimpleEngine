@@ -44,7 +44,7 @@ function show(text, part) {
   $("barre").setAttribute("aria-valuenow", Math.round(part * 100));
 }
 async function download({ url, bytes, gzip }) {
-  const cut = () => { throw new Error("Le téléchargement a été coupé. Vérifie ta connexion, puis réessaie."); };
+  const cut = () => { throw new Error("Le téléchargement a été coupé. Vérifiez votre connexion, puis réessayez."); };
   const answer = await fetch(url).catch(cut);
   if (!answer.ok) throw new Error(`« ${url} » ne répond pas (erreur ${answer.status}).`);
   let got = 0;

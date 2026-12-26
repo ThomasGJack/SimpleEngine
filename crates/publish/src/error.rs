@@ -48,9 +48,7 @@ impl PublishError {
     }
 }
 
-pub(crate) fn read<T: serde::de::DeserializeOwned>(
-    path: &Path,
-) -> Result<Option<T>, PublishError> {
+pub(crate) fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, PublishError> {
     match std::fs::read(path) {
         Ok(data) => serde_json::from_slice(&data)
             .map(Some)

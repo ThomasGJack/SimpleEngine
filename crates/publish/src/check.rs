@@ -102,7 +102,12 @@ pub fn check(
         .file_name()
         .map_or(String::new(), |n| n.to_string_lossy().into_owned());
     if let Err(e) = sheet.validate() {
-        report.add(true, "page", crate::SHEET_FILE, (e.to_string(), "corriger la page du jeu"));
+        report.add(
+            true,
+            "page",
+            crate::SHEET_FILE,
+            (e.to_string(), "corriger la page du jeu"),
+        );
     }
     match sheet.read_image(project) {
         Ok(Some(_)) => {}
@@ -110,7 +115,10 @@ pub fn check(
             false,
             "page",
             crate::SHEET_FILE,
-            ("pas d'image".to_owned(), "en prendre une dans le jeu : elle s'affiche avec le lien"),
+            (
+                "pas d'image".to_owned(),
+                "en prendre une dans le jeu : elle s'affiche avec le lien",
+            ),
         ),
         Err(e) => report.add(
             true,
@@ -146,7 +154,11 @@ pub fn check(
     check_size(&package, &name, &mut report);
     check_licences(project, &package, workspace, &mut report);
     check_access(project, &package, &mut report);
-    if report.issues.iter().any(|i| i.rule == "online" && i.blocking) {
+    if report
+        .issues
+        .iter()
+        .any(|i| i.rule == "online" && i.blocking)
+    {
         // Rien à lancer sans serveur.
     } else if let Some(trial) = trial {
         report.started = try_game(trial, pak, &name, &mut report);
@@ -171,7 +183,12 @@ fn check_files(project: &Path, package: &Package, report: &mut CheckReport) {
     let broken = match se_assetpipe::ids::broken_links(&assets) {
         Ok(broken) => broken,
         Err(e) => {
-            report.add(true, "file", &package.project.assets, (e.to_string(), "réparer ce fichier"));
+            report.add(
+                true,
+                "file",
+                &package.project.assets,
+                (e.to_string(), "réparer ce fichier"),
+            );
             return;
         }
     };
@@ -181,7 +198,12 @@ fn check_files(project: &Path, package: &Package, report: &mut CheckReport) {
             Some(similar) => format!("remettre le fichier, ou choisir « {similar} »"),
             None => "remettre le fichier, ou retirer ce qui s'en sert".to_owned(),
         };
-        report.add(true, "file", &link.file, (format!("« {} » est absent", link.link), &fix));
+        report.add(
+            true,
+            "file",
+            &link.file,
+            (format!("« {} » est absent", link.link), &fix),
+        );
     }
     if broken.len() > MAX_LISTED {
         report.add(
@@ -241,7 +263,9 @@ fn check_licences(project: &Path, package: &Package, workspace: &Path, report: &
     let ours = |file: &str| {
         let (own, shipped) = (assets.join(file), workspace.join("assets").join(file));
         match (std::fs::metadata(&own), std::fs::metadata(&shipped)) {
-            (Ok(a), Ok(b)) => a.len() == b.len() && std::fs::read(own).ok() == std::fs::read(shipped).ok(),
+            (Ok(a), Ok(b)) => {
+                a.len() == b.len() && std::fs::read(own).ok() == std::fs::read(shipped).ok()
+            }
             _ => false,
         }
     };
@@ -249,8 +273,15 @@ fn check_licences(project: &Path, package: &Package, workspace: &Path, report: &
         .files
         .iter()
         .filter(|f| {
-            let ext = f.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
-            matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "ogg" | "wav" | "mp3" | "glb" | "ttf" | "otf")
+            let ext = f
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            matches!(
+                ext.as_str(),
+                "png" | "jpg" | "jpeg" | "ogg" | "wav" | "mp3" | "glb" | "ttf" | "otf"
+            )
         })
         .filter(|f| assets.join(f).is_file() && !ours(f))
         .collect();
@@ -260,9 +291,12 @@ fn check_licences(project: &Path, package: &Package, workspace: &Path, report: &
         "licence",
         first,
         (
-            format!("{} image(s), son(s), modèle(s) ou police(s) sans auteur cité", media.len()),
-            "si vous n'en êtes pas l'auteur, vérifier que leur licence permet de les publier et citer \
-             leurs auteurs dans LICENCES.txt, à côté du projet",
+            match media.len() {
+                1 => "aucun auteur cité pour ce fichier".to_owned(),
+                count => format!("aucun auteur cité, comme pour {} autres fichiers", count - 1),
+            },
+            "s'ils ne sont pas de toi, vérifier que leur licence permet de les publier et citer leurs \
+             auteurs dans LICENCES.txt, à côté du projet",
         ),
     );
 }
@@ -272,11 +306,21 @@ fn check_access(project: &Path, package: &Package, report: &mut CheckReport) {
     let found = found
         .into_iter()
         .filter(|f| f.severity != Severity::Advice)
-        .filter(|f| package.files.iter().any(|p| f.place.starts_with(p.as_str())));
+        .filter(|f| {
+            package
+                .files
+                .iter()
+                .any(|p| f.place.starts_with(p.as_str()))
+        });
     for finding in found.take(MAX_LISTED) {
         // Un éclat rapide peut déclencher une crise d'épilepsie chez un joueur inconnu.
         let blocking = finding.rule == "flash" && finding.severity == Severity::Error;
-        report.add(blocking, "access", &finding.place, (finding.problem, &finding.fix));
+        report.add(
+            blocking,
+            "access",
+            &finding.place,
+            (finding.problem, &finding.fix),
+        );
     }
 }
 
@@ -289,7 +333,10 @@ fn try_game(trial: &Trial, pak: &Path, name: &str, report: &mut CheckReport) -> 
                 true,
                 "start",
                 name,
-                (format!("le jeu ne démarre pas : {reason}"), "lancer le jeu depuis l'éditeur"),
+                (
+                    format!("le jeu ne démarre pas : {reason}"),
+                    "lancer le jeu depuis l'éditeur",
+                ),
             );
             return false;
         }
@@ -309,7 +356,10 @@ fn try_game(trial: &Trial, pak: &Path, name: &str, report: &mut CheckReport) -> 
                 true,
                 "script",
                 place,
-                (problem.to_owned(), "corriger le script, puis publier de nouveau"),
+                (
+                    problem.to_owned(),
+                    "corriger le script, puis publier de nouveau",
+                ),
             );
         }
     }
@@ -320,7 +370,10 @@ fn try_game(trial: &Trial, pak: &Path, name: &str, report: &mut CheckReport) -> 
             "start",
             name,
             (
-                format!("le jeu s'arrête au lancement : {}", last.unwrap_or("sans message").trim()),
+                format!(
+                    "le jeu s'arrête au lancement : {}",
+                    last.unwrap_or("sans message").trim()
+                ),
                 "lancer le jeu depuis l'éditeur pour voir la cause",
             ),
         );

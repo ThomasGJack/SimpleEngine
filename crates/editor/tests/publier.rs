@@ -23,7 +23,10 @@ fn sees(e: &HeadlessEditor, label: &str) -> bool {
 }
 
 fn click(e: &mut HeadlessEditor, label: &str) {
-    let found = e.widgets().iter().rfind(|w| w.label == label && w.role != Role::Label);
+    let found = e
+        .widgets()
+        .iter()
+        .rfind(|w| w.label == label && w.role != Role::Label);
     let pos = found.map(|w| w.rect.center()).unwrap_or_else(|| {
         let seen: Vec<_> = e.widgets().iter().map(|w| w.label.as_str()).collect();
         panic!("« {label} » absent : {seen:?}")
@@ -35,7 +38,10 @@ fn click(e: &mut HeadlessEditor, label: &str) {
 fn until(e: &mut HeadlessEditor, label: &str) {
     let start = Instant::now();
     while !sees(e, label) {
-        assert!(start.elapsed() < Duration::from_secs(60), "« {label} » n'arrive pas");
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "« {label} » n'arrive pas"
+        );
         e.frame().unwrap();
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -55,7 +61,11 @@ fn capture(e: &mut HeadlessEditor, name: &str) {
 fn a_beginner_gets_a_link_in_four_clicks() {
     let bin = std::env::current_exe().unwrap();
     let name = format!("client{}", std::env::consts::EXE_SUFFIX);
-    let Some(player) = bin.ancestors().map(|dir| dir.join(&name)).find(|p| p.is_file()) else {
+    let Some(player) = bin
+        .ancestors()
+        .map(|dir| dir.join(&name))
+        .find(|p| p.is_file())
+    else {
         eprintln!("ignoré : construire d'abord le jeu (cargo build -p client)");
         return;
     };
@@ -66,7 +76,10 @@ fn a_beginner_gets_a_link_in_four_clicks() {
     copy(&player, &runtime.join(&name));
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../page/web");
     for entry in std::fs::read_dir(web).unwrap().flatten() {
-        copy(&entry.path(), &runtime.join("navigateur").join(entry.file_name()));
+        copy(
+            &entry.path(),
+            &runtime.join("navigateur").join(entry.file_name()),
+        );
     }
     for name in ["se_page.js", "se_page.wasm.gz"] {
         std::fs::write(runtime.join("navigateur").join(name), name).unwrap();
@@ -76,7 +89,10 @@ fn a_beginner_gets_a_link_in_four_clicks() {
     let mut state = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();
     state.recent_file = dir.join("projets.json");
     let desk = Desk::new(&dir.join("utilisateur"), &dir.join("moteur"));
-    state.engine.world.insert_resource(PublishDesk(desk.clone()));
+    state
+        .engine
+        .world
+        .insert_resource(PublishDesk(desk.clone()));
     state.open_project(&created.file).unwrap();
     let mut e = HeadlessEditor::new(state, (1280, 800)).unwrap();
     e.frames(5).unwrap();
@@ -118,7 +134,10 @@ fn a_beginner_gets_a_link_in_four_clicks() {
     click(&mut e, "Oui, retirer");
     let start = Instant::now();
     while PageSheet::open(&created.file).unwrap().published.is_some() {
-        assert!(start.elapsed() < Duration::from_secs(20), "le jeu n'est pas retiré");
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "le jeu n'est pas retiré"
+        );
         e.frame().unwrap();
     }
     drop(e);

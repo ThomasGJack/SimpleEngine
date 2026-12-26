@@ -146,7 +146,11 @@ fn answer(mut stream: TcpStream, page: &Path, line: &Line, heard: &Sender<String
             length = value.trim().parse::<u64>()?.min(10_000);
         }
     }
-    let path = target.split('?').next().unwrap_or("/").trim_start_matches('/');
+    let path = target
+        .split('?')
+        .next()
+        .unwrap_or("/")
+        .trim_start_matches('/');
     if path == "mesure" {
         let mut body = String::new();
         reader.take(length).read_to_string(&mut body)?;
@@ -165,10 +169,18 @@ fn answer(mut stream: TcpStream, page: &Path, line: &Line, heard: &Sender<String
         _ if path.contains("..") => None,
         _ => std::fs::read(&file).ok(),
     };
-    let status = if body.is_some() { "200 OK" } else { "404 Not Found" };
+    let status = if body.is_some() {
+        "200 OK"
+    } else {
+        "404 Not Found"
+    };
     let body = body.unwrap_or_default();
     // Comme le service : le moteur et le jeu sont gardés par le navigateur.
-    let keep = if path.is_empty() { "no-store" } else { "public, max-age=3600" };
+    let keep = if path.is_empty() {
+        "no-store"
+    } else {
+        "public, max-age=3600"
+    };
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {keep}\r\nConnection: close\r\n\r\n",
         mime(&file),
@@ -184,7 +196,10 @@ fn speeds(browser: &mut Child) -> Receiver<f64> {
     let (send, receive) = channel();
     if let Some(log) = browser.stderr.take() {
         std::thread::spawn(move || {
-            for line in BufReader::new(log).lines().map_while(std::result::Result::ok) {
+            for line in BufReader::new(log)
+                .lines()
+                .map_while(std::result::Result::ok)
+            {
                 let found = line
                     .split_once(" FPS")
                     .and_then(|(before, _)| before.rsplit(['"', ' ']).next())
@@ -223,7 +238,12 @@ fn main() -> Result<()> {
         }
     });
     let profile = std::env::temp_dir().join(format!("se_mesurer_jeu_{}", std::process::id()));
-    println!("{} à {} Mbit/s, {}", o.page.display(), o.mbit, program.display());
+    println!(
+        "{} à {} Mbit/s, {}",
+        o.page.display(),
+        o.mbit,
+        program.display()
+    );
     let mut result = Ok(());
     for visit in ["première visite", "visite suivante"] {
         result = measure(&o, &program, &profile, &address, &heard, visit);
@@ -248,8 +268,15 @@ fn measure(
     let mut browser = Running(
         Command::new(program)
             .arg(format!("--user-data-dir={}", profile.display()))
-            .args(["--no-first-run", "--no-default-browser-check", "--enable-logging=stderr"])
-            .args(["--autoplay-policy=no-user-gesture-required", "--window-size=1920,1080"])
+            .args([
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--enable-logging=stderr",
+            ])
+            .args([
+                "--autoplay-policy=no-user-gesture-required",
+                "--window-size=1920,1080",
+            ])
             .args(&o.browser_args)
             .arg(format!("--app={address}"))
             .stdout(Stdio::null())
@@ -272,6 +299,9 @@ fn measure(
         (Some(worst), Some(middle)) => format!("{middle:.0} FPS (pire seconde : {worst:.0})"),
         _ => "vitesse non relevée".to_owned(),
     };
-    println!("{visit} : première image {:.1} s après le clic, {speed}", ms.parse::<f64>()? / 1000.0);
+    println!(
+        "{visit} : première image {:.1} s après le clic, {speed}",
+        ms.parse::<f64>()? / 1000.0
+    );
     Ok(())
 }

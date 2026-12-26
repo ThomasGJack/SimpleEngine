@@ -3456,7 +3456,9 @@ pub fn run_session(
     #[cfg(target_arch = "wasm32")]
     let played: Result<()> = {
         let _ = event_loop;
-        Err(anyhow::anyhow!("ce jeu se joue en ligne : il lui faut un serveur"))
+        Err(anyhow::anyhow!(
+            "ce jeu se joue en ligne : il lui faut un serveur"
+        ))
     };
     if hosted {
         crate::online_menu::release_server();

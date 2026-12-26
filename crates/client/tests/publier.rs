@@ -41,10 +41,16 @@ impl Session {
         let _ = std::fs::remove_dir_all(&dir);
         let runtime = dir.join("moteur/bin/runtime");
         let player = format!("client{}", std::env::consts::EXE_SUFFIX);
-        copy(Path::new(env!("CARGO_BIN_EXE_client")), &runtime.join(player));
+        copy(
+            Path::new(env!("CARGO_BIN_EXE_client")),
+            &runtime.join(player),
+        );
         let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../page/web");
         for entry in std::fs::read_dir(web).unwrap().flatten() {
-            copy(&entry.path(), &runtime.join("navigateur").join(entry.file_name()));
+            copy(
+                &entry.path(),
+                &runtime.join("navigateur").join(entry.file_name()),
+            );
         }
         for name in ["se_page.js", "se_page.wasm.gz"] {
             std::fs::write(runtime.join("navigateur").join(name), name).unwrap();
@@ -100,7 +106,8 @@ impl Session {
     }
 
     fn prepare(&mut self) -> Value {
-        self.call("publish_prepare", json!({ "visibility": "private" })).unwrap();
+        self.call("publish_prepare", json!({ "visibility": "private" }))
+            .unwrap();
         self.after("checking")
     }
 }
@@ -116,40 +123,74 @@ fn blockers(status: &Value) -> Vec<(String, String)> {
 #[test]
 fn an_ai_prepares_everything_and_waits_for_the_yes() {
     let mut s = Session::new("oui");
-    let page = s.call("publish_page", json!({ "description": "Attrape les pièces." })).unwrap();
-    assert_eq!((page["title"].as_str(), page["age"].as_u64()), (Some("Mon Jeu"), Some(3)));
+    let page = s
+        .call(
+            "publish_page",
+            json!({ "description": "Attrape les pièces." }),
+        )
+        .unwrap();
+    assert_eq!(
+        (page["title"].as_str(), page["age"].as_u64()),
+        (Some("Mon Jeu"), Some(3))
+    );
     assert!(page["keys"].to_string().contains("Sauter"), "{page}");
 
     let status = s.prepare();
     assert_eq!(status["step"], "waiting", "{status}");
-    assert_eq!((&status["ready"], &status["plan"]["check"]["started"]), (&json!(true), &json!(true)), "{status}");
+    assert_eq!(
+        (&status["ready"], &status["plan"]["check"]["started"]),
+        (&json!(true), &json!(true)),
+        "{status}"
+    );
     let request = json!({ "request": status["plan"]["id"] });
 
     // Sans oui, rien ne part. Dans l'éditeur, même « confirm » ne remplace pas la personne.
     let e = s.call("publish_game", request.clone()).unwrap_err();
-    assert!(e.contains("confirmation requise") && e.contains("Mon Jeu"), "{e}");
+    assert!(
+        e.contains("confirmation requise") && e.contains("Mon Jeu"),
+        "{e}"
+    );
     let yes = json!({ "request": status["plan"]["id"], "confirm": true });
     let desk = s.engine.world.resource::<PublishDesk>().0.clone();
     assert!(PageSheet::open(&s.project).unwrap().published.is_none());
 
-    let e = s.call("publish_game", json!({ "request": "autre", "confirm": true })).unwrap_err();
+    let e = s
+        .call(
+            "publish_game",
+            json!({ "request": "autre", "confirm": true }),
+        )
+        .unwrap_err();
     assert!(e.contains("préparé de nouveau"), "{e}");
     s.call("publish_game", yes).unwrap();
     let status = s.after("sending");
     assert_eq!(status["step"], "done", "{status}");
     let link = status["game"]["link"].as_str().unwrap().to_owned();
-    assert!(link.starts_with("http://127.0.0.1:") && link.contains("/p/"), "{link}");
+    assert!(
+        link.starts_with("http://127.0.0.1:") && link.contains("/p/"),
+        "{link}"
+    );
 
     // Republier garde le lien.
     let status = s.prepare();
     assert_eq!(status["plan"]["update"], true);
-    s.call("publish_game", json!({ "request": status["plan"]["id"], "confirm": true })).unwrap();
+    s.call(
+        "publish_game",
+        json!({ "request": status["plan"]["id"], "confirm": true }),
+    )
+    .unwrap();
     let status = s.after("sending");
-    assert_eq!((status["game"]["link"].as_str(), &status["game"]["live"]), (Some(link.as_str()), &json!(2)));
+    assert_eq!(
+        (status["game"]["link"].as_str(), &status["game"]["live"]),
+        (Some(link.as_str()), &json!(2))
+    );
 
-    let e = s.call("publish_version", json!({ "version": 1 })).unwrap_err();
+    let e = s
+        .call("publish_version", json!({ "version": 1 }))
+        .unwrap_err();
     assert!(e.contains("confirmation requise"), "{e}");
-    let back = s.call("publish_version", json!({ "version": 1, "confirm": true })).unwrap();
+    let back = s
+        .call("publish_version", json!({ "version": 1, "confirm": true }))
+        .unwrap();
     assert_eq!(back["live"], 1);
 
     // Une fenêtre est ouverte : la réponse n'appartient plus qu'à elle.
@@ -158,10 +199,16 @@ fn an_ai_prepares_everything_and_waits_for_the_yes() {
     let yes = json!({ "request": status["plan"]["id"], "confirm": true });
     let e = s.call("publish_game", yes).unwrap_err();
     assert!(e.contains("rien n'est parti"), "{e}");
-    let e = s.call("publish_visibility", json!({ "visibility": "public", "confirm": true })).unwrap_err();
+    let e = s
+        .call(
+            "publish_visibility",
+            json!({ "visibility": "public", "confirm": true }),
+        )
+        .unwrap_err();
     assert!(e.contains("rien n'a changé"), "{e}");
 
-    s.call("publish_remove", json!({ "confirm": true })).unwrap();
+    s.call("publish_remove", json!({ "confirm": true }))
+        .unwrap();
     assert!(PageSheet::open(&s.project).unwrap().published.is_none());
 }
 
@@ -176,7 +223,9 @@ fn a_broken_game_is_stopped_with_its_cause() {
     let status = s.prepare();
     let found = blockers(&status);
     assert!(
-        found.iter().any(|(rule, text)| rule == "script" && text.contains("heros.luau") && text.contains("aïe")),
+        found.iter().any(|(rule, text)| rule == "script"
+            && text.contains("heros.luau")
+            && text.contains("aïe")),
         "{status}"
     );
     let yes = json!({ "request": status["plan"]["id"], "confirm": true });
@@ -189,12 +238,20 @@ fn a_broken_game_is_stopped_with_its_cause() {
     std::fs::remove_file(assets.join("images").join(name)).unwrap();
     let status = s.prepare();
     let found = blockers(&status);
-    assert!(found.iter().any(|(rule, text)| rule == "file" && text.contains(name)), "{name} : {status}");
+    assert!(
+        found
+            .iter()
+            .any(|(rule, text)| rule == "file" && text.contains(name)),
+        "{name} : {status}"
+    );
 
     // Plus de scène de départ.
     let project = std::fs::read_to_string(&s.project).unwrap();
     std::fs::write(&s.project, project.replace(".sescene", "-perdue.sescene")).unwrap();
     let status = s.prepare();
-    assert!(blockers(&status).iter().any(|(rule, _)| rule == "scene"), "{status}");
+    assert!(
+        blockers(&status).iter().any(|(rule, _)| rule == "scene"),
+        "{status}"
+    );
     assert_eq!(status["ready"], false);
 }

@@ -24,6 +24,16 @@ mod page;
 pub mod server;
 mod sheet;
 
+/// Taille lisible : « 46 Ko », « 12,3 Mo ».
+#[must_use]
+pub fn size_text(bytes: u64) -> String {
+    if bytes < 1_000_000 {
+        format!("{} Ko", bytes.div_ceil(1000))
+    } else {
+        format!("{:.1} Mo", bytes as f64 / 1e6).replace('.', ",")
+    }
+}
+
 pub use check::{CheckReport, Issue, MAX_GAME_BYTES, Trial, check};
 pub use client::{Published, Service, Upload, VersionInfo};
 #[cfg(feature = "server")]

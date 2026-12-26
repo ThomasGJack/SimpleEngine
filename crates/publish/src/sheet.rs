@@ -139,7 +139,10 @@ impl PageSheet {
                 if sheet.version != SHEET_VERSION {
                     return Err(PublishError::file(
                         &path,
-                        format!("version {} inconnue ; connue : {SHEET_VERSION}", sheet.version),
+                        format!(
+                            "version {} inconnue ; connue : {SHEET_VERSION}",
+                            sheet.version
+                        ),
                     ));
                 }
                 sheet.validate().map(|()| sheet)
@@ -197,13 +200,17 @@ impl PageSheet {
         } else if !AGES.contains(&self.age) {
             Some(format!("âge {} refusé ; acceptés : {AGES:?}", self.age))
         } else if self.keys.len() > MAX_KEYS {
-            Some(format!("{} lignes de commandes, {MAX_KEYS} au plus", self.keys.len()))
+            Some(format!(
+                "{} lignes de commandes, {MAX_KEYS} au plus",
+                self.keys.len()
+            ))
         } else {
             too_long("titre", &self.title, MAX_TITLE)
                 .or_else(|| too_long("présentation", &self.description, MAX_DESCRIPTION))
                 .or_else(|| {
                     self.keys.iter().find_map(|k| {
-                        too_long("touches", &k.keys, 80).or_else(|| too_long("commande", &k.action, 120))
+                        too_long("touches", &k.keys, 80)
+                            .or_else(|| too_long("commande", &k.action, 120))
                     })
                 })
         };
@@ -231,7 +238,11 @@ pub(crate) const MAX_IMAGE: usize = 4 * 1024 * 1024;
 /// Extension d'une image acceptée : `png` ou `jpg`.
 pub(crate) fn image_kind(data: &[u8]) -> Result<&'static str, String> {
     if data.len() > MAX_IMAGE {
-        return Err(format!("image de {} Mo, {} au plus", data.len() >> 20, MAX_IMAGE >> 20));
+        return Err(format!(
+            "image de {} Mo, {} au plus",
+            data.len() >> 20,
+            MAX_IMAGE >> 20
+        ));
     }
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         Ok("png")

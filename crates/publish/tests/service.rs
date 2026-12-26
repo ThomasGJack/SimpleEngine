@@ -37,7 +37,10 @@ impl Place {
     fn engine(&self) -> Engine {
         let dir = self.dir.join("moteur");
         std::fs::create_dir_all(&dir).unwrap();
-        for entry in std::fs::read_dir(root().join("crates/page/web")).unwrap().flatten() {
+        for entry in std::fs::read_dir(root().join("crates/page/web"))
+            .unwrap()
+            .flatten()
+        {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
         }
         std::fs::write(dir.join("se_page.js"), "export default 1;").unwrap();
@@ -46,7 +49,9 @@ impl Place {
     }
 
     fn project(&self) -> PathBuf {
-        se_starter::create_project("Mon Jeu", &self.dir, "plateforme-2d").unwrap().file
+        se_starter::create_project("Mon Jeu", &self.dir, "plateforme-2d")
+            .unwrap()
+            .file
     }
 
     fn start(&self) -> PublishServer {
@@ -63,7 +68,10 @@ fn visit(url: &str) -> (u16, String) {
         .into();
     let mut answer = agent.get(url).call().unwrap();
     let bytes = answer.body_mut().read_to_vec().unwrap();
-    (answer.status().as_u16(), String::from_utf8_lossy(&bytes).into_owned())
+    (
+        answer.status().as_u16(),
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
 }
 
 fn post(url: &str, key: Option<&str>, body: &Value) -> (u16, Value) {
@@ -77,7 +85,10 @@ fn post(url: &str, key: Option<&str>, body: &Value) -> (u16, Value) {
     }
     let mut answer = request.send(body.to_string()).unwrap();
     let text = answer.body_mut().read_to_string().unwrap();
-    (answer.status().as_u16(), serde_json::from_str(&text).unwrap_or(Value::Null))
+    (
+        answer.status().as_u16(),
+        serde_json::from_str(&text).unwrap_or(Value::Null),
+    )
 }
 
 struct Game {
@@ -118,18 +129,33 @@ fn a_game_is_published_updated_rolled_back_and_erased() {
     let server = place.start();
     let mut game = Game::new(&place, &engine);
     let guest = Service::new(&server.url(), None).unwrap();
-    assert!(guest.games().unwrap_err().to_string().contains("clé de compte"));
+    assert!(
+        guest
+            .games()
+            .unwrap_err()
+            .to_string()
+            .contains("clé de compte")
+    );
     let service = Service::new(&server.url(), Some(&guest.open_account().unwrap())).unwrap();
 
-    let unknown = service.publish(&game.upload, &game.pak, Some(PNG)).unwrap_err();
-    assert!(unknown.to_string().contains("version de SimpleEngine"), "{unknown}");
+    let unknown = service
+        .publish(&game.upload, &game.pak, Some(PNG))
+        .unwrap_err();
+    assert!(
+        unknown.to_string().contains("version de SimpleEngine"),
+        "{unknown}"
+    );
     server.install(&engine, None).unwrap();
 
     let first = service.publish(&game.upload, &game.pak, Some(PNG)).unwrap();
     assert_eq!((first.state.as_str(), first.live), ("online", 1));
     // Privé par défaut : 128 bits au hasard, et la page demande à n'être listée nulle part.
     let secret = first.link.trim_end_matches('/').rsplit('/').next().unwrap();
-    assert!(first.link.contains("/p/") && secret.len() == 32, "{}", first.link);
+    assert!(
+        first.link.contains("/p/") && secret.len() == 32,
+        "{}",
+        first.link
+    );
     let (status, page) = visit(&first.link);
     assert_eq!(status, 200);
     assert!(page.contains("<h1>Mon Jeu</h1>") && page.contains("noindex"));
@@ -144,17 +170,30 @@ fn a_game_is_published_updated_rolled_back_and_erased() {
         };
         assert_eq!(visit(&full).0, 200, "{full}");
     }
-    for name in ["cadre.html", "jeu.js", "jeu.css", "image.png", "qr.svg", "LICENCES.txt"] {
+    for name in [
+        "cadre.html",
+        "jeu.js",
+        "jeu.css",
+        "image.png",
+        "qr.svg",
+        "LICENCES.txt",
+    ] {
         assert_eq!(visit(&format!("{}{name}", first.link)).0, 200, "{name}");
     }
     assert_eq!(visit(&format!("{}fiche.toml", first.link)).0, 404);
-    assert_eq!(visit(&format!("{}/p/{}/", server.url(), "0".repeat(32))).0, 404);
+    assert_eq!(
+        visit(&format!("{}/p/{}/", server.url(), "0".repeat(32))).0,
+        404
+    );
 
     // Republier garde le lien ; revenir en arrière aussi.
     game.upload.game = Some(first.game.clone());
     game.change("0.2.0");
     let second = service.publish(&game.upload, &game.pak, Some(PNG)).unwrap();
-    assert_eq!((second.link.as_str(), second.live), (first.link.as_str(), 2));
+    assert_eq!(
+        (second.link.as_str(), second.live),
+        (first.link.as_str(), 2)
+    );
     assert_eq!(visit(&format!("{}data.sepak", first.link)).1, "0.2.0");
     let back = service.roll_back(&first.game, 1).unwrap();
     assert_eq!((back.link.as_str(), back.live), (first.link.as_str(), 1));
@@ -163,7 +202,9 @@ fn a_game_is_published_updated_rolled_back_and_erased() {
     assert!(e.contains("1, 2"), "{e}");
 
     // Partager change le lien : l'ancien ne mène plus nulle part.
-    let shared = service.set_visibility(&first.game, Visibility::Unlisted).unwrap();
+    let shared = service
+        .set_visibility(&first.game, Visibility::Unlisted)
+        .unwrap();
     assert!(shared.link.contains("/j/mon-jeu-"), "{}", shared.link);
     assert_eq!((visit(&first.link).0, visit(&shared.link).0), (404, 200));
 
@@ -177,7 +218,10 @@ fn a_game_is_published_updated_rolled_back_and_erased() {
     let accounts = std::fs::read_to_string(place.dir.join("service/comptes.json")).unwrap();
     let key = guest_key(&accounts);
     assert_eq!(key.len(), 64, "seule l'empreinte de la clé est écrite");
-    let link = shared.link.replace(&shared.link[..shared.link.find("/j/").unwrap()], &server.url());
+    let link = shared.link.replace(
+        &shared.link[..shared.link.find("/j/").unwrap()],
+        &server.url(),
+    );
     assert_eq!(visit(&link).0, 200);
 }
 
@@ -192,20 +236,32 @@ fn a_reported_game_is_hidden_then_removed_and_does_not_come_back() {
     let place = Place::new("moderation");
     let engine = place.engine();
     let moderator = new_moderator(&place.dir.join("service")).unwrap();
-    std::fs::write(place.dir.join("service/service.toml"), "reports_to_hide = 1\n").unwrap();
+    std::fs::write(
+        place.dir.join("service/service.toml"),
+        "reports_to_hide = 1\n",
+    )
+    .unwrap();
     let server = place.start();
     server.install(&engine, None).unwrap();
     let mut game = Game::new(&place, &engine);
     game.upload.sheet.visibility = Visibility::Public;
-    let key = Service::new(&server.url(), None).unwrap().open_account().unwrap();
+    let key = Service::new(&server.url(), None)
+        .unwrap()
+        .open_account()
+        .unwrap();
     let service = Service::new(&server.url(), Some(&key)).unwrap();
     let published = service.publish(&game.upload, &game.pak, Some(PNG)).unwrap();
     let id = published.game.clone();
     let decide = |key: &str, body: Value| {
-        post(&format!("{}/v1/moderation/{id}", server.url()), Some(key), &body)
+        post(
+            &format!("{}/v1/moderation/{id}", server.url()),
+            Some(key),
+            &body,
+        )
     };
     let listed = || {
-        let list: Value = serde_json::from_str(&visit(&format!("{}/v1/public", server.url())).1).unwrap();
+        let list: Value =
+            serde_json::from_str(&visit(&format!("{}/v1/public", server.url())).1).unwrap();
         list["games"].as_array().unwrap().len()
     };
 
@@ -224,8 +280,14 @@ fn a_reported_game_is_hidden_then_removed_and_does_not_come_back() {
     assert_eq!(visit(&format!("{}data.sepak", published.link)).0, 410);
 
     assert_eq!(decide(&moderator, json!({ "action": "remove" })).0, 400);
-    let removed = decide(&moderator, json!({ "action": "remove", "reason": "Interdit aux mineurs" }));
-    assert_eq!((removed.0, removed.1["state"].as_str()), (200, Some("removed")));
+    let removed = decide(
+        &moderator,
+        json!({ "action": "remove", "reason": "Interdit aux mineurs" }),
+    );
+    assert_eq!(
+        (removed.0, removed.1["state"].as_str()),
+        (200, Some("removed"))
+    );
     assert_eq!(visit(&published.link).0, 410);
     // L'auteur sait pourquoi ; le même jeu ne revient pas sous un autre lien.
     assert_eq!(service.game(&id).unwrap().reason, "Interdit aux mineurs");
@@ -248,19 +310,31 @@ fn an_account_has_limits_and_can_be_erased() {
         ..Limits::default()
     };
     std::fs::create_dir_all(place.dir.join("service")).unwrap();
-    std::fs::write(place.dir.join("service/service.toml"), toml::to_string(&limits).unwrap()).unwrap();
+    std::fs::write(
+        place.dir.join("service/service.toml"),
+        toml::to_string(&limits).unwrap(),
+    )
+    .unwrap();
     let server = place.start();
     server.install(&engine, None).unwrap();
     let mut game = Game::new(&place, &engine);
-    let key = Service::new(&server.url(), None).unwrap().open_account().unwrap();
+    let key = Service::new(&server.url(), None)
+        .unwrap()
+        .open_account()
+        .unwrap();
     let service = Service::new(&server.url(), Some(&key)).unwrap();
     // Ni page, ni script : une image est une image.
     game.upload.image = Some(se_creator::sha256_hex(b"<script>"));
-    let e = service.publish(&game.upload, &game.pak, Some(b"<script>")).unwrap_err();
+    let e = service
+        .publish(&game.upload, &game.pak, Some(b"<script>"))
+        .unwrap_err();
     assert!(e.to_string().contains("PNG"), "{e}");
     game.upload.image = None;
     let first = service.publish(&game.upload, &game.pak, None).unwrap();
-    let e = service.publish(&game.upload, &game.pak, None).unwrap_err().to_string();
+    let e = service
+        .publish(&game.upload, &game.pak, None)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("1 au plus"), "{e}");
     game.upload.game = Some(first.game.clone());
     for version in ["2", "3"] {
@@ -271,18 +345,26 @@ fn an_account_has_limits_and_can_be_erased() {
     assert_eq!(kept.iter().map(|v| v.number).collect::<Vec<_>>(), [2, 3]);
     std::fs::write(&game.pak, vec![7; 5 * 1024 * 1024]).unwrap();
     game.upload.pak = se_creator::sha256_hex(&std::fs::read(&game.pak).unwrap());
-    let e = service.publish(&game.upload, &game.pak, None).unwrap_err().to_string();
+    let e = service
+        .publish(&game.upload, &game.pak, None)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("4 Mo"), "{e}");
     // Un fichier qui ne correspond pas à son empreinte est refusé.
     game.upload.pak = "0".repeat(64);
     std::fs::write(&game.pak, "autre").unwrap();
-    let e = service.publish(&game.upload, &game.pak, None).unwrap_err().to_string();
+    let e = service
+        .publish(&game.upload, &game.pak, None)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("abîmé"), "{e}");
 
     service.close_account().unwrap();
     assert_eq!(visit(&first.link).0, 404);
     assert!(service.games().is_err());
-    let left = std::fs::read_dir(place.dir.join("service/objets")).unwrap().count();
+    let left = std::fs::read_dir(place.dir.join("service/objets"))
+        .unwrap()
+        .count();
     assert_eq!(left, 0, "les fichiers du compte sont effacés");
 }
 
@@ -293,7 +375,11 @@ fn an_exported_folder_needs_no_service() {
     let project = place.project();
     let sheet = PageSheet::open(&project).unwrap();
     assert_eq!(sheet.title, "Mon Jeu");
-    assert!(sheet.keys.iter().any(|k| k.action == "Sauter"), "{:?}", sheet.keys);
+    assert!(
+        sheet.keys.iter().any(|k| k.action == "Sauter"),
+        "{:?}",
+        sheet.keys
+    );
     let out = place.dir.join("page");
     let to = (out.as_path(), Some("https://exemple.fr/jeu"));
     let report = export(&project, &sheet, &engine, &root(), to).unwrap();

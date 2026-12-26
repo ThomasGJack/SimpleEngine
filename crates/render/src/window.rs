@@ -674,12 +674,10 @@ impl WindowRenderer {
         frame: wgpu::SurfaceTexture,
         content: Content<'_>,
     ) -> Result<FrameStatus, RenderError> {
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor {
-                format: Some(self.format()),
-                ..wgpu::TextureViewDescriptor::default()
-            });
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.format()),
+            ..wgpu::TextureViewDescriptor::default()
+        });
         let mut encoder = self
             .gpu
             .device
@@ -741,15 +739,7 @@ impl WindowRenderer {
         let format = self.format();
         if let Some(perf) = self.perf.as_mut() {
             let gpu_ms = self.timer.as_ref().and_then(GpuTimer::last_ms);
-            perf.draw(
-                &self.gpu,
-                &mut encoder,
-                &view,
-                format,
-                size,
-                preset,
-                gpu_ms,
-            )?;
+            perf.draw(&self.gpu, &mut encoder, &view, format, size, preset, gpu_ms)?;
         }
         if self.hdr_status.active {
             let scale = self.hdr_status.scale;

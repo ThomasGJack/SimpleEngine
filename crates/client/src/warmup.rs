@@ -20,9 +20,9 @@ use se_ecs::world::World;
 use se_loading::{Loading, Unit, Wait, steps};
 use se_render::{GpuContext, Renderer3d, ShaderCount, WindowRenderer};
 
-use se_core::beside;
 use crate::shader_cache::ShaderCache;
 use crate::view3d::{self, SceneModels, Sent, WindowFrame};
+use se_core::beside;
 
 /// Attente la plus longue des modèles avant chaque image de préparation, et nombre d'images : un
 /// monde qui ne cesse d'arriver se joue quand même.

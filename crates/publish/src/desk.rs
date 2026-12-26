@@ -53,12 +53,16 @@ impl Plan {
         } else {
             format!("sur {}", self.service)
         };
-        let what = if self.update { "Mettre à jour" } else { "Publier" };
+        let what = if self.update {
+            "Mettre à jour"
+        } else {
+            "Publier"
+        };
         format!(
-            "{what} « {} » ({:.1} Mo) {place}. {}. En disant oui, vous confirmez avoir le droit de \
+            "{what} « {} » ({}) {place}. {}. En disant oui, tu confirmes avoir le droit de \
              publier ce que le jeu contient.",
             self.title,
-            self.check.game_bytes as f64 / 1e6,
+            crate::size_text(self.check.game_bytes),
             self.visibility.label(),
         )
     }
@@ -126,7 +130,11 @@ fn player(root: &Path) -> Option<PathBuf> {
     let name = format!("client{}", std::env::consts::EXE_SUFFIX);
     let beside = std::env::current_exe().ok()?;
     // Un test tourne depuis `target/debug/deps`.
-    let beside = beside.ancestors().skip(1).take(2).map(|dir| dir.join(&name));
+    let beside = beside
+        .ancestors()
+        .skip(1)
+        .take(2)
+        .map(|dir| dir.join(&name));
     se_build::bundled_runtime(root)
         .into_iter()
         .chain(beside)
@@ -201,7 +209,9 @@ impl Desk {
         {
             let mut state = lock(&self.0.state);
             if matches!(state.0, State::Checking | State::Sending { .. }) {
-                return Err(PublishError::Blocked("une publication est déjà en cours".to_owned()));
+                return Err(PublishError::Blocked(
+                    "une publication est déjà en cours".to_owned(),
+                ));
             }
             *state = (State::Checking, None);
         }
@@ -213,7 +223,10 @@ impl Desk {
             let plan = Plan {
                 id: se_creator::random_id(8)?,
                 title: sheet.title.clone(),
-                update: sheet.published.as_ref().is_some_and(|p| p.service == service),
+                update: sheet
+                    .published
+                    .as_ref()
+                    .is_some_and(|p| p.service == service),
                 service,
                 visibility: sheet.visibility,
                 check: report,
@@ -278,7 +291,10 @@ impl Desk {
                 });
             }
         };
-        if let Err(e) = std::thread::Builder::new().name("publication".into()).spawn(run) {
+        if let Err(e) = std::thread::Builder::new()
+            .name("publication".into())
+            .spawn(run)
+        {
             self.set(State::Failed {
                 reason: e.to_string(),
             });
@@ -286,7 +302,13 @@ impl Desk {
     }
 
     fn send(&self, plan: &Plan, pending: Pending) -> Result<Published, PublishError> {
-        let Pending { project, mut sheet, package, engine, pak } = pending;
+        let Pending {
+            project,
+            mut sheet,
+            package,
+            engine,
+            pak,
+        } = pending;
         let service = self.service(&plan.service)?;
         if plan.service == LOCAL_SERVICE
             && let Some(server) = &*lock(&self.0.server)
@@ -298,7 +320,10 @@ impl Desk {
         let game = match known {
             Some(place) => {
                 let games = service.games()?;
-                games.into_iter().find(|g| g.game == place.game).map(|g| g.game)
+                games
+                    .into_iter()
+                    .find(|g| g.game == place.game)
+                    .map(|g| g.game)
             }
             None => None,
         };
@@ -361,9 +386,9 @@ impl Desk {
     /// # Errors
     /// Jeu jamais publié, ou service injoignable.
     pub fn published(&self, project: &Path) -> Result<(Service, Published), PublishError> {
-        let place = PageSheet::open(project)?.published.ok_or_else(|| {
-            PublishError::Blocked("ce jeu n'est pas encore publié".to_owned())
-        })?;
+        let place = PageSheet::open(project)?
+            .published
+            .ok_or_else(|| PublishError::Blocked("ce jeu n'est pas encore publié".to_owned()))?;
         let service = self.service(&place.service)?;
         let game = service.game(&place.game)?;
         Ok((service, game))

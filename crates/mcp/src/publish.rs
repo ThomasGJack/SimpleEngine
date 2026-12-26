@@ -8,9 +8,7 @@ use std::path::{Path, PathBuf};
 
 use se_ecs::prelude::Resource;
 use se_ecs::world::World;
-use se_publish::{
-    Desk, Engine, KeyLine, PageSheet, Published, State, Visibility, export,
-};
+use se_publish::{Desk, Engine, KeyLine, PageSheet, Published, State, Visibility, export};
 use serde_json::{Map, Value, json};
 
 use crate::creator::{project_of, reply};
@@ -136,10 +134,7 @@ pub fn defs() -> Vec<ToolDef> {
         ToolDef {
             name: "publish_remove",
             description: "Retire le jeu de son service, avec toutes ses versions : son lien ne répond plus. Le projet reste intact. Demande confirm: true.",
-            schema: object(
-                json!({ "project": project, "confirm": confirm }),
-                &[],
-            ),
+            schema: object(json!({ "project": project, "confirm": confirm }), &[]),
             permission: Run,
             hints: ToolHints::DESTROY.online(),
         },
@@ -176,11 +171,11 @@ pub fn export_page(desk: &Desk, project: &Path, address: Option<&str>) -> Result
     let out = page_dir(project);
     let report = export(project, &sheet, &engine, desk.root(), (&out, address)).map_err(text)?;
     Ok(format!(
-        "{} : {} fichiers, {:.1} Mo à télécharger avant de jouer ; déposer tout le dossier chez \
+        "{} : {} fichiers, {} à télécharger avant de jouer ; déposer tout le dossier chez \
          un hébergeur de pages",
         out.display(),
         report.files.len(),
-        report.download_bytes as f64 / 1e6
+        se_publish::size_text(report.download_bytes)
     ))
 }
 
@@ -213,7 +208,10 @@ fn state_value(desk: &Desk) -> Value {
 
 fn describe(game: &Published) -> Out {
     let value = serde_json::to_value(game).map_err(text)?;
-    reply(&value, format!("« {} » : {} ({})", game.title, game.link, game.state))
+    reply(
+        &value,
+        format!("« {} » : {} ({})", game.title, game.link, game.state),
+    )
 }
 
 impl ToolContext<'_> {
@@ -330,7 +328,10 @@ impl ToolContext<'_> {
         if args.get("online").and_then(Value::as_bool) == Some(true) {
             let (path, _) = project_of(self.assets_root, args)?;
             let (_, game) = desk.published(&path).map_err(text)?;
-            summary = format!("{summary} ; « {} » : {} ({})", game.title, game.link, game.state);
+            summary = format!(
+                "{summary} ; « {} » : {} ({})",
+                game.title, game.link, game.state
+            );
             value["published"] = serde_json::to_value(&game).map_err(text)?;
         }
         reply(&value, summary)

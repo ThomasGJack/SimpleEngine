@@ -91,7 +91,9 @@ pub(crate) fn file_hash(path: &Path) -> Result<(String, u64), PublishError> {
     let mut buffer = vec![0; 1 << 16];
     let mut size = 0;
     loop {
-        let read = file.read(&mut buffer).map_err(|e| PublishError::file(path, e))?;
+        let read = file
+            .read(&mut buffer)
+            .map_err(|e| PublishError::file(path, e))?;
         if read == 0 {
             break;
         }
@@ -161,7 +163,10 @@ impl Service {
             .limit(MAX_RESPONSE)
             .read_to_vec()
             .map_err(|e| self.fail(e))?;
-        Ok((status, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
+        Ok((
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        ))
     }
 
     /// Réponse d'un appel réussi.
@@ -257,11 +262,16 @@ impl Service {
     /// Jeu inconnu, avec la liste des jeux du compte.
     pub fn game(&self, id: &str) -> Result<Published, PublishError> {
         let games = self.games()?;
-        let known: Vec<String> = games.iter().map(|g| format!("{} ({})", g.game, g.title)).collect();
-        games
-            .into_iter()
-            .find(|g| g.game == id)
-            .ok_or_else(|| self.fail(format!("jeu « {id} » introuvable ; vos jeux : {}", known.join(", "))))
+        let known: Vec<String> = games
+            .iter()
+            .map(|g| format!("{} ({})", g.game, g.title))
+            .collect();
+        games.into_iter().find(|g| g.game == id).ok_or_else(|| {
+            self.fail(format!(
+                "jeu « {id} » introuvable ; jeux de ce compte : {}",
+                known.join(", ")
+            ))
+        })
     }
 
     /// Remet en ligne la version `number` d'un jeu, au même lien.
@@ -287,6 +297,7 @@ impl Service {
     /// # Errors
     /// Jeu inconnu.
     pub fn delete(&self, game: &str) -> Result<(), PublishError> {
-        self.json("DELETE", &format!("/v1/jeux/{game}"), None).map(|_| ())
+        self.json("DELETE", &format!("/v1/jeux/{game}"), None)
+            .map(|_| ())
     }
 }

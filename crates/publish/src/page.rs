@@ -133,7 +133,9 @@ impl Page<'_> {
     pub(crate) fn index(&self) -> Result<String, PublishError> {
         let sheet = self.sheet;
         let first_line = sheet.description.lines().next().unwrap_or_default();
-        let image = self.image.map_or(NO_IMAGE.to_owned(), |e| format!("image.{e}"));
+        let image = self
+            .image
+            .map_or(NO_IMAGE.to_owned(), |e| format!("image.{e}"));
         let keys = if sheet.keys.is_empty() {
             String::new()
         } else {
@@ -156,7 +158,11 @@ impl Page<'_> {
                 ("KEYS", keys),
                 (
                     "IMAGE",
-                    if self.image.is_some() { format!("./{image}") } else { image.clone() },
+                    if self.image.is_some() {
+                        format!("./{image}")
+                    } else {
+                        image.clone()
+                    },
                 ),
                 (
                     "IMAGE_URL",
@@ -304,8 +310,8 @@ pub fn export(
     let mut download_bytes = package.bytes;
     for name in Engine::served() {
         let to = engine_dir.join(name);
-        download_bytes += std::fs::copy(engine.dir().join(name), &to)
-            .map_err(|e| PublishError::file(&to, e))?;
+        download_bytes +=
+            std::fs::copy(engine.dir().join(name), &to).map_err(|e| PublishError::file(&to, e))?;
         names.push(format!("moteur/{name}"));
     }
     names.sort();
@@ -365,7 +371,10 @@ mod tests {
     #[test]
     fn an_author_text_is_never_html_nor_a_template() {
         let text = escape("<script>alert('x')</script> {{VERSION}}");
-        let page = fill("<h1>{{TITLE}}</h1>{{VERSION}}", &[("TITLE", text), ("VERSION", "2".into())]);
+        let page = fill(
+            "<h1>{{TITLE}}</h1>{{VERSION}}",
+            &[("TITLE", text), ("VERSION", "2".into())],
+        );
         assert_eq!(
             page,
             "<h1>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; {{VERSION}}</h1>2"

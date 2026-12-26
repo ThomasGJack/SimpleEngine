@@ -327,10 +327,7 @@ impl WorkerPool {
                                 }
                                 Err(TryRecvError::Disconnected) => break,
                             };
-                            if result_tx
-                                .send(load(&job, &registry, &mut scratch))
-                                .is_err()
-                            {
+                            if result_tx.send(load(&job, &registry, &mut scratch)).is_err() {
                                 break;
                             }
                         }

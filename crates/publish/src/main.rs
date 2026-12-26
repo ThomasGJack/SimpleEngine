@@ -46,11 +46,11 @@ fn main() -> Result<(), String> {
         let to = (out.as_path(), address.as_deref());
         let report = export(&project, &sheet, &engine.map_err(text)?, &root, to).map_err(text)?;
         println!(
-            "{} : {} fichiers, {:.1} Mo à télécharger avant de jouer. Déposer ce dossier chez \
+            "{} : {} fichiers, {} à télécharger avant de jouer. Déposer ce dossier chez \
              n'importe quel hébergeur de pages.",
             out.display(),
             report.files.len(),
-            report.download_bytes as f64 / 1e6
+            se_publish::size_text(report.download_bytes)
         );
         return Ok(());
     }
@@ -65,9 +65,15 @@ fn main() -> Result<(), String> {
         println!("clé de modération, montrée une seule fois :\n{key}");
         return Ok(());
     }
-    let bind: SocketAddr = bind.parse().map_err(|e| format!("--bind « {bind} » : {e}"))?;
+    let bind: SocketAddr = bind
+        .parse()
+        .map_err(|e| format!("--bind « {bind} » : {e}"))?;
     let server = PublishServer::start(&root, bind, address.as_deref()).map_err(text)?;
-    println!("service de publication sur {} (données : {})", server.url(), root.display());
+    println!(
+        "service de publication sur {} (données : {})",
+        server.url(),
+        root.display()
+    );
     loop {
         std::thread::park();
     }

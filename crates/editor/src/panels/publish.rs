@@ -112,7 +112,10 @@ impl PublishWindow {
             };
             let _ = send.send(run().map_err(|e: se_publish::PublishError| e.to_string()));
         };
-        match std::thread::Builder::new().name("se_publier".into()).spawn(work) {
+        match std::thread::Builder::new()
+            .name("se_publier".into())
+            .spawn(work)
+        {
             Ok(_) => self.waiting = Some(receive),
             Err(e) => self.problem = Some(format!("fil « se_publier » : {e}")),
         }
@@ -214,7 +217,11 @@ impl PublishWindow {
             }
             State::Waiting { plan } if !self.editing => self.answer_ui(ui, state, desk, &plan),
             State::Done { game } if !self.editing => {
-                ui.label(RichText::new("Le jeu est en ligne.").color(color::ok()).strong());
+                ui.label(
+                    RichText::new("Le jeu est publié.")
+                        .color(color::ok())
+                        .strong(),
+                );
                 link_ui(ui, &game);
                 ui.add_space(8.0);
                 if ui.button("Retour à la page du jeu").clicked() {
@@ -241,11 +248,17 @@ impl PublishWindow {
     /// Vérification finie : ce qui part, et la question.
     fn answer_ui(&mut self, ui: &mut Ui, state: &mut EditorState, desk: &Desk, plan: &Plan) {
         if plan.check.ready() {
-            ui.label(RichText::new("Le jeu démarre et peut partir.").color(color::ok()).strong());
+            ui.label(
+                RichText::new("Le jeu démarre et peut partir.")
+                    .color(color::ok())
+                    .strong(),
+            );
             ui.label(plan.summary());
         } else {
             ui.label(
-                RichText::new("Le jeu ne peut pas encore partir.").color(color::error()).strong(),
+                RichText::new("Le jeu ne peut pas encore partir.")
+                    .color(color::error())
+                    .strong(),
             );
         }
         ui.add_space(6.0);
@@ -316,9 +329,24 @@ impl PublishWindow {
         ui.add_space(4.0);
         ui.label("Qui peut y jouer");
         let choices = [
-            (Visibility::Private, None, "Privé", Visibility::Private.label()),
-            (Visibility::Unlisted, None, "À partager", Visibility::Unlisted.label()),
-            (Visibility::Public, None, "Public", Visibility::Public.label()),
+            (
+                Visibility::Private,
+                None,
+                "Privé",
+                Visibility::Private.label(),
+            ),
+            (
+                Visibility::Unlisted,
+                None,
+                "À partager",
+                Visibility::Unlisted.label(),
+            ),
+            (
+                Visibility::Public,
+                None,
+                "Public",
+                Visibility::Public.label(),
+            ),
         ];
         if let Some(to) = fx::segments(ui, "publier_visibilite", sheet.visibility, &choices) {
             sheet.visibility = to;
@@ -391,8 +419,11 @@ impl PublishWindow {
         let mut order = None;
         for version in game.versions.iter().rev() {
             ui.horizontal(|ui| {
-                ui.label(format!("Version {} ({})", version.number, version.game_version));
-                note(ui, &format!("{:.1} Mo", version.bytes as f64 / 1e6));
+                ui.label(format!(
+                    "Version {} ({})",
+                    version.number, version.game_version
+                ));
+                note(ui, &se_publish::size_text(version.bytes));
                 if version.number == game.live {
                     ui.label(RichText::new("en ligne").color(color::ok()).small());
                 } else if ui
@@ -489,18 +520,18 @@ impl PublishWindow {
 fn keys_ui(ui: &mut Ui, keys: &mut Vec<KeyLine>) {
     ui.label("Commandes");
     let mut removed = None;
-    egui::Grid::new("publier_touches").num_columns(3).show(ui, |ui| {
-        for (i, line) in keys.iter_mut().enumerate() {
-            ui.add(egui::TextEdit::singleline(&mut line.keys).desired_width(190.0))
+    for (i, line) in keys.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            let field = egui::vec2(190.0, ui.spacing().interact_size.y);
+            ui.add_sized(field, egui::TextEdit::singleline(&mut line.keys))
                 .on_hover_text("Touches");
-            ui.add(egui::TextEdit::singleline(&mut line.action).desired_width(200.0))
+            ui.add_sized(field, egui::TextEdit::singleline(&mut line.action))
                 .on_hover_text("Ce qu'elles font");
             if ui.small_button("Enlever").clicked() {
                 removed = Some(i);
             }
-            ui.end_row();
-        }
-    });
+        });
+    }
     if let Some(i) = removed {
         keys.remove(i);
     }
@@ -514,7 +545,11 @@ fn keys_ui(ui: &mut Ui, keys: &mut Vec<KeyLine>) {
 
 fn issues_ui(ui: &mut Ui, issues: &[Issue]) {
     for issue in issues {
-        let ink = if issue.blocking { color::error() } else { color::warn() };
+        let ink = if issue.blocking {
+            color::error()
+        } else {
+            color::warn()
+        };
         ui.label(RichText::new(format!("{} : {}", issue.place, issue.problem)).color(ink));
         note(ui, &issue.fix);
         ui.add_space(3.0);
@@ -523,8 +558,8 @@ fn issues_ui(ui: &mut Ui, issues: &[Issue]) {
 
 /// Lien, état et code à photographier.
 fn link_ui(ui: &mut Ui, game: &Published) {
+    ui.add(egui::Label::new(RichText::new(&game.link).monospace()).wrap());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&game.link).monospace());
         if ui.button("Copier le lien").clicked() {
             ui.ctx().copy_text(game.link.clone());
         }
@@ -534,14 +569,20 @@ fn link_ui(ui: &mut Ui, game: &Published) {
     });
     match game.state.as_str() {
         "review" => note(ui, "Une personne relit le jeu avant de l'ouvrir à tous."),
-        "hidden" => note(ui, "Le jeu a été signalé : il est caché en attendant d'être relu."),
+        "hidden" => note(
+            ui,
+            "Le jeu a été signalé : il est caché en attendant d'être relu.",
+        ),
         "removed" => {
             ui.label(RichText::new(format!("Jeu retiré : {}", game.reason)).color(color::error()));
         }
         _ => {}
     }
     if game.link.starts_with("http://") {
-        note(ui, "Essai sur ce PC : ce lien ne marche que depuis cet ordinateur.");
+        note(
+            ui,
+            "Essai sur ce PC : ce lien ne marche que depuis cet ordinateur.",
+        );
         return;
     }
     let code = se_publish::qr_cells(&game.link);
