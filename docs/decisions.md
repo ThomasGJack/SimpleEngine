@@ -1734,6 +1734,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vitre sans épaisseur | En « ultra », le verre d'un maillage ouvert est une feuille : le rayon la traverse sans être dévié, dans les deux sens. Un maillage est ouvert quand la somme de ses aires orientées, ou leur moment, n'est pas celle d'un volume fermé | Les vitres des voitures sont de simples feuilles : prises pour la sortie d'un bloc de verre, elles réfléchissaient tout au-delà de 41°. Le calcul se fait une fois, au chargement, sans chercher les bords |
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
+| Sonde de réflexion et terrain | Chaque modèle garde un relevé de ses sols (65 × 65 points au plus, fait au chargement) ; la sonde posée d'office remonte à 1,50 m au-dessus du sol qui la recouvre | Au milieu de la scène, 1,50 m au-dessus du point le plus bas, elle tombait sous la moindre colline et ne voyait que le ciel : reflets faux. La boîte d'un terrain ne dit pas où est son sol |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
 | Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
@@ -2761,12 +2762,20 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 |---|---|---|
 | Pixels laissés de côté par le plan | Un petit programme (`cs_surface`) retrouve leur surface et range les autres dans une liste ; le grand (`cs_light`) ne lance que la liste | Le grand programme coûtait 4 ms à lui seul sur une RTX 5070 Ti en 1080p, même sans rien éclairer |
 | Ordre de la liste | Carré de 8 × 8 par carré | Dispersés, les rayons partaient en désordre : verre et métal ralentissaient jusqu'à un cinquième |
-| Cadence en mouvement | Un pixel bien connu est éclairé une image sur quatre, comme à l'arrêt | Écart en mouvement monté de 0,002 au plus, pour un cinquième de temps en moins |
+| Cadence en mouvement | Un pixel bien connu (12 tirages) est éclairé une image sur quatre ; une sur huit au-delà de 16 tirages si son grain est faible (`QUIET_GRAIN`), par carrés de 8 × 8 pour voir encore la lumière changer | Écart en mouvement monté de 0,002 au plus la première fois, de 0,001 la seconde, pour un cinquième de rayons en moins à chaque fois |
 | Variance de la lumière diffuse dans le débruitage | Un quart au moins de la variance des voisins est gardé à chaque passage (`KEPT_GRAIN`) | Les voisins partagent une partie de leur grain : le lissage le croyait éteint trop tôt et laissait des taches larges. Les reflets, eux, y perdaient en netteté : ils gardent l'ancien calcul |
 | Pixels par exécution dans la liste | Deux, comme sans liste | Avec un seul, une vue où 90 % des pixels sont à éclairer coûtait un tiers de rayons en plus. Mesuré sur RTX 5070 Ti : 8,2 → 7,1 ms de lumière en moyenne, image identique |
 | Bord où le rayon et la scène tramée ne voient pas le même objet | Le rayon l'emporte si les deux objets sont connus des deux côtés dans les pixels voisins (`shared_edge`) | La scène tramée y restait et laissait des points clairs. Un objet absent des rayons (personnage, herbe) la garde |
 | Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit puis trente-deux fois plus larges, sans l'éclairage direct (`CACHE_WIDE`, `CACHE_WIDER`) ; les autres cases ne sont lues qu'après 256 tirages ; toutes sont lues avec un décalage au hasard, la plus large au point même quand la lecture décalée tombe à côté de l'objet (sans décalage, ses cases se voyaient en carrés près de l'angle des murs) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
 | Reflet net en mouvement | Sous une rugosité de 0,06, l'image d'avant est cherchée à la distance médiane que les pixels voisins trouvent dans cette image, et oubliée si elle montrait un objet à une autre distance ; le pixel est alors calculé à chaque image | La distance moyenne hésitait entre l'objet et le fond : traînée derrière chaque objet reflété. De 0,06 à 0,15 (sol mouillé), quatre tirages du passé restent, sinon le sol est granuleux. Écarté : la distance du seul pixel (un rayon isolé effaçait un bon passé) |
+| Lumière diffuse gardée d'une image à l'autre | Sa part de soleil est remise au point de vue du moment, avec la formule de la matière (`relief.wgsl`, `seen_from_here`) | Une surface mate renvoie plus de soleil vers lui qu'à l'opposé : la moyenne gardait l'éclat vu d'ailleurs, et le sol changeait de luminosité en marchant (+3 niveaux sur 255 dans un sens, −2 dans l'autre) |
+| Bord d'une ombre dans le lissage | Deux voisins ne se mélangent pas si le soleil atteint l'un et pas l'autre, et que leur lumière diffère de plus de 15 % du plein soleil (`SHADOW_EDGE`, `sun_part`) | Jugé sur le grain, le bord d'une ombre passait pour du bruit et s'éclaircissait ; jugé sur la seule lumière, un éclat de lampe passait pour une ombre et laissait des points clairs |
+| Contours, vue immobile en ultra | Sur un contour, la moyenne des images ne prend que l'échantillon du pixel, pas ses voisins (`taa.wgsl`) ; ailleurs, elle garde le noyau | La gigue le promène déjà dans tout le pixel ; le noyau, plus large, faisait déborder le côté clair sur le côté sombre. Sur un mur uni, il efface du grain : sans lui, la salle des lampes passait de 0,050 à 0,057 |
+| Lissage et tirages, vue immobile en ultra | Le lissage se resserre en 32 images là où le grain est très faible. Un pixel est éclairé à chaque image jusqu'à 24 tirages, puis une sur deux jusqu'à 48 (`STILL_DRAWS`) ou tant qu'il a du grain (`STILL_GRAIN`) | Le grain fin s'efface dans la moyenne, le lissage n'y enlevait plus que les ombres de contact ; le grain large, lui, restait en taches pâles |
+| Passes de lissage | Trois en mouvement (1, 3 et 9 pixels), cinq à l'arrêt | Même justesse dehors et derrière une vitre, 0,001 à 0,002 d'écart de plus dans les pièces sombres et la rue (conteneur) |
+| Bord d'un objet reflété, caméra en mouvement | Moyenne des neuf pixels, là seulement où un reflet net passe d'un objet à un autre, sauf autour d'une lampe (`soften_reflected_edge`) | Le reflet glisse sur sa surface : aucune image d'avant ne l'adoucit, et l'anticrénelage suit la surface, pas le reflet |
+| Objet vu à travers une vitre ou dans un miroir | Son éclairage direct est toujours calculé ; seule la lumière qui rebondit est lue en mémoire, et dans des cases de taille normale derrière une vitre (`CACHE_PANE`) | Lue en entier, ou dans des cases huit fois plus larges, elle effaçait les ombres : 15 niveaux de trop derrière la vitre verte |
+| Image dans une boule de verre en mouvement | Quatre tirages du passé au plus | Elle se déplace à sa façon ; une longue moyenne en gardait plusieurs copies décalées |
 | Vitre vue par la caméra | Le reflet et la vue au travers sont suivis tous les deux ; la part opaque du verre reçoit le soleil à chaque tirage | Tirés au hasard, les rares reflets clairs mouchetaient la vitre |
 | Points isolés dans les reflets par rayons (haut) | Ce qu'un pixel a de plus que ses voisins est partagé entre les neuf pixels autour de lui | Coupés, ils assombrissaient les longs reflets : écart 16,5 au lieu de 14,4 (sur 255) dans la rue mouillée ; partagés, 14,3 |
 | Capture avec anticrénelage temporel | 16 images de la scène figée (`CAPTURE_FRAMES`) | Une image isolée n'a qu'un échantillon par pixel : lignes fines et nuages en pointillés, que le jeu ne montre pas |
@@ -2982,6 +2991,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Place du calcul | Crate `se_rope`, avant et après le pas de Rapier | Les articulations de Rapier ne savent ni s'enrouler, ni frotter, ni répartir une tension |
 | Équations des cordes | Matrice par blocs de trois inconnues ; ce qui ne change pas d'un passage à l'autre (inerties, flexions) n'est posé qu'une fois par pas | Mêmes positions à neuf décimales qu'avec la version terme par terme, et un pont calculé environ deux fois plus vite |
 | Fils de calcul des cordes | `se_physics::share` : un fil pour huit cordes éveillées environ, et le fil appelant commence sans attendre les autres | Un petit monde physique tourne sur un seul fil : les cordes, calculées dedans, n'en avaient qu'un aussi. Le résultat est le même au bit près sur un fil et sur quatre (testé) |
+| Corde qui heurte un coin | Après chaque pas, un brin fini à plus de 2 mm dans un solide, ou un point passé à travers, alors que le relevé des contacts ne le prévoyait pas : le pas est refait en deux moitiés, avec un nouveau relevé, cinq fois au plus. Une arête tout près d'un bout de brin reçoit aussi son point | Le relevé ne connaît que la vitesse au début du pas ; une ficelle légère tirée fort ou un point qui glisse d'un coin va bien plus loin. Avant : 53 lancers sur 738 à plus de 2 cm, jusqu'à 5 cm ; après : aucun, 8 mm au pire. Une corde qui pend ne paie rien |
 | 100 cordes qui se balancent | 4,5 ms par tick avant ces deux changements, 2,6 ms après, sur une machine partagée (Xeon à 2,1 GHz, quatre fils) | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
 | Méthode | Un système implicite par îlot, résolu exactement, brins, contacts et objets attachés ensemble | Une tonne au bout d'un câble léger diverge ou s'étire avec un calcul brin par brin |
 | Une seule brique | Le genre ne change que la fiche de matière | Sept cordes, un seul code à tester |
@@ -3036,6 +3046,34 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 - **Ancien composant `Cloth` gardé** (réseau NeDO, habits souples du catalogue) pour les scènes qui l'utilisent.
 - **Écarts laissés, sans paramètre changé pour les cacher :** va-et-vient de l'ourlet par rapport à la taille de 5,1 cm au lieu de 3,0 (± 1,5), retard de 20 ms au lieu de 11 (± 10) ; tissu pincé entre le bras et le flanc, ou entre les cuisses, où deux peaux se touchent et où aucune place ne reste.
 
+## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Quand le choc se calcule | En entier au premier contact, par pas de 0,2 ms, puis appliqué en un tick | Un choc dure 0,1 s, soit deux ticks : à 20 Hz, ni le pic ni la durée ne peuvent être justes |
+| Image du choc | Chaque client rejoue la boîte noire image par image, voiture et tôle ensemble | Le serveur n'envoie que les bosses et une courbe ; le ralenti reste régulier |
+| Force de l'avant | Par tranches de profondeur, réglée sur les essais de la fiche 12, jamais sur la vidéo | La voiture de la vidéo est trop molle |
+| Deux tôles l'une contre l'autre | La plus dure cède en dernier ; à 5 % près, la moins enfoncée cède | Deux voitures égales se plient autant |
+| Petit choc | Les 4 premiers centimètres reviennent presque en entier | Un pare-chocs de parking ne garde pas de bosse |
+| Seuils des pièces, de la fumée et du feu | Ramenés aux enfoncements réels, plus petits | Les anciens supposaient une tôle qui pliait trop |
+| Rebond d'un bateau | Garde ses anciennes valeurs | Les essais de choc ne parlent que de voitures |
+| Épave | L'essieu écrasé frotte : elle s'arrête en un ou deux mètres | Elle roulait seule pendant dix secondes |
+| Longueur de l'avant | Déduite de la taille ; 0,95 m pour la citadine, 0,7 m pour le camion, 0,85 m pour un véhicule construit de plus de 2,1 m de haut | Seul écart entre les types avec la masse : rien à régler |
+| Poteau de côté | Poussée en travers, vitesse mesurée selon la trajectoire à 75° | C'est ainsi que l'essai FMVSS 214 est donné |
+| Poteau de face | Aucune borne chiffrée | Aucun essai publié dans la fiche : jugé à l'œil |
+| Vitres de côté après un choc de face | Restent en place | Elles tiennent dans les vrais essais, pas dans la vidéo |
+| Voiture déjà froissée, vue par un autre conducteur | La tôle perdue est répliquée (`VehicleDamage.lost`) et gardée dans sa prédiction ; protocole 30 | Il la croyait entière : en la poussant, il était recalé de 24 cm, contre 3 cm maintenant |
+
+**Coût.** Sur le PC fixe (Ryzen 7 9800X3D, 34a2eefb), trois passages de `banc_choc` par réglage, sans autre calcul en cours :
+
+| Mesure | Tous les fils | Un seul fil | Objectif |
+|---|---|---|---|
+| Choc contre un mur, tick entier | 0,12 à 0,13 ms | 0,11 à 0,12 ms | moins de 1 ms |
+| Carambolage de vingt voitures (80 chocs), tick entier | 1,29 à 1,33 ms | 1,37 à 1,45 ms | moins de 4 ms |
+| Vingt voitures intactes qui roulent, cassables puis incassables | 0,068 à 0,069 et 0,067 à 0,069 ms | 0,077 et 0,077 ms | aucun écart |
+
+Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, puis avec `RAYON_NUM_THREADS=1`.
+
 ## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
 
 | Sujet | Décision | Raison |
@@ -3057,3 +3095,24 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
 
 **Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.
+
+## Relief creusé des matières — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pour quoi faire | Pavés, briques, joints, écorce, gravier, sol craquelé. Rebords, cadres et moulures restent en vrais polygones | Choix de Thomas : un objet posé sur un rebord doit y tenir, et le contour d'un objet reste plat |
+| Où est la hauteur | Alpha de l'image de rugosité ; blanc : au ras du maillage, noir : au fond | Aucune image de plus : le verre lit déjà les 16 textures permises aux téléphones et aux navigateurs. Les formats compressés gardent cet alpha |
+| Sens du creux | Toujours sous le maillage | Un objet posé sur des pavés touche leur dessus |
+| Profondeur | En mètres dans les outils et l'éditeur, en part du côté de l'image dans le modèle (`extras.se_relief`), un cinquième au plus | Un objet agrandi garde ses proportions ; au-delà, l'image s'étire trop |
+| Calcul | Marche le long du regard, un pas par pixel parcouru au plus, puis trois corrections. Le déplacement se calcule en pixels d'écran, sans tangentes | Le même déplacement vaut pour toutes les images de la matière, quelle que soit leur pose |
+| Au loin | Rien n'est calculé quand le creux fait moins d'un demi-pixel | L'image est la même, au pixel près |
+| Matières sans creux | Shader à part, compilé seulement si un modèle chargé en a besoin | Elles ne payent rien |
+| Ombre dans le creux | Soleil seulement ; les lampes éclairent le fond sans ombre | Une marche de plus par lampe coûterait trop |
+| Préréglages | Bas : coupé ; moyen : 16 pas ; haut : 32 ; ultra : 64 | Réglable par `set_render_effect relief` |
+| Référence | Le même sol sculpté en polygones, vu en rasant, de dessus et sur un mur (`crates/render/tests/relief.rs`) : écart divisé par près de trois | « Juste d'abord » : l'image est jugée sur une vraie géométrie |
+| Hauteur absente d'un modèle | Retrouvée à partir de la normal map (Frankot et Chellappa, 1988) ; sinon une image est demandée | La luminosité d'une photo n'est pas une hauteur : un joint clair ressortirait |
+| Hauteur d'une matière Patine | Étirée du point le plus bas au plus haut avant d'être rangée | La profondeur réglée est la vraie, et le haut des pierres reste au ras du sol |
+
+**Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau. Le pilote logiciel des conteneurs (lavapipe) n'applique pas l'anisotropie aux images lues au fond du relief : au loin, un mur vu en rasant y paraît lisse, même sans aucun creux. Sur une vraie carte, ces murs restent détaillés.
+
+**Coût.** RTX 5070 Ti, Vulkan, 1920x1080, ruelle pavée où presque tout l'écran est creusé (`--example creux`, médiane de 180 images) : temps GPU par image, relief coupé puis complet avec ombres. Moyen : 1,62 puis 1,79 ms ; haut : 4,70 puis 4,93 ms ; ultra : 8,41 puis 8,66 ms. Au ras du sol, le surcoût va jusqu'à 0,30 ms. Les préréglages restent donc à 16, 32 et 64 pas.

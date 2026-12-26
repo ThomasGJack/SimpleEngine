@@ -1,6 +1,6 @@
 # Voiture de référence
 
-Une berline à propulsion de 1 250 kg refait les cinq essais de la [vidéo de référence](../../docs/reference-corps-voiture/README.md), filmée du même endroit. L'écran donne la charge de chaque roue en direct.
+Une berline à propulsion de 1 250 kg refait les cinq essais de la [vidéo de référence](../../docs/reference-corps-voiture/README.md), filmée du même endroit. L'écran donne la charge de chaque roue en direct. Trois chocs la comparent ensuite à de vrais essais.
 
 ```
 cargo run --release -p client -- --project demos/voiture-reference
@@ -16,6 +16,12 @@ cargo run --release -p client -- --project demos/voiture-reference
 | 4 | Virages à 54 km/h | 4° de roulis, les roues extérieures portent plus du double |
 | 5 | Dos-d'âne, puis bosse sous la roue droite | ralenti ×2, les roues arrière décollent |
 
+| 6 | Mur de face à 50 km/h | ralenti ×20, 35 g, avant plié de 39 cm, habitacle droit |
+| 7 | Poteau de face à 40 km/h | la tôle ne cède que devant le poteau |
+| 8 | Poteau de côté à 32 km/h | la portière plie de 27 cm |
+
+Pendant un choc, l'écran trace la décélération mesurée par la boîte noire de la voiture.
+
 ## Touches
 
 | Touche | Action |
@@ -27,7 +33,7 @@ cargo run --release -p client -- --project demos/voiture-reference
 | F4 | Flèches de charge et axes de braquage |
 | Tab | Cacher l'aide |
 
-`crates/server/tests/voiture_reference.rs` joue les cinq scènes et vérifie les valeurs de la vidéo.
+`crates/server/tests/voiture_reference.rs` joue les huit scènes et vérifie les valeurs de la vidéo et des essais de choc.
 
 ## Refaire les fichiers
 

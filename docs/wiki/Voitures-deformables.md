@@ -108,6 +108,7 @@ Tout se fait sans conduire, avec l'IA (MCP) ou dans un script. Chaque changement
 | `vehicle_damage` | `vehicle.damage(id)` | enfoncements en cm, vitres et feux cassés, pièces qui pendent ou tombées, moteur, effet sur la conduite, pièces reconnues dans le modèle |
 | `vehicle_damage_settings` | `vehicle.shell(id, { … })` | règle la tôle, les pièces, le verre et le feu ; l'outil MCP sans `id` règle tous les véhicules |
 | `vehicle_crash` | `vehicle.crash(id, { … })` | frappe le véhicule sur place et dit ce qui a cassé |
+| `vehicle_black_box` | `vehicle.black_box(id)` | ce que la voiture a mesuré à chaque choc |
 | `vehicle_repair` | `vehicle.repair(id, piece)` | répare tout, ou une pièce |
 
 ### Vérifier un modèle
@@ -119,6 +120,33 @@ Tout se fait sans conduire, avec l'IA (MCP) ou dans un script. Chaque changement
 `vehicle_crash` avec `side` : `front`, `rear`, `left`, `right`, `roof`, `front_left`, `front_right`, `rear_left` ou `rear_right`. `speed_kmh` est la vitesse contre un obstacle fixe (50 par défaut). `width` est la largeur de l'obstacle : 4 m pour un mur (par défaut), 0,3 m pour un poteau, qui enfonce plus. Le calcul est celui des vrais chocs : la conduite s'abîme aussi, et les pièces tombent sur la route.
 
 Pour viser : `point` et `direction` dans le repère de la voiture (x à droite, y en haut, −z devant). Pour fixer l'énergie plutôt que la vitesse : `energy_kj`.
+
+### Comparer à de vrais essais
+
+« Lance cette voiture contre un mur à 50 km/h » : `vehicle_crash` avec `trial` rend le tableau des mesures à côté de celles de vraies voitures, et une image. La voiture doit être neuve. Une voiture du catalogue tombe dans les bornes sans aucun réglage.
+
+| `trial` | Essai |
+|---|---|
+| `wall_50` | mur de face à 50 km/h |
+| `wall_56` | mur de face à 56 km/h |
+| `pole_front_40` | poteau de face à 40 km/h (aucune mesure publiée : à juger à l'œil) |
+| `pole_side_32` | poteau contre la portière à 32 km/h |
+
+Dans l'éditeur, l'atelier de véhicules a un bouton par essai. Il trace la décélération et l'enfoncement sans abîmer la voiture de la scène ; « Cabosser la voiture » applique le choc. La démo `demos/voiture-reference` joue trois de ces chocs au ralenti (touches 6, 7 et 8).
+
+### Lire la boîte noire
+
+Chaque voiture garde ses quatre derniers chocs, le plus violent toujours compris : pic de décélération et son moment, durée, changement de vitesse, rebond, force, enfoncement au plus fort puis restant, énergie. `curves` ajoute la courbe de la décélération et celle de l'enfoncement, un point toutes les 2 ms. Une réparation complète la vide.
+
+```lua
+for _, shock in vehicle.black_box(car) do
+    log.info(shock.peak_g, "g,", shock.depth_cm[2], "cm")
+end
+```
+
+### La raideur de l'avant
+
+Elle vient de la masse et de la longueur de l'avant, du pare-chocs à l'habitacle. Une citadine courte freine plus fort qu'une berline, un camion encore plus. `front_length` (en mètres, dans `vehicle_set_params`) remplace la longueur déduite ; 0 la laisse au moteur.
 
 ### Régler la casse
 

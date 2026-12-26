@@ -125,9 +125,14 @@ impl Smoothness {
                                 "image figée du véhicule {net_id} ({kind:?}) : {d_prev} → {d_cur} → {d_next} m"
                             );
                         }
-                        if *d_cur > 0.3 && *d_cur > 4.0 * d_prev.max(d_next) {
+                        // Le chemin d'une image en retard ne compte pas non plus ici : 48 ms
+                        // montrent déjà trois fois le pas ordinaire.
+                        let usual = d_prev.max(d_next);
+                        if *d_cur > 0.3 && *d_cur - usual * late > 4.0 * usual {
                             self.jumps += 1;
-                            println!("saut du véhicule {net_id} : {d_prev} → {d_cur} → {d_next} m");
+                            println!(
+                                "saut du véhicule {net_id} : {d_prev} → {d_cur} → {d_next} m, images de {before:?}, {current:?} et {lasted:?}"
+                            );
                         }
                         self.max_step = self.max_step.max(*d_cur - *d_prev * late);
                     }

@@ -241,11 +241,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** le path tracer (phases 24 et 104) devient l'image de vérité : textures, normales, rugosité, transparence, lampes ponctuelles, matériaux émissifs et ciel, que son mode temps réel ignore en partie aujourd'hui (couleur de base seule, pas de lampes ponctuelles) ; mêmes formules de matériau dans le path tracer et le rendu temps réel ; outil qui compare les deux images et montre où elles diffèrent (mesure d'écart perceptuel écrite en Rust), lancé par les tests et par MCP ; scènes d'essai : pièce fermée, miroir, métal rugueux, verre, rue mouillée de nuit, extérieur au soleil.
 - **Validé si :** une surface blanche dans une lumière uniforme ne crée ni ne perd d'énergie (écart sous 1 %) ; une lampe suit la loi en 1/d² à 1 % près ; pour chaque scène d'essai, l'écart du rendu temps réel est mesuré, et chaque défaut (reflet faux, fuite de lumière, ombre décollée) est listé avec sa cause.
 
-### [ ] Phase 121 — Lumières réalistes
+### [x] Phase 121 — Lumières réalistes
 - **Vague :** 3
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
-- **État (2026-12-25) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Les traînées derrière les objets vus dans un miroir ou à travers une vitre et les vitres mouchetées sont corrigées (mesure sur le PC fixe à faire). Restent un peu de grain sur une boule chromée en mouvement et l'écart en mouvement (0,071 dans la rue mouillée avant ces corrections). Chiffres dans `docs/lumiere.md`.
+- **État :** validé le 2026-12-25 sur la RTX 5070 Ti, 1080p. En « ultra », à l'arrêt, les neuf scènes sont sous 0,05 (0,045 au pire). Ville de nuit en « moyen » : 82 images par seconde, phares, néons et lampe torche ombrés. Chiffres dans `docs/lumiere.md`.
 
 ### [x] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
@@ -278,11 +278,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
 - **Reste :** le code est livré (lot 5) et le test de la voiture passe ; il manque la vérification de la sortie HDR sur un écran réel (`set_hdr_output {"mode": "auto"}`), puis passer ce réglage en `auto` par défaut.
 
-### [ ] Phase 151 — Lumière optimisée à fond
+### [x] Phase 151 — Lumière optimisée à fond
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
-- **État (2026-12-25) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent à prouver que l'écart à la référence n'a augmenté sur aucune scène depuis la fin de la phase 121, avec les mêmes images de référence (les techniques seules en ajoutent 0,005 au plus à l'arrêt), et le grain d'une boule chromée en mouvement. Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-26) :** fait. Sur la RTX 5070 Ti en 1080p, la lumière est divisée par 2,0 (verre) à 4,8 (salle des lampes) dans les neuf scènes. Face à la même image de référence, l'écart baisse dans toutes les scènes éclairées, à l'arrêt et en mouvement ; face à la référence de l'époque, dehors, il montait de 0,003 à 0,004 (référence corrigée depuis). Aucune traînée, et le bord des objets reflétés reste lisse quand la caméra bouge. Au tout premier lancement, la carte met environ une minute à préparer l'ultra ; le jeu s'affiche en « haut » en attendant. Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 
@@ -835,7 +835,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** une pièce neuve avec une fenêtre et une lampe du catalogue, choisie en watts ou en lumens, est bien exposée de jour comme de nuit, sans toucher à l'exposition ni aux rebonds ;
   - par MCP, « éclaire cette pièce comme en plein jour et donne-moi les lux sur la table » rend la valeur et une capture.
 
-### [ ] Phase 187 — Choc de voiture comparé à de vrais essais
+### [x] Phase 187 — Choc de voiture comparé à de vrais essais
 - **Vague :** feuille de route 3 (après les phases 182 et 184)
 - **Pourquoi :** les voitures se plient déjà, mais rien ne dit si elles freinent, rebondissent et s'écrasent comme de vraies voitures.
 - **Référence :** fiche [`12_choc.md`](docs/references-calculees/docs/12_choc.md). Seule la partie « Mesuré sur de vraies voitures » est une cible.

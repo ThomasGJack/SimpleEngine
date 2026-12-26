@@ -147,6 +147,9 @@ pub struct PatineSheet {
     /// L'alpha de la couleur rend transparent.
     #[serde(default)]
     pub transparent: bool,
+    /// Vrai creux, en mètres : la hauteur est dans l'alpha de `surface` (0 : aucun).
+    #[serde(default)]
+    pub depth: f32,
 }
 
 fn one() -> f32 {
@@ -156,4 +159,14 @@ fn one() -> f32 {
 impl PatineSheet {
     /// Nom du fichier de la fiche.
     pub const FILE: &'static str = "patine.json";
+
+    /// Vrai creux, en part du côté de l'image.
+    #[must_use]
+    pub fn relief(&self) -> f32 {
+        if self.meters > 0.0 {
+            self.depth / self.meters
+        } else {
+            0.0
+        }
+    }
 }

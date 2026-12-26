@@ -160,9 +160,10 @@ pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
     LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
-    ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
-    ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
-    StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
+    ReflectionsOverride, ReliefOverride, RenderInfo, RenderQuality, RenderSettings,
+    ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride,
+    SsrOverride, StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride,
+    VignetteOverride,
 };
 pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;
