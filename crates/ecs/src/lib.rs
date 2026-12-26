@@ -84,7 +84,7 @@ pub use body::{
     Sitting, Thrown, map_body_targets,
 };
 pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
-pub use components::{Name, Sprite, SpriteFilter, Transform};
+pub use components::{Name, PREFAB_LINK, PrefabLink, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,
     ParallaxLayer, PixelStyle, SpriteNormal, TILE_FLIP_D, TILE_FLIP_H, TILE_FLIP_V, TILE_ID_MASK,

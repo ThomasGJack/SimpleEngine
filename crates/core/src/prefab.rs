@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "version": 2,
+//!   "version": 3,
 //!   "base": "maisons/maison.seprefab",
 //!   "overrides": { "toit": { "Sprite": { "color": [0.8, 0.2, 0.1, 1.0] } } },
 //!   "entities": [
@@ -26,6 +26,11 @@
 //!   (`corps`, `porte/poignee`) et `local` la place dans le repère du parent. Sans `local`,
 //!   l'entité est attachée là où son transform la place. Sur une entité `prefab`, le lien
 //!   s'applique à toutes les racines du prefab imbriqué.
+//! - **Réglages** : `settings` donne un nom simple aux champs qu'on change d'un objet posé à
+//!   l'autre (« vitesse » : champ `Data.vitesse` de l'entité `corps`). `description` dit à
+//!   quoi sert l'objet. Une variante reprend les réglages de sa base.
+//! - **Liens entre parties** : là où un composant attend le numéro d'une entité (charnière,
+//!   câble), `"@part:porte/poignee"` désigne une partie du prefab ([`PART_REF`]).
 //! - Les cycles (`a` → `b` → `a`) sont détectés avec une erreur qui donne le chemin complet.
 //!
 //! [`resolve_prefab`] aplatit un prefab en une liste d'entités prêtes à créer (le moteur les
@@ -44,8 +49,11 @@ use crate::CoreError;
 /// Version actuelle du format `.seprefab`.
 ///
 /// - 1 : entités, base, imbrications, modifications ;
-/// - 2 (phase 110) : champs `parent` et `local` (objets attachés).
-pub const PREFAB_VERSION: u32 = 2;
+/// - 2 (phase 110) : champs `parent` et `local` (objets attachés) ;
+/// - 3 : champs `description` et `settings`, liens `@part:` entre les parties.
+pub const PREFAB_VERSION: u32 = 3;
+/// Début d'un lien vers une partie du même prefab, à la place d'un numéro d'entité.
+pub const PART_REF: &str = "@part:";
 /// Extension des prefabs (sans le point).
 pub const PREFAB_EXTENSION: &str = "seprefab";
 /// Profondeur maximale d'imbrication (garde-fou en plus de la détection de cycles).
@@ -60,12 +68,38 @@ pub struct PrefabFile {
     /// Prefab de base (cette fiche est alors une variante), relatif au dossier des assets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// À quoi sert l'objet, en une phrase.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// Réglages proposés sur chaque objet posé, par nom.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, PrefabSetting>,
     /// Modifications des entités de la base, par nom : composant → fusion JSON.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, Map<String, Value>>,
     /// Entités propres (ajoutées après celles de la base).
     #[serde(default)]
     pub entities: Vec<PrefabEntity>,
+}
+
+/// Un réglage proposé sur chaque objet posé.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrefabSetting {
+    /// Partie du prefab qui porte le champ ; absente : l'objet lui-même.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
+    /// Composant puis champ, séparés par des points : `Data.vitesse`, `PointLight.range`.
+    pub field: String,
+    /// Texte affiché ; absent : le nom du réglage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Plus petite valeur proposée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// Plus grande valeur proposée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
 }
 
 /// Une entité de prefab : des composants, ou une instance d'un autre prefab.
@@ -156,6 +190,18 @@ impl PrefabFile {
                 ));
             }
             seen.push(e.name.clone());
+        }
+        for (name, setting) in &file.settings {
+            let mut path = setting.field.split('.');
+            if path.clone().count() < 2 || path.any(str::is_empty) {
+                return Err(prefab_err(
+                    origin,
+                    format!(
+                        "réglage « {name} » : « field » vaut « {} » ; attendu : composant, point, champ, ex. « Data.vitesse »",
+                        setting.field
+                    ),
+                ));
+            }
         }
         Ok(file)
     }
@@ -345,8 +391,22 @@ pub fn resolve_prefab_file(
     file: &PrefabFile,
     instance: &str,
 ) -> Result<Vec<ResolvedEntity>, CoreError> {
-    let mut stack = vec![rel.to_owned()];
-    let mut out = resolve_loaded(assets, rel, file, &mut stack)?;
+    resolve_with(assets, (rel, file), rel, instance)
+}
+
+/// Comme [`resolve_prefab`], en lisant le prefab `edited.0` dans `edited.1` au lieu de son
+/// fichier : ce que donneront une base ou un prefab imbriqué une fois écrits.
+///
+/// # Errors
+/// Voir [`resolve_prefab`].
+pub fn resolve_with(
+    assets: &Path,
+    edited: (&str, &PrefabFile),
+    rel: &str,
+    instance: &str,
+) -> Result<Vec<ResolvedEntity>, CoreError> {
+    let source = Source { assets, edited };
+    let mut out = resolve_inner(&source, rel, &mut Vec::new())?;
     check_parents(&out, rel)?;
     for e in &mut out {
         if !instance.is_empty() {
@@ -357,6 +417,50 @@ pub fn resolve_prefab_file(
             .insert("Name".to_owned(), Value::String(e.name.clone()));
     }
     Ok(out)
+}
+
+/// Prefabs du dossier des assets, chemins triés.
+#[must_use]
+pub fn prefab_files(assets: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    list_prefabs(assets, assets, &mut out);
+    out.sort();
+    out
+}
+
+/// Réglages de `file` et de ses bases (les siens gagnent).
+///
+/// # Errors
+/// Base introuvable ou invalide.
+pub fn prefab_settings(
+    assets: &Path,
+    file: &PrefabFile,
+) -> Result<BTreeMap<String, PrefabSetting>, CoreError> {
+    let mut settings = file.settings.clone();
+    let mut base = file.base.clone();
+    for _ in 0..MAX_DEPTH {
+        let Some(rel) = base else { break };
+        let file = load_prefab(assets, &rel)?;
+        for (name, setting) in file.settings {
+            settings.entry(name).or_insert(setting);
+        }
+        base = file.base;
+    }
+    Ok(settings)
+}
+
+/// Les liens d'un prefab imbriqué désignent ses propres parties, sous leur nouveau nom.
+fn prefix_part_refs(value: &mut Value, prefix: &str) {
+    match value {
+        Value::String(s) => {
+            if let Some(part) = s.strip_prefix(PART_REF) {
+                *s = format!("{PART_REF}{prefix}/{part}");
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|v| prefix_part_refs(v, prefix)),
+        Value::Object(map) => map.values_mut().for_each(|v| prefix_part_refs(v, prefix)),
+        _ => {}
+    }
 }
 
 /// Vérifie que chaque parent existe et qu'aucun lien ne forme une boucle.
@@ -400,9 +504,7 @@ fn check_parents(entities: &[ResolvedEntity], origin: &str) -> Result<(), CoreEr
 pub fn load_prefab(assets: &Path, rel: &str) -> Result<PrefabFile, CoreError> {
     let path: PathBuf = crate::asset_path(assets, rel);
     let text = std::fs::read_to_string(&path).map_err(|e| {
-        let mut known = Vec::new();
-        list_prefabs(assets, assets, &mut known);
-        known.sort();
+        let known = prefab_files(assets);
         prefab_err(
             rel,
             format!(
@@ -434,8 +536,14 @@ fn list_prefabs(base: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// Où lire les prefabs : le dossier des assets, sauf un, déjà en mémoire.
+struct Source<'a> {
+    assets: &'a Path,
+    edited: (&'a str, &'a PrefabFile),
+}
+
 fn resolve_inner(
-    assets: &Path,
+    source: &Source<'_>,
     rel: &str,
     stack: &mut Vec<String>,
 ) -> Result<Vec<ResolvedEntity>, CoreError> {
@@ -454,20 +562,23 @@ fn resolve_inner(
         ));
     }
     stack.push(rel.to_owned());
-    let file = load_prefab(assets, rel)?;
-    let out = resolve_loaded(assets, rel, &file, stack)?;
+    let out = if rel == source.edited.0 {
+        resolve_loaded(source, rel, source.edited.1, stack)?
+    } else {
+        resolve_loaded(source, rel, &load_prefab(source.assets, rel)?, stack)?
+    };
     stack.pop();
     Ok(out)
 }
 
 fn resolve_loaded(
-    assets: &Path,
+    source: &Source<'_>,
     rel: &str,
     file: &PrefabFile,
     stack: &mut Vec<String>,
 ) -> Result<Vec<ResolvedEntity>, CoreError> {
     let mut out = match &file.base {
-        Some(base) => resolve_inner(assets, base, stack)?,
+        Some(base) => resolve_inner(source, base, stack)?,
         None => Vec::new(),
     };
     apply_overrides(&mut out, &file.overrides, "", rel)?;
@@ -480,9 +591,12 @@ fn resolve_loaded(
         }
         match &entity.prefab {
             Some(child) => {
-                let mut nested = resolve_inner(assets, child, stack)?;
+                let mut nested = resolve_inner(source, child, stack)?;
                 for n in &mut nested {
                     n.name = format!("{}/{}", entity.name, n.name);
+                    for value in n.components.values_mut() {
+                        prefix_part_refs(value, &entity.name);
+                    }
                     n.parent = match n.parent.take() {
                         Some(p) => Some(format!("{}/{p}", entity.name)),
                         None => entity.parent.clone(),

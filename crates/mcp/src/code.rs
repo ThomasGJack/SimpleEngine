@@ -166,7 +166,7 @@ impl ToolContext<'_> {
     }
 
     /// Scripts du projet, écrits comme `read_script` et `write_script` les attendent.
-    fn all_scripts(&self) -> Vec<String> {
+    pub(crate) fn all_scripts(&self) -> Vec<String> {
         fn walk(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
                 let name = format!("{prefix}{}", entry.file_name().to_string_lossy());

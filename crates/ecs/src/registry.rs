@@ -308,6 +308,7 @@ impl ComponentRegistry {
         let _ = registry.register::<ReflectionProbe>("ReflectionProbe");
         // Phase 110 : objets attachés.
         let _ = registry.register::<crate::Parent>(crate::PARENT);
+        let _ = registry.register::<crate::PrefabLink>(crate::PREFAB_LINK);
         // Phase 127 : objets tenus, mains posées, regard.
         let _ = registry.register::<crate::BoneSocket>("BoneSocket");
         let _ = registry.register::<crate::Reach>(crate::REACH);

@@ -1284,6 +1284,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_building(client, other, args) => out,
             other if let Some(out) = self.call_reliability(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
+            other if let Some(out) = self.call_prefab(client, other, args) => out,
             other if let Some(out) = self.call_asset_links(client, other, args) => out,
             other if let Some(out) = self.call_upgrade(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,

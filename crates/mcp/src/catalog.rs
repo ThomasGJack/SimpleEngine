@@ -166,7 +166,18 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "prefabs",
-        &["prefab_create", "prefab_variant", "prefab_instantiate"],
+        &[
+            "prefab_assemble",
+            "prefab_edit",
+            "prefab_info",
+            "prefab_instantiate",
+            "prefab_set",
+            "prefab_apply",
+            "prefab_revert",
+            "prefab_detach",
+            "prefab_create",
+            "prefab_variant",
+        ],
     ),
     (
         "données de jeu",

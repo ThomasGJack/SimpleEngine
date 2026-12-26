@@ -15,6 +15,7 @@ mod id;
 mod journal;
 mod matter;
 mod noise;
+pub mod prefab;
 mod signals;
 
 pub use command::{Command, CommandOutput, Placement, resolve_ids};

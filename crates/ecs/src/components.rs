@@ -136,6 +136,28 @@ impl Sprite {
     }
 }
 
+/// Lien d'un objet posé vers son modèle `.seprefab`.
+///
+/// Toutes les parties de l'objet portent ce composant : `part` dit laquelle. Seule la racine
+/// porte aussi `path`. L'objet posé est complet sans son modèle ; le lien sert à le mettre à
+/// jour quand le modèle change. Le retirer détache l'objet du modèle.
+///
+/// ```json
+/// "PrefabLink": { "path": "prefabs/porte.seprefab", "part": "corps" }
+/// ```
+#[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PrefabLink {
+    /// Modèle, relatif au dossier des assets ; vide sur les parties attachées.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    /// Nom de cette partie dans le modèle (`corps`, `porte/poignee`).
+    pub part: String,
+}
+
+/// Nom de [`PrefabLink`] dans les scènes et les outils.
+pub const PREFAB_LINK: &str = "PrefabLink";
+
 /// Nom lisible d'une entité (hiérarchie de l'éditeur, outils MCP, logs).
 #[derive(Component, Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Name(pub String);

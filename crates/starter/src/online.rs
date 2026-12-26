@@ -107,8 +107,16 @@ fn name_of(entity: &Value) -> &str {
         .unwrap_or_default()
 }
 
-fn script_of(entity: &Value) -> Option<&str> {
-    components(entity)?.get("Script")?.get("path")?.as_str()
+/// Scripts de l'entité, le principal d'abord.
+fn scripts_of(entity: &Value) -> Vec<&str> {
+    let Some(script) = components(entity).and_then(|c| c.get("Script")) else {
+        return Vec::new();
+    };
+    let more = script.get("more").and_then(Value::as_array);
+    (script.get("path").into_iter())
+        .chain(more.into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect()
 }
 
 /// Image ou modèle visible, et `true` en 3D.
@@ -156,9 +164,9 @@ fn find_hero<'a>(game: &SoloGame, entities: &'a [Value]) -> Result<&'a Value, St
         });
     }
     let plays = |e: &Value| {
-        script_of(e)
-            .and_then(|s| (game.script)(s))
-            .is_some_and(|text| text.contains("input."))
+        (scripts_of(e).into_iter())
+            .filter_map(|s| (game.script)(s))
+            .any(|text| text.contains("input."))
     };
     let named = |e: &Value| HERO_NAMES.contains(&stem(&name_of(e).to_lowercase()));
     visible()
@@ -354,14 +362,14 @@ pub fn make_online(game: &SoloGame) -> Result<OnlineGame, StarterError> {
     let scene = format!("{base}-en-ligne.sescene");
     let mut idle_scripts: Vec<String> = entities
         .iter()
-        .filter_map(script_of)
+        .flat_map(scripts_of)
         .map(str::to_owned)
         .collect();
     idle_scripts.sort();
     idle_scripts.dedup();
     let pickup = entities
         .iter()
-        .filter(|e| *e != hero && look(e).is_some() && script_of(e).is_some())
+        .filter(|e| *e != hero && look(e).is_some() && !scripts_of(e).is_empty())
         .map(|e| stem(name_of(e)))
         .find(|s| PICKUP_NAMES.contains(&s.to_lowercase().as_str()))
         .unwrap_or_default()
@@ -389,8 +397,9 @@ pub fn make_online(game: &SoloGame) -> Result<OnlineGame, StarterError> {
         spawn[1],
     );
     if view != OnlineView::TopDown {
-        let script = script_of(hero).and_then(|s| (game.script)(s));
-        server.push_str(&character(hero, &script.unwrap_or_default(), view));
+        let scripts = scripts_of(hero).into_iter();
+        let text: Vec<String> = scripts.filter_map(|s| (game.script)(s)).collect();
+        server.push_str(&character(hero, &text.join("\n"), view));
     }
 
     let fall = (view != OnlineView::TopDown)

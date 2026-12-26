@@ -595,6 +595,14 @@ pub const ENGINE_API: &[ApiSpec] = &[
     ),
     api(
         "entity",
+        "part",
+        &[ID, ("name", "string")],
+        "EntityId?",
+        "Partie d'un objet posé depuis un prefab, par son nom, ou nil. S'appelle depuis l'objet ou depuis n'importe laquelle de ses parties ; chaque objet posé trouve les siennes.",
+        "local lampe = entity.part(self, \"lampe\")\nif lampe ~= nil then entity.patch(lampe, \"PointLight\", { intensity = 5 }) end",
+    ),
+    api(
+        "entity",
         "exists",
         &[ID],
         "boolean",
