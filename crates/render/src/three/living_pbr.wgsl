@@ -125,6 +125,13 @@ fn skin_through(p: vec3<f32>, n: vec3<f32>, color: vec3<f32>, pixel: vec2<f32>) 
     return sum;
 }
 
+// Étendue des courbures gardées dans l'opacité des sommets (`maps.rs`).
+const BEND_RANGE: f32 = 400.0;
+
+fn skin_bent(in: DetailOut, color: vec3<f32>) -> vec3<f32> {
+    return living_bent((sqrt(in.color.a) - 0.5) * BEND_RANGE, living_row(0u).rgb, color);
+}
+
 struct LivingPoint {
     s: Living,
     nature: u32,
@@ -207,6 +214,7 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
     let out_share = s.color * (m.diffuse_scale * BRDF_PI);
     var received = living_received(in, s.inner, v, s.roughness, shadow, myriade_on);
     if at.nature == LIVING_SKIN && s.deep > 0.0 {
+        received *= skin_bent(in, s.color);
         received += skin_through(in.world_pos, at.n, s.color, in.clip.xy) / BRDF_PI * s.deep;
     }
     let diffuse = received * out_share;
@@ -325,6 +333,7 @@ fn fs_skin_light(in: DetailOut, @builtin(front_facing) front: bool) -> SkinLight
     if at.nature != LIVING_SKIN || at.s.deep < 0.5 {
         discard;
     }
+    received *= skin_bent(in, at.s.color);
     received += skin_through(in.world_pos, at.n, at.s.color, in.clip.xy) / BRDF_PI;
     let m = living_view(at.s.color, at.s.f0, at.s.roughness, max(dot(at.s.normal, v), 1e-4));
     var under = 1.0;

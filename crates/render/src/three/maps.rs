@@ -235,6 +235,45 @@ fn pack_tangent(t: Vec3, sign: f32) -> u32 {
     part(x) | (part(y) << 15) | (u32::from(sign < 0.0) << 30)
 }
 
+/// Étendue des courbures gardées dans l'opacité des sommets de peau (1/m) ; `BEND_RANGE` de
+/// `living_pbr.wgsl`.
+const BEND_RANGE: f32 = 400.0;
+
+/// Courbure moyenne en chaque sommet (1/m) : positive sur une bosse, inverse du rayon sur une
+/// boule. La peau d'un nez ou d'une paupière laisse mieux ressortir la lumière qu'une peau plate.
+fn bends(vertices: &[Vertex3d], indices: &[u32]) -> Vec<f32> {
+    let mut places: HashMap<[u32; 3], usize> = HashMap::new();
+    let same: Vec<usize> = vertices
+        .iter()
+        .map(|v| {
+            let next = places.len();
+            *places.entry(v.position.map(f32::to_bits)).or_insert(next)
+        })
+        .collect();
+    let mut sums = vec![(0.0f32, 0.0f32); places.len()];
+    for t in indices.chunks_exact(3) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (a as usize, b as usize);
+            let (Some(p), Some(q)) = (vertices.get(a), vertices.get(b)) else {
+                continue;
+            };
+            let along = Vec3::from(p.position) - Vec3::from(q.position);
+            let turn = Vec3::from(p.normal) - Vec3::from(q.normal);
+            let far = along.length_squared();
+            if far < 1e-12 {
+                continue;
+            }
+            for i in [same[a], same[b]] {
+                sums[i].0 += turn.dot(along) / far;
+                sums[i].1 += 1.0;
+            }
+        }
+    }
+    same.iter()
+        .map(|&i| sums[i].0 / sums[i].1.max(1.0))
+        .collect()
+}
+
 /// Attributs facultatifs d'un maillage lus dans le fichier.
 #[derive(Debug, Default)]
 pub(crate) struct ExtraAttributes {
@@ -395,6 +434,17 @@ impl MeshData {
         for t in &mut self.morph_targets {
             repeat(&mut t.positions, &copies);
             repeat(&mut t.normals, &copies);
+        }
+        if maps.nature == Nature::Skin {
+            for (d, bend) in self
+                .detail
+                .iter_mut()
+                .zip(bends(&self.vertices, &self.indices))
+            {
+                let kept = ((0.5 + bend / BEND_RANGE).clamp(0.0, 1.0) * 255.0).round() as u8;
+                let [r, g, b, _] = d.color.to_le_bytes();
+                d.color = u32::from_le_bytes([r, g, b, kept]);
+            }
         }
     }
 

@@ -915,7 +915,7 @@ impl Renderer3d {
             rt_group.as_ref(),
         );
         self.mark_pass(gpu, encoder, "scène (opaques, ciel, foules)");
-        if self.living_used && !order.is_empty() && !std::env::var_os("SE_NOSPREAD").is_some() {
+        if self.living_used && !order.is_empty() {
             self.spread_skin(
                 gpu,
                 encoder,

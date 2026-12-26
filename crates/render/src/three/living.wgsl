@@ -322,7 +322,7 @@ fn living_burley_shape(albedo: vec3<f32>) -> vec3<f32> {
 
 fn living_single_albedo(albedo: vec3<f32>) -> vec3<f32> {
     let a = clamp(albedo, vec3<f32>(0.0), vec3<f32>(0.999));
-    return 1.0 - exp(a * (-5.09406 + a * (2.61188 - 4.31805 * a)));
+    return 1.0 - exp(-a * (4.94138 + a * (-3.03446 + a * (12.62184 + a * (-21.5219 + 15.34981 * a)))));
 }
 
 // Libre parcours en distances de diffusion : κ = tanh(κ/α).
@@ -334,6 +334,13 @@ fn living_free_path(alpha: vec3<f32>) -> vec3<f32> {
         k -= (k - t) / (1.0 - (1.0 - t * t) / a);
     }
     return clamp(k, vec3<f32>(1e-3), vec3<f32>(1.0));
+}
+
+// Ce qu'une peau courbée rend de plus qu'une peau plate (`bend` : 1/m, positif sur une bosse) :
+// la lumière y ressort plus vite. Ajusté sur des marches au hasard dans des boules et autour d'elles.
+fn living_bent(bend: f32, spread: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
+    let x = clamp(bend * spread, vec3<f32>(-0.3), vec3<f32>(0.3));
+    return 1.0 + 1.35 * (1.0 - albedo) * x * (1.0 + x);
 }
 
 // Part de la lumière reçue au dos d'une lame d'épaisseur `depth` (m) qui ressort devant.

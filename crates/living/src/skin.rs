@@ -78,11 +78,14 @@ pub fn burley_profile(r: f32, spread: f32, albedo: f32) -> f32 {
     ((-r / d).exp() + (-r / (3.0 * d)).exp()) / (8.0 * std::f32::consts::PI * d * r)
 }
 
-/// Albédo d'une collision qui donne l'albédo de surface `albedo` (Chiang, Kutz et Burley, 2016).
+/// Albédo d'une collision qui donne l'albédo de surface `albedo`. La formule de Chiang, Kutz et
+/// Burley (2016) rend les peaux foncées 4 % trop claires : celle-ci suit à 1 % près la solution
+/// exacte de Chandrasekhar pour un milieu isotrope profond, éclairé de partout.
 #[must_use]
 pub fn single_albedo(albedo: f32) -> f32 {
     let a = albedo.clamp(0.0, 0.999);
-    1.0 - (-5.094_06 * a + 2.611_88 * a * a - 4.318_05 * a * a * a).exp()
+    1.0 - (-a * (4.941_38 + a * (-3.034_46 + a * (12.621_84 + a * (-21.521_9 + a * 15.349_81)))))
+        .exp()
 }
 
 /// Libre parcours, en distances de diffusion 1/σtr, d'un milieu d'albédo de collision `alpha` :

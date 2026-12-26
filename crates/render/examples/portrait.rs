@@ -40,7 +40,7 @@ fn main() -> Result<()> {
         ("ovale".to_owned(), 0.8f32, 25.0f32, 1.62f32);
     let mut quality = Quality::High;
     let (mut cut, mut length, mut curl, mut beard) = (None, 0.05f32, 0.0f32, 0.0f32);
-    let mut hat = false;
+    let (mut hat, mut plain, mut linear) = (false, false, false);
     let mut frames = 12;
     let mut side = 0.0f32;
     let mut weights: Vec<(String, f32)> = Vec::new();
@@ -70,6 +70,10 @@ fn main() -> Result<()> {
             "--beard" => beard = next()?.parse()?,
             "--frames" => frames = next()?.parse()?,
             "--hat" => hat = true,
+            // Peau sans pores ni rides : ne compare que la lumière.
+            // Lumière telle quelle, sans courbe de film : pour mesurer un écart.
+            "--linear" => linear = true,
+            "--plain" => plain = true,
             "--side" => side = next()?.parse()?,
             "--aim" => aim = next()?.parse()?,
             "--morph" => weights.push((next()?, next()?.parse()?)),
@@ -123,6 +127,8 @@ fn main() -> Result<()> {
         let [red, green, blue] = se_living::skin::tone(melanin, blood);
         let looks = [LivingLook {
             rooted: if cut.is_some() { 1.0 } else { 0.0 },
+            pores: if plain { 0.0 } else { 0.5 },
+            wrinkles: if plain { -0.25 } else { 0.1 },
             shaved: if beard > 0.0 { 1.0 } else { 0.0 },
             ..LivingLook::default()
                 .with_skin([red, green, blue])
@@ -147,6 +153,10 @@ fn main() -> Result<()> {
             frame.living = &looks;
             frame.post = PostSettings::preset(quality);
             frame.post.exposure.auto = false;
+            if linear {
+                frame.post.tonemap = Tonemap::None;
+                frame.post.exposure.compensation = [-0.5, 0.5, 2.0][tone.min(2)];
+            }
             frame.clear_color = [0.25, 0.27, 0.3, 1.0];
             frame.light.ambient = Vec3::ZERO;
             let lamp = [PointLight {

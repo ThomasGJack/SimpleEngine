@@ -777,7 +777,10 @@ fn point_shadow(slot: i32, light_pos: vec3<f32>, world_pos: vec3<f32>, n: vec3<f
         face = select(5, 4, d.z > 0.0);
     }
     let layer = slot * 6 + face;
-    let offset = world_pos + n * 0.03 * max(length(d), 1.0);
+    // Sur un visage, trois centimètres effaceraient l'ombre du nez : un texel et demi suffit.
+    let far = max(length(d), 1.0);
+    let away = select(0.03 * far, 0.001 + 3.0 * length(d) * lights.shadow.w, ray_start < 1.0);
+    let offset = world_pos + n * away;
     let p = lights.point_vp[layer] * vec4<f32>(offset, 1.0);
     let ndc = p.xyz / p.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
