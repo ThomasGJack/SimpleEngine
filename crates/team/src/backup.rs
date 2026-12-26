@@ -1,19 +1,26 @@
 //! Sauvegardes : une par jour, une avant chaque mise à jour, suppression ou restauration.
 //!
 //! Une archive contient `equipe.json`, le journal, le certificat du serveur (les éditeurs le
-//! reconnaissent donc après une réinstallation) et les fichiers des projets sous `save/`.
+//! reconnaissent donc après une réinstallation) et l'historique des projets sous `save/`.
+//! Le contenu des fichiers n'y est pas recopié chaque jour : il reste dans `objets/`, où rien de
+//! ce que cite une sauvegarde gardée n'est effacé. Une sauvegarde **téléchargée** est complète :
+//! elle contient aussi ces fichiers et suffit à remonter un serveur ailleurs.
 //! La restauration prépare tout dans un dossier à part, puis échange : coupée au milieu, elle
 //! est terminée ou annulée au démarrage suivant.
 
-use std::io::Read;
+use std::collections::HashSet;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use zip::ZipArchive;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::TeamError;
+use crate::repo::{HISTORY_FILE, OBJECTS_DIR, hashes_of, move_object, object_path};
+use crate::share::{hash_file, is_hash};
 use crate::store::{
     BACKUPS_DIR, DATA_FILE, JOURNAL_FILE, PROJECTS_DIR, SESSIONS_FILE, SETUP_FILE, TLS_DIR,
     TeamData, project_dir, read_json, write_json, write_private,
@@ -274,13 +281,16 @@ impl Team {
         let data = archive.data()?;
         let work = self.root.join(WORK_DIR);
         clear(&work)?;
-        archive.extract(&work, "", |_| true)?;
+        archive.extract(&self.root, &work, "", |_| true)?;
+        self.find_objects(path, &work)?;
         write_json(&work.join(DATA_FILE), &data)?;
         if !self.needs_setup() {
             self.write_backup("restauration")?;
         }
         write_private(&work.join(READY), b"")?;
+        let mut repos = self.repos();
         let mut inner = self.lock();
+        repos.clear();
         swap(&self.root)?;
         inner.data = data;
         inner.sessions.clear();
@@ -301,7 +311,10 @@ impl Team {
         let work = self.root.join(WORK_DIR);
         clear(&work)?;
         let prefix = format!("{id}/");
-        archive.extract(&work, &prefix, |n| n.starts_with("save/"))?;
+        archive.extract(&self.root, &work, &prefix, |n| {
+            n.starts_with("save/") || n.starts_with("objets/")
+        })?;
+        self.find_objects(path, &work)?;
         let fresh = work.join(PROJECTS_DIR).join(id);
         create_dir(&fresh)?;
         self.write_backup("restauration")?;
@@ -310,6 +323,8 @@ impl Team {
         let old = work.join("ancien").join(id);
         create_dir(&work.join("ancien"))?;
         create_dir(&self.root.join(PROJECTS_DIR))?;
+        let mut repos = self.repos();
+        repos.remove(id);
         if live.exists() {
             rename(&live, &old)?;
         }
@@ -326,7 +341,90 @@ impl Team {
             inner.data = next;
         }
         drop(inner);
+        drop(repos);
         clear(&work)
+    }
+
+    /// Vérifie que le contenu de chaque fichier cité est là. Il peut aussi attendre dans un
+    /// dossier `objets` posé à côté de l'archive (copie faite sur un stockage S3).
+    fn find_objects(&self, archive: &Path, work: &Path) -> Res<()> {
+        let beside = archive.parent().map(|d| d.join(OBJECTS_DIR));
+        let mut missing = 0usize;
+        for project in std::fs::read_dir(work.join(PROJECTS_DIR))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = project.path().join(HISTORY_FILE);
+            let Ok(file) = std::fs::File::open(&path) else {
+                continue;
+            };
+            for hash in hashes_of(file).map_err(|e| TeamError::file(&path, e))? {
+                if !is_hash(&hash) {
+                    return Err(TeamError::file(
+                        archive,
+                        format!("empreinte « {hash} » refusée"),
+                    ));
+                }
+                if object_path(&self.root, &hash).exists() {
+                    continue;
+                }
+                let copy = beside
+                    .as_ref()
+                    .map(|d| d.join(&hash))
+                    .filter(|p| p.exists());
+                let Some(from) = copy else {
+                    missing += 1;
+                    continue;
+                };
+                let tmp = work.join("objet.tmp");
+                std::fs::copy(&from, &tmp).map_err(|e| TeamError::file(&from, e))?;
+                keep_checked(&self.root, &hash, &tmp)?;
+            }
+        }
+        if missing == 0 {
+            return Ok(());
+        }
+        Err(TeamError::file(
+            archive,
+            format!(
+                "il manque le contenu de {missing} fichiers : utiliser une sauvegarde téléchargée \
+                 depuis le panneau (complète), ou poser le dossier « {OBJECTS_DIR} » à côté de \
+                 celle-ci"
+            ),
+        ))
+    }
+
+    /// Écrit une sauvegarde complète : celle du disque, plus le contenu des fichiers.
+    ///
+    /// # Errors
+    /// Sauvegarde ou fichier illisible, ou envoi interrompu.
+    pub(crate) fn write_full_backup(&self, path: &Path, out: impl Write) -> Res<()> {
+        let err = |e: &dyn std::fmt::Display| TeamError::file(path, e);
+        let mut archive = Archive::open(path)?;
+        let mut zip = ZipWriter::new_stream(out);
+        let options = SimpleFileOptions::default().unix_permissions(0o600);
+        for i in 0..archive.zip.len() {
+            let mut entry = archive.zip.by_index(i).map_err(|e| err(&e))?;
+            let name = entry.name().map_err(|e| err(&e))?.into_owned();
+            zip.start_file(name, options).map_err(|e| err(&e))?;
+            std::io::copy(&mut entry, &mut zip).map_err(|e| err(&e))?;
+        }
+        // Déjà compressés pour la plupart (images, sons, modèles).
+        let stored = options
+            .compression_method(CompressionMethod::Stored)
+            .large_file(true);
+        let mut hashes: Vec<String> = objects_of(path)?.into_iter().collect();
+        hashes.sort();
+        for hash in hashes {
+            let from = object_path(&self.root, &hash);
+            let mut file = std::fs::File::open(&from).map_err(|e| TeamError::file(&from, e))?;
+            zip.start_file(format!("{OBJECTS_DIR}/{hash}"), stored)
+                .map_err(|e| err(&e))?;
+            std::io::copy(&mut file, &mut zip).map_err(|e| err(&e))?;
+        }
+        zip.finish().map_err(|e| err(&e))?;
+        Ok(())
     }
 
     /// Envoie la sauvegarde sur le stockage S3 des variables `SE_S3_*`, s'il est réglé.
@@ -342,9 +440,53 @@ impl Team {
         let bytes = std::fs::read(&path).map_err(|e| TeamError::file(&path, e))?;
         let s3 = se_deploy::S3Client::new(config);
         let key = format!("{}equipe/{}", s3.config().prefix, info.name);
+        // Le contenu des fichiers ne part qu'une fois. L'archive vient en dernier : si elle est
+        // là, tout ce qu'elle cite y est aussi.
+        let folder = format!("{}equipe/{OBJECTS_DIR}/", s3.config().prefix);
+        let there: HashSet<String> = s3
+            .list_objects(&folder)
+            .map_err(net)?
+            .into_iter()
+            .map(|o| o.key)
+            .collect();
+        for hash in objects_of(&path)? {
+            let key = format!("{folder}{hash}");
+            if !there.contains(&key) {
+                let from = object_path(&self.root, &hash);
+                let bytes = std::fs::read(&from).map_err(|e| TeamError::file(&from, e))?;
+                s3.put_object(&key, &bytes).map_err(net)?;
+            }
+        }
         s3.put_object(&key, &bytes).map_err(net)?;
         Ok(true)
     }
+}
+
+/// Contenus cités par une sauvegarde.
+pub(crate) fn objects_of(path: &Path) -> Res<HashSet<String>> {
+    let err = |e: &dyn std::fmt::Display| TeamError::file(path, e);
+    let mut archive = Archive::open(path)?;
+    let mut all = HashSet::new();
+    for i in 0..archive.zip.len() {
+        let entry = archive.zip.by_index(i).map_err(|e| err(&e))?;
+        let name = entry.name().map_err(|e| err(&e))?.into_owned();
+        if name.starts_with("save/") && name.ends_with(&format!("/{HISTORY_FILE}")) {
+            all.extend(hashes_of(entry).map_err(|e| err(&e))?);
+        }
+    }
+    Ok(all)
+}
+
+/// Range un contenu venu d'ailleurs, si son empreinte est la bonne.
+fn keep_checked(root: &Path, hash: &str, tmp: &Path) -> Res<()> {
+    let (found, _) = hash_file(tmp)?;
+    if found.hash != hash {
+        return Err(TeamError::file(
+            tmp,
+            format!("fichier {hash} abîmé dans la sauvegarde"),
+        ));
+    }
+    move_object(root, hash, tmp)
 }
 
 struct Archive {
@@ -383,7 +525,15 @@ impl Archive {
 
     /// Extrait vers `work` : `save/X` devient `projets/X`, limité à ce qui commence par
     /// `prefix`. Chaque fichier est relu en entier : une archive abîmée est refusée ici.
-    fn extract(&mut self, work: &Path, prefix: &str, keep: impl Fn(&str) -> bool) -> Res<()> {
+    /// Les contenus (`objets/`) vont tout de suite à leur place dans `root` : en trop, ils ne
+    /// gênent pas, et le ménage les retire.
+    fn extract(
+        &mut self,
+        root: &Path,
+        work: &Path,
+        prefix: &str,
+        keep: impl Fn(&str) -> bool,
+    ) -> Res<()> {
         create_dir(&work.join(PROJECTS_DIR))?;
         for i in 0..self.zip.len() {
             let mut entry = self
@@ -395,6 +545,22 @@ impl Archive {
                 .map_err(|e| TeamError::file(&self.path, e))?
                 .into_owned();
             if entry.is_dir() || name == INFO_FILE || name == DATA_FILE || !keep(&name) {
+                continue;
+            }
+            if let Some(hash) = name.strip_prefix("objets/") {
+                if !is_hash(hash) {
+                    return Err(TeamError::file(&self.path, format!("« {name} » refusé")));
+                }
+                if object_path(root, hash).exists() {
+                    continue;
+                }
+                let tmp = work.join("objet.tmp");
+                let mut file = std::fs::File::create(&tmp).map_err(|e| TeamError::file(&tmp, e))?;
+                std::io::copy(&mut entry, &mut file)
+                    .and_then(|_| file.sync_all())
+                    .map_err(|e| TeamError::file(&self.path, format!("{name} : {e}")))?;
+                drop(file);
+                keep_checked(root, hash, &tmp)?;
                 continue;
             }
             let rel = match name.strip_prefix("save/") {

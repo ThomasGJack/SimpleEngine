@@ -25,6 +25,10 @@ name = "permissions"
 required-features = ["server"]
 
 [[test]]
+name = "projets"
+required-features = ["server"]
+
+[[test]]
 name = "serveur"
 required-features = ["server"]
 

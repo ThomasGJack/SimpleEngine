@@ -2525,7 +2525,7 @@ Client : `GameSource::apply_mods`, `start_mod_scripts`, `finish_mods`, `prepare_
 |---|---|---|---|
 | (racine) | `crates/native_mods/src/lib.rs` | `load_native`, `warning`, `NativeMod` (`call`, champs `id`, `api_version`), `NativeWarning`, `NativeConsent` (`open`, `is_granted`, `grant`, `revoke`), `NativeError`, `NATIVE_API_VERSION`, `CONSENT_FILE` | DLL chargée seulement après l'accord du joueur (gardé par empreinte), ABI C `se_native_mod_api_version` / `se_native_mod_init` / `se_native_mod_call` ; exception à `unsafe` limitée à ce crate. Bibliothèque de test : `crates/native_mods/fixture`. **Validation** `crates/native_mods/tests/native.rs` |
 
-### team (`se_team`) — phase 221
+### team (`se_team`) — phases 221 et 222
 
 Sans la feature `server`, seulement le client (éditeur). Données dans un dossier : `equipe.toml`, `equipe.json`, `sessions.json`, `journal.jsonl`, `sauvegardes/`, `tls/`, `serveur.lock`.
 
@@ -2536,12 +2536,15 @@ Sans la feature `server`, seulement le client (éditeur). Données dans un dossi
 | `roles` | `crates/team/src/roles.rs` | `Permission`, `Role` | Dix permissions, quatre rôles fournis, rôles sur mesure limités à des dossiers ou à des types de fichier |
 | `team` | `crates/team/src/team.rs` | `Team` (`open`, `peek`, `caller`, `require`, `require_edit`, comptes, rôles, projets, membres, journal), `Caller` | Toutes les règles : le panneau et l'éditeur n'en décident aucune |
 | `store`, `config` | `crates/team/src/{store,config}.rs` | `AiAccess`, `TeamConfig` | Fichiers sur le disque, écrits d'un bloc |
+| `share` | `crates/team/src/share.rs` | `FileRef`, `Files`, `Change`, `Commit`, `CHUNK`, `check_path`, `check_engine`, `ignored`, `suspect`, `hash_file`, `pack`, `unpack` | Règles des fichiers partagés, les mêmes pour le serveur, l'éditeur et l'import |
+| `sync` | `crates/team/src/sync.rs` | `Shared` (`send`, `receive`, `open`, `accept`, `sync`), `examine`, `linked`, `unlink`, `Options`, `Outcome`, `Progress`, `Report`, `CONFLICTS_DIR` | Copie d'un projet sur ce PC : échange de ce qui a changé, reprise, versions qui se croisent gardées |
+| `repo` | `crates/team/src/repo.rs` | `Version`, `Piece`, `Team` (`project_state`, `project_files`, `project_versions`, `uploads`, `receive`, `receive_lot`, `unpack_archive`, `commit`, `restore_version`, `name_version`, `clean_objects`) | Contenus rangés par empreinte et historique d'une ligne par version |
 | `secret`, `guard`, `totp` | `crates/team/src/{secret,guard,totp}.rs` | `Guard` | Argon2id et codes, blocage après des essais ratés, code du téléphone |
 | `backup` | `crates/team/src/backup.rs` | sauvegarde, restauration entière ou d'un projet, copie S3 | Une par jour, 14 gardées |
 | `tls`, `acme` | `crates/team/src/{tls,acme}.rs` | `fingerprint` | Certificat interne et certificat public automatique, IP comprise |
 | `server` | `crates/team/src/server.rs` | `TeamServer` (`start`, `addr`, `fingerprint`, `team`) | Panneau (`src/panel/`) et interface `/v1` en HTTPS |
 
-Programme : `se_team --donnees D servir | code | reinitialiser NOM | sauvegarder | sauvegardes | restaurer FICHIER | version`. Installation : `scripts/equipe.sh` ; archive : `scripts/package-equipe.sh`. Outils MCP (dans `crates/editor/src/mcp_tools.rs`) : `team_status`, `team_connect`, `team_install_command` (`read`), `team_project_create` (`scenes`). **Validation** : `crates/team/tests/permissions.rs` (chaque case du tableau, par des demandes directes), `crates/team/tests/serveur.rs` (invitations, blocages, sauvegarde et restauration), `crates/editor/tests/equipe.rs` (fenêtre et outils MCP avec un vrai serveur). Mode d'emploi : `docs/wiki/Creer-en-equipe.md`.
+Programme : `se_team --donnees D servir | code | reinitialiser NOM | sauvegarder | sauvegardes | restaurer FICHIER | version`. Installation : `scripts/equipe.sh` ; archive : `scripts/package-equipe.sh`. Outils MCP (dans `crates/editor/src/mcp_tools.rs`) : `team_status`, `team_connect`, `team_install_command` (`read`), `team_project_create` (`scenes`). **Validation** : `crates/team/tests/permissions.rs` (chaque case du tableau, par des demandes directes), `crates/team/tests/serveur.rs` (invitations, blocages, sauvegarde et restauration), `crates/team/tests/projets.rs` (import, coupures, conflits, historique, sauvegarde complète), `crates/editor/tests/equipe.rs` (fenêtre et outils MCP avec un vrai serveur). Mode d'emploi : `docs/wiki/Creer-en-equipe.md`.
 
 ### creator (`se_creator`) — phase 164
 

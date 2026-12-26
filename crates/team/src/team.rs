@@ -106,6 +106,10 @@ pub struct Team {
     pub(crate) inner: Mutex<Inner>,
     /// Une sauvegarde ou une restauration à la fois.
     pub(crate) backup: Mutex<()>,
+    /// Historiques des projets déjà lus. À prendre avant `inner`, jamais après.
+    pub(crate) repos: Mutex<BTreeMap<String, crate::repo::Repo>>,
+    /// Fichiers en cours d'envoi.
+    pub(crate) sending: Mutex<std::collections::HashSet<String>>,
     shift: AtomicU64,
     /// Un seul programme modifie ces données à la fois ; rendu à la fermeture.
     _lock: Option<std::fs::File>,
@@ -279,6 +283,8 @@ impl Team {
                 pending_totp: BTreeMap::new(),
             }),
             backup: Mutex::new(()),
+            repos: Mutex::default(),
+            sending: Mutex::default(),
             shift: AtomicU64::new(0),
             _lock: lock,
         })
@@ -1283,6 +1289,12 @@ impl Team {
         let slug: String = slug.chars().take(40).collect();
         let dir_root = self.root.clone();
         let id = self.change(|d| {
+            let same = |p: &Project| p.name.to_lowercase() == name.to_lowercase();
+            if d.projects.values().any(same) {
+                return invalid(format!(
+                    "un projet s'appelle déjà « {name} » : choisir un autre nom"
+                ));
+            }
             if d.projects.len() >= MAX_PROJECTS {
                 return invalid(format!("{MAX_PROJECTS} projets au plus"));
             }
@@ -1324,6 +1336,14 @@ impl Team {
         let name = check_text("nom du projet", &new.name, 1, 60)?;
         let description = check_text("description", &new.description, 0, 300)?;
         self.change(|d| {
+            let lower = name.to_lowercase();
+            let taken =
+                |(other, p): (&String, &Project)| other != id && p.name.to_lowercase() == lower;
+            if d.projects.iter().any(taken) {
+                return invalid(format!(
+                    "un projet s'appelle déjà « {name} » : choisir un autre nom"
+                ));
+            }
             if let Some(p) = d.projects.get_mut(id) {
                 p.name.clone_from(&name);
                 p.description = description;
@@ -1360,9 +1380,15 @@ impl Team {
             Ok(())
         })?;
         let dir = project_dir(&self.root, id);
+        // Le contenu des fichiers reste tant que la sauvegarde faite juste avant le cite.
+        let mut repos = self.repos();
+        repos.remove(id);
+        // Un futur projet du même nom ne doit pas hériter des fichiers envoyés à celui-ci.
+        let _ = std::fs::remove_dir_all(self.uploads_dir(id));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| TeamError::file(&dir, e))?;
         }
+        drop(repos);
         self.note(
             Some(who),
             Some(id),
