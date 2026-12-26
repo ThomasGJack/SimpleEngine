@@ -169,6 +169,7 @@ impl Web {
     /// Relève les contacts entre cordes du prochain pas ; `old` : ceux du précédent.
     pub fn find_crossings(&mut self, h: f64, old: &[Knot]) {
         self.crossings.clear();
+        self.knotted = true;
         for node in self.chains.iter_mut().flat_map(|c| &mut c.nodes) {
             node.crossed = false;
         }
