@@ -32,7 +32,7 @@ pub use device::{
 };
 pub use grab::{
     ByHand, CARRY_OFFSET, GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position,
-    nearest_within,
+    may_fit_hand, nearest_within,
 };
 pub use pose::{
     DEFAULT_IPD, Eye, EyeFov, EyeView, Viewport, XrPose, eye_view, eye_views, side_by_side,

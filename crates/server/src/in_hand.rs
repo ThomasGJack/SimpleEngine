@@ -1,12 +1,13 @@
 //! Ce qu'un joueur porte passe par ses mains (phase 201) : « prendre » et « lâcher » restent des
 //! demandes au serveur, la main va chercher l'objet, se ferme dessus et le garde.
 
+use glam::Vec3;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
-use se_ecs::{EntityId, Model3d};
+use se_ecs::{EntityId, Model3d, Transform3d};
 use se_hands::{Act, Hands, Order};
 use se_net::NetId;
-use se_xr::{ByHand, Held, HoldSlot};
+use se_xr::{ByHand, Held, HoldSlot, may_fit_hand};
 
 /// L'objet est dans une main : elle le lâchera elle-même.
 pub(crate) fn holds(world: &World, object: Entity) -> bool {
@@ -39,7 +40,11 @@ pub(crate) fn follow(world: &mut World) {
         };
         match by {
             None => {
-                let able = world.get::<EntityId>(avatar).is_some()
+                let size = world
+                    .get::<Transform3d>(object)
+                    .map_or(Vec3::ONE, |t| t.scale);
+                let able = may_fit_hand(world.get::<Model3d>(object), size)
+                    && world.get::<EntityId>(avatar).is_some()
                     && world.get::<Model3d>(avatar).is_some()
                     && se_anim::hand_place(world, avatar, true).is_some();
                 let state = if able {
