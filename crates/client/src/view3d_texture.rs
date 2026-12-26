@@ -17,7 +17,7 @@ use se_render::{
 
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
-    self, FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
+    self, FieldHost, FrameSettings, SceneModels, collect_3d, load_scene_model, prepare_post,
     publish_lueur, resolve_shaders, sync_fields, sync_maille, sync_plants,
 };
 
@@ -198,7 +198,7 @@ pub fn render_texture(
     models.preload(world, |model| three.load_model(gpu, model));
     sync_maille(world, models, gpu, three)?;
     let mut load =
-        |path: &Path| load_model_data(path).and_then(|model| three.load_model(gpu, &model));
+        |path: &Path| load_scene_model(path).and_then(|model| three.load_model(gpu, &model));
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
     models
         .rubble
@@ -218,9 +218,15 @@ pub fn render_texture(
     }
     // Clip inconnu : pose de repos, comme dans la fenêtre du jeu.
     let _ = scene.apply_animations(three);
-    scene.simulate_cloth(world, gpu, three, false);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-    let camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
+    let mut camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
+    let look = crate::view3d::Look {
+        asset_root: &models.asset_root,
+        camera,
+        height: size.1,
+        capture: false,
+    };
+    scene.simulate_cloth(world, gpu, three, look);
     scene.map_wind(world, camera.position);
     let mut post = prepare_post(
         world,
@@ -229,6 +235,13 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    // Phase 210 : la caméra libre de l'éditeur reste nette ; celle du jeu a son appareil photo.
+    if scene.camera == Some(camera)
+        && let Some(photo) = crate::photo_camera::chosen(world, &scene, true)
+    {
+        let lens = (&mut camera, aspect);
+        crate::photo_camera::apply(world, three, &scene, &photo, lens, &mut post);
+    }
     crate::detail_budget::follow(world, &mut post, three.profile());
     sprites.color_matrix = crate::accessibility::color_matrix(world);
     crate::world_panels::sync(world, registry, &models.asset_root);
@@ -237,11 +250,18 @@ pub fn render_texture(
         three,
         sprites,
     };
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         world,
         &models.asset_root,
         &mut target,
         (&[camera], origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        world,
+        &models.asset_root,
+        &mut target,
+        (&[camera], &mut panels),
     );
     scene.gather_solids(world, three);
     let ahead = alpha.clamp(0.0, 1.0)

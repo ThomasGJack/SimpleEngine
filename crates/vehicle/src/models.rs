@@ -8,7 +8,7 @@
 //! sabots (cheval).
 
 use crate::real::RealCarParams;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use serde_json::{Value, json};
 
 use crate::ground::Ground;
@@ -137,17 +137,38 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
 /// [`write_glb`], avec les pièces qui tournent dans des objets à part (`helice_1`…).
 #[must_use]
 pub fn write_glb_with(name: &str, meshes: &[(Mesh, [f32; 4])], turning: &[Turning]) -> Vec<u8> {
+    let blades = (1..).zip(turning).map(|(i, t)| Object {
+        name: format!("helice_{i}"),
+        at: Some((t.at, Some(t.axis))),
+        groups: &t.groups,
+    });
+    let body = Object {
+        name: name.to_owned(),
+        at: None,
+        groups: meshes,
+    };
+    write_objects(&std::iter::once(body).chain(blades).collect::<Vec<_>>())
+}
+
+/// Objet d'un `.glb`.
+struct Object<'a> {
+    name: String,
+    /// Origine, et axe de rotation noté dans le fichier.
+    at: Option<(Vec3, Option<Vec3>)>,
+    /// Maillages par couleur, autour de l'origine.
+    groups: &'a [(Mesh, [f32; 4])],
+}
+
+/// Le premier objet est la caisse : il reste même vide.
+fn write_objects(list: &[Object<'_>]) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views = Vec::new();
     let mut accessors = Vec::new();
-    let mut primitives = vec![Vec::new(); 1 + turning.len()];
+    let mut primitives = vec![Vec::new(); list.len()];
     let mut materials = Vec::new();
-    let every = (meshes.iter().map(|m| (0, m))).chain(
-        (1..)
-            .zip(turning)
-            .flat_map(|(i, t)| t.groups.iter().map(move |m| (i, m))),
-    );
-    for (index, (object, (mesh, color))) in every.enumerate() {
+    let mut colors: Vec<[f32; 4]> = Vec::new();
+    let every = (list.iter().enumerate()).flat_map(|(i, o)| o.groups.iter().map(move |m| (i, m)));
+    for (object, (mesh, color)) in every {
         if mesh.indices.is_empty() {
             continue;
         }
@@ -181,14 +202,20 @@ pub fn write_glb_with(name: &str, meshes: &[(Mesh, [f32; 4])], turning: &[Turnin
         accessors.push(json!({ "bufferView": pos_view, "componentType": 5126, "count": mesh.positions.len(), "type": "VEC3", "min": min, "max": max }));
         accessors.push(json!({ "bufferView": nrm_view, "componentType": 5126, "count": mesh.normals.len(), "type": "VEC3" }));
         accessors.push(json!({ "bufferView": idx_view, "componentType": 5125, "count": mesh.indices.len(), "type": "SCALAR" }));
+        // Une couleur, une matière : les pièces de même matière se dessinent ensemble.
+        let material = colors.iter().position(|c| *c == *color);
+        let material = material.unwrap_or_else(|| {
+            colors.push(*color);
         materials.push(json!({
-            "name": format!("couleur {index}"),
+            "name": format!("couleur {}", colors.len() - 1),
             "pbrMetallicRoughness": { "baseColorFactor": color, "metallicFactor": 0.0, "roughnessFactor": 0.7 }
         }));
+            colors.len() - 1
+        });
         primitives[object].push(json!({
             "attributes": { "POSITION": a, "NORMAL": a + 1 },
             "indices": a + 2,
-            "material": materials.len() - 1
+            "material": material
         }));
     }
     while !bin.len().is_multiple_of(4) {
@@ -201,11 +228,12 @@ pub fn write_glb_with(name: &str, meshes: &[(Mesh, [f32; 4])], turning: &[Turnin
         if i > 0 && primitives.is_empty() {
             continue;
         }
-        let mut node = json!({ "name": name, "mesh": nodes.len() });
-        if let Some(t) = i.checked_sub(1).and_then(|i| turning.get(i)) {
-            node["name"] = json!(format!("helice_{i}"));
-            node["translation"] = json!(t.at.to_array());
-            node["extras"] = json!({ "axis": t.axis.to_array() });
+        let mut node = json!({ "name": list[i].name, "mesh": nodes.len() });
+        if let Some((at, axis)) = list[i].at {
+            node["translation"] = json!(at.to_array());
+            if let Some(axis) = axis {
+                node["extras"] = json!({ "axis": axis.to_array() });
+            }
         }
         objects.push(json!({ "name": node["name"].clone(), "primitives": primitives }));
         nodes.push(node);
@@ -263,6 +291,7 @@ fn by_color(parts: &[Part]) -> Vec<(Mesh, [f32; 4])> {
 const BLACK: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 const GLASS: [f32; 4] = [0.05, 0.09, 0.16, 1.0];
 const WHITE: [f32; 4] = [0.85, 0.85, 0.82, 1.0];
+const RIM: [f32; 4] = [0.5, 0.51, 0.53, 1.0];
 const GREY: [f32; 4] = [0.35, 0.35, 0.37, 1.0];
 
 /// Rang de l'hélice dans les pavés de l'avion par défaut.
@@ -401,11 +430,53 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
                 WHITE,
             ),
             block(0.0, floor, floor + 0.3, cab, -front, p.width * 0.45, GREY),
+            // Protections latérales, entre les roues et derrière elles.
+            block(
+                -0.44 * p.width,
+                floor,
+                floor + 0.34,
+                cab + 0.15,
+                -front,
+                0.1 * p.width,
+                GREY,
+            ),
+            block(
+                0.44 * p.width,
+                floor,
+                floor + 0.34,
+                cab + 0.15,
+                -front,
+                0.1 * p.width,
+                GREY,
+            ),
         ]
     } else {
         let (hood, trunk) = (front + p.length * 0.27, -front - p.length * 0.12);
+        // Une vraie baie sous le capot : deux ailes, une face avant, et le vide au milieu.
+        let (wing, bumper) = (p.width * 0.5 - BAY * p.width * 0.5, front + 0.16);
+        let side = (p.width - wing) * 0.5;
+        // Passages de roue : le pneu ne se voit pas depuis la baie.
+        let inner = (p.track - wheel_width(p)) * 0.5 - 0.03;
+        let arch = (p.width * 0.5 - wing - inner).max(0.01);
+        let (axle, around) = (-p.wheelbase * 0.5, p.wheel_radius + 0.05);
+        let house = |side: f32| {
+            block(
+                side * (inner + arch * 0.5),
+                floor,
+                (p.wheel_radius * 2.0 + 0.05).min(belt - 0.04),
+                (axle - around).max(bumper),
+                (axle + around).min(hood),
+                arch,
+                color,
+            )
+        };
         vec![
-            block(0.0, floor, belt, front, -front, p.width, color),
+            house(-1.0),
+            house(1.0),
+            block(0.0, floor, belt, hood, -front, p.width, color),
+            block(-side, floor, belt, front, hood, wing, color),
+            block(side, floor, belt, front, hood, wing, color),
+            block(0.0, floor, belt, front, bumper, p.width - 2.0 * wing, color),
             block(
                 0.0,
                 belt,
@@ -431,6 +502,9 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
         let (low, high) = (belt * 0.68, belt * 0.68 + 0.14);
         parts.push(block(x, low, high, front - 0.02, front, 0.36, light));
         parts.push(block(x, low, high, -front, 0.02 - front, 0.36, red));
+    }
+    // Les roues en dernier.
+    for side in [-1.0, 1.0] {
         for end in [-1.0, 1.0] {
             parts.push(part(
                 [
@@ -438,16 +512,92 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
                     up(p.wheel_radius),
                     end * p.wheelbase * 0.5,
                 ],
-                [
-                    0.22 + 0.2 * (p.wheel_radius - 0.3).max(0.0),
-                    p.wheel_radius * 2.0,
-                    p.wheel_radius * 2.0,
-                ],
+                [wheel_width(p), p.wheel_radius * 2.0, p.wheel_radius * 2.0],
                 BLACK,
             ));
         }
     }
     parts
+}
+
+/// Largeur d'un pneu du modèle (m).
+fn wheel_width(p: &RealCarParams) -> f32 {
+    0.22 + 0.2 * (p.wheel_radius - 0.3).max(0.0)
+}
+
+/// Roue ronde de la place et de la taille d'un pavé : pneu, flancs et jante en creux.
+fn round_wheel(place: &Part) -> Vec<(Mesh, [f32; 4])> {
+    const SIDES: u32 = 24;
+    let (half, radius) = (place.size.x * 0.5, place.size.y * 0.5);
+    let (rim, deep) = (radius * 0.66, half * 0.75);
+    // Contours, d'un bord à l'autre du pneu. Vers la voiture, tout est plat : personne ne
+    // voit ce côté de près.
+    let out = place.center.x.signum();
+    let tyre = [
+        (-half, rim),
+        (-half, radius),
+        (half * 0.8, radius),
+        (half, radius * 0.94),
+        (half, rim),
+        (deep, rim),
+    ];
+    let discs = [
+        [(-half, 0.0), (-half, rim)],
+        [(deep, rim), (deep * 0.9, 0.0)],
+    ];
+    let bands: [Vec<_>; 2] = [
+        tyre.windows(2).map(|w| (w[0], w[1])).collect(),
+        discs.iter().map(|d| (d[0], d[1])).collect(),
+    ];
+    let mut groups = Vec::new();
+    for (bands, color) in bands.iter().zip([BLACK, RIM]) {
+        let mut mesh = Mesh::default();
+        for &((x0, r0), (x1, r1)) in bands {
+            // Le contour tourne autour de X : sa normale est à sa gauche.
+            let normal = Vec2::new(r0 - r1, x1 - x0).normalize_or(Vec2::Y);
+            let base = mesh.positions.len() as u32;
+            for k in 0..=SIDES {
+                let (s, c) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+                for (x, r) in [(x0, r0), (x1, r1)] {
+                    let at = place.center + Vec3::new(out * x, r * c, r * s);
+                    mesh.positions.push(at.into());
+                    let n = Vec3::new(out * normal.x, normal.y * c, normal.y * s);
+                    mesh.normals.push(n.into());
+                }
+            }
+            for k in 0..SIDES {
+                let a = base + k * 2;
+                let (b, c, d) = (a + 1, a + 2, a + 3);
+                // Au centre d'un disque, deux des quatre coins se confondent.
+                let halves = [[a, c, b], [b, c, d]];
+                let flat = [r0 == 0.0, r1 == 0.0];
+                for ([a, b, c], _) in halves.into_iter().zip(flat).filter(|(_, flat)| !flat) {
+                    let turned = if out < 0.0 { [a, c, b] } else { [a, b, c] };
+                    mesh.indices.extend(turned);
+                }
+            }
+        }
+        groups.push((mesh, color));
+    }
+    groups
+}
+
+/// Largeur de la baie du moteur, en part de celle de la voiture.
+const BAY: f32 = 0.74;
+
+/// Capot d'une voiture réaliste : un couvercle posé sur la baie, charnières au pare-brise. `None` :
+/// un camion n'en a pas.
+fn real_car_hood(p: &RealCarParams, color: [f32; 4]) -> Option<Part> {
+    if p.is_truck() {
+        return None;
+    }
+    let (front, top) = (-p.length * 0.5, p.height * 0.58 - p.ride_height);
+    let (from, to) = (front + 0.165, front + p.length * 0.27 - 0.005);
+    Some(part(
+        [0.0, top - 0.014, (from + to) * 0.5],
+        [p.width * BAY - 0.01, 0.028, to - from],
+        color,
+    ))
 }
 
 /// `.glb` d'une voiture réaliste nommée `name` ; chaque modèle prêt à l'emploi a sa couleur.
@@ -464,7 +614,40 @@ pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
         "camion" => [0.6, 0.08, 0.05, 1.0],
         _ => [0.7, 0.05, 0.04, 1.0],
     };
-    parts_glb(name, &real_car_parts(p, color))
+    let mut parts = real_car_parts(p, color);
+    // Les roues tournent et braquent, le capot s'ouvre : chacun est un objet.
+    let mut objects = Vec::new();
+    let wheels = parts.split_off(
+        parts
+            .iter()
+            .position(|p| p.color == BLACK)
+            .unwrap_or(parts.len()),
+    );
+    for wheel in &wheels {
+        let [x, _, z] = wheel.center.to_array();
+        let word = match (z < 0.0, x < 0.0) {
+            (true, true) => "wheel_fl",
+            (true, false) => "wheel_fr",
+            (false, true) => "wheel_rl",
+            (false, false) => "wheel_rr",
+        };
+        objects.push((word, round_wheel(wheel)));
+    }
+    if let Some(hood) = real_car_hood(p, color) {
+        objects.push(("hood", by_color(&[hood])));
+    }
+    let body = by_color(&parts);
+    let mut list = vec![Object {
+        name: name.to_owned(),
+        at: None,
+        groups: &body,
+    }];
+    list.extend(objects.iter().map(|(name, groups)| Object {
+        name: (*name).to_owned(),
+        at: None,
+        groups,
+    }));
+    write_objects(&list)
 }
 
 /// `.glb` du modèle par défaut d'une sorte.

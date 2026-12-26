@@ -27,6 +27,7 @@ mod blind;
 mod body;
 mod brain;
 mod cine;
+mod clothes;
 mod code;
 mod collab;
 mod crash;
@@ -39,6 +40,7 @@ mod gas;
 mod heat;
 mod heavens;
 mod layers;
+mod light_meter;
 mod liquid;
 mod lives;
 mod matter;
@@ -86,6 +88,8 @@ mod assets;
 mod bar;
 mod compat;
 mod fields;
+mod mechanics;
+mod photo;
 mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
@@ -391,6 +395,8 @@ pub struct EditorUi {
     learn: learn::LearnPanel,
     ai_link: ai_link::AiLinkWindow,
     hierarchy_filter: String,
+    /// Luxmètre de la vue 3D.
+    light_meter: light_meter::LightMeterTool,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
@@ -463,6 +469,8 @@ pub struct EditorUi {
     pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub body: body::BodySection,
+    /// Tenue en cours de réglage.
+    pub clothes: clothes::ClothesSection,
     pub brain: BrainPanel,
     /// Panneau Code (Luau).
     pub code: CodePanel,
@@ -570,6 +578,7 @@ impl Default for EditorUi {
             learn: learn::LearnPanel::default(),
             ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
+            light_meter: light_meter::LightMeterTool::default(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
@@ -613,6 +622,7 @@ impl Default for EditorUi {
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
             body: body::BodySection::default(),
+            clothes: clothes::ClothesSection::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
             git: GitPanel::default(),
@@ -943,6 +953,7 @@ impl EditorUi {
             PaletteAction::DetailZones => {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
+            PaletteAction::LightMeter => self.light_meter.toggle(),
             PaletteAction::WheelLoads => {
                 se_vehicle::WheelView::toggle(&mut state.engine.world);
             }
@@ -2034,7 +2045,9 @@ impl Viewer<'_> {
         }
 
         ui.add_space(6.0);
+        self.photo_ui(ui, id, entity);
         self.body_ui(ui, id, entity);
+        self.clothes_offer(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
         self.sky_ui(ui, id, entity);
@@ -2149,6 +2162,10 @@ impl Viewer<'_> {
             "Data" => {
                 self.data_fields(ui, id, entity);
                 true
+            }
+            "Clothes" => {
+                self.clothes_ui(ui, id, entity);
+                false
             }
             _ => {
                 self.color_field(ui, id, entity, name);

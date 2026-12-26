@@ -15,6 +15,7 @@ use crate::components::Vehicle;
 use crate::equipment::VehicleEquipment;
 use crate::ground::GroundResource;
 use crate::machine::Core;
+use crate::mechanics::VehicleMechanics;
 use crate::params::VehicleParams;
 use crate::state::{FLAG_GROUNDED, VehicleState};
 
@@ -37,6 +38,7 @@ struct Rest {
     state: Option<Tick>,
     vehicle: Option<Tick>,
     equipment: Option<Tick>,
+    mechanics: Option<Tick>,
     /// Décor pendant son dernier pas.
     scenery: Scenery,
 }
@@ -93,7 +95,8 @@ impl Parked {
             .is_some_and(|p| p.has_reaction(entity));
         let same = written::<VehicleState>(world, entity) == rest.state
             && written::<Vehicle>(world, entity) == rest.vehicle
-            && written::<VehicleEquipment>(world, entity) == rest.equipment;
+            && written::<VehicleEquipment>(world, entity) == rest.equipment
+            && written::<VehicleMechanics>(world, entity) == rest.mechanics;
         if touched || !same {
             self.cars.remove(&entity);
             return false;
@@ -127,6 +130,7 @@ impl Parked {
             state: written::<VehicleState>(world, entity),
             vehicle: written::<Vehicle>(world, entity),
             equipment: written::<VehicleEquipment>(world, entity),
+            mechanics: written::<VehicleMechanics>(world, entity),
             scenery: self.scenery,
         };
         self.cars.insert(entity, rest);
@@ -161,5 +165,8 @@ pub(crate) fn has_stopped(before: &VehicleState, now: &VehicleState) -> bool {
         now.car.roll_rate,
     ];
     let sunk = (now.position - before.position).length();
-    now.has(FLAG_GROUNDED) && slow.iter().all(|v| v.abs() < STILL) && sunk < 1e-4
+    now.has(FLAG_GROUNDED)
+        && slow.iter().all(|v| v.abs() < STILL)
+        && sunk < 1e-4
+        && (now.car.rpm - before.car.rpm).abs() < 1.0
 }

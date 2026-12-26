@@ -124,8 +124,14 @@ pub struct ClothRequest {
     pub size: Option<[f32; 2]>,
     /// `side` (drapeau), `top` (rideau) ou `corners` (voile).
     pub pins: Option<ClothPins>,
-    /// Masse du tissu (kg/m²).
+    /// Étoffe du catalogue : jersey, toile, polyester, laine, cuir ou soie.
+    pub fabric: Option<String>,
+    /// Masse du tissu (kg/m²) ; absente : celle de l'étoffe donnée.
     pub density: Option<f32>,
+    /// Raideur à l'étirement, en part de celle de l'étoffe.
+    pub stretch: Option<f32>,
+    /// Raideur au pliage, en part de celle de l'étoffe.
+    pub bend: Option<f32>,
     /// Couleurs RGB linéaires, en bandes verticales depuis le mât.
     pub colors: Option<Vec<[f32; 3]>>,
 }
@@ -170,7 +176,7 @@ fn point(name: &str, p: [f32; 3]) -> Result<Vec3, String> {
     }
 }
 
-fn json_of(value: &impl serde::Serialize) -> Result<Value, String> {
+pub(crate) fn json_of(value: &impl serde::Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
 }
 
@@ -214,7 +220,7 @@ fn create(world: &mut World, components: Map<String, Value>) -> (EntityId, Comma
     (id, command)
 }
 
-fn set(id: EntityId, name: &str, value: Value) -> Command {
+pub(crate) fn set(id: EntityId, name: &str, value: Value) -> Command {
     Command::SetComponent {
         id,
         name: name.into(),
@@ -429,9 +435,14 @@ pub fn cloth_command(world: &mut World, request: ClothRequest) -> Result<Plan, S
             number("size (hauteur)", h, 0.05, 50.0)?,
         ];
     }
-    if let Some(d) = request.density {
-        cloth.density = number("density", d, 0.01, 10.0)?;
+    if let Some(name) = request.fabric {
+        cloth.density = se_ecs::Fabric::named(&name)?.density;
+        cloth.fabric = name;
     }
+    cloth.density = request.density.unwrap_or(cloth.density);
+    cloth.stretch = request.stretch.unwrap_or(cloth.stretch);
+    cloth.bend = request.bend.unwrap_or(cloth.bend);
+    cloth.material()?;
     cloth.pins = request.pins.unwrap_or(cloth.pins);
     if let Some(colors) = &request.colors {
         let Some((first, rest)) = colors.split_first() else {
@@ -453,7 +464,10 @@ pub fn cloth_command(world: &mut World, request: ClothRequest) -> Result<Plan, S
         ClothPins::Top => "Rideau",
         ClothPins::Corners => "Voile",
     };
-    let summary = format!("{label} de {} × {} m", cloth.size[0], cloth.size[1]);
+    let summary = format!(
+        "{label} de {} × {} m en {}",
+        cloth.size[0], cloth.size[1], cloth.fabric
+    );
     let value = json_of(&cloth)?;
     let (id, command) = finish(
         world,

@@ -273,3 +273,96 @@ fn thousand_crossing_transparent_objects_have_no_order_errors() {
         );
     }
 }
+
+/// Phase 183 : le voile laisse voir ce qui est derrière lui, dans les deux modes, et ne se voit
+/// pas à travers un objet opaque.
+#[test]
+fn a_veil_tints_what_is_behind_and_hides_behind_solid_objects() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 180) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let solid = pane(cube, 0.0, 0.0, glass([0.8, 0.1, 0.1], 1.0));
+    let veil = MaterialOverride {
+        shading: ShadingModel::Veil,
+        base_color: [0.1, 0.1, 0.8, 0.3],
+        ..MaterialOverride::default()
+    };
+    for mode in [TransparencyMode::Exact, TransparencyMode::Weighted] {
+        let alone = render(&mut renderer, std::slice::from_ref(&solid), mode);
+        let front = [solid, pane(cube, 0.0, 1.0, veil)];
+        let front = render(&mut renderer, &front, mode);
+        let (bare, tinted) = (pixel(&alone, 160, 90), pixel(&front, 160, 90));
+        assert!(
+            tinted[2] > bare[2] + 5 && tinted[0] < bare[0] && tinted[0] > 60,
+            "{mode:?} : {bare:?} puis {tinted:?}"
+        );
+        let behind = [solid, pane(cube, 0.0, -1.0, veil)];
+        let behind = render(&mut renderer, &behind, mode);
+        assert!(
+            close(bare, pixel(&behind, 160, 90), 1),
+            "{mode:?} : voile caché visible"
+        );
+    }
+}
+
+/// Un voile sert à voir au travers : hors du cadre, entre le soleil et le sol, il ne change rien à
+/// l'image, avec des cartes d'ombre ou des rayons. Une vitre teintée au même endroit l'assombrit.
+#[test]
+fn a_veil_casts_no_shadow() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 180) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let plate = |y: f32, material| ModelInstance {
+        material: Some(material),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::Y * y) * Mat4::from_scale(Vec3::new(20.0, 0.1, 20.0)),
+        )
+    };
+    let floor = plate(0.0, MaterialOverride::default());
+    let veil = MaterialOverride {
+        shading: ShadingModel::Veil,
+        ..glass([0.1, 0.1, 0.8], 0.5)
+    };
+    let tinted = MaterialOverride {
+        shading: ShadingModel::Glass,
+        ..glass([0.1, 0.1, 0.8], 0.5)
+    };
+    let mut look = |instances: &[ModelInstance], rays: bool| {
+        let mut post = settings(TransparencyMode::Exact);
+        post.ray_tracing.enabled = rays;
+        let frame = Frame3d {
+            light: DirectionalLight {
+                direction: Vec3::NEG_Y,
+                ..DirectionalLight::default()
+            },
+            post,
+            ..Frame3d::new(
+                Camera3d::look_at(Vec3::new(0.0, 2.0, 3.0), Vec3::ZERO),
+                instances,
+            )
+        };
+        renderer.render_3d(&frame).unwrap()
+    };
+    for rays in [false, true] {
+        let bare = pixel(&look(&[floor], rays), 160, 90);
+        let veiled = pixel(&look(&[floor, plate(6.0, veil)], rays), 160, 90);
+        let shaded = pixel(&look(&[floor, plate(6.0, tinted)], rays), 160, 90);
+        assert!(
+            close(bare, veiled, 1),
+            "rayons {rays} : {bare:?} puis {veiled:?} sous un voile"
+        );
+        assert!(
+            shaded[0] + 10 < bare[0],
+            "rayons {rays} : {bare:?} puis {shaded:?} sous une vitre"
+        );
+    }
+}

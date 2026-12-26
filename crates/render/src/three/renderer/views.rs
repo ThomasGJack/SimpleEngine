@@ -11,6 +11,8 @@ pub(super) struct DrawGroup {
     pub(super) model: ModelId,
     pub(super) shader: Option<ShaderId>,
     pub(super) transparent: bool,
+    /// Voile : son pipeline à lui.
+    pub(super) veil: bool,
     pub(super) outline: bool,
     /// Surface d'une lampe : absente des ombres et des captures (sa lumière est calculée).
     pub(super) lamp: bool,
@@ -219,6 +221,11 @@ pub(super) fn key_transparent(key: u128) -> bool {
     (key >> 67) & 1 == 1
 }
 
+/// La clé compacte (sans indice) désigne-t-elle un voile ?
+pub(super) fn key_veil(key: u128) -> bool {
+    (key >> 69) & 1 == 1
+}
+
 /// La clé compacte (sans indice) désigne-t-elle un objet à couches ou à style ?
 pub(super) fn key_layers_and_style(key: u128) -> bool {
     (key >> 66) & 1 == 1
@@ -282,6 +289,7 @@ pub(super) fn groups_of(
                     model,
                     shader,
                     transparent,
+                    veil: key_veil(key),
                     outline,
                     lamp,
                     // Celle de la clé : un objet dont les couches se compilent encore se dessine

@@ -127,7 +127,10 @@ impl Renderer3d {
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
             pass.set_vertex_buffer(1, self.instances.slice(..));
             let [plain, skinned] = &self.sun_tint_pipelines;
-            for g in culled.shadow(slot).iter().filter(|g| g.transparent) {
+            for g in culled.shadow(slot).iter() {
+                if !g.transparent || g.veil {
+                    continue;
+                }
                 let Some(model) = self.models.get(g.model.0 as usize) else {
                     continue;
                 };
@@ -256,7 +259,8 @@ impl Renderer3d {
         // Fond vu par les sondes : couleur du ciel physique (brouillard) s'il y en a un.
         let [r, g, b, a] = frame.sky.map_or(frame.clear_color, |sky| {
             let c = sky.fog_color().as_dvec3();
-            [c.x, c.y, c.z, 1.0]
+            // Alpha nul : rien de dessiné dans cette direction (reflets de l'eau).
+            [c.x, c.y, c.z, 0.0]
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.probe_capture"),
@@ -553,7 +557,7 @@ impl Renderer3d {
     /// tampon HDR + normales.
     pub(super) fn draw_scene(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        (device, encoder): (&wgpu::Device, &mut wgpu::CommandEncoder),
         frame: &Frame3d<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         empty: bool,
@@ -605,7 +609,13 @@ impl Renderer3d {
             self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
         }
         if frame.sky.is_some() {
-            self.nature.draw_grass(&mut pass, clouds, frame.grass, msaa);
+            let lights = (
+                &self.lights_buffer,
+                &self.sun_shadows.view,
+                &self.point_shadows.view,
+            );
+            self.nature
+                .draw_grass(device, &mut pass, (clouds, lights), frame.grass, msaa);
         }
     }
 
@@ -616,6 +626,11 @@ impl Renderer3d {
                 .models
                 .get(g.model.0 as usize)
                 .is_some_and(|m| m.see_through)
+    }
+
+    /// L'objet a une vitre où se reflète ce qui l'entoure ; un voile n'en reflète rien.
+    pub(super) fn mirrors(&self, g: &DrawGroup) -> bool {
+        !g.veil && self.shows_through(g)
     }
 
     /// Phase 75 : range les objets transparents dans les listes de Vitrail, devant la
@@ -676,9 +691,18 @@ impl Renderer3d {
             });
         }
         let last = order.len().saturating_sub(1);
+        let around = (self.env.as_ref())
+            .filter(|e| e.captured.iter().all(|c| *c))
+            .map(|e| &e.cube_view);
         for (i, item) in order.into_iter().enumerate() {
             self.post.copy_depth(&gpu.device, encoder);
-            liquid.copy_image(gpu, encoder, &targets.hdr[0], targets.post_depth());
+            let image = (
+                &targets.hdr[0],
+                targets.post_depth(),
+                &targets.specular,
+                &targets.indirect,
+            );
+            liquid.copy_image(gpu, encoder, image);
             if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
                 self.vitrail.composite(&mut pass, 1);
             }
@@ -693,6 +717,7 @@ impl Renderer3d {
                     self.nature.shared().1,
                     self.clouds.shared().1,
                     &self.vault.mirror(),
+                    around,
                 ),
                 item,
                 &LiquidTargets {
@@ -806,7 +831,7 @@ impl Renderer3d {
                 && mesh.skin.is_none()
                 && mesh.morph.is_none()
         };
-        let (Some(targets), Some(pipeline)) = (
+        let (Some(targets), Some([pipeline, cut])) = (
             self.post.targets.as_ref(),
             for_samples(&self.depth_pipelines, msaa),
         ) else {
@@ -831,6 +856,7 @@ impl Renderer3d {
         pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
+        let mut cutting = false;
         for (index, g) in groups.iter().enumerate() {
             // Un shader de matériau peut jeter des pixels.
             if g.transparent || !g.opaque || g.shader.is_some() {
@@ -841,7 +867,25 @@ impl Renderer3d {
             };
             let sorted = self.group_source(&mut pass, (index, g), indirect, &mut compacted);
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
-                if hides(g, mesh) {
+                let holes = mesh.cut
+                    && !mesh.see_through
+                    && !g.layers_and_style
+                    && mesh.skin.is_none()
+                    && mesh.morph.is_none();
+                let holed = mesh
+                    .detail
+                    .as_ref()
+                    .filter(|_| holes)
+                    .zip(model.materials.get(mesh.material));
+                if holed.is_some() || hides(g, mesh) {
+                    if cutting != holed.is_some() {
+                        cutting = holed.is_some();
+                        pass.set_pipeline(if cutting { cut } else { pipeline });
+                    }
+                    if let Some((detail, material)) = holed {
+                        pass.set_bind_group(1, material, &[]);
+                        pass.set_vertex_buffer(3, detail.slice(..));
+                    }
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                     self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
@@ -927,7 +971,10 @@ impl Renderer3d {
                 if !g.transparent && mesh.see_through != transparent {
                     continue;
                 }
-                let detail = mesh.detail.as_ref().filter(|_| detailed.is_some());
+                let detail = mesh
+                    .detail
+                    .as_ref()
+                    .filter(|_| detailed.is_some() && !g.veil);
                 // Le verre ne se creuse pas : il n'a pas ces pipelines.
                 let relief = hollowed.filter(|_| mesh.relief && !transparent);
                 let Some((rt, set)) = detail.and(relief.or(detailed)).or(plain) else {
@@ -952,7 +999,11 @@ impl Renderer3d {
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.set_pipeline(set.get(transparent, skinned, morph.is_some()));
+                pass.set_pipeline(if g.veil {
+                    set.veil(skinned)
+                } else {
+                    set.get(transparent, skinned, morph.is_some())
+                });
                 self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
                 if g.outline && !transparent {
                     bind_scene(pass, None);

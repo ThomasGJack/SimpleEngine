@@ -142,9 +142,56 @@ pub struct WindCloth {
     /// Couleurs suivantes, en bandes verticales égales (aucune : tissu uni).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stripes: Vec<[f32; 3]>,
+    /// Étoffe ([`crate::FABRICS`]) : raideurs, frottement de l'air, aspect. La masse reste
+    /// `density`.
+    #[serde(
+        default = "WindCloth::default_fabric",
+        skip_serializing_if = "WindCloth::is_default_fabric"
+    )]
+    pub fabric: String,
+    /// Raideur à l'étirement, en part de celle de l'étoffe.
+    #[serde(
+        default = "crate::clothes::one",
+        skip_serializing_if = "crate::clothes::is_one"
+    )]
+    pub stretch: f32,
+    /// Raideur au pliage, en part de celle de l'étoffe.
+    #[serde(
+        default = "crate::clothes::one",
+        skip_serializing_if = "crate::clothes::is_one"
+    )]
+    pub bend: f32,
 }
 
 impl WindCloth {
+    /// Étoffe réglée, vérifiée.
+    ///
+    /// # Errors
+    /// Étoffe inconnue ou réglage hors bornes, en clair.
+    pub fn material(&self) -> Result<crate::Fabric, String> {
+        let [w, h] = self.size;
+        if ![w, h].iter().all(|s| (0.05..=100.0).contains(s)) {
+            return Err(format!("« size » [{w}, {h}] : de 0,05 à 100 m"));
+        }
+        for (name, value, low, high) in [
+            ("density", self.density, 0.01, 10.0),
+            ("stretch", self.stretch, 0.05, 20.0),
+            ("bend", self.bend, 0.0, 1000.0),
+        ] {
+            if !(low..=high).contains(&value) {
+                return Err(format!("« {name} » {value} : de {low} à {high}"));
+            }
+        }
+        let fabric = crate::Fabric::named(&self.fabric)?;
+        Ok(fabric.tuned(Some(self.density), self.stretch, self.bend))
+    }
+
+    fn default_fabric() -> String {
+        "polyester".to_owned()
+    }
+    fn is_default_fabric(fabric: &String) -> bool {
+        fabric == "polyester"
+    }
     fn default_size() -> [f32; 2] {
         [1.5, 1.0]
     }
@@ -164,6 +211,9 @@ impl Default for WindCloth {
             density: Self::default_density(),
             color: Self::default_color(),
             stripes: Vec::new(),
+            fabric: Self::default_fabric(),
+            stretch: 1.0,
+            bend: 1.0,
         }
     }
 }

@@ -1,19 +1,25 @@
 // Flou de mouvement : caméra (reprojection) et objets (phase 124, vitesse dans aux2).
 //
-// Reconstruction par carrés (McGuire et al., « A Reconstruction Filter for Plausible Motion
-// Blur », 2012) : chaque pixel est flouté le long de la plus grande vitesse des carrés voisins,
-// donc une voiture déborde aussi sur le décor autour d'elle ; la profondeur décide de ce qui
-// passe devant.
+// Recherche par carrés (McGuire et al., « A Reconstruction Filter for Plausible Motion Blur »,
+// 2012) : chaque pixel est flouté le long de la plus grande vitesse des carrés voisins, donc une
+// voiture déborde aussi sur le décor autour d'elle ; la profondeur décide de ce qui passe devant.
 
-// Plus long flou, en part de la largeur de l'image (deux carrés de `MOTION_TILES`).
-const MAX_BLUR: f32 = 0.04;
-
+// Le plus long flou (`post.motion.w`) vaut deux carrés.
 fn limited(v: vec2<f32>) -> vec2<f32> {
     let len = length(v);
-    if len > MAX_BLUR {
-        return v * (MAX_BLUR / len);
+    if len > post.motion.w {
+        return v * (post.motion.w / len);
     }
     return v;
+}
+
+// Part du déplacement entre deux images vue par la pose. Phase 210 : temps de pose réel sur durée
+// de l'image.
+fn open_part() -> f32 {
+    if camera_on() && post.camera3.y > 0.5 {
+        return exp2(-camera_settings().y) / max(post.frame.y, 1e-4);
+    }
+    return post.motion.x;
 }
 
 // Déplacement (UV) pendant l'ouverture de l'obturateur, au point `uv`.
@@ -21,7 +27,7 @@ fn velocity_at(uv: vec2<f32>) -> vec2<f32> {
     let dims = vec2<i32>(textureDimensions(aux2_tex));
     let texel = clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));
     let own = textureLoad(aux2_tex, texel, 0).xy;
-    return limited((uv - previous_uv(uv, depth_at(uv)) + own) * post.motion.x);
+    return limited((uv - previous_uv(uv, depth_at(uv)) + own) * open_part());
 }
 
 // Plus grande vitesse d'un carré de l'image.
@@ -54,12 +60,8 @@ fn in_front(a: f32, b: f32) -> f32 {
     return clamp(1.0 - (a - b) / (0.05 + 0.02 * min(a, b)), 0.0, 1.0);
 }
 
-fn cone(d: f32, reach: f32) -> f32 {
-    return clamp(1.0 - d / max(reach, 1e-3), 0.0, 1.0);
-}
-
 fn cylinder(d: f32, reach: f32) -> f32 {
-    return 1.0 - smoothstep(0.95 * reach, 1.05 * reach + 1e-3, d);
+    return 1.0 - smoothstep(reach, 1.1 * reach + 1e-3, d);
 }
 
 @fragment
@@ -91,19 +93,20 @@ fn fs_motion(in: FsIn) -> @location(0) vec4<f32> {
     let reach = 0.5 * length(velocity_at(in.uv) * post.size.xy);
     let count = i32(post.motion.y);
     let offset = ign(in.pos.xy) - 0.5;
-    var total = 1.0 / max(reach, 1.0);
-    var sum = center.rgb * total;
+    // Chaque instant de la pose compte autant. À cet instant, ce pixel montre soit ce qui passe
+    // devant lui, soit, s'il bouge lui-même, ce qui est à sa place, soit sa propre couleur : les
+    // bords d'un objet deviennent des rampes droites, de la longueur exacte du déplacement.
+    var sum = vec3<f32>(0.0);
     for (var i = 0; i < count; i++) {
         let t = (f32(i) + 0.5 + offset) / f32(count) - 0.5;
         let uv = in.uv + velocity * t;
         let d = abs(t) * longest;
         let z_there = far_at(uv);
         let reach_there = 0.5 * length(velocity_at(uv) * post.size.xy);
-        let w = in_front(z_there, z) * cone(d, reach_there)
-            + in_front(z, z_there) * cone(d, reach)
-            + 2.0 * cylinder(d, reach_there) * cylinder(d, reach);
-        total += w;
-        sum += textureSampleLevel(src_tex, lin_sampler, uv, 0.0).rgb * w;
+        let passing = in_front(z_there, z) * cylinder(d, reach_there);
+        let leaving = in_front(z, z_there) * cylinder(d, reach);
+        let there = textureSampleLevel(src_tex, lin_sampler, uv, 0.0).rgb;
+        sum += mix(center.rgb, there, max(passing, leaving));
     }
-    return vec4<f32>(sum / total, center.a);
+    return vec4<f32>(sum / f32(count), center.a);
 }

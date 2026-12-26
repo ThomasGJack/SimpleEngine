@@ -68,7 +68,7 @@
       "version": "",
       "licence": "Apache-2.0",
       "source": "https://github.com/zhojyu/nedo",
-      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows steam-linux steam-macos steam-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         8
       ]

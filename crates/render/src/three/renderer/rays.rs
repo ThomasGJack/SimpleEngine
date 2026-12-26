@@ -151,12 +151,9 @@ impl Renderer3d {
                 .as_mut()
                 .filter(|_| !proxy.indices.is_empty())
                 .map(|rt| {
-                    rt.tracer.add_mesh(
-                        &gpu.device,
-                        (MAILLE_RAY_KEY | id.0, 0),
-                        proxy.vertices.len() as u32,
-                        proxy.indices.len() as u32,
-                    );
+                    let (vertices, indices) = (proxy.vertices.len(), proxy.indices.len());
+                    let whole = vec![(0, vertices as u32, indices as u32)];
+                    rt.tracer.set_meshes(MAILLE_RAY_KEY | id.0, &[whole]);
                     let init = |label: &str, contents: &[u8]| {
                         gpu.device
                             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -214,7 +211,8 @@ impl Renderer3d {
             // la BLAS) ne sont cherchés qu'une fois par suite.
             let mut current = None;
             let mut merged = false;
-            let mut meshes: Vec<(usize, &GpuMesh, u64)> = Vec::new();
+            // Version et maillages de chaque BLAS.
+            let mut groups: Vec<(u64, Vec<(usize, &GpuMesh)>)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
                 let k = start + k;
                 if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
@@ -230,23 +228,33 @@ impl Renderer3d {
                 }
                 if current != Some(instance.model) {
                     current = Some(instance.model);
-                    meshes.clear();
+                    groups.clear();
                     merged = false;
                     if let Some(model) = models.get(instance.model.0 as usize) {
                         merged = model.merged;
-                        meshes.extend(model.meshes.iter().enumerate().filter_map(|(index, m)| {
-                            let version = tracer.mesh_version((instance.model.0, index))?;
-                            Some((index, m, version))
+                        groups.extend((0..model.meshes.len()).filter_map(|first| {
+                            let (parts, version) = tracer.group((instance.model.0, first))?;
+                            let parts = parts.filter_map(|i| Some((i, model.meshes.get(i)?)));
+                            Some((version, parts.collect()))
                         }));
                     }
                 }
                 if !instance.transform.is_finite() {
                     continue;
                 }
-                for &(mesh, look, version) in &meshes {
-                    list.push(
-                        traced(instance, mesh, look, k as u32).key(k as u32, merged, version),
-                    );
+                // Un voile n'arrête aucun rayon, sauf quand l'image vient d'eux.
+                if !path_tracing
+                    && (instance.material.as_ref()).is_some_and(MaterialOverride::is_veil)
+                {
+                    continue;
+                }
+                for (version, parts) in &groups {
+                    // Une seule clé pour la BLAS, celle de son premier maillage : elle change avec
+                    // le matériau de chacun.
+                    let keys = parts.iter().map(|(mesh, look)| {
+                        traced(instance, *mesh, look, k as u32).key(k as u32, merged, *version)
+                    });
+                    list.extend(keys.reduce(|a, b| a.with(&b)));
                 }
             }
             list
@@ -259,8 +267,8 @@ impl Renderer3d {
                 continue;
             };
             let model = MAILLE_RAY_KEY | near.model;
-            let Some(version) = tracer
-                .mesh_version((model, 0))
+            let Some((_, version)) = tracer
+                .group((model, 0))
                 .filter(|_| near.transform.is_finite())
             else {
                 continue;
@@ -274,16 +282,27 @@ impl Renderer3d {
             encoder,
             &list,
             (
-                |key| {
+                |key, mesh| {
                     if key.model & MAILLE_RAY_KEY != 0 {
                         let near = near.get(key.rank as usize)?;
                         let color = proxies.get(&near.model)?.color;
                         return Some(traced_maille(near.model, near.transform, color));
                     }
-                    let mesh = key.mesh as usize;
                     let look = models.get(key.model as usize)?.meshes.get(mesh)?;
                     let instance = instances.get(key.rank as usize)?;
                     Some(traced(instance, mesh, look, key.rank))
+                },
+                |key| {
+                    if key.model & MAILLE_RAY_KEY != 0 {
+                        return None;
+                    }
+                    // Une forme qui change peut sortir de sa boîte.
+                    let model = (models.get(key.model as usize))
+                        .filter(|m| !m.reshaped && !m.is_animated())
+                        .filter(|m| m.morph_names.is_empty())?;
+                    let (lo, hi) = model.bounds;
+                    let instance = instances.get(key.rank as usize)?;
+                    (lo.cmple(hi).all()).then(|| world_box(&instance.transform, (lo, hi)))
                 },
                 |m, i| {
                     if m & MAILLE_RAY_KEY != 0 {
@@ -403,11 +422,7 @@ impl Renderer3d {
         pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
-        for (index, g) in groups
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| self.shows_through(g))
-        {
+        for (index, g) in groups.iter().enumerate().filter(|(_, g)| self.mirrors(g)) {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
@@ -459,6 +474,7 @@ impl Renderer3d {
                 // il est borné. L'image de référence ne l'est jamais.
                 clamp: if capture { 0.0 } else { 64.0 },
                 keep: self.reference_hold,
+                lens: f.lens,
             };
             let Some(reference) = rt.reference.as_ref() else {
                 return (None, false);

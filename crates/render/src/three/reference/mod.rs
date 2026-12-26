@@ -11,6 +11,7 @@
 //! source ponctuelle à travers un verre en ligne droite (pas de caustique).
 
 pub(crate) mod cache;
+pub(crate) mod meter;
 mod sky;
 mod tree;
 
@@ -27,7 +28,7 @@ use super::lamp::{LAMP_WGSL, RayLamps};
 use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::material::OverrideGpu;
-use super::post::{AntiAliasing, PostSettings};
+use super::post::{AntiAliasing, PostSettings, ThinLens};
 use super::raytrace::SceneTlas;
 use super::renderer::MaterialUniform;
 use crate::GpuContext;
@@ -192,6 +193,8 @@ pub(crate) struct SceneLight<'a> {
     pub profiles: &'a [LightProfile],
     pub background: Background<'a>,
     pub snow: f32,
+    /// Voir [`crate::Frame3d::drawn_light`].
+    pub drawn_light: f32,
 }
 
 /// Point de vue et tirages d'un calcul.
@@ -215,6 +218,8 @@ pub(crate) struct TraceRequest {
     pub reuse: Option<Reuse>,
     /// Phase 151 : sources proches et puissantes tirées en priorité (`cs_light` seulement).
     pub guided: bool,
+    /// Phase 210 : objectif réel (`cs_trace` seulement).
+    pub lens: Option<ThinLens>,
 }
 
 /// Vues nécessaires au réemploi des tirages (`reuse.wgsl`).
@@ -333,6 +338,7 @@ struct ParamsRaw {
     prev_view_proj: [[f32; 4]; 4],
     prev_camera: [f32; 4],
     rays: [u32; 4],
+    lens: [[f32; 4]; 3],
     brdf_table: [[u32; 4]; 264],
 }
 
@@ -506,6 +512,8 @@ fn texel_copy(device: &wgpu::Device) -> Small {
 pub(crate) struct TracePrograms {
     layout: wgpu::BindGroupLayout,
     trace: Later<ComputePipeline>,
+    /// Phase 186 : luxmètre, compilé à la première mesure.
+    meter: Later<ComputePipeline>,
     /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
     light_layout: wgpu::BindGroupLayout,
     /// Sans et avec le réemploi des tirages : ce qui ne sert pas n'est pas compilé.
@@ -602,6 +610,7 @@ impl TracePrograms {
             };
         Self {
             trace: later("se_render.reference_trace", &layout, "cs_trace", false),
+            meter: later("se_render.reference_meter", &layout, "cs_meter", false),
             light: [false, true].map(|reuse| {
                 later(
                     "se_render.reference_light",
@@ -790,7 +799,8 @@ impl ReferenceTracer {
             steady_view_proj: [[0.0; 4]; 4],
             prev_view_proj: [[0.0; 4]; 4],
             prev_camera: [0.0; 4],
-            rays: [0; 4],
+            rays: [0, 0, light.drawn_light.to_bits(), 0],
+            lens: [[0.0; 4]; 3],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -837,6 +847,27 @@ impl ReferenceTracer {
         let outputs = [bind_view(7, accum_in), bind_view(8, accum_out)];
         let pass = (&self.programs.layout, self.programs.trace.get(), None);
         self.trace_scene(gpu, encoder, tlas, request, false, pass, &outputs);
+    }
+
+    /// Phase 186 : mesures rangées dans `probes` (voir `cs_meter`), `request.samples` tirages par
+    /// texel de `out`.
+    pub(crate) fn dispatch_meter(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tlas: SceneTlas<'_>,
+        request: &TraceRequest,
+        (probes, count): (&wgpu::TextureView, u32),
+        out: &wgpu::TextureView,
+    ) {
+        let outputs = [bind_view(7, probes), bind_view(8, out)];
+        let pass = (&self.programs.layout, self.programs.meter.get(), None);
+        // Seules les rangées utiles de `out` sont calculées.
+        let request = TraceRequest {
+            size: meter::target_size(count),
+            ..*request
+        };
+        self.trace_scene(gpu, encoder, tlas, &request, false, pass, &outputs);
     }
 
     /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `spread` : les échantillons
@@ -903,7 +934,9 @@ impl ReferenceTracer {
         params.scene[0] = request.bounces;
         params.misc[1] = f32::from(u8::from(request.stratified));
         params.misc[2] = f32::from(u8::from(spread));
-        params.cache = [f32::from(u8::from(request.cached)), CACHE_CELL, 0.0, 0.0];
+        // Phase 186 : 2 si les rebonds visent aussi la lumière déjà trouvée.
+        let kept = u8::from(request.cached) * (1 + u8::from(request.guided));
+        params.cache = [f32::from(kept), CACHE_CELL, 0.0, 0.0];
         if request.guided {
             [params.cache[2], params.cache[3]] = scene.trees;
         }
@@ -915,6 +948,21 @@ impl ReferenceTracer {
             params.prev_view_proj = reuse.prev_view_proj.to_cols_array_2d();
             let known = if reuse.known { 2.0 } else { 1.0 };
             params.prev_camera = reuse.prev_camera.extend(known).to_array();
+        }
+        if let Some(lens) = &request.lens {
+            // Axes de la caméra, lus sur la matrice : la droite et le bas de l'image.
+            let back = request.view_proj.inverse();
+            let at = |x, y| back.project_point3(Vec3::new(x, y, 0.5));
+            let right = (at(1.0, 0.0) - at(-1.0, 0.0)).normalize_or(Vec3::X);
+            let down = (at(0.0, -1.0) - at(0.0, 1.0)).normalize_or(Vec3::NEG_Y);
+            let forward = right.cross(down).normalize_or(Vec3::NEG_Z);
+            params.lens = [
+                (right * lens.radius * lens.squeeze)
+                    .extend(lens.focus)
+                    .to_array(),
+                (down * lens.radius).extend(lens.blades as f32).to_array(),
+                forward.extend(0.0).to_array(),
+            ];
         }
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -1221,7 +1269,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 12 * 16 + 7 * 16);
         assert_eq!(
             std::mem::size_of::<ParamsRaw>(),
-            64 + 8 * 16 + 2 * 64 + 2 * 16 + 264 * 16
+            64 + 8 * 16 + 2 * 64 + 2 * 16 + 3 * 16 + 264 * 16
         );
     }
 

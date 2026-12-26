@@ -11,6 +11,7 @@ mod lamps;
 mod pieces;
 mod replay;
 mod wheels;
+mod works;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ use se_vehicle::hull::settle;
 use se_vehicle::mechanism::{Around, Mechanism, Part, Rig};
 use se_vehicle::{
     BlackBox, EngineTrouble, Seated, Vehicle, VehicleDamage, VehicleDebris, VehicleEquipment,
-    VehicleKind, VehicleLights, VehicleState,
+    VehicleKind, VehicleLights, VehicleMechanics, VehicleState,
 };
 
 use crate::model_cache::ModelCache;
@@ -45,6 +46,7 @@ pub(crate) use replay::OwnCar;
 use replay::Replay;
 use wheels::Motion;
 pub(crate) use wheels::Rolling;
+pub use works::PartLabel;
 
 /// Au-delà (m), une voiture intacte est dessinée d'un seul bloc : on ne voit plus ses roues
 /// tourner.
@@ -69,6 +71,13 @@ const MAX_JOBS: usize = 3;
 const SHARDS_LIFE: f64 = 4.0;
 /// Feux simulés en volume au plus ; les autres sont en particules.
 const MAX_FIRES: usize = 2;
+
+/// Une voiture simple qui ne braque ni ne penche depuis ce temps (s), et au moins aussi loin (m),
+/// redevient un seul modèle : ses ombres et sa lumière ne se recalculent plus à chaque image.
+const REST: f32 = 0.5;
+const WHOLE_DISTANCE: f32 = 8.0;
+/// Moitié de l'angle (rad) d'un pixel : un écart plus petit ne se voit pas.
+const HALF_PIXEL: f32 = 0.0005;
 
 /// En deçà (m) du milieu d'une voiture, on la regarde de l'intérieur.
 const INSIDE: f32 = 1.6;
@@ -184,6 +193,8 @@ pub struct CarViews {
     disc: Option<ModelId>,
     /// Équipement d'une voiture qui n'en a pas demandé.
     plain: VehicleEquipment,
+    /// Mécaniques calculées.
+    works: works::WorksViews,
 }
 
 /// Voiture de l'image.
@@ -336,6 +347,7 @@ impl CarViews {
             .collect();
         let mut rolling = 0;
         let mut fires = 0;
+        self.works.begin();
         for row in &rows {
             let reach = match world.get::<Vehicle>(row.entity).map(Vehicle::kind) {
                 Some(VehicleKind::Plane | VehicleKind::Helicopter) => BLADES_DISTANCE,
@@ -538,6 +550,22 @@ impl CarViews {
             &base,
             (&car.wheels, car.blades(), piloted.contains(&row.entity)),
         );
+        let own = world.get::<VehicleEquipment>(row.entity);
+        let own = own.unwrap_or(&self.plain);
+        let mechanics = world.get::<VehicleMechanics>(row.entity);
+        let gap = HALF_PIXEL * row.distance;
+        let rested = view.motion.rested(&vehicle.params, &car, gap);
+        if car.plain
+            && rested > REST
+            && row.distance > WHOLE_DISTANCE
+            && damage.is_none()
+            && view.wreck.is_none()
+            && mechanics.is_none_or(VehicleMechanics::is_hidden)
+            && view.mechanism.is_shut(own)
+        {
+            self.cars.insert(row.entity, view);
+            return Some((car.sockets, base.transform));
+        }
         let none = Wreck::default();
         let shown = view.wreck.as_ref();
         let wreck = shown.map_or(&none, |w| &w.0);
@@ -582,12 +610,26 @@ impl CarViews {
         let running = world
             .get::<VehicleLights>(row.entity)
             .is_some_and(|l| l.running);
-        let own = world.get::<VehicleEquipment>(row.entity);
-        let own = own.unwrap_or(&self.plain);
         let drive = engine::drive(world, row.entity, vehicle, own, &view.motion);
+        view.motion.bench(drive.rolled, own.pace());
         let dt = view.motion.dt;
-        view.mechanism
-            .advance(&car.rig, own, vehicle.params.real_car(), &drive, dt);
+        let hood = view.mechanism.hood.max(own.hood);
+        let shown = (self.works).of(
+            (world, row.entity, vehicle),
+            &car,
+            (own, mechanics),
+            (hood, row.distance),
+            gpu,
+            look.wait,
+        );
+        let engine_rig = shown.as_ref().map_or(&car.rig, |s| &s.works.rig);
+        view.mechanism.advance_both(
+            (&car.rig, engine_rig),
+            own,
+            vehicle.params.real_car(),
+            &drive,
+            dt,
+        );
         // La pluie ne tombe pas dans l'habitacle d'où l'on regarde.
         if row.distance < 0.5 * high.distance(low) {
             let middle = Mat4::from_translation((low + high) * 0.5);
@@ -668,7 +710,9 @@ impl CarViews {
             trunk: lid(true),
         };
         // Vue éclatée : la carrosserie et les carters deviennent un voile.
-        let veil = own.cutaway.then(|| MaterialOverride {
+        let open_view = works::is_open(own, mechanics);
+        let veil = open_view.then(|| MaterialOverride {
+            shading: ShadingModel::Veil,
             base_color: VEIL,
             roughness: 0.25,
             ..MaterialOverride::default()
@@ -677,18 +721,42 @@ impl CarViews {
             Some(_) => ([1.0; 4], veil),
             None => (tint, base.material),
         };
+        // À travers une voiture ouverte, une vraie vitre coûterait un reflet de plus par couche.
+        let window = |distance: f32| {
+            if open_view {
+                paint(base.tint)
+            } else {
+                pane(&car, &base, distance)
+            }
+        };
         let shell = paint(base.tint);
         let mut body = None;
+        // Un groupe montré seul : la voiture disparaît.
+        let alone = shown.is_some() && mechanics.is_some_and(|m| m.focus.is_some());
         for (slot, id) in models {
+            if alone && *slot != Slot::Body {
+                continue;
+            }
             match *slot {
+                Slot::StandIn if shown.is_some() => {}
+                Slot::StandIn => {
+                    let (tint, material) = paint(base.tint);
+                    add(*id, body_at, tint, material);
+                }
+                // La mécanique calculée prend la place de celle du modèle.
+                Slot::Casing | Slot::Block if shown.is_some() => {}
+                Slot::Moving(i)
+                    if shown.is_some()
+                        && car.rig.items[i].part.on_engine()
+                        && car.rig.has_engine() => {}
                 Slot::Body => body = Some(*id),
                 Slot::Glass | Slot::Door { glass: true, .. } | Slot::Lid { glass: true, .. } => {
-                    let (tint, material) = pane(&car, &base, row.distance);
+                    let (tint, material) = window(row.distance);
                     add(*id, part_at(*slot), tint, material);
                 }
                 Slot::Moving(i) => {
                     let item = &car.rig.items[i];
-                    let (part, cut) = (item.part, own.cutaway);
+                    let (part, cut) = (item.part, open_view);
                     let open = cut || view.mechanism.hood > 0.0;
                     if row.distance > part.seen_from()
                         || part.inside() && !cut
@@ -714,9 +782,16 @@ impl CarViews {
                             None => body_at,
                         },
                     };
-                    let pose = view.mechanism.pose(&car.rig, i, &around);
+                    // Une pièce du modèle posée dans la mécanique calculée, à la place de la sienne.
+                    let lent = shown.as_ref().filter(|_| !car.rig.has_engine());
+                    let lent =
+                        lent.and_then(|s| Some((&s.works.rig, s.works.rig.index(&item.name)?)));
+                    let pose = match lent {
+                        Some((rig, j)) => view.mechanism.pose(rig, j, &around),
+                        None => view.mechanism.pose(&car.rig, i, &around),
+                    };
                     if matches!(part, Part::Window(_)) {
-                        let (tint, material) = pane(&car, &base, row.distance);
+                        let (tint, material) = window(row.distance);
                         add(*id, carrier * pose, tint, material);
                         continue;
                     }
@@ -765,6 +840,9 @@ impl CarViews {
         let mut wheels = Vec::new();
         if let Some(Kind::Ready { whole, .. }) = self.kinds.get(&model.model) {
             for (slot, id) in whole {
+                if alone {
+                    break;
+                }
                 if let Slot::Blades(i) = *slot {
                     let blades = &car.blades()[i];
                     let blur = view.motion.blades.blur(blades);
@@ -844,6 +922,29 @@ impl CarViews {
             slot.model = id;
             (slot.tint, slot.material) = shell;
             slot.transform = body_at;
+            if alone {
+                // Son rang dans l'image reste pris : réduite à rien, elle ne dessine aucun pixel.
+                slot.transform *= Mat4::from_scale(Vec3::splat(1e-5));
+            }
+        }
+        if let Some(shown) = &shown {
+            if self.ball.is_none() {
+                let ball = ModelData::builtin("@sphere");
+                self.ball =
+                    ball.and_then(|b| gpu.1.load_part_model(gpu.0, &b, Vec::new(), None).ok());
+            }
+            let ball = self.ball;
+            self.works.draw(
+                scene,
+                shown,
+                (row.entity, &base),
+                &car,
+                (own, mechanics),
+                (&view.mechanism, &around, drive.gear),
+                (body_at, look.nearest(body_at.w_axis.truncate())),
+                ball,
+                (seen.asset_root, gpu),
+            );
         }
         if let Some(damage) = damage.filter(|_| !holds) {
             // La fumée monte en deux secondes, elle n'est pas là d'un coup.
@@ -1142,13 +1243,17 @@ fn pane(
 ) -> ([f32; 4], Option<MaterialOverride>) {
     let glass = car
         .glass_color()
-        .filter(|_| base.material.is_none() && distance < GLASS_DISTANCE)
+        .filter(|_| {
+            // Une voiture salie garde ses vitres : seule une vraie matière les remplace.
+            base.material.is_none_or(|m| m.keep_model_color) && distance < GLASS_DISTANCE
+        })
         .map(|base_color| MaterialOverride {
             shading: ShadingModel::Glass,
             base_color,
             roughness: 0.04,
             opacity: 0.02,
             ior: 1.52,
+            layers: base.material.map(|m| m.layers).unwrap_or_default(),
             ..MaterialOverride::default()
         });
     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };

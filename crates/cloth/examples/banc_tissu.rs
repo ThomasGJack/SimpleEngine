@@ -1,0 +1,72 @@
+//! Coût du tissu vivant sur la carte graphique, étape par étape : des coureurs en t-shirt et
+//! short, sans le reste du moteur.
+//!
+//! `cargo run --release -p se_cloth --example banc_tissu -- [corps] [finesse] [images]`
+
+use anyhow::{Context, Result};
+use glam::Vec3;
+use se_cloth::living::trial::{Air, Runner};
+use se_cloth::living::{Drive, GpuLoom};
+use se_render::GpuContext;
+
+/// Pas d'une image à 60 images par seconde.
+const STEPS: u32 = 15;
+
+fn main() -> Result<()> {
+    let args: Vec<usize> = (std::env::args().skip(1))
+        .map(|a| {
+            a.parse()
+                .context("nombres attendus : corps, finesse, images")
+        })
+        .collect::<Result<_>>()?;
+    let get = |k: usize, other: usize| args.get(k).copied().unwrap_or(other);
+    let (bodies, level, images) = (get(0, 10), get(1, 1), get(2, 60).max(2));
+    let gpu = GpuContext::new_headless()?;
+    println!("{}", gpu.adapter_summary());
+    let runner = Runner::reference()?;
+    let wears = runner.outfit(1)?;
+    let air = Runner::breeze(Air::Headwind);
+    let mut loom = GpuLoom::new(&gpu);
+    let ids = (0..bodies)
+        .map(|_| {
+            let id = loom.add(&gpu, Some(runner.body()), &wears, vec![None, None])?;
+            id.context("plus de place sur la carte")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let advance = |loom: &mut GpuLoom, n: usize| {
+        let drives: Vec<Drive> = (ids.iter())
+            .map(|id| Drive {
+                id: *id,
+                bones: runner.bones(n * 2),
+                pieces: vec![(level, Some(air)); 2],
+                shift: Vec3::ZERO,
+                reset: false,
+                pull: 0.0,
+                quiet: 0,
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        loom.frame(&gpu, &drives, if n == 0 { 0 } else { STEPS });
+        let cpu = start.elapsed().as_secs_f64() * 1e3;
+        (cpu, loom.wait(&gpu).map_or(0.0, f64::from))
+    };
+    let mut times: Vec<(f64, f64)> = (0..images).map(|n| advance(&mut loom, n)).collect();
+    let mut middle = |of: fn(&(f64, f64)) -> f64| {
+        times.sort_by(|a, b| of(a).total_cmp(&of(b)));
+        of(&times[times.len() / 2])
+    };
+    println!(
+        "{bodies} corps, finesse {level} : carte graphique {:.3} ms, processeur {:.3} ms",
+        middle(|t| t.1),
+        middle(|t| t.0)
+    );
+    loom.profile(true);
+    advance(&mut loom, images);
+    for c in loom.costs().context("carte sans horodatage")? {
+        println!(
+            "    {:13} {:8.3} ms, {:4} lancements, {:6} groupes",
+            c.name, c.ms, c.launches, c.groups
+        );
+    }
+    Ok(())
+}

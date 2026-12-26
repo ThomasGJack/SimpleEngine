@@ -714,7 +714,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** la berline du catalogue, posée et conduite au clavier, tient ces valeurs sans rien régler ; les aides à la conduite de départ évitent le tête-à-queue et se coupent d'un bouton ;
   - par MCP, « compare cette voiture à la référence » rend le tableau, et une capture montre les charges de chaque roue.
 
-### [ ] Phase 183 — Mécanique visible
+### [x] Phase 183 — Mécanique visible
 - **Vague :** feuille de route 3
 - **Pourquoi :** le moteur calcule le régime, le rapport, le son de chaque cylindre et la charge des roues, mais sous le capot il n'y a rien à voir. Un créateur ne peut pas faire un jeu de garage, une vue en transparence ou une panne que le joueur trouve de ses yeux.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md), cycle complet d'un 4 cylindres de 2,0 L. Le niveau et le timbre de ses sons ne sont pas des cibles.
@@ -1516,6 +1516,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 210 — Caméra réelle
 - **Vague :** feuille de route 3 (après les phases 186 et 124)
+- **État (2026-12-26) :** codée, non cochée : il reste à mesurer le coût sur le PC fixe (`cargo run --release -p se_render --example appareil -- 1920 1080 240 captures`). Les autres essais tiennent, en rendu logiciel : plein soleil 14,9 EV, ciel d'orage 12,4, maison le soir 5,4 ; flou d'un point à 3,3 % au pire de la loi des lentilles minces ; flou de mouvement à 2,3 % ; flou temps réel à 2,9 % de la référence tracée ; portrait à 85 mm f/1,8 au coucher du soleil par `photo_capture`. Limites dans `docs/decisions.md`, « Caméra réelle ».
 - **Pourquoi :** le flou du moteur se règle par une distance et une largeur, et l'exposition par une moyenne de l'image. Un appareil réel lie tout : ouverture, durée, sensibilité, focale et taille du capteur.
 - **Référence :** [indice de lumination](https://en.wikipedia.org/wiki/Exposure_value) (EV) et ses scènes types ; loi des lentilles minces pour la taille du flou.
 - **Déjà là, à réutiliser :** lumières en lux et candelas (149, 121), exposition automatique, profondeur de champ, flou de mouvement, sortie HDR et ambiances (124), mode photo et cinématiques (59), caméras de `se_camera`.

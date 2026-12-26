@@ -36,6 +36,7 @@ mod hdr;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
+pub mod optics;
 mod perf_overlay;
 mod prepared;
 mod screenshot;
@@ -57,7 +58,9 @@ pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRO
 pub use gpu_timer::GpuTimer;
 pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
-pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport, read_texture};
+pub use offscreen::{
+    MeterSettings, OffscreenRenderer, ReferenceImage, ReferenceReport, read_texture,
+};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
@@ -115,8 +118,9 @@ pub use three::{
     far_update_period, half_image, image_pyramid,
 };
 pub use three::{
-    CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProfile, LightProfileId,
-    MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
+    CANDELA_PER_UNIT, CameraReading, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProbe,
+    LightProfile, LightProfileId, LightScale, MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
+    PhysicalCamera, ProbeLight, REAL_DAYLIGHT, ThinLens, blur_diameter, exact_aperture,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
