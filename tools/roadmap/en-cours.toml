@@ -70,10 +70,6 @@ reste = "Mesurer une vitre qui casse : moins de 2 ms."
 etat = "mesure"
 reste = "Mesurer cent cordes actives et le pont de 200 m."
 
-[211]
-etat = "mesure"
-reste = "Mesurer le ciel allégé sur un ordinateur portable."
-
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
