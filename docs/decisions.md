@@ -3220,6 +3220,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Exposition automatique | Clarté visée d'après Krawczyk et al. (2005), de −4 à 16 EV, et 0,3 fois la vitesse vers le noir | Une pièce sombre reste un peu sombre, comme pour un œil ; l'ancienne ne remontait que d'un cran |
 | Qualité « haute » à la vraie échelle | Lumière exacte (`path_lighting`, 32 rebonds), comme en « ultra » | Les sondes de Lueur laissent passer la lumière du dehors à travers les murs : pièce de jour trop claire de 33 % |
 | Plafonds du calcul exact | Comptés dans l'unité du jour | En valeur absolue, ils retiraient jusqu'à 37 % de la lumière au bord de la tache de soleil |
+| Tirage des rebonds en « ultra » et « haute » exacte | 30 % visent le ciel et 30 % les surfaces éclairées, d'après la direction moyenne retenue par case du cache ; le reste suit le matériau | La moyenne reste exacte (la densité compte toutes les façons de viser), avec un quart de grain large en moins par image. Lire aussi le cache au premier rebond en retirait davantage, mais éclaircissait un mur de 3 % : écarté |
 | Lampes neuves | 800 lumens (une ampoule de salon) à la vraie échelle, dans l'éditeur, par MCP et pour un appareil électrique | L'ancienne valeur par défaut vaut environ 10 000 lumens |
 
 **Écart gardé.** En qualité « moyenne », la pièce de jour reste trop claire de 30 % (18,7 % en médiane des 576 zones), avec des taches près de la fenêtre : la lumière du dehors traverse les murs dans les sondes. Rien n'a été réglé pour le cacher.

@@ -226,8 +226,12 @@ fn begin(r: &mut OffscreenRenderer, f: &mut Frame3d<'_>, game: bool) -> Result<(
     Ok(())
 }
 
-/// Image vue par une caméra arrêtée depuis `wait` images.
-fn stand(
+/// Image vue par une caméra arrêtée depuis `wait` images. `game` : on regardait ailleurs avant,
+/// comme dans un jeu.
+///
+/// # Errors
+/// GPU perdu ou réglages refusés.
+pub fn stand(
     r: &mut OffscreenRenderer,
     frame: &Frame3d<'_>,
     wait: u32,

@@ -68,6 +68,7 @@ journeys! {
     inspecteur => "inspecteur",
     jouer_arreter => "jouer-arreter",
     jouer_en_3d => "jouer-en-3d",
+    luxmetre => "luxmetre",
     machine_dessai => "machine-dessai",
     matiere_par_phrase => "matiere-par-phrase",
     ne_rien_perdre => "ne-rien-perdre",

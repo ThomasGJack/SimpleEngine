@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Allumer le luxmètre et mesurer sur un cube : le clic mesure, il ne sélectionne rien.",
+  "project": "collecte-3d",
+  "steps": [
+    {"tool": {"name": "create_entity", "args": {"components": {"Name": "table", "Transform3d": {"translation": [0, 2, 0], "scale": [3, 1, 3]}, "Model3d": {"model": "@cube"}}}}},
+    {"click": "Ajouter"},
+    {"expect": {"selected": "cube"}},
+    {"click": "Affichage"},
+    {"click": "Luxmètre"},
+    {"wait": 5},
+    {"click": {"world": [0, 2.5, 0]}},
+    {"wait": 5},
+    {"expect": {"selected": "cube"}}
+  ]
+}

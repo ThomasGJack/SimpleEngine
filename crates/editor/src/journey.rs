@@ -291,6 +291,7 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "jouer-en-3d",
         include_str!("../parcours/jouer-en-3d.sejourney"),
     ),
+    ("luxmetre", include_str!("../parcours/luxmetre.sejourney")),
     (
         "machine-dessai",
         include_str!("../parcours/machine-dessai.sejourney"),
