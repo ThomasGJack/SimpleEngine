@@ -104,6 +104,8 @@ pub struct LivingLook {
     pub fibers: f32,
     /// Racines des cheveux vues entre les mèches (0 : crâne nu, 1 : chevelure).
     pub rooted: f32,
+    /// Ouverture de la bouche (0 à 1) : lumière qui atteint les dents.
+    pub mouth: f32,
 }
 
 impl Default for LivingLook {
@@ -138,12 +140,13 @@ impl Default for LivingLook {
             around: fiber.around,
             fibers: 120.0,
             rooted: 0.0,
+            mouth: 0.0,
         }
     }
 }
 
 /// Lignes lues par `living_row`.
-pub(crate) const LIVING_ROWS: usize = 12;
+pub(crate) const LIVING_ROWS: usize = 13;
 /// Entrées du tampon des matériaux d'instance : l'annonce, puis les lignes.
 /// Rapports de teinte : tache de rousseur, afflux de sang.
 type Pigments = ([f32; 3], [f32; 3]);
@@ -218,6 +221,7 @@ impl LivingLook {
                 self.fibers,
                 self.rooted,
             ],
+            [self.mouth.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
         ]
     }
 

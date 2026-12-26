@@ -167,6 +167,12 @@ fn living_point(in: DetailOut, front: bool, v: vec3<f32>) -> LivingPoint {
             out.s = living_skin(tint, vec4<f32>(in.uv, in.uv1), in.local_pos, fine, &slope);
             out.s.normal = living_bump(out.n, slope, wx, wy, lx, ly);
             out.s.inner = out.n;
+            if !front {
+                // Envers de la peau, vu entre les lèvres ou par une narine : l'intérieur de la tête,
+                // où le ciel n'entre pas.
+                out.s.open *= 0.03;
+                out.s.deep = 0.0;
+            }
         }
     }
     let facing = dot(out.s.normal, v);

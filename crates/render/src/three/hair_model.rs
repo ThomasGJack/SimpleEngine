@@ -202,12 +202,12 @@ fn curve(points: &[Vec3], tolerance: f32, fine: &mut Vec<Vec3>, out: &mut Vec<(V
 }
 
 /// Marge (m) sous la surface de la chevelure où un morceau de mèche compte encore comme visible.
-const UNDER: f32 = 0.0015;
+const UNDER: f32 = 0.003;
 /// Part d'un morceau à voir pour le garder : une mèche à peine aperçue entre deux autres ne manque pas.
 const SHOWN: f32 = 0.3;
 /// Fond de la chevelure : des morceaux cachés, une mèche gardée sur tant, élargie de tant. Il se
 /// voit entre deux mèches du dessus, là où l'on verrait sinon le jour au travers.
-const FILL: (usize, f32) = (4, 3.6);
+const FILL: (usize, f32) = (3, 3.6);
 /// Côté des cases (m) où se juge ce qu'une mèche cache.
 const CELL: f32 = 0.001;
 

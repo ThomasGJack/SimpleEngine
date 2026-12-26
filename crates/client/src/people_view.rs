@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
 use glam::{DVec3, Mat4, Quat, Vec3};
-use se_character::{Catalog, Character, Figure, parse_hex, srgb_to_linear};
+use se_character::{Catalog, Character, Figure, MOUTH_MORPHS, parse_hex, srgb_to_linear};
 use se_ecs::entity::Entity;
 use se_living::strands::{Cut, Style};
 use se_living::{eye, skin};
@@ -610,6 +610,7 @@ impl PeopleSystem {
             let Some(look) = instance.living.and_then(|i| looks.get_mut(i as usize)) else {
                 continue;
             };
+            look.mouth = mouth_gap(slot);
             let place = instance.transform.w_axis.truncate();
             if eye.is_some_and(|e| e.distance(place) > FAR) {
                 continue;
@@ -630,6 +631,22 @@ impl PeopleSystem {
         }
         self.pupils.retain(|e, _| seen.contains(e));
     }
+}
+
+/// Ouverture de la bouche (0 à 1), d'après l'expression ou la parole en cours.
+fn mouth_gap(slot: &CharacterSlot) -> f32 {
+    let of = |name: &str| {
+        let spoken = MOUTH_MORPHS.iter().position(|m| *m == name);
+        let posed = || {
+            slot.parts
+                .iter()
+                .filter_map(|p| p.morphs.get(name).copied())
+        };
+        (slot.mouth.zip(spoken).map(|(w, i)| w[i])).unwrap_or_else(|| posed().fold(0.0, f32::max))
+    };
+    of("bouche_ouverte")
+        .max(0.5 * of("levres_etirees"))
+        .clamp(0.0, 1.0)
 }
 
 /// Lumière qu'un visage a devant lui, sans attendre le GPU.

@@ -14,7 +14,8 @@
 // 9 : iris de l'œil droit ; w, fard à joues ;
 // 10 : absorption d'un cheveu (1 / rayon) ; w, largeur du premier reflet (radians) ;
 // 11 : inclinaison des écailles (radians), rugosité autour du cheveu, mèches croisées par mètre de
-//   chevelure ; w, racines vues entre les mèches.
+//   chevelure ; w, racines vues entre les mèches ;
+// 12 : ouverture de la bouche.
 
 const LIVING_SKIN: u32 = 1u;
 const LIVING_EYE: u32 = 2u;
@@ -318,8 +319,8 @@ fn living_teeth(p: vec3<f32>, fine: f32) -> Living {
     s.color *= 0.92 + 0.12 * living_noise(p * vec3<f32>(900.0, 140.0, 900.0));
     s.roughness = 0.22;
     s.f0 = 0.05;
-    // Au fond, la bouche est sombre.
-    s.open = 0.35;
+    // Entre des lèvres fermées, les dents ne voient pas le ciel.
+    s.open = 0.02 + 0.5 * smoothstep(0.0, 0.6, living_row(12u).x);
     return s;
 }
 
