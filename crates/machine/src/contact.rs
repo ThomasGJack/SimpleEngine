@@ -4,7 +4,7 @@ use glam::DVec3;
 use se_ecs::PartKind;
 
 /// Pièce posée dans la scène.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {
     /// Centre (monde, m).
     pub at: DVec3,

@@ -110,12 +110,14 @@ impl Machine {
                 if flow.unwrap_or(0.0) <= 0.0 && feed.depth * feed.stream.abs() < 1e-6 =>
             {
                 Some(
-                    "pas d'eau : la poser dans un cours d'eau, ou lui donner un débit (flow)".into(),
+                    "pas d'eau : la poser dans un cours d'eau, ou lui donner un débit (flow)"
+                        .into(),
                 )
             }
-            PartKind::Windmill { .. } if feed.stream.abs() < 0.5 => {
-                Some(format!("pas assez de vent ({} m/s)", number(feed.stream.abs())))
-            }
+            PartKind::Windmill { .. } if feed.stream.abs() < 0.5 => Some(format!(
+                "pas assez de vent ({} m/s)",
+                number(feed.stream.abs())
+            )),
             PartKind::Spring { .. } if self.units[i].store <= 0.0 => {
                 Some("détendu : le remonter".into())
             }
@@ -126,15 +128,12 @@ impl Machine {
                 Some(format!("serré à {} %", number(100.0 * f64::from(on))))
             }
             PartKind::Valve { open: 0.0, .. } => Some("fermé".into()),
-            PartKind::Pump { max_bar, .. } => self
-                .oil(i)
-                .filter(|o| o[2] > 0.01)
-                .map(|o| {
-                    format!(
-                        "la soupape est ouverte à {max_bar} bar : {} l/min repartent au réservoir",
-                        number(o[2])
-                    )
-                }),
+            PartKind::Pump { max_bar, .. } => self.oil(i).filter(|o| o[2] > 0.01).map(|o| {
+                format!(
+                    "la soupape est ouverte à {max_bar} bar : {} l/min repartent au réservoir",
+                    number(o[2])
+                )
+            }),
             _ => self.at_stop(i),
         }
     }
@@ -323,10 +322,7 @@ impl Machine {
         {
             let p = &self.pieces[i];
             return Some(if is_source(&p.spec.part) {
-                let note = self
-                    .note(i)
-                    .map(|n| format!(" ({n})"))
-                    .unwrap_or_default();
+                let note = self.note(i).map(|n| format!(" ({n})")).unwrap_or_default();
                 format!("{} pousse moins fort{note}", p.called())
             } else {
                 let [old, speed] = best[i].map(f64::from);

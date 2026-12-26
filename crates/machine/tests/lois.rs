@@ -164,7 +164,11 @@ fn a_fifty_millimetre_jack_pushes_two_tons() {
     let mut m = jack(15_000.0, 1.0);
     run(&mut m, 1.0);
     let flow = 10e-6 * m.speed(1) / TAU;
-    assert!((m.speed(3) / (flow / 1.9635e-3) - 1.0).abs() < 0.06, "{}", m.speed(3));
+    assert!(
+        (m.speed(3) / (flow / 1.9635e-3) - 1.0).abs() < 0.06,
+        "{}",
+        m.speed(3)
+    );
     run(&mut m, 5.0);
     assert!((m.place(3) - 0.4).abs() < 1e-5, "{}", m.place(3));
     assert!(m.ledger.missing().abs() < 0.01, "{:?}", m.ledger);
@@ -175,10 +179,22 @@ fn a_closed_valve_holds_and_an_open_one_lowers_gently() {
     let mut m = jack(15_000.0, 1.0);
     run(&mut m, 1.0);
     let up = m.place(3);
-    assert!(m.tune(2, &PartKind::Valve { open: 0.0, check: true }));
+    assert!(m.tune(
+        2,
+        &PartKind::Valve {
+            open: 0.0,
+            check: true
+        }
+    ));
     run(&mut m, 20.0);
     assert!((m.place(3) - up).abs() < 0.02, "{} {up}", m.place(3));
-    assert!(m.tune(2, &PartKind::Valve { open: -1.0, check: true }));
+    assert!(m.tune(
+        2,
+        &PartKind::Valve {
+            open: -1.0,
+            check: true
+        }
+    ));
     m.step(H);
     m.step(H);
     // La charge pousse vers le bas : elle descend au débit de la pompe, sans tomber.
@@ -354,7 +370,11 @@ fn too_much_torque_strips_the_teeth() {
     let mut loose = Loose::new();
     let mut m = one(pieces.clone());
     m.step(H);
-    assert!(m.verdict(&mut loose).is_empty() && loose.len() == 1, "{:?}", m.events);
+    assert!(
+        m.verdict(&mut loose).is_empty() && loose.len() == 1,
+        "{:?}",
+        m.events
+    );
     let mut plant = Plant::build(pieces, &loose);
     let m = &mut plant.machines[0];
     let mut broken = Vec::new();

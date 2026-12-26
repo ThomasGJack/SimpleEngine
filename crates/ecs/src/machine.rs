@@ -5,6 +5,7 @@
 //! Repère d'une pièce : elle tourne autour de son axe Z ; une pièce qui coulisse (crémaillère, tige,
 //! coulisseau) avance le long de son axe X.
 
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::EntityId;
@@ -525,6 +526,10 @@ pub struct MachinePart {
     /// Objet mené : celui dont la charnière ou la glissière (`Joints3d`) suit cette pièce.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moves: Option<EntityId>,
+    /// Vérin qui pousse un objet à charnière : point de cet objet (dans son repère, m) où tient sa
+    /// tige. Absent : là où elle arrive au premier tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<Vec3>,
     /// Cassée : elle ne transmet plus rien.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub broken: bool,
@@ -542,6 +547,7 @@ impl MachinePart {
             links: Vec::new(),
             material: None,
             moves: None,
+            hook: None,
             broken: false,
             unbreakable: false,
         }

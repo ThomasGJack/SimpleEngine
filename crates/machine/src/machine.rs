@@ -7,6 +7,7 @@ use se_ecs::{
 };
 
 use crate::build::{Loose, Piece};
+use crate::contact::Place;
 use crate::laws::{self, AIR, G, WATER};
 use crate::train::{Arm, Curve, Row, STILL, Tally, Train};
 
@@ -486,6 +487,11 @@ impl Machine {
         }
     }
 
+    /// La pièce `i` a changé de place avec sa machine.
+    pub fn moved(&mut self, i: usize, place: Place) {
+        self.pieces[i].place = Some(place);
+    }
+
     /// Change un réglage qui ne touche pas au montage (commande, charge, vanne). `false` : il faut
     /// remonter la machine.
     pub fn tune(&mut self, i: usize, part: &PartKind) -> bool {
@@ -555,6 +561,15 @@ impl Machine {
     #[must_use]
     pub fn speed(&self, i: usize) -> f64 {
         self.units[i].nodes[0].map_or(0.0, |n| self.train.speed(n))
+    }
+
+    /// Vitesse moyenne du dernier pas : celle qui a fait avancer sa place.
+    #[must_use]
+    pub fn mean_speed(&self, i: usize) -> f64 {
+        self.units[i].nodes[0].map_or(0.0, |n| {
+            let n = &self.train.nodes[n];
+            n.ratio * self.train.groups[n.group].mean
+        })
     }
 
     /// Effort reçu de la pièce qui la mène (N·m ou N) ; pour une source, celui qu'elle donne.
@@ -1086,6 +1101,15 @@ impl Machine {
                 && self.pieces[from].spec.part.slides();
         }
         (n.is_some() || carrier.is_some()).then_some(turn)
+    }
+
+    /// Pour chaque rotation, la plus grande vitesse d'une pièce quand elle va à 1.
+    pub(crate) fn reaches(&self) -> Vec<f64> {
+        let mut out = vec![0.0_f64; self.train.groups.len()];
+        for n in &self.train.nodes {
+            out[n.group] = out[n.group].max(n.ratio.abs());
+        }
+        out
     }
 
     /// Mouvement de toutes les rotations.
