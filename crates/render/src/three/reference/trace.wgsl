@@ -38,6 +38,10 @@ struct Params {
     // pixels qui ne sont pas éclairés à cette image ; z : lumière d'un blanc dessiné sans éclairage
     // (nombre à virgule).
     rays: vec4<u32>,
+    // Phase 210 — objectif réel (`cs_trace`) : demi-largeur et demi-hauteur de l'ouverture dans le
+    // monde (vers la droite et vers le bas de l'image), axe de visée. w : distance nette, lamelles,
+    // 0. Ouverture nulle : sténopé.
+    lens: array<vec4<f32>, 3>,
     brdf_table: array<vec4<u32>, 264>,
 };
 
@@ -1575,6 +1579,23 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     return radiance;
 }
 
+// Point au hasard d'un diaphragme de surface π, le même que `iris` (`post/lens.wgsl`).
+fn lens_point(blades: f32) -> vec2<f32> {
+    let angle = rand() * 6.2831853;
+    let r = sqrt(rand());
+    if blades < 2.5 {
+        return vec2<f32>(cos(angle), sin(angle)) * r;
+    }
+    // Un triangle du polygone, puis un point dans ce triangle.
+    let half_side = PI / blades;
+    let apothem = sqrt(half_side / tan(half_side));
+    let side = floor(angle / (2.0 * half_side));
+    let along = (2.0 * rand() - 1.0) * tan(half_side);
+    let middle = (2.0 * side + 1.0) * half_side - 0.2;
+    let axis = vec2<f32>(cos(middle), sin(middle));
+    return apothem * r * (axis + along * vec2<f32>(-axis.y, axis.x));
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= params.size.x || id.y >= params.size.y {
@@ -1587,8 +1608,17 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
         seed = hash_u(id.x + hash_u(id.y + hash_u(done + i)));
         let uv = (vec2<f32>(id.xy) + vec2<f32>(rand(), rand())) / vec2<f32>(params.size.xy);
         let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
-        let dir = normalize(far.xyz / far.w - params.camera.xyz);
-        var c = path(params.camera.xyz, dir);
+        var dir = normalize(far.xyz / far.w - params.camera.xyz);
+        var eye = params.camera.xyz;
+        if params.lens[0].w > 0.0 {
+            // Tous les rayons d'un pixel se croisent sur le plan net.
+            let sharp = dir * (params.lens[0].w / dot(dir, params.lens[2].xyz));
+            let p = lens_point(params.lens[1].w);
+            let start = params.lens[0].xyz * p.x + params.lens[1].xyz * p.y;
+            dir = normalize(sharp - start);
+            eye += start;
+        }
+        var c = path(eye, dir);
         // Un nombre invalide ne doit pas contaminer la moyenne.
         if !(dot(c, c) < 1e30) {
             c = vec3<f32>(0.0);

@@ -54,6 +54,7 @@ fn engine_timeout(tool: &str) -> Duration {
         | "screenshot_path_traced"
         | "cine_preview"
         | "photo_capture"
+        | "photo_save"
         | "patine_preview"
         | "sprite_preview"
         | "view_from"

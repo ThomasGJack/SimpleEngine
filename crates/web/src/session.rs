@@ -16,8 +16,8 @@ use renet2::RenetClient;
 use se_ecs::entity::Entity;
 use se_ecs::{
     Animator, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment, GrassField, Heat,
-    LivingSky, LocalTransform, Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle,
-    SerializedComponents, SmokeFire, Sprite, Transform, Transform3d,
+    LivingSky, LocalTransform, Material3d, Model3d, ParticleEmitter, PhotoCamera, PointLight,
+    RenderStyle, SerializedComponents, SmokeFire, Sprite, Transform, Transform3d,
 };
 use se_net::ClientWalker;
 use se_net::attach::{self, Follow, parent_link};
@@ -142,6 +142,8 @@ pub struct Look {
     pub style: Option<RenderStyle>,
     /// Caméra 3D de la carte (vue tant que le joueur n'est pas là).
     pub camera: Option<Camera3d>,
+    /// Appareil photo de cette caméra.
+    pub photo: Option<PhotoCamera>,
     /// Engin à hélices ou à rotors : vrai s'il vole, faux si son hélice est dans l'eau.
     pub flies: Option<bool>,
     /// Engin qu'il conduit (identifiant réseau).
@@ -208,6 +210,7 @@ impl Look {
             sound: get::<SoundSource>(components, "AudioEmitter").filter(|s| !s.sound.is_empty()),
             style: get(components, "RenderStyle"),
             camera: get(components, "Camera3d"),
+            photo: get(components, "PhotoCamera"),
             start: lit.map(|lit| EffectStart::updated(before.start, lit, now)),
             flies: flies(components),
             drives: drives(components),
@@ -233,6 +236,7 @@ impl Look {
             grass: e.get().cloned(),
             style: e.get().copied(),
             camera: e.get().copied(),
+            photo: e.get().cloned(),
             start: e.get().copied(),
             fire: e.get().cloned(),
             emitter: e.get().cloned(),

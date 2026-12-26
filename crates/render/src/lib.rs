@@ -117,9 +117,9 @@ pub use three::{
     far_update_period, half_image, image_pyramid,
 };
 pub use three::{
-    CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProbe, LightProfile,
-    LightProfileId, LightScale, MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS, ProbeLight,
-    REAL_DAYLIGHT,
+    CANDELA_PER_UNIT, CameraReading, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProbe,
+    LightProfile, LightProfileId, LightScale, MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
+    PhysicalCamera, ProbeLight, REAL_DAYLIGHT, ThinLens, blur_diameter, exact_aperture,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,

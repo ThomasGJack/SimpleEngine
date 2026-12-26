@@ -509,6 +509,13 @@ impl Renderer3d {
             .update(gpu, renderer, id, size, content)
     }
 
+    /// Phase 210 : ouverture, pose, sensibilité et mise au point de la dernière image, si elle a
+    /// été prise par un appareil réel ([`PostSettings::camera`]). Attend la carte graphique.
+    #[must_use]
+    pub fn camera_reading(&self, gpu: &GpuContext) -> Option<crate::CameraReading> {
+        self.post.camera_reading(gpu)
+    }
+
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage
     /// et ajustement du MSAA aux capacités du GPU).
     #[must_use]

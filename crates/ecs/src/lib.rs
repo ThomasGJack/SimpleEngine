@@ -65,6 +65,7 @@ mod maille;
 mod material;
 mod material_text;
 mod patine;
+mod photo_camera;
 mod player_camera;
 mod player_view;
 mod real_material;
@@ -147,6 +148,10 @@ pub use material::{
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use patine::{
     PATINE_EXTENSION, Patine, PatinePlacement, PatineSheet, is_patine_file, patine_folder,
+};
+pub use photo_camera::{
+    CameraAdaptation, CameraLens, CameraSensor, PhotoCamera, PhotoPreset, PhotoReading,
+    PhotoRequest, PhotoResult,
 };
 pub use player_camera::{CameraBlur, DriveView, FootView, PlayerCamera};
 pub use player_view::PlayerView;

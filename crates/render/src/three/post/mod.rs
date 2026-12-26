@@ -8,7 +8,10 @@
 //!
 //! Toutes les passes partagent une seule disposition de groupe (voir `common.wgsl`).
 
+mod lens;
 mod settings;
+
+pub use lens::{CameraReading, PhysicalCamera, ThinLens, blur_diameter, exact_aperture};
 
 pub use settings::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
@@ -108,7 +111,17 @@ const DEPTH_COPY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// Phase 124 : carrés de vitesse dans la largeur de l'image. Un carré fait 2 % de la largeur,
 /// la moitié du flou le plus long.
 const MOTION_TILES: u32 = 50;
+/// Phase 210 : le même pour un temps de pose réel, dont le flou peut être bien plus long.
+const POSE_TILES: u32 = 16;
+/// Phase 210 : carrés du flou de l'objectif dans la largeur ; deux carrés couvrent le plus grand
+/// rayon ([`LENS_REACH`]).
+const LENS_TILES: u32 = 30;
+/// Plus grand rayon de flou, en part de la largeur de l'image.
+const LENS_REACH: f32 = 0.06;
+/// Phase 210 : zones de l'image pour l'éclaircissement local, en pixels.
+const ZONE: u32 = 24;
 const COMMON: &str = include_str!("common.wgsl");
+const CAMERA_STATE: &str = include_str!("camera_state.wgsl");
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -145,6 +158,8 @@ pub(crate) struct PostUniform {
     /// Phase 144 : filtre de couleur du joueur, une ligne de la matrice par vecteur ; le `w`
     /// de la première dit s'il est actif.
     vision: [[f32; 4]; 3],
+    /// Phase 210 : appareil photo réel.
+    camera: [[f32; 4]; 7],
 }
 
 /// Images moyennées par le TAA quand rien ne change (ultra).
@@ -171,6 +186,8 @@ pub(crate) struct PostFrame {
     /// Phase 121 : images de suite de la même vue, entièrement éclairée par rayons (ultra) ;
     /// `None` si la lumière ne vient pas des rayons.
     pub settled: Option<u32>,
+    /// Phase 210 : cd/m² par unité de lumière de l'image.
+    pub nits: f32,
 }
 
 fn flag(b: bool) -> f32 {
@@ -236,9 +253,19 @@ pub(crate) struct TargetLayout {
     pub half_res: bool,
     /// Phase 124 : vitesse des objets (TAA, flou de mouvement).
     pub motion: bool,
+    /// Phase 210 : temps de pose réel (longs flous).
+    pub pose: bool,
+    /// Phase 210 : flou d'un objectif réel.
+    pub lens: bool,
+    /// Phase 210 : zones sombres éclaircies.
+    pub zones: bool,
 }
 
 impl TargetLayout {
+    fn motion_tiles(&self) -> u32 {
+        if self.pose { POSE_TILES } else { MOTION_TILES }
+    }
+
     fn temporal(&self) -> bool {
         self.post_size != self.size
     }
@@ -291,7 +318,20 @@ pub(crate) struct Targets {
     velocity: Option<[wgpu::TextureView; 2]>,
     /// Phase 124 : plus grande vitesse par carré de l'image (flou de mouvement).
     velocity_tiles: Option<wgpu::TextureView>,
+    /// Phase 210 : état de l'appareil photo (image en cours et précédente).
+    camera: [wgpu::Texture; 2],
+    lens: Option<LensTargets>,
+    zones: Option<wgpu::TextureView>,
     _textures: Vec<wgpu::Texture>,
+}
+
+/// Tampons du flou de l'objectif, en demi-résolution.
+struct LensTargets {
+    /// Image et rayon de flou signé.
+    setup: wgpu::TextureView,
+    tiles: [wgpu::TextureView; 2],
+    far: wgpu::TextureView,
+    near: wgpu::TextureView,
 }
 
 impl Targets {
@@ -385,10 +425,11 @@ impl Targets {
             ]
         });
         let velocity_tiles = layout.motion.then(|| {
-            let rows = (MOTION_TILES * size.1).div_ceil(size.0.max(1));
+            let columns = layout.motion_tiles();
+            let rows = (columns * size.1).div_ceil(size.0.max(1));
             make(
                 "se_render.velocity_tiles",
-                (MOTION_TILES, rows),
+                (columns, rows),
                 VELOCITY_FORMAT,
                 1,
                 1,
@@ -396,6 +437,41 @@ impl Targets {
         });
         // Bloom à mi-résolution (de la sortie du post-traitement), un niveau de mip par étage.
         let half = ((post_size.0 / 2).max(1), (post_size.1 / 2).max(1));
+        let lens = layout.lens.then(|| {
+            let rows = (LENS_TILES * half.1).div_ceil(half.0);
+            let tiles = (LENS_TILES, rows);
+            LensTargets {
+                setup: make("se_render.lens_setup", half, HDR_FORMAT, 1, 1),
+                tiles: [
+                    make("se_render.lens_tiles", tiles, VELOCITY_FORMAT, 1, 1),
+                    make("se_render.lens_reach", tiles, VELOCITY_FORMAT, 1, 1),
+                ],
+                far: make("se_render.lens_far", half, HDR_FORMAT, 1, 1),
+                near: make("se_render.lens_near", half, HDR_FORMAT, 1, 1),
+            }
+        });
+        let zones = layout.zones.then(|| {
+            let size = (post_size.0.div_ceil(ZONE), post_size.1.div_ceil(ZONE));
+            make("se_render.zones", size, EXPOSURE_FORMAT, 1, 1)
+        });
+        let camera = ["se_render.camera_a", "se_render.camera_b"].map(|label| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: 2,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: HDR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        });
         let levels = layout.bloom_mips();
         let bloom = texture(device, "se_render.bloom", half, HDR_FORMAT, 1, levels);
         let bloom_mips = (0..levels)
@@ -432,6 +508,9 @@ impl Targets {
             exposure,
             velocity,
             velocity_tiles,
+            camera,
+            lens,
+            zones,
             _textures: keep,
         }
     }
@@ -449,6 +528,14 @@ struct Pipelines {
     dof: RenderPipeline,
     motion: RenderPipeline,
     motion_tiles: RenderPipeline,
+    /// Phase 210 : appareil photo réel.
+    camera: RenderPipeline,
+    zones: RenderPipeline,
+    lens_setup: RenderPipeline,
+    lens_tiles: RenderPipeline,
+    lens_reach: RenderPipeline,
+    lens_gather: RenderPipeline,
+    lens: RenderPipeline,
     exposure: RenderPipeline,
     bloom_prefilter: RenderPipeline,
     bloom_down: RenderPipeline,
@@ -485,6 +572,7 @@ pub(crate) struct ViewHistory {
     frame_index: u32,
     prev_view_proj: Option<Mat4>,
     exposure_cur: usize,
+    camera_cur: usize,
     history_cur: usize,
     motion: MotionHistory,
 }
@@ -531,6 +619,11 @@ pub(crate) struct PostProcessor {
     frame_index: u32,
     prev_view_proj: Option<Mat4>,
     exposure_cur: usize,
+    /// Phase 210 : état de l'appareil photo de la dernière image ; `None` sans appareil.
+    camera_cur: usize,
+    camera_used: Option<(PhysicalCamera, f32)>,
+    /// Phase 210 : textures lues par les passes qui suivent l'éclairage écran (liaisons 11, 12).
+    late: [Option<wgpu::TextureView>; 2],
     history_cur: usize,
     /// Phase 124 : objets suivis d'une image à l'autre.
     pub(crate) motion: MotionHistory,
@@ -596,16 +689,30 @@ impl PostProcessor {
         );
         let taa = module("se_render.taa", include_str!("taa.wgsl"));
         let dof = module("se_render.dof", include_str!("dof.wgsl"));
-        let motion = module("se_render.motion", include_str!("motion.wgsl"));
+        let with_camera =
+            |label: &str, source: &str| module(label, &format!("{CAMERA_STATE}\n{source}"));
+        let motion = with_camera("se_render.motion", include_str!("motion.wgsl"));
+        let camera = module("se_render.camera", include_str!("camera.wgsl"));
+        let lens = with_camera("se_render.lens", include_str!("lens.wgsl"));
         let exposure = module("se_render.exposure", include_str!("exposure.wgsl"));
         let bloom = module("se_render.bloom", include_str!("bloom.wgsl"));
-        let composite = module("se_render.composite", include_str!("composite.wgsl"));
+        let composite = with_camera("se_render.composite", include_str!("composite.wgsl"));
         let aa = module("se_render.aa", include_str!("aa.wgsl"));
         let final_module = module("se_render.final", include_str!("final.wgsl"));
-        let pipe = |m: &wgpu::ShaderModule,
-                    entry: &str,
-                    format: wgpu::TextureFormat,
-                    blend: Option<wgpu::BlendState>| {
+        let pipe_to = |m: &wgpu::ShaderModule,
+                       entry: &str,
+                       formats: &[wgpu::TextureFormat],
+                       blend: Option<wgpu::BlendState>| {
+            let targets: Vec<_> = formats
+                .iter()
+                .map(|&format| {
+                    Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })
+                })
+                .collect();
             crate::three::pipelines::render(
                 device,
                 &wgpu::RenderPipelineDescriptor {
@@ -624,17 +731,18 @@ impl PostProcessor {
                         module: m,
                         entry_point: Some(entry),
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
+                        targets: &targets,
                     }),
                     multiview_mask: None,
                     cache: None,
                 },
             )
         };
+        let pipe =
+            |m: &wgpu::ShaderModule,
+             entry: &str,
+             format: wgpu::TextureFormat,
+             blend: Option<wgpu::BlendState>| { pipe_to(m, entry, &[format], blend) };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -654,6 +762,13 @@ impl PostProcessor {
             dof: pipe(&dof, "fs_dof", HDR_FORMAT, None),
             motion: pipe(&motion, "fs_motion", HDR_FORMAT, None),
             motion_tiles: pipe(&motion, "fs_tiles", VELOCITY_FORMAT, None),
+            camera: pipe(&camera, "fs_camera", HDR_FORMAT, None),
+            zones: pipe(&camera, "fs_zones", EXPOSURE_FORMAT, None),
+            lens_setup: pipe(&lens, "fs_lens_setup", HDR_FORMAT, None),
+            lens_tiles: pipe(&lens, "fs_lens_tiles", VELOCITY_FORMAT, None),
+            lens_reach: pipe(&lens, "fs_lens_reach", VELOCITY_FORMAT, None),
+            lens_gather: pipe_to(&lens, "fs_lens_gather", &[HDR_FORMAT, HDR_FORMAT], None),
+            lens: pipe(&lens, "fs_lens", HDR_FORMAT, None),
             exposure: pipe(&exposure, "fs_exposure", EXPOSURE_FORMAT, None),
             bloom_prefilter: pipe(&bloom, "fs_prefilter", HDR_FORMAT, None),
             bloom_down: pipe(&bloom, "fs_down", HDR_FORMAT, None),
@@ -778,6 +893,9 @@ impl PostProcessor {
             frame_index: 0,
             prev_view_proj: None,
             exposure_cur: 0,
+            camera_cur: 0,
+            camera_used: None,
+            late: [None, None],
             history_cur: 0,
             motion: MotionHistory::default(),
             msaa_supported,
@@ -815,6 +933,7 @@ impl PostProcessor {
         swap(&mut self.frame_index, &mut other.frame_index);
         swap(&mut self.prev_view_proj, &mut other.prev_view_proj);
         swap(&mut self.exposure_cur, &mut other.exposure_cur);
+        swap(&mut self.camera_cur, &mut other.camera_cur);
         swap(&mut self.history_cur, &mut other.history_cur);
         swap(&mut self.motion, &mut other.motion);
     }
@@ -941,6 +1060,7 @@ impl PostProcessor {
                     self.rt
                         .as_ref()
                         .and_then(|rt| rt.smooth.as_ref())
+                        .or(self.late[0].as_ref())
                         .unwrap_or(&self.dummy),
                 ),
                 tex(
@@ -948,7 +1068,9 @@ impl PostProcessor {
                     self.rt
                         .as_ref()
                         .and_then(|rt| rt.bounce.as_ref())
-                        .map_or(&self.dummy, |b| &b[0]),
+                        .map(|b| &b[0])
+                        .or(self.late[1].as_ref())
+                        .unwrap_or(&self.dummy),
                 ),
                 tex(
                     13,
@@ -968,21 +1090,38 @@ impl PostProcessor {
         group: &wgpu::BindGroup,
         load: bool,
     ) {
+        Self::pass_to(encoder, pipeline, &[target], group, load);
+    }
+
+    /// Comme [`Self::pass`], vers plusieurs cibles.
+    fn pass_to(
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &RenderPipeline,
+        targets: &[&wgpu::TextureView],
+        group: &wgpu::BindGroup,
+        load: bool,
+    ) {
+        let attachments: Vec<_> = targets
+            .iter()
+            .map(|&view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if load {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            })
+            .collect();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.post_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: if load {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                    },
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
+            color_attachments: &attachments,
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
@@ -1110,12 +1249,16 @@ impl PostProcessor {
                 s.depth_of_field.max_blur,
                 flag(s.depth_of_field.enabled),
             ],
-            motion: [
-                s.motion_blur.intensity,
-                s.motion_blur.samples as f32,
-                flag(s.motion_blur.enabled),
-                0.0,
-            ],
+            motion: {
+                let pose = s.camera.is_some_and(|c| c.motion_blur);
+                let samples = s.motion_blur.samples;
+                [
+                    s.motion_blur.intensity,
+                    if pose { samples.max(24) } else { samples } as f32,
+                    flag(s.motion_blur.enabled || pose),
+                    2.0 / if pose { POSE_TILES } else { MOTION_TILES } as f32,
+                ]
+            },
             ssao: [
                 s.ssao.radius,
                 s.ssao.intensity.clamp(0.0, 4.0),
@@ -1150,6 +1293,15 @@ impl PostProcessor {
                 let active = s.color_matrix != se_color::IDENTITY;
                 [tone(r, flag(active)), tone(g, 0.0), tone(b, 0.0)]
             },
+            camera: s.camera.map_or([[0.0; 4]; 7], |c| {
+                c.uniform(
+                    c.focal(f.proj.x_axis.x),
+                    f.nits,
+                    s.tonemap.middle_gray(),
+                    LENS_REACH * post_size.0 as f32,
+                    lens_taps(s.quality),
+                )
+            }),
         }
     }
 
@@ -1189,6 +1341,48 @@ impl PostProcessor {
                 .filter(|_| self.motion.live[self.motion.current]),
             size: t.layout.size,
         })
+    }
+
+    /// Phase 210 : réglages utilisés par l'appareil photo de la dernière image ; attend la carte
+    /// graphique. `None` sans appareil réel.
+    pub(crate) fn camera_reading(&self, gpu: &GpuContext) -> Option<CameraReading> {
+        let (camera, focal) = self.camera_used.as_ref()?;
+        let texture = &self.targets.as_ref()?.camera[self.camera_cur];
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.camera_read"),
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: None,
+                },
+            },
+            texture.size(),
+        );
+        gpu.queue.submit([encoder.finish()]);
+        let slice = buffer.slice(..16);
+        let (sent, received) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = sent.send(r);
+        });
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        received.recv().ok()?.ok()?;
+        let bytes = slice.get_mapped_range().ok()?;
+        let mut texels = [[0.0; 4]; 2];
+        for (value, pair) in texels.iter_mut().flatten().zip(bytes.as_chunks::<2>().0) {
+            *value = lens::half_to_f32(u16::from_le_bytes(*pair));
+        }
+        Some(CameraReading::decode(texels, *focal, camera))
     }
 
     /// Taille interne des tampons (0 × 0 avant la première image).
@@ -1278,6 +1472,8 @@ impl PostProcessor {
 
         let mut history_cur = self.history_cur;
         let mut exposure_cur = self.exposure_cur;
+        let mut camera_cur = self.camera_cur;
+        self.late = [None, None];
         let p = &self.pipelines;
         let mut slot = Slot::Hdr(0);
         let view_of = |t: &Targets, s: Slot| -> wgpu::TextureView {
@@ -1380,18 +1576,54 @@ impl PostProcessor {
         } else {
             u_in
         };
-        let blur = settings.depth_of_field.enabled || (settings.motion_blur.enabled && !reset);
-        if settings.depth_of_field.enabled {
+        // Phase 210 : la cellule et l'autofocus d'abord, les flous s'en servent.
+        if let Some(camera) = &settings.camera {
+            let prev = camera_cur;
+            camera_cur = 1 - prev;
+            let views = [prev, camera_cur].map(|i| view(&targets.camera[i]));
+            let src = view_of(&targets, slot);
+            let g = self.group(device, &targets, u_after, &src, Some(&views[0]), None, None);
+            Self::pass(encoder, &p.camera, &views[1], &g, false);
+            let zones = targets.zones.as_ref().filter(|_| camera.shadow_lift > 0.0);
+            if let Some(zones) = zones {
+                Self::pass(encoder, &p.zones, zones, &g, false);
+            }
+            let [_, state] = views;
+            self.late = [Some(state), zones.cloned()];
+            mark(encoder, "post : appareil photo (mesure)");
+        }
+        self.camera_used = settings.camera.map(|c| (c, c.focal(frame.proj.x_axis.x)));
+        let pose = settings.camera.is_some_and(|c| c.motion_blur);
+        let motion_blur = settings.motion_blur.enabled || pose;
+        let lens = targets
+            .lens
+            .as_ref()
+            .filter(|_| settings.camera.is_some_and(|c| c.depth_blur));
+        let blur = settings.depth_of_field.enabled || lens.is_some() || (motion_blur && !reset);
+        if let Some(lens) = lens {
+            let src = view_of(&targets, slot);
+            let out = free_after(slot);
+            let group =
+                |src, aux1, aux2| self.group(device, &targets, u_after, src, aux1, aux2, None);
+            let g = group(&src, None, None);
+            Self::pass(encoder, &p.lens_setup, &lens.setup, &g, false);
+            let g = group(&lens.setup, None, None);
+            Self::pass(encoder, &p.lens_tiles, &lens.tiles[0], &g, false);
+            let g = group(&lens.tiles[0], None, None);
+            Self::pass(encoder, &p.lens_reach, &lens.tiles[1], &g, false);
+            let g = group(&lens.setup, Some(&lens.tiles[1]), None);
+            Self::pass_to(encoder, &p.lens_gather, &[&lens.far, &lens.near], &g, false);
+            let g = group(&src, Some(&lens.far), Some(&lens.near));
+            Self::pass(encoder, &p.lens, &view_of(&targets, out), &g, false);
+            slot = out;
+        } else if settings.depth_of_field.enabled {
             let src = view_of(&targets, slot);
             let out = free_after(slot);
             let g = self.group(device, &targets, u_after, &src, None, None, None);
             Self::pass(encoder, &p.dof, &view_of(&targets, out), &g, false);
             slot = out;
         }
-        if let (true, Some(tiles)) = (
-            settings.motion_blur.enabled && !reset,
-            targets.velocity_tiles.as_ref(),
-        ) {
+        if let (true, Some(tiles)) = (motion_blur && !reset, targets.velocity_tiles.as_ref()) {
             let src = view_of(&targets, slot);
             let out = free_after(slot);
             let g = self.group(device, &targets, u_after, &src, None, velocity, None);
@@ -1519,10 +1751,22 @@ impl PostProcessor {
 
         self.history_cur = history_cur;
         self.exposure_cur = exposure_cur;
+        self.camera_cur = camera_cur;
+        self.late = [None, None];
         self.prev_view_proj = Some(frame.proj * frame.view);
         self.frame_index = self.frame_index.wrapping_add(1);
         self.last_settings = settings.clone();
         self.targets = Some(targets);
+    }
+}
+
+/// Phase 210 : taps du flou de l'objectif, par couche.
+fn lens_taps(quality: Quality) -> f32 {
+    match quality {
+        Quality::Low => 22.0,
+        Quality::Medium => 32.0,
+        Quality::High => 48.0,
+        Quality::Ultra => 80.0,
     }
 }
 
@@ -1589,8 +1833,8 @@ mod tests {
 
     #[test]
     fn uniform_matches_wgsl_size() {
-        // 6 matrices + 24 vecteurs, comme `struct Post` dans common.wgsl.
-        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 24 * 16);
+        // 6 matrices + 31 vecteurs, comme `struct Post` dans common.wgsl.
+        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 31 * 16);
     }
 
     #[test]

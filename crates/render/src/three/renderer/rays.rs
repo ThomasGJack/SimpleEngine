@@ -459,6 +459,7 @@ impl Renderer3d {
                 // il est borné. L'image de référence ne l'est jamais.
                 clamp: if capture { 0.0 } else { 64.0 },
                 keep: self.reference_hold,
+                lens: f.lens,
             };
             let Some(reference) = rt.reference.as_ref() else {
                 return (None, false);
