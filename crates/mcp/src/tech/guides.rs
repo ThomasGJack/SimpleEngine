@@ -734,20 +734,13 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "squelette",
         ],
         use_first: "figure_create fait un personnage unique d'une phrase (Figure). Pour un corps en modèle .glb à squelette, Allure (allure_move) choisit la bonne pose en marche, en course et à l'arrêt, anim_foot_ik pose ses pieds sur le sol, et la physique calcule ses chutes. Pas d'animation de marche à régler à la main.",
-        recipe: &[
-            step(
-                "figure_create",
-                r#"{"description": "femme de 30 ans, cheveux bruns longs, en pull", "seed": 4, "name": "Alice", "position": [0, 0, 0]}"#,
-                "Corps, visage, peau, cheveux, yeux et tenue.",
-            ),
-            step(
-                "import_asset",
-                r#"{"source": "@personnage", "path": "models/personnage.glb"}"#,
-                "PLACEHOLDER",
-            ),
-        ],
+        recipe: &[step(
+            "figure_create",
+            r#"{"description": "femme de 30 ans, cheveux bruns longs, en pull", "seed": 4, "name": "Alice", "position": [0, 0, 0]}"#,
+            "Corps, visage, peau, cheveux, yeux et tenue.",
+        )],
         realistic: &[
-            "Marche 1,4 m/s, course 3 à 5 m/s.",
+            "Marche 1,4 m/s, course 3 à 5 m/s : allure_move avec `velocity` sur un corps en .glb, `drive_root: true` pour un PNJ.",
             "Laisser les curseurs du corps et du visage entre -0,5 et 0,5 : les extrêmes font caricature.",
             "Portrait : photo_capture de près, lumière de côté, fond flou (set_render_effect, `depth_of_field`).",
             "Voix : lipsync_say, ou mirror_from_voice pour une capture faciale depuis un son.",
@@ -1495,7 +1488,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         ],
         cost: &[],
         not_measured: "Rien de particulier : un objet posé coûte ce que coûtent ses parties.",
-        lighter: "Des modèles légers et des lampes à courte portée ; un script sans on_update ne coûte rien au repos.",
+        lighter: "Des modèles légers et des lampes à courte portée ; un script qui n'attend que des événements ne coûte rien au repos.",
         avoid: &[
             "Ne pas réécrire un .seprefab à la main : passer par prefab_edit, qui met à jour les objets déjà posés.",
             "Ne pas chercher une partie par son nom dans tout le monde : entity.part ne regarde que dans l'objet.",
