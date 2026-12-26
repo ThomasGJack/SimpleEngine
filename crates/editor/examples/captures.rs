@@ -5,7 +5,8 @@
 //! [--light] [--full] [--only collecte-3d]`
 //!
 //! `--film FICHIER` écrit à la place une visite animée, en images RGBA brutes à 30 par seconde
-//! (à donner à ffmpeg : `-f rawvideo -pix_fmt rgba -s 1440x900 -r 30`).
+//! (à donner à ffmpeg : `-f rawvideo -pix_fmt rgba -s 1440x900 -r 30`). `--promenade FICHIER`
+//! filme de même les déplacements dans la vue 3D, et affiche à quelle seconde commence chacun.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -168,6 +169,123 @@ impl Film {
     }
 }
 
+/// Déplacements dans la vue 3D, l'un après l'autre.
+fn stroll(shots: &Shots, path: &str) -> Result<()> {
+    let error = |e: String| anyhow!(e);
+    let mut editor = shots.open()?;
+    let state = &mut editor.state;
+    state
+        .create_project("Île aux pins", &shots.dir, "collecte-3d")
+        .map_err(error)?;
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        editor.frame().map_err(error)?;
+    }
+    editor.state.selected = None;
+    let rect = editor.ui.viewport_rect;
+    let center = rect.center();
+    let mut film = Film {
+        editor,
+        out: std::io::BufWriter::new(std::fs::File::create(path)?),
+        pointer: center,
+    };
+    let mut images = 0;
+    let mut part = |film: &mut Film, name: &str, count: u32, to: Pos2, hold: Hold| {
+        println!("{:.2} s : {name}", images as f32 / 30.0);
+        images += count;
+        film.hold(hold, to, count)
+    };
+    let right = egui::PointerButton::Secondary;
+    let left = egui::PointerButton::Primary;
+    let still = (None, None);
+    part(&mut film, "départ", 12, center, still)?;
+    let at = center + egui::vec2(110.0, 20.0);
+    part(
+        &mut film,
+        "clic droit : regarder",
+        30,
+        at,
+        (Some(right), None),
+    )?;
+    let walk = (Some(right), Some(egui::Key::W));
+    let at = at - egui::vec2(80.0, 10.0);
+    part(&mut film, "clic droit + Z : avancer", 45, at, walk)?;
+    let back = (Some(right), Some(egui::Key::S));
+    part(&mut film, "clic droit + S : reculer", 45, at, back)?;
+    let at = center - egui::vec2(150.0, 0.0);
+    part(
+        &mut film,
+        "glisser dans le vide : tourner",
+        40,
+        at,
+        (Some(left), None),
+    )?;
+    let chest = film.crate_on_screen()?;
+    part(&mut film, "vers la caisse", 14, chest, still)?;
+    film.editor
+        .click_at(chest, left, 2)
+        .map_err(|e| anyhow!(e))?;
+    part(&mut film, "double-clic : aller à l'objet", 30, chest, still)?;
+    for name in ["Vue du dessus", "Tout voir"] {
+        let widget = film.editor.widgets().iter().find(|w| w.label == name);
+        let at = widget.context("bouton absent")?.rect.center();
+        part(&mut film, "vers le bouton", 14, at, still)?;
+        film.editor.click_at(at, left, 1).map_err(|e| anyhow!(e))?;
+        part(&mut film, name, 28, at, still)?;
+    }
+    film.out.flush()?;
+    Ok(())
+}
+
+/// Bouton de la souris et touche maintenus.
+type Hold = (Option<egui::PointerButton>, Option<egui::Key>);
+
+impl Film {
+    /// Mène la souris à `to` en `count` images, bouton et touche maintenus.
+    fn hold(&mut self, (button, key): Hold, to: Pos2, count: u32) -> Result<()> {
+        let error = |e: String| anyhow!(e);
+        self.editor.move_to(self.pointer).map_err(error)?;
+        if let Some(button) = button {
+            self.editor.button(button, true).map_err(error)?;
+        }
+        if let Some(key) = key {
+            self.editor.press(key, true).map_err(error)?;
+        }
+        let from = self.pointer;
+        for i in 1..=count {
+            let t = i as f32 / count as f32;
+            self.pointer = from.lerp(to, t * t * (3.0 - 2.0 * t));
+            self.editor.move_to(self.pointer).map_err(error)?;
+            self.roll(1)?;
+        }
+        if let Some(key) = key {
+            self.editor.press(key, false).map_err(error)?;
+        }
+        if let Some(button) = button {
+            self.editor.button(button, false).map_err(error)?;
+        }
+        Ok(())
+    }
+
+    fn crate_on_screen(&self) -> Result<Pos2> {
+        let view = &self.editor.viewport;
+        let rect = self.editor.ui.viewport_rect;
+        view.last_models
+            .iter()
+            .filter_map(|(_, model)| {
+                let corners = model.corners();
+                let small = (corners[7] - corners[0]).length() < 2.5;
+                let at = view.project(rect, (corners[0] + corners[7]) * 0.5)?;
+                (small && rect.shrink(80.0).contains(at)).then_some(at)
+            })
+            .min_by(|a, b| {
+                let far = |p: &Pos2| p.distance(rect.center());
+                far(a).total_cmp(&far(b))
+            })
+            .context("aucun objet à l'écran")
+    }
+}
+
 /// Flèche blanche bordée de noir.
 fn draw_pointer(pixels: &mut [u8], row: u32, at: Pos2) {
     for y in 0..20_u32 {
@@ -276,9 +394,10 @@ fn main() -> Result<()> {
     };
     std::fs::create_dir_all(&shots.out)?;
     std::fs::create_dir_all(&shots.dir)?;
-    let done = match value("--film") {
-        Some(path) => film(&shots, path),
-        None => run(&shots, &prefs),
+    let done = match (value("--film"), value("--promenade")) {
+        (Some(path), _) => film(&shots, path),
+        (_, Some(path)) => stroll(&shots, path),
+        _ => run(&shots, &prefs),
     };
     let _ = std::fs::remove_dir_all(Path::new(&shots.dir));
     done?;

@@ -925,6 +925,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Scène",
         mcp: tools(&["screenshot"]),
     },
+    EditorAction {
+        label: "Aller à l'objet choisi",
+        place: "Affichage (F, ou double-clic sur l'objet)",
+        mcp: tools(&["focus_view"]),
+    },
+    EditorAction {
+        label: "Glisser la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Rapprocher la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Éloigner la vue",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Tout voir",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view"]),
+    },
+    EditorAction {
+        label: "(axes de la vue) regarder de face, de côté, du dessus",
+        place: "Scène, boutons de la vue",
+        mcp: tools(&["focus_view"]),
+    },
     // Pixel art
     EditorAction {
         label: "Créer",

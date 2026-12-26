@@ -59,11 +59,27 @@ La vue passe en 3D dès que la scène contient une caméra 3D ou un modèle.
 
 | En 3D | Effet |
 |---|---|
-| Clic droit maintenu | Tourner autour de la scène |
-| Clic milieu, ou Maj + clic droit | Déplacer la vue |
-| Molette | Zoomer |
-| **F** | Cadrer toute la scène |
-| **Maj+F** | Cadrer la sélection |
+| Clic droit maintenu | Regarder autour de soi |
+| Clic droit maintenu + **Z Q S D** (W A S D sur un clavier QWERTY) | Avancer, reculer, aller de côté, comme dans un jeu |
+| Clic droit maintenu + **E** / **A** (E / Q en QWERTY) | Monter, descendre |
+| Clic droit maintenu + **Maj**, ou + molette | Aller plus vite, régler la vitesse |
+| Glisser dans le vide | Tourner autour de ce que montre la souris |
+| Clic milieu, **Espace** + glisser, ou Maj + clic droit | Faire glisser la vue |
+
+| En 2D | Effet |
+|---|---|
+| Clic droit, clic milieu, ou **Espace** + glisser | Faire glisser la vue |
+
+| En 2D et en 3D | Effet |
+|---|---|
+| Molette | Zoomer vers la souris |
+| **Flèches**, sans objet choisi et la souris sur la vue | Se déplacer |
+| Double-clic sur un objet, ou **F** | Aller à l'objet choisi (toute la scène si rien n'est choisi) |
+| **Maj+F** | Voir toute la scène |
+
+Les boutons en haut à droite de la vue font la même chose : la main fait glisser la vue, **+** et **−** zooment, le cadre montre toute la scène. En 3D, clique sur un des axes X, Y ou Z pour regarder de face, de côté ou du dessus, ou fais glisser la boule pour tourner.
+
+Au pavé tactile : deux doigts vers le haut ou le bas pour zoomer, vers le côté pour glisser, pincer pour zoomer.
 
 Pendant la lecture, la vue montre l'image de la caméra du jeu.
 

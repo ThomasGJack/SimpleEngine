@@ -72,6 +72,20 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<String>,
     },
+    /// Clic droit maintenu dans la vue 3D : regarder de `from` vers `to`, puis avancer.
+    Look {
+        /// Départ de la souris.
+        from: Target,
+        /// Arrivée ; absente : la souris ne bouge pas.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<Target>,
+        /// Touches enfoncées, à leur place sur un clavier QWERTY (« W » : avancer).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<String>,
+        /// Images pendant lesquelles elles le restent (60 par seconde simulée).
+        #[serde(default)]
+        frames: u32,
+    },
     /// Molette : points de défilement, positif vers le haut.
     Scroll {
         /// Où.
@@ -154,6 +168,10 @@ fn numbers<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<f64>
         .collect())
 }
 
+fn some_numbers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<f64>>, D::Error> {
+    numbers(d).map(Some)
+}
+
 /// Vérification : chaque champ présent doit être vrai en même temps.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -191,6 +209,12 @@ pub struct Expect {
     /// Nombre d'objets sélectionnés.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<usize>,
+    /// Place de l'œil dans la vue 3D, en mètres, à `within` près sur chaque axe.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_numbers"
+    )]
+    pub eye: Option<Vec<f64>>,
     /// `edition`, `lecture` ou `pause`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
@@ -328,6 +352,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
     (
         "sauver-rouvrir",
         include_str!("../parcours/sauver-rouvrir.sejourney"),
+    ),
+    (
+        "se-promener-3d",
+        include_str!("../parcours/se-promener-3d.sejourney"),
     ),
     (
         "selection-multiple",
@@ -473,6 +501,23 @@ impl Player {
                 }
                 self.editor.drag_with_keys(from, to, 8, &pressed)
             }
+            Step::Look {
+                from,
+                to,
+                keys,
+                frames,
+            } => {
+                let from = self.wait_for(from)?;
+                let to = to.as_ref().map_or(Ok(from), |to| self.wait_for(to))?;
+                let mut held = Vec::new();
+                for name in keys {
+                    match parse_keys(name)? {
+                        (Some(key), _) => held.push(key),
+                        _ => return Err(format!("« {name} » : aucune touche")),
+                    }
+                }
+                self.editor.look(from, to, &held, *frames)
+            }
             Step::Scroll { at, by } => {
                 let at = self.wait_for(at)?;
                 self.editor.scroll(at, *by)
@@ -522,6 +567,10 @@ impl Player {
 
     /// Place de `target`, attendue quelques images si elle n'est pas encore à l'écran.
     fn wait_for(&mut self, target: &Target) -> Result<Pos2, String> {
+        // Un point de la scène se vise quand la vue a fini de glisser.
+        while self.editor.ui.view_gliding() {
+            self.editor.frame()?;
+        }
         let mut result = self.locate(target);
         if result.is_err()
             && let Target::Widget {
@@ -781,6 +830,14 @@ impl Player {
             let real = state.selection_len();
             if real != count {
                 return Err(format!("{real} objets sélectionnés au lieu de {count}"));
+            }
+        }
+        if let Some(eye) = &e.eye {
+            let orbit = self.editor.viewport.orbit;
+            let real = orbit.ok_or("la vue n'est pas en 3D")?.eye().to_array();
+            let within = e.within.unwrap_or(0.001);
+            if eye.len() != 3 || eye.iter().zip(real).any(|(a, b)| (a - b).abs() > within) {
+                return Err(format!("œil en {real:.3?} au lieu de {eye:?}"));
             }
         }
         if let Some(mode) = &e.mode {
