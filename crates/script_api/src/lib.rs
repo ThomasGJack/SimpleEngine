@@ -23,6 +23,7 @@ mod body;
 pub mod camera;
 pub mod cine;
 pub mod creator;
+mod light;
 mod loading;
 pub mod nav;
 pub mod net;
@@ -214,6 +215,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         trail::FUNCTIONS,
         creator::FUNCTIONS,
         loading::FUNCTIONS,
+        light::FUNCTIONS,
     ]
     .into_iter()
     .flatten()
@@ -303,6 +305,7 @@ mod tests {
             trail::FUNCTIONS,
             creator::FUNCTIONS,
             loading::FUNCTIONS,
+            light::FUNCTIONS,
         ]
         .into_iter()
         .flatten()

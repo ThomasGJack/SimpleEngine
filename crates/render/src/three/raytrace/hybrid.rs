@@ -103,12 +103,16 @@ pub(crate) struct PathRequest {
     pub clamp: f32,
     /// Garde l'accumulation même pour une capture (image de référence en plusieurs envois).
     pub keep: bool,
+    /// Phase 210 : objectif réel de la caméra.
+    pub lens: Option<crate::ThinLens>,
 }
 
 /// Vue et lumière de l'image (matrices avec la gigue TAA, comme la scène tramée).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RtFrame {
     pub view_proj: Mat4,
+    /// Phase 210 : objectif réel de la caméra, pour le path tracing.
+    pub lens: Option<crate::ThinLens>,
     /// La même sans la gigue TAA : suivi des points d'une image à l'autre.
     pub steady_view_proj: Mat4,
     /// Écart d'un modèle simplifié affiché, en part de la distance à la caméra.
@@ -121,6 +125,8 @@ pub(crate) struct RtFrame {
     pub sky: [f32; 4],
     /// Lumière ambiante, sans Lueur.
     pub ambient: Vec3,
+    /// Force du jour dans l'unité de la scène ([`crate::Frame3d::drawn_light`]), au moins 1.
+    pub daylight: f32,
     /// Historique à oublier (coupure de caméra, capture).
     pub reset: bool,
 }
@@ -465,7 +471,7 @@ pub(crate) struct HybridTracer {
 }
 
 /// Empreinte d'une vue, de ses réglages et de la scène (relance du path tracing).
-fn hash_view(m: Mat4, options: [f32; 2], scene: u64) -> u64 {
+fn hash_view(m: Mat4, options: &[f32], scene: u64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for v in m.to_cols_array() {
@@ -1186,7 +1192,13 @@ impl HybridTracer {
         self.stage.prev_view_proj = None;
         let key = hash_view(
             f.view_proj,
-            [req.bounces as f32, req.clamp],
+            &[
+                req.bounces as f32,
+                req.clamp,
+                req.lens.map_or(0.0, |l| l.radius),
+                req.lens.map_or(0.0, |l| l.focus),
+                req.lens.map_or(0.0, |l| l.blades as f32 + l.squeeze),
+            ],
             reference.scene_key(),
         );
         let samples = match self.path_state {
@@ -1206,6 +1218,7 @@ impl HybridTracer {
             cached: false,
             reuse: None,
             guided: false,
+            lens: req.lens,
         });
         self.path_max = req.max_samples.max(1);
         self.accumulate(gpu, encoder, reference, tlas, req.samples_per_frame);
@@ -1403,10 +1416,10 @@ mod tests {
 
     #[test]
     fn view_hash_changes_with_camera() {
-        let a = hash_view(Mat4::IDENTITY, [0.0; 2], 1);
-        let b = hash_view(Mat4::from_translation(Vec3::X), [0.0; 2], 1);
+        let a = hash_view(Mat4::IDENTITY, &[0.0; 2], 1);
+        let b = hash_view(Mat4::from_translation(Vec3::X), &[0.0; 2], 1);
         assert_ne!(a, b);
-        assert_eq!(a, hash_view(Mat4::IDENTITY, [0.0; 2], 1));
-        assert_ne!(a, hash_view(Mat4::IDENTITY, [0.0; 2], 2));
+        assert_eq!(a, hash_view(Mat4::IDENTITY, &[0.0; 2], 1));
+        assert_ne!(a, hash_view(Mat4::IDENTITY, &[0.0; 2], 2));
     }
 }

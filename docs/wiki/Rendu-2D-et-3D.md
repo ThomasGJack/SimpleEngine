@@ -192,6 +192,33 @@ L'agrandissement `temporal` est le plus fidèle, `fsr` le plus simple. `target_f
 - **Vue intérieure** : par défaut, sa propre voiture n'y est pas dessinée, car les vitres d'un modèle sont opaques. Si le tien a un habitacle et un pare-brise ouvert, mets `cabin` à `true`.
 - Un script qui prend la caméra (`camera.place`, `camera.follow`) garde la main.
 
+### Appareil photo
+
+Choisis une caméra 3D : la section **Appareil photo** de l'inspecteur propose quatre boutons.
+
+| Bouton | Ce qu'il donne |
+|---|---|
+| **Jeu** | Image nette partout, bien exposée de jour comme de nuit |
+| **Portrait** | 85 mm à f/1,8 : sujet net, fond flou |
+| **Paysage** | 24 mm à f/11 : grand-angle, net du premier plan à l'horizon |
+| **Cinéma** | Objectif anamorphique, pose de 1/48 s : flous étirés, mouvements filés |
+
+L'exposition est automatique. Pour aller plus loin, le composant `PhotoCamera` se règle comme un vrai appareil ; tout réglage absent reste automatique.
+
+| Réglage | Effet |
+|---|---|
+| `aperture` | 1,8 : beaucoup de lumière et un fond flou ; 11 : presque tout est net |
+| `shutter` | Temps de pose en secondes. Avec `motion_blur`, ce qui bouge file d'autant |
+| `iso` | Sensibilité. Avec `noise`, une valeur haute donne du grain |
+| `focal`, `sensor`, `lens` | Cadrage, taille du capteur et caractère de l'objectif |
+| `focus_on`, `focus` | Nom de l'objet à garder net, ou distance en mètres ; sinon l'autofocus vise le centre |
+| `depth_blur`, `defects` | Flou du fond ; distorsion, coins sombres, franges et reflets |
+| `shadow_lift` | Éclaircit les zones sombres, comme l'habitacle d'une voiture en plein soleil |
+
+- **Par l'IA** : « fais un portrait d'Alice à 85 mm f/1,8 au coucher du soleil » (`photo_capture`) rend la photo et ses réglages. « Passe la caméra du jeu en cinéma » (`photo_camera`) règle la partie.
+- **En Luau** : `entity.set(camera, "PhotoCamera", { aperture = 2.8, depth_blur = true })`.
+- **Pour le joueur** : l'option d'accessibilité « Image nette » coupe flous, défauts et bruit.
+
 ## Vérifier l'image
 
 `screenshot` enregistre la vue en PNG, même sans fenêtre. C'est ainsi que l'IA contrôle ce qu'elle vient de construire. Demande-lui de regarder avant de te rendre la main : « prends une capture et vérifie que la porte est bien éclairée ».

@@ -148,7 +148,7 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
         let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(clip), 0.0);
         let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
         if !living {
-            return max(sky_over(dir, 60.0, table_air(dir), clouds), vec3<f32>(0.0));
+            return max(sky_over(dir, SUN_DISK * nature.tint.w, table_air(dir), clouds), vec3<f32>(0.0));
         }
         let air = (table_air(dir) + night_air()) * (1.0 - nature.origin.w);
         let clear = vec4<f32>(0.0, 0.0, 0.0, 1.0);

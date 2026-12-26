@@ -3126,3 +3126,37 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
 | Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
 | Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
+
+## Pièce de référence et échelle de lumière (phase 186) — 2026-12-26
+
+| Sujet | Décision | Raison |
+| Unité commune | À la vraie échelle, 1 unité = 100 cd/m² pour tout ; soleil, ciel et ambiance sont multipliés par 294,1 | Les lampes en lumens et les écrans étaient déjà dans cette unité. Le jour seul change |
+| Projets existants | Échelle d'origine tant que rien ne la demande ; `render.toml` (`light_scale = "real"`) est écrit dans chaque projet neuf | Aucune scène déjà réglée ne change d'allure |
+| Lumière de nuit | La lune et le ciel de nuit gardent leur niveau d'avant, bien plus fort que le vrai (0,25 lux) : le facteur 294 s'éteint quand le soleil passe de l'horizon à 6° dessous | Une vraie pleine lune ne montrerait qu'une image noire. Le luxmètre n'est donc pas juste dehors, la nuit |
+| Exposition automatique | Clarté visée d'après Krawczyk et al. (2005), de −4 à 16 EV, et 0,3 fois la vitesse vers le noir | Une pièce sombre reste un peu sombre, comme pour un œil ; l'ancienne ne remontait que d'un cran |
+| Qualité « haute » à la vraie échelle | Lumière exacte (`path_lighting`, 32 rebonds), comme en « ultra » | Les sondes de Lueur laissent passer la lumière du dehors à travers les murs : pièce de jour trop claire de 33 % |
+| Plafonds du calcul exact | Comptés dans l'unité du jour | En valeur absolue, ils retiraient jusqu'à 37 % de la lumière au bord de la tache de soleil |
+| Lampes neuves | 800 lumens (une ampoule de salon) à la vraie échelle, dans l'éditeur, par MCP et pour un appareil électrique | L'ancienne valeur par défaut vaut environ 10 000 lumens |
+
+**Écart gardé.** En qualité « moyenne », la pièce de jour reste trop claire de 30 % (18,7 % en médiane des 576 zones), avec des taches près de la fenêtre : la lumière du dehors traverse les murs dans les sondes. Rien n'a été réglé pour le cacher.
+
+## Caméra réelle (phase 210) — 2026-12-26
+
+| Sujet | Décision | Raison |
+| Où vivent les réglages | Composant `PhotoCamera` sur l'entité qui porte `Camera3d` ; un réglage absent est automatique | Un débutant ne règle rien, et les scènes sans ce composant gardent leur image au bit près |
+| Exposition | Mesure en EV à 100 ISO avec K = 12,5, puis norme ISO 12232 (gris à 18 % à la sortie, quelle que soit la courbe de tons) | Les mêmes nombres qu'un vrai posemètre |
+| Œil ou appareil | `adaptation = "eye"` garde l'exposition d'avant ; `"camera"` suit le posemètre, avec une zone morte de 0,25 EV | Une lumière qui tremble ne fait plus pomper l'image |
+| Poids du ciel dans la mesure | Un cinquième de celui du reste | Un ciel gris clair faisait poser trop court, et le sol sortait sombre |
+| Lumière sous la pluie | À l'échelle réelle, un ciel fixe de pluie laisse passer 16 % du beau temps (nimbostratus, Kasten et Czeplak, 1980), un orage moins encore | Le moteur donnait 38 000 lux sous la pluie. L'échelle d'origine et les ciels vivants ne changent pas |
+| Essai de la maison | Pièce de référence avec une ampoule de 806 lm | Son plafonnier de 3 000 lm donne 7,1 EV, comme le calcul indépendant : plus clair qu'une maison ordinaire |
+| Pleine lumière à grande ouverture | Un filtre gris s'ajoute et s'affiche dans les réglages | C'est ce que fait un chef opérateur ; sinon l'image serait blanche |
+| Flou | Lentille mince, premier plan et fond calculés à part, à demi-taille, puis réunis | Un objet flou devant un sujet net doit déborder sur lui |
+| Flou de mouvement | Nouvelle reconstruction : des instants de même poids pendant la pose. Elle sert à tous les flous de mouvement du moteur | L'ancienne donnait un filé trop court. Les scènes qui en ont un changent un peu |
+| Zones sombres | `shadow_lift` éclaircit par grandes zones ; à zéro par défaut | Le bas d'un habitacle en plein soleil est juste mais presque noir. Changer l'image de tous sans demander serait une surprise |
+| Accessibilité | « Image nette » coupe flous, défauts et bruit ; « Réduire les animations » coupe le flou de mouvement et la respiration | Le confort du joueur passe avant le choix du créateur |
+| Capture en mouvement | Une photo avec flou de mouvement calcule aussi l'instant d'avant | Une image isolée n'a pas de vitesse, donc pas de filé |
+| Navigateur | Même exposition et mêmes objectifs, sans mise au point sur un objet nommé | La page ne reçoit pas le nom du sujet dans son dessin ; l'autofocus prend le relais |
+
+**Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
+
+**Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.

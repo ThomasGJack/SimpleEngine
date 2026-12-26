@@ -173,6 +173,7 @@ impl Renderer3d {
                 points: frame.point_lights,
                 profiles: &self.light_profiles,
                 background,
+                drawn_light: frame.drawn_light,
                 snow: frame.sky.map_or(0.0, |s| s.snow_cover),
             },
             &mut rt.sky,
@@ -200,6 +201,40 @@ impl Renderer3d {
             return false;
         };
         rt.hybrid.accumulate(gpu, encoder, reference, tlas, samples)
+    }
+
+    /// Phase 186 : envoie des mesures de lumière au GPU, dans la scène de la dernière image de
+    /// référence (`probes` : voir `meter::probe_texture`). `false` : pas de scène.
+    pub(crate) fn measure_probes(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        probes: (&wgpu::TextureView, u32),
+        (done, samples, bounces): (u32, u32, u32),
+        out: &wgpu::TextureView,
+    ) -> bool {
+        let Some(rt) = self.rt.as_ref() else {
+            return false;
+        };
+        let (Some(reference), Some(tlas)) = (rt.reference.as_ref(), rt.tracer.tlas()) else {
+            return false;
+        };
+        let request = TraceRequest {
+            view_proj: Mat4::IDENTITY,
+            camera: Vec3::ZERO,
+            size: (0, 0),
+            done,
+            samples,
+            bounces,
+            clamp: 0.0,
+            stratified: false,
+            cached: false,
+            reuse: None,
+            guided: true,
+            lens: None,
+        };
+        reference.dispatch_meter(gpu, encoder, tlas, &request, probes, out);
+        true
     }
 
     /// Phase 149 : image de référence accumulée (HDR linéaire, RGBA32F).
