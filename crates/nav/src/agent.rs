@@ -515,7 +515,7 @@ impl NavWorld {
         mesh_in(&self.mesh, &self.sizes, size)
     }
 
-    fn meshes_mut(&mut self) -> impl Iterator<Item = &mut NavMesh> {
+    pub(crate) fn meshes_mut(&mut self) -> impl Iterator<Item = &mut NavMesh> {
         std::iter::once(&mut self.mesh).chain(self.sizes.iter_mut().map(|(_, m)| m))
     }
 }
@@ -794,6 +794,7 @@ pub fn nav_sync_obstacles(world: &mut World) {
             sync_solids(world);
         }
         sync_loose(world);
+        crate::worn::sync_wear(world);
         sync.last_solids = solids;
         if sync.links.iter(world).next().is_some()
             || !world.resource::<NavWorld>().mesh.links().is_empty()

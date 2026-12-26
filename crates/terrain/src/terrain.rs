@@ -152,15 +152,29 @@ impl Terrain {
     #[must_use]
     pub fn water_surface_at(&self, x: f32, z: f32) -> Option<f32> {
         let ground = self.height_at(x, z);
-        let mut surface = (ground < self.water_level).then_some(self.water_level);
+        let sea = Some(self.water_level);
+        [sea, self.bed_water_at(x, z), self.still_water_at(x, z)]
+            .into_iter()
+            .flatten()
+            .filter(|level| *level > ground)
+            .reduce(f32::max)
+    }
+
+    /// Niveau ordinaire des rivières nées du relief au-dessus de (x, z), même si le sol dépasse.
+    #[must_use]
+    pub fn bed_water_at(&self, x: f32, z: f32) -> Option<f32> {
+        (self.splines.iter())
+            .filter_map(|s| s.bed.as_ref()?.water_at(&s.points, Vec2::new(x, z)))
+            .reduce(f32::max)
+    }
+
+    /// Niveau des rivières tracées à la main au-dessus de (x, z), même si le sol dépasse.
+    #[must_use]
+    pub fn still_water_at(&self, x: f32, z: f32) -> Option<f32> {
+        let mut surface = None;
         let p = Vec2::new(x, z);
         for s in self.splines.iter().filter(|s| s.kind == SplineKind::River) {
-            if let Some(bed) = &s.bed {
-                if let Some(level) = bed.water_at(&s.points, p)
-                    && level > ground
-                {
-                    surface = Some(surface.map_or(level, |w: f32| w.max(level)));
-                }
+            if s.bed.is_some() {
                 continue;
             }
             if s.distance_to(p) > s.width * 0.5 + 1.0 {
@@ -173,9 +187,7 @@ impl Terrain {
                 .enumerate()
                 .min_by(|a, b| a.1.distance(p).total_cmp(&b.1.distance(p)))
                 .map_or(0, |(k, _)| k);
-            if let Some(level) = s.water_level_at(lengths[k])
-                && level > ground
-            {
+            if let Some(level) = s.water_level_at(lengths[k]) {
                 surface = Some(surface.map_or(level, |w: f32| w.max(level)));
             }
         }

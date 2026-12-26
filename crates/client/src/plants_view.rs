@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_ecs::prelude::{Entity, World};
 use se_ecs::{PlantView, Planting, Transform3d, Water, local_origin};
 use se_render::{
@@ -82,11 +82,20 @@ impl Layer {
     }
 }
 
+/// Sol creusé sous une plante qui l'emporte, et dépôt qui la recouvre (m).
+const UPROOTED: f32 = -0.35;
+const BURIED: f32 = 1.0;
+/// Temps entre deux regards sur l'usure du sol.
+const GROUND_LOOK: Duration = Duration::from_secs(2);
+
 /// Une plantation affichée.
 struct Drawn {
     key: String,
     /// État déjà affiché de chaque zone.
     seen: BTreeMap<u32, String>,
+    /// Usure du sol déjà suivie, par zone, et moment du prochain regard.
+    worn: BTreeMap<u32, u64>,
+    next_look: Option<Instant>,
     /// Un champ par espèce de la plantation.
     layers: Vec<Layer>,
     litter: Option<Layer>,
@@ -237,10 +246,31 @@ impl Ground<'_> {
             .unwrap_or(self.center.y)
     }
 
-    /// Pied d'une plante ; `None` au fond de l'eau.
+    /// Usure du sol sous une zone.
+    fn stamp(&self, planting: &Planting, zone: u32) -> Option<u64> {
+        let (grid, size) = (planting.grid(), Vec2::from(planting.zone_size()));
+        let cell = Vec2::new(
+            (zone as usize % grid[0]) as f32,
+            (zone as usize / grid[0]) as f32,
+        );
+        let middle = (self.origin + self.center.as_dvec3()).as_vec3();
+        let low = Vec2::new(middle.x, middle.z) - Vec2::from(planting.area) * 0.5 + cell * size;
+        Some(self.solids?.worn_stamp(low, low + size, 0.15))
+    }
+
+    /// Pied d'une plante ; `None` au fond de l'eau, ou si le sol l'a emportée ou recouverte.
     fn at(&self, [x, z]: [f32; 2]) -> Option<Vec3> {
         let (x, z) = (self.center.x + x, self.center.z + z);
         let foot = Vec3::new(x, self.height(x, z), z);
+        let at = self.origin + foot.as_dvec3();
+        if let Some(solids) = self.solids {
+            // La berge est partie avec ses plantes ; un dépôt épais les a recouvertes.
+            let worn = solids.worn_at(at.x as f32, at.z as f32);
+            let river = solids.water_at(at.x as f32, at.z as f32);
+            if !(UPROOTED..BURIED).contains(&worn) || river.is_some_and(|w| f64::from(w) > at.y) {
+                return None;
+            }
+        }
         let drowned = self.waters.iter().any(|(at, size)| {
             foot.y < at.y && (x - at.x).abs() * 2.0 < size[0] && (z - at.z).abs() * 2.0 < size[1]
         });
@@ -418,6 +448,8 @@ impl Drawn {
         Ok(Self {
             key,
             seen: BTreeMap::new(),
+            worn: BTreeMap::new(),
+            next_look: None,
             layers,
             litter,
         })
@@ -431,9 +463,23 @@ impl Drawn {
         ground: &Ground<'_>,
         host: &mut impl FieldHost,
     ) -> Result<()> {
+        let now = Instant::now();
+        let look = self.next_look.is_none_or(|at| now >= at);
+        if look {
+            self.next_look = Some(now + GROUND_LOOK);
+        }
         for (zone, text) in &view.zones {
             let old = self.seen.get(zone);
-            if old == Some(text) {
+            let stamp = if look {
+                ground.stamp(planting, *zone)
+            } else {
+                None
+            };
+            let moved = stamp.is_some_and(|s| s != self.worn.get(zone).copied().unwrap_or(0));
+            if let Some(stamp) = stamp.filter(|_| moved || old.is_none()) {
+                self.worn.insert(*zone, stamp);
+            }
+            if old == Some(text) && !moved {
                 continue;
             }
             let Some(state) = decode(text) else {
@@ -454,7 +500,7 @@ impl Drawn {
                         .iter()
                         .zip(&cohorts)
                         .all(|(s, c)| (s.0, s.1) == (c.id, c.count));
-                if same && same_removed {
+                if same && same_removed && !moved {
                     for ((.., slot), c) in shown.iter().zip(&cohorts) {
                         layer.wanted[*slot] = look_of(kind, c);
                     }

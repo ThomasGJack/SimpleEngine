@@ -290,6 +290,38 @@ impl TerrainSolids {
         })
     }
 
+    /// Ce que l'eau et les engins ont ajouté au sol en (x, z), ou creusé (négatif) (m).
+    #[must_use]
+    pub fn worn_at(&self, x: f32, z: f32) -> f32 {
+        let here = |l: &&Loaded| l.first_height(x, z).is_some();
+        (self.loaded.values().find(here)).map_or(0.0, |l| l.wear.at(x, z))
+    }
+
+    /// Empreinte de l'usure dans un rectangle : change quand un point y passe un palier de
+    /// `step` mètres. Zéro : rien n'y est usé.
+    #[must_use]
+    pub fn worn_stamp(&self, low: Vec2, high: Vec2, step: f32) -> u64 {
+        let mut stamp = 0_u64;
+        for loaded in self.loaded.values().filter(|l| !l.wear.is_empty()) {
+            for (key, tile) in loaded.wear.tiles() {
+                let (from, to) = loaded.wear.bounds(key);
+                if from.cmpgt(high).any() || to.cmplt(low).any() {
+                    continue;
+                }
+                for (i, rise) in tile.rise.iter().enumerate() {
+                    let stage = (rise / step).round() as i64;
+                    if stage != 0 {
+                        let place = (key[0] as u64) << 40 ^ ((key[1] as u64) << 12) ^ i as u64;
+                        let mixed = (place ^ (stage as u64).rotate_left(29))
+                            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                        stamp = stamp.wrapping_add(mixed ^ (mixed >> 31));
+                    }
+                }
+            }
+        }
+        stamp
+    }
+
     /// Terrain qui porte le sol en (x, z).
     #[must_use]
     pub fn terrain_at(&self, x: f32, z: f32) -> Option<Entity> {
