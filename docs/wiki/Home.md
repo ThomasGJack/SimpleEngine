@@ -64,7 +64,7 @@ Tu peux [contribuer](Contribuer) sans écrire de code. Des [tâches faciles](htt
 
 ## Ce qui arrive
 
-Le but de la feuille de route en cours est le réalisme à la portée d'un débutant : chaque système est comparé à des mesures réelles, coûte le moins possible en images par seconde et doit être juste du premier coup, sans réglage. Ce qui est terminé, en cours et à venir est tenu à jour dans [Où on en est](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md#où-on-en-est).
+Le but de la feuille de route en cours est le réalisme à la portée d'un débutant : chaque système est comparé à des mesures réelles, coûte le moins possible en images par seconde et doit être juste du premier coup, sans réglage. Ce qui est terminé, en cours et à venir est tenu à jour dans [Où on en est](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md#où-on-en-est) et, carte par carte, dans le [tableau GitHub](https://github.com/users/ThomasGJack/projects/2).
 
 > [!NOTE]
 > Le projet est jeune : la version 0.2.2 date du 25 décembre 2026. Ce wiki suit la branche `main`, qui peut avoir un peu d'avance sur elle. [Installer SimpleEngine](Installer-SimpleEngine) t'aide à choisir entre les deux.

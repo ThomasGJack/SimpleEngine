@@ -114,7 +114,7 @@ Le but de la feuille de route en cours : le réalisme à la portée d'un débuta
 | Aides pour les débutants | 1 | 0 | 4 |
 <!-- /avancement -->
 
-« En cours » compte aussi ce qui est codé et attend une mesure ou un essai. Le détail est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).
+« En cours » compte aussi ce qui est codé et attend une mesure ou un essai. Chaque phase a sa carte, avec ce qui reste à faire, dans le [tableau de la feuille de route](https://github.com/users/ThomasGJack/projects/2). Le détail est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).
 
 ## Participer
 

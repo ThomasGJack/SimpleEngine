@@ -150,14 +150,30 @@ def ensure_text(project, name):
     return ensure_text(project, name)
 
 
+def ensure_views(project, status, wave, left):
+    """Crée les vues qui manquent, même si un premier passage s'est arrêté avant."""
+    nodes = graphql("""query($p:ID!){node(id:$p){... on ProjectV2{views(first:50){nodes{name}}}}}""",
+                    p=project["id"])["node"]["views"]["nodes"]
+    present = {v["name"] for v in nodes}
+    # Cette adresse REST attend le nom du compte : son numéro répond 404.
+    path = f"users/{OWNER}/projectsV2/{project['number']}/views"
+    for view in [
+        {"name": "En ce moment", "layout": "board", "vertical_group_by": [status["databaseId"]],
+         "visible_fields": [left["databaseId"], wave["databaseId"]]},
+        {"name": "Par étape", "layout": "table", "group_by": [wave["databaseId"]],
+         "visible_fields": [status["databaseId"], left["databaseId"]]},
+    ]:
+        if view["name"] not in present:
+            gh(path, "-H", "X-GitHub-Api-Version: 2026-03-10", "--input", "-", body=view)
+
+
 def publish():
-    base = graphql("""query($o:String!,$r:String!){user(login:$o){id databaseId projectsV2(first:50){nodes{
+    base = graphql("""query($o:String!,$r:String!){user(login:$o){id projectsV2(first:50){nodes{
       id number title url closed}}} repository(owner:$o,name:$r){id issues(first:100,states:OPEN,
       labels:["good first issue"]){nodes{id number title}}}}""", o=OWNER, r=REPO)
     user, repository = base["user"], base["repository"]
     project = next((p for p in user["projectsV2"]["nodes"] if p["title"] == TITLE and not p["closed"]), None)
-    is_new = project is None
-    if is_new:
+    if project is None:
         project = graphql("""mutation($o:ID!,$t:String!,$r:ID!){createProjectV2(input:{ownerId:$o,title:$t,
           repositoryId:$r}){projectV2{id number title url}}}""",
                           o=user["id"], t=TITLE, r=repository["id"])["createProjectV2"]["projectV2"]
@@ -216,13 +232,7 @@ def publish():
               item{id}}}""", p=pid, c=issue["id"])["addProjectV2ItemById"]["item"]["id"]
             choose(item, status, "Ouvert à tous")
     print(f"Tableau rempli : {project['url']}")
-    if is_new:
-        views = f"users/{user['databaseId']}/projectsV2/{project['number']}/views"
-        gh(views, "--input", "-", body={"name": "En ce moment", "layout": "board",
-                                         "vertical_group_by": [status["databaseId"]],
-                                         "visible_fields": [left["databaseId"], wave["databaseId"]]})
-        gh(views, "--input", "-", body={"name": "Par étape", "layout": "table", "group_by": [wave["databaseId"]],
-                                         "visible_fields": [status["databaseId"], left["databaseId"]]})
+    ensure_views(project, status, wave, left)
 
 
 if __name__ == "__main__":

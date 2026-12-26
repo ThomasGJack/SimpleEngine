@@ -117,7 +117,7 @@ The goal of the current roadmap is realism within a beginner's reach: every syst
 | Help for beginners | 1 | 0 | 4 |
 <!-- /avancement -->
 
-"In progress" includes work that is written but still needs a measurement or a trial. Details are in [`ROADMAP.md`](ROADMAP.md) (in French), and new features in the [changelog](CHANGELOG.md).
+"In progress" includes work that is written but still needs a measurement or a trial. Each phase has a card with what is left to do on the [roadmap board](https://github.com/users/ThomasGJack/projects/2) (in French). Details are in [`ROADMAP.md`](ROADMAP.md) (in French), and new features in the [changelog](CHANGELOG.md).
 
 ## Contribute
 

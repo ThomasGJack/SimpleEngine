@@ -10,7 +10,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ## Où on en est
 
-*(Feuille de route 3. Résumé écrit par `python3 tools/roadmap/tableau.py`, à partir des cases de ce fichier et de `tools/roadmap/en-cours.toml` : ne pas le modifier à la main.)*
+*(Feuille de route 3. Résumé écrit par `python3 tools/roadmap/tableau.py`, à partir des cases de ce fichier et de `tools/roadmap/en-cours.toml` : ne pas le modifier à la main. Les mêmes phases en cartes : [tableau GitHub](https://github.com/users/ThomasGJack/projects/2).)*
 
 <!-- avancement -->
 | Étape | Terminé | En cours | À venir |

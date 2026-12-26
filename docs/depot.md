@@ -56,7 +56,7 @@ python3 tools/roadmap/tableau.py             # récrit les résumés de ROADMAP.
 python3 tools/roadmap/tableau.py --publier   # met à jour le tableau GitHub Projects
 ```
 
-La seconde commande demande `gh` avec le droit « project » (`gh auth refresh -s project`). Elle crée un tableau privé la première fois ; on le rend public sur GitHub, dans ses réglages.
+La seconde commande demande `gh` avec le droit « project » (`gh auth refresh -s project`). Elle met à jour le [tableau public](https://github.com/users/ThomasGJack/projects/2) ; s'il n'existe plus, elle en crée un, privé.
 
 ## Sortir une version
 
