@@ -26,9 +26,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 | Phase | Ce qui reste |
 |---|---|
-| [176. Sable, neige et boue en volume](#--phase-176--sable-neige-et-boue-en-volume) | Passer sous 4 ms pour 200 000 grains, sur le sable, la boue et la neige. |
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
-| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Alléger dix coureurs habillés, et empêcher le short de traverser le t-shirt. |
+| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Alléger dix coureurs habillés : 2,95 ms par image pour 2 demandées. |
 | [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
