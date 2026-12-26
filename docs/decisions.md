@@ -3449,3 +3449,23 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Machines : engrenages, grues, treuils et hydraulique (phase 209) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un train d'engrenages | Une seule rotation, tenue en double précision ; chaque pièce en est un multiple exact | Rien ne dérive : une horloge de vingt roues finit son heure à moins d'un millième de battement |
+| Dents | Dessinées, jamais heurtées par la physique | Le contact de vraies dents coûte cher et finit par sauter |
+| Pertes d'un moufle | Règle additive du guide de levage : poids × (1 + réas × perte) / brins | C'est l'abaque des grutiers (2,7 t pour dix tonnes) ; le produit exact des poulies donnerait 2,55 t |
+| Pertes des dents | Anderson et Loewenthal, NASA, 1981 ; elles changent de sens quand la charge entraîne la machine | Une vis sans fin tient sa charge moteur coupé, sans réglage |
+| Trop d'effort | La courroie patine ; les dents sautent, passent 30 % de leur limite, puis cassent au dixième saut | On voit et on entend le problème avant la casse |
+| Hydraulique | Débit de la pompe, soupape, fuite, huile qui chauffe et se fluidifie ; joints à 98,5 %, pompe à 92 % | Valeurs courantes des fiches de fabricants |
+| Descente d'un vérin chargé | Au débit de la pompe, comme avec une valve d'équilibrage | Une charge ne tombe pas quand on ouvre le distributeur |
+| Machines toutes faites | Une courroie avant l'outil ou le treuil | Si l'outil se bloque, elle patine et protège les dents |
+| Matière d'office | Chêne pour les roues de plus de 60 cm et les moulins, acier pour le reste | Ce qu'on voit dans un vrai moulin |
+| Modèles | Tirés des mesures de chaque pièce, sans fichier | Changer le nombre de dents change la roue tout de suite |
+| Réseau | Le serveur n'envoie que l'angle et la vitesse de chaque rotation, quand ils changent | Deux joueurs voient la même roue au même angle ; une machine lancée n'envoie presque rien |
+| Pièce lâchée à la souris | Elle se cale contre la denture la plus proche, à moins de 40 % de son rayon | Un débutant n'a pas de distance à calculer |
+| Navigateur | Les pièces de machine n'y sont pas encore dessinées, comme les cordes | Le client de la page ne tient pas de monde complet ; à faire avec les cordes |
+| `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
+| Coût | Dans un conteneur à quatre fils partagés, cent machines de vingt pièces coûtent 0,06 ms par tick, et 0,002 ms arrêtées | Objectif : moins de 1 ms sur le PC fixe |

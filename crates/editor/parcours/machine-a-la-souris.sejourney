@@ -1,12 +1,33 @@
 {
   "version": 1,
-  "description": "Poser un train d'engrenages, changer les dents d'une roue, ajouter une roue contre elle, la remplacer, tout annuler.",
+  "description": "Poser un moulin et sa scie, remplacer la scie, changer les dents d'une roue et en ajouter une contre elle, tout annuler.",
   "project": "collecte-3d",
   "steps": [
     {"click": "Autres"},
     {"click": "Machine"},
     {"click": "Moulin à eau et scie"},
-    {"expect": {"entity": "roue à eau"}},
-    {"expect": {"selected": "roue à eau"}}
+    {"expect": {"selected": "roue à eau"}},
+    {"click": {"label": "scie", "in": "Objets"}},
+    {"click": "Remplacer par…"},
+    {"click": "Meule"},
+    {"expect": {"entity": "meule", "no_entity": "scie"}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entity": "scie", "no_entity": "meule"}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"no_entity": "roue à eau"}},
+    {"click": "Autres"},
+    {"click": "Machine"},
+    {"click": "Engrenages 12, 36, 60"},
+    {"click": {"label": "roue de 36", "in": "Objets"}},
+    {"fill": {"field": {"field": "Dents"}, "text": "48"}},
+    {"expect": {"entity": "roue de 48", "component": "MachinePart", "path": "/part/gear/teeth", "value": 48}},
+    {"click": "Ajouter contre elle…"},
+    {"click": "Vis sans fin"},
+    {"expect": {"selected": "vis sans fin"}},
+    {"expect": {"entity": "vis sans fin", "component": "MachinePart", "path": "/part/worm/module", "value": 0.012, "within": 0.0001}},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"expect": {"no_entity": "roue de 60"}}
   ]
 }

@@ -9,7 +9,7 @@ use se_command::CommandHistory;
 use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EntityId, MachineMotion, MachinePart, MachineTurn};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
-use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
+use se_net::{ClientOptions, MoveInput, NetClient, NetId, ServerConfig};
 use serde_json::{Value, json};
 use server::GameServer;
 use std::collections::BTreeMap;
@@ -75,19 +75,20 @@ impl Room {
     }
 }
 
-/// Angle de chaque pièce au tick `now`.
-fn angles(world: &mut World, now: f64) -> BTreeMap<u64, f64> {
-    let mut motions = world.query::<(&EntityId, &MachineMotion)>();
+/// Angle de chaque pièce au tick `now`, par identifiant réseau. Chez un joueur, les liens le citent ;
+/// chez le serveur, ils citent l'entité.
+fn angles(world: &mut World, now: f64) -> BTreeMap<u32, f64> {
+    let mut motions = world.query::<(Option<&EntityId>, &NetId, &MachineMotion)>();
     let motions: BTreeMap<u64, MachineMotion> = (motions.iter(world))
-        .map(|(id, m)| (id.0, m.clone()))
+        .map(|(id, net, m)| (id.map_or(u64::from(net.0), |id| id.0), m.clone()))
         .collect();
-    let mut turns = world.query::<(&EntityId, &MachineTurn)>();
+    let mut turns = world.query::<(&NetId, &MachineTurn)>();
     turns
         .iter(world)
-        .filter_map(|(id, turn)| {
+        .filter_map(|(net, turn)| {
             let motion = motions.get(&turn.lead.0)?;
             let angle = motion.angle(turn.group as usize, now, TICK.as_secs_f64());
-            Some((id.0, turn.place(angle)))
+            Some((net.0, turn.place(angle)))
         })
         .collect()
 }

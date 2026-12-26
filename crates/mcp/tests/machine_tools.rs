@@ -102,7 +102,7 @@ fn a_water_mill_saws_then_says_why_it_slows() {
     // La scie remplacée par une meule : la machine repart.
     ai.call(
         "machine_set",
-        json!({ "id": saw, "kind": "tool", "size": { "kind": "millstone", "radius": 0.5 } }),
+        json!({ "id": saw, "kind": "millstone", "size": { "radius": 0.5 } }),
     );
     ai.seconds(20);
     assert!(rpm(&ai.call("machine_state", json!({ "id": saw }))) > 10.0);

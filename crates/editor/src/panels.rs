@@ -2120,6 +2120,7 @@ impl Viewer<'_> {
         self.prefab_ui(ui, id);
         self.bench_ui(ui, id, entity);
         self.soil_ui(ui, id, entity);
+        self.machine_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {
@@ -2133,7 +2134,8 @@ impl Viewer<'_> {
                     let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(
                         ui.ctx(),
                         egui::Id::unique(("composant", name)),
-                        true,
+                        // Une pièce de machine se règle au-dessus, en clair.
+                        !name.starts_with("Machine"),
                     );
                     let article = crate::guides::help::for_component(name);
                     match component_header(ui, name, &mut open, article) {
@@ -2164,7 +2166,6 @@ impl Viewer<'_> {
         self.gas_ui(ui, id, entity);
         self.heat_ui(ui, id, entity);
         self.electric_ui(ui, id, entity);
-        self.machine_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.structure_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);

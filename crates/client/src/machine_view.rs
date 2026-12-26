@@ -17,6 +17,7 @@ use se_ecs::{
     EntityId, LinkKind, MachineMotion, MachinePart, MachineTurn, Model3d, Parent, PartKind, Port,
     ToolKind, Transform3d,
 };
+use se_net::NetId;
 use se_render::{MaterialOverride, ModelId, ModelInstance, PartView, machine_model};
 
 /// Une chaîne a ses maillons, un tuyau sa courbe, tant qu'on les voit de moins loin (m).
@@ -50,6 +51,11 @@ pub(crate) struct MachineViews {
 pub(crate) fn any(world: &mut World) -> bool {
     let mut query = world.query::<&MachinePart>();
     query.iter(world).next().is_some()
+}
+
+/// Numéro par lequel les autres pièces citent une entité : en ligne, son identifiant réseau.
+fn cited(id: Option<&EntityId>, net: Option<&NetId>) -> Option<EntityId> {
+    net.map(|net| EntityId(u64::from(net.0))).or(id.copied())
 }
 
 /// Tick montré, avec sa fraction, et durée d'un tick (s).
@@ -120,9 +126,11 @@ pub(crate) fn turn_carried(world: &mut World) {
     let mut holders = world.query::<&Parent>();
     let carried: HashSet<u64> = holders.iter(world).map(|p| p.id.0).collect();
     let mut ids = world.query::<&EntityId>();
-    let mut motions = world.query::<(&EntityId, &MachineMotion)>();
-    let motions: HashMap<EntityId, &MachineMotion> =
-        motions.iter(world).map(|(id, m)| (*id, m)).collect();
+    let mut motions = world.query::<(Option<&EntityId>, Option<&NetId>, &MachineMotion)>();
+    let motions: HashMap<EntityId, &MachineMotion> = motions
+        .iter(world)
+        .filter_map(|(id, net, m)| Some((cited(id, net)?, m)))
+        .collect();
     let list: Vec<(Entity, Transform3d)> = query
         .iter(world)
         .filter(|(e, _, _, model)| {
@@ -309,16 +317,20 @@ impl MachineViews {
         let clock = clock(world, alpha);
         let mut query = world.query::<(
             se_ecs::world::EntityRef<'_>,
-            &EntityId,
+            Option<&EntityId>,
+            Option<&NetId>,
             Ref<MachinePart>,
             Option<&MachineTurn>,
         )>();
-        let mut motions = world.query::<(&EntityId, &MachineMotion)>();
-        let motions: HashMap<EntityId, &MachineMotion> =
-            motions.iter(world).map(|(id, m)| (*id, m)).collect();
+        let mut motions = world.query::<(Option<&EntityId>, Option<&NetId>, &MachineMotion)>();
+        let motions: HashMap<EntityId, &MachineMotion> = motions
+            .iter(world)
+            .filter_map(|(id, net, m)| Some((cited(id, net)?, m)))
+            .collect();
         let mut shown: HashMap<EntityId, Shown> = HashMap::new();
         let mut moving = Vec::new();
-        for (entity, id, spec, turn) in query.iter(world) {
+        for (entity, id, net, spec, turn) in query.iter(world) {
+            let Some(id) = cited(id, net) else { continue };
             let Some(place) = se_core::interpolated_transform3d(&entity, alpha) else {
                 continue;
             };
@@ -377,11 +389,13 @@ impl MachineViews {
                 }
             }
             entities.resize(out.len(), entity.id());
-            shown.insert(*id, part);
+            shown.insert(id, part);
         }
         // Ce qui relie deux pièces.
-        for (_, id, spec, _) in query.iter(world) {
-            let Some(own) = shown.get(id) else { continue };
+        for (_, id, net, spec, _) in query.iter(world) {
+            let Some(own) = cited(id, net).and_then(|id| shown.get(&id)) else {
+                continue;
+            };
             for link in &spec.links {
                 let other = shown.get(&link.to).and_then(|o| {
                     let spec = world.get::<MachinePart>(o.entity)?;
@@ -411,11 +425,13 @@ fn aim(world: &World, spec: &MachinePart, base: &Transform3d, origin: DVec3) -> 
     let (PartKind::Cylinder { .. }, Some(hook)) = (&spec.part, spec.hook) else {
         return None;
     };
-    let target = world.try_query::<(Entity, &EntityId)>().and_then(|mut q| {
-        q.iter(world)
-            .find(|(_, id)| Some(**id) == spec.moves)
-            .map(|(e, _)| e)
-    })?;
+    let target = world
+        .try_query::<(Entity, Option<&EntityId>, Option<&NetId>)>()
+        .and_then(|mut q| {
+            q.iter(world)
+                .find(|(_, id, net)| cited(*id, *net).is_some_and(|id| Some(id) == spec.moves))
+                .map(|(e, ..)| e)
+        })?;
     let t = world.get::<Transform3d>(target)?.seen_from(origin);
     let way = (t.translation + t.quat() * hook - base.translation).normalize_or(Vec3::X);
     let q = base.quat();
@@ -653,9 +669,12 @@ impl Brush<'_> {
                 let (p, q) = (port(a, pa), port(b, pb));
                 let sag = Vec3::Y * -0.25 * p.distance(q);
                 let steps = if eye.distance(p) < CLOSE { 12 } else { 3 };
+                // Il pend, mais traîne au sol plutôt que de passer dessous.
+                let low = p.y.min(q.y);
                 let at = |i: i32| {
                     let t = i as f32 / steps as f32;
-                    p.lerp(q, t) + sag * 4.0 * t * (1.0 - t)
+                    let hung = p.lerp(q, t) + sag * 4.0 * t * (1.0 - t);
+                    hung.with_y(hung.y.max(low))
                 };
                 for i in 0..steps {
                     self.pipe(at(i), at(i + 1), 0.022, rubber());

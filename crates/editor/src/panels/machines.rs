@@ -251,12 +251,12 @@ impl Viewer<'_> {
         }
         ui.horizontal_wrapped(|ui| {
             ui.menu_button("Remplacer par…", |ui| {
-                if let Some(kind) = kinds_ui(ui) {
+                if let Some(kind) = kinds_ui(ui, Some(&spec.part)) {
                     call = Some(("machine_set", json!({ "id": id, "kind": kind })));
                 }
             });
             ui.menu_button("Ajouter contre elle…", |ui| {
-                if let Some(kind) = kinds_ui(ui) {
+                if let Some(kind) = kinds_ui(ui, None) {
                     call = Some(("machine_part", json!({ "kind": kind, "to": id })));
                 }
             });
@@ -272,15 +272,38 @@ impl Viewer<'_> {
     }
 }
 
-fn kinds_ui(ui: &mut Ui) -> Option<&'static str> {
+/// Famille d'une pièce : ce qui donne la force, ce qui travaille, ce qui transmet.
+fn family(kind: &str) -> usize {
+    match kind {
+        "motor" | "engine" | "handle" | "water_wheel" | "windmill" | "spring" => 0,
+        "saw" | "millstone" | "fan" | "generator" | "drum" => 1,
+        _ => 2,
+    }
+}
+
+/// Menu des pièces ; celles qui font le même travail que `like` viennent d'abord.
+fn kinds_ui(ui: &mut Ui, like: Option<&PartKind>) -> Option<&'static str> {
+    let like = like.map(|part| match part {
+        PartKind::Motor { .. }
+        | PartKind::Engine { .. }
+        | PartKind::Handle { .. }
+        | PartKind::WaterWheel { .. }
+        | PartKind::Windmill { .. }
+        | PartKind::Spring { .. } => 0,
+        PartKind::Tool { .. } | PartKind::Drum { .. } => 1,
+        _ => 2,
+    });
     let mut chosen = None;
     egui::ScrollArea::vertical()
         .max_height(420.0)
         .show(ui, |ui| {
-            for (kind, label, _) in PARTS {
-                if ui.button(label).clicked() {
-                    chosen = Some(kind);
-                    ui.close();
+            for same in [true, false] {
+                for (kind, label, _) in PARTS {
+                    if same == like.is_none_or(|l| l == family(kind)) && ui.button(label).clicked()
+                    {
+                        chosen = Some(kind);
+                        ui.close();
+                    }
                 }
             }
         });
@@ -371,6 +394,18 @@ fn size_ui(ui: &mut Ui, part: &PartKind) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
+    use se_machine::recipes::{Recipe, part_of};
+
+    #[test]
+    fn every_menu_entry_builds_something() {
+        for (label, what) in super::WHOLE {
+            Recipe::parse(what).unwrap_or_else(|e| panic!("{label} : {e}"));
+        }
+        for (kind, label, _) in super::PARTS {
+            part_of(kind, &serde_json::Map::new()).unwrap_or_else(|e| panic!("{label} : {e}"));
+        }
+    }
+
     #[test]
     fn a_ratio_reads_like_a_sentence() {
         assert_eq!(super::ratio(0.2), "5,00 fois plus lent que la source");

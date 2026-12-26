@@ -5,7 +5,7 @@
 
 use glam::{DQuat, DVec3, EulerRot, Vec3};
 use se_command::{Command, EntityId, assign_ids};
-use se_ecs::{LinkKind, MachinePart, PartKind, PartLink, Transform3d, find_entity};
+use se_ecs::{LinkKind, MachinePart, Name, PartKind, PartLink, Transform3d, find_entity};
 use se_machine::build::{Loose, check};
 use se_machine::contact::Place;
 use se_machine::recipes::{PARTS, Recipe, build, part_of};
@@ -416,6 +416,22 @@ impl ToolContext<'_> {
             value,
         });
         let label = spec.part.label();
+        // Une scie remplacée par une meule ne s'appelle plus « scie », ni une roue de 36 agrandie.
+        let world = &mut self.engine.world;
+        let named = find_entity(world, id).and_then(|e| world.get::<Name>(e));
+        let renamed = match (&old.spec.part, &spec.part) {
+            (PartKind::Gear { teeth: a, .. }, PartKind::Gear { teeth: b, .. }) => {
+                [format!("roue de {a}"), format!("roue de {b}")]
+            }
+            (a, b) => [a.label().to_owned(), b.label().to_owned()],
+        };
+        if named.is_some_and(|n| n.0 == renamed[0]) && renamed[0] != renamed[1] {
+            commands.push(Command::SetComponent {
+                id,
+                name: "Name".into(),
+                value: json!(renamed[1]),
+            });
+        }
         self.execute(
             client,
             "machine_set",
@@ -576,6 +592,9 @@ impl ToolContext<'_> {
             "units": "effort : N·m pour une pièce qui tourne, N pour une pièce qui coulisse",
         });
         if !running {
+            for m in value["machines"].as_array_mut().into_iter().flatten() {
+                m["why"] = json!("elle n'a pas encore tourné");
+            }
             value["warning"] = json!("la partie n'a pas encore tourné : run ou step, puis relire");
         }
         Ok((vec![json_text(&value)], text))

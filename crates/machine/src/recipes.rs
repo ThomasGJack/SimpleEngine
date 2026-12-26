@@ -146,6 +146,9 @@ impl Recipe {
         };
         let work = find(&rest, WORKS);
         match (source, work) {
+            (None, None) if text.contains("engrenage") || text.contains("gear") => {
+                Ok(Self::GearTrain)
+            }
             (None, None) => Err(format!(
                 "« {text} » : aucune machine reconnue. Donner une source (moulin à eau, roue dans \
                  une rivière, moulin à vent, moteur électrique, moteur thermique, manivelle) et \
@@ -186,7 +189,7 @@ impl Recipe {
 }
 
 /// Pièces qu'on pose une à une : nom, libellé, et mesures d'une pièce courante.
-pub const PARTS: [(&str, &str, &str); 27] = [
+pub const PARTS: [(&str, &str, &str); 30] = [
     ("motor", "Moteur électrique", r#"{"watts":1500,"rpm":1500}"#),
     ("engine", "Moteur thermique", r#"{"watts":5000,"rpm":3000}"#),
     ("handle", "Manivelle", r#"{"radius":0.35,"force":120}"#),
@@ -249,9 +252,24 @@ pub const PARTS: [(&str, &str, &str); 27] = [
         r#"{"bore":0.05,"rod":0.028,"stroke":0.6}"#,
     ),
     (
-        "tool",
-        "Outil (scie, meule, ventilateur, dynamo)",
+        "saw",
+        "Scie",
         r#"{"kind":"saw","radius":0.4,"watts":1000,"rpm":400}"#,
+    ),
+    (
+        "millstone",
+        "Meule",
+        r#"{"kind":"millstone","radius":0.6,"watts":1500,"rpm":110}"#,
+    ),
+    (
+        "fan",
+        "Ventilateur",
+        r#"{"kind":"fan","radius":0.5,"watts":500,"rpm":300}"#,
+    ),
+    (
+        "generator",
+        "Dynamo",
+        r#"{"kind":"generator","radius":0.2,"watts":1000,"rpm":1000}"#,
     ),
     (
         "bevel",
@@ -274,8 +292,12 @@ pub fn part_of(kind: &str, with: &Map<String, Value>) -> Result<PartKind, String
     };
     let mut size: Map<String, Value> = serde_json::from_str(usual).map_err(|e| e.to_string())?;
     size.extend(with.iter().map(|(k, v)| (k.clone(), v.clone())));
-    // Un engrenage conique est un engrenage qui a un cône.
-    let kind = if kind == "bevel" { "gear" } else { kind };
+    // Un engrenage conique est un engrenage qui a un cône ; une scie, un outil parmi quatre.
+    let kind = match kind {
+        "bevel" => "gear",
+        "saw" | "millstone" | "fan" | "generator" => "tool",
+        kind => kind,
+    };
     let part: PartKind =
         serde_json::from_value(json!({ kind: size })).map_err(|e| format!("{kind} : {e}"))?;
     crate::build::check(&part)?;
@@ -292,6 +314,8 @@ struct Kit<'a> {
     parent: Option<EntityId>,
 }
 
+/// Eau d'un canal, au jour.
+const WATER: [f32; 4] = [0.1, 0.22, 0.24, 1.0];
 const WOOD: [f32; 4] = [0.42, 0.27, 0.14, 1.0];
 const DARK: [f32; 4] = [0.2, 0.21, 0.23, 1.0];
 const YELLOW: [f32; 4] = [0.85, 0.55, 0.05, 1.0];
@@ -524,6 +548,29 @@ fn mill(kit: &mut Kit<'_>, from: Source, work: Work) {
     if from == Source::WaterWheel {
         let top = hub + DVec3::new(1.4, reach + 0.2, 0.0);
         kit.cube("canal", top, Vec3::new(3.2, 0.12, 0.9), WOOD);
+        for (x, z) in [(1.0, -0.4), (1.0, 0.4), (1.5, -0.4), (1.5, 0.4)] {
+            kit.post(top + DVec3::new(x, -0.06, z));
+        }
+        // La lame d'eau, qui tombe dans les augets.
+        let sheet = kit.cube(
+            "eau",
+            top + DVec3::new(-0.03, 0.08, 0.0),
+            Vec3::new(3.2, 0.05, 0.8),
+            [1.0; 4],
+        );
+        let fall = kit.cube(
+            "eau",
+            top + DVec3::new(-1.64, -0.12, 0.0),
+            Vec3::new(0.05, 0.42, 0.8),
+            [1.0; 4],
+        );
+        for id in [sheet, fall] {
+            kit.set(
+                id,
+                "Material3d",
+                json!({ "base_color": WATER, "roughness": 0.06 }),
+            );
+        }
     }
     let mut arbor = Arbor {
         at: hub + DVec3::Z * (half + 0.25),
@@ -902,6 +949,16 @@ fn crane(kit: &mut Kit<'_>) {
         foot + DVec3::Z * 0.6,
     );
     kit.link(drum, wheel, LinkKind::Shaft);
+    // Le treuil repose sur son bâti, et le tambour entre deux paliers.
+    for (at, size) in [
+        ([-1.2, 1.12, -0.15], [1.0, 0.12, 1.3]),
+        ([-1.15, 0.93, -0.15], [0.6, 0.26, 1.0]),
+        ([-1.55, 1.3, -0.6], [0.3, 0.26, 0.24]),
+        ([-1.0, 1.32, 0.36], [0.12, 0.3, 0.06]),
+        ([-1.0, 1.32, -0.42], [0.12, 0.3, 0.06]),
+    ] {
+        kit.cube("bâti du treuil", DVec3::from(at), Vec3::from(size), DARK);
+    }
     kit.cube(
         "mât",
         DVec3::new(0.0, 0.8 + 0.5 * tall, 0.0),
@@ -917,6 +974,13 @@ fn crane(kit: &mut Kit<'_>) {
     let sheave = |kit: &mut Kit<'_>, at: DVec3| {
         let id = kit.put("poulie", at, DQuat::IDENTITY, Vec3::ONE);
         kit.set(id, "Pulley", json!({ "radius": 0.15 }));
+        let lying = DQuat::from_rotation_x(FRAC_PI_2);
+        let disc = kit.put("réa", at, lying, Vec3::new(0.29, 0.05, 0.29));
+        kit.set(
+            disc,
+            "Model3d",
+            json!({ "model": "@cylindre", "tint": DARK }),
+        );
         id
     };
     let top = 0.8 + tall - 0.4;
@@ -999,6 +1063,13 @@ fn jack(kit: &mut Kit<'_>) {
         DVec3::new(1.4, 0.6, 0.1),
     );
     kit.link(valve, pump, LinkKind::Hose);
+    kit.cube(
+        "socle",
+        DVec3::new(2.0, 0.13, -0.15),
+        Vec3::new(0.4, 0.26, 0.75),
+        DARK,
+    );
+    kit.post(DVec3::new(1.4, 0.53, 0.1));
     let stroke = 0.8;
     let top = crate::system::CLOSED * stroke;
     let table = kit.cube(
@@ -1138,6 +1209,22 @@ fn clock(kit: &mut Kit<'_>) {
         );
         kit.link(beat, seconds, LinkKind::Shaft);
     }
+    // Le fond du boîtier, du sol au-dessus des roues.
+    let places = || at.iter().flatten();
+    let (left, right) = places().fold((0.0_f64, 0.0_f64), |(l, r), p| (l.min(p.x), r.max(p.x)));
+    let top = places().fold(0.0_f64, |y, p| y.max(p.y)) + 0.3;
+    kit.cube(
+        "boîtier",
+        DVec3::new(0.5 * (left + right), 0.5 * top, -0.16),
+        Vec3::new((right - left) as f32 + 0.5, top as f32, 0.04),
+        WOOD,
+    );
+    kit.cube(
+        "pied du boîtier",
+        DVec3::new(0.5 * (left + right), 0.04, 0.0),
+        Vec3::new((right - left) as f32 + 0.6, 0.08, 0.45),
+        WOOD,
+    );
     // Aiguilles : elles tournent avec leur roue.
     for (arbor, long) in [(1, 0.09), (3, 0.13), (5, 0.1)] {
         if let (Some(p), Some(wheel)) = (at[arbor], on[arbor]) {

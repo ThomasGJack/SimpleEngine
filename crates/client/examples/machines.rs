@@ -1,8 +1,8 @@
-//! Scène d'exemple des machines (phase 209) : moulin, scie, meule, grue, vérin et horloge, bâtie par les outils MCP comme le
-//! ferait l'IA d'un débutant, et ses images.
+//! Scène d'exemple des machines (phase 209) : moulin, scie, meule, grue, vérin et horloge, bâtie par
+//! les outils MCP comme le ferait l'IA d'un débutant, et ses images.
 //!
 //! `cargo run -p client --example machines -- <dossier> [t1 t2…]` : une image par vue et par instant
-//! (s). `SE_ECRIRE=1` : récrit aussi `demos/moulin-et-grue`.
+//! (s). `SE_VUE=moulin` : une seule vue. `SE_ECRIRE=1` : récrit aussi `demos/moulin-et-grue`.
 
 use std::path::Path;
 
@@ -101,7 +101,7 @@ impl Ai<'_> {
         self.call(
             "create_entity",
             json!({"components": {"Name": "ciel", "Environment": {
-                "time_of_day": 16.0, "weather": "clear", "wind": [6.0, 1.0], "season": "summer"
+                "time_of_day": 10.5, "weather": "clear", "wind": [6.0, 1.0], "season": "summer"
             }}}),
         )?;
         self.call(
@@ -164,6 +164,10 @@ fn main() -> Result<()> {
             now += 1;
         }
         for (name, eye, look_at) in VIEWS {
+            // `SE_VUE=moulin` : cette vue seulement, pour un film image par image.
+            if std::env::var("SE_VUE").is_ok_and(|v| v != name) {
+                continue;
+            }
             let view = ScreenshotRequest {
                 width: 1600,
                 height: 900,
