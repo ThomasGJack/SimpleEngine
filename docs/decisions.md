@@ -3463,6 +3463,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Chaleur | Trois températures : surface, carcasse, air. Jugées sur l'essai au tambour ISO 28580 (KTH, diva2:1671793) | Une seule température ne peut pas dire qu'un pneu est brûlant dehors et froid dedans |
 | Aquaplanage | 63,4 √p (Horne), comme sous la pluie de la phase 194 | Une seule loi pour les deux |
 | Réseau | 104 octets de plus dans l'état de la voiture que l'on conduit, seulement sur pneus mesurés (protocole 36) | La prédiction du conducteur doit partir du même pneu que le serveur |
+| Coût | Jugé sur cent voitures qui ne se touchent pas (cas « au large » de `banc_cent_voitures`). Les anciens cas restent affichés, avec leur nombre de chocs | Sur les cercles serrés de la phase 182, les pneus mesurés tournent plus large : 388 chocs au lieu de 54. Les 24 % de plus relevés sur PC-THOMAS (sol plat, tous les cœurs) mêlent le pneu et ces chocs |
 | Image | Flanc tenu par 48 rayons que la carte graphique déplace, jusqu'à 14 m de l'œil | Le modèle n'est envoyé qu'une fois. Plus loin, l'écrasement fait à peine plus d'un pixel |
 
 **Choix sans mesure.** Roue bloquée : dix fois plus de gomme perdue par joule qu'en roulant. Répartition entre centre et bords selon la pression. Hernie : elle naît d'un choc d'au moins deux fois la charge au repos qui pince le flanc. Jante nue : adhérence de 0,3. Au-dessus de 150 °C, la gomme qui part emporte la chaleur en fumée. Place du méplat et de la hernie sur la roue, taille de la hernie à l'écran, force de la vibration.
