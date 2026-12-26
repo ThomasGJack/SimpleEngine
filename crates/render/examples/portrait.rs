@@ -1,9 +1,11 @@
 //! Phase 193 : portrait d'une tête, en temps réel et en image de référence.
 //!
 //! `cargo run --release -p se_render --example portrait -- [--tone 0..2] [--light soleil|ombre|lampe|contre-jour]
-//! [--size L H] [--samples N] [--head ovale] [--distance m] [--out dossier]`
+//! [--size L H] [--samples N] [--head ovale] [--distance m] [--hair court|long|boucle|afro|chignon|queue|herisse] [--length m]
+//! [--curl 0..1] [--beard m] [--hat] [--out dossier]`
 use anyhow::{Context, Result, bail};
 use glam::{Mat4, Vec3};
+use se_living::strands::{Cut, Style};
 use se_render::*;
 
 /// Trois teintes : mélanine et sang (`se_living::skin::tone`).
@@ -13,6 +15,19 @@ const HAIRS: [[f32; 3]; 3] = [
     [0.06, 0.032, 0.018],
     [0.012, 0.009, 0.008],
 ];
+
+fn cut_named(name: &str) -> Option<Cut> {
+    Some(match name {
+        "court" => Cut::Short,
+        "long" => Cut::Long,
+        "boucle" => Cut::Curly,
+        "afro" => Cut::Afro,
+        "chignon" => Cut::Bun,
+        "queue" => Cut::Ponytail,
+        "herisse" => Cut::Spiky,
+        _ => return None,
+    })
+}
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -24,6 +39,9 @@ fn main() -> Result<()> {
     let (mut head, mut distance, mut turn, mut aim) =
         ("ovale".to_owned(), 0.8f32, 25.0f32, 1.62f32);
     let mut quality = Quality::High;
+    let (mut cut, mut length, mut curl, mut beard) = (None, 0.05f32, 0.0f32, 0.0f32);
+    let mut hat = false;
+    let mut frames = 12;
     let mut side = 0.0f32;
     let mut weights: Vec<(String, f32)> = Vec::new();
     while let Some(a) = args.next() {
@@ -46,6 +64,12 @@ fn main() -> Result<()> {
                     _ => Quality::High,
                 }
             }
+            "--hair" => cut = cut_named(&next()?),
+            "--length" => length = next()?.parse()?,
+            "--curl" => curl = next()?.parse()?,
+            "--beard" => beard = next()?.parse()?,
+            "--frames" => frames = next()?.parse()?,
+            "--hat" => hat = true,
             "--side" => side = next()?.parse()?,
             "--aim" => aim = next()?.parse()?,
             "--morph" => weights.push((next()?, next()?.parse()?)),
@@ -70,14 +94,40 @@ fn main() -> Result<()> {
                     .map_or(0.0, |(_, v)| *v)
             })
             .collect();
-        ids.push(r.load_model(&data.frozen(&[], &w))?);
+        let still = data.frozen(&[], &w);
+        ids.push(r.load_model(&still)?);
+        let beards = (beard > 0.0).then_some((Cut::Beard, beard));
+        for (cut, length) in cut.map(|c| (c, length)).into_iter().chain(beards) {
+            let style = Style {
+                cut,
+                length,
+                curl: if cut == Cut::Beard { 0.15 } else { curl },
+                density: 0.6,
+                hat,
+                seed: 4,
+            };
+            let start = std::time::Instant::now();
+            if let Some(hair) = HairModel::new(&still, &style, true, false) {
+                println!(
+                    "{cut:?} : {} triangles, {:.1} Mo, {:.0} ms",
+                    hair.model.triangle_count(),
+                    hair.bytes() as f32 / 1e6,
+                    start.elapsed().as_secs_f32() * 1e3
+                );
+                ids.push(r.load_part_model(&hair.model, hair.levels)?);
+            }
+        }
     }
     for tone in tones {
         let (melanin, blood) = TONES[tone.min(2)];
         let [red, green, blue] = se_living::skin::tone(melanin, blood);
-        let looks = [LivingLook::default()
-            .with_skin([red, green, blue])
-            .with_hair(HAIRS[tone.min(2)])];
+        let looks = [LivingLook {
+            rooted: if cut.is_some() { 1.0 } else { 0.0 },
+            shaved: if beard > 0.0 { 1.0 } else { 0.0 },
+            ..LivingLook::default()
+                .with_skin([red, green, blue])
+                .with_hair(HAIRS[tone.min(2)])
+        }];
         let instances: Vec<ModelInstance> = ids
             .iter()
             .map(|id| {
@@ -122,6 +172,12 @@ fn main() -> Result<()> {
             let start = std::time::Instant::now();
             let name = format!("{out}/{light}-{tone}");
             if samples == 0 {
+                // Le lissage dans le temps rassemble plusieurs images, comme en jeu.
+                frame.continuous = true;
+                for k in 1..frames {
+                    frame.time = k as f32 / 60.0;
+                    r.render_3d(&frame)?;
+                }
                 std::fs::write(format!("{name}-reel.png"), r.render_3d(&frame)?.to_png()?)?;
                 println!("{light} {tone} ({:.1} s)", start.elapsed().as_secs_f32());
                 continue;

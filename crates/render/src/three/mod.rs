@@ -39,6 +39,7 @@ mod effects;
 mod frozen;
 mod furniture;
 mod gltf_material;
+mod hair_model;
 mod hlod;
 mod ies;
 mod keyed;
@@ -103,6 +104,7 @@ pub use effects::{
     StyleMode, StyleSettings,
 };
 pub use furniture::FURNITURE;
+pub use hair_model::{HAIR_BONES, HairModel, skull};
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use ies::{IesError, LightProfile, PROFILE_ROWS, PROFILE_STEPS};
 pub use lamp::{

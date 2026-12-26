@@ -99,6 +99,8 @@ pub struct LivingLook {
     pub around: f32,
     /// Cheveux traversés par mètre d'épaisseur de chevelure.
     pub fibers: f32,
+    /// Racines des cheveux vues entre les mèches (0 : crâne nu, 1 : chevelure).
+    pub rooted: f32,
 }
 
 impl Default for LivingLook {
@@ -132,6 +134,7 @@ impl Default for LivingLook {
             tilt: fiber.tilt,
             around: fiber.around,
             fibers: 400.0,
+            rooted: 0.0,
         }
     }
 }
@@ -182,7 +185,12 @@ impl LivingLook {
             [self.wetness, self.whiteness, self.bloodshot, self.liner],
             with(self.irises[0], self.blush),
             with(self.absorption, self.highlight.max(0.02)),
-            [self.tilt, self.around.clamp(0.05, 1.0), self.fibers, 0.0],
+            [
+                self.tilt,
+                self.around.clamp(0.05, 1.0),
+                self.fibers,
+                self.rooted,
+            ],
         ]
     }
 

@@ -287,6 +287,25 @@ impl OffscreenRenderer {
         }
     }
 
+    /// Charge un modèle avec ses niveaux de détail déjà faits (chevelure, pièce découpée).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::load_part_model`].
+    pub fn load_part_model(
+        &mut self,
+        model: &ModelData,
+        levels: Vec<crate::LodLevel>,
+    ) -> Result<ModelId, RenderError> {
+        self.renderer_3d()?;
+        let Some(three) = self.three.as_mut() else {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: "rendu 3D indisponible".to_owned(),
+            });
+        };
+        three.load_part_model(&self.gpu, model, levels, None)
+    }
+
     /// Dessine le contenu d'un panneau placé dans la scène (phase 144).
     ///
     /// # Errors

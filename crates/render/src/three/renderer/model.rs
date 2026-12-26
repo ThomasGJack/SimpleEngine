@@ -261,6 +261,17 @@ pub(super) fn mesh_buffers(device: &wgpu::Device, mesh: &MeshData, rays: bool) -
     )
 }
 
+/// Os et poids des sommets, numérotés à partir de `first` ; `None` : maillage sans os.
+fn skin_buffer(device: &wgpu::Device, skin: &[SkinVertex], first: u32) -> Option<wgpu::Buffer> {
+    (!skin.is_empty()).then(|| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.mesh_skin"),
+            contents: bytemuck::cast_slice(&flesh_cache::numbered(skin, first)),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
+        })
+    })
+}
+
 /// Tangentes et couleurs des sommets d'une matière à cartes.
 fn detail_buffer(device: &wgpu::Device, mesh: &MeshData) -> Option<wgpu::Buffer> {
     // Autant d'entrées que de sommets, sinon le GPU lirait au-delà.
@@ -1003,13 +1014,7 @@ impl Renderer3d {
             let first = skinned;
             skinned += mesh.skin.len() as u32;
             meshes.push(GpuMesh {
-                skin: (!mesh.skin.is_empty()).then(|| {
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("se_render.mesh_skin"),
-                        contents: bytemuck::cast_slice(&flesh_cache::numbered(&mesh.skin, first)),
-                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
-                    })
-                }),
+                skin: skin_buffer(device, &mesh.skin, first),
                 morph,
                 ..surfaces.mesh(device, model, mesh, buffers)
             });
@@ -1243,7 +1248,10 @@ impl Renderer3d {
                                 wgpu::BufferUsages::INDEX,
                             ),
                         );
-                        surfaces.mesh(device, model, mesh, buffers)
+                        GpuMesh {
+                            skin: skin_buffer(device, &mesh.skin, 0),
+                            ..surfaces.mesh(device, model, mesh, buffers)
+                        }
                     })
                     .collect(),
                 error: level.error,

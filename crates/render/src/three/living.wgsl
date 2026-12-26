@@ -145,6 +145,9 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     let beard = living_row(6u);
     let shaved = beard.w * clamp(-masks.w, 0.0, 1.0);
     color = mix(color, beard.rgb * 0.5 + 0.02, 0.45 * shaved);
+    // Entre les mèches, on voit leurs racines plus que la peau du crâne.
+    let covered = living_row(11u).w * smoothstep(0.0, 1.0, masks.w);
+    color = mix(color, sqrt(color * beard.rgb) * 0.55, 0.6 * covered);
     // Dans la bouche : muqueuse rouge et mouillée.
     color = mix(color, tint * pow(flush.rgb, vec3<f32>(3.0)) * 0.6, mouth);
 
