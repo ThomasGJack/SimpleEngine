@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 220**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 221**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 3 | 7 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 0 | 4 |
+| Aides pour les débutants | 1 | 0 | 5 |
 
 **En cours**
 
@@ -1798,6 +1798,24 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un clic, puis une liste en français simple, du plus grave au moins grave, avec « me montrer » et « corriger » ;
   - par MCP, « joue à mon jeu et dis-moi ce qui ne va pas » rend le rapport, les preuves et la carte.
 
+### [ ] Phase 220 — Capture d'écran en un clic dans l'éditeur
+- **Vague :** feuille de route 3 (à venir ; sans dépendance)
+- **Pourquoi :** montrer son jeu demande aujourd'hui l'outil de capture du système, qui prend aussi les panneaux de l'éditeur. Seule une IA branchée au moteur obtient une image propre de la scène.
+- **Référence :** l'image rendue à l'écran au même instant.
+- **Déjà là, à réutiliser :** rendu hors écran de `crates/client/src/capture.rs`, qui sert à l'outil MCP `screenshot` ; mode photo (164) ; registre des actions et des raccourcis de l'éditeur (`actions.rs`).
+- **Ce qui manque :** un bouton et un raccourci pour la personne, dans la scène et pendant l'essai du jeu.
+- **Livrables :** un bouton « Capture d'écran » sur la vue et un raccourci modifiable, qui enregistrent un PNG.
+  - **depuis la scène :** la vue telle qu'on la voit, sans grille, poignées ni panneaux ; une case les garde ;
+  - **pendant l'essai :** l'image du jeu avec son interface, sans mettre la partie en pause ni lâcher la souris ;
+  - **taille :** celle de la vue, 1080p ou 4K ;
+  - **après :** un message court montre l'image, avec « ouvrir le dossier » et « copier » ; les fichiers vont dans `captures/` du projet, avec la date, et n'entrent pas dans le jeu exporté.
+- **Références que le mainteneur peut fournir :** aucune.
+- **Validé si :**
+  - la capture d'une scène fixe est la même image que la vue, au pixel près et à la même taille ;
+  - une capture 4K pendant l'essai ne retient pas la partie plus de 100 ms sur le PC fixe, et aucun tick n'est perdu ;
+  - le bouton se trouve sans aide, et marche dans un projet 2D comme 3D ;
+  - par MCP, « prends une capture du jeu » range le même fichier au même endroit et rend l'image.
+
 ## Bloc BD — Un cœur à nous
 
 ### [ ] Phase 218 — Notre propre ECS, à partir de Bevy
@@ -1841,7 +1859,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
-| En parallèle, à tout moment | 180, 214, 215, 216, 217 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
 
 ## Références que le mainteneur peut encore fournir
 
