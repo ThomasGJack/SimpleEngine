@@ -649,6 +649,9 @@ impl Row {
     #[must_use]
     pub fn complaint(&self) -> String {
         match (self.status, self.used, &self.change) {
+            (Status::Outside, Some(used), _) if used < 1.1 => {
+                format!("écart à {} de la tolérance", share(used))
+            }
             (Status::Outside, Some(used), _) => {
                 format!("écart de {} fois la tolérance", number(used))
             }
@@ -702,6 +705,18 @@ impl Report {
     }
 }
 
+/// Part de la tolérance en pour cent. Un dépassement très faible garde deux
+/// décimales : arrondi à « 100 % », il aurait l'air juste.
+#[must_use]
+pub(crate) fn share(used: f64) -> String {
+    if used > 1.0 && used < 1.01 {
+        let percent = (used * 10_000.0).ceil() / 100.0;
+        format!("{percent:.2} %").replace('.', ",")
+    } else {
+        format!("{} %", number(used * 100.0))
+    }
+}
+
 /// Nombre court, à trois chiffres utiles.
 #[must_use]
 pub(crate) fn number(v: f64) -> String {
@@ -718,4 +733,18 @@ pub(crate) fn number(v: f64) -> String {
         text
     };
     text.replace('.', ",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::share;
+
+    #[test]
+    fn a_tiny_overshoot_never_reads_as_the_limit() {
+        assert_eq!(share(0.995), "99,5 %");
+        assert_eq!(share(1.0), "100 %");
+        assert_eq!(share(1.000_001), "100,01 %");
+        assert_eq!(share(1.002_76), "100,28 %");
+        assert_eq!(share(2.41), "241 %");
+    }
 }

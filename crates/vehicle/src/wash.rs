@@ -12,6 +12,7 @@ use crate::ground::Ground;
 use crate::machine::{Built, Core, Element};
 use crate::params::VehicleParams;
 use crate::physics::GRAVITY;
+use crate::solid::kept;
 use crate::state::{FLAG_GROUNDED, VehicleState};
 
 /// Souffle des rotors porteurs de `built`, posé en `at`, allant à `speed` (m/s).
@@ -74,32 +75,34 @@ fn carried(built: &Built, state: &VehicleState) -> f32 {
 /// comme en vol dès qu'il a quitté le sol ; `speed` donne alors sa vitesse.
 pub fn update_washes(world: &mut World, speed: impl Fn(se_ecs::entity::Entity) -> f32) {
     let mut washes = Vec::new();
-    let mut query = world.query::<(
+    type Flyer = (
         se_ecs::entity::Entity,
-        &Vehicle,
-        &Transform3d,
-        Option<&VehicleState>,
-    )>();
-    for (entity, vehicle, t, state) in query.iter(world) {
-        let VehicleParams::Built(built) = &vehicle.params else {
-            continue;
-        };
-        if !built.flies() {
-            continue;
-        }
-        let (speed, share) = match state {
-            Some(s) => (s.velocity.length(), carried(built, s)),
-            None => {
-                let ground = crate::WorldGround::new(world, Some(entity));
-                let p = t.translation;
-                let above = p.y - ground.height_from(p.x, p.z, p.y) - built.rest();
-                (speed(entity), (above / 0.5).clamp(0.0, 1.0))
+        &'static Vehicle,
+        &'static Transform3d,
+        Option<&'static VehicleState>,
+    );
+    kept::<Flyer, (), _>(world, |query, world| {
+        for (entity, vehicle, t, state) in query.iter(world) {
+            let VehicleParams::Built(built) = &vehicle.params else {
+                continue;
+            };
+            if !built.flies() {
+                continue;
             }
-        };
-        if share > 0.01 {
-            washes.extend(rotor_washes(built, t, speed, share));
+            let (speed, share) = match state {
+                Some(s) => (s.velocity.length(), carried(built, s)),
+                None => {
+                    let ground = crate::WorldGround::new(world, Some(entity));
+                    let p = t.translation;
+                    let above = p.y - ground.height_from(p.x, p.z, p.y) - built.rest();
+                    (speed(entity), (above / 0.5).clamp(0.0, 1.0))
+                }
+            };
+            if share > 0.01 {
+                washes.extend(rotor_washes(built, t, speed, share));
+            }
         }
-    }
+    });
     // Même ordre partout, quel que soit celui des entités.
     washes.sort_by(|a, b| {
         a.position

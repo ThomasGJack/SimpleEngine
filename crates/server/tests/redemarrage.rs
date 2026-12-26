@@ -74,6 +74,7 @@ fn every_kind_of_object_survives_a_restart() {
             "RealMaterial" => json!({"material": "oak"}),
             "ReverbZone" => json!({"size": [8.0, 4.0, 8.0], "preset": "hall"}),
             "Rubble" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
+            "Rope" => json!({"to_anchor": [2.0, 0.0, 0.0], "length": 2.5}),
             "Script" => json!({"path": "absent.luau"}),
             "SoftBody" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
             "Sprite" => json!({"image": "sprites/arbre.png"}),

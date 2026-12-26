@@ -9,6 +9,8 @@
 use std::f32::consts::{PI, TAU};
 
 use super::design::{EngineSound, MAX_CYLINDERS};
+use super::drive::TyreGround;
+use super::tyres::{TYRES, TyreNoise, Tyres};
 
 /// Échantillons entre deux mises à jour des réglages.
 const STEP: usize = 32;
@@ -37,10 +39,12 @@ pub struct MotorState {
     pub load: f32,
     /// Vitesse (m/s).
     pub speed: f32,
-    /// Glissement des pneus (0 à 1).
-    pub slip: f32,
-    /// Terre ou gravier sous les pneus (0 à 1).
-    pub loose: f32,
+    /// Ce que fait chaque pneu.
+    pub tyres: [TyreNoise; TYRES],
+    /// Volume des pneus qui glissent (0 à 2).
+    pub tyre_volume: f32,
+    /// Sol sur lequel la voiture roule.
+    pub ground: TyreGround,
     /// Eau sur la route (0 à 1).
     pub wet: f32,
     /// Part des roues au sol.
@@ -58,8 +62,9 @@ impl Default for MotorState {
             rpm: 850.0,
             load: 0.0,
             speed: 0.0,
-            slip: 0.0,
-            loose: 0.0,
+            tyres: [TyreNoise::default(); TYRES],
+            tyre_volume: 1.0,
+            ground: TyreGround::Asphalt,
             wet: 0.0,
             contact: 1.0,
             inside: 0.0,
@@ -70,10 +75,10 @@ impl Default for MotorState {
 
 /// Hasard rapide.
 #[derive(Clone)]
-struct Noise(u32);
+pub(super) struct Noise(u32);
 
 impl Noise {
-    fn next(&mut self) -> f32 {
+    pub(super) fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -83,31 +88,31 @@ impl Noise {
 
 /// Filtre passe-bas du premier ordre.
 #[derive(Clone, Copy, Default)]
-struct Low {
+pub(super) struct Low {
     k: f32,
     y: f32,
 }
 
 impl Low {
-    fn at(hz: f32, rate: f32) -> Self {
+    pub(super) fn at(hz: f32, rate: f32) -> Self {
         let mut f = Self::default();
         f.tune(hz, rate);
         f
     }
 
-    fn tune(&mut self, hz: f32, rate: f32) {
+    pub(super) fn tune(&mut self, hz: f32, rate: f32) {
         self.k = 1.0 - (-TAU * hz.min(rate * 0.45) / rate).exp();
     }
 
     #[inline]
-    fn run(&mut self, x: f32) -> f32 {
+    pub(super) fn run(&mut self, x: f32) -> f32 {
         self.y += (x - self.y) * self.k;
         self.y
     }
 
     /// Deux filtres à la suite.
     #[inline]
-    fn twice(pair: &mut [Self; 2], x: f32) -> f32 {
+    pub(super) fn twice(pair: &mut [Self; 2], x: f32) -> f32 {
         let y = pair[0].run(x);
         pair[1].run(y)
     }
@@ -115,7 +120,7 @@ impl Low {
 
 /// Résonance : passe-bande dont le sommet vaut 1.
 #[derive(Clone, Copy, Default)]
-struct Ring {
+pub(super) struct Ring {
     g: f32,
     a1: f32,
     a2: f32,
@@ -124,13 +129,13 @@ struct Ring {
 }
 
 impl Ring {
-    fn at(hz: f32, q: f32, rate: f32) -> Self {
+    pub(super) fn at(hz: f32, q: f32, rate: f32) -> Self {
         let mut f = Self::default();
         f.tune(hz, q, rate);
         f
     }
 
-    fn tune(&mut self, hz: f32, q: f32, rate: f32) {
+    pub(super) fn tune(&mut self, hz: f32, q: f32, rate: f32) {
         let w = TAU * hz.min(rate * 0.45) / rate;
         let alpha = w.sin() / (2.0 * q);
         let a0 = 1.0 + alpha;
@@ -140,7 +145,7 @@ impl Ring {
     }
 
     #[inline]
-    fn run(&mut self, x: f32) -> f32 {
+    pub(super) fn run(&mut self, x: f32) -> f32 {
         let y = self.g * (x - self.x[1]) - self.a1 * self.y[0] - self.a2 * self.y[1];
         self.x = [x, self.x[0]];
         self.y = [y, self.y[0]];
@@ -209,7 +214,7 @@ struct Live {
     load: f32,
     on: f32,
     speed: f32,
-    slip: f32,
+    /// Sol meuble sous la voiture (0 à 1).
     loose: f32,
     wet: f32,
     contact: f32,
@@ -224,7 +229,6 @@ struct Phases {
     turbo: f32,
     flutter: f32,
     electric: [f32; 4],
-    squeal: [f32; 3],
 }
 
 /// Un moteur, prêt à être calculé.
@@ -264,9 +268,7 @@ pub struct Synth {
     pops: f32,
     roll: Ring,
     rumble: Low,
-    squeal: [f32; 3],
-    squeal_wander: [Low; 3],
-    gravel: f32,
+    tyres: Box<Tyres>,
     wind: [Low; 2],
     gust: Low,
     lope: Low,
@@ -292,8 +294,6 @@ struct Mix {
     roll: f32,
     hum: f32,
     spray: f32,
-    squeal: f32,
-    scrub: f32,
     wind: f32,
     behind: f32,
     ahead: f32,
@@ -396,9 +396,7 @@ impl Synth {
             pops: 0.0,
             roll: Ring::default(),
             rumble: Low::default(),
-            squeal: [0.0; 3],
-            squeal_wander: [Low::default(); 3],
-            gravel: 0.0,
+            tyres: Box::new(Tyres::new()),
             wind: [Low::default(); 2],
             gust: Low::default(),
             lope: Low::default(),
@@ -445,7 +443,7 @@ impl Synth {
         self.turbo_low = Low::at(4500.0, rate);
         self.roll = Ring::at(950.0, 0.7, rate);
         self.rumble = Low::at(130.0, rate);
-        self.squeal_wander = [Low::at(7.0, rate), Low::at(9.0, rate), Low::at(11.0, rate)];
+        self.tyres.set_rate(rate);
         self.wind = [Low::at(650.0, rate), Low::at(260.0, rate)];
         self.gust = Low::at(1.2, rate);
         self.lope = Low::at(2.5, rate);
@@ -466,8 +464,14 @@ impl Synth {
             rpm: within(state.rpm, 0.0, self.design.redline_rpm * 1.1),
             load: within(state.load, 0.0, 1.0),
             speed: within(state.speed.abs(), 0.0, 200.0),
-            slip: within(state.slip, 0.0, 1.0),
-            loose: within(state.loose, 0.0, 1.0),
+            tyres: state.tyres.map(|t| TyreNoise {
+                slide: within(t.slide.abs(), 0.0, 100.0),
+                load: within(t.load, 0.0, 6.0),
+                loose: within(t.loose, 0.0, 1.0),
+                ground: t.ground,
+            }),
+            tyre_volume: within(state.tyre_volume, 0.0, 2.0),
+            ground: state.ground,
             wet: within(state.wet, 0.0, 1.0),
             contact: within(state.contact, 0.0, 1.0),
             inside: within(state.inside, 0.0, 1.0),
@@ -483,6 +487,7 @@ impl Synth {
 
     fn update(&mut self) {
         let t = self.target;
+        let loose = t.ground.looseness();
         let d = &self.design;
         let dt = STEP as f32 / self.rate;
         let rpm = if t.running {
@@ -499,8 +504,7 @@ impl Synth {
                 load: t.load,
                 on: f32::from(t.running),
                 speed: t.speed,
-                slip: 0.0,
-                loose: t.loose,
+                loose,
                 wet: t.wet,
                 contact: t.contact,
                 inside: t.inside,
@@ -516,8 +520,7 @@ impl Synth {
         l.load += (t.load - l.load) * glide(0.018);
         for (v, wanted, secs) in [
             (&mut l.speed, t.speed, 0.08),
-            (&mut l.slip, t.slip, 0.05),
-            (&mut l.loose, t.loose, 0.08),
+            (&mut l.loose, loose, 0.08),
             (&mut l.wet, t.wet, 0.3),
             (&mut l.contact, t.contact, 0.04),
             (&mut l.inside, t.inside, 0.12),
@@ -560,8 +563,7 @@ impl Synth {
         let open = 1.0 - d.muffler;
         let near = l.inside;
         let rolling = l.contact * (l.speed / 30.0).powf(1.5).min(3.0);
-        // Un pneu crie sur le dur et le sec ; sur l'eau ou la terre, il frotte.
-        let grip = (1.0 - l.loose) * (1.0 - 0.85 * l.wet);
+        self.tyres.update(&t.tyres, l.wet, dt);
         let out = 1.0 - near;
         self.now = Mix {
             turn: turning * 6.0 / self.rate,
@@ -583,8 +585,6 @@ impl Synth {
             roll: 0.07 * rolling * (1.0 + 1.4 * l.loose),
             hum: 0.4 * rolling * (0.4 + near + l.loose),
             spray: 0.10 * rolling * l.wet,
-            squeal: 0.30 * grip * l.slip.powf(1.3) * l.contact,
-            scrub: 0.5 * (1.0 - grip) * l.slip * l.contact * (l.speed / 6.0).min(1.0),
             wind: (0.05 + 0.55 * near) * (l.speed / 50.0).powf(2.4).min(4.0),
             behind: (1.0 - 0.38 * l.front * out) * (1.0 - 0.45 * near),
             ahead: (1.0 + 0.4 * l.front * out) * (1.0 + 0.1 * near),
@@ -708,24 +708,7 @@ impl Synth {
         // Pneus et vent : ils restent quand le moteur s'arrête.
         let mut road = self.roll.run(hiss) * m.roll + self.rumble.run(hiss) * m.hum;
         road += hiss * m.spray;
-        if m.squeal > 1e-4 {
-            for (i, (hz, share)) in [(790.0, 0.5), (1010.0, 0.4), (1270.0, 0.25)]
-                .into_iter()
-                .enumerate()
-            {
-                // La gomme colle et décroche : la note tremble et n'est pas pure.
-                let drift = self.squeal_wander[i].run(self.noise.next() * 9.0);
-                let step = hz * (1.0 + 0.10 * drift + 0.12 * self.live.slip) / self.rate;
-                let s = wave(advance(&mut self.phases.squeal[i], step) + 0.12 * self.squeal[i]);
-                self.squeal[i] = s;
-                road += m.squeal * share * (s + 0.25 * s * hiss) * (1.0 + 0.5 * drift);
-            }
-        }
-        if m.scrub > 1e-4 {
-            // Cailloux et terre arrachés.
-            self.gravel = 0.93 * self.gravel + 0.07 * hiss * f32::from(hiss.abs() > 0.6) * 4.0;
-            road += m.scrub * (self.gravel + 0.12 * hiss);
-        }
+        road += self.tyres.sample(&mut self.noise) * self.target.tyre_volume;
         let gust = 1.0 + 9.0 * self.gust.run(hiss);
         let air = Low::twice(&mut self.wind, hiss) * m.wind * gust * 6.0;
 

@@ -43,11 +43,7 @@ pub struct Updraft {
     pub water: f32,
 }
 
-/// Pression de vapeur saturante (hPa) à `celsius` (Bolton, 1980).
-#[must_use]
-pub fn saturation_pressure(celsius: f32) -> f32 {
-    6.112 * (17.67 * celsius / (celsius + 243.5)).exp()
-}
+pub use se_ecs::saturation_pressure;
 
 /// Vapeur que l'air peut porter (kg par kg) à `kelvin` sous `pressure` hPa.
 fn saturation_mixing_ratio(kelvin: f32, pressure: f32) -> f32 {
@@ -167,6 +163,21 @@ impl Air {
     }
 }
 
+/// Buée (0 à 1) sur la face intérieure d'une vitre, quand il fait `outside` °C et `humidity`
+/// dehors. Dedans il fait 21 °C ; l'air y est humide des vêtements mouillés quand il pleut. La
+/// vitre simple prend aux trois quarts la température du dehors : elle s'embue si elle passe sous
+/// le point de rosée de la pièce (formule de Magnus).
+#[must_use]
+pub fn window_mist(outside: f32, humidity: f32, rain: f32) -> f32 {
+    const INSIDE: f32 = 21.0;
+    let soaked = 0.3 * (rain / 2.0).clamp(0.0, 1.0);
+    let damp = (0.25 + 0.2 * humidity.clamp(0.0, 1.0) + soaked).clamp(0.05, 1.0);
+    let g = damp.ln() + 17.62 * INSIDE / (243.12 + INSIDE);
+    let dew = 243.12 * g / (17.62 - g);
+    let pane = INSIDE + 0.75 * (outside - INSIDE);
+    ((dew - pane) / 8.0).clamp(0.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +228,13 @@ mod tests {
     fn sound_travels_at_its_speed() {
         assert!((speed_of_sound(20.0) - 343.2).abs() < 0.3);
         assert!((speed_of_sound(0.0) - 331.3).abs() < 0.01);
+    }
+
+    #[test]
+    fn windows_mist_up_when_it_is_cold_and_wet() {
+        assert_eq!(window_mist(20.0, 0.6, 10.0), 0.0);
+        assert_eq!(window_mist(12.0, 0.6, 0.0), 0.0);
+        assert!(window_mist(5.0, 0.9, 10.0) > 0.5);
+        assert!(window_mist(5.0, 0.9, 0.0) < window_mist(5.0, 0.9, 10.0));
     }
 }

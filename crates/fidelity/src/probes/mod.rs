@@ -5,6 +5,8 @@ mod gait;
 mod lab;
 mod liquid;
 mod physics;
+mod rain;
+mod rope;
 mod scene;
 mod sound;
 mod trials;
@@ -17,6 +19,8 @@ pub use gait::Gait;
 pub use lab::Lab;
 pub use liquid::Liquids;
 pub use physics::Physics;
+pub use rain::Rain;
+pub use rope::Ropes;
 pub use scene::{Install, Scenes};
 pub use sound::Sounds;
 pub use trials::Trials;
@@ -38,7 +42,9 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(SoftDetail),
         Box::new(Vehicles),
         Box::new(Liquids),
+        Box::new(Ropes),
         Box::new(Sounds),
+        Box::new(Rain),
         Box::new(Gait),
         Box::new(Scenes::default()),
     ]

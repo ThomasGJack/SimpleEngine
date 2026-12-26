@@ -202,7 +202,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_tick_profile",
-            description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
+            description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `ecs_ms` et `ecs_share` : temps et part de l'ECS autour des systèmes (lancement, conditions, commandes ; le parcours des objets reste compté dans les étapes). `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
             schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
             hints: ToolHints::READ,
@@ -426,11 +426,13 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::matter::defs());
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());
+    defs.extend(crate::rain::defs());
     defs.extend(crate::heavens::defs());
     defs.extend(crate::liquid::defs());
     defs.extend(crate::gas::defs());
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
+    defs.extend(crate::ropes::defs());
     defs.extend(crate::destruction::defs());
     defs.extend(crate::lab::defs());
     defs.extend(crate::detail::defs());
@@ -452,6 +454,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::creator::defs());
     // Phase 147 : jeu sur téléphone.
     defs.extend(crate::mobile::defs());
+    // Phase 180 : écran de chargement.
+    defs.extend(crate::loading::defs());
     // Phase 86 : Greffe, les mods.
     defs.extend(crate::mods::defs());
     defs.extend(crate::mod_tools::defs());

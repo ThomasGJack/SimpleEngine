@@ -250,6 +250,8 @@ impl GameServer {
             &mut engine,
             se_physics::Physics3dConfig::default(),
         );
+        // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
+        se_rope::install_ropes(&mut engine);
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
@@ -378,6 +380,9 @@ impl GameServer {
         for name in se_space::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
+        // Les clients placent un vaisseau d'après sa trajectoire : en retard, il resterait au sol
+        // puis sauterait de plusieurs mètres au décollage.
+        replication.add_prompt("SpaceTrack", &engine.registry)?;
         for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }

@@ -120,6 +120,19 @@ pub enum NodeType {
     Radial,
 }
 
+/// Place d'une image dans son cadre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Fit {
+    /// Étirée aux dimensions du cadre.
+    #[default]
+    Stretch,
+    /// Entière et sans déformation, centrée dans le cadre.
+    Contain,
+    /// Remplit le cadre sans déformation ; ce qui dépasse est coupé.
+    Cover,
+}
+
 /// Nœud d'un écran. Tous les champs sont facultatifs sauf `type`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields, default)]
@@ -220,6 +233,10 @@ pub struct Node {
     /// Chemin d'une image (relatif aux assets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Place d'une image dans son cadre : étirée (absent), `contain` (entière, sans la
+    /// déformer) ou `cover` (remplit le cadre, ce qui dépasse est coupé).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fit: Option<Fit>,
     /// Entité au centre d'une carte (par son nom) ; absent : le joueur, sinon la caméra.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub follow: Option<String>,
@@ -877,6 +894,25 @@ impl Builder<'_> {
         })
     }
 
+    /// Dimensions en pourcentage et position absolue d'une barre ou d'une image, dont la taille
+    /// est sinon un nombre.
+    fn percent_size(&mut self, w: WidgetId, node: &Node) {
+        let mut layout = self.ui.layout_of(w);
+        let own = node.layout();
+        if matches!(node.width, Some(Value::String(_))) {
+            layout.size.width = own.size.width;
+            layout.flex_grow = 0.0;
+        }
+        if matches!(node.height, Some(Value::String(_))) {
+            layout.size.height = own.size.height;
+        }
+        if node.absolute {
+            layout.position = own.position;
+            layout.inset = own.inset;
+        }
+        self.ui.set_layout(w, layout);
+    }
+
     fn keyed(&mut self, w: WidgetId, node: &Node) {
         if let Some(alt) = self.translated(node.alt.as_ref()) {
             self.ui.set_alt(w, alt);
@@ -1082,14 +1118,16 @@ impl Builder<'_> {
                 let width = px(node.width.as_ref()).unwrap_or(0.0);
                 let height = px(node.height.as_ref()).unwrap_or(10.0);
                 let v = node.value.as_ref().and_then(Value::as_f64).unwrap_or(0.0);
-                self.ui.value_bar(
+                let bar = self.ui.value_bar(
                     parent,
                     v,
                     node.max.unwrap_or(100.0),
                     color,
                     glam::Vec2::new(width, height),
                     node.hint.as_deref() == Some("value"),
-                )
+                );
+                self.percent_size(bar, node);
+                bar
             }
             NodeType::Gauge => {
                 let color = self.color(node.color.as_ref(), t.accent)?;
@@ -1173,8 +1211,11 @@ impl Builder<'_> {
                     node.width.as_ref().and_then(Value::as_f64).unwrap_or(64.0) as f32,
                     node.height.as_ref().and_then(Value::as_f64).unwrap_or(64.0) as f32,
                 );
-                self.ui
-                    .image(parent, node.path.clone().unwrap_or_default(), size)
+                let path = node.path.clone().unwrap_or_default();
+                let image = self.ui.image(parent, path, size);
+                self.ui.set_fit(image, node.fit.unwrap_or_default());
+                self.percent_size(image, node);
+                image
             }
             NodeType::Setting => {
                 let mut layout = Style {

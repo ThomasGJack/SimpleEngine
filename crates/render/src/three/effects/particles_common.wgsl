@@ -26,6 +26,8 @@ struct Emitter {
     // Éclairée par la scène, traînée (s), fondu près du décor (m) ; w : déplacement en Z
     // de l'origine de l'image.
     look: vec4<f32>,
+    // xyz : chemin de l'émetteur depuis l'image d'avant, vu de sa place.
+    trail: vec4<f32>,
 };
 
 struct Particle {

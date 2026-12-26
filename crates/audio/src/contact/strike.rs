@@ -42,6 +42,10 @@ pub struct Thud {
     pub speed: f32,
 }
 
+/// Coup d'air calculé au plus (s) : au-delà, la poussée est trop lente pour s'entendre. Sans
+/// cette borne, un objet au poids absurde figeait la partie pendant dix secondes.
+const LONGEST_THUD: f32 = 2.0;
+
 impl Thud {
     /// Pression à 1 m, échantillon par échantillon, pour un choc de `contact` secondes.
     ///
@@ -56,7 +60,7 @@ impl Thud {
         let k = 2.0 * rate * cross;
         let (k2, all) = (k * k, 2.0 + 2.0 * k + k * k);
         let (g, a1, a2) = (k2 / all, 2.0 * (2.0 - k2) / all, (2.0 - 2.0 * k + k2) / all);
-        let secs = contact + 12.0 * cross;
+        let secs = (contact + 12.0 * cross).min(LONGEST_THUD);
         let mut x = [0.0_f32; 2];
         let mut y = [0.0_f32; 2];
         (0..(secs * rate) as usize + 2).map(move |i| {

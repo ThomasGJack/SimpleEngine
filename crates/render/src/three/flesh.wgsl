@@ -12,6 +12,32 @@ struct Fleshed {
 // Bits de poids fort de `start` (`FleshLook`).
 const FLESH_STRAIN: u32 = 0x80000000u;
 const FLESH_HIDDEN: u32 = 0x40000000u;
+// Peau déjà calculée pour toute l'image par `flesh_cache.wgsl` : `start` est la colonne de `joints`
+// où se trouve son premier sommet.
+const FLESH_READY: u32 = 0x20000000u;
+const FLESH_MARKS: u32 = 0xe0000000u;
+
+// Rangés dans les bits hauts des deux premiers os d'un sommet (`skin_bytes`) : son numéro dans le
+// modèle.
+fn flesh_number(ids: vec4<u32>) -> u32 {
+    return (ids.x >> 16u) | (ids.y & 0xffff0000u);
+}
+
+fn flesh_bones(ids: vec4<u32>) -> vec4<u32> {
+    return ids & vec4<u32>(0xffffu);
+}
+
+// Direction rangée sur deux entiers de 16 bits (octaèdre).
+fn flesh_direction(packed: u32) -> vec3<f32> {
+    let e = unpack2x16snorm(packed);
+    let z = 1.0 - abs(e.x) - abs(e.y);
+    let fold = max(-z, 0.0);
+    return normalize(vec3<f32>(e.x - select(-fold, fold, e.x >= 0.0), e.y - select(-fold, fold, e.y >= 0.0), z));
+}
+
+fn flesh_ready(packed: vec4<f32>) -> Fleshed {
+    return Fleshed(packed.xyz, flesh_direction(bitcast<u32>(packed.w)), -1.0);
+}
 
 // Couleur linéaire de la carte de déformation : du bleu (0) au rouge (35 mm).
 fn strain_color(strain: f32) -> vec3<f32> {
@@ -36,19 +62,24 @@ fn flesh_fade(k: u32, along: f32) -> f32 {
     return clamp((0.40 - abs(along - 0.15 - 0.35 * f32(k))) / 0.10, 0.0, 1.0);
 }
 
-// `position`, `normal` : sommet au repos ; `skinned` : le même placé par les os ; `turned` :
+// `position`, `normal` : sommet au repos ; `ids_and_number` : ses os, et son numéro ; `skinned` : le même placé par les os ; `turned` :
 // sa normale.
-fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids: vec4<u32>, weights: vec4<f32>, skinned: vec3<f32>, turned: vec3<f32>) -> Fleshed {
+fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids_and_number: vec4<u32>, weights: vec4<f32>, skinned: vec3<f32>, turned: vec3<f32>) -> Fleshed {
     var out = Fleshed(skinned, turned, -1.0);
     if place == 0u {
         return out;
+    }
+    if (place & FLESH_READY) != 0u {
+        let at = (place & ~FLESH_MARKS) + flesh_number(ids_and_number);
+        return flesh_ready(joints[at / 4u][at % 4u]);
     }
     if (place & FLESH_HIDDEN) != 0u {
         // Tous les sommets au même point : rien à dessiner.
         out.position = vec3<f32>(0.0);
         return out;
     }
-    let start = place & ~(FLESH_STRAIN | FLESH_HIDDEN);
+    let ids = flesh_bones(ids_and_number);
+    let start = place & ~FLESH_MARKS;
     var shift = vec3<f32>(0.0);
     var tilt = vec3<f32>(0.0);
     var along = vec4<f32>(0.0);

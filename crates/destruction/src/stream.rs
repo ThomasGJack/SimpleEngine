@@ -38,7 +38,7 @@ const RESERVE: f32 = 1.0;
 /// Octets par seconde tolérés en plus des deux budgets : voix, sons, messages.
 const BESIDES: f32 = 2048.0;
 /// Hausse attendue du débit des entités pendant une cassure (mesurée : 6,5 puis 9,7 Ko/s).
-const GROWTH: f32 = 0.5;
+const GROWTH: f32 = 0.6;
 /// Part de la réserve que les corrections en vol laissent aux annonces d'une cassure.
 const KEPT: f32 = 0.25;
 /// Octets d'une trame, pour tenir dans un paquet.
@@ -295,7 +295,7 @@ fn rubbles_now(
                     && stream.last.get(&key).is_some_and(|old| {
                         let k = drag.get(usize::from(s.shard)).copied().unwrap_or(0.0);
                         let air = k * s.velocity.length() * s.velocity.y;
-                        ((s.velocity.y - old.y) / dt + gravity + air).abs() > 0.5 * gravity
+                        ((s.velocity.y - old.y) / dt + gravity + air).abs() > 0.3 * gravity
                     });
                 if !s.resting {
                     speeds.insert(key, s.velocity);

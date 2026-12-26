@@ -107,8 +107,15 @@ impl Wheels {
     /// Mesure les roues de `entity` ; `None` si ce n'est pas une voiture réaliste.
     #[must_use]
     pub fn read(world: &World, entity: Entity) -> Option<Self> {
-        let vehicle = world.get::<Vehicle>(entity)?;
         let state = *world.get::<VehicleState>(entity)?;
+        Self::read_at(world, entity, &state)
+    }
+
+    /// Comme [`Self::read`], pour une voiture dans l'état `state` (prédiction en ligne).
+    #[must_use]
+    pub fn read_at(world: &World, entity: Entity, state: &VehicleState) -> Option<Self> {
+        let vehicle = world.get::<Vehicle>(entity)?;
+        let state = *state;
         let mut params = *vehicle.params.real_car()?;
         if let VehicleParams::Built(b) = &vehicle.params {
             params = b.worn_car(&params, &state.machine.health);

@@ -89,6 +89,9 @@ impl BroadPhaseBvh {
         // Colliders updated through `set_aabb` since the last update already have an
         // up-to-date tree leaf, but must still be taken into account for change-flag
         // resolution and stale-pair detection.
+        if core::mem::take(&mut self.glided) {
+            self.dedup_pending();
+        }
         for handle in self.pending_set_aabb.drain(..) {
             if colliders.contains(handle) {
                 self.updated_colliders.push(handle);

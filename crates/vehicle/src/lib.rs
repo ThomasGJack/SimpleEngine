@@ -57,10 +57,13 @@ pub mod paint;
 pub mod params;
 pub mod parked;
 pub mod physics;
+pub mod puddles;
+pub mod rain_trial;
 pub mod real;
 pub mod righting;
 pub mod road;
 pub mod seats;
+mod skid;
 pub mod solid;
 pub mod sonar;
 pub mod sound;
@@ -104,12 +107,15 @@ pub use params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
 };
 pub use physics::{GRAVITY, initial_state, resting_height, step, step_hull};
+pub use puddles::Puddles;
+pub use rain_trial::{RainMoment, RainReport, RainTrial, rain_trial};
 pub use real::{CarState, PRESETS, RealCarParams};
 pub use road::road_weather;
 pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
 };
+pub use skid::{TyreContact, TyreEffects, Tyres, refresh_tyres, update_tyres};
 pub use solid::{Recoil, WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
 pub use sound::{EngineHint, VehicleHush, engine_sound_of, update_vehicle_sounds};
 pub use state::{

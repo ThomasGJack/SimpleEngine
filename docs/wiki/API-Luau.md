@@ -28,6 +28,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [cine](#cine) : Cinématiques : objets, caméra et événements (3)
 - [trail](#trail) : Trajets à suivre (Sillage) (3)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (5)
+- [loading](#loading) : Écran de chargement et étapes du jeu (6)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -1498,7 +1499,7 @@ end
 
 `vehicle.equip(vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?})`
 
-Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
+Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : auto (au capteur de pluie, par défaut), off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
@@ -2077,6 +2078,74 @@ Scènes du jeu, triées par nom.
 
 ```lua
 log.info(table.concat(scene.list(), ", "))
+```
+
+## loading
+
+Écran de chargement et étapes du jeu.
+
+### loading.show
+
+`loading.show()`
+
+Montre l'écran de chargement jusqu'à loading.hide(). Le jeu tourne derrière.
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.step
+
+`loading.step(id: string, done: number, total: number?, text: string?)`
+
+Avancement d'une étape du jeu : « 34 sur 52 ». Sans total, l'écran dit « en cours ». text = nom montré, ou @clé d'une traduction. L'écran attend loading.finish(id).
+
+```lua
+loading.step("monde", 3, 10, "Génération du monde")
+loading.finish("monde")
+```
+
+### loading.finish
+
+`loading.finish(id: string)`
+
+Termine une étape du jeu. Quand il n'en reste plus, la partie commence.
+
+```lua
+loading.step("monde", 1)
+loading.finish("monde")
+```
+
+### loading.hide
+
+`loading.hide()`
+
+Retire l'écran montré par loading.show().
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.active
+
+`loading.active(): boolean`
+
+Vrai tant que l'écran de chargement cache le jeu.
+
+```lua
+if not loading.active() then log.info("le joueur voit le jeu") end
+```
+
+### loading.progress
+
+`loading.progress(): number`
+
+Avancement de 0 à 1 ; 1 quand rien ne se charge.
+
+```lua
+log.info("chargement", loading.progress())
 ```
 
 ## ui

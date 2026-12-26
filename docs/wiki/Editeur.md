@@ -36,6 +36,7 @@ Une **scène** est un niveau ou une carte. Elle contient des **entités** : un p
 | **Code** | Écrire les scripts, avec complétion (Ctrl+Espace), points d'arrêt et tests |
 | **Pixel art** | Dessiner des sprites : calques, animation, palette |
 | **Éditeur d'UI** | Composer les menus et l'affichage en jeu |
+| **Chargement** | Régler l'écran de chargement et voir une attente lente ou une panne |
 | **Particules** | Créer un effet, un feu ou une explosion, puis le régler |
 | **Alliage** | Empiler vernis, rouille, poussière ou neige sur un matériau |
 | **Semis** | Générer une île, un donjon ou un village |

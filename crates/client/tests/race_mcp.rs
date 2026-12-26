@@ -173,6 +173,33 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
     let id = mine(&mut rig);
     let sound = rig.ok("vehicle_sound", json!({ "id": id }));
     assert_eq!(sound["deduced"], true, "{sound}");
+    // « Mets plus de fumée à mes pneus » : gardé après une autre retouche.
+    let tyres = rig.ok(
+        "vehicle_tyres",
+        json!({ "id": id, "smoke": 2.0, "preview": "captures/derapage.wav", "ground": "gravier" }),
+    );
+    assert_eq!(tyres["wheels"].as_array().map(Vec::len), Some(4), "{tyres}");
+    assert_eq!(tyres["effects"]["smoke"], 2.0, "{tyres}");
+    assert!(rig.assets.join("captures/derapage.wav").is_file());
+    let check = |ground: &str| {
+        let all = tyres["checks"].as_array().unwrap();
+        all.iter().find(|c| c["ground"] == ground).unwrap()["note_above_noise_db"]
+            .as_f64()
+            .unwrap()
+    };
+    assert!(check("enrobe") > check("herbe") + 6.0, "{tyres}");
+    rig.ok("race_cars", json!({ "car": 1, "name": "Lou" }));
+    let id = mine(&mut rig);
+    let tyres = rig.ok("vehicle_tyres", json!({ "id": id }));
+    assert_eq!(tyres["effects"]["smoke"], 2.0, "{tyres}");
+    let wrong = rig.call("vehicle_tyres", json!({ "id": id, "smoke": 9 }));
+    assert!(wrong.is_err_and(|e| e.contains("smoke")));
+    // Redemander la même chose n'est pas une erreur.
+    rig.ok("vehicle_tyres", json!({ "id": id, "smoke": 2.0 }));
+    rig.ok("vehicle_tyres", json!({ "id": id, "auto": true }));
+    let id = mine(&mut rig);
+    let tyres = rig.ok("vehicle_tyres", json!({ "id": id, "auto": true }));
+    assert_eq!(tyres["effects"]["smoke"], 1.0, "{tyres}");
     // « Appelle-le Turbo Island. »
     rig.ok("race_rules", json!({ "title": "Turbo Island" }));
 
