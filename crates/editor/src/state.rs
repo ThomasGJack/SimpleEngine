@@ -349,6 +349,11 @@ impl EditorState {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 201 : mains qui saisissent, juste avant le pas de physique.
+        se_hands::install_hands(
+            &mut engine,
+            se_hands::BuiltinShapes(se_render::builtin_shape),
+        )?;
         if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
             detail.set_target(1000.0 / 60.0);
         }

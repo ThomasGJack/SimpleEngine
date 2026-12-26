@@ -79,7 +79,8 @@ pub use anatomy::{BODY_MASS, BodyPart, JointRange, Segment};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
 pub use body::{
-    BONE_ALIASES, HandPlace, anatomy_report, body_report, check_bone, hand_place, held_transforms, step_sockets,
+    BONE_ALIASES, HandPlace, anatomy_report, body_report, check_bone, hand_place, held_transforms,
+    step_sockets,
 };
 pub use clip_store::{
     ClipKeys, ClipMemory, ClipUsage, DEFAULT_CLIP_BUDGET, clip_budget, clip_memory,

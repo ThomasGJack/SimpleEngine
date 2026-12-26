@@ -39,6 +39,8 @@ pub const BONE_ALIASES: [&str; 5] = ["main_droite", "main_gauche", "tete", "tors
 
 /// Pulsation du ressort des mains (rad/s) : geste fini en un tiers de seconde.
 const HAND_OMEGA: f32 = 14.0;
+/// Pas d'un trajet suivi sans retard, par tick (m et radians).
+const STRIDE: (f32, f32) = (0.065, 0.12);
 /// Pulsation du ressort qui baisse le corps (rad/s).
 const STOOP_OMEGA: f32 = 7.0;
 /// Pulsation du ressort du regard (rad/s).
@@ -90,6 +92,8 @@ struct HandState {
     /// Dernier but connu (gardé le temps de lâcher).
     target: Option<HandTarget>,
     entity: Option<Entity>,
+    /// But du tick précédent, quand la main suit un trajet : elle y est, sans retard.
+    before: Option<HandTarget>,
     weight: Spring,
     /// Écart entre l'ancien et le nouveau but, résorbé en douceur (repère du personnage).
     slide: [Spring; 3],
@@ -98,6 +102,14 @@ struct HandState {
     /// Angles des doigts (radians) et part de la prise dans leur pose.
     fingers: [[Spring; 4]; 5],
     clasp: Spring,
+}
+
+/// `true` si le but avance d'un petit pas : la main suit un trajet au lieu de changer de but.
+fn follows(old: &HandTarget, new: &HandTarget) -> bool {
+    let (Some(a), Some(b)) = (old.turn, new.turn) else {
+        return false;
+    };
+    old.point.distance(new.point) < STRIDE.0 && a.angle_between(b) < STRIDE.1
 }
 
 /// But d'une main dans le monde.
@@ -284,7 +296,13 @@ fn yaw_pitch(dir: Vec3) -> (f32, f32) {
 
 /// But d'une main dans le monde : point et direction sortante de la surface.
 fn hand_goal(world: &World, hand: &HandState, alpha: Option<f32>, origin: DVec3) -> Option<Goal> {
-    let target = hand.target?;
+    let mut target = hand.target?;
+    if let (Some(alpha), Some(old)) = (alpha, hand.before) {
+        target.point = old.point.lerp(target.point, alpha);
+        if let (Some(a), Some(b)) = (old.turn, target.turn) {
+            target.turn = Some(a.slerp(b, alpha));
+        }
+    }
     let straight = |q: Quat| q.is_finite().then(|| q.normalize());
     if target.target.is_none() {
         return Some(Goal {
@@ -440,6 +458,13 @@ fn advance_body(
         let before = hand_goal(world, hand, None, origin);
         if let Some(target) = wanted[i] {
             let changed = hand.target != Some(target) || hand.entity != targets[i];
+            hand.before = hand.target.filter(|old| {
+                changed
+                    && hand.entity == targets[i]
+                    && hand.weight.value > 0.95
+                    && follows(old, &target)
+            });
+            let changed = changed && hand.before.is_none();
             hand.target = Some(target);
             hand.entity = targets[i];
             if changed && hand.weight.value > 0.05 {
@@ -464,6 +489,7 @@ fn advance_body(
                 hand.twist = Default::default();
             }
         }
+        let mut bent = 0.0f32;
         let close = wanted[i].is_some()
             && !limp
             && rig.arms[i].is_some_and(|arm| {
@@ -474,21 +500,28 @@ fn advance_body(
                     return false;
                 };
                 // Pour une prise calculée, le corps se baisse autant qu'il faut.
-                let low = bend.filter(|_| goal.turn.is_some()).map_or(shoulder, |bend| {
-                    let at = inverse.transform_point3(shoulder);
-                    let wanted = inverse.transform_point3(goal.at);
-                    let part = bend.needed(at, wanted, 0.97 * (arm.length + arm.palm), scale);
-                    stoop = stoop.max(part);
-                    root.transform_point3(bend.moved(at, part, scale))
-                });
+                let low = bend
+                    .filter(|_| goal.turn.is_some())
+                    .map_or(shoulder, |bend| {
+                        let at = inverse.transform_point3(shoulder);
+                        let wanted = inverse.transform_point3(goal.at);
+                        let part = bend.needed(at, wanted, 0.97 * (arm.length + arm.palm), scale);
+                        bent = part;
+                        root.transform_point3(bend.moved(at, part, scale))
+                    });
                 let to = goal.at - low;
                 // Une main posée lâche un peu plus loin qu'elle n'attrape.
                 let slack = if hand.weight.goal > 0.0 { 0.14 } else { 0.10 };
                 let side = inverse.transform_vector3(to).x * arm.side;
+                // Une main qui tend un objet passe devant le corps ; une main posée, non.
+                let across = if goal.turn.is_some() { 1.15 } else { 0.75 };
                 to.length() <= (arm.length + arm.palm + slack) * scale
                     && to.normalize_or_zero().dot(forward) > -0.35
-                    && side > -0.75 * arm.length
+                    && side > -across * arm.length
             });
+        if close {
+            stoop = stoop.max(bent);
+        }
         hand.weight.goal = if close { 1.0 } else { 0.0 };
         hand.weight = hand.weight.after(HAND_OMEGA, dt);
         for spring in hand.slide.iter_mut().chain(&mut hand.twist) {
@@ -808,6 +841,8 @@ pub struct HandPlace {
     pub weight: f32,
     /// Distance entre la paume et son but.
     pub off: f32,
+    /// Angle entre la main et l'orientation demandée (radians).
+    pub askew: f32,
 }
 
 /// Où en est la main droite ou gauche de `entity`.
@@ -832,6 +867,9 @@ pub fn hand_place(world: &World, entity: Entity, right: bool) -> Option<HandPlac
         scale,
         weight: state.map_or(0.0, |s| s.weight.value),
         off: goal.map_or(0.0, |g| g.at.distance(at)),
+        askew: goal
+            .and_then(|g| g.turn)
+            .map_or(0.0, |turn| turn.angle_between(axes)),
     })
 }
 

@@ -117,7 +117,9 @@ fn source(world: &World, item: Entity) -> Result<(String, Source), String> {
     if let Some(model) = world.get::<Model3d>(item) {
         let name = model.model.clone();
         if name.starts_with('@') {
-            let shape = world.get_resource::<BuiltinShapes>().and_then(|b| b.0(&name));
+            let shape = world
+                .get_resource::<BuiltinShapes>()
+                .and_then(|b| b.0(&name));
             if let Some(shape) = shape {
                 return Ok((name, Source::Shape(shape)));
             }
@@ -132,7 +134,10 @@ fn source(world: &World, item: Entity) -> Result<(String, Source), String> {
     let (points, faces) = collider.shape.triangles(Vec3::ONE)?;
     let at = |i: u32| points[i as usize] + collider.offset;
     let shape: Vec<[Vec3; 3]> = faces.iter().map(|f| f.map(at)).collect();
-    Ok((format!("collision {:?}", collider.shape), Source::Shape(shape)))
+    Ok((
+        format!("collision {:?}", collider.shape),
+        Source::Shape(shape),
+    ))
 }
 
 fn work(source: Source, scale: Vec3, need: Need, shape: &HandShape) -> Studied {

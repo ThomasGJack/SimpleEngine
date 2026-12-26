@@ -7,7 +7,8 @@ use se_anim::{entity_joint_positions, install_anim};
 use se_core::Engine;
 use se_ecs::entity::Entity;
 use se_ecs::{
-    Animator, EntityId, Grip, Model3d, Name, Parent, RealMaterial, Transform3d, WetFilm, ensure_id,
+    Animator, EntityId, Grip, LiquidLayer, LiquidTank, Model3d, Name, Parent, RealMaterial,
+    Transform3d, WetFilm, ensure_id,
 };
 use se_hands::live::{Act, Hands, Order, Side, What};
 use se_hands::{BuiltinShapes, HandEvents, catalog, install_hands};
@@ -30,6 +31,7 @@ impl Scene {
     fn new() -> Self {
         let mut engine = Engine::new(20.0).unwrap();
         let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        se_liquid::install_liquids(&mut engine);
         se_physics::add_physics3d_systems(&mut engine, Physics3dConfig::default());
         install_hands(&mut engine, BuiltinShapes(shapes)).unwrap();
         install_anim(&mut engine, assets, true).unwrap();
@@ -39,12 +41,13 @@ impl Scene {
     }
 
     fn block(&mut self, at: Vec3, half: Vec3) -> Entity {
-        let shape = ColliderShape3d::Box {
-            half_extents: half,
-        };
+        let shape = ColliderShape3d::Box { half_extents: half };
         self.engine
             .world
-            .spawn((Transform3d::from_xyz(at.x, at.y, at.z), Collider3d::new(shape)))
+            .spawn((
+                Transform3d::from_xyz(at.x, at.y, at.z),
+                Collider3d::new(shape),
+            ))
             .id()
     }
 
@@ -77,10 +80,11 @@ impl Scene {
             .into_iter()
             .find(|t| t.name == name)
             .unwrap();
-        let (low, high) = thing.triangles.iter().flatten().fold(
-            (Vec3::MAX, Vec3::MIN),
-            |(a, b), p| (a.min(*p), b.max(*p)),
-        );
+        let (low, high) = thing
+            .triangles
+            .iter()
+            .flatten()
+            .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
         let mut collider = Collider3d::new(ColliderShape3d::Box {
             half_extents: (high - low) * 0.5,
         });
@@ -142,7 +146,12 @@ impl Scene {
         let all = entity_joint_positions(&self.engine.world, e).unwrap();
         all.iter()
             .find(|(n, _)| n == name)
-            .unwrap_or_else(|| panic!("{name} : {:?}", all.iter().map(|a| &a.0).collect::<Vec<_>>()))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{name} : {:?}",
+                    all.iter().map(|a| &a.0).collect::<Vec<_>>()
+                )
+            })
             .1
     }
 }
@@ -212,6 +221,85 @@ fn an_object_on_the_floor_is_reached_by_crouching() {
     assert!(slide < 0.02, "pied glissé de {slide} m");
     assert!(s.at(ball).translation.y > 0.8, "{:?}", s.at(ball));
     assert!(s.joint(who, "tete").y > 1.4);
+}
+
+#[test]
+fn a_full_glass_is_carried_five_metres() {
+    let mut s = Scene::new();
+    s.table(Vec3::new(0.0, 0.0, -0.45));
+    let (who, _) = s.person(Vec3::ZERO, 0.0);
+    s.engine
+        .world
+        .entity_mut(who)
+        .remove::<Animator>()
+        .insert(se_anim::Allure::default());
+    let (glass, id) = s.thing("verre", Vec3::new(0.2, 0.8, -0.38), 0.0);
+    // Rempli comme on sert à table : à un centimètre du bord.
+    let volume = 0.056 * 0.056 * 0.117;
+    s.engine.world.entity_mut(glass).insert((
+        LiquidTank {
+            size: [0.056, 0.127, 0.056],
+            layers: vec![LiquidLayer {
+                liquid: "water".to_owned(),
+                volume,
+            }],
+            outlet: None,
+            levels: Vec::new(),
+            glass: false,
+        },
+        se_liquid::OpenVessel::default(),
+    ));
+    s.ticks(5);
+    s.order(who, None, take(id));
+    s.ticks(60);
+    assert_eq!(s.news()[0].0, What::Taken);
+    let spilled = |s: &Scene| {
+        s.engine
+            .world
+            .get::<se_liquid::OpenVessel>(glass)
+            .unwrap()
+            .spilled
+            / volume
+    };
+    println!("renversé en prenant : {:.2} %", 100.0 * spilled(&s));
+    // Cinq mètres à 1,2 m/s, départ et arrêt en une seconde, comme un passant.
+    let from = s.at(glass).translation;
+    let (mut speed, mut done, mut tilt) = (0.0f32, 0.0f32, 0.0f32);
+    while done < 5.0 {
+        let left = 5.0 - done;
+        let goal = 1.2f32.min((2.0 * 1.2 * left).sqrt()).max(0.05);
+        speed += (goal - speed).clamp(-1.2 * 0.05, 1.2 * 0.05);
+        done += speed * 0.05;
+        s.engine
+            .world
+            .get_mut::<Transform3d>(who)
+            .unwrap()
+            .translation
+            .x = done;
+        s.ticks(1);
+        let up = s.at(glass).quat() * Vec3::Y;
+        tilt = tilt.max(up.angle_between(Vec3::Y).to_degrees());
+    }
+    s.ticks(20);
+    let lost = spilled(&s);
+    println!(
+        "renversé en tout : {:.2} %, verre penché de {tilt:.1}° au plus",
+        100.0 * lost
+    );
+    assert!(s.at(glass).translation.distance(from) > 4.8);
+    assert!(lost < 0.01, "{:.2} % renversés", 100.0 * lost);
+
+    // Lancé en l'air, il se vide.
+    s.order(
+        who,
+        None,
+        Act::Throw {
+            at: None,
+            velocity: Some(Vec3::new(1.0, 3.0, 0.0)),
+        },
+    );
+    s.ticks(80);
+    assert!(spilled(&s) > 0.5, "{:.2}", spilled(&s));
 }
 
 #[test]
@@ -306,11 +394,7 @@ fn turn_a_key_push_a_crate_and_clear_errors() {
     let (who, w) = s.person(Vec3::ZERO, 0.0);
     // Une clé dans une serrure : fixe, son panneton vers le mur.
     let (key, id) = s.thing("clé", Vec3::new(0.2, 1.1, -0.45), 90.0);
-    s.engine
-        .world
-        .get_mut::<RigidBody3d>(key)
-        .unwrap()
-        .kind = se_physics::BodyKind::Fixed;
+    s.engine.world.get_mut::<RigidBody3d>(key).unwrap().kind = se_physics::BodyKind::Fixed;
     let before = s.at(key).quat();
     s.order(
         who,
@@ -330,9 +414,7 @@ fn turn_a_key_push_a_crate_and_clear_errors() {
     s.engine.world.despawn(key);
 
     let half = Vec3::splat(0.4);
-    let mut collider = Collider3d::new(ColliderShape3d::Box {
-        half_extents: half,
-    });
+    let mut collider = Collider3d::new(ColliderShape3d::Box { half_extents: half });
     collider.density = 60.0;
     let boxed = s
         .engine

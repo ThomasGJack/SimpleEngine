@@ -147,7 +147,12 @@ impl Squeeze {
         let wanted = (reflex.margin * load / support.max(1e-3)).min(most);
         let ease = 1.0 - (-dt / reflex.delay).exp();
         // Elle serre plus fort par réflexe, et ne relâche que doucement.
-        self.force += (wanted - self.force) * if wanted > self.force { ease } else { 0.2 * ease };
+        self.force += (wanted - self.force)
+            * if wanted > self.force {
+                ease
+            } else {
+                0.2 * ease
+            };
         self.load = load;
         self.grip = self.force * support;
         let friction = if self.speed > 0.0 {

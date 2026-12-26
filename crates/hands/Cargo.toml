@@ -23,4 +23,5 @@ toml.workspace = true
 workspace = true
 
 [dev-dependencies]
+se_liquid.workspace = true
 image.workspace = true

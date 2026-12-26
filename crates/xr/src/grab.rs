@@ -40,6 +40,18 @@ pub struct Held {
     pub slot: HoldSlot,
 }
 
+/// L'objet porté est entre de vraies mains (phase 201) : c'est l'os qui le mène, pas la place
+/// fixe devant l'avatar. Présent seulement sur la machine qui décide.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ByHand {
+    /// La main va le chercher.
+    Asked,
+    /// Il est en main.
+    Taken,
+    /// Aucune main ne peut le prendre : porté devant soi, comme avant.
+    Refused,
+}
+
 /// Portée de « use » pour un joueur PC (m, depuis le haut du corps).
 pub const USE_REACH: f32 = 1.8;
 /// Distance main VR ↔ objet porté par un joueur PC pour qu'il le lui donne (m).

@@ -127,6 +127,13 @@ pub enum Act {
     },
 }
 
+impl Act {
+    /// Ce geste prend `item`.
+    fn takes(&self, item: u64) -> bool {
+        matches!(self, Self::Take { item: i, .. } | Self::Receive { item: i } if *i == item)
+    }
+}
+
 /// Un ordre et la main qui l'exécute (la plus commode par défaut).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -174,9 +181,29 @@ pub struct Hold {
     /// Place de la main quand l'objet est porté, dans le repère du personnage (m).
     #[serde(default)]
     pub carry: Option<(Vec3, Quat)>,
+    /// Récipient plein : son trajet sans secousse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gentle: Option<Gentle>,
+    /// L'objet a pivoté entre les doigts pour rester droit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upright: bool,
     /// Dernière place et vitesse de l'objet, pour connaître son élan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<(glam::DVec3, Vec3)>,
+}
+
+/// Trajet d'un récipient plein : le bras absorbe les à-coups du corps.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gentle {
+    /// Place du récipient (monde).
+    pub at: glam::DVec3,
+    /// Vitesse (monde).
+    pub speed: Vec3,
+    /// Orientation de la main, dans le repère du personnage.
+    pub turn: Quat,
+    /// Place voulue au tick précédent (monde).
+    pub goal: glam::DVec3,
 }
 
 /// Étape d'un geste.
@@ -252,6 +279,9 @@ pub struct Hands {
     /// Gestes en cours, main droite puis gauche.
     #[serde(skip_serializing_if = "idle")]
     pub work: [Option<Work>; 2],
+    /// Le personnage ne se tourne pas de lui-même : un joueur le conduit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub steady: bool,
     /// Mains dont ce composant commande la pose, droite puis gauche.
     #[serde(skip_serializing_if = "unposed")]
     pub posed: [bool; 2],
@@ -273,6 +303,7 @@ impl Default for Hands {
             right: None,
             left: None,
             work: [None, None],
+            steady: false,
             posed: [false; 2],
         }
     }
@@ -307,6 +338,22 @@ impl Hands {
     #[must_use]
     pub fn free(&self, side: Side) -> bool {
         self.held(side).is_none() && self.work[side.index()].is_none()
+    }
+
+    /// `true` si un geste en cours ou à venir vise `item`.
+    #[must_use]
+    pub fn wants(&self, item: u64) -> bool {
+        let aims = |act: &Act| act.takes(item);
+        self.orders.iter().any(|o| aims(&o.act)) || self.work.iter().flatten().any(|w| aims(&w.act))
+    }
+
+    /// Renonce à prendre `item`.
+    pub fn give_up(&mut self, item: u64) {
+        let aims = |act: &Act| act.takes(item);
+        self.orders.retain(|o| !aims(&o.act));
+        for work in &mut self.work {
+            work.take_if(|w| aims(&w.act));
+        }
     }
 
     /// Rien à faire ni à tenir.

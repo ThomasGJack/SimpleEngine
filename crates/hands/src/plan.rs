@@ -80,6 +80,31 @@ pub struct Item {
     /// Axes autour desquels l'objet est rond (centre et direction) : une prise y vaut sous tous
     /// les angles.
     pub axes: Vec<(Vec3, Vec3)>,
+    /// Récipient ouvert vers le haut (tasse, bol, verre) : il se porte droit.
+    pub hollow: bool,
+}
+
+/// L'objet a un creux ouvert vers le haut, fermé tout autour.
+fn hollow(mesh: &Mesh) -> bool {
+    let (low, high) = mesh.bounds();
+    let size = high - low;
+    let far = 2.0 * size.max_element();
+    // Une anse décentre la boîte : quelques départs autour du milieu.
+    let starts = (0..9).map(|i| Vec3::new((i % 3 - 1) as f32, 0.0, (i / 3 - 1) as f32) * 0.18);
+    starts.into_iter().any(|shift| {
+        let top = (low.midpoint(high) + shift * size).with_y(high.y + 0.01);
+        let Some(floor) = mesh.ray(top, Vec3::NEG_Y, 0.0, far) else {
+            return false;
+        };
+        let depth = high.y - floor.at.y;
+        depth > 0.35 * size.y
+            && depth > 0.01
+            && (0..12).all(|i| {
+                let side = Quat::from_rotation_y(i as f32 * std::f32::consts::TAU / 12.0);
+                let middle = floor.at.with_y(high.y - 0.4 * depth);
+                mesh.ray(middle, side * Vec3::X, 0.0, far).is_some()
+            })
+    })
 }
 
 /// Axes autour desquels l'objet se ressemble, à un millimètre près.
@@ -113,18 +138,19 @@ fn round_axes(mesh: &Mesh, survey: &Survey) -> Vec<(Vec3, Vec3)> {
     found
 }
 
-
 impl Item {
     /// Étudie un objet.
     #[must_use]
     pub fn new(mesh: Mesh, need: Need) -> Self {
         let survey = survey(&mesh);
         let axes = round_axes(&mesh, &survey);
+        let hollow = hollow(&mesh);
         Self {
             mesh,
             survey,
             need,
             axes,
+            hollow,
         }
     }
 }
@@ -190,16 +216,15 @@ impl Search {
             poses.retain(|p| {
                 let from = Vec3::from(p.place.translation) - *center;
                 let out = from.reject_from_normalized(*axis).normalize_or(side);
-                let back = Quat::from_mat3(&Mat3::from_cols(out, *axis, out.cross(*axis))).inverse();
+                let back =
+                    Quat::from_mat3(&Mat3::from_cols(out, *axis, out.cross(*axis))).inverse();
                 let own = (
                     p.grip,
                     back * from,
                     back * Quat::from_mat3a(&p.place.matrix3),
                 );
                 let same = seen.iter().any(|s| {
-                    s.0 == own.0
-                        && s.1.distance(own.1) < 0.006
-                        && s.2.angle_between(own.2) < 0.14
+                    s.0 == own.0 && s.1.distance(own.1) < 0.006 && s.2.angle_between(own.2) < 0.14
                 });
                 if !same {
                     seen.push(own);

@@ -5,6 +5,7 @@
 //!
 //! - `physics` : rayons, zones de recherche, vitesses, poussées, gravité ;
 //! - `body` : corps des personnages, muscles, chair et chutes de référence (phase 181) ;
+//! - `hands` : prendre, donner, lancer, poser, pousser, tourner (phase 201) ;
 //! - `camera` : placer la caméra, suivre une entité, zoomer ;
 //! - `cine` : jouer une cinématique `.secine` ; `trail` : suivre un trajet `.setrail` ;
 //! - `scene` : niveau suivant, recommencer, retour au menu ;
@@ -23,6 +24,7 @@ mod body;
 pub mod camera;
 pub mod cine;
 pub mod creator;
+mod hands;
 mod light;
 mod loading;
 pub mod nav;
@@ -194,6 +196,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         registry.register::<nav::NavTrip>("NavTrip")?;
     }
     se_nav::register_nav_components(registry)?;
+    se_hands::register_hands(registry)?;
     se_senses::register_senses_components(registry)?;
     world.get_resource_or_insert_with(NetRole::default);
     world.get_resource_or_insert_with(NetOutbox::default);
@@ -204,6 +207,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
     for (spec, call) in [
         physics::FUNCTIONS,
         body::FUNCTIONS,
+        hands::FUNCTIONS,
         camera::FUNCTIONS,
         scene::FUNCTIONS,
         ui::FUNCTIONS,

@@ -9,6 +9,7 @@ pub mod choice;
 pub mod force;
 pub mod live;
 pub mod mesh;
+pub mod order;
 pub mod plan;
 pub mod poles;
 mod rank;
@@ -18,7 +19,7 @@ pub mod study;
 
 pub use act::{HandEvents, hands_step, install_hands, register_hands};
 pub use choice::Need;
-pub use live::{Act, HANDS, HandEvent, Hands, Hold, Order, Side, Step, What, Work};
+pub use live::{Act, Gentle, HANDS, HandEvent, Hands, Hold, Order, Side, Step, What, Work};
 pub use mesh::Mesh;
 pub use plan::{Item, Plan, Search, Touch, plans};
 pub use skin::HandSkin;

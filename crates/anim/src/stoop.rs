@@ -11,9 +11,12 @@ use crate::skeleton::Skeleton;
 
 /// Au plus bas : part de la jambe dont descend le bassin, recul (part de la jambe), inclinaison
 /// du buste (radians). Accroupi, un adulte pose la main au sol devant ses pieds.
-const DROP: f32 = 0.58;
+const DROP: f32 = 0.66;
 const BACK: f32 = 0.16;
-const BOW: f32 = 0.95;
+const BOW: f32 = 1.05;
+
+/// Hauteur gardée entre l'épaule et ce que la main cherche (m).
+const ABOVE: f32 = 0.18;
 
 /// Ce qu'il faut savoir du corps pour choisir de combien se baisser (repère du personnage).
 #[derive(Debug, Clone, Copy)]
@@ -25,7 +28,12 @@ pub(crate) struct Stoop {
 }
 
 impl Stoop {
-    pub(crate) fn of(skeleton: &Skeleton, rig: &Rig, globals: &[Mat4], root: &Mat4) -> Option<Self> {
+    pub(crate) fn of(
+        skeleton: &Skeleton,
+        rig: &Rig,
+        globals: &[Mat4],
+        root: &Mat4,
+    ) -> Option<Self> {
         let legs = legs(skeleton, &[]);
         let at = |i: usize| globals.get(i).map(position);
         let leg = legs.first()?;
@@ -49,7 +57,10 @@ impl Stoop {
         if goal.y > shoulder.y - 0.2 || far(0.0) <= reach {
             return 0.0;
         }
+        // Se baisser sert à descendre, pas à avancer : l'épaule reste au-dessus du but.
+        let above = |part: &f32| self.moved(shoulder, *part, scale).y >= goal.y + ABOVE * scale;
         let steps = (0..=20).map(|i| i as f32 / 20.0);
+        let steps = steps.take_while(above);
         steps
             .clone()
             .find(|p| far(*p) <= reach)

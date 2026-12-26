@@ -25,10 +25,10 @@ use se_physics::{
 
 use crate::choice::Need;
 use crate::force::{self, Squeeze};
+use crate::live::{Act, Gentle, HANDS, HandEvent, Hands, Hold, Order, Side, Step, What, Work};
 use crate::plan::Plan;
-use crate::live::{Act, HANDS, HandEvent, Hands, Hold, Order, Side, Step, What, Work};
 use crate::rank::{self, Scene};
-use crate::study::{BuiltinShapes, Studies, THINK, Study, hand_shape, study};
+use crate::study::{BuiltinShapes, Studies, Study, THINK, hand_shape, study};
 
 /// Recul de la main avant d'aller au contact (m).
 const BACK: f32 = 0.07;
@@ -38,6 +38,14 @@ const CLOSE: f32 = 0.2;
 const SETTLE: f32 = 0.15;
 /// La main est au contact quand sa paume est à cette distance de son but (m).
 const TOUCHING: f32 = 0.008;
+/// … et bien orientée (radians) : un verre pris de travers se renverserait.
+const STRAIGHT: f32 = 0.035;
+/// Un récipient pivote d'autant entre les doigts pour rester droit (radians).
+const PIVOT: f32 = 0.35;
+/// Un récipient plein ne tourne pas plus vite (radians par seconde), et le bras absorbe jusqu'à
+/// cette avance du corps (m).
+const GENTLE_TURN: f32 = 1.2;
+const ABSORBED: f32 = 0.16;
 /// Au-delà, le geste est abandonné (s).
 const PATIENCE: f32 = 2.5;
 /// Effort d'un lancer (J) et masse du bras qui part avec l'objet (kg) : une balle de 150 g part
@@ -48,6 +56,10 @@ const THROW_ARM: f32 = 0.5;
 const TWIST: f32 = 80.0;
 /// Épaisseur d'une paume posée à plat : du creux de la main à la surface (m).
 const PALM: f32 = 0.02;
+/// Angle au-delà duquel le personnage se tourne vers ce qu'il prend ou donne (degrés), et
+/// vitesse à laquelle il le fait (degrés par seconde).
+const FACING: f32 = 25.0;
+const TURNING: f32 = 200.0;
 /// Événements gardés.
 const KEPT_EVENTS: usize = 256;
 
@@ -106,6 +118,16 @@ pub fn register_hands(registry: &mut se_ecs::ComponentRegistry) -> Result<(), se
                 se_ecs::link_id(Some(item), map);
             }
         }
+        for list in ["orders", "work"] {
+            let list = value.get_mut(list).and_then(|v| v.as_array_mut());
+            for entry in list.into_iter().flatten() {
+                for path in ["/act/item", "/act/to", "/plan/item"] {
+                    if let Some(id) = entry.pointer_mut(path) {
+                        se_ecs::link_id(Some(id), map);
+                    }
+                }
+            }
+        }
     });
     Ok(())
 }
@@ -139,6 +161,7 @@ pub fn hands_step(world: &mut World) {
             id: id.0,
             dt,
             tick,
+            far: [0.0; 2],
         };
         actor.step(&mut hands);
         if let Some(mut own) = world.get_mut::<Hands>(entity) {
@@ -163,6 +186,8 @@ struct Actor<'w> {
     id: u64,
     dt: f32,
     tick: u64,
+    /// Ce qui reste à parcourir à une main qui va doucement (m).
+    far: [f32; 2],
 }
 
 type Done<T> = Result<T, String>;
@@ -363,9 +388,33 @@ impl Actor<'_> {
         })
     }
 
+    /// Se tourne vers `at` s'il est trop de côté, sauf un personnage que la physique ou un
+    /// joueur conduit. `true` : bien placé.
+    fn face(&mut self, hands: &Hands, at: DVec3) -> bool {
+        if hands.steady {
+            return true;
+        }
+        let to = self.own(at).with_y(0.0);
+        let angle = (-to.x).atan2(-to.z).to_degrees();
+        if to.length() < 0.2 || angle.abs() < FACING {
+            return true;
+        }
+        if self
+            .world
+            .get::<se_physics::CharacterController>(self.entity)
+            .is_some()
+        {
+            return true;
+        }
+        if let Some(mut t) = self.world.get_mut::<Transform3d>(self.entity) {
+            t.rotation.y += angle.clamp(-TURNING * self.dt, TURNING * self.dt);
+        }
+        false
+    }
+
     fn arrived(&self, side: Side, within: f32) -> bool {
         self.hand(side)
-            .is_ok_and(|h| h.weight > 0.96 && h.off < within)
+            .is_ok_and(|h| h.weight > 0.96 && h.off + self.far[side.index()] < within)
     }
 
     fn mass(&self, item: Entity, study: Option<&Study>) -> f32 {
@@ -524,7 +573,7 @@ impl Actor<'_> {
             floor,
             avoid: &avoid,
         };
-        let level = self.level(item, need.wanted, place.quat());
+        let level = self.level(item, need.wanted, study.item.hollow, place.quat());
         let down = place.quat().inverse() * self.gravity().normalize_or(Vec3::NEG_Y);
         let load = mass * self.gravity().length();
         let friction = self.friction(item);
@@ -594,12 +643,14 @@ impl Actor<'_> {
             drift: Vec3::ZERO,
             settle: 0.0,
             carry: None,
+            gentle: None,
+            upright: false,
             last: None,
         }))
     }
 
     /// Un récipient plein, un plateau ou ce qui se tenait debout reste droit une fois pris.
-    fn level(&self, item: Entity, wanted: Option<Grip>, turn: Quat) -> bool {
+    fn level(&self, item: Entity, wanted: Option<Grip>, hollow: bool, turn: Quat) -> bool {
         let standing = (turn * Vec3::Y).y > 0.94;
         let vessel = matches!(
             wanted,
@@ -613,7 +664,8 @@ impl Actor<'_> {
                     | Grip::Tray
             )
         );
-        self.world.get::<LiquidTank>(item).is_some() || (standing && (vessel || wanted.is_none()))
+        self.world.get::<LiquidTank>(item).is_some()
+            || (standing && (hollow || vessel || wanted.is_none()))
     }
 
     // --- Objet en main -------------------------------------------------------------------
@@ -680,6 +732,27 @@ impl Actor<'_> {
         Ok(())
     }
 
+    /// Place d'un récipient dans une main de travers : le poignet n'a pas pu suivre, les doigts
+    /// rattrapent en laissant l'objet pivoter entre eux.
+    fn leveled(&self, hold: &Hold, side: Side, seat: Transform3d) -> Transform3d {
+        let Ok(hand) = self.hand(side) else {
+            return seat;
+        };
+        let own = self.body().quat() * hand.turn;
+        let up = own * seat.quat() * Vec3::Y;
+        let (axis, angle) = Quat::from_rotation_arc(up, Vec3::Y).to_axis_angle();
+        let fix = own.inverse() * Quat::from_axis_angle(axis, angle.min(PIVOT)) * own;
+        let count = hold.touches.len().max(1) as f32;
+        let pivot = hold.touches.iter().map(|t| t.at).sum::<Vec3>() / count;
+        let scale = self.body().scale;
+        let at = fix * (seat.translation * scale - pivot) + pivot;
+        Transform3d {
+            translation: at / safe(scale),
+            rotation: euler(fix * seat.quat()),
+            ..seat
+        }
+    }
+
     /// L'objet quitte la main, à la vitesse `velocity` (celle de la main par défaut).
     fn release(
         &mut self,
@@ -694,9 +767,7 @@ impl Actor<'_> {
         };
         se_ecs::detach(self.world, item);
         self.world.entity_mut(item).remove::<BoneSocket>();
-        let moving = velocity
-            .or(hold.last.map(|l| l.1))
-            .unwrap_or_default();
+        let moving = velocity.or(hold.last.map(|l| l.1)).unwrap_or_default();
         if self.world.get::<RigidBody3d>(item).is_none() && falls {
             // Rien ne le faisait tomber : il devient un corps, à la forme de son modèle.
             if self.world.get::<Collider3d>(item).is_none() {
@@ -751,9 +822,7 @@ impl Actor<'_> {
         if hold.carry.is_none() {
             let hand = self.hand(side).ok()?;
             let out = if side == Side::Right { 1.0 } else { -1.0 };
-            let up = hold
-                .level
-                .then(|| hold.turn.inverse() * Vec3::Y);
+            let up = hold.level.then(|| hold.turn.inverse() * Vec3::Y);
             // Une valise ou un objet lourd pend au bout du bras.
             let hangs = hold.grip == Grip::Hook || hold.mass > 6.0;
             let (palm, along) = if hangs {
@@ -772,7 +841,81 @@ impl Actor<'_> {
         hold.carry
     }
 
-    fn hold_at(&self, hands: &Hands, side: Side, palm: Vec3, turn: Quat) -> Pose {
+    /// Main qui porte son objet en `palm` ; un récipient plein y va sans secousse.
+    fn hold_at(&mut self, hands: &mut Hands, side: Side, palm: Vec3, turn: Quat) -> Pose {
+        let limit = hands.held(side).and_then(|h| self.gentle(h.item));
+        let Some(limit) = limit else {
+            return self.hold_now(hands, side, palm, turn);
+        };
+        let body = self.body();
+        let Some(hold) = hands.slot(side).as_mut() else {
+            return Pose::default();
+        };
+        let seat = hold.turn.inverse() * -hold.at;
+        let goal = self.world_of(palm + turn * seat);
+        let item = hold.item;
+        let grasp = hold.turn;
+        let fresh = || {
+            let place = find_entity(self.world, EntityId(item)).and_then(|e| self.place(e).ok())?;
+            Some(Gentle {
+                at: place.position(),
+                speed: Vec3::ZERO,
+                turn: (body.quat().inverse() * place.quat() * grasp).normalize(),
+                goal,
+            })
+        };
+        let kept = hold.gentle.filter(|g| g.goal.distance(goal) < 1.0);
+        let Some(mut g) = kept.or_else(fresh) else {
+            return self.hold_now(hands, side, palm, turn);
+        };
+        let along = (goal - g.goal).as_vec3() / self.dt;
+        let left = (goal - g.at).as_vec3() + along * self.dt;
+        // Le bras n'est pas infini : plus il a pris de retard, plus il tire.
+        let lag = (left.length() / ABSORBED).min(2.0);
+        let limit = if along.length() > 0.05 {
+            limit * (1.0 + 2.0 * lag * lag * lag)
+        } else {
+            limit
+        };
+        // La vitesse qui permet encore de s'arrêter à temps, avec de la marge.
+        let wanted = along + left.normalize_or_zero() * (limit * left.length()).sqrt().min(1.2);
+        g.speed += (wanted - g.speed).clamp_length_max(limit * self.dt);
+        g.at += (g.speed * self.dt).as_dvec3();
+        let off = (goal - g.at).as_vec3();
+        if off.length() < 0.002 && (g.speed - along).length() < 2.0 * limit * self.dt {
+            (g.at, g.speed) = (goal, along);
+        }
+        // Le bras ne s'allonge pas : au-delà, le récipient suit le corps.
+        let off = (goal - g.at).as_vec3();
+        if hold.settle <= 0.0 && off.length() > 2.0 * ABSORBED && along.length() > 0.2 {
+            g.at = goal - (off.normalize() * 2.0 * ABSORBED).as_dvec3();
+        }
+        let between = g.turn.angle_between(turn);
+        let part = (GENTLE_TURN * self.dt / between.max(1e-4)).min(1.0);
+        g.turn = g.turn.slerp(turn, part);
+        g.goal = goal;
+        self.far[side.index()] = g.at.distance(goal) as f32 + 0.1 * g.turn.angle_between(turn);
+        let palm = self.own(g.at) - g.turn * seat;
+        hold.gentle = Some(g);
+        self.hold_now(hands, side, palm, g.turn)
+    }
+
+    /// Accélération qu'un récipient plein supporte sans déborder (m/s²), `None` s'il est vide.
+    fn gentle(&mut self, item: u64) -> Option<f32> {
+        let item = find_entity(self.world, EntityId(item))?;
+        let tank = self.world.get::<LiquidTank>(item)?;
+        let volume = tank.volume();
+        if volume <= 0.0 {
+            return None;
+        }
+        let depth = (volume / tank.base_area().max(1e-9)) as f32;
+        let half = 0.5 * Vec3::new(tank.size[0], 0.0, tank.size[2]).length();
+        // La surface dépasse son équilibre d'autant en se balançant : la moitié de la garde.
+        let slope = 0.5 * (tank.size[1] - depth).max(0.0) / half.max(1e-3);
+        Some((slope * self.gravity().length()).clamp(0.25, 4.0))
+    }
+
+    fn hold_now(&self, hands: &Hands, side: Side, palm: Vec3, turn: Quat) -> Pose {
         Pose {
             reach: Some(self.target(palm, turn)),
             grasp: hands.held(side).map(|h| h.closed),
@@ -832,13 +975,21 @@ impl Actor<'_> {
             return;
         }
         let settling = hold.settle > 0.0;
-        if settling || hold.squeeze.slid > slid {
+        let askew = hold.level && self.hand(side).is_ok_and(|h| h.askew > 0.25 * STRAIGHT);
+        let Some(hold) = hands.slot(side).as_mut() else {
+            return;
+        };
+        let upright = std::mem::replace(&mut hold.upright, askew);
+        if settling || askew || upright || hold.squeeze.slid > slid {
             let part = (self.dt / hold.settle.max(self.dt)).min(1.0);
             hold.settle = (hold.settle - self.dt).max(0.0);
             let hold = hold.clone();
-            let Ok(seat) = self.seat(&hold, item) else {
+            let Ok(mut seat) = self.seat(&hold, item) else {
                 return;
             };
+            if askew {
+                seat = self.leveled(&hold, side, seat);
+            }
             if let Some(mut parent) = self.world.get_mut::<Parent>(item) {
                 let goal = LocalTransform::D3(seat);
                 parent.local = Some(match parent.local {
@@ -893,6 +1044,9 @@ impl Actor<'_> {
     ) -> Done<Option<Pose>> {
         let item = self.find(id)?;
         if work.step == Step::Think {
+            if !self.face(hands, self.place(item)?.position()) {
+                work.time = work.time.min(THINK - self.dt);
+            }
             // Le résultat sert toujours au même tick, que l'étude soit neuve ou déjà faite.
             let ready = work.time + 1e-4 >= THINK;
             let hand = self.hand(side)?;
@@ -926,7 +1080,7 @@ impl Actor<'_> {
                 (work.step, work.time) = (Step::Contact, 0.0);
             }
             Step::Contact
-                if self.arrived(side, TOUCHING)
+                if (self.arrived(side, TOUCHING) && self.hand(side)?.askew < STRAIGHT)
                     || (work.time > 0.8 && self.arrived(side, 0.03)) =>
             {
                 (work.step, work.time) = (Step::Close, 0.0);
@@ -1028,6 +1182,9 @@ impl Actor<'_> {
             Vec3::new(0.0, hand.shoulder.y - 0.24 * s, -0.36 * s)
         } else {
             let place = self.place(receiver)?;
+            if matches!(work.step, Step::Carry) && !self.face(hands, place.position()) {
+                work.time = 0.0;
+            }
             if hand_place(self.world, receiver, true).is_none() {
                 return Err(format!("le personnage {to} n'a pas de mains"));
             }
@@ -1044,10 +1201,14 @@ impl Actor<'_> {
         // L'objet arrive au point de rencontre, la main un peu en deçà.
         let toward = carry.1 * (hold.turn.inverse() * -hold.at);
         let reach = toward.clamp_length_max(0.10 * s);
-        let palm = meet - reach.with_y(0.0);
+        let from = meet - reach.with_y(0.0) - hand.shoulder;
+        let palm = hand.shoulder + from.clamp_length_max(0.96 * hand.reach);
         let pose = self.hold_at(hands, side, palm, carry.1);
         match work.step {
-            Step::Carry if self.arrived(side, 0.02) || work.time > 1.2 => {
+            Step::Carry
+                if self.arrived(side, 0.02)
+                    || (work.time > 1.2 && self.far[side.index()] < 0.02) =>
+            {
                 let order = Order {
                     hand: (receiver == self.entity).then(|| side.other()),
                     act: Act::Receive { item: hold.item },
@@ -1127,7 +1288,7 @@ impl Actor<'_> {
                 self.tell(side, What::Put, id, String::new());
                 (work.step, work.time) = (Step::Open, 0.0);
             }
-            Step::Carry if work.time > PATIENCE => {
+            Step::Carry if work.time > PATIENCE && self.far[side.index()] < 0.02 => {
                 return Err(format!(
                     "la main reste à {:.0} cm de l'endroit",
                     hand.off * 100.0
@@ -1170,14 +1331,12 @@ impl Actor<'_> {
         } else {
             hand.shoulder + dir * 0.92 * hand.reach
         };
-        let pose = self.hold_at(hands, side, palm, carry.1);
+        let pose = self.hold_now(hands, side, palm, carry.1);
         match work.step {
             Step::Carry if work.time > 0.45 => (work.step, work.time) = (Step::Move, 0.0),
             Step::Move if work.time > 0.14 => {
                 let id = hold.item;
-                work.plan = self
-                    .release(hands, side, Some(start), true)
-                    .map(Box::new);
+                work.plan = self.release(hands, side, Some(start), true).map(Box::new);
                 let speed = start.length();
                 self.tell(side, What::Thrown, id, format!("{speed:.1} m/s"));
                 (work.step, work.time) = (Step::Open, 0.0);
@@ -1253,9 +1412,7 @@ impl Actor<'_> {
 
     /// Orientation d'un objet, dans le repère de son parent s'il en a un.
     fn turning(&self, item: Entity) -> Done<Quat> {
-        if let Some(LocalTransform::D3(t)) =
-            self.world.get::<Parent>(item).and_then(|p| p.local)
-        {
+        if let Some(LocalTransform::D3(t)) = self.world.get::<Parent>(item).and_then(|p| p.local) {
             return Ok(t.quat());
         }
         Ok(self.place(item)?.quat())
