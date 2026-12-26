@@ -90,7 +90,11 @@ fn a_line_said_with_anger_then_regret() {
 
     // Une réplique, une annulation.
     ia.history
-        .undo(&mut ia.engine.world, &ia.engine.registry)
+        .undo(
+            &mut ia.engine.world,
+            &ia.engine.registry,
+            se_command::CommandSource::Editor,
+        )
         .unwrap();
     let world = &mut ia.engine.world;
     let speaking = world.query::<&se_character::LipSync>().iter(world).count();

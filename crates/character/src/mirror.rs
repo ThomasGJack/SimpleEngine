@@ -439,7 +439,7 @@ fn measure(frame: &VideoFrame) -> RawFace {
             let dark = (ax..=bx)
                 .filter(|x| ycbcr(px(*x, y)).0 < skin_y * 0.6)
                 .count();
-            dark * 5 >= bx - ax + 1
+            dark * 5 > bx - ax
         };
         // Bandes sombres de bas en haut : l'œil, puis le sourcil.
         let mut bands: Vec<(usize, usize)> = Vec::new();
@@ -496,7 +496,7 @@ fn calibrate(raw: &[RawFace]) -> Vec<[f32; CHANNELS]> {
     };
     let eye_l_mid = rest(|r| r.eye_l, eye_l_max);
     let eye_r_mid = rest(|r| r.eye_r, eye_r_max);
-    let brows: [(fn(&RawFace) -> f32, f32); 4] = {
+    let brows = {
         let seen: [fn(&RawFace) -> f32; 4] = [
             |r| r.brow_l[0],
             |r| r.brow_r[0],

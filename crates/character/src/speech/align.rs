@@ -112,9 +112,10 @@ fn listen(samples: &[f32]) -> Vec<Heard> {
         };
         let centre = |low: f32, high: f32| {
             let (mut s, mut w) = (0.0, 1e-12);
-            for k in (low / bin) as usize..(high / bin) as usize {
+            let (first, end) = ((low / bin) as usize, (high / bin) as usize);
+            for (k, level) in power.iter().enumerate().take(end).skip(first) {
                 // La racine réduit l'effet des harmoniques les plus fortes.
-                let p = power[k].sqrt();
+                let p = level.sqrt();
                 s += p * k as f32 * bin;
                 w += p;
             }

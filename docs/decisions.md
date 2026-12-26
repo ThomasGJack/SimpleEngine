@@ -3505,7 +3505,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Webcam | `FaceCapture` reste sur la machine du joueur : jamais répliqué, `live` jamais enregistré, rien n'en est recopié dans `Character` | Critère de la phase |
 | Voix d'essai | Une voix de synthèse simple, dans le moteur, quand aucun son n'est donné à `face_film` | L'écart se mesure sur un vrai signal, sans service extérieur. Elle sert aux essais, pas aux jeux |
 
-**Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : 15 ms d'écart en moyenne entre le son et les lèvres, 86 ms au plus, lèvres en avance (la norme en accepte 125). Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
+**Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : chaque son est placé à 15 ms près en moyenne, 86 ms au plus, trop tôt. Avec l'avance des lèvres, le son arrive donc au pire 101 ms après elles (la norme en accepte 125). Sur la voix d'essai du moteur, ralentie sans le dire à la bouche, aucun p, b ou m ne sort de -30 à +60 ms. Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
 
 **Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
 
