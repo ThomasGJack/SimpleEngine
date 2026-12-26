@@ -19,8 +19,6 @@ use crate::three::pipelines::ComputePipeline;
 pub(crate) use draw::GrainRenderer;
 pub use draw::GrainView;
 
-/// Cellules par côté d'un carreau.
-const TILE: u32 = 4;
 /// Grains par cellule au repos.
 pub const PER_CELL: f32 = 8.0;
 /// Solides qui touchent la matière, au plus.
@@ -253,8 +251,7 @@ impl GrainPool {
             && limits.max_compute_workgroup_storage_size >= 16384
             && limits.max_compute_invocations_per_workgroup >= 256
             && limits.max_storage_buffers_per_shader_stage >= 8
-            && u64::from(limits.max_storage_buffer_binding_size)
-                >= most.max(u64::from(BATCHES) * WINDOW)
+            && limits.max_storage_buffer_binding_size >= most.max(u64::from(BATCHES) * WINDOW)
             && room.grains.div_ceil(256) <= limits.max_compute_workgroups_per_dimension
             && room.tiles.iter().all(|t| *t >= 4)
             && points >= 4
@@ -510,7 +507,12 @@ impl GrainPool {
         let queue = &gpu.queue;
         queue.write_buffer(&self.sim, 0, bytemuck::bytes_of(&sim));
         let mut clocks = vec![0u8; (u64::from(steps) * STRIDE) as usize];
-        for (i, slot) in clocks.chunks_exact_mut(STRIDE as usize).enumerate() {
+        for (i, slot) in clocks
+            .as_chunks_mut::<{ STRIDE as usize }>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             let time = i as f32 * step;
             let index = i as u32;
             slot[..4].copy_from_slice(&time.to_le_bytes());
