@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 glam.workspace = true
 se_core.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

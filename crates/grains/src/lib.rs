@@ -5,9 +5,11 @@
 //! le décor et les solides qui la touchent ; [`Heap::advance`] rend l'effort reçu par chacun.
 //! [`laws`] la compare aux lois et aux mesures connues.
 
+pub mod bed;
 mod heap;
 pub mod laws;
 mod matter;
+pub mod soil;
 mod solid;
 
 pub use heap::{Grain, Heap, PER_CELL};
