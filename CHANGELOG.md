@@ -6,7 +6,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
-## [0.2.3] - DATE
+## [0.2.3] - 2026-12-27
 
 Notes courtes, en français et en anglais : [`docs/versions/0.2.3.md`](docs/versions/0.2.3.md).
 

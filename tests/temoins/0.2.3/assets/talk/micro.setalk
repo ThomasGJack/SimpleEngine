@@ -1,0 +1,37 @@
+version = 1
+name = "micro"
+base = ""
+precision = "i8"
+weights = "micro.setalk.bin"
+weights_sha256 = "16e55de84d5ccf1018642cd309c6d912e93876a1546cd9486e86376a04318eac"
+
+[config]
+vocab = 2048
+dim = 128
+layers = 4
+heads = 4
+hidden = 384
+context = 256
+
+[persona]
+name = ""
+role = ""
+home = ""
+traits = []
+shop = []
+quests = []
+banned_words = []
+max_tokens = 0
+
+[world]
+lore = []
+quests = []
+
+[[history]]
+version = 1
+score = 0.7715002
+examples = 40000
+steps = 2500
+focus = ["générique"]
+attempts = 1
+improved = true

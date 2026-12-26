@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.35,
+            -1.0,
+            -0.45
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "Model3d": {
+          "model": "models/sol.glb"
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                60.0,
+                0.01,
+                60.0
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "village",
+        "Transform3d": {
+          "translation": [
+            0,
+            0.02,
+            -36
+          ]
+        },
+        "Model3d": {
+          "model": "models/village.glb"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "camera",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.65,
+            0.0
+          ]
+        },
+        "Camera3d": {
+          "target": [
+            0,
+            1.65,
+            -1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "table_plateau",
+        "Transform3d": {
+          "translation": [
+            0,
+            0.86,
+            -0.55
+          ],
+          "scale": [
+            1.8,
+            0.06,
+            0.7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.55,
+            0.34,
+            0.18,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "table_pied_1",
+        "Transform3d": {
+          "translation": [
+            -0.8,
+            0.415,
+            -0.8
+          ],
+          "scale": [
+            0.08,
+            0.83,
+            0.08
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.42,
+            0.25,
+            0.13,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "table_pied_2",
+        "Transform3d": {
+          "translation": [
+            0.8,
+            0.415,
+            -0.8
+          ],
+          "scale": [
+            0.08,
+            0.83,
+            0.08
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.42,
+            0.25,
+            0.13,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "table_pied_3",
+        "Transform3d": {
+          "translation": [
+            -0.8,
+            0.415,
+            -0.3
+          ],
+          "scale": [
+            0.08,
+            0.83,
+            0.08
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.42,
+            0.25,
+            0.13,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "table_pied_4",
+        "Transform3d": {
+          "translation": [
+            0.8,
+            0.415,
+            -0.3
+          ],
+          "scale": [
+            0.08,
+            0.83,
+            0.08
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.42,
+            0.25,
+            0.13,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cube_rouge",
+        "Transform3d": {
+          "translation": [
+            -0.3,
+            0.98,
+            -0.45
+          ],
+          "scale": [
+            0.18,
+            0.18,
+            0.18
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.85,
+            0.12,
+            0.1,
+            1
+          ]
+        },
+        "Grabbable": {
+          "reach": 0.35
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cube_vert",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.98,
+            -0.45
+          ],
+          "scale": [
+            0.18,
+            0.18,
+            0.18
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.15,
+            0.65,
+            0.2,
+            1
+          ]
+        },
+        "Grabbable": {
+          "reach": 0.35
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cube_bleu",
+        "Transform3d": {
+          "translation": [
+            0.3,
+            0.98,
+            -0.45
+          ],
+          "scale": [
+            0.18,
+            0.18,
+            0.18
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.12,
+            0.3,
+            0.9,
+            1
+          ]
+        },
+        "Grabbable": {
+          "reach": 0.35
+        }
+      }
+    }
+  ]
+}
