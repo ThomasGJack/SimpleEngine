@@ -23,7 +23,7 @@
 </p>
 
 > [!NOTE]
-> Le projet est jeune et avance vite. La [version 0.2.2](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 25 décembre 2026 ; cette page décrit la branche `main`, qui peut avoir un peu d'avance et que vous pouvez [compiler vous-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). Les API et les formats peuvent encore changer.
+> Le projet est jeune et avance vite. La [version 0.2.3](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 26 décembre 2026 ; cette page décrit la branche `main`, qui peut avoir un peu d'avance et que vous pouvez [compiler vous-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). Les API et les formats peuvent encore changer.
 
 ## Ce qu'on peut faire avec
 
