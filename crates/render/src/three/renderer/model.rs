@@ -57,7 +57,17 @@ impl MaterialUniform {
         let textured = f32::from(u8::from(m.base_color_texture.is_some()));
         Self {
             base_color: m.base_color,
-            emissive: [r, g, b, maps.hollow()],
+            emissive: [
+                r,
+                g,
+                b,
+                // Une feuille est trop mince pour avoir aussi un creux.
+                if maps.leaf > 0.0 {
+                    -maps.leaf
+                } else {
+                    maps.hollow()
+                },
+            ],
             params: [average.metallic, average.roughness, textured, maps.ground],
             factors: [
                 m.metallic,

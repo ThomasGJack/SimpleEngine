@@ -116,6 +116,9 @@ pub struct MaterialMaps {
     /// Sol vu de près : grain fin calculé sans image (0 = aucun, 1 = terre ou herbe). Fichier
     /// glTF : nombre `se_ground` dans les `extras` de la matière.
     pub ground: f32,
+    /// Feuille mince : part de la lumière reçue par une face qui ressort par l'autre (0 = aucune,
+    /// 1 = feuille ordinaire). Fichier glTF : nombre `se_leaf` dans les `extras` de la matière.
+    pub leaf: f32,
     /// Vrai creux : profondeur du point le plus bas, en part du côté de l'image `surface`, dont
     /// l'alpha donne la hauteur (blanc : au ras du maillage). 0 : aucun. Fichier glTF : nombre
     /// `se_relief` dans les `extras` de la matière.
@@ -139,6 +142,7 @@ impl Default for MaterialMaps {
             alpha: AlphaMode::Plain,
             unlit: false,
             ground: 0.0,
+            leaf: 0.0,
             relief: 0.0,
         }
     }

@@ -186,7 +186,9 @@ fn field_word(s: Splat, v: vec3<i32>) -> u32 {
 }
 
 fn field_dist(s: Splat, v: vec3<i32>) -> f32 {
-    return f32(field_word(s, v) >> 24u) * 0.25;
+    // Même code que `DIST_STEPS_PER_VOXEL` et `SIGNED_FROM` (field.rs).
+    let q = field_word(s, v) >> 24u;
+    return select(f32(q) * 0.25, (f32(q) - 224.0) / 16.0, q >= 192u);
 }
 
 @compute @workgroup_size(64)
@@ -232,7 +234,7 @@ fn splat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let d10 = mix(field_dist(s, b + vec3<i32>(0, 1, 0)), field_dist(s, b + vec3<i32>(1, 1, 0)), f.x);
     let d01 = mix(field_dist(s, b + vec3<i32>(0, 0, 1)), field_dist(s, b + vec3<i32>(1, 0, 1)), f.x);
     let d11 = mix(field_dist(s, b + vec3<i32>(0, 1, 1)), field_dist(s, b + vec3<i32>(1, 1, 1)), f.x);
-    let d_in = mix(mix(d00, d10, f.y), mix(d01, d11, f.y), f.z);
+    let d_in = abs(mix(mix(d00, d10, f.y), mix(d01, d11, f.y), f.z));
     // Intérieur : échelle minimale (borne basse sûre) ; extérieur : vraie distance en mètres.
     let world = max(outside, d_in * abs(s.scale_tint.x) - outside);
     let stored = world / voxel - lueur.misc.x;

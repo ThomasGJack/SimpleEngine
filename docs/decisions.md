@@ -2970,6 +2970,42 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 
 **Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). Sur le PC fixe (Ryzen 7 9800X3D, 345f74eb) : 0,93 à 0,95 ms en cinq mesures, pour 1 ms permise ; la marge est mince. Refaire la mesure : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.
 
+## Monde de référence du rendu — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Une seule scène | `demos/lac-de-montagne`, un travelling de 30 s en clés serrées (`.secine`), ciel figé à la même heure et à la même graine | Deux vidéos ne se comparent que si seul le moteur a changé |
+| Ordre des trois vidéos | Moteur actuel, puis graphismes améliorés, puis optimisé à image identique | Demande de Thomas du 2026-12-25 |
+| Modèles hors du dépôt | Scripts et images de départ versionnés (33 Mo), 240 Mo de `.glb` à fabriquer par `tout.py` | Le dépôt est public : le cloner doit rester rapide |
+| Textures | Images générées avec Higgsfield, relief et rugosité déduits de la clarté | Accord de Thomas ; aucune image reprise d'ailleurs |
+| Montagnes | Loi d'incision des rivières, deux passes (19 m puis 9 m) | Les crêtes et les ravins sortent de l'érosion, pas d'un bruit |
+
+## Feuilles, herbe, brume et reflets de l'eau — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Feuille mince | La face éclairée renvoie la couleur, l'autre laisse ressortir presque autant, plus jaune | Une vraie feuille renvoie et laisse passer des parts voisines de lumière verte ; sans cela un arbre à contre-jour est noir |
+| Quelles matières | `se_leaf` dans les `extras`, sinon nom de plante + image découpée + deux faces | Un grillage est aussi une image découpée à deux faces : le nom évite de le rendre translucide |
+| Normale d'une feuille | Rabattue vers l'œil, jamais retournée | Les plantes portent souvent la normale de leur couronne : la retourner éclairait une feuille sur deux à l'envers |
+| Lampes et feuilles | Seule la face éclairée répond aux lampes | Leur lumière qui traverse ne se voit guère ; à revoir si une scène le montre |
+| Brins d'herbe | Trois par place de la grille, 8 à 14 mm, jamais sous un pixel | Avant, un brin faisait 7 à 11 cm de large. L'éclairage est calculé aux sommets |
+| Brume de temps clair | Rayleigh et poussières sur la vraie longueur d'air, 40 km de visibilité | L'ancienne brume, d'une seule couleur, cachait la roche à 2 km |
+| Reflet hors de l'image | Sonde de réflexion, dont l'alpha dit s'il y a un objet ; ailleurs le vrai ciel | Redessiner la scène à l'envers doublerait le coût d'une image |
+| Sonde au-dessus d'un lac | Au milieu de l'eau, 2 m plus haut, si aucune n'est posée | Le point d'office tombait sous l'eau |
+| Rayon caché derrière un objet | Prend la couleur de cet objet | Il prenait celle du ciel : points blancs dans les arbres reflétés |
+| Champ d'un grand modèle | Voxels de 50 cm au mieux, un million au plus (4 Mo), au lieu de 32 par côté | Un terrain de 512 m avait des voxels de 16 m : fleurs et murs se croyaient dans le sol, sans lumière du ciel |
+| Hauteur d'un terrain dans ce champ | Distance signée là où la surface est presque plane, coque épaisse ailleurs | Exact pour un sol ; un mur mince plus petit qu'un voxel ne disparaît pas |
+| Rive vue par la sonde du lac | Direction corrigée par la boîte de l'étendue d'eau | Vus du milieu, les arbres d'une rive proche étaient trop bas : bande de ciel pâle au bord de l'image |
+| Soleil caché | Le scintillement de l'eau s'éteint si la sonde voit un objet devant le soleil ; au-delà des cartes d'ombre, une face dos au soleil reste sombre | Une colonne blanche brillait sur le lac alors que le soleil était derrière la montagne |
+| Reflets par rayons et eau | La part de reflet laissée aux rayons est rangée dans l'alpha de la cible `specular` ; la copie que relisent les liquides la remet | Elle n'est ajoutée qu'après les liquides : les arbres se reflétaient presque noirs dès que les rayons étaient actifs |
+| Air dans un reflet | `haze.wgsl`, le même calcul que pour l'image, sur la distance entre l'eau et l'objet | L'image relue n'a pas encore son air : une montagne pâle se reflétait noire |
+| Lac à l'ombre d'une montagne | La sonde dit si le soleil est caché ; l'eau n'est alors éclairée que par le ciel | Les cartes d'ombre ne vont pas si loin : l'eau restait bleu vif au soleil couché |
+| Feuillage caché | Pré-passe de profondeur découpée (`fs_cut`), puis éclairage des seuls pixels visibles | Dans une forêt, chaque pixel était éclairé plusieurs fois. Le verre découpé, les couches, le style, la peau et les morphes gardent l'ancien chemin |
+| Herbe hors du champ | Grille en carreaux de 32 × 32 places, un dessin par suite de carreaux visibles | Un pré envoyait un million de places à chaque image, même derrière la caméra. Le test `grass_tiles_keep_every_visible_blade` vérifie qu'aucun brin visible ne manque |
+| Rayons et maillages | Une seule BLAS pour les maillages opaques d'un modèle ; le matériau touché est `instance_custom_data` + `geometry_index`. Un maillage qui se déforme reprend la sienne | Un village fait d'un modèle a 45 maillages aux boîtes superposées : chaque rayon les fouillait un par un. RTX 5070 Ti, 1080p : 41,5 à 38,4 ms |
+| Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
+| Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
+| Fond vu sous l'eau | L'alpha de l'image relue dit quelle part de la couleur est un reflet ; elle est retirée du fond, sauf pour un métal, signalé par un alpha entre 1 et 1,0098 | Mouillée, une surface mate ne reflète presque plus le ciel. Le fond gardait son reflet rasant du soir : tache cyan sur le lac |
 ## Dérapages : son, fumée et traces selon le sol
 
 | Sujet | Choix | Pourquoi |
