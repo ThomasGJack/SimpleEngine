@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 795 outils, en 75 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 802 outils, en 75 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -991,8 +991,15 @@ Elle est produite à partir du moteur : 795 outils, en 75 groupes. La colonne «
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `prefab_apply` | scenes | Reporte dans le prefab ce qu'un objet posé a de différent (changements, objets ajoutés dedans, parties effacées) : tous les autres objets posés suivent |
+| `prefab_assemble` | scenes | Crée un objet prêt à poser : un seul fichier .seprefab qui relie un modèle 3D (.glb) ou une image, un ou plusieurs scripts, un son, une lampe, une collision, une zone et des valeurs |
 | `prefab_create` | scenes | Crée un prefab .seprefab |
-| `prefab_instantiate` | scenes | Crée dans le monde toutes les entités d'un prefab (bases, variantes et imbrications résolues), en un seul lot annulable |
+| `prefab_detach` | scenes | Coupe le lien entre un objet posé et son prefab : il reste tel quel dans la scène et ne suit plus les changements |
+| `prefab_edit` | scenes | Change un prefab, et du même coup tous les objets déjà posés, dans la scène ouverte et dans les autres scènes du projet ; ce qui a été changé à la main sur un objet y reste |
+| `prefab_info` | read | Sans argument : les prefabs du projet, leur rôle et combien d'objets posés les utilisent |
+| `prefab_instantiate` | scenes | Pose un prefab dans la scène, en une seule annulation : le modèle, ses scripts, ses sons, ses lumières et ses collisions arrivent ensemble |
+| `prefab_revert` | scenes | Rend un objet posé identique à son prefab : changements faits à la main perdus, parties effacées recréées |
+| `prefab_set` | scenes | Change les réglages d'un seul objet posé, par leur nom : {"id": 12, "settings": {"vitesse": 45}} |
 | `prefab_variant` | scenes | Crée une variante d'un prefab : `base` (prefab d'origine), `overrides` par nom d'entité ({"toit": {"Sprite": {"color": [1,0,0,1]}}} ; null retire un composant ; noms imbriqués « porte/poignee »), `entities` à ajouter |
 
 ## Projets et exemples

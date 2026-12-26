@@ -92,6 +92,7 @@ Le composant **Réglages du jeu** (`Data`) contient les réglages propres à ton
 
 - **Ajouter un script** crée un script de départ et l'ouvre dans l'onglet Code.
 - **+ Ajouter un composant** ouvre une liste où tu peux chercher par nom.
+- **En faire un objet prêt à poser** réunit l'objet et ce qui y est attaché dans un seul fichier. Voir [Objets prêts à poser](Objets-prets-a-poser).
 
 Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'il est en l'air, grâce à `RigidBody3d`, et se cogne grâce à `Collider3d` :
 

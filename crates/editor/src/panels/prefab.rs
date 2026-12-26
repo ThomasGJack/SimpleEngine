@@ -258,6 +258,7 @@ fn setting_ui(
             ui.data_mut(|d| d.remove_temp::<String>(key));
             (now != *text).then(|| json!(now))
         }
+        Some(Value::Array(list)) if is_color(setting, list) => color_ui(ui, key, list),
         Some(other) => {
             ui.label(RichText::new(other.to_string()).monospace().small());
             None
@@ -267,4 +268,33 @@ fn setting_ui(
             None
         }
     }
+}
+
+/// Le réglage est une couleur : trois ou quatre nombres d'un champ de couleur.
+fn is_color(setting: &PrefabSetting, list: &[Value]) -> bool {
+    let field = setting.field.rsplit('.').next().unwrap_or_default();
+    (field.contains("color") || field == "tint")
+        && (3..=4).contains(&list.len())
+        && list.iter().all(Value::is_number)
+}
+
+fn color_ui(ui: &mut Ui, key: egui::Id, list: &[Value]) -> Option<Value> {
+    #[allow(clippy::cast_possible_truncation)]
+    let part = |i: usize| {
+        list.get(i)
+            .and_then(Value::as_f64)
+            .map_or(1.0, |v| v as f32)
+    };
+    let start = [part(0), part(1), part(2), part(3)];
+    let mut now: [f32; 4] = ui.data(|d| d.get_temp(key)).unwrap_or(start);
+    ui.color_edit_button_rgba_unmultiplied(&mut now);
+    #[allow(clippy::float_cmp)]
+    let changed = now != start;
+    // La couleur se choisit dans une fenêtre à part : on attend le relâchement.
+    if changed && ui.input(|i| i.pointer.any_down()) {
+        ui.data_mut(|d| d.insert_temp(key, now));
+        return None;
+    }
+    ui.data_mut(|d| d.remove_temp::<[f32; 4]>(key));
+    changed.then(|| json!(now[..list.len()]))
 }

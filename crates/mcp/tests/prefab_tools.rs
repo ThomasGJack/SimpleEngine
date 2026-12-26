@@ -280,8 +280,14 @@ fn an_edit_reaches_every_placed_object() {
     assert_eq!(r.component(&a, "Data")["vitesse"], 90);
     assert!(r.part(&a, "poignee").is_null());
 
+    // Un réglage retiré ne revient pas à la modification suivante.
+    r.ok(
+        "prefab_edit",
+        json!({ "path": DOOR, "settings": { "ouverte": null } }),
+    );
     r.ok("prefab_edit", json!({ "path": DOOR, "remove": ["lampe"] }));
     let info = r.ok("prefab_info", json!({ "path": DOOR }));
+    assert!(info["settings"]["ouverte"].is_null());
     assert!(info["settings"]["portée"].is_null() && info["parts"]["lampe"].is_null());
     assert!(r.part(&b, "lampe").is_null());
 }

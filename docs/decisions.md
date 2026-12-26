@@ -3254,3 +3254,16 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 **Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
 
 **Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.
+
+## Objets prêts à poser — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Format | Le `.seprefab` existant, complété (version 3 : `description`, `settings`, liens entre parties) | Un second format ferait la même chose. Les fichiers de version 2 s'ouvrent toujours |
+| Lien | Composant `PrefabLink` sur chaque partie posée ; seulement pour un prefab à un seul objet principal | Sans objet principal, rien ne dit quelles parties vont ensemble une fois la scène modifiée |
+| Prefab modifié | Fusion à trois : ancien prefab, nouveau prefab, objet posé. Scène ouverte, autres scènes et variantes en un seul lot annulable | Ce qui a été changé à la main sur un objet ne se perd pas |
+| Réglages | Ils restent à l'objet quand il est reporté dans le prefab ou rendu identique, sauf demande (`settings: true`) | Une porte lente ne doit pas ralentir toutes les autres |
+| Plusieurs scripts | `Script` garde `path` et gagne `more` | Les scènes et les scripts existants ne changent pas |
+| Réseau | `PrefabLink` reste sur le serveur | Le joueur reçoit les parties elles-mêmes |
+
+**Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.

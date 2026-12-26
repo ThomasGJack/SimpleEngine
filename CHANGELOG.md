@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Des objets prêts à poser.** Un seul fichier relie un modèle 3D, ses scripts, ses sons, ses lampes, ses collisions et ses réglages ; il se pose d'un geste, autant de fois que voulu. « Fais une porte qui s'ouvre toute seule avec ces deux modèles, et poses-en trois » suffit (`prefab_assemble`, `prefab_instantiate`). Dans l'éditeur : **En faire un objet prêt à poser**.
+- **Changer le modèle met à jour tous les objets posés**, dans toutes les scènes du projet, sans toucher à ce qui a été réglé sur chacun (`prefab_edit`, `prefab_set`, `prefab_apply`, `prefab_revert`, `prefab_detach`).
+- **Plusieurs scripts sur un même objet**, et `entity.part(self, "lanterne")` pour retrouver une partie de son propre objet en Luau.
 - **Un vrai moteur sous chaque capot.** Toute voiture a son moteur, de 1 à 12 cylindres, en ligne, en V, à plat ou électrique, avec sa boîte, son différentiel, son échappement et ses roulements : il suffit d'ouvrir le capot. Chaque pièce bouge selon le calcul de la voiture, avec le bon nombre de dents et le bon ordre d'allumage. Capot fermé, rien n'est calculé.
 - **Voir à travers une voiture** : transparence, coupe, vue éclatée avec le nom de chaque pièce en 13 langues, chemin du couple allumé, ralenti. « Montre le moteur en vue éclatée, puis passe la troisième au ralenti » suffit (`vehicle_mechanics`, `vehicle.show_mechanics` en Luau, section **Mécanique** de l'atelier).
 - **Des pannes qu'on voit, qu'on entend et qu'on sent** : cylindre mort, courroie cassée, silentbloc mort, pignon abîmé, pièce démontée. En ligne, tout le monde voit la même. Un objet Blender remplace une pièce par son nom.

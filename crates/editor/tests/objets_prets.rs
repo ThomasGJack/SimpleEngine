@@ -86,8 +86,8 @@ fn every_script_of_a_placed_object_runs() {
     let info = call(&mut s, "prefab_info", json!({ "id": ids[1] }));
     let lamp = info["parts"]["lampe"].as_u64().unwrap();
     assert_eq!(
-        component(&mut s, lamp, "PointLight")["intensity"],
-        fast["pas"]
+        component(&mut s, lamp, "PointLight")["intensity"].as_f64(),
+        fast["pas"].as_f64()
     );
     let ratio = fast["angle"].as_f64().unwrap() / slow["angle"].as_f64().unwrap();
     assert!((ratio - 10.0).abs() < 1e-3, "{slow} {fast}");
@@ -97,9 +97,9 @@ fn every_script_of_a_placed_object_runs() {
         "prefab_edit",
         json!({ "path": "prefabs/panneau.seprefab", "model": "@sphere" }),
     );
-    for i in 0..2 {
-        assert_eq!(component(&mut s, ids[i], "Model3d")["model"], "@sphere");
-        assert_eq!(data(&mut s, i)["pas"], 0);
+    for (i, id) in ids.iter().enumerate() {
+        assert_eq!(component(&mut s, *id, "Model3d")["model"], "@sphere");
+        assert_eq!(data(&mut s, i)["pas"].as_f64(), Some(0.0));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
