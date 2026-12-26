@@ -14,6 +14,8 @@ use se_team::client::{Invitation, ServerAddress, readable_fingerprint};
 use se_team::sync::{Report, Step};
 use serde_json::Value;
 
+use super::team_trials::TrialsWindow;
+use super::team_work::WorkWindow;
 use crate::state::{EditorState, Severity};
 use crate::team::{Ask, Entry, InstallTarget, OpenTeam, install_command};
 use crate::team_files::{Work, size_text};
@@ -46,6 +48,10 @@ pub struct TeamWindow {
     version_name: String,
     /// Retour en arrière à confirmer.
     confirm: bool,
+    /// Fenêtre « Qui fait quoi ».
+    pub work: WorkWindow,
+    /// Fenêtre « Serveurs de test ».
+    pub trials: TrialsWindow,
 }
 
 impl Default for TeamWindow {
@@ -69,6 +75,8 @@ impl Default for TeamWindow {
             version: None,
             version_name: String::new(),
             confirm: false,
+            work: WorkWindow::default(),
+            trials: TrialsWindow::default(),
         }
     }
 }
@@ -79,20 +87,20 @@ fn secret(text: &mut String) -> egui::TextEdit<'_> {
         .desired_width(260.0)
 }
 
-fn field<'a>(text: &'a mut String, hint: &str) -> egui::TextEdit<'a> {
+pub(super) fn field<'a>(text: &'a mut String, hint: &str) -> egui::TextEdit<'a> {
     egui::TextEdit::singleline(text)
         .hint_text(hint)
         .desired_width(260.0)
 }
 
 /// Ligne d'un formulaire ; le nom du champ est lu par les lecteurs d'écran.
-fn row(ui: &mut Ui, name: &str, edit: egui::TextEdit<'_>) {
+pub(super) fn row(ui: &mut Ui, name: &str, edit: egui::TextEdit<'_>) {
     let label = ui.label(name).id;
     ui.add(edit).labelled_by(label);
     ui.end_row();
 }
 
-fn note(ui: &mut Ui, text: &str) {
+pub(super) fn note(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).color(color::muted()).small());
 }
 
@@ -125,6 +133,8 @@ impl TeamWindow {
         } else if state.team.files.last.is_some() {
             ctx.request_repaint_after(Duration::from_secs(5));
         }
+        self.work.show(ctx, state);
+        self.trials.show(ctx, state);
         if !self.open {
             return;
         }
@@ -506,7 +516,7 @@ fn project_row(ui: &mut Ui, p: &Value, idle: bool, here: Option<&str>) -> bool {
 }
 
 /// « il y a 5 min » : pas de fuseau horaire à connaître.
-fn ago(time: u64) -> String {
+pub(super) fn ago(time: u64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -518,9 +528,13 @@ fn ago(time: u64) -> String {
     }
 }
 
-fn author(v: &Value) -> String {
-    let who = v["who"].as_str().unwrap_or("?");
-    if v["ai"] == true {
+/// « Léa » ou « IA de Léa ».
+pub(super) fn person(v: &Value) -> String {
+    person_of(v["who"].as_str().unwrap_or("?"), v["ai"] == true)
+}
+
+pub(super) fn person_of(who: &str, ai: bool) -> String {
+    if ai {
         format!("IA de {who}")
     } else {
         who.to_owned()
@@ -729,6 +743,12 @@ impl TeamWindow {
             {
                 self.problem = state.team_sync("", true, false, None).err();
             }
+            if ui.button("Qui fait quoi").clicked() {
+                self.work.open = true;
+            }
+            if ui.button("Serveurs de test").clicked() {
+                self.trials.open = true;
+            }
             if ui.button("Historique du projet").clicked() {
                 self.history = true;
                 self.version = None;
@@ -778,7 +798,7 @@ impl TeamWindow {
                         self.confirm = false;
                     }
                     let time = ago(v["time"].as_u64().unwrap_or(0));
-                    note(ui, &format!("     {}, {time}", author(v)));
+                    note(ui, &format!("     {}, {time}", person(v)));
                 }
             });
         if let Some(n) = self.version {

@@ -11,6 +11,7 @@ use se_anim::clip_store::GlbFile;
 
 use super::animation::{Skeleton, read_skeleton};
 use super::gltf_material::{read_material, take_common_place};
+use super::living::Nature;
 use super::maps::{DetailVertex, ExtraAttributes, MaterialMaps};
 use crate::{ImageData, RenderError};
 
@@ -213,6 +214,11 @@ impl ModelData {
             read.maps.ground = json
                 .as_ref()
                 .map_or(0.0, |j| ground_strength(j, index, &read.name));
+            read.maps.nature = json
+                .as_ref()
+                .and_then(|j| j.pointer(&format!("/materials/{index}/extras/se_nature")))
+                .and_then(serde_json::Value::as_str)
+                .map_or(Nature::None, Nature::from_name);
             read.maps.leaf = json.as_ref().map_or(0.0, |j| {
                 let cut = matches!(read.maps.alpha, super::maps::AlphaMode::Cut(_));
                 leaf_strength(j, index, &read.name, cut && material.double_sided())
