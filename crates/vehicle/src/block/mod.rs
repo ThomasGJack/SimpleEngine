@@ -131,7 +131,12 @@ pub fn title(e: &EngineSound) -> String {
         EngineLayout::EnLigne => format!("{n} cylindres en ligne"),
         EngineLayout::APlat => format!("{n} cylindres à plat"),
     };
-    let litres = format!("{:.1}", e.displacement).replace('.', ",");
+    // Au-dessous d'un litre, on parle au centième près : 0,45 L.
+    let mut litres = format!("{:.2}", e.displacement);
+    if e.displacement >= 1.0 || litres.ends_with('0') {
+        litres = format!("{:.1}", e.displacement);
+    }
+    let litres = litres.replace('.', ",");
     let mut out = format!("{shape} {litres} L");
     for (on, word) in [
         (e.diesel > 0.3, " diesel"),

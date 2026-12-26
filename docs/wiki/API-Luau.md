@@ -19,7 +19,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (26)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (28)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [soil](#soil) : Sable, neige et boue : sols, dunes, traces, force du sol, essais (6)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
@@ -1624,6 +1624,30 @@ for _, piece in etat.parts or {} do
         log.info(piece.name, piece.state)
     end
 end
+```
+
+### vehicle.set_engine
+
+`vehicle.set_engine(vehicle: EntityId, settings: {describe: string?, block: string?, change: any?, power_kw: number?, celsius: number?})`
+
+Pose un moteur complet dans une voiture, un camion ou une moto : pièce 3D, puissance, poids et bruit. describe : une phrase, ex. « un V8 6,2 L avec double sortie sport » ; block : un moteur tout prêt (v8-sport, six-a-plat, moto-v2, camion-six…) ; change : pièce par pièce (cylinders, bank_angle, firing_order, supercharger, wear, exhaust = { muffler_l, outlets… }), la puissance est recalculée ; power_kw l'impose ; celsius : température, il chauffe en tournant.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.set_engine(auto, { describe = "un V8 6,2 L avec double sortie sport" })
+vehicle.set_engine(auto, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })
+```
+
+### vehicle.engine
+
+`vehicle.engine(vehicle: EntityId): {engine: string, power_kw: number, power_ch: number, power_rpm: number, torque_nm: number, torque_rpm: number, engine_mass: number, firing_order: {number}?, bank_angle: number?, celsius: number, settings: any, sound: {{rpm: number, firing_hz: number, heard_hz: number, level_db: number}}, note: string?}`
+
+Moteur d'un véhicule : nom, puissance, couple, poids, ordre d'allumage, température, réglages et pièces de l'échappement. Mesure aussi son bruit, ce qui prend quelques dizaines de millisecondes : à appeler une fois, pas à chaque tick.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+local moteur = vehicle.engine(auto)
+log.info(moteur.engine, moteur.power_ch, "ch")
 ```
 
 ### vehicle.wheels

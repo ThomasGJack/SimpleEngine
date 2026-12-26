@@ -2,7 +2,7 @@
 //! sa puissance, son poids et son bruit, puis le modifie pièce par pièce.
 
 use glam::Vec3;
-use se_command::Command;
+use se_command::{Command, EntityId};
 use se_race::RaceCar;
 use se_vehicle::block::{BLOCKS, FIELDS, engine_command, engine_report, stand_command};
 use se_vehicle::{RealCarParams, Vehicle, seats::vehicle_of};
@@ -76,7 +76,7 @@ impl ToolContext<'_> {
         if args.get("id").is_none_or(Value::is_null) {
             return self.engine_alone(client, args);
         }
-        let id = arg_entity(args, "id")?;
+        let mut id = arg_entity(args, "id")?;
         if args.get("position").is_some_and(|v| !v.is_null()) {
             return Err("`position` pose un moteur seul, sans `id` ; dans le véhicule, sa place est calculée".into());
         }
@@ -87,7 +87,7 @@ impl ToolContext<'_> {
         let changes = !asked.is_empty();
         if changes {
             let command = engine_command(&mut self.engine.world, id, &asked)?;
-            self.fit_engine(client, id, command)?;
+            id = self.fit_engine(client, id, command)?;
         }
         let mut value = engine_report(&mut self.engine.world, id)?;
         value["id"] = json!(id.0);
@@ -104,20 +104,20 @@ impl ToolContext<'_> {
     }
 
     /// Applique `command`. La voiture d'une course est refaite d'après les réglages de la course :
-    /// ce sont eux qui portent le moteur.
+    /// ce sont eux qui portent le moteur. Rend l'identifiant du véhicule, qui change alors.
     fn fit_engine(
         &mut self,
         client: &str,
-        id: se_command::EntityId,
+        id: EntityId,
         command: Command,
-    ) -> Result<(), String> {
+    ) -> Result<EntityId, String> {
         let world = &mut self.engine.world;
         let (entity, ..) = vehicle_of(world, id).map_err(|e| e.to_string())?;
         let racing = world.get::<RaceCar>(entity).filter(|c| !c.traffic);
         let (Some(slot), Some(sound)) = (racing.map(|c| c.slot), given(&command, "EngineSound"))
         else {
             self.execute(client, "vehicle_engine", command)?;
-            return Ok(());
+            return Ok(id);
         };
         let mut race = Map::new();
         race.insert("car".into(), json!(slot));
@@ -133,7 +133,23 @@ impl ToolContext<'_> {
                 .collect();
             race.insert("tuning".into(), Value::Object(tuning));
         }
-        self.race_cars(client, &race).map(|_| ())
+        self.race_cars(client, &race)?;
+        let world = &mut self.engine.world;
+        let id = world
+            .query::<(&EntityId, &RaceCar)>()
+            .iter(world)
+            .find(|(_, c)| c.slot == slot && !c.traffic)
+            .map(|(id, _)| *id)
+            .ok_or("la voiture a quitté la course")?;
+        if let Some(heat) = given(&command, "EngineHeat") {
+            let set = Command::SetComponent {
+                id,
+                name: "EngineHeat".into(),
+                value: heat.clone(),
+            };
+            self.execute(client, "vehicle_engine", set)?;
+        }
+        Ok(id)
     }
 
     /// Sans véhicule : la liste des blocs, ou un moteur posé au sol.
