@@ -341,7 +341,7 @@ async function projectPage(id) {
       table(["Nom", "Rôle", "En plus", ""], p.members.map((m) => h("tr", {},
         h("td", {}, m.name, " ", m.disabled && badge("Suspendu", "err"), !m.ready && badge("Invité", "warn")),
         h("td", {}, m.role_name || m.role),
-        h("td", { class: "muted" }, extras.filter(([k]) => m.extra.includes(k)).map(([, t]) => t.replace("Peut ", "")).join(", ")),
+        h("td", { class: "muted" }, extras.filter(([k]) => m.extra.includes(k)).map(([, t]) => t).join(", ")),
         h("td", { class: "end" }, manages && [
           h("button", { class: "small", onclick: () => change(m) }, "Changer"), " ",
           h("button", { class: "small danger", onclick: () => act(api("DELETE", `${base}/members/${url(m.key)}`), m.name + " retiré du projet") }, "Retirer")]))),
