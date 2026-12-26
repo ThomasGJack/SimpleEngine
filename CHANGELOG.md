@@ -131,6 +131,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **T-shirt et pull : plus de trou aux épaules.** Le torse et les manches sont reliés.
 - **Photos au flou d'objectif : bords propres.** Devant un fond flou, le contour d'un personnage ne montre plus de marches d'escalier, et les mèches de cheveux plus de petits carrés.
 - **Décollage d'un vaisseau en ligne.** À l'écran du pilote, la navette sautait parfois d'un mètre puis revenait au sol avant de partir : sa trajectoire était prolongée avant l'heure du départ.
 - **La pluie assombrit vraiment le jour.** À l'échelle réelle de lumière, un ciel de pluie laissait passer presque la moitié du soleil ; il en laisse 16 %, comme mesuré.

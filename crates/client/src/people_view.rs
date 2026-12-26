@@ -98,7 +98,7 @@ pub fn look(character: &Character, figure: Option<&Figure>) -> LivingLook {
     out.wrinkles = f.skin.rides;
     out.freckles = f.skin.rousseur;
     out.redness = f.skin.rougeurs;
-    out.lips = paint(&f.skin.maquillage.levres, 0.85);
+    out.lips = paint(&f.skin.maquillage.levres, 0.6);
     out.lids = paint(&f.skin.maquillage.paupieres, 0.7);
     out.liner = f.skin.maquillage.eyeliner;
     out.blush = f.skin.maquillage.blush;

@@ -3,6 +3,8 @@
 
     python3 -B tools/corps/tenue.py
 
+Relie aussi les manches du t-shirt et du pull au torse.
+
 Chaque pièce est ramenée à une boîte cible : relancer le script ne change plus rien.
 """
 
@@ -18,6 +20,8 @@ CENTER_Z, HALF_X, HALF_Z = 0.020, 0.094, 0.113
 
 # Sommets de la coque de la casquette ; les suivants sont la visière.
 CAP_SHELL = 216
+# Épaule d'un haut (côté gauche) : milieu et demi-tailles (m).
+SHOULDER, SHOULDER_SIZE = np.array([0.178, 1.432, 0.0]), np.array([0.078, 0.066, 0.076])
 
 
 def read(path):
@@ -116,6 +120,75 @@ def neck(arrays):
     return out
 
 
+def shoulders(name, grow):
+    """Épaules d'un haut : torse et manches sont deux coques séparées, qui laissaient un trou entre
+    elles. Une troisième coque les relie, portée pour moitié par le torse et pour moitié par le bras."""
+    path = ROOT / name
+    doc, blob = read(path)
+    part = doc["meshes"][0]["primitives"][0]
+    if part.get("extras", {}).get("epaules"):
+        return
+    kinds = {5126: "<f4", 5125: "<u4", 5123: "<u2", 5121: "u1"}
+    wide = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+    def get(i):
+        a = doc["accessors"][i]
+        view = doc["bufferViews"][a["bufferView"]]
+        at = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+        n = wide[a["type"]]
+        return np.frombuffer(bytes(blob), kinds[a["componentType"]], a["count"] * n, at).reshape(-1, n)
+
+    def put(i, values):
+        a = doc["accessors"][i]
+        blob.extend(b"\0" * (-len(blob) % 4))
+        raw = values.astype(kinds[a["componentType"]]).tobytes()
+        old = doc["bufferViews"][a["bufferView"]]
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(raw)}
+                                  | {k: old[k] for k in ("target",) if k in old})
+        blob.extend(raw)
+        a.update(bufferView=len(doc["bufferViews"]) - 1, byteOffset=0, count=len(values))
+        if "min" in a:
+            a["min"], a["max"] = values.min(0).tolist(), values.max(0).tolist()
+
+    at, target = part["attributes"], part["targets"][0]
+    points, joints, weights = get(at["POSITION"]), get(at["JOINTS_0"]), get(at["WEIGHTS_0"])
+    names = [doc["nodes"][n]["name"] for n in doc["skins"][0]["joints"]]
+    rows, columns = 10, 16
+    a, b = np.meshgrid(np.linspace(0, np.pi, rows + 1), np.arange(columns) * 2 * np.pi / columns, indexing="ij")
+    ball = np.stack([np.sin(a) * np.cos(b), np.cos(a), np.sin(a) * np.sin(b)], 2).reshape(-1, 3)
+    i, k = np.meshgrid(np.arange(rows), np.arange(columns), indexing="ij")
+    c = lambda r, q: ((i + r) * columns + (k + q) % columns).ravel()  # noqa: E731
+    faces = np.concatenate([np.stack([c(0, 0), c(0, 1), c(1, 0)], 1), np.stack([c(0, 1), c(1, 1), c(1, 0)], 1)])
+    size = SHOULDER_SIZE + grow
+    new = {key: [get(index)] for key, index in (at | {"dp": target["POSITION"], "dn": target["NORMAL"]}).items()}
+    triangles = [get(part["indices"]).reshape(-1, 3)]
+    count = len(points)
+    for side in (-1.0, 1.0):
+        middle = SHOULDER * [side, 1, 1]
+        place = middle + ball * size
+        near = np.argmin(np.linalg.norm(points[None] - place[:, None], axis=2), axis=1)
+        # L'os du bras de ce côté est celui que portent les sommets de la manche.
+        sleeve = (points[:, 0] * side > 0.26) & (points[:, 1] > 1.35)
+        arm = np.bincount(joints[sleeve][:, 0], weights=weights[sleeve][:, 0]).argmax()
+        normals = ball / size
+        new["POSITION"].append(place)
+        new["NORMAL"].append(normals / np.linalg.norm(normals, axis=1, keepdims=True))
+        new["JOINTS_0"].append(np.tile([names.index("torse"), arm, 0, 0], (len(ball), 1)))
+        new["WEIGHTS_0"].append(np.tile([0.5, 0.5, 0, 0], (len(ball), 1)))
+        new["dp"].append(get(target["POSITION"])[near])
+        new["dn"].append(np.zeros((len(ball), 3)))
+        triangles.append(faces + count)
+        count += len(ball)
+    places = at | {"dp": target["POSITION"], "dn": target["NORMAL"]}
+    for key, index in places.items():
+        put(index, np.concatenate(new[key]))
+    put(part["indices"], np.concatenate(triangles).reshape(-1, 1))
+    part["extras"] = {"epaules": True}
+    doc["buffers"][0]["byteLength"] = len(blob) + (-len(blob) % 4)
+    write(path, doc, blob)
+    print(name, count, "sommets")
+
+
 def skin(name):
     path = ROOT / name
     doc, blob = read(path)
@@ -136,6 +209,8 @@ def main():
     for name in ("mince", "moyen", "costaud"):
         skin(f"corps/corps_{name}.glb")
         fit(f"corps/corps_{name}.glb", neck)
+    shoulders("haut/haut_tshirt.glb", 0.006)
+    shoulders("haut/haut_pull.glb", 0.010)
 
 
 if __name__ == "__main__":

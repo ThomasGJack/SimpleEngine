@@ -3281,4 +3281,4 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 **Mesuré.** Écart moyen entre le jeu et l'image de référence, par blocs de 10 pixels, sur un visage clair, moyen et foncé : soleil 2,5, 2,5 et 3,5 % ; ombre 3,1, 3,2 et 3,9 % ; lampe 4,2, 3,9 et 4,9 % ; contre-jour 3,4, 3,7 et 4,9 %. Toutes les lignes sont dans `88_visage.seref`.
 
-**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant, et des vêtements laissent voir la peau aux épaules.
+**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.
