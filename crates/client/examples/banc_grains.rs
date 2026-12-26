@@ -1,5 +1,5 @@
 //! Banc de la phase 176 : coût de 200 000 grains par image sur la carte graphique, sous une roue
-//! qui roule ; comme en jeu, puis avec tous les grains recalculés sans repos. `cargo run --release -p client --example banc_grains [-- images]`.
+//! qui roule ; comme en jeu, puis avec tous les grains recalculés sans repos. `cargo run --release -p client --example banc_grains [-- images [matière]]`.
 
 use std::time::Instant;
 
@@ -10,7 +10,7 @@ use glam::{Quat, Vec3};
 use se_grains::Matter;
 use se_render::GpuContext;
 use se_render::grains::{
-    GrainFrame, GrainPool, GrainRoom, GrainShape, GrainSolid, MOST_BIRTHS, PER_CELL,
+    GRAIN_PARTS, GrainFrame, GrainPool, GrainRoom, GrainShape, GrainSolid, MOST_BIRTHS, PER_CELL,
 };
 
 const CELL: f32 = 0.025;
@@ -29,6 +29,9 @@ fn main() -> Result<()> {
         ("neige", Matter::snow().with_sound(15.0)),
         ("boue", Matter::mud()),
     ] {
+        if std::env::args().nth(2).is_some_and(|only| only != name) {
+            continue;
+        }
         for all in [false, true] {
             run(&gpu, name, matter, images, all)?;
         }
@@ -63,20 +66,10 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -
                 .to_array()
         })
         .collect();
-    let mut costs = Vec::new();
+    let (mut costs, mut worst) = (Vec::new(), None);
     for image in 0..images + WARM {
         let births: Vec<[f32; 4]> = left.drain(..left.len().min(MOST_BIRTHS)).collect();
-        // Une roue de 33 cm qui va et vient à 3 m/s dans la bande.
-        let time = image as f32 * DT;
-        let speed = 3.0 * (time * 2.0).cos();
-        let wheel = GrainSolid {
-            shape: GrainShape::Wheel(0.33, 0.11),
-            at: Vec3::new(6.4, FLOOR + 0.35, 2.5 + 1.5 * (time * 2.0).sin()),
-            turn: Quat::IDENTITY,
-            velocity: Vec3::Z * speed,
-            spin: Vec3::X * speed / 0.33,
-            friction: 0.7,
-        };
+        let wheel = wheel(image);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let frame = GrainFrame {
             dt: DT,
@@ -92,8 +85,41 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -
         if image >= WARM {
             costs.push(begun.elapsed().as_secs_f64() * 1e3);
         }
+        // Une perte fausserait la mesure : on dit quand elle commence.
+        if image >= WARM && image % 10 == 0 && worst.is_none() {
+            let kept = pool.read(gpu).map_err(anyhow::Error::msg)?;
+            if kept.len() < GRAINS as usize * 99 / 100 {
+                let fast = kept.iter().map(|g| g.velocity.length()).fold(0.0, f32::max);
+                let tight = kept.iter().map(|g| g.packed).fold(f32::MIN, f32::max);
+                let loose = kept.iter().map(|g| g.packed).fold(f32::MAX, f32::min);
+                worst = Some(format!(
+                    "perte à l'image {image} : reste {} grains, au plus {fast:.1} m/s, tassement de {loose:.2} à {tight:.2}",
+                    kept.len()
+                ));
+            }
+        }
     }
     let grains = pool.read(gpu).map_err(anyhow::Error::msg)?.len();
+    // Dix images de plus, horodatées : la mesure elle-même ralentit un peu le calcul.
+    let mut parts = [0.0; 4];
+    let timed = pool.time_parts(gpu);
+    for image in 0..if timed { 10 } else { 0 } {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let wheel = wheel(images + WARM + image);
+        let frame = GrainFrame {
+            dt: DT,
+            shift: Vec3::ZERO,
+            floor: &floor,
+            births: &[],
+            solids: &[wheel],
+        };
+        pool.advance(gpu, &mut encoder, &frame);
+        gpu.queue.submit([encoder.finish()]);
+        let one = pool.parts(gpu).map_err(anyhow::Error::msg)?;
+        for (sum, one) in parts.iter_mut().zip(one) {
+            *sum += one / 10.0;
+        }
+    }
     let [packs, stirred] = pool.stirred(gpu).map_err(anyhow::Error::msg)?;
     costs.sort_by(f64::total_cmp);
     let mean = costs.iter().sum::<f64>() / costs.len().max(1) as f64;
@@ -104,5 +130,25 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -
         at(0.5),
         at(0.95),
     );
+    if let Some(worst) = worst {
+        println!("    {worst}");
+    }
+    for (name, part) in GRAIN_PARTS.iter().zip(parts).filter(|_| timed) {
+        println!("    {name} : {part:.2} ms");
+    }
     Ok(())
+}
+
+/// Une roue de 33 cm qui va et vient à 3 m/s dans la bande.
+fn wheel(image: usize) -> GrainSolid {
+    let time = image as f32 * DT;
+    let speed = 3.0 * (time * 2.0).cos();
+    GrainSolid {
+        shape: GrainShape::Wheel(0.33, 0.11),
+        at: Vec3::new(6.4, FLOOR + 0.35, 2.5 + 1.5 * (time * 2.0).sin()),
+        turn: Quat::IDENTITY,
+        velocity: Vec3::Z * speed,
+        spin: Vec3::X * speed / 0.33,
+        friction: 0.7,
+    }
 }

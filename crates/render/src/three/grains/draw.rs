@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 
-use super::{Engine, GRAIN, GrainFrame, GrainMatter, GrainPool, GrainRoom};
+use super::{Engine, GRAIN, GrainFrame, GrainLaw, GrainMatter, GrainPool, GrainRoom};
 use crate::GpuContext;
 use crate::three::ModelId;
 use crate::three::pipelines::{Job, Later, RenderPipeline};
@@ -36,6 +36,7 @@ pub struct GrainView {
 struct LookUniform {
     corner: [f32; 4],
     skin: [f32; 4],
+    crumble: [f32; 4],
 }
 
 struct Seen {
@@ -234,9 +235,11 @@ impl GrainRenderer {
         };
         seen.look = view.look;
         let ball = (0.75 / std::f32::consts::PI * seen.pool.grain_volume()).cbrt();
+        let crumbles = !matches!(matter.law, GrainLaw::Paste { .. });
         let look = LookUniform {
             corner: view.corner.extend(COVER * ball).to_array(),
             skin: [view.uv.x, view.uv.y, view.patch, view.relief],
+            crumble: [f32::from(u8::from(crumbles)), 0.0, 0.0, 0.0],
         };
         gpu.queue
             .write_buffer(&seen.uniform, 0, bytemuck::bytes_of(&look));
@@ -290,6 +293,7 @@ impl GrainRenderer {
         let look = LookUniform {
             corner: view.corner.extend(COVER * ball).to_array(),
             skin: [view.uv.x, view.uv.y, view.patch, view.relief],
+            crumble: [0.0; 4],
         };
         gpu.queue
             .write_buffer(&still.uniform, 0, bytemuck::bytes_of(&look));

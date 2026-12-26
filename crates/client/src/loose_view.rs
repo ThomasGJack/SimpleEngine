@@ -317,6 +317,17 @@ fn mesh(bed: &Bed, opened: &Opened<'_>, piece: IVec2, step: i32) -> Option<MeshD
             top(c)
         }
     };
+    // Sur une paroi raide, l'image suit la pente au lieu de s'étirer vers le bas : elle glisse de
+    // ce que la colonne dépasse de ses voisines, le long de la pente d'ensemble.
+    let skin = |c: IVec2| {
+        let wide = (0.2 / cell).round().max(step as f32) as i32;
+        let [e, w, s, n] =
+            [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y].map(|d| top(c + d * wide));
+        let slope = Vec2::new(e - w, s - n) / (2.0 * wide as f32 * cell);
+        let above = top(c) - 0.25 * (e + w + s + n);
+        let lean = slope / (1.0 + slope.length_squared()).sqrt();
+        c.as_vec2() * cell + lean * above
+    };
     let kind = bed.kind();
     let vertex = |c: IVec2, lower: f32| {
         let all = c.as_vec2() * cell;
@@ -328,7 +339,7 @@ fn mesh(bed: &Bed, opened: &Opened<'_>, piece: IVec2, step: i32) -> Option<MeshD
         let place = Vertex3d {
             position: [all.x, shown(c) - lower, all.y],
             normal: normal.to_array(),
-            uv: (all / PATCH).to_array(),
+            uv: (skin(c) / PATCH).to_array(),
         };
         let s = bed.stack(c);
         let tight = s.map_or(0.0, |s| (f32::from(s.tight) - 1000.0) / 1750.0);

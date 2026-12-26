@@ -19,6 +19,9 @@ const APART: f32 = 1.0;
 const DAMPING: f32 = 0.2;
 const STONE: f32 = 2650.0;
 const INERTIA: f32 = 0.279;
+// Tassements extrêmes d'une neige (logarithmes) : 917 kg/m³ pour la glace, partie de 200.
+const ICE: f32 = 1.52;
+const SPARSE: f32 = -3.0;
 
 // Unités des sommes entières.
 const FINE: f32 = 524288.0;
@@ -734,6 +737,10 @@ fn follow(
                 packed -= swell - held;
                 swell = held;
             }
+            // Écrasée entre une roue et le fond dans moins d'une cellule, elle dépasserait la
+            // glace, puis s'emballerait : aucune neige n'est plus dense, ni plus éparse en l'air.
+            packed = clamp(packed, SPARSE, ICE);
+            swell = clamp(swell, -1.0, 1.0);
         }
         default: {
             // Cisaillement le plus fort (Tresca), par l'angle de Lode.

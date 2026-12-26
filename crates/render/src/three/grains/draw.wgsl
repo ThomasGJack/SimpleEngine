@@ -15,6 +15,8 @@ struct GrainLook {
     // Place de ce coin sur les images de la matière ; mètres par image ; part de la bille dans
     // la normale (le reste suit la surface du tas).
     skin: vec4<f32>,
+    // x : 1 pour une matière qui s'éparpille (sable, neige), 0 pour une pâte.
+    crumble: vec4<f32>,
 }
 
 @group(2) @binding(6) var<storage, read> seen_grains: array<SeenGrain>;
@@ -24,8 +26,8 @@ struct GrainOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) disc: vec2<f32>,
     @location(1) @interpolate(flat) middle: vec3<f32>,
-    // Taille ; hasard propre au grain.
-    @location(2) @interpolate(flat) own: vec2<f32>,
+    // Taille ; hasard propre au grain ; part éparpillée.
+    @location(2) @interpolate(flat) own: vec3<f32>,
 }
 
 fn grain_axes(middle: vec3<f32>) -> mat3x3<f32> {
@@ -47,7 +49,10 @@ fn vs_grain(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: 
     // cellule quand il est au repos.
     let luck = fract(sin(dot(floor(g.at.xyz * 400.0), vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
     out.middle = grain_look.corner.xyz + g.at.xyz;
-    out.own = vec2<f32>(grain_look.corner.w * (0.85 + 0.3 * luck), luck);
+    // Un grain calculé porte des milliers de vrais grains : seul en l'air, il se défait en une
+    // pincée au lieu de rester une grosse bille.
+    let loose = grain_look.crumble.x * smoothstep(1.2, 2.4, g.at.w);
+    out.own = vec3<f32>(grain_look.corner.w * (0.85 + 0.3 * luck) * (1.0 + 0.8 * loose), luck, loose);
     // Un grain resté longtemps immobile s'efface.
     out.own.x *= clamp((4.0 - g.rest.z) * 2.0, 0.0, 1.0);
     out.disc = vec2<f32>(f32(vertex & 1u), f32(vertex >> 1u)) * 2.0 - 1.0;
@@ -63,14 +68,33 @@ fn fs_grain(in: GrainOut) -> FragmentOut {
     if far > 1.0 {
         discard;
     }
-    let ball = grain_axes(in.middle) * vec3<f32>(in.disc, sqrt(1.0 - far));
+    var disc = in.disc;
+    if in.own.z > 0.0 {
+        // Une pincée : sept brins par côté, chacun à sa place, plus épars vers le bord.
+        let across = (in.disc + 1.0) * 3.5;
+        let cell = floor(across);
+        let seed = vec3<f32>(cell, in.own.y * 97.0);
+        let luck = fract(sin(vec3<f32>(
+            dot(seed, vec3<f32>(12.9898, 78.233, 37.719)),
+            dot(seed, vec3<f32>(39.3467, 11.135, 83.155)),
+            dot(seed, vec3<f32>(73.1562, 52.235, 9.151)),
+        )) * 43758.5453);
+        let size = mix(0.75, 0.22, in.own.z);
+        let inside = (across - cell - 0.5 - (luck.xy - 0.5) * (1.0 - 2.0 * min(size, 0.5))) / size;
+        if dot(inside, inside) > 1.0 || luck.z < in.own.z * (0.35 + 0.6 * far) {
+            discard;
+        }
+        disc = mix(in.disc, inside, in.own.z);
+    }
+    let round = sqrt(max(1.0 - dot(disc, disc), 0.0));
+    let ball = grain_axes(in.middle) * vec3<f32>(disc, round);
     var v: VertexOut;
     v.clip = in.clip;
     // Relevé de 5 cm : sinon, au soleil rasant, un grain serait dans l'ombre du sol qui le porte
     // ou du bord que le jeu a abaissé pour lui.
     let point = in.middle + ball * in.own.x;
     v.world_pos = point + vec3<f32>(0.0, 0.05, 0.0);
-    v.normal = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), ball, grain_look.skin.w));
+    v.normal = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), normalize(ball), grain_look.skin.w));
     v.uv = grain_look.skin.xy + (point.xz - grain_look.corner.xz) / grain_look.skin.z;
     v.tint = vec4<f32>(vec3<f32>(0.9 + 0.12 * in.own.y), 1.0);
     v.local_pos = v.world_pos;

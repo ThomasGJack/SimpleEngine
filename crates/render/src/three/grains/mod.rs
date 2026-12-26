@@ -44,7 +44,7 @@ const WANDER: u32 = 6;
 /// Repos au bout duquel un grain redevient du sol (s).
 const LIFETIME: f32 = 4.0;
 /// Part de la durée limite prise pour un pas.
-const COURANT: f32 = 0.4;
+const COURANT: f32 = 0.5;
 /// Écart entre deux numéros de pas dans leur tampon.
 const STRIDE: u64 = 256;
 
@@ -246,7 +246,22 @@ pub struct GrainPool {
     lifetime: f32,
     /// Grains et leur nombre, tels que [`Self::remember`] les a trouvés.
     start: Option<[wgpu::Buffer; 2]>,
+    /// Horodatages, voir [`Self::time_parts`].
+    clock: Option<Clock>,
 }
+
+/// Horodatage de chaque calcul d'une image, pour les bancs.
+struct Clock {
+    marks: wgpu::QuerySet,
+    out: wgpu::Buffer,
+    /// Partie mesurée par chaque paire d'horodatages.
+    parts: Vec<usize>,
+}
+
+/// Parties d'une image mesurées par [`GrainPool::parts`].
+pub const GRAIN_PARTS: [&str; 4] = ["rangement", "efforts", "nœuds", "avance"];
+/// Horodatages au plus : une image en demande au plus huit par pas.
+const MOST_MARKS: u32 = MOST_STEPS * 8;
 
 impl GrainPool {
     /// Prépare un calcul vide. `None` : la carte graphique n'a pas ce qu'il faut.
@@ -371,7 +386,52 @@ impl GrainPool {
             restless: false,
             lifetime: LIFETIME,
             start: None,
+            clock: None,
         }
+    }
+
+    /// Mesure le temps de chaque partie du calcul, pour les bancs. Faux si la carte graphique ne
+    /// sait pas horodater.
+    pub fn time_parts(&mut self, gpu: &GpuContext) -> bool {
+        if !crate::GpuTimer::supported(gpu) {
+            return false;
+        }
+        self.clock = Some(Clock {
+            marks: gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("grains.clock"),
+                ty: wgpu::QueryType::Timestamp,
+                count: MOST_MARKS,
+            }),
+            out: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grains.clock"),
+                size: u64::from(MOST_MARKS) * 8,
+                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            parts: Vec::new(),
+        });
+        true
+    }
+
+    /// Temps (ms) de chaque partie de la dernière image, dans l'ordre de [`GRAIN_PARTS`]. Attend
+    /// la carte graphique.
+    ///
+    /// # Errors
+    /// Lecture refusée, ou [`Self::time_parts`] pas appelé.
+    pub fn parts(&self, gpu: &GpuContext) -> Result<[f64; 4], String> {
+        let clock = self.clock.as_ref().ok_or("temps non mesurés")?;
+        let mut sums = [0.0; 4];
+        if clock.parts.is_empty() {
+            return Ok(sums);
+        }
+        let raw = fetch(gpu, &clock.out, clock.parts.len() as u64 * 16)?;
+        let period = f64::from(gpu.queue.get_timestamp_period()) * 1e-6;
+        let (pairs, _) = raw.as_chunks::<4>();
+        for (part, pair) in clock.parts.iter().zip(pairs) {
+            let [a, b, c, d] = pair.map(|v| u64::from(v.to_bits()));
+            sums[*part] += (c | d << 32).saturating_sub(a | b << 32) as f64 * period;
+        }
+        Ok(sums)
     }
 
     /// Taille du calcul.
@@ -467,14 +527,17 @@ impl GrainPool {
                 &[(&self.engine.passes.birth, Run::Groups(groups))],
             );
         }
+        if let Some(clock) = &mut self.clock {
+            clock.parts.clear();
+        }
         let p = &Arc::clone(&self.engine).passes;
         for at in 0..steps {
             if at.is_multiple_of(TIDY) {
                 encoder.clear_buffer(&self.blocks, 0, None);
                 encoder.clear_buffer(&self.book, 4, Some(20));
-                self.run(
+                self.timed(
                     encoder,
-                    at,
+                    (at, 0),
                     &[
                         (&p.order, Run::Order),
                         (&p.count, Run::Told(0)),
@@ -487,22 +550,60 @@ impl GrainPool {
                 );
                 self.current = 1 - self.current;
             }
-            self.run(
-                encoder,
-                at,
-                &[
-                    (&p.gather, Run::Told(6)),
-                    (&p.resolve, Run::Told(3)),
-                    (&p.scatter, Run::Told(7)),
-                ],
-            );
+            let step = [
+                (&p.gather, Run::Told(6)),
+                (&p.resolve, Run::Told(3)),
+                (&p.scatter, Run::Told(7)),
+            ];
+            if self.clock.is_some() {
+                for (part, one) in step.into_iter().enumerate() {
+                    self.timed(encoder, (at, part + 1), &[one]);
+                }
+            } else {
+                self.run(encoder, at, &step);
+            }
+        }
+        if let Some(clock) = &self.clock {
+            let marks = clock.parts.len() as u32 * 2;
+            encoder.resolve_query_set(&clock.marks, 0..marks, &clock.out, 0);
+        }
+    }
+
+    /// Comme [`Self::run`], en notant le temps pris par la partie `part` si on le demande.
+    fn timed(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        (at, part): (u32, usize),
+        passes: &[(&ComputePipeline, Run)],
+    ) {
+        let next = self.clock.as_ref().map(|c| c.parts.len() as u32 * 2);
+        let next = next.filter(|n| n + 2 <= MOST_MARKS);
+        self.pass(encoder, (at, next), passes);
+        if next.is_some()
+            && let Some(clock) = &mut self.clock
+        {
+            clock.parts.push(part);
         }
     }
 
     fn run(&self, encoder: &mut wgpu::CommandEncoder, at: u32, passes: &[(&ComputePipeline, Run)]) {
+        self.pass(encoder, (at, None), passes);
+    }
+
+    fn pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        (at, mark): (u32, Option<u32>),
+        passes: &[(&ComputePipeline, Run)],
+    ) {
+        let marks = self.clock.as_ref().zip(mark);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("grains"),
-            timestamp_writes: None,
+            timestamp_writes: marks.map(|(clock, mark)| wgpu::ComputePassTimestampWrites {
+                query_set: &clock.marks,
+                beginning_of_pass_write_index: Some(mark),
+                end_of_pass_write_index: Some(mark + 1),
+            }),
         });
         let offset = (u64::from(at) * STRIDE) as u32;
         pass.set_bind_group(0, &self.groups[self.current], &[offset]);
