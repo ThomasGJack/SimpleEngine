@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 787 outils, en 74 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 788 outils, en 74 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -1036,8 +1036,9 @@ Elle est produite à partir du moteur : 787 outils, en 74 groupes. La colonne «
 | `get_ray_tracing` | read | État du ray tracing matériel après la dernière image : GPU compatible ou non et pourquoi, effets réellement tracés (ombres, reflets, occlusion, path tracing), débruitage, taille tracée, instances de la TLAS, échantillons du path tracing, replis utilisés (carte d'ombre, SSAO, SSR), réglages effectifs et surcharge de la scène |
 | `get_render_profile` | read | Profil de la dernière image 3D : temps CPU de préparation, temps GPU par passe (ombres, sondes, Lueur, pré-passe et occlusion Hi-Z, scène, transparents, post-traitement ; si le GPU fournit des horodatages), objets reçus, dessinés par la caméra, écartés hors champ, trop petits ou cachés derrière d'autres objets (occlusion Hi-Z), dessinés avec un niveau de détail simplifié, dessinés et écartés dans les ombres et les sondes, appels de dessin et triangles, mémoire vidéo des modèles (budget, occupation, déchargés, en attente), palier de qualité automatique et la cadence à l'écran |
 | `get_render_settings` | read | Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé |
-| `inspect_model` | read | Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux (`material_details` : cartes affichées parmi couleur, relief, rugosité et métal, occlusion, émission ; vernis, transmission, découpe), couleurs de sommets, os et animations (noms et durées, à utiliser dans le composant Animator) |
+| `inspect_model` | read | Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux (`material_details` : cartes affichées parmi couleur, relief, rugosité et métal, occlusion, émission ; vernis, transmission, découpe ; `hollow` : vrai creux, en part du côté de l'image), couleurs de sommets, os et animations (noms et durées, à utiliser dans le composant Animator) |
 | `lights_add` | scenes | Ajoute des lampes en une commande annulable (jusqu'à 4096) : une entité par lumière avec Transform3d + PointLight |
+| `model_relief` | scenes | Donne un vrai creux à une matière d'un modèle 3D .glb : vus de près, les joints d'un mur, les fentes d'une écorce ou les trous d'un sol s'enfoncent et se font de l'ombre, sans polygone de plus |
 | `set_render_effect` | scenes | Règle un effet de rendu par-dessus le préréglage |
 | `set_render_quality` | scenes | Choisit le préréglage de qualité du rendu : "auto" (selon le GPU : iGPU → low, GPU dédié → high), "low", "medium", "high", "ultra" |
 
