@@ -7,8 +7,9 @@
 use std::collections::BTreeSet;
 
 use glam::{IVec2, Vec2};
+use se_ecs::SoilKind;
 
-use crate::soil::{Footing, SoilKind};
+use crate::soil::{Footing, Soil};
 
 /// Colonnes par côté d'un carreau.
 pub const TILE: i32 = 16;
@@ -171,12 +172,24 @@ impl Bed {
         }
     }
 
+    /// Pose `deep` mètres de matière fraîche sur la colonne `c`.
+    pub fn lay(&mut self, c: IVec2, deep: f32) {
+        let mass = (deep.clamp(0.0, 1000.0) / GRAIN).round() as u32;
+        self.set(
+            c,
+            Stack {
+                mass,
+                ..Stack::EMPTY
+            },
+        );
+    }
+
     /// Pose le fond dur, colonne par colonne.
-    pub fn set_floor(&mut self, height: impl Fn(Vec2) -> f32) {
+    pub fn set_floor(&mut self, height: impl Fn(IVec2) -> f32) {
         for z in 0..self.size.y {
             for x in 0..self.size.x {
                 let c = IVec2::new(x, z);
-                let h = height(c.as_vec2() * self.cell);
+                let h = height(c);
                 if let Some(i) = self.at(c) {
                     self.floor[i] = if h.is_finite() { h } else { 0.0 };
                 }
@@ -217,7 +230,7 @@ impl Bed {
     #[must_use]
     pub fn footing(&self, p: Vec2) -> Option<Footing> {
         let deep = self.between(p, |i| self.stacks[i].deep())?;
-        let most = (self.kind.soil().packing - 1.0).max(1e-3);
+        let most = (Soil::of(self.kind).packing - 1.0).max(1e-3);
         Some(Footing {
             kind: self.kind,
             deep,
@@ -244,7 +257,7 @@ impl Bed {
     /// Masse d'une unité dans une colonne (kg).
     #[must_use]
     pub fn unit(&self) -> f64 {
-        f64::from(GRAIN) * f64::from(self.cell).powi(2) * f64::from(self.kind.soil().density)
+        f64::from(GRAIN) * f64::from(self.cell).powi(2) * f64::from(Soil::of(self.kind).density)
     }
 
     /// Note que la colonne `c` a changé, et réveille ce qui l'entoure.
@@ -365,7 +378,7 @@ impl Bed {
             self.column(low).max(IVec2::ZERO),
             self.column(high).min(self.size - 1),
         );
-        let tightest = (self.kind.soil().packing * FRESH as f32) as u16;
+        let tightest = (Soil::of(self.kind).packing * FRESH as f32) as u16;
         let mut under = Vec::new();
         let mut chased = 0u64;
         for z in from.y..=to.y {
@@ -445,7 +458,7 @@ impl Bed {
     }
 
     fn slide(&mut self, dt: f32) {
-        let soil = self.kind.soil();
+        let soil = Soil::of(self.kind);
         let tiles = std::mem::take(&mut self.awake);
         // Ce qui quitte chaque colonne, calculé sur l'état d'avant : l'ordre ne compte pas.
         let mut moves: Vec<(IVec2, IVec2, u32)> = Vec::new();

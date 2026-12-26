@@ -5,63 +5,9 @@
 //! et Janosi-Hanamoto. Les coefficients sont mesurés (Wong, *Theory of Ground Vehicles*, tableau
 //! 2.3 : sable sec, neige).
 
-use serde::{Deserialize, Serialize};
+use se_ecs::SoilKind;
 
 const GRAVITY: f32 = 9.81;
-
-/// Matière d'un sol meuble.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SoilKind {
-    /// Sable sec.
-    #[default]
-    Sand,
-    /// Neige posée depuis peu.
-    Snow,
-    /// Boue.
-    Mud,
-}
-
-impl SoilKind {
-    /// Toutes les matières.
-    pub const ALL: [Self; 3] = [Self::Sand, Self::Snow, Self::Mud];
-
-    /// Nom dans les fichiers et les outils.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Sand => "sand",
-            Self::Snow => "snow",
-            Self::Mud => "mud",
-        }
-    }
-
-    /// Matière d'après son nom.
-    ///
-    /// # Errors
-    /// Message qui liste les matières connues.
-    pub fn parse(name: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|k| k.name() == name)
-            .ok_or_else(|| {
-                format!(
-                    "matière « {name} » inconnue ; matières : {}",
-                    Self::ALL.map(Self::name).join(", ")
-                )
-            })
-    }
-
-    /// Ses propriétés.
-    #[must_use]
-    pub fn soil(self) -> &'static Soil {
-        match self {
-            Self::Sand => &SAND,
-            Self::Snow => &SNOW,
-            Self::Mud => &MUD,
-        }
-    }
-}
 
 /// Propriétés d'un sol meuble.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -174,6 +120,16 @@ pub struct Sinking {
 }
 
 impl Soil {
+    /// Propriétés de `kind`.
+    #[must_use]
+    pub fn of(kind: SoilKind) -> &'static Self {
+        match kind {
+            SoilKind::Sand => &SAND,
+            SoilKind::Snow => &SNOW,
+            SoilKind::Mud => &MUD,
+        }
+    }
+
     /// Raideur de Bekker pour une empreinte large de `width`.
     fn stiffness(&self, width: f32) -> f32 {
         self.cohesive / width.max(0.01) + self.frictional
@@ -202,7 +158,7 @@ impl Footing {
     /// Enfoncement supplémentaire d'une roue sous `load` newtons, et ce qui la freine.
     #[must_use]
     pub fn roll(&self, load: f32, tread: &Tread) -> Sinking {
-        let soil = self.kind.soil();
+        let soil = Soil::of(self.kind);
         let (width, across) = (tread.width.max(0.02), tread.diameter.max(0.05));
         if self.deep <= 0.0 || load <= 0.0 {
             return Sinking::default();
@@ -232,7 +188,7 @@ impl Footing {
     /// Plus grande poussée (N) d'une roue qui glisse de la part `slip` (0 à 1).
     #[must_use]
     pub fn thrust(&self, load: f32, tread: &Tread, sinking: &Sinking, slip: f32) -> f32 {
-        let soil = self.kind.soil();
+        let soil = Soil::of(self.kind);
         // Une neige tassée est plus dure sous la gomme.
         let bite = 1.0 + self.packed;
         let most = tread.width * sinking.contact * soil.cohesion * bite + load * soil.friction;
@@ -246,7 +202,7 @@ impl Footing {
     /// Force (N) qui retient une caisse large de `width` qui pousse `high` mètres de matière.
     #[must_use]
     pub fn plow(&self, width: f32, high: f32) -> f32 {
-        let soil = self.kind.soil();
+        let soil = Soil::of(self.kind);
         let high = high.clamp(0.0, self.deep);
         let push = {
             let a = std::f32::consts::FRAC_PI_4 + 0.5 * soil.friction.atan();
@@ -279,11 +235,11 @@ mod tests {
     #[test]
     fn plates_sink_as_measured() {
         // Sable sec, plaque de 10 cm : 20,7 kPa à 2 cm et 44,4 kPa à 4 cm (Bekker).
-        let sand = SoilKind::Sand.soil();
+        let sand = Soil::of(SoilKind::Sand);
         assert!((sand.sink(20_700.0, 0.1) - 0.02).abs() < 0.001);
         assert!((sand.sink(44_400.0, 0.1) - 0.04).abs() < 0.001);
         // Neige, plaque de 23 cm : 5,7 à 6,7 kPa à 10 cm, 10,3 à 12,9 kPa à 15 cm.
-        let snow = SoilKind::Snow.soil();
+        let snow = Soil::of(SoilKind::Snow);
         assert!((snow.sink(6200.0, 0.115) - 0.10).abs() < 0.01);
         assert!((snow.sink(11_600.0, 0.115) - 0.15).abs() < 0.015);
     }

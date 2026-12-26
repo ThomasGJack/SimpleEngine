@@ -9,7 +9,14 @@ publish.workspace = true
 [dependencies]
 glam.workspace = true
 se_core.workspace = true
+se_ecs.workspace = true
+se_physics.workspace = true
+base64.workspace = true
 serde.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

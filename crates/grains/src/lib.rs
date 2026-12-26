@@ -6,12 +6,14 @@
 //! [`laws`] la compare aux lois et aux mesures connues.
 
 pub mod bed;
+mod field;
 mod heap;
 pub mod laws;
 mod matter;
 pub mod soil;
 mod solid;
 
+pub use field::{GroundBed, install_loose_ground, is_bare, loose_ground_step};
 pub use heap::{Grain, Heap, PER_CELL};
 pub use matter::{Matter, Nature, Strain};
 pub use solid::{Ground, Push, Shape, Solid};

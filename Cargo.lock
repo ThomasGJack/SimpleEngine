@@ -6113,9 +6113,14 @@ dependencies = [
 name = "se_grains"
 version = "0.2.2"
 dependencies = [
+ "base64 0.22.1",
  "glam 0.34.3",
  "se_core",
+ "se_ecs",
+ "se_physics",
  "serde",
+ "serde_json",
+ "zstd",
 ]
 
 [[package]]
