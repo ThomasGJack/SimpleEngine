@@ -276,7 +276,12 @@ impl ToolContext<'_> {
     }
 
     /// Construit et remplit ce qui manque.
-    fn set_stage(&mut self, client: &str, args: &Map<String, Value>) -> Result<(), String> {
+    fn set_stage(
+        &mut self,
+        client: &str,
+        args: &Map<String, Value>,
+        real: bool,
+    ) -> Result<(), String> {
         let world = &mut self.engine.world;
         let empty = world.query::<&NavExit>().iter(world).next().is_none();
         if empty {
@@ -286,6 +291,8 @@ impl ToolContext<'_> {
                 "crowd_venue",
                 json!({ "kind": kind.unwrap_or("stadium") }),
             )?;
+        }
+        if empty || real {
             self.light_stage(client)?;
         }
         let world = &mut self.engine.world;
@@ -348,7 +355,7 @@ impl ToolContext<'_> {
         if !sun {
             create(json!({
                 "Name": "soleil",
-                "DirectionalLight": { "direction": [-0.4, -1.0, -0.3], "intensity": 3.0 }
+                "DirectionalLight": { "direction": [-0.4, -1.0, -0.3], "intensity": 2.0 }
             }));
         }
         if !commands.is_empty() {
@@ -372,7 +379,7 @@ impl ToolContext<'_> {
             );
         }
         self.run.paused = true;
-        self.set_stage(client, args)?;
+        self.set_stage(client, args, real)?;
         let area = self.crowd_area()?;
         if let Some(map) = &mut self.engine.world.get_resource_mut::<PressMap>() {
             map.clear();
