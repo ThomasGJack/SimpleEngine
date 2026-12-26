@@ -460,7 +460,7 @@ fn widgets_of(
             let role = node.role();
             let field = matches!(
                 role,
-                Role::TextInput | Role::MultilineTextInput | Role::SpinButton
+                Role::TextInput | Role::MultilineTextInput | Role::PasswordInput | Role::SpinButton
             );
             let label = if role == Role::Label {
                 node.value()

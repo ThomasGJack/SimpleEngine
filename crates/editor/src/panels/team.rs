@@ -1,0 +1,440 @@
+//! Fenêtre « Serveur d'équipe » (phase 221) : entrer sur le serveur avec le lien reçu ou avec
+//! l'adresse, le port, le nom et le mot de passe ; voir ses projets ; créer un serveur.
+//!
+//! Le mot de passe se tape ici et nulle part ailleurs : aucun outil MCP ne le reçoit.
+
+use std::time::Duration;
+
+use egui::{RichText, Ui};
+use se_team::client::{Invitation, ServerAddress, readable_fingerprint};
+use serde_json::Value;
+
+use crate::state::{EditorState, Severity};
+use crate::team::{Ask, Entry, InstallTarget, OpenTeam, install_command};
+use crate::theme::{self, color};
+
+/// État de la fenêtre.
+pub struct TeamWindow {
+    /// Fenêtre ouverte.
+    pub open: bool,
+    /// Assistant « Créer un serveur d'équipe ».
+    install: bool,
+    link: String,
+    password: String,
+    again: String,
+    address: String,
+    port: String,
+    name: String,
+    code: String,
+    user: String,
+    host: String,
+    /// Erreur de saisie, avant toute demande au serveur.
+    problem: Option<String>,
+}
+
+impl Default for TeamWindow {
+    fn default() -> Self {
+        Self {
+            open: false,
+            install: false,
+            link: String::new(),
+            password: String::new(),
+            again: String::new(),
+            address: String::new(),
+            port: se_team::DEFAULT_PORT.to_string(),
+            name: String::new(),
+            code: String::new(),
+            user: "root".to_owned(),
+            host: String::new(),
+            problem: None,
+        }
+    }
+}
+
+fn secret(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .password(true)
+        .desired_width(260.0)
+}
+
+fn field<'a>(text: &'a mut String, hint: &str) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(text)
+        .hint_text(hint)
+        .desired_width(260.0)
+}
+
+/// Ligne d'un formulaire ; le nom du champ est lu par les lecteurs d'écran.
+fn row(ui: &mut Ui, name: &str, edit: egui::TextEdit<'_>) {
+    let label = ui.label(name).id;
+    ui.add(edit).labelled_by(label);
+    ui.end_row();
+}
+
+fn note(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).color(color::muted()).small());
+}
+
+impl TeamWindow {
+    /// Affiche la fenêtre si elle est ouverte.
+    pub fn show(&mut self, ctx: &egui::Context, state: &mut EditorState) {
+        if let Some(asked) = state.team.open.take() {
+            self.fill(asked);
+        }
+        if state.team.poll() {
+            self.forget_secrets();
+            self.link.clear();
+            if let Some(saved) = state.team.saved() {
+                let hello = format!("connecté au serveur d'équipe {}", saved.address);
+                state.say(Severity::Info, hello);
+            }
+        }
+        // Prêt pour le jour où il faudra retaper le mot de passe.
+        if let Some(saved) = state.team.saved()
+            && self.name.is_empty()
+        {
+            self.name.clone_from(&saved.name);
+            self.address.clone_from(&saved.address.host);
+            self.port = saved.address.port.to_string();
+        }
+        if !self.open {
+            return;
+        }
+        if state.team.busy() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        } else if state.team.saved().is_some() {
+            state.team.keep_fresh();
+            ctx.request_repaint_after(Duration::from_secs(5));
+        }
+        let mut open = true;
+        egui::Window::new("Serveur d'équipe")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(egui::Align2::CENTER_TOP)
+            .default_pos(ctx.content_rect().center_top() + egui::vec2(0.0, 90.0))
+            .default_width(480.0)
+            .show(ctx, |ui| {
+                ui.set_width(480.0);
+                self.ui(ui, state);
+            });
+        self.open = open;
+        if !open {
+            self.forget_secrets();
+        }
+    }
+
+    /// Ouvre la fenêtre avec ce qu'une IA a rempli. Rien n'est envoyé sans la personne.
+    fn fill(&mut self, asked: OpenTeam) {
+        self.open = true;
+        self.install = asked.install.is_some();
+        if let Some((user, host)) = asked.install {
+            (self.user, self.host) = (user, host);
+        }
+        if let Some(link) = asked.link {
+            if link.contains('#') {
+                self.link = link;
+            } else if let Ok(a) = ServerAddress::parse(&link) {
+                (self.address, self.port) = (a.host, a.port.to_string());
+            } else {
+                self.address = link;
+            }
+        }
+    }
+
+    fn forget_secrets(&mut self) {
+        self.password.clear();
+        self.again.clear();
+        self.code.clear();
+    }
+
+    fn ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        if self.install {
+            self.install_ui(ui);
+            return;
+        }
+        if state.team.saved().is_some() {
+            Self::projects_ui(ui, state);
+        } else if let Ask::Fingerprint(address, found) = state.team.ask.clone() {
+            self.fingerprint_ui(ui, state, &address, &found);
+        } else {
+            self.entry_ui(ui, state);
+        }
+        if state.team.busy() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                note(ui, "Demande au serveur…");
+            });
+        }
+        if let Some(e) = self.problem.as_ref().or(state.team.error.as_ref()) {
+            ui.add_space(4.0);
+            ui.label(RichText::new(e).color(color::error()));
+        }
+    }
+
+    fn entry_ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        let idle = !state.team.busy();
+        theme::section(ui, "J'ai reçu un lien");
+        ui.add(field(&mut self.link, "https://…/#invitation=…").desired_width(f32::INFINITY));
+        if self.link.contains("#installation=") {
+            note(
+                ui,
+                "Ce lien crée le compte administrateur : il s'ouvre dans un navigateur. \
+                 Reviens ensuite ici avec le nom et le mot de passe choisis.",
+            );
+        } else if !self.link.trim().is_empty() {
+            egui::Grid::new("equipe_lien")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    row(ui, "Mot de passe à choisir", secret(&mut self.password));
+                    row(ui, "Encore une fois", secret(&mut self.again));
+                });
+            if ui
+                .add_enabled(idle, egui::Button::new("Rejoindre l'équipe"))
+                .clicked()
+            {
+                self.problem = self.join(state).err();
+            }
+            // Un seul formulaire à la fois : le mot de passe ne sert qu'à ce lien.
+            return;
+        }
+        ui.add_space(8.0);
+        theme::section(ui, "J'ai déjà un compte");
+        egui::Grid::new("equipe_compte")
+            .num_columns(2)
+            .show(ui, |ui| {
+                row(
+                    ui,
+                    "Adresse",
+                    field(&mut self.address, "51.15.1.2 ou equipe.exemple.fr"),
+                );
+                row(ui, "Port", field(&mut self.port, "").desired_width(70.0));
+                row(ui, "Nom", field(&mut self.name, ""));
+                row(ui, "Mot de passe", secret(&mut self.password));
+                if state.team.ask == Ask::Code {
+                    row(
+                        ui,
+                        "Code du téléphone",
+                        field(&mut self.code, "6 chiffres, ou un code de secours"),
+                    );
+                }
+            });
+        if ui
+            .add_enabled(idle, egui::Button::new("Se connecter à l'équipe"))
+            .clicked()
+        {
+            self.problem = self.sign_in(state).err();
+        }
+        ui.add_space(8.0);
+        ui.separator();
+        ui.horizontal(|ui| {
+            note(ui, "Pas encore de serveur ?");
+            if ui.button("Créer un serveur d'équipe…").clicked() {
+                self.install = true;
+            }
+        });
+    }
+
+    fn join(&mut self, state: &mut EditorState) -> Result<(), String> {
+        let invitation = Invitation::parse(&self.link).map_err(|e| e.to_string())?;
+        if self.password != self.again {
+            return Err("les deux mots de passe sont différents".to_owned());
+        }
+        if self.password.is_empty() {
+            return Err("choisir un mot de passe".to_owned());
+        }
+        // L'empreinte est dans le lien : rien à comparer à la main.
+        state.team.enter(
+            invitation.address.clone(),
+            invitation.fingerprint.clone(),
+            Entry::Invitation(invitation, self.password.clone()),
+        );
+        Ok(())
+    }
+
+    fn sign_in(&mut self, state: &mut EditorState) -> Result<(), String> {
+        let mut address = ServerAddress::parse(&self.address).map_err(|e| e.to_string())?;
+        // « 51.15.1.2:8443 » collé en entier l'emporte sur la case du port.
+        if address.port == se_team::DEFAULT_PORT {
+            address.port = self
+                .port
+                .trim()
+                .parse()
+                .ok()
+                .filter(|p| *p > 0)
+                .ok_or_else(|| format!("port « {} » : un nombre de 1 à 65535", self.port.trim()))?;
+        }
+        if self.name.trim().is_empty() || self.password.is_empty() {
+            return Err("remplir le nom et le mot de passe".to_owned());
+        }
+        let Some(fingerprint) = state.team.trusted(&address).map(str::to_owned) else {
+            state.team.probe(address);
+            return Ok(());
+        };
+        state.team.enter(
+            address,
+            fingerprint,
+            Entry::Account(
+                self.name.trim().to_owned(),
+                self.password.clone(),
+                self.code.trim().to_owned(),
+            ),
+        );
+        Ok(())
+    }
+
+    fn fingerprint_ui(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut EditorState,
+        address: &ServerAddress,
+        found: &str,
+    ) {
+        theme::section(ui, "Première connexion à ce serveur");
+        ui.label(format!(
+            "{address} présente cette empreinte. Elle doit être la même que celle affichée dans \
+             le panneau, page Serveur, ou donnée par l'administrateur."
+        ));
+        ui.add_space(4.0);
+        ui.label(RichText::new(readable_fingerprint(found)).monospace());
+        ui.add_space(4.0);
+        note(
+            ui,
+            "Ton mot de passe n'a pas encore été envoyé. SimpleEngine retient ce serveur et \
+             refusera ensuite tout autre à sa place.",
+        );
+        ui.horizontal(|ui| {
+            if ui.button("C'est bien mon serveur").clicked() {
+                state.team.answer_fingerprint(true);
+                self.problem = self.sign_in(state).err();
+            }
+            if ui.button("Ce n'est pas lui").clicked() {
+                state.team.answer_fingerprint(false);
+                self.forget_secrets();
+            }
+        });
+    }
+
+    fn projects_ui(ui: &mut Ui, state: &mut EditorState) {
+        let Some(saved) = state.team.saved() else {
+            return;
+        };
+        let panel = format!("https://{}/", saved.address);
+        let who = format!("{} sur {}", saved.name, saved.address);
+        let view = state.team.view().cloned().unwrap_or_default();
+        theme::section(ui, view["team"].as_str().unwrap_or("Mon équipe"));
+        ui.label(who);
+        note(
+            ui,
+            match view["ai"].as_str() {
+                Some("none") => "Ton IA n'a pas accès au serveur.",
+                Some("read") => "Ton IA peut lire, sans rien changer.",
+                Some(_) => "Ton IA a les mêmes droits que toi sur les projets.",
+                None => "",
+            },
+        );
+        ui.add_space(8.0);
+        theme::section(ui, "Mes projets");
+        let projects = view["projects"].as_array().map_or(&[][..], Vec::as_slice);
+        if projects.is_empty() && state.team.view().is_some() {
+            note(
+                ui,
+                "Aucun projet partagé avec toi pour l'instant. Un administrateur les crée et \
+                 t'y ajoute depuis le panneau web.",
+            );
+        }
+        egui::ScrollArea::vertical()
+            .max_height(260.0)
+            .show(ui, |ui| {
+                for p in projects {
+                    project_row(ui, p);
+                }
+            });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Ouvrir le panneau web").clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&panel));
+            }
+            if ui
+                .add_enabled(!state.team.busy(), egui::Button::new("Relire les projets"))
+                .clicked()
+            {
+                state.team.refresh();
+            }
+            if ui
+                .add_enabled(
+                    !state.team.busy(),
+                    egui::Button::new("Quitter ce serveur d'équipe"),
+                )
+                .on_hover_text("Il faudra retaper le mot de passe pour revenir")
+                .clicked()
+            {
+                state.team.sign_out();
+            }
+        });
+    }
+
+    fn install_ui(&mut self, ui: &mut Ui) {
+        theme::section(ui, "Créer un serveur d'équipe");
+        ui.label(
+            "Il faut un serveur Linux (Debian, Ubuntu…) avec un accès administrateur. Une seule \
+             commande installe tout, puis affiche le lien du panneau web : il s'ouvre dans un \
+             navigateur pour créer ton compte.",
+        );
+        ui.add_space(6.0);
+        theme::section(ui, "Depuis ce PC");
+        egui::Grid::new("equipe_ssh").num_columns(2).show(ui, |ui| {
+            row(ui, "Adresse du serveur", field(&mut self.host, "51.15.1.2"));
+            row(
+                ui,
+                "Compte sur le serveur",
+                field(&mut self.user, "root, debian, ubuntu…"),
+            );
+        });
+        if ui.button("Installer par ssh").clicked() {
+            self.problem = InstallTarget::new(&self.user, &self.host)
+                .and_then(|t| t.open_terminal())
+                .err();
+        }
+        note(
+            ui,
+            "Un terminal s'ouvre et ton propre ssh s'y connecte. S'il demande un mot de passe, \
+             c'est à lui que tu réponds : SimpleEngine ne voit ni ta clé ni tes mots de \
+             passe.",
+        );
+        ui.add_space(6.0);
+        theme::section(ui, "Ou directement sur le serveur");
+        ui.add(egui::Label::new(RichText::new(install_command()).monospace().small()).wrap());
+        ui.horizontal(|ui| {
+            if ui.button("Copier la commande d'installation").clicked() {
+                ui.ctx().copy_text(install_command());
+            }
+            if ui.button("J'ai déjà un accès").clicked() {
+                self.install = false;
+                self.problem = None;
+            }
+        });
+        if let Some(e) = &self.problem {
+            ui.label(RichText::new(e).color(color::error()));
+        }
+    }
+}
+
+fn project_row(ui: &mut Ui, p: &Value) {
+    ui.horizontal(|ui| {
+        ui.label(p["name"].as_str().unwrap_or("?"));
+        ui.label(
+            RichText::new(p["role"].as_str().unwrap_or(""))
+                .small()
+                .color(color::accent()),
+        );
+        let members = p["members"].as_u64().unwrap_or(0);
+        note(
+            ui,
+            &format!("{members} membre{}", if members > 1 { "s" } else { "" }),
+        );
+    });
+    if let Some(text) = p["description"].as_str().filter(|d| !d.is_empty()) {
+        note(ui, text);
+    }
+    ui.add_space(4.0);
+}

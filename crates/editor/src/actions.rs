@@ -1266,6 +1266,67 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Collaboration",
         mcp: tools(&["collab_host"]),
     },
+    // Serveur d'équipe (phase 221)
+    EditorAction {
+        label: "Serveur d'équipe…",
+        place: "Fichier",
+        mcp: tools(&["team_connect", "team_status"]),
+    },
+    EditorAction {
+        label: "Rejoindre l'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne tape elle-même son mot de passe"),
+    },
+    EditorAction {
+        label: "Se connecter à l'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne tape elle-même son mot de passe"),
+    },
+    EditorAction {
+        label: "C'est bien mon serveur",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne reconnaît elle-même le serveur"),
+    },
+    EditorAction {
+        label: "Ce n'est pas lui",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne reconnaît elle-même le serveur"),
+    },
+    EditorAction {
+        label: "Quitter ce serveur d'équipe",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la connexion appartient à la personne"),
+    },
+    EditorAction {
+        label: "Relire les projets",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_status"]),
+    },
+    EditorAction {
+        label: "Ouvrir le panneau web",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_status"]),
+    },
+    EditorAction {
+        label: "Créer un serveur d'équipe…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_install_command"]),
+    },
+    EditorAction {
+        label: "Copier la commande d'installation",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_install_command"]),
+    },
+    EditorAction {
+        label: "Installer par ssh",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : seule la personne lance une commande sur son serveur"),
+    },
+    EditorAction {
+        label: "J'ai déjà un accès",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_connect"]),
+    },
     // Git (phase 58)
     EditorAction {
         label: "Actualiser Git",

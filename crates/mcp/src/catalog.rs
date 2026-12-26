@@ -262,6 +262,10 @@ const GROUPS: &[(&str, &[&str])] = &[
             "collab_join",
             "collab_status",
             "collab_leave",
+            "team_status",
+            "team_connect",
+            "team_project_create",
+            "team_install_command",
         ],
     ),
     (
