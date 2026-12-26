@@ -301,7 +301,7 @@ fn a_beginner_room_reads_by_day_and_by_night() {
 
     // Qualité trouvée pour cette machine, puis celle d'une carte avec ray tracing.
     let view = json!({"width": 320, "height": 180});
-    let mut shoot = |s: &mut Session, name: &str| {
+    let shoot = |s: &mut Session, name: &str| {
         let shot = s.call("screenshot", view.clone()).unwrap();
         save(name, &shot);
         let (mean, lost) = readable(&shot);
