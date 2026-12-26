@@ -303,11 +303,15 @@ def voiture(entite, place):
     fiche = tomllib.loads((assets / "vehicles/cevenne.sevehicle").read_text())
     brut = (assets / fiche["model"]).read_bytes()
     noeuds = json.loads(brut[20:20 + struct.unpack("<I", brut[12:16])[0]])["nodes"]
-    ecran = next(n for n in noeuds if n.get("name") == "interior.screen")
-    tour = _tourner(ecran["rotation"])
-    # L'écran du modèle regarde vers son +Y ; un panneau regarde vers son +Z.
-    pose = np.stack([tour[:, 0], -tour[:, 2], tour[:, 1]], 1)
-    centre = np.array(ecran["translation"]) + tour[:, 1] * .0016
+
+    def devant(nom, ecart):
+        """Pose d'un panneau devant la pièce `nom` : elle regarde vers son +Y, lui vers son +Z."""
+        piece = next(n for n in noeuds if n.get("name") == nom)
+        tour = _tourner(piece["rotation"])
+        pose = np.stack([tour[:, 0], -tour[:, 2], tour[:, 1]], 1)
+        centre = np.array(piece["translation"]) + tour[:, 1] * ecart
+        return {"translation": [round(float(k), 4) for k in centre], "rotation": _angles(pose)}
+
     depart = place(0, fiche["params"]["real_car"]["ride_height"], 128)
     auto = entite("Cévenne", Transform3d=depart, Model3d={"model": fiche["model"]},
                   Vehicle={"type_name": fiche["name"], "seats": fiche["seats"], "params": fiche["params"],
@@ -316,9 +320,10 @@ def voiture(entite, place):
                   Seats={"occupants": [None] * fiche["seats"]},
                   VehicleEquipment={"gearbox": "manual", "gear": 0, "engine": True},
                   MapMarker={"label": "Cévenne", "shape": "arrow", "color": [.95, .35, .08, 1], "size": 12})
-    entite("Écran central", Transform3d=place(0, 0, 128), Parent={"id": auto, "local": {
-        "translation": [round(float(k), 4) for k in centre], "rotation": _angles(pose)}},
+    entite("Écran central", Transform3d=place(0, 0, 128), Parent={"id": auto, "local": devant("interior.screen", .0016)},
         WorldPanel={"screen": "ecran", "size": [.264, .1486], "height": 360, "range": 6})
+    entite("Rapport engagé", Transform3d=place(0, 0, 128), Parent={"id": auto, "local": devant("interior.gear", .0008)},
+           WorldPanel={"screen": "rapport", "size": [.018, .013], "height": 72, "range": 4})
     entite("Caméra de recul", Transform3d=place(0, 0, 130),
            Parent={"id": auto, "local": {"translation": [0, .40, 2.44], "rotation": [-24, 180, 0]}})
     entite("Caméra", Transform3d=place(0, 2, 136), Camera3d={"fov": 55, "near": .05, "far": 1500})

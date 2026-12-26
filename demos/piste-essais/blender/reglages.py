@@ -20,7 +20,7 @@ roues.MOTIFS[NOM], roues.FACES_CLAIRES[NOM], roues.COUPES[NOM] = "sport", "rim_c
 STYLES[NOM] = {
     "moyeu": (-.38, .235, .830), "pente": 1.15, "rayon": .178, "oeil": (-.38, -.36, 1.17), "plancher": .205, "assise": .47,
     "planche": .915, "levre": .475, "vitesse": (240, 40, 10), "regime": (6000, 1000, 250, 4800), "cadran": .056, "ecart": .070,
-    "dossier": (.25, .60), "pedales": 3,
+    "dossier": (.25, .60), "pedales": 3, "afficheur": True,
 }
 
 

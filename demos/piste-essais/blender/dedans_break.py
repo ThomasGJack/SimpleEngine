@@ -44,6 +44,7 @@ class Dedans(Sellerie):
         self.console()
         self.ambiance()
         self.ecran()
+        self.afficheur()
         self.climatisation()
         self.touches_volant()
         self.contact()
@@ -133,6 +134,14 @@ class Dedans(Sellerie):
             for k in (.42, .56):
                 p = path[1].lerp(tip, k + .1)
                 a.ajouter(part, deplacer(tour([(.0092, -.0008), (.0098, -.0008), (.0098, .0008), (.0092, .0008), (.0092, -.0008)], 18), repere(p, d, (0, 1, 0))), "chiffre")
+
+    # --- Afficheur entre les cadrans : le jeu y écrit le rapport engagé ---
+    def afficheur(self):
+        a = self.a
+        m = self._repere_cadrans() @ Matrix.Translation((0, .021, .0008))
+        a.poser("interior.gear", matrix=m)
+        verts = [m @ Vector((x * .009, y * .0065, 0)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        a.ajouter("interior.gear", (verts, [(0, 1, 2, 3)]), "ecran_noir", orient=None, uv=[(0, 1), (1, 1), (1, 0), (0, 0)])
 
     # --- Écran central : le jeu y pose son écran vivant ---
     def ecran(self):
