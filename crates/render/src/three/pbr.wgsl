@@ -64,6 +64,10 @@ struct Lights {
     probe: vec4<f32>,
     // Phase 149 : table d'énergie des matériaux (`brdf.wgsl`), 4 valeurs par vec4.
     brdf_table: array<vec4<u32>, 264>,
+    // Phase 212 : étendue d'eau la plus proche ; milieu de sa surface (w : 1 si elle existe), puis
+    // largeur, profondeur, longueur.
+    pool_center: vec4<f32>,
+    pool_size: vec4<f32>,
 };
 
 struct Material {
@@ -1288,6 +1292,20 @@ fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, glow: vec3<f32
     return scene_out(light, base.a, n, roughness);
 }
 
+// Phase 212 : part de la lumière du ciel qui arrive sous l'eau, comparée à l'air. Tout le ciel y tient
+// dans un cône de 48,6° (Snell) : un fond plat en reçoit autant, à 7 % de reflet près, une paroi
+// 2,5 fois moins, un plafond rien. Trois dixièmes restent partout, pour la lumière que le fond et les
+// parois se renvoient (accordé sur l'image de référence d'une piscine claire).
+fn sky_under_water(p: vec3<f32>, up: f32) -> f32 {
+    let away = abs(p - lights.pool_center.xyz);
+    if lights.pool_center.w < 0.5 || p.y > lights.pool_center.y || away.y > lights.pool_size.y + 0.5
+        || away.x > lights.pool_size.x * 0.5 + 0.01 || away.z > lights.pool_size.z * 0.5 + 0.01 {
+        return 1.0;
+    }
+    let seen = select(max(0.4 + 0.6 * up, 0.0), 2.0 * up / (1.0 + up), up > 0.66);
+    return 0.934 * mix(seen, 1.0, 0.3);
+}
+
 fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
@@ -1316,6 +1334,7 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
         let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
         ambient_diffuse = (e / PI + flash) * m.diffuse_albedo;
     }
+    ambient_diffuse *= sky_under_water(world_pos, n.y);
     // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
     // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
     let reflected = reflect(-v, n);

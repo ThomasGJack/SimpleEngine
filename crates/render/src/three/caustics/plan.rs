@@ -23,8 +23,8 @@ const SMALLEST: f32 = 0.004;
 const THROW: f32 = 12.0;
 /// Une lampe si proche est dans l'objet : une ampoule, un globe. Sa lumière en sort tout droit.
 const LAMP_CASE: f32 = 0.3;
-/// Lignes lues par `water_lets` : la fenêtre, puis deux par étendue.
-pub(crate) const WATER_ROWS: usize = 1 + 2 * MOST_WATERS;
+/// Lignes lues par `water_lets` : la fenêtre, deux par étendue, puis ce que chacune absorbe.
+pub(crate) const WATER_ROWS: usize = 1 + 3 * MOST_WATERS;
 
 /// Surface qui dévie la lumière.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -229,6 +229,9 @@ impl CausticPlan {
         for (pair, w) in rows[1..].chunks_mut(2).zip(&self.waters) {
             pair[0] = [w.center[0], w.center[1], w.center[2], w.size[3]];
             pair[1] = w.size;
+        }
+        for (row, w) in rows[1 + 2 * MOST_WATERS..].iter_mut().zip(&self.waters) {
+            *row = w.sigma;
         }
         rows
     }

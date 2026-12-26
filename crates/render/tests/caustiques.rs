@@ -13,8 +13,8 @@ use std::path::PathBuf;
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, DirectionalLight, Frame3d, ImageData, LightProbe, LiquidLook,
-    MaterialOverride, MeterSettings, ModelData, ModelInstance, OffscreenRenderer,
+    AntiAliasing, Camera3d, CompareSettings, DirectionalLight, Frame3d, ImageData, LightProbe,
+    LiquidLook, MaterialOverride, MeterSettings, ModelData, ModelInstance, OffscreenRenderer,
     PathTraceSettings, PostSettings, Quality, ShadingModel, Tonemap, Vertex3d, WaterSurface,
 };
 
@@ -560,4 +560,158 @@ fn waves_move_light_without_losing_any() {
         assert!((sum / law - 1.0).abs() < 0.02);
         assert_eq!(contrast > 0.1, waves > 0.0, "contraste {contrast}");
     }
+}
+
+/// Verre à boire plein : paroi de 3 mm, fond épais.
+fn tumbler() -> ModelData {
+    let (out, inside, low, high) = (0.035f32, 0.032f32, 0.012f32, 0.11f32);
+    let n = |a: [f32; 2], b: [f32; 2], nr: f32, ny: f32| {
+        vec![[a[0], a[1], nr, ny], [b[0], b[1], nr, ny]]
+    };
+    turned(
+        "verre",
+        &[
+            n([0.0, 0.0], [out, 0.0], 0.0, -1.0),
+            n([out, 0.0], [out, high], 1.0, 0.0),
+            n([out, high], [inside, high], 0.0, 1.0),
+            n([inside, high], [inside, low], -1.0, 0.0),
+            n([inside, low], [0.0, low], 0.0, 1.0),
+        ],
+        64,
+    )
+}
+
+/// Anneau de métal poli : cylindre creux posé sur la table.
+fn ring() -> ModelData {
+    let (out, inside, high) = (0.05f32, 0.046f32, 0.03f32);
+    let n = |a: [f32; 2], b: [f32; 2], nr: f32, ny: f32| {
+        vec![[a[0], a[1], nr, ny], [b[0], b[1], nr, ny]]
+    };
+    turned(
+        "anneau",
+        &[
+            n([out, 0.0], [out, high], 1.0, 0.0),
+            n([out, high], [inside, high], 0.0, 1.0),
+            n([inside, high], [inside, 0.0], -1.0, 0.0),
+            n([inside, 0.0], [out, 0.0], 0.0, -1.0),
+        ],
+        96,
+    )
+}
+
+fn mean_light(image: &ImageData) -> f32 {
+    let sum: u32 = image.rgba().chunks(4).map(|p| u32::from(p[1])).sum();
+    sum as f32 / (255 * image.width() * image.height()) as f32
+}
+
+/// En temps réel, piscine, verre plein, bague et prisme restent à moins de 10 % de la référence.
+fn close_to_the_reference(name: &str) {
+    let Some(mut r) = renderer((320, 180)) else {
+        return;
+    };
+    let table = r.load_model(&ModelData::plane(8.0, [1.0; 4])).unwrap();
+    let mut all = vec![ModelInstance {
+        material: Some(white(0.5)),
+        ..ModelInstance::new(table, Mat4::IDENTITY)
+    }];
+    let mut pools = Vec::new();
+    let mut toward = Vec3::new(0.6, -0.8, 0.2);
+    let mut view = camera(Vec3::new(0.05, 0.28, 0.3), Vec3::new(0.05, 0.02, 0.0));
+    match name {
+        "piscine" => {
+            all[0].transform = Mat4::from_translation(Vec3::new(0.0, -2.5, 0.0));
+            let block = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+            for (x, z) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                all.push(ModelInstance {
+                    transform: Mat4::from_translation(Vec3::new(x * 4.1, -1.2, z * 4.1))
+                        * Mat4::from_scale(Vec3::new(
+                            if x == 0.0 { 8.4 } else { 0.2 },
+                            2.8,
+                            if z == 0.0 { 8.4 } else { 0.2 },
+                        )),
+                    material: Some(white(0.5)),
+                    ..ModelInstance::new(block, Mat4::IDENTITY)
+                });
+            }
+            pools.push(water(Vec3::ZERO, Vec2::splat(8.0), 2.5, 0.25, 0.1));
+            view = camera(Vec3::new(0.0, -0.6, 3.0), Vec3::new(0.0, -2.0, 0.0));
+            toward = Vec3::new(0.3, -0.9, 0.1);
+        }
+        "verre" => {
+            let shape = r.load_model(&tumbler()).unwrap();
+            all.push(ModelInstance {
+                material: Some(glass(CROWN)),
+                ..ModelInstance::new(shape, Mat4::from_translation(Vec3::Y * 5e-4))
+            });
+        }
+        "anneau" => {
+            let shape = r.load_model(&ring()).unwrap();
+            all.push(ModelInstance {
+                material: Some(MaterialOverride {
+                    base_color: [1.0, 0.77, 0.34, 1.0],
+                    metallic: 1.0,
+                    roughness: 0.05,
+                    ..MaterialOverride::default()
+                }),
+                ..ModelInstance::new(shape, Mat4::from_translation(Vec3::Y * 5e-4))
+            });
+        }
+        _ => {
+            let shape = r.load_model(&prism(0.05, 0.12)).unwrap();
+            all.push(ModelInstance {
+                material: Some(glass(CROWN)),
+                ..ModelInstance::new(shape, Mat4::from_translation(Vec3::Y * 0.06))
+            });
+        }
+    }
+    // Ciel de midi : environ 15 % de la lumière du soleil.
+    let sky = 0.07;
+    let mut f = frame(&all, view, f64::from(sky));
+    f.light = sun(toward, 1.5);
+    f.light.ambient = Vec3::splat(sky);
+    f.light.shadows = true;
+    f.ray_traced_shadows = true;
+    f.water = &pools;
+    f.time = 3.0;
+    f.post.ray_tracing.shadow_softness = 0.53;
+    let how = PathTraceSettings {
+        samples: 512,
+        bounces: 8,
+    };
+    for quality in [Quality::High, Quality::Ultra] {
+        f.post.ray_tracing.path_lighting = quality == Quality::Ultra;
+        let report = r
+            .compare_with_reference(&f, how, CompareSettings::default())
+            .unwrap();
+        let c = &report.comparison;
+        assert!(mean_light(&report.realtime) > 0.02, "{name} : image noire");
+        println!(
+            "{name} {quality:?} : écart {:.3}, 95 % sous {:.3}, lumière ×{:.3}",
+            c.mean, c.p95, c.luminance_ratio
+        );
+        save(&format!("{name}_{quality:?}"), &report.realtime);
+        save(&format!("{name}_{quality:?}_ecart"), &c.heatmap);
+        save(&format!("{name}_reference"), &report.reference.image);
+        assert!(c.mean < 0.10, "{name} {quality:?} : {}", c.mean);
+    }
+}
+
+#[test]
+fn a_pool_in_real_time_follows_the_reference() {
+    close_to_the_reference("piscine");
+}
+
+#[test]
+fn a_glass_in_real_time_follows_the_reference() {
+    close_to_the_reference("verre");
+}
+
+#[test]
+fn a_ring_in_real_time_follows_the_reference() {
+    close_to_the_reference("anneau");
+}
+
+#[test]
+fn a_prism_in_real_time_follows_the_reference() {
+    close_to_the_reference("prisme");
 }

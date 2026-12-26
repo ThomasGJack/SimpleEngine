@@ -39,7 +39,7 @@ struct Params {
     // (nombre à virgule).
     rays: vec4<u32>,
     // Phase 212 — eau dont la lumière est lancée en photons (`caustics/shade.wgsl`).
-    water: array<vec4<f32>, 9>,
+    water: array<vec4<f32>, 13>,
     // Phase 210 — objectif réel (`cs_trace`) : demi-largeur et demi-hauteur de l'ouverture dans le
     // monde (vers la droite et vers le bas de l'image), axe de visée. w : distance nette, lamelles,
     // 0. Ouverture nulle : sténopé.
@@ -603,6 +603,56 @@ fn water_row(i: u32) -> vec4<f32> {
 }
 
 //#shade
+
+struct WaterOut {
+    t: f32,
+    refracts: bool,
+    kept: f32,
+    dir: vec3<f32>,
+};
+
+// Ce que l'eau laisse d'une lumière qui fait `reach` mètres depuis `p`.
+fn water_fades(p: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
+    for (var i = 0u; i < u32(water_row(0u).w); i++) {
+        let center = water_row(1u + 2u * i);
+        let half = water_row(2u + 2u * i).xyz * 0.5;
+        let middle = center.xyz - vec3<f32>(0.0, half.y, 0.0);
+        if any(abs(p - middle) > half + vec3<f32>(0.01)) {
+            continue;
+        }
+        let slope = 1.0 / select(dir, vec3<f32>(1e-9), abs(dir) < vec3<f32>(1e-9));
+        let far = max((middle - half - p) * slope, (middle + half - p) * slope);
+        let wet = max(min(reach, min(far.x, min(far.y, far.z))), 0.0);
+        return exp(-water_row(9u + i).rgb * wet);
+    }
+    return vec3<f32>(1.0);
+}
+
+// Sortie d'un rayon par la surface d'une étendue d'eau, supposée plate.
+fn water_leaves(p: vec3<f32>, dir: vec3<f32>) -> WaterOut {
+    var out = WaterOut(-1.0, true, 1.0, dir);
+    if dir.y <= 1e-4 {
+        return out;
+    }
+    for (var i = 0u; i < u32(water_row(0u).w); i++) {
+        let center = water_row(1u + 2u * i);
+        let size = water_row(2u + 2u * i).xyz;
+        let t = (center.y - p.y) / dir.y;
+        if center.w > 0.5 || t <= 0.0 || p.y < center.y - size.y - 0.5
+            || any(abs(p.xz + dir.xz * t - center.xz) > size.xz * 0.5) {
+            continue;
+        }
+        let ior = 1.333;
+        out.t = t;
+        out.kept = 1.0 - fresnel_dielectric(dir.y, 1.0 / ior);
+        out.refracts = ior * ior * (1.0 - dir.y * dir.y) < 1.0;
+        if out.refracts {
+            out.dir = refract(dir, vec3<f32>(0.0, -1.0, 0.0), ior);
+        }
+        return out;
+    }
+    return out;
+}
 
 //#caustics
 
@@ -1469,6 +1519,26 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 first.reflected_t += select(FAR * 0.5, hit.t, hit.found);
                 // À travers une vitre, jusqu'au premier objet qui n'est pas en verre.
                 leaving = first.glass && hit.found;
+            }
+            // L'eau entre l'œil et ce qu'il voit est dessinée à part (`liquid.wgsl`).
+            if !HAS_CAUSTICS && HAS_WATER && bounce > 0u {
+                through *= water_fades(origin, dir, select(FAR, hit.t, hit.found));
+            }
+            if !HAS_CAUSTICS && HAS_WATER && bounce > 0u && !hit.found && crossings < MAX_CROSSINGS {
+                // Le ciel vu de sous l'eau : hors de son cercle, la surface est un miroir.
+                let out = water_leaves(origin, dir);
+                if out.t > 0.0 {
+                    crossings += 1u;
+                    if !out.refracts {
+                        origin += dir * out.t - vec3<f32>(0.0, 2e-3, 0.0);
+                        dir.y = -dir.y;
+                        last_pdf = 0.0;
+                        aim_gain = 0.0;
+                        continue;
+                    }
+                    through *= out.kept;
+                    dir = out.dir;
+                }
             }
             if !hit.found {
                 if HAS_AIMS && aim_gain > 0.0 {

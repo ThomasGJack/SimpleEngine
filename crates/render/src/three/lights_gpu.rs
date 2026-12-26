@@ -69,6 +69,10 @@ pub(crate) struct LightsUniform {
     pub probe: [f32; 4],
     /// Phase 149 : table d'énergie des matériaux (`brdf.wgsl`).
     pub brdf_table: [[u32; 4]; 264],
+    /// Phase 212 : étendue d'eau la plus proche, milieu de sa surface (w : 1 si elle existe).
+    pub pool_center: [f32; 4],
+    /// Sa largeur, sa profondeur et sa longueur.
+    pub pool_size: [f32; 4],
 }
 
 /// Tableau de textures de profondeur (cartes d'ombre) avec une vue par couche.
@@ -405,7 +409,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11600);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11632);
     }
 
     #[test]
