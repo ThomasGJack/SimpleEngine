@@ -132,6 +132,10 @@ impl<L: Send + 'static> Carrier<L> {
 
     /// Relais du réseau local, d'adresse connue.
     pub(crate) fn add_near(&mut self, index: usize, udp: SocketAddr, now: Duration) {
+        // Un autre ami a rouvert la partie sur la même adresse : l'ancien relais n'y est plus.
+        for relay in &mut self.relays {
+            relay.udp.take_if(|known| *known == udp);
+        }
         let slot = self.slot(index);
         slot.udp = Some(udp);
         slot.since = now;

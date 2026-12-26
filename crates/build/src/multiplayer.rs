@@ -123,7 +123,7 @@ pub(crate) fn write_multiplayer(
              title = {}\n{}",
             toml::Value::String(settings.address.clone()),
             toml::Value::String(title.to_owned()),
-            if settings.menu {
+            if settings.opens_alone() {
                 "# Le jeu s'ouvre en solo ; son menu propose la partie en ligne.\nmenu = true\n"
             } else {
                 ""

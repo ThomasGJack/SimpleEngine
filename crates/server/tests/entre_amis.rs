@@ -1,0 +1,226 @@
+//! Jouer entre amis avec un code (phase 215), avec le vrai programme `server` et de vrais
+//! clients : entrée par le code, départ de l'hôte, partie reprise chez un ami.
+//!
+//! Lancer seul : les délais sont ceux du temps réel.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use client::net_game::{NetOptions, NetSession};
+use client::online_menu::Hosting;
+use se_net::{ClientState, MoveInput};
+
+fn alone() -> MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    ALONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn free_port() -> u16 {
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.local_addr().unwrap().port()
+}
+
+struct Table {
+    root: PathBuf,
+    project: PathBuf,
+    port: u16,
+}
+
+impl Table {
+    /// Jeu du modèle « Arène multijoueur », comme à sa création.
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("se_amis_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let created =
+            se_starter::create_project("Arène d'essai", &root, "arene-multijoueur").unwrap();
+        let project = created.file;
+        let config = project.parent().unwrap().join("assets/serveur.seserver");
+        let port = free_port();
+        let text = std::fs::read_to_string(&config).unwrap();
+        let text = text
+            .replace("port = 5000", &format!("port = {port}"))
+            .replace("0.0.0.0", "127.0.0.1");
+        std::fs::write(&config, text).unwrap();
+        Self {
+            root,
+            project,
+            port,
+        }
+    }
+
+    fn options(&self, name: &str, more: &[&str]) -> NetOptions {
+        let mut args = vec!["--project", self.project.to_str().unwrap(), "--name", name];
+        args.extend(more);
+        let mut options = NetOptions::parse(args.into_iter().map(str::to_owned)).unwrap();
+        options.user_dir = Some(self.user(name));
+        options.resource_cache = Some(self.user(name).join("cache"));
+        options.server_program = Some(env!("CARGO_BIN_EXE_server").into());
+        options
+    }
+
+    fn user(&self, name: &str) -> PathBuf {
+        self.root.join(format!("joueur_{name}"))
+    }
+
+    /// L'hôte lance son serveur, y entre et invite.
+    fn host(&self, name: &str) -> NetSession {
+        let assets = self.project.parent().unwrap().join("assets");
+        let program = Path::new(env!("CARGO_BIN_EXE_server"));
+        let server = Hosting::new(program, &assets.join("serveur.seserver"), &self.user(name))
+            .start()
+            .unwrap();
+        let address = format!("127.0.0.1:{}", self.port);
+        let mut session = NetSession::new(self.options(name, &["--connect", &address])).unwrap();
+        session.friends.own_server(server);
+        session.friends.open().unwrap();
+        session
+    }
+
+    fn guest(&self, name: &str, code: &str) -> NetSession {
+        NetSession::new(self.options(name, &["--invite", code])).unwrap()
+    }
+}
+
+/// Fait jouer tout le monde jusqu'à `done` ; rend le temps passé.
+fn play(
+    players: &mut [&mut NetSession],
+    seconds: f64,
+    what: &str,
+    mut done: impl FnMut(&mut [&mut NetSession]) -> bool,
+) -> Duration {
+    let start = Instant::now();
+    while !done(players) {
+        assert!(
+            start.elapsed().as_secs_f64() < seconds,
+            "{what} : {:?}",
+            players
+                .iter_mut()
+                .map(|p| (p.status(), p.friends.status(), p.friends.heir(), scores(p)))
+                .collect::<Vec<_>>()
+        );
+        for (i, player) in players.iter_mut().enumerate() {
+            let turn = start.elapsed().as_secs_f32() * 1.5 + i as f32 * 2.0;
+            let input = MoveInput {
+                x: (turn.cos() * 1.4) as i8,
+                y: (turn.sin() * 1.4) as i8,
+                ..MoveInput::default()
+            };
+            player.frame(Duration::from_millis(10), input);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    start.elapsed()
+}
+
+fn here(player: &NetSession) -> bool {
+    matches!(player.net.state(), ClientState::Connected) && player.net.display_tick().is_some()
+}
+
+/// Score de chaque joueur, lu sur le tableau que montre l'écran de `player`.
+fn scores(player: &mut NetSession) -> Vec<(String, u32)> {
+    let world = &mut player.engine.world;
+    let mut list: Vec<(String, u32)> = world
+        .query::<&se_ecs::UiLabel>()
+        .iter(world)
+        .flat_map(|label| label.text.lines())
+        .filter_map(|line| {
+            let (name, score) = line.split_once(" : ")?;
+            Some((name.to_owned(), score.parse().ok()?))
+        })
+        .collect();
+    list.sort();
+    list
+}
+
+fn handed_over(name: &str, polite: bool) {
+    let _alone = alone();
+    let table = Table::new(name);
+    let mut zoe = table.host("Zoe");
+    play(&mut [&mut zoe], 15.0, "code absent", |p| {
+        p[0].friends.invitation().is_some() && here(p[0])
+    });
+    let code = zoe.friends.invitation().unwrap().code.to_string();
+    let start = Instant::now();
+    let mut ali = table.guest("Ali", &code);
+    let mut bob = table.guest("Bob", &code.to_lowercase());
+    play(
+        &mut [&mut zoe, &mut ali, &mut bob],
+        15.0,
+        "pas entrés",
+        |p| p.iter().all(|p| here(p)),
+    );
+    println!("code tapé, partie à l'écran en {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(5));
+
+    // Une partie qui compte : des pièces ramassées, un successeur prêt.
+    play(
+        &mut [&mut zoe, &mut ali, &mut bob],
+        60.0,
+        "rien ne se passe",
+        |p| {
+            p[0].friends.heir().is_some()
+                && scores(p[0]).iter().map(|s| s.1).sum::<u32>() >= 2
+                && scores(p[0]).len() == 3
+        },
+    );
+    // Plus personne ne bouge : une coupure perd au plus la dernière seconde.
+    let quiet = Instant::now();
+    while quiet.elapsed() < Duration::from_millis(1_500) {
+        for player in [&mut zoe, &mut ali, &mut bob] {
+            player.frame(Duration::from_millis(10), MoveInput::default());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let before = scores(&mut bob);
+    let tick = bob.net.display_tick().unwrap();
+    let heir = if polite {
+        zoe.friends.leave();
+        "leave"
+    } else {
+        zoe.friends.vanish();
+        "vanish"
+    };
+    drop(zoe);
+    let took = play(&mut [&mut ali, &mut bob], 12.0, "partie non reprise", |p| {
+        p.iter()
+            .all(|p| here(p) && p.net.display_tick().unwrap() > tick)
+            && p.iter().any(|p| p.friends.is_host())
+            && scores(p[1]).len() >= 2
+    });
+    println!("{heir} : partie reprise en {took:?}");
+    assert!(took < Duration::from_secs(10));
+    let after = scores(&mut bob);
+    println!("avant {before:?}\naprès {after:?}");
+    for name in ["Ali", "Bob"] {
+        let find =
+            |list: &[(String, u32)]| list.iter().find(|s| s.0.contains(name)).cloned().unwrap();
+        let (old, new) = (find(&before), find(&after));
+        assert!(new.1 >= old.1, "score perdu : {old:?} puis {new:?}");
+    }
+    // Le même code mène toujours à la partie ; l'ancien hôte revient en invité.
+    let mut back = table.guest("Zoe", &code);
+    play(
+        &mut [&mut ali, &mut bob, &mut back],
+        15.0,
+        "pas de retour",
+        |p| here(p[2]),
+    );
+    for player in [&mut ali, &mut bob, &mut back] {
+        player.friends.leave();
+    }
+    std::fs::remove_dir_all(&table.root).unwrap();
+}
+
+#[test]
+fn the_host_is_cut_and_a_friend_carries_on() {
+    handed_over("coupure", false);
+}
+
+#[test]
+fn the_host_leaves_and_a_friend_carries_on() {
+    handed_over("depart", true);
+}

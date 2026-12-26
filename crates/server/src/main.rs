@@ -28,7 +28,7 @@
 //!   --no-database         ignore SE_DATABASE_URL (sessions en mémoire seulement)
 //!   --exit-with-stdin     s'arrête proprement quand l'entrée standard se ferme ou reçoit
 //!                         `exit` : le serveur hébergé par un joueur ne survit pas à son jeu
-//!   --keep F              tient dans F une copie de la partie, chaque seconde environ : un ami
+//!   --keep F              tient dans F une copie de la partie, deux fois par seconde environ : un ami
 //!                         peut la reprendre si l'hôte coupe (phase 215)
 //!   --take-over F         reprend la partie de la copie F : même monde, mêmes personnages
 //!   --headless            accepté pour la cohérence ; le serveur n'a jamais de fenêtre

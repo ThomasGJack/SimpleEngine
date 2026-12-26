@@ -40,6 +40,9 @@ mod websocket;
 pub mod wire;
 
 pub use address::RelayAddress;
-pub use code::{Invitation, InviteCode, LinkSecret};
+pub use code::{Invitation, InviteCode, LinkSecret, qr};
 pub use error::InviteError;
+pub use peer::{GuestInfo, GuestState, Handover, HostEvent, Table};
+#[cfg(feature = "native")]
+pub use service::{GuestService, HostService, Settings};
 pub use wire::{RoomKind, Ticket};

@@ -1,7 +1,7 @@
 //! Copie de la partie (phase 215) : un fichier que l'ami désigné tient à jour chez lui, pour
 //! reprendre la partie si l'hôte coupe.
 //!
-//! Le serveur hébergé réécrit la copie environ chaque seconde (`--keep F`) ; le jeu de l'hôte
+//! Le serveur hébergé réécrit la copie environ deux fois par seconde (`--keep F`) ; le jeu de l'hôte
 //! n'en envoie à l'ami que les lignes changées. Un autre serveur repart de là avec
 //! `--take-over F` : même monde, même tick, et chaque joueur retrouve son personnage.
 //!
@@ -30,7 +30,7 @@ use crate::GameServer;
 
 const VERSION: u32 = 1;
 /// Rythme normal.
-const EVERY: Duration = Duration::from_secs(1);
+const EVERY: Duration = Duration::from_millis(500);
 /// La copie ne prend pas plus d'un cinquantième du temps du serveur : un monde énorme est copié
 /// moins souvent.
 const SHARE: u32 = 50;

@@ -143,10 +143,29 @@ pub struct MultiplayerSettings {
     /// bouton d'écran `online`. Absent ou faux : il le rejoint au lancement.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub menu: bool,
+    /// Phase 215 : le jeu compilé s'ouvre sur « Jouer entre amis » (inviter, ou entrer avec un
+    /// code). Un jeu qui a son propre menu (`menu`) y met un bouton d'action `invite`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub friends: bool,
+    /// Phase 215 : relais des parties entre amis, `serelais://nom:port/CLÉ` (absent : celui du
+    /// moteur ; dans la même maison, il n'en faut pas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<String>,
+    /// Phase 215 : page web où le jeu se joue ; les liens d'invitation y mènent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
     /// Noms des autres joueurs au-dessus d'eux, en 3D (défaut : oui). Le joueur peut les cacher
     /// (`options.game.names`).
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub names: bool,
+}
+
+impl MultiplayerSettings {
+    /// Le jeu s'ouvre sans rejoindre le serveur : sur son menu, ou sur « Jouer entre amis ».
+    #[must_use]
+    pub fn opens_alone(&self) -> bool {
+        self.menu || self.friends
+    }
 }
 
 fn yes() -> bool {

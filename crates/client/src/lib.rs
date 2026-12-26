@@ -47,6 +47,7 @@ pub mod fidelity;
 pub mod fps_view;
 pub mod frame_blend;
 mod frame_gap;
+pub mod friends;
 pub mod game;
 pub mod game_io;
 pub mod game_ui;

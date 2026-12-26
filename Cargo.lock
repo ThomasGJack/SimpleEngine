@@ -1063,6 +1063,7 @@ dependencies = [
  "se_heat",
  "se_i18n",
  "se_input",
+ "se_invite",
  "se_liquid",
  "se_living_city",
  "se_loading",

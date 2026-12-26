@@ -238,6 +238,8 @@ fn handed_over(relay: Option<&RelayAddress>, polite: bool) {
     println!("reprise proposée après {:?}", start.elapsed());
     assert_eq!(std::fs::read_to_string(&copy).unwrap(), text);
     drop(ali);
+    // Le temps que son serveur démarre.
+    std::thread::sleep(Duration::from_millis(2_500));
     let settings_ali = with_copy("Ali", relay, false, Some(copy));
     let new = HostService::open(settings_ali, 4, game(), offer).unwrap();
     until(10, "Bob n'est pas revenu", || {
