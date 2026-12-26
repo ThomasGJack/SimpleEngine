@@ -961,7 +961,7 @@ async fn conserve_mass(
     wide: bool,
     pace: &mut Pace,
 ) -> Vec<[f32; 3]> {
-    let [nx, ny, nz] = grid.n;
+    let [nx, _, nz] = grid.n;
     let steps = [grid.step[0], grid.step[1], grid.step[0]];
     let strides = [1, nx * nz, nx];
     let cells = grid.cells();
@@ -1026,8 +1026,6 @@ async fn conserve_mass(
     // Potentiel nul hors du domaine : l'air entre et sort librement.
     let omega = 2.0 / (1.0 + std::f32::consts::PI / nx.min(nz).clamp(8, 48) as f32);
     let zero = vec![0.0f32; board.half];
-    // Assez de tranches pour occuper les fils, sans dépasser la part d'une image.
-    let batch = (STRIDE / (strides[1] / 2).max(1)).clamp(1, ny);
     let slice = (board.stride() * nz).max(1);
     for sweep in 0..SWEEPS {
         // Sur-relaxation montée doucement (Tchebychev) : pas de dépassement au départ.
@@ -1050,18 +1048,16 @@ async fn conserve_mass(
                 other_links: other.links.each_ref().map(|field| &**field),
                 zero: &zero,
             };
-            for (rank, slices) in mine.potential.chunks_mut(slice * batch).enumerate() {
-                let first = rank * batch;
-                pace.spend(slices.len() / slice * strides[1] / 2).await;
-                if wide {
-                    let mut slices: Vec<&mut [f32]> = slices.chunks_mut(slice).collect();
-                    se_core::par_for_each_mut(&mut slices, 1, |k, potential| {
-                        pass.slice(first + k, potential);
-                    });
-                } else {
-                    for (k, potential) in slices.chunks_mut(slice).enumerate() {
-                        pass.slice(first + k, potential);
-                    }
+            let slices = mine.potential.chunks_mut(slice);
+            if wide {
+                let mut slices: Vec<&mut [f32]> = slices.collect();
+                se_core::par_for_each_mut(&mut slices, 1, |k, potential| {
+                    pass.slice(k, potential);
+                });
+            } else {
+                for (k, potential) in slices.enumerate() {
+                    pace.spend(strides[1] / 2).await;
+                    pass.slice(k, potential);
                 }
             }
         }
