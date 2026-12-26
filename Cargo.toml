@@ -2,6 +2,7 @@
 exclude = ["vendor"]
 resolver = "3"
 members = [
+    "crates/neural",
     "crates/astro",
     "crates/matter",
     "crates/fidelity",
@@ -161,6 +162,7 @@ se_world = { path = "crates/world" }
 se_senses = { path = "crates/senses" }
 se_nav = { path = "crates/nav" }
 se_brain = { path = "crates/brain" }
+se_neural = { path = "crates/neural" }
 se_populate = { path = "crates/populate" }
 se_terrain = { path = "crates/terrain" }
 se_patine = { path = "crates/patine" }
@@ -418,6 +420,10 @@ opt-level = 2
 
 [profile.dev.package.se_brain]
 opt-level = 2
+
+# Phase 213 : apprentissage des calculs appris, même raison.
+[profile.dev.package.se_neural]
+opt-level = 3
 
 # Phase 115 : 200 joueurs simulés dans un test ; la prédiction rejoue une dizaine d'entrées par
 # instantané et par client.

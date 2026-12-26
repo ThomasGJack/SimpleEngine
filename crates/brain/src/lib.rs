@@ -18,7 +18,7 @@ mod grad;
 mod library;
 pub mod living;
 pub mod machine;
-pub mod math;
+pub use se_neural::math;
 mod net;
 pub mod online;
 pub mod routine;

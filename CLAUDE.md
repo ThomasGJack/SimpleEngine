@@ -107,6 +107,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
 | `.sesave` | Partie enregistrée par un joueur : scène, état des scripts, données du jeu, titre et temps de jeu | JSON |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
+| `.selearned` | Calcul appris (phase 213) : d'où viennent les exemples, erreur mesurée, ce que le réseau connaît, empreinte (+ `.selearned.bin` : les nombres) | TOML |
 | `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
 | `.seref` | Références du tableau de fidélité : valeur attendue, unité, source, tolérance, et la scène ou le banc qui la mesure | TOML |
 

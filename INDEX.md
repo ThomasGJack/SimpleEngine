@@ -2301,13 +2301,29 @@ Tests : `crates/senses/tests/senses.rs`, **validation** `crates/gameplay/tests/g
 Banc : `cargo run --release -p se_nav --example banc_chemins` (20 000 chemins, ville de 1 km).
 Phase 139, dans `agent` : `NavCrowd` (réglages de l'évitement dans la scène), `CrowdBodies` / `CrowdBody` (joueurs à contourner, remplis par `se_gameplay`), `crowd_gaps` (écart minimal, chevauchements), `PATH_UNIT_M`.
 Tests : `crates/nav/tests/natural.rs` (phase 139, **validation** : deux foules de 500 se croisent ; file, famille, abri), `crates/nav/tests/passages.rs` (phase 137 : échelle, saut, porte, ascenseur), `crates/nav/tests/elan_paths.rs` (phase 102 : HPA* ≤ 1,35 × l'A* complet, cache, ordre et fils sans effet), `crates/nav/tests/crowd.rs` (foule dans des rues, déterminisme, obstacle ajouté par `Command` puis annulé : chemins invalidés et contournement).
+### neural (`se_neural`, calculs appris) — phase 213
+
+Une petite IA à la place d'un calcul lourd, pour l'image seulement. Le calcul exact donne les exemples et reprend la main hors de ce que le réseau connaît.
+
+| Module | Fichier | Contenu | Rôle |
+|---|---|---|---|
+| `examples` | `crates/neural/src/examples.rs` | `Examples` (`push`, `seen`, `wanted`, `some`), `Scaling` | Exemples tirés du calcul exact, mise à l'échelle des entrées |
+| `mlp`, `tensor` | `crates/neural/src/mlp.rs`, `tensor.rs` | `Mlp` (`random`, `run`, `params`, `from_params`, `quantize`), `MlpWork`, `Matrix`, `Dense` | Réseau dense sur processeur |
+| `train` | `crates/neural/src/train.rs` | `fit`, `Recipe`, `Epoch`, `rms` | Apprentissage sur processeur, même résultat quel que soit le nombre de cœurs |
+| `gpu` (feature `gpu`) | `crates/neural/src/gpu/` | `Gpu::open`, `fit`, `kernel` (code WGSL d'un calcul appris), `numbers` (ses nombres), `run` | Apprentissage et calcul sur la carte graphique |
+| `basis` | `crates/neural/src/basis.rs` | `Basis` (`of`, `reduce`, `expand`) | Formes ramenées à quelques nombres |
+| `domain` | `crates/neural/src/domain.rs` | `Domain` (`of`, `strangeness`, `knows`) | Situation connue ou étrangère |
+| `learned` | `crates/neural/src/learned.rs` | `Learned` (`answer`, `to_files`, `from_files`, `save`, `load`), `Card`, `Work`, `LEARNED_VERSION` | Fichier `.selearned` et sa fiche |
+
+Tests : `crates/neural/tests/learn.rs`, `gpu.rs` (`cargo test --release -p se_neural --features gpu`).
+
 ### brain (`se_brain`, marque Instinct) — phases 66-68
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `spec` | `crates/brain/src/spec.rs` | `BrainSpec` (`from_toml_str`, `to_toml`, `validate`, `inputs`, `outputs`, `named_targets`), `Sense` (`target`, `nav_distance`, `nav_direction`, `rays`, `nearby`, `var`, `clock`, `bias` ; `KINDS`, `width`), `Action` (`move_to`, `speed`, `steer`, `choice`, `flag`, `value` ; `KINDS`, `width`, `output_name`), `Target` (`Named`, `Point`, `Step { var, of }` ; `pick`, `leaves`), `TrainingSpec`, `Algorithm` (`es`, `ppo`, `imitation`), `NearbyOf`, `NetKind`, `Activation`, `Precision`, `Lod`, `SEBRAIN_VERSION`, `MAX_LAYER`, `MAX_RAYS` | Format `.sebrain` (TOML) : sens, actions, architecture, empreinte des poids |
-| `net` | `crates/brain/src/net.rs` | `Network` (`random`, `quantize`, `to_f32`, `params`, `set_params`, `forward`, `forward_batch` (phase 102 : inférence groupée, bit pour bit identique), `param_count`, `weight_bytes`, `memory_size`, `to_bytes`, `from_bytes`), `Matrix` (`F32`, `I8`, `new_i8`), `Dense`, `Gru`, `Scratch`, `BatchScratch`, `WEIGHTS_MAGIC`, `WEIGHTS_VERSION` | Réseaux MLP / GRU en Rust pur ; `i8` calculé en `i16` (SIMD SSE2) ; fichier `.sebrain.bin` |
-| `math` | `crates/brain/src/math.rs` | `tanh`, `tanh_pade`, `tanh_in_place`, `sigmoid`, `sin_turn`, `floor_fast`, `quantize_127`, `dot_f32`, `dot_i8`, `dot_i16`, `BrainRng` | Calcul déterministe (mêmes bits partout, sans `libm`) |
+| `net` | `crates/brain/src/net.rs` | `Network` (`random`, `quantize`, `to_f32`, `params`, `set_params`, `forward`, `forward_batch` (phase 102 : inférence groupée, bit pour bit identique), `param_count`, `weight_bytes`, `memory_size`, `to_bytes`, `from_bytes`), `Matrix` (`F32`, `I8`, `new_i8`), `Dense`, `Gru`, `Scratch`, `BatchScratch`, `WEIGHTS_MAGIC`, `WEIGHTS_VERSION` | `Matrix` et `Dense` viennent de `crates/neural/src/tensor.rs`. Réseaux MLP / GRU en Rust pur ; `i8` calculé en `i16` (SIMD SSE2) ; fichier `.sebrain.bin` |
+| `math` | `crates/neural/src/math.rs` (réexporté par `se_brain`) | `tanh`, `tanh_pade`, `tanh_in_place`, `sigmoid`, `sin_turn`, `floor_fast`, `quantize_127`, `dot_f32`, `dot_i8`, `dot_i16`, `BrainRng` | Calcul déterministe (mêmes bits partout, sans `libm`) |
 | `file` | `crates/brain/src/file.rs` | `LoadedBrain`, `load_brain`, `save_brain`, `export_brain`, `default_weights_name`, `sha256_hex` | Lecture / écriture ; poids refusés si l'empreinte ou la forme ne correspond pas |
 | `library` | `crates/brain/src/library.rs` | `BrainLibrary` (ressource : `new`, `get`, `get_or_load`, `insert`, `reload`, `forget`, `require`, `paths`, `failures`) | Cerveaux chargés une fois, échecs retenus |
 | `component` | `crates/brain/src/component.rs` | `Brain` (chemin, `enabled`, `memory`, `last_tick`, `decisions`), `BrainOutput` (`choices`, `values`, `tick`), `BrainVars`, `BrainFocus`, `BrainMotor` (vitesse `steer`, ticks bloqués), `register_brain_components` | État dans l'ECS |
