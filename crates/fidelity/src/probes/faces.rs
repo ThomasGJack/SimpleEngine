@@ -15,10 +15,7 @@ pub struct Faces;
 /// Dix phrases pleines de p, b et m, dans les langues du moteur.
 const SENTENCES: [(&str, &str); 10] = [
     ("fr", "Papa m'a promis une belle pomme et un bon pain."),
-    (
-        "fr",
-        "Maman ne répond jamais avant midi, même en décembre.",
-    ),
+    ("fr", "Maman ne répond jamais avant midi, même en décembre."),
     ("en", "Bob bumped into my lamp and broke the bulb."),
     ("en", "Maybe tomorrow we will climb the map room steps."),
     ("es", "Mi primo Pablo compra pan blanco por la mañana."),
@@ -52,8 +49,11 @@ impl Probe for Faces {
             if ask.wants(&measure) {
                 // Une heure de dix personnes.
                 let rate = activity.blinks_per_minute();
-                let (seen, ms) =
-                    timed(|| (0..10).map(|seed| count_blinks(seed, rate, 0.0, 3600.0)).sum::<usize>());
+                let (seen, ms) = timed(|| {
+                    (0..10)
+                        .map(|seed| count_blinks(seed, rate, 0.0, 3600.0))
+                        .sum::<usize>()
+                });
                 out.push(Reading::new(measure, seen as f64 / 600.0).costing(ms, "essai"));
             }
         }
@@ -89,7 +89,8 @@ fn speak() -> Result<Spoken, String> {
     let (mut shut, mut all) = (0u32, 0u32);
     let (mut ahead, mut late) = (0.0f32, 0.0f32);
     for (code, text) in SENTENCES {
-        let language = Language::from_code(code).ok_or_else(|| format!("langue « {code} » absente"))?;
+        let language =
+            Language::from_code(code).ok_or_else(|| format!("langue « {code} » absente"))?;
         let truth = Speech::of(text, Some(language), 0.88);
         let voice = trial_voice(&truth, Voice::default(), rate);
         let plan = LipSync::from_text(text, 1.0).in_language(language);

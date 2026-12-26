@@ -3494,6 +3494,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Chinois et japonais | Tables de lecture tirées d'Unihan (licence Unicode v3), jointe aux jeux | Aucune règle ne donne le son d'un sinogramme |
 | Calage sur une voix | Alignement par programmation dynamique entre les sons attendus et le timbre entendu | Pas de reconnaissance vocale à embarquer |
 | Coarticulation | Chaque son a une force sur chaque forme de bouche ; p, b et m gagnent toujours sur les lèvres, qui se ferment vraiment | Une moyenne entre voisins laissait la bouche entrouverte sur un « m » |
+| Avance des lèvres | 15 ms sur le son ; un « p » s'ouvre à son éclat, pas à la fin du son | La norme supporte 125 ms de son en retard mais 45 ms d'avance, et une image reste affichée après son instant |
 | Instant affiché | Le visage se recalcule à l'instant exact de l'image, pas au tick | Un clignement ou un « p » dure moins de deux ticks : il disparaissait entre deux |
 | Clignements | 17 par minute au repos, 4,5 en lisant, 26 en parlant (Bentivoglio, 1997), espacés au hasard | Un rythme régulier se remarque |
 | Regard | L'œil part d'abord, la tête la suit au-delà de 10° et prend les deux tiers du reste ; durée d'une saccade selon son angle | Mesures publiées de l'œil humain |

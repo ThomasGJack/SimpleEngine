@@ -11,6 +11,10 @@ pub const SOUND_AHEAD: f32 = 0.045;
 /// Retard permis du son sur les lèvres (s).
 pub const SOUND_LATE: f32 = 0.125;
 
+/// Avance donnée aux lèvres affichées sur le son (s) : on supporte trois fois mieux un son en retard qu'un
+/// son en avance, et une image reste à l'écran après son instant.
+pub const LIPS_LEAD: f32 = 0.015;
+
 /// Écart mesuré sur un son à lèvres jointes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Offset {
@@ -72,7 +76,9 @@ fn lag(levels: &[f32], step: f32, lips: impl Fn(f32) -> bool) -> f32 {
                 let at = (*k as isize + by).max(0) as usize;
                 (levels.get(at).copied().unwrap_or(0.0) / loud).min(0.3)
             })
-            .sum()
+            .sum::<f32>()
+            // À peu près autant de silences ailleurs : le plus petit décalage est le bon.
+            * (1.0 + 0.6 * by.unsigned_abs() as f32 / FAR as f32)
     };
     let best = (-FAR..=FAR)
         .map(|by| (heard(by), by.abs(), by))
@@ -96,25 +102,21 @@ pub fn offsets(
     const REACH: f32 = 0.20;
     let levels = bright(samples, rate);
     let level = |k: usize| levels.get(k).copied().unwrap_or(0.0);
-    let lips = |t: f32| closed((t * fps).floor() / fps) > 0.8;
-    let middle = |from: f32, to: f32, near: f32, shut: &dyn Fn(f32) -> bool| {
-        // Suite d'instants fermés la plus proche de `near`.
-        let (mut best, mut start): (Option<f32>, Option<f32>) = (None, None);
-        let count = ((to - from) / STEP) as usize;
-        for k in 0..=count {
+    let lips = |t: f32| closed((t * fps).floor() / fps) > 0.95;
+    // Suite d'instants fermés la plus proche de `near` : son milieu, et sa durée. D'une suite plus
+    // longue que `most`, seule la fin compte : un silence entre deux mots s'y est ajouté avant.
+    let closure = |from: f32, to: f32, near: f32, most: f32, shut: &dyn Fn(f32) -> bool| {
+        let (mut best, mut start): (Option<(f32, f32)>, Option<f32>) = (None, None);
+        for k in 0..((to - from) / STEP) as usize {
             let t = from + k as f32 * STEP;
-            match (shut(t) && k < count, start) {
+            match (shut(t), start) {
                 (true, None) => start = Some(t),
                 (false, Some(s)) => {
-                    let mid = (s + t) * 0.5;
-                    // Un silence qui déborde de la fenêtre n'est pas une occlusion : son milieu ne
-                    // dit rien.
-                    if s > from
-                        && k < count
-                        && t - s >= 0.02
-                        && best.is_none_or(|b| (mid - near).abs() < (b - near).abs())
+                    let long = (t - s).min(most);
+                    let mid = t - long * 0.5;
+                    if long >= 0.02 && best.is_none_or(|b| (mid - near).abs() < (b.0 - near).abs())
                     {
-                        best = Some(mid);
+                        best = Some((mid, long));
                     }
                     start = None;
                 }
@@ -137,10 +139,14 @@ pub fn offsets(
         let (a, b) = ((from / STEP) as usize, (to / STEP) as usize);
         let loud = (a..b).map(level).fold(0.0f32, f32::max);
         let quiet = |t: f32| level((t / STEP) as usize) < loud * 0.12;
-        if let (Some(heard), Some(seen)) = (
-            middle(from, to, near + shift, &quiet),
-            middle(from, to, near, &lips),
-        ) {
+        let Some((seen, long)) = closure(from, to, near, REACH, &lips) else {
+            continue;
+        };
+        if let Some((heard, _)) = closure(from, to, near + shift, long, &quiet) {
+            // Un « m » bourdonne toujours : un vrai silence est la pause d'avant.
+            if said.phone == Phone::M && level((heard / STEP) as usize) < loud * 0.02 {
+                continue;
+            }
             // L'occlusion d'un voisin n'est pas la sienne.
             let theirs = |at: f32| {
                 (sounds.iter())

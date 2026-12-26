@@ -10,6 +10,7 @@ use se_ecs::system::{Query, Res};
 use serde::{Deserialize, Serialize};
 
 use crate::MOUTH_MORPHS;
+use crate::speech::sync::LIPS_LEAD;
 use crate::speech::{Kind, Language, Mouth, Phone, Speech};
 
 /// Forme de bouche, en dix familles : l'écriture des captures de la voix (Miroir) et des anciennes
@@ -292,7 +293,7 @@ impl LipSync {
     #[must_use]
     pub fn weights_at(&self, time: f32) -> [f32; 5] {
         if let Some(speech) = self.speech() {
-            let m = speech.mouth_at(time).0;
+            let m = speech.mouth_at(time + LIPS_LEAD).0;
             return [
                 // Lèvres jointes : la bouche n'est pas ouverte, même si la mâchoire l'est un peu.
                 m[Mouth::JAW] * (1.0 - m[Mouth::CLOSED]),

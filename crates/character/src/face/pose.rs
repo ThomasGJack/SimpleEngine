@@ -4,6 +4,7 @@ use super::component::Expression;
 use super::emotion::Emotion;
 use super::gaze::{Activity, blink_at, wander};
 use super::muscles::{MUSCLES, Muscle};
+use crate::speech::sync::LIPS_LEAD;
 use crate::speech::{Mouth, Speech};
 
 /// Part de `bouche_ouverte` qu'utilise la parole : la forme va jusqu'au bâillement (45 mm), alors
@@ -186,7 +187,7 @@ impl FacePose {
 
     /// Pose la parole sur la bouche : elle prend le dessus sur l'émotion, sauf aux coins des lèvres.
     fn talk(&mut self, speech: &Speech, t: f32, asks: bool) {
-        let mouth = speech.mouth_at(t).0;
+        let mouth = speech.mouth_at(t + LIPS_LEAD).0;
         let near = |d: f32| super::gaze::ease(1.0 - d.max(0.0) / 0.25);
         let on = near(-t).min(near(t - speech.duration()));
         for (muscle, keep) in [

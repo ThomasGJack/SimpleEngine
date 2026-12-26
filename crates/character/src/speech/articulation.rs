@@ -181,10 +181,14 @@ impl Speech {
             }
             let lips = if t < a {
                 smooth(1.0 - (a - t) / CLOSE)
-            } else if t <= b - 0.012 {
-                1.0
             } else {
-                smooth(1.0 - (t - b + 0.012) / OPEN)
+                // Un « p » ou un « b » éclate avant sa fin : ce sont les lèvres qui se rouvrent.
+                let burst = if matches!(s.phone, Phone::P | Phone::B) {
+                    a + half * 1.5
+                } else {
+                    b - 0.012
+                };
+                smooth(1.0 - (t - burst) / OPEN)
             };
             if s.phone.closes_lips() {
                 closed = closed.max(lips);

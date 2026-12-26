@@ -40,7 +40,7 @@ fn les_levres_ferment_sur_chaque_p_b_m_des_dix_phrases() {
                 .filter(|w| w[3] > 0.95 && w[0] < 0.03)
                 .count();
             assert!(
-                closed * 3 >= 20,
+                closed * 2 >= 21,
                 "« {text} », son à {start:.2} s : {closed}/21"
             );
         }

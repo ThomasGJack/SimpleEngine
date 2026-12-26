@@ -29,7 +29,14 @@ const LINES: [&str; 5] = [
     "Quelle joie de te revoir enfin, tu m'as manqué pendant toutes ces longues années !",
 ];
 const FEELINGS: [&str; 8] = [
-    "joie", "tristesse", "peur", "colere", "surprise", "degout", "gene", "fatigue",
+    "joie",
+    "tristesse",
+    "peur",
+    "colere",
+    "surprise",
+    "degout",
+    "gene",
+    "fatigue",
 ];
 
 fn scene(close: bool, alive: bool, assets: &std::path::Path) -> Result<Engine> {
@@ -41,7 +48,12 @@ fn scene(close: bool, alive: bool, assets: &std::path::Path) -> Result<Engine> {
         ..DirectionalLight::default()
     });
     for i in 0..if close { 10 } else { 100u32 } {
-        let text = ["femme brune", "homme blond barbu", "femme noire", "vieil homme"][i as usize % 4];
+        let text = [
+            "femme brune",
+            "homme blond barbu",
+            "femme noire",
+            "vieil homme",
+        ][i as usize % 4];
         let (figure, _) = Figure::from_description(text, u64::from(i), &catalog);
         let mut character = figure.to_character(&catalog);
         character.parts.remove("chapeau");
@@ -161,7 +173,11 @@ fn main() -> Result<()> {
                 }
             }
             let (gpu, cpu) = (median(&mut gpu), median(&mut cpu));
-            let state = if alive { "parle et ressent" } else { "au repos" };
+            let state = if alive {
+                "parle et ressent"
+            } else {
+                "au repos"
+            };
             println!("{name}, {state} : carte graphique {gpu:.3} ms, processeur {cpu:.3} ms");
             costs.push([gpu, cpu]);
             if let Some(dir) = png.as_ref().filter(|_| alive) {
