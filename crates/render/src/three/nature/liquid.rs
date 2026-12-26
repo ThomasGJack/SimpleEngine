@@ -415,6 +415,7 @@ impl LiquidRenderer {
                 texture_entry(0, false),
                 texture_entry(1, false),
                 texture_entry(2, false),
+                texture_entry(3, false),
             ],
         );
         let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
@@ -914,12 +915,13 @@ impl LiquidRenderer {
     }
 
     /// Copie l'image et sa profondeur, que les liquides relisent. `specular` : couleur du
-    /// reflet et part laissée aux rayons.
+    /// reflet et part laissée aux rayons. `indirect` : reflet déjà compris dans l'image.
     pub(crate) fn copy_image(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (color, readable_depth, specular): (
+        (color, readable_depth, specular, indirect): (
+            &wgpu::TextureView,
             &wgpu::TextureView,
             &wgpu::TextureView,
             &wgpu::TextureView,
@@ -939,6 +941,7 @@ impl LiquidRenderer {
                 texture(0, color),
                 texture(1, readable_depth),
                 texture(2, specular),
+                texture(3, indirect),
             ],
         });
         let attach = |view| {

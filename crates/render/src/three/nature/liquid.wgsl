@@ -146,6 +146,8 @@ fn sun_hidden(at: vec3<f32>) -> f32 {
 struct Hit {
     found: bool,
     color: vec3<f32>,
+    // Part de `color` qui n'est pas un reflet du ciel.
+    matte: f32,
     distance: f32,
     // Raté : le rayon finit caché derrière un objet, dont `color` est la couleur.
     hidden: bool,
@@ -161,11 +163,13 @@ fn probe_in_middle() -> bool {
 // Direction, vue de la sonde au milieu d'un lac (`above_water`, lights.rs), de la rive que le rayon
 // rencontre : les arbres d'une rive proche montent plus haut que vus du milieu.
 fn from_probe(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-    let half = liquid.size.xz * 0.45;
-    let here = origin - liquid.center.xyz;
-    if !probe_in_middle() || any(abs(here.xz) >= half) {
+    if !probe_in_middle() {
         return dir;
     }
+    // Au bord, la même direction que juste avant lui : aucune coupure dans l'eau.
+    let half = liquid.size.xz * 0.45;
+    var here = origin - liquid.center.xyz;
+    here = vec3<f32>(clamp(here.x, -0.98 * half.x, 0.98 * half.x), here.y, clamp(here.z, -0.98 * half.y, 0.98 * half.y));
     let sides = select(vec2<f32>(-1.0), vec2<f32>(1.0), dir.xz >= vec2<f32>(0.0));
     let along = max(abs(dir.xz), vec2<f32>(1e-4));
     let reach = (half - here.xz * sides) / along;
@@ -304,7 +308,9 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
             if c.w - drawn_at(at) < 0.02 + 0.01 * c.w {
                 var hit: Hit;
                 hit.found = true;
-                hit.color = textureSampleLevel(background, linear_sampler, at, 0.0).rgb;
+                let drawn = textureSampleLevel(background, linear_sampler, at, 0.0);
+                hit.color = drawn.rgb;
+                hit.matte = min(drawn.a, 1.0);
                 hit.distance = hi;
                 hit.hidden = false;
                 hit.sure = sureness(at);
@@ -804,7 +810,9 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             if hit.found {
                 // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
                 let under = hit.distance * -down.y;
-                let ground = hit.color * select(vec3<f32>(1.0), soaking(in.world, hit.color, light), running);
+                // Mouillé, il ne reflète presque plus le ciel.
+                let bed = hit.color * hit.matte;
+                let ground = bed * select(vec3<f32>(1.0), soaking(in.world, bed, light), running);
                 body = ground * transmission(layer, hit.distance + under) + glow(layer, under) * light;
             }
             if !running {
@@ -818,10 +826,11 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let slant = clamp(to_uv(lower), vec2<f32>(0.001), vec2<f32>(0.999));
             // Un objet plus proche que l'eau n'est pas le fond.
             let inside = lower.w > 0.0 && drawn_at(slant) >= here;
-            let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0).rgb;
+            let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0);
+            let bed = ground.rgb * min(ground.a, 1.0);
             // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
             let path = thick / max(-down.y, 0.05) + thick;
-            body = ground * soaking(in.world, ground, light) * transmission(layer, path)
+            body = bed * soaking(in.world, bed, light) * transmission(layer, path)
                 + glow(layer, thick) * light;
         }
         color += body * (1.0 - f);
