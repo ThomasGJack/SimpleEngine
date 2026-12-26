@@ -119,7 +119,8 @@ impl Log {
 }
 
 /// Frottement de la semelle ou du pneu contre la matière (estimé dans la fiche 13).
-fn grip(matter: &Matter) -> f32 {
+#[must_use]
+pub fn grip(matter: &Matter) -> f32 {
     match matter.nature {
         Nature::Snow { .. } => 0.3,
         Nature::Dry { .. } | Nature::Paste { .. } => 0.6,

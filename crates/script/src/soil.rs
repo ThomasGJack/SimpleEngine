@@ -109,7 +109,7 @@ const FELT: ApiSpec = api(
     "soil",
     "felt",
     &[("args", "{id: EntityId}")],
-    "{by: string, soil: string, force: number, peak_force: number?, sink: number, speed: number, pace: number?, drag: number?}?",
+    "{id: EntityId, by: string, soil: string, force: number, peak_force: number?, sink: number, speed: number, pace: number?, drag: number?}?",
     "Ce que le sol meuble rend à une entité : force (N), enfoncement (m), vitesse (m/s) et part de l'allure gardée (pace). Rien si elle ne touche ni sable, ni neige, ni boue.",
     "for _, trace in soil.state({}).felt do\n    local sol = soil.felt({ id = trace.id })\n    if sol and sol.sink > 0.1 then\n        log.info(\"enfoncé\", sol.soil, sol.force)\n    end\nend",
 );

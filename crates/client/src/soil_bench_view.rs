@@ -1,5 +1,8 @@
-//! Phase 188 : banc de sol à l'écran. Le bac, le pied ou la roue, et les vrais grains du calcul
-//! (`se_grains::bench`), image par image.
+//! Phase 188 : banc de sol à l'écran. Le bac, le pied ou la roue, et les grains.
+//!
+//! Un banc qui tourne calcule ses grains en direct sur la carte graphique ([`SoilLive`]). Un banc
+//! arrêté sur un instant, une capture ou une coulée sans fin montrent les grains du calcul exact
+//! (`se_grains::bench`), celui des mesures.
 
 use std::collections::HashMap;
 
@@ -14,6 +17,7 @@ use se_render::grains::GrainView;
 use se_render::{GpuContext, ModelData, ModelId, ModelInstance, Renderer3d};
 
 use crate::loose_view::{PATCH, sample};
+use crate::soil_live::{SoilLive, starts};
 
 /// Épaisseur des parois du bac (m), et ce qui dépasse de la matière.
 const WALL: f32 = 0.012;
@@ -27,7 +31,9 @@ const KEYS: u64 = 0x5e18_8000_0000_0000;
 struct Shown {
     test: SoilTest,
     /// Image montrée et orientation : tant qu'elles ne changent pas, rien n'est renvoyé.
-    drawn: Option<(usize, Quat)>,
+    drawn: Option<(Option<usize>, Quat)>,
+    /// Essai en cours sur la carte graphique.
+    live: Option<SoilLive>,
     key: u64,
 }
 
@@ -58,6 +64,7 @@ pub(crate) fn draw(
     gpu: &GpuContext,
     renderer: &mut Renderer3d,
     (clock, origin): (f64, DVec3),
+    capture: bool,
     out: &mut Vec<ModelInstance>,
 ) {
     let mut query = world.query::<(Entity, &SoilBench, &Transform3d)>();
@@ -80,7 +87,8 @@ pub(crate) fn draw(
     }
     for (entity, bench, place) in benches {
         let id = (owner, entity);
-        if let Err(e) = view.show(gpu, renderer, id, &bench, &place, (clock, origin), out) {
+        let now = (clock, origin, capture);
+        if let Err(e) = view.show(gpu, renderer, id, &bench, &place, now, out) {
             eprintln!("[rendu] banc de sol : {e:#}");
         }
     }
@@ -129,7 +137,7 @@ impl SoilBenchView {
         id: (usize, Entity),
         bench: &SoilBench,
         place: &Transform3d,
-        (clock, origin): (f64, DVec3),
+        (clock, origin, capture): (f64, DVec3, bool),
         out: &mut Vec<ModelInstance>,
     ) -> Result<()> {
         // Un réglage impossible est expliqué par l'inspecteur et les outils.
@@ -143,6 +151,7 @@ impl SoilBenchView {
             Shown {
                 test,
                 drawn: None,
+                live: None,
                 key: KEYS | self.next,
             }
         });
@@ -160,32 +169,76 @@ impl SoilBenchView {
         }
         let base = Mat4::from_rotation_translation(turn, middle);
         tray(parts, base, size, test.trial, out);
-        if let Asked::Ready(recording) = ask(test) {
-            let time = shown_time(bench, &test, clock);
-            let frame = recording.frame_index(time);
-            solids(parts, base, &recording, frame, out);
-            let view = GrainView {
-                corner: middle,
-                look: parts.soils[bench.soil as usize],
-                uv: Vec2::ZERO,
-                patch: PATCH,
-                relief: 0.6,
+        let time = shown_time(bench, &test, clock);
+        let view = |corner: Vec3| GrainView {
+            corner,
+            look: parts.soils[bench.soil as usize],
+            uv: Vec2::ZERO,
+            patch: PATCH,
+            relief: 0.6,
+        };
+        let running = bench.at.is_none() && !capture && SoilLive::can(&test);
+        if running {
+            // Un cylindre n'attend aucun calcul ; un pied et une roue suivent leur descente mesurée.
+            let guide = match test.trial {
+                SoilTrial::Cylinder => None,
+                _ => match ask(test) {
+                    Asked::Ready(recording) => Some(recording),
+                    Asked::Working(_) => None,
+                },
             };
-            let volume = FULL * recording.cell.powi(3) / se_grains::PER_CELL;
+            let again = shown.live.as_ref().is_none_or(|live| {
+                (live.ended() && time < live.time() - 0.05)
+                    || live.guide().is_some() != guide.is_some()
+            });
+            if again || shown.drawn.is_none_or(|d| d.1 != turn) {
+                renderer.drop_grains(shown.key);
+                self.next += 1;
+                shown.key = KEYS | self.next;
+                shown.live = Some(SoilLive::new(test, turn, guide));
+                shown.drawn = Some((None, turn));
+            }
+        } else if shown.live.take().is_some() {
+            renderer.drop_grains(shown.key);
+            shown.drawn = None;
+        }
+        if let Some(live) = &mut shown.live {
+            if let Some(guide) = live.guide() {
+                solids(parts, base, guide, guide.frame_index(live.time()), out);
+            }
+            let setup = live.setup();
+            let look = view(middle - live.middle());
+            // Une machine lente finit l'essai commencé avant de suivre le tour suivant.
+            let late = time < live.time() - 0.05;
+            let frame = live.advance(if late { test.seconds() } else { time });
+            if !renderer.advance_grains(gpu, shown.key, setup, &look, &frame) {
+                // Programmes de calcul encore en préparation : l'essai partira avec eux.
+                *live = SoilLive::new(test, turn, live.guide().cloned());
+            }
+        } else {
+            let recording = match ask(test) {
+                Asked::Ready(recording) => Some(recording),
+                Asked::Working(_) => None,
+            };
+            let frame = recording.as_ref().map(|r| r.frame_index(time));
+            if let (Some(recording), Some(frame)) = (&recording, frame) {
+                solids(parts, base, recording, frame, out);
+            }
             let now = Some((frame, turn));
             let places = (shown.drawn != now).then(|| {
-                let mut places = recording
-                    .frames
-                    .get(frame)
-                    .map(|f| recording.places(f))
-                    .unwrap_or_default();
+                let mut places = match (&recording, frame) {
+                    (Some(recording), Some(frame)) => (recording.frames.get(frame))
+                        .map(|f| recording.places(f))
+                        .unwrap_or_default(),
+                    // En attendant le calcul, la matière au départ.
+                    _ => starts(&test),
+                };
                 places.iter_mut().for_each(|p| *p = turn * *p);
                 places
             });
             shown.drawn = now;
-            renderer.place_grains(gpu, shown.key, volume, &view, places.as_deref());
-        } else {
-            renderer.drop_grains(shown.key);
+            let volume = FULL * test.cell().powi(3) / se_grains::PER_CELL;
+            renderer.place_grains(gpu, shown.key, volume, &view(middle), places.as_deref());
         }
         self.shown.insert(id, shown);
         Ok(())

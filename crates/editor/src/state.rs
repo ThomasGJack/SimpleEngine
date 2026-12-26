@@ -182,7 +182,8 @@ pub struct EditorState {
     pub mcp_error: Option<String>,
     /// Journal IA.
     pub mcp_log: McpLog,
-    capturer: Capturer,
+    /// À part en mémoire : une dizaine de Ko.
+    capturer: Box<Capturer>,
     /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
     build_seen: u64,
     /// Dernier déploiement (bouton « Déployer » ou outil `deploy_server`) déjà annoncé.
@@ -380,7 +381,7 @@ impl EditorState {
             console: VecDeque::new(),
             said: 0,
             script_log_seq: 0,
-            capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
+            capturer: Box::new(Capturer::new(assets_root.clone(), TextureFilter::Nearest)),
             build_seen: 0,
             deploy_seen: 0,
             assets_root,

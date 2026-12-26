@@ -156,7 +156,7 @@ impl SoilTrial {
     }
 }
 
-/// Banc de sol : un petit bac où un essai de sable, de neige ou de boue se rejoue en vrais grains,
+/// Banc de sol : un petit bac où un essai de sable, de neige ou de boue tourne en vrais grains,
 /// avec les forces mesurées (phase 188). Il tourne en boucle ; tous les bancs repartent ensemble.
 ///
 /// ```json

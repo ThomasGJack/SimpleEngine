@@ -127,7 +127,8 @@ impl SoilTest {
     }
 
     /// Côté des cellules (m) : assez fin pour les écarts annoncés.
-    fn cell(&self) -> f32 {
+    #[must_use]
+    pub fn cell(&self) -> f32 {
         match (self.trial, self.soil) {
             (SoilTrial::Cylinder | SoilTrial::Step, _) => 0.0125,
             (SoilTrial::Wheel, _) => 0.02,

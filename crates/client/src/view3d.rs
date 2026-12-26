@@ -1451,7 +1451,7 @@ impl Scene3d {
         let from = (eye, self.origin);
         crate::loose_view::draw(world, gpu, renderer, from, clock, capture, instances);
         let now = (self.instant, self.origin);
-        crate::soil_bench_view::draw(world, gpu, renderer, now, instances);
+        crate::soil_bench_view::draw(world, gpu, renderer, now, capture, instances);
         self.entities
             .resize(self.instances.len(), Entity::PLACEHOLDER);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();

@@ -9,6 +9,8 @@ export type Vec2 = {number}
 export type Vec3 = {number}
 -- Premier objet touché par un rayon : entité, distance, point touché et direction de la surface.
 export type RayHit = {entity: EntityId, distance: number, point: Vec2 | Vec3, normal: Vec2 | Vec3}
+-- Relevé du luxmètre : lumière reçue (lux), part directe et part venue des rebonds, lumière renvoyée vers la caméra (cd/m²), couleur et incertitude (lux).
+export type LightReading = {position: Vec3, normal: Vec3, lux: number, direct_lux: number, bounce_lux: number, luminance: number, color: {number}, uncertainty: number}
 -- Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).
 export type SaveInfo = {slot: string, title: string, saved_at: number, played: number}
 -- Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale.
@@ -313,7 +315,7 @@ declare soil: {
     -- Masse, relief et traces des sols meubles, surface à chaque point, et force reçue par tout ce qui les touche.
     state: (args: {id: EntityId?, points: {{number}}?}) -> {grounds: {any}, points: {any}, felt: {any}},
     -- Ce que le sol meuble rend à une entité : force (N), enfoncement (m), vitesse (m/s) et part de l'allure gardée (pace). Rien si elle ne touche ni sable, ni neige, ni boue.
-    felt: (args: {id: EntityId}) -> {by: string, soil: string, force: number, peak_force: number?, sink: number, speed: number, pace: number?, drag: number?}?,
+    felt: (args: {id: EntityId}) -> {id: EntityId, by: string, soil: string, force: number, peak_force: number?, sink: number, speed: number, pace: number?, drag: number?}?,
     -- Pose un banc où un essai se rejoue en vrais grains (trial : cylinder, step, wheel, slope), ou change celui de id.
     bench: (args: {id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, trial: string?, soil: string?, load: number?, slope: number?, speed: number?, at: number?}) -> EntityId,
     -- Résultat d'un essai de sable, de neige ou de boue : forces, enfoncement, écart avec la valeur attendue. Le premier appel lance le calcul et rend progress (0 à 1) ; rappeler jusqu'à verdict.
@@ -418,6 +420,14 @@ declare scene: {
     current: () -> string?,
     -- Scènes du jeu, triées par nom.
     list: () -> {string},
+}
+
+-- Luxmètre : mesurer la lumière d'un endroit
+declare light: {
+    -- Demande une mesure de lumière. at = un objet (le luxmètre se pose au milieu de son dessus) ou un point ; avec un point, normal = direction vers laquelle tourner le capteur (vers le haut par défaut). Le relevé se lit avec light.read(name) quelques images plus tard. Pour les réglages et les essais, pas à chaque image.
+    measure: (name: string, at: Vec3 | EntityId, normal: Vec3?) -> (),
+    -- Dernier relevé demandé sous ce nom, ou nil s'il n'est pas prêt.
+    read: (name: string) -> LightReading?,
 }
 
 -- Écran de chargement et étapes du jeu
