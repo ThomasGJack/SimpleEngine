@@ -379,8 +379,9 @@ impl GrassPatch {
         let tiles = side.div_ceil(GRASS_TILE);
         let count = GRASS_TILE * GRASS_TILE;
         let first = ((Vec2::new(eye.x, eye.z) + rest) / spacing).floor() - (side / 2) as f32;
-        // Un brin couché par le vent sort de sa place d'au plus sa longueur.
-        let reach = self.height * 1.4;
+        // Un brin couché par le vent sort de sa place d'au plus sa longueur (2,1 fois la hauteur
+        // réglée pour les plus grands, au loin).
+        let reach = self.height * 2.1;
         let margin = Vec2::splat(reach + spacing);
         let middle = Vec2::new(self.center.x, self.center.z);
         let edge = self.area * 0.5 + spacing;
