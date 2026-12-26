@@ -78,8 +78,16 @@ pub fn spectrum_peak(samples: &[f32], rate: u32, low: f32, high: f32) -> SoundPe
                 if *p > best.1 { (i, *p) } else { best }
             },
         );
+    // Le sommet est rarement au milieu d'un point : la parabole de ses voisins le place.
+    let near = |k: usize| db(power.get(k).copied().unwrap_or(0.0));
+    let off = if i > 0 && p > 1e-13 {
+        let (a, b, c) = (near(i - 1), near(i), near(i + 1));
+        (0.5 * (a - c) / (a - 2.0 * b + c).min(-1e-3)).clamp(-0.5, 0.5)
+    } else {
+        0.0
+    };
     SoundPeak {
-        hz: i as f32 * hz,
+        hz: (i as f32 + off) * hz,
         db: db(p),
     }
 }
@@ -140,6 +148,129 @@ pub fn check_engine_sound(design: &EngineSound, rpm: f32, load: f32) -> EngineSo
         brightness_hz: weighted / total.max(1e-20),
         core_percent,
     }
+}
+
+/// Moteur tenu à un régime, une fois stable (48 kHz).
+#[must_use]
+pub fn steady(design: &EngineSound, rpm: f32, load: f32) -> Vec<f32> {
+    let mut synth = Synth::new(design);
+    synth.set(MotorState {
+        rpm,
+        load,
+        ..MotorState::default()
+    });
+    synth.render(&mut vec![0.0; RATE as usize / 2]);
+    let mut samples = vec![0.0; POINTS];
+    synth.render(&mut samples);
+    samples
+}
+
+/// Énergie par tiers d'octave, de 50 Hz à 5 kHz : fréquence centrale (Hz) et niveau (dB).
+#[must_use]
+pub fn third_octaves(samples: &[f32], rate: u32) -> Vec<[f32; 2]> {
+    let power = spectrum(samples);
+    let hz = rate as f32 / (2 * power.len()) as f32;
+    (-13..=7_i8)
+        .map(|i| 1000.0 * 2f32.powf(f32::from(i) / 3.0))
+        .map(|center| {
+            let low = (center * 2f32.powf(-1.0 / 6.0) / hz).ceil() as usize;
+            let high = ((center * 2f32.powf(1.0 / 6.0) / hz) as usize).min(power.len() - 1);
+            let sum = power.get(low..=high).map_or(0.0, |p| p.iter().sum());
+            [center, db(sum)]
+        })
+        .collect()
+}
+
+/// Régime d'un moteur enregistré, d'après la fréquence de ses explosions (tr/min), cherché entre
+/// les deux bornes. `None` : aucune fréquence ne s'en détache.
+#[must_use]
+pub fn find_rpm(samples: &[f32], rate: u32, cylinders: u32, within: [f32; 2]) -> Option<f32> {
+    let power = spectrum(samples);
+    let hz = rate as f32 / (2 * power.len()) as f32;
+    let cylinders = cylinders.clamp(1, 16);
+    // Une raie, avec ce qu'il faut de large pour un régime qui tremble.
+    let line = |f: f32, width: f32| -> f32 {
+        let (a, b) = ((f - width) / hz, (f + width) / hz);
+        let range = (a.max(1.0) as usize)..=(b as usize).min(power.len() - 1);
+        power.get(range).map_or(0.0, |p| p.iter().sum())
+    };
+    let steps = (within[1] / within[0]).ln() / 0.002;
+    let score = |rpm: f32| {
+        // Tous les demi-tours du cycle, les explosions comptant le plus, contre le bruit entre eux.
+        let cycle = rpm / 120.0;
+        let width = 0.12 * cycle;
+        (1..=cylinders * 6)
+            .map(|k| {
+                let weight = if k % cylinders == 0 { 1.0 } else { 0.3 };
+                let at = cycle * k as f32;
+                let (on, off) = (line(at, width), line(at + 0.5 * cycle, width));
+                weight * (on.sqrt() - off.sqrt()) / (k as f32).sqrt()
+            })
+            .sum::<f32>()
+    };
+    let whole = power.iter().sum::<f32>().sqrt();
+    let best = (0..=steps as u32)
+        .map(|i| within[0] * (0.002 * i as f32).exp())
+        .map(|rpm| (rpm, score(rpm)))
+        .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    (best.1 > 0.1 * whole && whole > 1e-6).then_some(best.0)
+}
+
+/// Un moteur calculé face à un vrai.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TimbreCheck {
+    /// Régime du vrai moteur (tr/min), donné ou trouvé dans le son.
+    pub rpm: f32,
+    /// Fréquence (Hz), niveau réel et niveau calculé de chaque tiers d'octave (dB sous le total).
+    pub bands: Vec<[f32; 3]>,
+    /// Écart moyen quadratique, chaque bande comptant selon ce qu'on en entend (dB).
+    pub gap_db: f32,
+}
+
+/// Compare le timbre d'un enregistrement stable à celui de `design` au même régime. Le niveau, qui
+/// dépend du micro, ne compte pas. `rpm` : celui du vrai moteur s'il est connu.
+///
+/// # Errors
+/// Régime introuvable, ou enregistrement trop court.
+pub fn compare_timbre(
+    samples: &[f32],
+    rate: u32,
+    design: &EngineSound,
+    rpm: Option<f32>,
+) -> Result<TimbreCheck, String> {
+    if samples.len() < rate as usize / 2 {
+        return Err("une demi-seconde de moteur stable au moins".to_owned());
+    }
+    let design = design.safe();
+    let within = [0.6 * design.idle_rpm, design.redline_rpm];
+    let rpm = rpm
+        .or_else(|| find_rpm(samples, rate, design.cylinders, within))
+        .ok_or("régime introuvable dans ce son : donner `rpm`")?;
+    let real = third_octaves(samples, rate);
+    let level = |bands: &[[f32; 2]]| db(bands.iter().map(|b| 10f32.powf(0.1 * b[1])).sum::<f32>());
+    let own = level(&real);
+    // La pédale est inconnue : celle qui ressemble le plus.
+    let mut best: Option<TimbreCheck> = None;
+    for load in [0.0, 0.15, 0.4, 1.0] {
+        let made = third_octaves(&steady(&design, rpm, load), RATE);
+        let whole = level(&made);
+        let bands: Vec<[f32; 3]> = real
+            .iter()
+            .zip(&made)
+            .map(|(r, m)| [r[0], r[1] - own, m[1] - whole])
+            .collect();
+        // Une bande 40 dB sous le total ne s'entend plus.
+        let (sum, weight) = bands.iter().fold((0.0, 0.0), |(sum, all), b| {
+            let heard = (1.0 + b[1].max(b[2]) / 40.0).clamp(0.0, 1.0);
+            let gap = b[1].max(-45.0) - b[2].max(-45.0);
+            (sum + heard * gap * gap, all + heard)
+        });
+        let gap_db = (sum / weight.max(1e-3)).sqrt();
+        if best.as_ref().is_none_or(|b| gap_db < b.gap_db) {
+            best = Some(TimbreCheck { rpm, bands, gap_db });
+        }
+    }
+    best.ok_or_else(|| "aucun essai".to_owned())
 }
 
 /// Essai à écouter (48 kHz, mono) : ralenti, deux coups d'accélérateur, montée des rapports,
@@ -328,7 +459,7 @@ pub fn engine_orders(samples: &[f32], rate: u32, rpm: f32, cylinders: u32) -> Ve
 
 #[cfg(test)]
 mod tests {
-    use super::super::ENGINE_SOUND_PRESETS;
+    use super::super::{ENGINE_SOUND_PRESETS, EngineLayout, Exhaust};
     use super::*;
 
     #[test]
@@ -445,5 +576,120 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_changed_part_is_heard() {
+        // Écart moyen entre les deux timbres, niveau compris (dB par tiers d'octave).
+        let gap = |a: &EngineSound, b: &EngineSound| -> f32 {
+            let bands = |d: &EngineSound| third_octaves(&steady(d, 3000.0, 0.9), RATE);
+            let (a, b) = (bands(a), bands(b));
+            a.iter()
+                .zip(&b)
+                .map(|(a, b)| (a[1] - b[1]).abs())
+                .sum::<f32>()
+                / a.len() as f32
+        };
+        let base = EngineSound {
+            cylinders: 6,
+            layout: EngineLayout::V,
+            displacement: 3.0,
+            ..EngineSound::default()
+        };
+        let parts = base.exhaust_parts();
+        let free = Exhaust {
+            muffler_l: 0.0,
+            resonator_l: 0.0,
+            ..parts
+        };
+        for (what, other) in [
+            (
+                "sans silencieux",
+                EngineSound {
+                    exhaust: Some(free),
+                    ..base.clone()
+                },
+            ),
+            (
+                "V à 90°",
+                EngineSound {
+                    bank_angle: 90.0,
+                    ..base.clone()
+                },
+            ),
+            (
+                "ordre par rangée",
+                EngineSound {
+                    firing_order: vec![1, 2, 3, 4, 5, 6],
+                    ..base.clone()
+                },
+            ),
+            (
+                "compresseur",
+                EngineSound {
+                    supercharger: 1.0,
+                    ..base.clone()
+                },
+            ),
+            (
+                "usé",
+                EngineSound {
+                    wear: 1.0,
+                    ..base.clone()
+                },
+            ),
+        ] {
+            let heard = gap(&base, &other);
+            assert!(heard > 1.5, "{what} : {heard} dB");
+        }
+        // Sans silencieux, il est aussi plus fort.
+        let open = EngineSound {
+            exhaust: Some(free),
+            ..base.clone()
+        };
+        let level = |d| check_engine_sound(d, 3000.0, 0.9).level_db;
+        assert!(
+            level(&open) > level(&base) + 3.0,
+            "{} {}",
+            level(&open),
+            level(&base)
+        );
+    }
+
+    #[test]
+    fn one_to_sixteen_cylinders_fire_on_time() {
+        for cylinders in 1..=16 {
+            let design = EngineSound {
+                cylinders,
+                roughness: 0.1,
+                ..EngineSound::default()
+            };
+            for rpm in [1200.0, 3000.0, 5500.0] {
+                let c = check_engine_sound(&design, rpm, 0.9);
+                let off = (c.found.hz / c.firing_hz - 1.0).abs();
+                assert!(off < 0.005, "{cylinders} : {c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_speed_of_a_sound_is_found_and_its_timbre_judged() {
+        for (name, rpm) in [("muscle", 1800.0), ("berline", 2500.0), ("moto", 3000.0)] {
+            let design = EngineSound::preset(name).unwrap();
+            let samples = steady(&design, rpm, 0.8);
+            let found = find_rpm(&samples, RATE, design.cylinders, [600.0, 5000.0]).unwrap();
+            assert!(
+                (found / rpm - 1.0).abs() < 0.02,
+                "{name} : {found} au lieu de {rpm}"
+            );
+            let own = compare_timbre(&samples, RATE, &design, None).unwrap();
+            let other = EngineSound::preset("camion").unwrap();
+            let far = compare_timbre(&samples, RATE, &other, Some(rpm)).unwrap();
+            assert!(
+                own.gap_db < 2.0 && far.gap_db > own.gap_db + 2.0,
+                "{name} : {own:?} {far:?}"
+            );
+        }
+        assert!(find_rpm(&[0.0; 48_000], RATE, 4, [600.0, 5000.0]).is_none());
     }
 }
