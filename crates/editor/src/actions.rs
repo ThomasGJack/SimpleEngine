@@ -270,6 +270,66 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["search_assets"]),
     },
     EditorAction {
+        label: "Capture d'écran",
+        place: "vue de la scène et du jeu, Affichage, raccourci (F12)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Captures d'écran",
+        place: "barre d'outils (menu)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Réglages des captures d'écran",
+        place: "Affichage",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Prendre la capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Changer le raccourci",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Garder l'ancien",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier des captures",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier la dernière capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier l'image",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Fermer l'aperçu",
+        place: "aperçu d'une capture",
+        mcp: Mcp::UiOnly("disposition : ferme un message"),
+    },
+    EditorAction {
+        label: "Qualité de l'image",
+        place: "barre d'outils et Affichage : vue de la scène, essai",
+        mcp: tools(&["set_view_quality"]),
+    },
+    EditorAction {
         label: "(menu Aimant) grille et pas de rotation",
         place: "barre d'outils",
         mcp: tools(&["set_snap"]),

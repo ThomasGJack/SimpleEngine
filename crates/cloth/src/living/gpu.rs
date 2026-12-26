@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use glam::{Mat4, Vec3};
 use se_render::{GpuContext, GpuTimer};
 
+use super::body::{JOINED, RIM};
 use super::cpu::{
     APART, CELL, CREASE, DEEPEST, EDGE, FACING, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST,
-    SLACK, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
+    SLACK, SLID, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -307,7 +308,7 @@ impl Fixed {
             faces: self.push(body.faces.iter().flatten().copied()),
             ring_start: self.push(body.rings.start.iter().copied()),
             rings: self.push(ring_corners(&body.rings, |f| body.faces[f as usize])),
-            open: self.push(body.open.iter().map(|o| u32::from(*o))),
+            open: self.push(body.open.iter().copied()),
             // Leur place au repos est à côté : la recherche les écarte sans détour.
             seeds: self.push(body.seeds.iter().flat_map(|[v, face]| {
                 let at = body.rest[*v as usize].to_array().map(f32::to_bits);
@@ -554,6 +555,8 @@ fn constants(near: u32) -> String {
     for (name, value) in [
         ("STEP", STEP),
         ("CELL", CELL),
+        ("SLID", SLID),
+        ("RIM", RIM),
         ("HALF_AIR", HALF_AIR),
         ("SHORTEST", SHORTEST),
         ("PLATE", PLATE),
@@ -576,6 +579,7 @@ fn constants(near: u32) -> String {
     let _ = writeln!(out, "const GROUPS_WIDE: u32 = {GROUPS_WIDE}u;");
     let _ = writeln!(out, "const SEARCH: u32 = {SEARCH}u;");
     let _ = writeln!(out, "const NEAR: u32 = {near}u;");
+    let _ = writeln!(out, "const JOINED: u32 = {JOINED}u;");
     out
 }
 

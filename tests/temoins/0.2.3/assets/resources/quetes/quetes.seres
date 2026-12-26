@@ -1,0 +1,5 @@
+version = 1
+name = "quetes"
+description = "Ressource officielle (phase 49) : quêtes à embranchements, dialogues à choix, compétences et métiers. Actions dans le moteur (se_gameplay) : quest.*, dialogue.*, skill.*, job.*, events.emit"
+resource_version = "1.0.0"
+dependencies = ["inventaire"]

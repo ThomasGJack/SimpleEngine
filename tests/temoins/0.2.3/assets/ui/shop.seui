@@ -1,0 +1,400 @@
+{
+  "version": 1,
+  "name": "shop",
+  "focus": "shop.buy.0",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "center",
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 24,
+        "gap": 14,
+        "width": 780,
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "justify": "between",
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "Poissonnerie du port",
+                "size": 24
+              },
+              {
+                "type": "text",
+                "text": "Tes pièces : 1 284 €",
+                "size": 14,
+                "color": "warn",
+                "id": "shop.money"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 6,
+            "children": [
+              {
+                "type": "button",
+                "id": "shop.tab.buy",
+                "text": "Acheter",
+                "variant": "tab",
+                "active": true
+              },
+              {
+                "type": "button",
+                "id": "shop.tab.sell",
+                "text": "Vendre",
+                "variant": "tab"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "flex_wrap": true,
+            "gap": 12,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 12,
+                "width": 360,
+                "padding": 10,
+                "radius": 12,
+                "background": "panel_header",
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "shop.item.0",
+                    "item": "Canne renforcée",
+                    "qty": 1,
+                    "color": "#8a5a3a",
+                    "size": 52
+                  },
+                  {
+                    "type": "panel",
+                    "gap": 2,
+                    "grow": 1,
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Canne renforcée",
+                        "size": 15
+                      },
+                      {
+                        "type": "text",
+                        "text": "85 €",
+                        "size": 13,
+                        "color": "accent"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "id": "shop.buy.0",
+                    "text": "Acheter",
+                    "action": "buy:0",
+                    "width": 110,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 12,
+                "width": 360,
+                "padding": 10,
+                "radius": 12,
+                "background": "panel_header",
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "shop.item.1",
+                    "item": "Appâts × 10",
+                    "qty": 1,
+                    "color": "#d9a05b",
+                    "size": 52
+                  },
+                  {
+                    "type": "panel",
+                    "gap": 2,
+                    "grow": 1,
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Appâts × 10",
+                        "size": 15
+                      },
+                      {
+                        "type": "text",
+                        "text": "6 €",
+                        "size": 13,
+                        "color": "accent"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "id": "shop.buy.1",
+                    "text": "Acheter",
+                    "action": "buy:1",
+                    "width": 110,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 12,
+                "width": 360,
+                "padding": 10,
+                "radius": 12,
+                "background": "panel_header",
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "shop.item.2",
+                    "item": "Seau",
+                    "qty": 1,
+                    "color": "#9a9ca3",
+                    "size": 52
+                  },
+                  {
+                    "type": "panel",
+                    "gap": 2,
+                    "grow": 1,
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Seau",
+                        "size": 15
+                      },
+                      {
+                        "type": "text",
+                        "text": "14 €",
+                        "size": 13,
+                        "color": "accent"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "id": "shop.buy.2",
+                    "text": "Acheter",
+                    "action": "buy:2",
+                    "width": 110,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 12,
+                "width": 360,
+                "padding": 10,
+                "radius": 12,
+                "background": "panel_header",
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "shop.item.3",
+                    "item": "Filet",
+                    "qty": 1,
+                    "color": "#c9a46a",
+                    "size": 52
+                  },
+                  {
+                    "type": "panel",
+                    "gap": 2,
+                    "grow": 1,
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Filet",
+                        "size": 15
+                      },
+                      {
+                        "type": "text",
+                        "text": "40 €",
+                        "size": 13,
+                        "color": "accent"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "id": "shop.buy.3",
+                    "text": "Acheter",
+                    "action": "buy:3",
+                    "width": 110,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 12,
+                "width": 360,
+                "padding": 10,
+                "radius": 12,
+                "background": "panel_header",
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "shop.item.4",
+                    "item": "Glacière",
+                    "qty": 1,
+                    "color": "info",
+                    "size": 52
+                  },
+                  {
+                    "type": "panel",
+                    "gap": 2,
+                    "grow": 1,
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Glacière",
+                        "size": 15
+                      },
+                      {
+                        "type": "text",
+                        "text": "55 €",
+                        "size": 13,
+                        "color": "accent"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "id": "shop.buy.4",
+                    "text": "Acheter",
+                    "action": "buy:4",
+                    "width": 110,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 12,
+                "width": 360,
+                "padding": 10,
+                "radius": 12,
+                "background": "panel_header",
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "shop.item.5",
+                    "item": "Truite",
+                    "qty": 1,
+                    "color": "#4fb0c6",
+                    "size": 52
+                  },
+                  {
+                    "type": "panel",
+                    "gap": 2,
+                    "grow": 1,
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Truite",
+                        "size": 15
+                      },
+                      {
+                        "type": "text",
+                        "text": "12 €",
+                        "size": 13,
+                        "color": "accent"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "id": "shop.buy.5",
+                    "text": "Acheter",
+                    "action": "buy:5",
+                    "width": 110,
+                    "justify": "center"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "justify": "between",
+            "align": "center",
+            "children": [
+              {
+                "type": "setting",
+                "text": "Quantité",
+                "control": {
+                  "type": "slider",
+                  "id": "shop.qty",
+                  "value": 1,
+                  "min": 1,
+                  "max": 20,
+                  "step": 1,
+                  "suffix": ""
+                },
+                "width": 120
+              },
+              {
+                "type": "button",
+                "id": "shop.confirm",
+                "text": "Payer 85 €",
+                "action": "pay",
+                "variant": "primary",
+                "width": 200,
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Acheter"
+          ],
+          [
+            "LB/RB",
+            "Onglet"
+          ],
+          [
+            "B",
+            "Fermer"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

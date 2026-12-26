@@ -115,6 +115,7 @@ pub mod view;
 pub mod view2d;
 pub mod view3d;
 pub mod view3d_texture;
+pub mod view_quality;
 pub mod voice_talk;
 pub mod vr;
 mod wardrobe;

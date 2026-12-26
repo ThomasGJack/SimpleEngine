@@ -1,0 +1,5 @@
+version = 1
+name = "rp"
+description = "Ressource officielle (phase 51) : propriétés et clés, téléphone (SMS, appels d'urgence), centrale, police (amendes, prison), médecins (réanimation). Actions dans le moteur (se_gameplay) : property.*, phone.*, dispatch.*, police.*, medic.*"
+resource_version = "1.0.0"
+dependencies = ["inventaire", "quetes", "survie"]

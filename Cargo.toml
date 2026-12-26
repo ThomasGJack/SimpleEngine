@@ -104,7 +104,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later WITH LicenseRef-SimpleEngine-Exception-Jeux"
@@ -248,6 +248,8 @@ toml = "1"
 
 # Phase 6 : éditeur
 egui = "0.38"
+# Phase 220 : heure de l'ordinateur dans le nom des captures d'écran (déjà là par rmcp).
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system"] }
 egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"

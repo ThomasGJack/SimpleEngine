@@ -1,0 +1,426 @@
+{
+  "version": 1,
+  "name": "options.graphics",
+  "focus": "options.graphics.mode",
+  "presets": {
+    "options.graphics.preset": {
+      "Bas": {
+        "options.graphics.shadows": "Désactivées",
+        "options.graphics.scale": 70,
+        "options.graphics.view": 150
+      },
+      "Moyen": {
+        "options.graphics.shadows": "Moyennes",
+        "options.graphics.scale": 100,
+        "options.graphics.view": 300
+      },
+      "Élevé": {
+        "options.graphics.shadows": "Hautes",
+        "options.graphics.scale": 100,
+        "options.graphics.view": 600
+      },
+      "Ultra": {
+        "options.graphics.shadows": "Hautes",
+        "options.graphics.scale": 150,
+        "options.graphics.view": 1000
+      }
+    }
+  },
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "start",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1216,
+        "height": 624,
+        "children": [
+          {
+            "type": "panel",
+            "width": 282,
+            "padding": [
+              24,
+              16,
+              24,
+              16
+            ],
+            "gap": 6,
+            "background": "panel_header",
+            "radius": 16,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "padding": [
+                  0,
+                  0,
+                  12,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Options",
+                    "size": 26
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "LB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "options.graphics.tab.graphics",
+                "text": "Graphismes",
+                "variant": "tab",
+                "active": true,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.graphics.tab.audio",
+                "text": "Audio",
+                "action": "replace:options.audio",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.graphics.tab.controls",
+                "text": "Contrôles",
+                "action": "replace:options.controls",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.graphics.tab.accessibility",
+                "text": "Accessibilité",
+                "action": "replace:options.accessibility",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "grow": 1,
+            "padding": [
+              24,
+              28,
+              24,
+              28
+            ],
+            "gap": 4,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Graphismes",
+                    "size": 22
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 13,
+                    "color": "warn",
+                    "id": "options.graphics.pending"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "AFFICHAGE",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Mode",
+                "control": {
+                  "type": "choice",
+                  "id": "options.graphics.mode",
+                  "options": [
+                    "Plein écran",
+                    "Fenêtré",
+                    "Sans bordure"
+                  ],
+                  "value": "Plein écran"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Résolution",
+                "control": {
+                  "type": "choice",
+                  "id": "options.graphics.resolution",
+                  "options": [
+                    "1280 × 720",
+                    "1920 × 1080",
+                    "2560 × 1440"
+                  ],
+                  "value": "1920 × 1080"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Synchro verticale",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.graphics.vsync",
+                  "value": true
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Limite d'images",
+                "control": {
+                  "type": "choice",
+                  "id": "options.graphics.fps",
+                  "options": [
+                    "60",
+                    "120",
+                    "144",
+                    "Illimitée"
+                  ],
+                  "value": "60"
+                }
+              },
+              {
+                "type": "text",
+                "text": "QUALITÉ",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Préréglage",
+                "control": {
+                  "type": "choice",
+                  "id": "options.graphics.preset",
+                  "options": [
+                    "Bas",
+                    "Moyen",
+                    "Élevé",
+                    "Ultra"
+                  ],
+                  "value": "Moyen"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Échelle de rendu",
+                "control": {
+                  "type": "slider",
+                  "id": "options.graphics.scale",
+                  "value": 100,
+                  "min": 50,
+                  "max": 200,
+                  "step": 10,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Ombres",
+                "control": {
+                  "type": "choice",
+                  "id": "options.graphics.shadows",
+                  "options": [
+                    "Désactivées",
+                    "Basses",
+                    "Moyennes",
+                    "Hautes"
+                  ],
+                  "value": "Moyennes"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Distance d'affichage",
+                "control": {
+                  "type": "slider",
+                  "id": "options.graphics.view",
+                  "value": 300,
+                  "min": 100,
+                  "max": 1000,
+                  "step": 50,
+                  "suffix": " m"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Filtrage des textures",
+                "control": {
+                  "type": "choice",
+                  "id": "options.graphics.filter",
+                  "options": [
+                    "Pixel art (nearest)",
+                    "Lisse (linear)"
+                  ],
+                  "value": "Pixel art (nearest)"
+                }
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "width": 310,
+            "padding": [
+              24,
+              20,
+              24,
+              20
+            ],
+            "gap": 10,
+            "border": "border",
+            "children": [
+              {
+                "type": "text",
+                "text": "À PROPOS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Échelle de rendu",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "Rendu interne en pourcentage de la résolution. En dessous de 100 %, le jeu est plus fluide sur les petites cartes graphiques.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "options.graphics.defaults",
+                "text": "Rétablir par défaut",
+                "action": "defaults",
+                "width": 270,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "options.graphics.apply",
+                "text": "Appliquer",
+                "action": "apply",
+                "variant": "primary",
+                "width": 270,
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Modifier"
+          ],
+          [
+            "X",
+            "Par défaut"
+          ],
+          [
+            "Y",
+            "Appliquer"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

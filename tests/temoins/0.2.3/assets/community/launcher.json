@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "game": "SimpleDemo",
+  "latest": "0.2.0",
+  "minimum": "0.1.0",
+  "notes": "boutique en jeu et launcher",
+  "download": "steam://run/480"
+}

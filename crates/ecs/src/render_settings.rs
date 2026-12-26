@@ -687,6 +687,9 @@ pub struct RenderInfo {
     pub gpu: String,
     /// Préréglage choisi par la détection automatique.
     pub detected_quality: String,
+    /// Préréglage imposé par l'éditeur à sa vue (outil MCP `set_view_quality`) : `effective`
+    /// décrit alors cette vue, pas le jeu.
+    pub editor_quality: Option<String>,
     /// Réglages effectifs complets (JSON de `se_render::PostSettings`).
     pub effective: serde_json::Value,
     /// Erreur de résolution des réglages (LUT introuvable…), s'il y en a une.

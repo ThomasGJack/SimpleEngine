@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "camera",
+        "Transform3d": {
+          "translation": [0.0, 25.0, 1000.0]
+        },
+        "Camera3d": {
+          "fov": 55.0,
+          "far": 3000.0,
+          "target": [0.0, 0.0, 600.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [-0.5, -0.8, -0.35],
+          "intensity": 3.2,
+          "shadows": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Model3d": {
+          "model": "@plan",
+          "tint": [0.35, 0.42, 0.22, 1.0]
+        },
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "scale": [4000.0, 1.0, 4000.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "forêt de sapins",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0]
+        },
+        "ScatterField": {
+          "model": "@sapin",
+          "count": 700000,
+          "area": [2000.0, 2000.0],
+          "seed": 1,
+          "scale": [0.7, 1.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "forêt de feuillus",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0]
+        },
+        "ScatterField": {
+          "model": "@arbre",
+          "count": 300000,
+          "area": [2000.0, 2000.0],
+          "seed": 2,
+          "scale": [0.8, 1.3]
+        }
+      }
+    }
+  ]
+}

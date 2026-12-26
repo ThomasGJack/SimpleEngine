@@ -1,0 +1,326 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "réglages de rendu",
+        "RenderSettings": {
+          "quality": "high"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.4,
+            -1,
+            -0.35
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.1,
+            0
+          ],
+          "scale": [
+            4.4,
+            0.2,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.8,
+            0.8,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "plafond",
+        "Transform3d": {
+          "translation": [
+            0,
+            3.1,
+            0
+          ],
+          "scale": [
+            4.4,
+            0.2,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.8,
+            0.8,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur gauche",
+        "Transform3d": {
+          "translation": [
+            -2.1,
+            1.5,
+            0
+          ],
+          "scale": [
+            0.2,
+            3,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.65,
+            0.06,
+            0.05,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur droit",
+        "Transform3d": {
+          "translation": [
+            2.1,
+            1.5,
+            0
+          ],
+          "scale": [
+            0.2,
+            3,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.12,
+            0.45,
+            0.1,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur du fond",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            -2.6
+          ],
+          "scale": [
+            4,
+            3,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.8,
+            0.8,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur derrière la caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            2.6
+          ],
+          "scale": [
+            4,
+            3,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.8,
+            0.8,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "grand bloc",
+        "Transform3d": {
+          "translation": [
+            -0.75,
+            0.8,
+            -1.2
+          ],
+          "scale": [
+            1,
+            1.6,
+            1
+          ],
+          "rotation": [
+            0,
+            18,
+            0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.8,
+            0.8,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "petit bloc",
+        "Transform3d": {
+          "translation": [
+            0.75,
+            0.4,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ],
+          "rotation": [
+            0,
+            -17,
+            0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.8,
+            0.8,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "boule",
+        "Transform3d": {
+          "translation": [
+            0.75,
+            1.05,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0.7,
+            0.7,
+            0.75,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            2.35
+          ]
+        },
+        "Camera3d": {
+          "fov": 60,
+          "target": [
+            0,
+            1.3,
+            -1
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -482,7 +482,7 @@ fn a_project_goes_to_the_team_and_opens_elsewhere() {
 /// Une IA branchée sur l'éditeur, par le même chemin qu'un vrai client MCP.
 fn ai(e: &mut HeadlessEditor, name: &str, args: Value) -> Result<String, String> {
     let (request, mut reply) = se_mcp::McpRequest::new("claude", name, args);
-    e.state.answer_mcp(request);
+    e.state.ask_tool(request);
     let start = Instant::now();
     loop {
         if let Ok(out) = reply.try_recv() {
@@ -796,7 +796,7 @@ impl Bot {
             se_command::CommandSource::EDITOR_CLIENT
         };
         let (request, mut reply) = se_mcp::McpRequest::new(client, name, args);
-        self.state.answer_mcp(request);
+        self.state.ask_tool(request);
         self.replies
             .push(Box::new(move || Some(reply.try_recv().ok()?.map(|_| ()))));
     }

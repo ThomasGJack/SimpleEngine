@@ -1343,6 +1343,8 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Shaders d'un jeu 3D sur téléphone (2026-12-26) | Seulement ceux que montre la scène avant la partie, comme sur PC, et deux compilations à la fois au plus ; pendant la partie, une à côté du jeu. Remplace « au téléphone, tout est compilé d'abord » | Galaxy S22 : les 163 pipelines sur tous les cœurs montaient à 2,8 Go, et le pilote fermait Circuit et Arène après une minute. Même chargement en rendu logiciel sur PC, 4 cœurs : 58,9 → 13,3 s et 3 655 → 1 116 Mo. Vérifié ensuite sur le S22 : 21 et 26 s, 1,0 et 1,2 Go, plus de plantage. Contrepartie : une matière jamais montrée apparaît quand son shader est prêt |
 | Shaders gardés d'un lancement à l'autre | Cache de pipelines de `wgpu`, dans le dossier privé de l'application, avec son empreinte et la version du moteur. Effacé avant de servir, réécrit une fois la partie ouverte. L'appel `unsafe` reste dans `se_android` | Le pilote d'un téléphone ne les garde pas : le deuxième lancement de Circuit durait autant que le premier. Mesuré sur le S22 : première image en 20,3 s, puis 0,9 et 1,0 s ; fichier de 1,2 Mo ; pic de mémoire de 1 022 puis 677 Mo. Un cache qui ferait planter le pilote ne sert qu'une fois |
 | Barres du système | Cachées au lancement, revues par un glissement (`WindowInsetsController`, ou l'ancien réglage avant Android 11) | Les boutons prenaient une bande de l'écran sur le Galaxy S22 |
+| Finesse de la 3D sur téléphone (2026-12-26) | Calculée sur 720 lignes au plus, puis agrandie ; l'interface garde tous les pixels. La qualité automatique (phase 94) est active et vise 25 ms : elle baisse par paliers, jusqu'à 45 % de l'écran, et remonte quand il y a de la marge. `render_scale` et `budget` de la scène, puis les réglages du joueur, gardent le dernier mot | Un Galaxy S22 calculait 2340 × 1080 pixels, soit 2,2 fois plus, et ralentissait en chauffant (Circuit : 46 → 39 images par seconde en 3 minutes). Viser 40 images par seconde laisse de la marge au-dessus des 30 demandées. Vérifié sur le S22, 3 minutes par jeu : Circuit 42 → 58 images par seconde (GPU 13 ms), Arène 53 → 58, sans baisse en fin de partie |
+| Compteur d'images | En bas au centre ; le journal du téléphone reçoit toutes les 10 s le coût de la 3D par étape | En haut, il cachait le bouton Pause de la Coupe Cévenne et le score de Pong. Sans ce détail, on ne sait pas quoi alléger |
 | Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
 | Jeux en ligne | La partie en ligne prend la fenêtre et la boucle du jeu en solo, au lieu de relancer l'exécutable ; adresse `127.0.0.1` refusée au build si le jeu n'a pas de mode solo | Un téléphone n'a qu'une fenêtre et ne relance pas un programme ; sur un téléphone, `127.0.0.1` est le téléphone |
 | Partie en ligne en arrière-plan | Rien n'est envoyé ; au retour, le client reprend sa session si le serveur a libéré la place | Android gèle l'application ; le serveur protège déjà les joueurs partis |
@@ -3120,6 +3122,7 @@ Cent voitures fermées : 3,86 ms avec le modèle d'avant la phase, 3,93 ms avec 
 - **Creux de la peau :** à l'entrejambe et à l'aine, un sommet sorti d'un triangle pouvait rester 3 mm dans le voisin. Quand la correction dépasse 1 mm, on regarde une seconde fois. Sur trente-deux courses décalées de quelques millionièmes de mètre, il reste à 0 dans trente ; une ou deux gardent un sommet à 3 mm.
 - **Vêtement grossier à l'écran :** les sommets que le calcul simplifié ne suit pas étaient posés au milieu de leurs voisins, sans regarder le corps ni l'autre vêtement : le short perçait le bas du t-shirt. Ils cherchent maintenant ce qu'ils touchent et s'en écartent, à l'image seulement. Il peut rester un point isolé d'un pixel ou deux. Ce calcul se fait une fois par sommet du tissu, puis chaque vêtement est recopié dans son tampon sans attendre les autres.
 - **Short par-dessus le t-shirt :** nos mesures ne regardaient que la peau, et 3,2 % des sommets du short passaient par-dessus le bas du t-shirt, devant et sur la hanche. Deux causes : deux couches trop proches ne s'écartaient qu'à 0,1 m/s, moins vite que la cuisse ne les pousse (1 m/s maintenant), et un pli retourné du t-shirt poussait du mauvais côté (un triangle dont le dessus regarde la peau ne compte plus). Moins de 1 % aujourd'hui, vérifié par `the_short_stays_under_the_shirt`. À 3 m/s il en reste encore moins sur le tissu grossier, mais le t-shirt se décolle de 0,9 cm du ventre au lieu de 0,3 : écarté. À 1 m/s, 0,6 cm en moyenne (0,45 avant), dans la tolérance. Le tissu grossier garde quelques taches près de l'ourlet.
+- **Peau qui perçait le short en course :** le corps réaliste est fait de morceaux posés l'un sur l'autre (torse et bras, jambes, short du modèle). Le tri qui retire la peau cachée enlevait aussi des bouts visibles, sous l'ourlet et à la hanche près du poignet : le tissu y tombait dans un trou. Le contact s'éteignait en plus sur les arêtes intérieures d'un triangle voisin d'un trou. Désormais, une peau au-delà du bord d'un autre morceau reste visible, seules les vraies arêtes du bord éteignent le contact, un sommet passe au morceau le plus proche là où deux se recouvrent, et la peau du contact monte en pente (4 cm) jusqu'à la marche d'un ourlet. Le corps dessiné ne change pas. Peau qui dépasse du short de plus de 2 mm, en course : 50 cm² par image avant, 0,5 cm² après (essai `no_skin_shows_through_a_running_short`). Reste une image sur trente et une, à 9 cm² : l'animation fait entrer l'avant-bras dans la hanche, et le short pris entre les deux s'enfonce de 6 mm au plus. Refaire tout le corps d'un seul morceau, comme pour ceux du catalogue, le déformait trop.
 - **Trame de l'étoffe :** l'image de la trame a ses versions réduites (`MaterialMaps::fine`), sinon elle dessine des ondulations sur un vêtement vu à plus d'un mètre. Le matériau garde le shader simple.
 - **Coût mesuré** (`vetements -- cost`, RTX 5070 Ti, 1080p, deux passes) : dix en course 1,96 ms (objectif 2), cent en course 1,81 ms (objectif 4 ; 38 calculés, 62 menés par les os), dix ou cent au repos 0 ms. Ce sont des médianes : les pires images montent à 2,5 ms. Cent personnages arrêtés se posent quatre à la fois ; le dernier s'endort après 48 s, et la foule coûte environ 1,35 ms d'ici là. Dix se posent en 1,8 s.
 - **Mesures d'une course :** un décalage d'un millionième de mètre au départ fait varier la montée de l'ourlet du dos de 10,7 à 12 cm environ. Un écart qui grandit au tableau sans sortir de la tolérance se juge donc sur plusieurs courses, pas sur une (seize au moins : huit cachaient encore les cas rares).
@@ -3336,6 +3339,10 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Un seul rayon d'ombre par rebond, partagé entre soleil, lampes et objets lumineux | Essayé, retiré | RTX, rue / verre / extérieur / salle des lampes : 11,8 / 9,4 / 3,5 / 9,5 ms contre 10,9 / 8,4 / 3,5 / 8,5 |
 | Globe de la lampe cherché d'abord ; roulette sur le reflet des vitres | Essayés en ultra, retirés | Aucun gain au-delà du bruit de mesure (0,25 ms). Le premier reste utile en « haute », dont le programme est différent |
 | Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
+| Moyenne des images à l'anticrénelage | Vue immobile : arrondie au hasard, juste en moyenne, avant d'être rangée en 16 bits. Vue en mouvement : non, le gain est infime et la traînée derrière une voiture montait un peu | La carte graphique arrondit toujours dans le même sens : une vue immobile de la pièce à fenêtre perdait 1,3 % de sa lumière (conteneur) |
+| Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
+| Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
+| Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
 
 ## Se déplacer dans la vue de l'éditeur — 2026-12-26
@@ -3349,6 +3356,17 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Flèches | Déplacent l'objet choisi ; sans objet, elles déplacent la vue si la souris est dessus | Se promener sans souris, sans changer l'ancien usage |
 | Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
 | Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |
+
+## Qualité de l'image dans l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux choix | Un pour la vue de la scène, un pour « Jouer » | On se promène en faible et on juge le jeu dans la qualité voulue |
+| Où ils vivent | Préférences de la personne, à côté du thème ; ni la scène, ni le projet, ni le jeu exporté ne changent | Un ordinateur modeste ne doit pas abîmer l'image du jeu des autres |
+| Au départ | « Comme le jeu » pour les deux | Rien ne change pour qui n'y touche pas |
+| Vue de la scène | Le préréglage choisi décide aussi des effets coûteux réglés un à un par le créateur ; il garde leur force, leur absence, les couleurs et l'exposition | Sinon un jeu réglé à la main en rayons complets resterait lent en « faible » |
+| Essai | La même image qu'un joueur qui choisit ce préréglage dans le menu d'options | L'essai doit dire la vérité sur le jeu |
+| Captures de l'IA | Toujours à la qualité du jeu | L'IA juge ce que verra le joueur |
 
 ## Fiches des technologies pour les IA — 2026-12-26
 
@@ -3449,3 +3467,17 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Où se fait le refus | Sur le serveur. L'éditeur prévient avant, avec la même règle (`se_team::work`) | Le refus ne dépend pas de la bonne volonté d'une IA ; le dire avant évite de défaire un geste |
 | Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
 | Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
+
+## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
+| 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
+| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
+| Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
+| Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
+| Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.

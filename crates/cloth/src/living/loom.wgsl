@@ -724,6 +724,12 @@ fn skin_at(body: u32, i: u32, t: f32) -> vec3<f32> {
     return mix(state[at].xyz, state[at + cap].xyz, t);
 }
 
+/// Point au bord d'un trou : au-delà, il n'y a pas de peau.
+fn at_rim(body: u32, face: u32, bary: vec3<f32>) -> bool {
+    let open = data[recs[body + B_OPEN] + face];
+    return any((vec3(open) >> vec3(0u, 1u, 2u) & vec3(1u)) == vec3(1u) & bary <= vec3(RIM));
+}
+
 /// Distance de `p` au triangle `face` de la peau, à la fin de l'image.
 fn skin_away(p: vec3<f32>, face: u32, body: u32) -> f32 {
     return distance(on_skin(p, face, body, 1.0).at, p);
@@ -939,7 +945,7 @@ fn feel(p: vec3<f32>, face: u32, body: u32, thickness: f32, step: u32) -> Touch 
         normal = d / size;
     }
     var push = max(thickness - away, 0.0);
-    if data[recs[body + B_OPEN] + c.face] != 0u && min(min(c.bary.x, c.bary.y), c.bary.z) <= 1e-4 {
+    if at_rim(body, c.face, c.bary) {
         push = 0.0;
     }
     return Touch(c.face, push, normal, away, c.at - was);
@@ -1218,9 +1224,12 @@ fn look_at_skin(rec: u32, i: u32, p: vec3<f32>) {
     var face = tracks[skin_track];
     let faces = recs[body + B_FACES];
     let known = distance(on_skin(p, face, body, 0.0).at, p);
-    if known > 0.03 {
+    // Là où un morceau du modèle passe sur un autre, le plus proche compte.
+    let joined = (data[recs[body + B_OPEN] + face] & JOINED) != 0u;
+    let margin = select(SLID, 0.0, joined);
+    if known > margin {
         let closer = seek_skin(p, body, false, vec3(0.0));
-        if closer.face != NONE && closer.away + 0.03 < known {
+        if closer.face != NONE && closer.away + margin < known {
             face = closer.face;
             tracks[skin_track] = face;
         }

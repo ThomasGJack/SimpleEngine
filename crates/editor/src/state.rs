@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
 use client::capture::Capturer;
+use client::view_quality::at_game_quality;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
@@ -224,6 +225,8 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Qualité de l'image de l'éditeur ; `None` : pas encore lue dans les préférences.
+    pub(crate) quality: Option<crate::quality::PreviewQuality>,
     /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
     pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
@@ -236,6 +239,8 @@ pub struct EditorState {
     /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
     /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
     pub machine: crate::guides::software::Machine,
+    /// Captures d'écran (phase 220).
+    pub shots: crate::shot::Shots,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -415,11 +420,13 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            quality: None,
             projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
             guide: None,
             machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
             link_dir,
+            shots: crate::shot::Shots::default(),
             local_match: None,
         };
         state.flush_game_messages();
@@ -1350,6 +1357,8 @@ impl EditorState {
         self.autosave_tick();
         self.update_tutorial();
         self.update_guide();
+        self.follow_quality();
+        self.collect_shots();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1531,14 +1540,7 @@ impl EditorState {
         let Some(server) = &self.mcp else { return };
         let requests: Vec<_> = server.requests.try_iter().collect();
         for request in requests {
-            self.answer_mcp(request);
-        }
-    }
-
-    /// Répond à la demande d'une IA, comme si elle arrivait par le serveur MCP.
-    pub fn answer_mcp(&mut self, request: se_mcp::McpRequest) {
-        if let Some(request) = self.handle_editor_tool(request) {
-            self.dispatch_tool(request);
+            self.ask_tool(request);
         }
     }
 
@@ -1555,12 +1557,20 @@ impl EditorState {
         world
             .get_resource_or_insert_with(se_ecs::LightMeter::default)
             .ask(NAME, request)?;
-        self.capturer.measure_light(&mut self.engine);
+        let capturer = &mut self.capturer;
+        at_game_quality(&mut self.engine, |engine| capturer.measure_light(engine));
         self.engine
             .world
             .get_resource_mut::<se_ecs::LightMeter>()
             .and_then(|mut m| m.read.remove(NAME))
             .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
+    }
+
+    /// Exécute la demande d'une IA. La réponse peut arriver quelques images plus tard.
+    pub fn ask_tool(&mut self, request: se_mcp::McpRequest) {
+        if let Some(request) = self.handle_editor_tool(request) {
+            self.dispatch_tool(request);
+        }
     }
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
@@ -1578,8 +1588,9 @@ impl EditorState {
         }
         let last = self.history.last_serial();
         let capturer = &mut self.capturer;
-        let mut capture =
-            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut capture = |engine: &mut Engine, req: &ScreenshotRequest| {
+            at_game_quality(engine, |engine| capturer.capture(engine, req))
+        };
         let mut ctx = ToolContext {
             engine: &mut self.engine,
             history: &mut self.history,

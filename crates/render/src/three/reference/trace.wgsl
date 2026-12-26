@@ -1638,6 +1638,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             let struck = direct_ideal(s, v, ideal) + direct_emitters(s, v, m);
             radiance += through * struck;
             splitting = false;
+            if split_here {
+                // Noté avant de tirer la direction suivante : un chemin qui s'arrête faute de direction
+                // comptait deux fois cette lumière, et un métal mat était 6 % trop clair.
+                before = radiance;
+            }
             if HAS_AIMS && aim_gain > 0.0 {
                 // Lumière que la surface touchée renvoie du premier coup.
                 lobe_add(from_point, from_normal, dir, aim_gain, 1u, struck);
@@ -1713,7 +1718,6 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             if split_here {
                 share = diffuse_share(m, s.normal, v, l);
-                before = radiance;
                 leaving = reflected;
                 through_mirror = through_mirror && reflected;
                 if REUSE && reusing && m.roughness >= REUSE_ROUGHNESS {

@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "name": "radial",
+  "focus": "radial.wave",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "center",
+    "background": "scrim@0.45",
+    "children": [
+      {
+        "type": "panel",
+        "children": [
+          {
+            "type": "radial",
+            "id": "radial",
+            "size": 104,
+            "max": 190,
+            "items": [
+              {
+                "id": "radial.wave",
+                "label": "Saluer",
+                "action": "emote:wave"
+              },
+              {
+                "id": "radial.sit",
+                "label": "S'asseoir",
+                "action": "emote:sit"
+              },
+              {
+                "id": "radial.dance",
+                "label": "Danser",
+                "action": "emote:dance"
+              },
+              {
+                "id": "radial.give",
+                "label": "Donner",
+                "action": "give"
+              },
+              {
+                "id": "radial.trade",
+                "label": "Échanger",
+                "action": "trade"
+              },
+              {
+                "id": "radial.call",
+                "label": "Appeler",
+                "action": "open:phone"
+              },
+              {
+                "id": "radial.photo",
+                "label": "Photo",
+                "action": "photo"
+              },
+              {
+                "id": "radial.point",
+                "label": "Montrer",
+                "action": "emote:point"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "absolute": true,
+            "left": 180,
+            "top": 212,
+            "width": 134,
+            "align": "center",
+            "gap": 4,
+            "children": [
+              {
+                "type": "text",
+                "text": "Actions",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "Stick droit · relâche Alt",
+                "size": 12,
+                "color": "text_muted"
+              }
+            ],
+            "background": "bg@0.96",
+            "radius": 12,
+            "padding": [
+              8,
+              6,
+              8,
+              6
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Choisir"
+          ],
+          [
+            "B",
+            "Fermer"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

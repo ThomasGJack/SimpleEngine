@@ -312,10 +312,15 @@ impl EditorState {
             port,
         };
         let players = players.clamp(1, MAX_PLAYERS);
+        let quality = self.quality().play;
         for i in 0..players {
             let name = format!("Joueur {}", i + 1);
             let (x, y) = (40 + (i % 2) * 820, 60 + (i / 2) * 480);
-            let mut client = command(client_exe.clone(), &dir)
+            let mut client = command(client_exe.clone(), &dir);
+            if let Some(quality) = quality {
+                client.args(["--quality", crate::quality::name(Some(quality))]);
+            }
+            let mut client = client
                 .arg("--connect")
                 .arg(format!("127.0.0.1:{port}"))
                 .args(["--name", &name, "--size", "800x450"])

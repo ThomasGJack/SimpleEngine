@@ -1,0 +1,1723 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "réglages de rendu",
+        "RenderSettings": {
+          "quality": "high"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "ciel",
+        "Environment": {
+          "time_of_day": 23.5,
+          "day_length": 0.0,
+          "wind": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "chaussée mouillée",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.1,
+            -10
+          ],
+          "scale": [
+            7,
+            0.2,
+            50
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.03,
+            0.03,
+            0.035,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.12
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "trottoir gauche",
+        "Transform3d": {
+          "translation": [
+            -5,
+            0.0,
+            -10
+          ],
+          "scale": [
+            3,
+            0.3,
+            50
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.22,
+            0.22,
+            0.23,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.35
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "trottoir droit",
+        "Transform3d": {
+          "translation": [
+            5,
+            0.0,
+            -10
+          ],
+          "scale": [
+            3,
+            0.3,
+            50
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.22,
+            0.22,
+            0.23,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.35
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble gauche 1",
+        "Transform3d": {
+          "translation": [
+            -9,
+            3.0,
+            3
+          ],
+          "scale": [
+            5,
+            6,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.35,
+            0.2,
+            0.15,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 1.1",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            0.3999999999999999
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            1.8,
+            1.7,
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 1.2",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            4.3,
+            3.0
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 1.3",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            5.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble gauche 2",
+        "Transform3d": {
+          "translation": [
+            -9,
+            6.0,
+            -6
+          ],
+          "scale": [
+            5,
+            12,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.42,
+            0.38,
+            0.3,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 2.1",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            -8.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 2.2",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            4.3,
+            -6.0
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 2.3",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            -3.3999999999999995
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble gauche 3",
+        "Transform3d": {
+          "translation": [
+            -9,
+            5.0,
+            -15
+          ],
+          "scale": [
+            5,
+            10,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.35,
+            0.2,
+            0.15,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 3.1",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            -17.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 3.2",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            4.3,
+            -15.000000000000002
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            1.8,
+            1.7,
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 3.3",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            -12.400000000000002
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            1.8,
+            1.7,
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble gauche 4",
+        "Transform3d": {
+          "translation": [
+            -9,
+            4.0,
+            -24
+          ],
+          "scale": [
+            5,
+            8,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.3,
+            0.3,
+            0.32,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 4.1",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            -26.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            1.8,
+            1.7,
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 4.2",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            4.3,
+            -24.0
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            1.8,
+            1.7,
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre gauche 4.3",
+        "Transform3d": {
+          "translation": [
+            -6.48,
+            1.9,
+            -21.400000000000002
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            0.5,
+            0.9,
+            1.9
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mât gauche 1",
+        "Transform3d": {
+          "translation": [
+            -3.8,
+            2.1,
+            1
+          ],
+          "scale": [
+            0.12,
+            4.0,
+            0.12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.15,
+            0.15,
+            0.16,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "globe gauche 1",
+        "Transform3d": {
+          "translation": [
+            -3.8,
+            4.3,
+            1
+          ],
+          "scale": [
+            0.34,
+            0.34,
+            0.34
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            40,
+            28.799999999999997,
+            16.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mât gauche 2",
+        "Transform3d": {
+          "translation": [
+            -3.8,
+            2.1,
+            -8
+          ],
+          "scale": [
+            0.12,
+            4.0,
+            0.12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.15,
+            0.15,
+            0.16,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "globe gauche 2",
+        "Transform3d": {
+          "translation": [
+            -3.8,
+            4.3,
+            -8
+          ],
+          "scale": [
+            0.34,
+            0.34,
+            0.34
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            40,
+            28.799999999999997,
+            16.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mât gauche 3",
+        "Transform3d": {
+          "translation": [
+            -3.8,
+            2.1,
+            -17
+          ],
+          "scale": [
+            0.12,
+            4.0,
+            0.12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.15,
+            0.15,
+            0.16,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "globe gauche 3",
+        "Transform3d": {
+          "translation": [
+            -3.8,
+            4.3,
+            -17
+          ],
+          "scale": [
+            0.34,
+            0.34,
+            0.34
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            40,
+            28.799999999999997,
+            16.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble droit 1",
+        "Transform3d": {
+          "translation": [
+            9,
+            4.0,
+            3
+          ],
+          "scale": [
+            5,
+            8,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.3,
+            0.3,
+            0.32,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 1.1",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            1.9,
+            0.3999999999999999
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 1.2",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            4.3,
+            3.0
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            0.5,
+            0.9,
+            1.9
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 1.3",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            1.9,
+            5.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            0.5,
+            0.9,
+            1.9
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble droit 2",
+        "Transform3d": {
+          "translation": [
+            9,
+            3.0,
+            -6
+          ],
+          "scale": [
+            5,
+            6,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.35,
+            0.2,
+            0.15,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 2.1",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            1.9,
+            -8.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            0.5,
+            0.9,
+            1.9
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 2.2",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            4.3,
+            -6.0
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 2.3",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            1.9,
+            -3.3999999999999995
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            1.8,
+            1.7,
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble droit 3",
+        "Transform3d": {
+          "translation": [
+            9,
+            6.0,
+            -15
+          ],
+          "scale": [
+            5,
+            12,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.3,
+            0.3,
+            0.32,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 3.1",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            1.9,
+            -17.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            2.4,
+            1.6,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 3.2",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            4.3,
+            -15.000000000000002
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            0.5,
+            0.9,
+            1.9
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 3.3",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            1.9,
+            -12.400000000000002
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            0.5,
+            0.9,
+            1.9
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "immeuble droit 4",
+        "Transform3d": {
+          "translation": [
+            9,
+            5.0,
+            -24
+          ],
+          "scale": [
+            5,
+            10,
+            8.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.42,
+            0.38,
+            0.3,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "fenêtre droit 4.1",
+        "Transform3d": {
+          "translation": [
+            6.48,
+            1.9,
+            -26.6
+          ],
+          "scale": [
+            0.06,
+            1.3,
+            1.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.4,
+          "emissive": [
+            0.5,
+            0.9,
+            1.9
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mât droit 1",
+        "Transform3d": {
+          "translation": [
+            3.8,
+            2.1,
+            -3.5
+          ],
+          "scale": [
+            0.12,
+            4.0,
+            0.12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.15,
+            0.15,
+            0.16,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "globe droit 1",
+        "Transform3d": {
+          "translation": [
+            3.8,
+            4.3,
+            -3.5
+          ],
+          "scale": [
+            0.34,
+            0.34,
+            0.34
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            40,
+            28.799999999999997,
+            16.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mât droit 2",
+        "Transform3d": {
+          "translation": [
+            3.8,
+            2.1,
+            -12.5
+          ],
+          "scale": [
+            0.12,
+            4.0,
+            0.12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.15,
+            0.15,
+            0.16,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "globe droit 2",
+        "Transform3d": {
+          "translation": [
+            3.8,
+            4.3,
+            -12.5
+          ],
+          "scale": [
+            0.34,
+            0.34,
+            0.34
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            40,
+            28.799999999999997,
+            16.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mât droit 3",
+        "Transform3d": {
+          "translation": [
+            3.8,
+            2.1,
+            -21.5
+          ],
+          "scale": [
+            0.12,
+            4.0,
+            0.12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.15,
+            0.15,
+            0.16,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "globe droit 3",
+        "Transform3d": {
+          "translation": [
+            3.8,
+            4.3,
+            -21.5
+          ],
+          "scale": [
+            0.34,
+            0.34,
+            0.34
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            40,
+            28.799999999999997,
+            16.8
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "enseigne",
+        "Transform3d": {
+          "translation": [
+            -6.4,
+            3.2,
+            -3.5
+          ],
+          "scale": [
+            0.1,
+            0.7,
+            3.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            6.0,
+            0.4,
+            1.6
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "voiture, caisse",
+        "Transform3d": {
+          "translation": [
+            1.7,
+            0.55,
+            -5
+          ],
+          "scale": [
+            1.8,
+            0.7,
+            4.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.5,
+            0.03,
+            0.03,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.2
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "voiture, habitacle",
+        "Transform3d": {
+          "translation": [
+            1.7,
+            1.15,
+            -4.8
+          ],
+          "scale": [
+            1.5,
+            0.55,
+            2.1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.02,
+            0.02,
+            0.03,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.08
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu arrière gauche",
+        "Transform3d": {
+          "translation": [
+            1.05,
+            0.65,
+            -2.88
+          ],
+          "scale": [
+            0.35,
+            0.15,
+            0.04
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            8,
+            0.2,
+            0.1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu arrière droit",
+        "Transform3d": {
+          "translation": [
+            2.35,
+            0.65,
+            -2.88
+          ],
+          "scale": [
+            0.35,
+            0.15,
+            0.04
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0,
+            0,
+            0,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8,
+          "emissive": [
+            8,
+            0.2,
+            0.1
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "lampe de chantier",
+        "Transform3d": {
+          "translation": [
+            -2.2,
+            1.2,
+            -8
+          ]
+        },
+        "PointLight": {
+          "color": [
+            1,
+            0.85,
+            0.6
+          ],
+          "intensity": 14,
+          "range": 25,
+          "shadows": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            -0.6,
+            1.7,
+            6.5
+          ]
+        },
+        "Camera3d": {
+          "fov": 58,
+          "target": [
+            0.2,
+            1.6,
+            -8
+          ]
+        }
+      }
+    }
+  ]
+}

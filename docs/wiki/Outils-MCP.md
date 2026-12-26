@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 825 outils, en 76 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -221,22 +221,16 @@ Elle est produite à partir du moteur : 825 outils, en 76 groupes. La colonne «
 | `collab_join` | scenes | Rejoint la session d'édition à plusieurs de `address` (ex. 192.168.1.20:7979) avec son `token` |
 | `collab_leave` | scenes | Quitte la session d'édition à plusieurs (l'hôte la ferme pour tous) |
 | `collab_status` | read | État de la session d'édition à plusieurs : hôte ou invité, adresse, jeton (hôte), éditeurs présents (nom, humain/IA, entité sélectionnée, nombre de modifications) |
-| `team_answer` | scenes | Répond `text` à qui demande la place de ta réservation `id` : elle reste à toi |
-| `team_ask_place` | scenes | Demande la place à qui tient la réservation `id`, avec un message `text` |
 | `team_connect` | read | Ouvre la fenêtre « Serveur d'équipe » de l'éditeur, remplie avec `link` : le lien d'invitation reçu, ou l'adresse du serveur (ex. 51.15.1.2:8443) |
 | `team_history` | read | Versions du projet partagé, la plus récente d'abord : numéro, date (secondes Unix), auteur, IA ou non, message, nom, fichiers changés |
 | `team_install_command` | read | Commande qui installe un serveur d'équipe sur un serveur Linux |
-| `team_note` | scenes | Écrit dans « Qui fait quoi » ce que tu es en train de faire (`text`, 200 caractères au plus), pour les collègues et leurs IA |
 | `team_project_create` | scenes | Crée un projet partagé sur le serveur d'équipe : `name`, `description` |
 | `team_project_open` | scenes | Ouvre dans l'éditeur le projet `project` (identifiant ou nom, voir team_status) du serveur d'équipe |
 | `team_project_send` | scenes | Partage le projet ouvert avec l'équipe, en deux temps |
-| `team_release` | scenes | Libère la réservation `id`, ou toutes celles de cette IA sans `id` |
-| `team_reserve` | scenes | Réserve une partie du projet partagé avant d'y travailler : les autres personnes et leurs IA n'y touchent plus |
 | `team_restore` | scenes | Remet le projet partagé, ou seulement les fichiers `paths`, comme à la version `version`, pour toute l'équipe |
 | `team_status` | read | Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun |
 | `team_sync` | scenes | Échange tout de suite les changements enregistrés du projet ouvert avec l'équipe (sinon : toutes les 15 s) |
 | `team_version_name` | scenes | Donne le nom `name` à la version `version` du projet partagé, pour la retrouver (ex. « Démo du lundi ») |
-| `team_work` | read | « Qui fait quoi » dans le projet partagé : `people` (personnes et IA, scène ouverte, note), `holds` (réservations : quoi, par qui, note, jusqu'à quand sans activité, demandes de place, réponse) et `this_editor` (scène modifiée en direct, derniers changements refusés) |
 
 ## Communauté
 
@@ -423,6 +417,7 @@ Elle est produite à partir du moteur : 825 outils, en 76 groupes. La colonne «
 | `pause` | run | Met la simulation en pause |
 | `run` | run | Lance la simulation (logique à pas fixe, scripts) |
 | `screenshot` | read | Capture d'écran PNG de la scène |
+| `set_view_quality` | read | Qualité de l'image dans l'éditeur, sur cet ordinateur seulement : `scene` pour la vue où l'on se promène et construit, `play` pour l'essai (Jouer, Jouer à plusieurs) |
 | `sim_lod_config` | run | LOD de simulation : lit ou change les réglages (sans argument : lecture) |
 | `step` | run | En pause : exécute exactement `n` ticks logiques (défaut 1, max 10000) puis rend la main |
 | `stop` | run | Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur |

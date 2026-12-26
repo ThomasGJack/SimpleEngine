@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "terrain",
+        "Sprite": {
+          "image": "@white",
+          "size": [17.4, 9.4],
+          "color": [0.008, 0.009, 0.012, 1.0]
+        },
+        "Transform": {
+          "translation": [0.0, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "ligne_centrale",
+        "Sprite": {
+          "image": "@white",
+          "size": [0.08, 9.0],
+          "color": [0.04, 0.045, 0.055, 1.0]
+        },
+        "Transform": {
+          "translation": [0.0, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur_haut",
+        "Sprite": {
+          "image": "@white",
+          "size": [17.4, 0.2],
+          "color": [0.6, 0.62, 0.66, 1.0]
+        },
+        "Transform": {
+          "translation": [0.0, 4.6],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur_bas",
+        "Sprite": {
+          "image": "@white",
+          "size": [17.4, 0.2],
+          "color": [0.6, 0.62, 0.66, 1.0]
+        },
+        "Transform": {
+          "translation": [0.0, -4.6],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "paddle": true,
+          "up": "w",
+          "down": "s",
+          "speed": 9,
+          "limit": 3.6
+        },
+        "Name": "raquette_gauche",
+        "Script": {
+          "path": "paddle.luau"
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [0.3, 1.8],
+          "color": [0.48, 0.85, 0.56, 1.0]
+        },
+        "Transform": {
+          "translation": [-7.5, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "paddle": true,
+          "up": "arrowup",
+          "down": "arrowdown",
+          "speed": 9,
+          "limit": 3.6
+        },
+        "Name": "raquette_droite",
+        "Script": {
+          "path": "paddle.luau"
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [0.3, 1.8],
+          "color": [0.95, 0.76, 0.31, 1.0]
+        },
+        "Transform": {
+          "translation": [7.5, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "vx": 6,
+          "vy": 2.5
+        },
+        "Name": "balle",
+        "Script": {
+          "path": "ball.luau"
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [0.3, 0.3],
+          "color": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Transform": {
+          "translation": [0.0, 0.0],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "score_left": 0,
+          "score_right": 0
+        },
+        "Name": "score",
+        "Transform": {
+          "translation": [0.0, 3.9],
+          "rotation": 0.0,
+          "scale": [1.0, 1.0]
+        }
+      }
+    }
+  ]
+}

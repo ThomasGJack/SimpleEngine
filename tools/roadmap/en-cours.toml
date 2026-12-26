@@ -44,7 +44,7 @@ reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
 
 [189]
 etat = "cours"
-reste = "Vitesse atteinte (dix coureurs habillés sous 2 ms). La peau traverse encore l'arrière du short pendant quelques images de course."
+reste = "Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms."
 
 [191]
 etat = "mesure"
@@ -73,3 +73,7 @@ reste = "Mesurer cent cordes actives et le pont de 200 m."
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
+
+[220]
+etat = "mesure"
+reste = "Mesurer une capture 4K pendant une partie."

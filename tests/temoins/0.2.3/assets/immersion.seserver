@@ -1,0 +1,17 @@
+# Démonstration VR (phase 84) : un joueur en casque et un joueur PC autour d'une table.
+# cargo run --release -p server -- --config assets/immersion.seserver
+# casque : cargo run --release -p client -- --connect 127.0.0.1:5000 --name Vera --vr
+# PC     : cargo run --release -p client -- --connect 127.0.0.1:5000 --name Paul
+version = 1
+name = "Immersion SimpleEngine"
+bind = "0.0.0.0"
+port = 5000
+slots = 16
+tick_rate = 20.0
+scene = "scenes/immersion.sescene"
+player_speed = 3.0
+# Dans le plan au sol (X, −Z).
+spawn = [0.0, 0.0]
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
