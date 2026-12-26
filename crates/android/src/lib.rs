@@ -13,6 +13,8 @@ use winit::platform::android::activity::AndroidApp;
 // SAFETY : `android_main` n'est définie qu'ici, avec la signature qu'attend android-activity.
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
+    let window = app.clone();
+    app.run_on_java_main_thread(Box::new(move || hide_system_bars(&window)));
     let failed = match client::app::run_android(app.clone(), gyro::source(app.clone()), move || {
         is_destroyed(&app)
     }) {
@@ -56,4 +58,79 @@ fn is_destroyed(app: &AndroidApp) -> bool {
         },
     );
     answer.unwrap_or(false)
+}
+
+/// Cache l'heure et les boutons du système, qui prenaient une bande de l'écran. Un glissement
+/// depuis le bord les remontre un instant. Appelé sur le fil Java principal, seul à toucher la
+/// fenêtre.
+fn hide_system_bars(app: &AndroidApp) {
+    /// `WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`.
+    const SHOWN_BY_SWIPE: i32 = 2;
+    /// Avant Android 11 : `SYSTEM_UI_FLAG_IMMERSIVE_STICKY`, `FULLSCREEN`, `HIDE_NAVIGATION` et
+    /// les mises en page qui vont avec.
+    const IMMERSIVE: i32 = 0x1706;
+    let activity: jni::sys::jobject = app.activity_as_ptr().cast();
+    // SAFETY : comme dans `is_destroyed`.
+    let done = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.attach_current_thread(
+        |env| -> jni::errors::Result<()> {
+            let activity = unsafe { env.as_cast_raw::<jni::objects::JObject>(&activity)? };
+            let window = env
+                .call_method(
+                    &*activity,
+                    jni::jni_str!("getWindow"),
+                    jni::jni_sig!("()Landroid/view/Window;"),
+                    &[],
+                )?
+                .l()?;
+            if AndroidApp::sdk_version() < 30 {
+                let view = env
+                    .call_method(
+                        &window,
+                        jni::jni_str!("getDecorView"),
+                        jni::jni_sig!("()Landroid/view/View;"),
+                        &[],
+                    )?
+                    .l()?;
+                env.call_method(
+                    &view,
+                    jni::jni_str!("setSystemUiVisibility"),
+                    jni::jni_sig!("(I)V"),
+                    &[IMMERSIVE.into()],
+                )?;
+                return Ok(());
+            }
+            let bars = env
+                .call_static_method(
+                    jni::jni_str!("android/view/WindowInsets$Type"),
+                    jni::jni_str!("systemBars"),
+                    jni::jni_sig!("()I"),
+                    &[],
+                )?
+                .i()?;
+            let controller = env
+                .call_method(
+                    &window,
+                    jni::jni_str!("getInsetsController"),
+                    jni::jni_sig!("()Landroid/view/WindowInsetsController;"),
+                    &[],
+                )?
+                .l()?;
+            env.call_method(
+                &controller,
+                jni::jni_str!("setSystemBarsBehavior"),
+                jni::jni_sig!("(I)V"),
+                &[SHOWN_BY_SWIPE.into()],
+            )?;
+            env.call_method(
+                &controller,
+                jni::jni_str!("hide"),
+                jni::jni_sig!("(I)V"),
+                &[bars.into()],
+            )?;
+            Ok(())
+        },
+    );
+    if let Err(err) = done {
+        eprintln!("barres du système toujours affichées : {err}");
+    }
 }

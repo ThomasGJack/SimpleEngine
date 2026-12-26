@@ -137,6 +137,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Les jeux 3D se chargent sur téléphone.** Ils se fermaient après une minute, faute de mémoire : le moteur préparait d'avance tous ses shaders, sur tous les cœurs à la fois. Il ne prépare plus que ceux de la scène, deux à la fois. Au même essai sur PC, le chargement passe de 59 à 13 secondes et de 3,6 à 1,1 Go.
+- **Un jeu Android occupe tout l'écran.** Les boutons du système restaient affichés au bord ; un glissement depuis le bord les remontre un instant.
 - **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
 - **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.
 - **Le brouillard revient au sol.** Depuis l'air des montagnes, brume et brouillard ne cachaient plus rien de ce que l'on voit en regardant vers le bas : une forêt à 400 m restait nette par temps de brouillard.
