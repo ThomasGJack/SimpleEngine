@@ -46,12 +46,14 @@ mod rope_view;
 // Le tableau de fidélité (phase 192) reste hors des jeux distribués.
 #[cfg(feature = "mcp")]
 pub mod fidelity;
+pub mod fps_view;
 pub mod frame_blend;
 mod frame_gap;
 pub mod game;
 pub mod game_io;
 pub mod game_ui;
 pub mod gpu_recovery;
+pub mod grain_view;
 mod ground_view;
 pub mod hud;
 pub mod key_labels;
@@ -59,11 +61,14 @@ pub mod keys;
 pub mod lamp_view;
 pub mod light_meter;
 mod liquid_view;
+pub mod loose_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 mod part_labels;
 mod photo_camera;
 pub mod plants_view;
+pub mod soil_bench_view;
+pub mod soil_live;
 mod study_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 mod loading;

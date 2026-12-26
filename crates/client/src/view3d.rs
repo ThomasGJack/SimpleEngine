@@ -1224,6 +1224,8 @@ pub struct Scene3d {
     pub flags: Vec<crate::flag_view::Flag>,
     /// Instant affiché (s), celui du vent et des tissus.
     pub instant: f64,
+    /// Part du tick en cours déjà passée, de 0 à 1.
+    pub alpha: f32,
     /// Révision de la liste des modèles (voir [`crate::model_cache`]).
     pub(crate) revision: u64,
 }
@@ -1491,6 +1493,15 @@ impl Scene3d {
     ) {
         self.simulate_garments(world, gpu, renderer, look.capture);
         self.simulate_clothes(world, gpu, renderer, &look);
+        let eye = self.camera.as_ref().map_or(Vec3::ZERO, |c| c.position);
+        let instances = &mut self.instances;
+        let clock = (self.instant, self.alpha);
+        let from = (eye, self.origin);
+        crate::loose_view::draw(world, gpu, renderer, from, clock, look.capture, instances);
+        let now = (self.instant, self.origin);
+        crate::soil_bench_view::draw(world, gpu, renderer, now, look.capture, instances);
+        self.entities
+            .resize(self.instances.len(), Entity::PLACEHOLDER);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
         if known.is_none() && self.flags.is_empty() {
             return;
@@ -2067,6 +2078,7 @@ where
         wind_map: None,
         flags: Vec::new(),
         instant: 0.0,
+        alpha,
         revision: 0,
     };
     let step = world

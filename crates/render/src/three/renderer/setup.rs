@@ -599,6 +599,7 @@ impl Renderer3d {
             instance_capacity,
             models: Vec::new(),
             crowd: None,
+            grains: None,
             rt,
             rt_used: false,
             rt_stats: RayTracingStats::default(),
@@ -615,6 +616,7 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             patient: false,
+            fit_light_now: false,
             hlod_scratch: Vec::new(),
             nature,
             clouds,
@@ -811,6 +813,9 @@ impl Renderer3d {
         }
         if let Some(crowd) = &self.crowd {
             crowd.plan(&mut jobs);
+        }
+        if let Some(grains) = &self.grains {
+            grains.plan(&mut jobs);
         }
         self.rain.plan(&mut jobs);
         self.background.run(jobs, hurry);
@@ -1099,7 +1104,7 @@ impl Renderer3d {
         }
         let (effects, volumes) = (&mut self.effects, &mut self.volumes);
         let (massive, maille) = (&mut self.massive, &mut self.maille);
-        let crowd = &mut self.crowd;
+        let (crowd, grains) = (&mut self.crowd, &mut self.grains);
         both(
             || {
                 both(
@@ -1116,6 +1121,9 @@ impl Renderer3d {
                             || {
                                 if let Some(crowd) = crowd {
                                     crowd.ensure_samples(device, samples);
+                                }
+                                if let Some(grains) = grains {
+                                    grains.ensure_samples(device, samples);
                                 }
                             },
                         )

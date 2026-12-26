@@ -128,11 +128,12 @@ impl GpuContext {
             .limits()
             .max_storage_buffers_per_shader_stage
             .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
-        // Phase 189 : un groupe de calcul garde une pièce de tissu entière dans sa mémoire.
+        // Phase 189 : un groupe de calcul garde une pièce de tissu entière dans sa mémoire ;
+        // phase 176 : une fenêtre de grains en occupe 16 Ko.
         base_limits.max_compute_workgroup_storage_size = adapter
             .limits()
             .max_compute_workgroup_storage_size
-            .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 15);
+            .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 16);
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
@@ -168,6 +169,12 @@ impl GpuContext {
     pub fn adapter_summary(&self) -> String {
         let info = self.adapter.get_info();
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+    }
+
+    /// Nom de la carte ou de la puce graphique.
+    #[must_use]
+    pub fn adapter_name(&self) -> String {
+        self.adapter.get_info().name
     }
 
     /// `true` si le processeur dessine à la place d'une carte graphique.

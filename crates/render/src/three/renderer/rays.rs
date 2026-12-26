@@ -6,6 +6,7 @@ use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
     GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
 };
+use crate::three::reference::fitted::Fit;
 
 /// Images entre deux calculs du ciel vu dans les reflets, quand il change.
 const SKY_REFRESH: u32 = 16;
@@ -531,7 +532,8 @@ impl Renderer3d {
             && self.massive.is_empty()
     }
 
-    /// Phase 121 : éclairage complet par rayons, posé dans l'image de la scène.
+    /// Phase 121 : éclairage complet par rayons, posé dans l'image de la scène. `None` : rien n'a
+    /// été éclairé ; sinon, vrai si le programme était taillé pour la scène (phase 173).
     pub(super) fn run_path_light(
         &mut self,
         gpu: &GpuContext,
@@ -540,14 +542,12 @@ impl Renderer3d {
         f: &RtFrame,
         steady_view_proj: Mat4,
         capture: bool,
-    ) -> bool {
-        let Some(rt) = self.rt.as_mut() else {
-            return false;
-        };
+    ) -> Option<bool> {
+        let rt = self.rt.as_mut()?;
         let (Some(reference), Some(tlas), Some(g)) =
             (rt.reference.as_mut(), rt.tracer.tlas(), self.post.gbuffer())
         else {
-            return false;
+            return None;
         };
         let motion = &self.post.motion;
         let velocity = self
@@ -572,10 +572,17 @@ impl Renderer3d {
             cached: rts.path_cache,
             reuse: rts.path_reuse,
             guided: rts.path_guided,
+            aimed: rts.path_aimed,
+            fit: match (rts.path_fitted && !capture, self.patient) {
+                (true, false) => Fit::WhenReady,
+                (true, true) if self.fit_light_now => Fit::Now,
+                _ => Fit::No,
+            },
             still: capture,
             steady_view_proj,
         };
-        light.run(
+        let mut jobs = Vec::new();
+        let fitted = light.run(
             gpu,
             (encoder, &mut self.timer),
             (tlas, reference),
@@ -583,16 +590,20 @@ impl Renderer3d {
             velocity,
             f,
             &request,
+            &mut jobs,
         );
+        if !jobs.is_empty() {
+            self.spare.run(jobs, false);
+        }
         let (Some(attachments), Some(targets), Some(light)) = (
             self.scene_attachments(None, true),
             self.post.targets.as_ref(),
             self.rt.as_ref().and_then(|rt| rt.light.as_ref()),
         ) else {
-            return false;
+            return None;
         };
         light.compose(gpu, encoder, &attachments, &targets.depth, rts.denoise);
-        true
+        Some(fitted)
     }
 
     /// Phase 104 : ce que le ray tracing a fait à cette image, et les replis utilisés.
@@ -647,6 +658,7 @@ impl Renderer3d {
             bounce_light: hybrid.is_some_and(|h| h.bounce.is_some()),
             // Noté par `draw_frame`, qui sait si l'éclairage a été posé.
             path_lighting: false,
+            path_fitted: false,
             path_tracing: path,
             denoise: (hybrid.is_some() || path) && rts.denoise,
             trace_size: match (hybrid, path) {

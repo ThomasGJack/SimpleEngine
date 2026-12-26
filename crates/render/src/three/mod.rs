@@ -40,6 +40,7 @@ mod floors;
 mod frozen;
 mod furniture;
 mod gltf_material;
+pub mod grains;
 mod hair_model;
 mod hlod;
 mod ies;

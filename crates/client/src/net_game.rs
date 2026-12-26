@@ -814,6 +814,8 @@ pub struct NetSession {
     destruction: se_destruction::DestructionReceiver,
     /// Phase 161 : lacs, cuves et eau qui coule du serveur.
     water: se_liquid::stream::FlowReceiver,
+    /// Sables, neiges et boues (phase 176).
+    loose: se_grains::stream::GroundReceiver,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
@@ -1013,6 +1015,7 @@ impl NetSession {
             vehicles: se_vehicle::VehicleClient::new(),
             destruction: se_destruction::DestructionReceiver::default(),
             water: se_liquid::stream::FlowReceiver::default(),
+            loose: se_grains::stream::GroundReceiver::default(),
             actions: se_action::ActionClient::new(),
         })
     }
@@ -1248,6 +1251,7 @@ impl NetSession {
             eprintln!("{} : refusé, {reason}", refusal.action.name());
         }
         se_terrain::terrain_solids_system(&mut self.engine.world);
+        self.loose.update(&mut self.net, &mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
         se_wind::refresh_field(&mut self.engine.world);
         self.scripts

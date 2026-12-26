@@ -619,6 +619,11 @@ impl Renderer3d {
         if strands {
             self.light_strands(&mut pass, rt_group);
         }
+        if let Some(grains) = &self.grains {
+            let material = |look: ModelId| self.models.get(look.0 as usize)?.materials.first();
+            let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
+            grains.draw(&mut pass, scene, material, msaa);
+        }
         if frame.sky.is_some() {
             let lights = (
                 &self.lights_buffer,

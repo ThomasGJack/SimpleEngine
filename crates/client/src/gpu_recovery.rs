@@ -211,6 +211,12 @@ pub(crate) fn forget_in_world(world: &mut World) {
     if let Some(mut people) = world.get_non_send_mut::<crate::people_view::PeopleSystem>() {
         people.gpu_lost();
     }
+    if let Some(mut view) = world.get_non_send_mut::<crate::loose_view::LooseView>() {
+        view.gpu_lost();
+    }
+    if let Some(mut view) = world.get_non_send_mut::<crate::soil_bench_view::SoilBenchView>() {
+        view.gpu_lost();
+    }
     if let Some(mut flags) = world.get_non_send_mut::<crate::flag_view::FlagSystem>() {
         flags.gpu_lost();
     }

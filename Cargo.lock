@@ -1028,6 +1028,7 @@ dependencies = [
  "se_fidelity",
  "se_gameplay",
  "se_gas",
+ "se_grains",
  "se_heat",
  "se_i18n",
  "se_input",
@@ -1785,6 +1786,7 @@ dependencies = [
  "se_fidelity",
  "se_gameplay",
  "se_gas",
+ "se_grains",
  "se_heat",
  "se_input",
  "se_liquid",
@@ -6022,6 +6024,7 @@ dependencies = [
  "se_destruction",
  "se_detail",
  "se_ecs",
+ "se_grains",
  "se_liquid",
  "se_living",
  "se_matter",
@@ -6115,6 +6118,22 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_grains"
+version = "0.2.2"
+dependencies = [
+ "base64 0.22.1",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_net",
+ "se_physics",
+ "serde",
+ "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -6297,6 +6316,7 @@ dependencies = [
  "se_gameplay",
  "se_gas",
  "se_gen",
+ "se_grains",
  "se_heat",
  "se_i18n",
  "se_input",
@@ -6665,6 +6685,7 @@ dependencies = [
  "se_ecs",
  "se_electric",
  "se_gas",
+ "se_grains",
  "se_heat",
  "se_i18n",
  "se_liquid",
@@ -6905,6 +6926,7 @@ dependencies = [
  "se_detail",
  "se_ecs",
  "se_gas",
+ "se_grains",
  "se_liquid",
  "se_matter",
  "se_net",
@@ -7198,6 +7220,7 @@ dependencies = [
  "se_electric",
  "se_gameplay",
  "se_gas",
+ "se_grains",
  "se_heat",
  "se_input",
  "se_liquid",

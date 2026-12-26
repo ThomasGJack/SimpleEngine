@@ -479,6 +479,10 @@ overrides!(
         path_reuse: bool,
         /// Sources proches et puissantes tirées en priorité.
         path_guided: bool,
+        /// Rebonds tirés aussi vers la lumière déjà trouvée.
+        path_aimed: bool,
+        /// Programme de l'éclairage taillé pour ce que montre la scène.
+        path_fitted: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).

@@ -9,6 +9,7 @@ members = [
     "crates/destruction",
     "crates/detail",
     "crates/liquid",
+    "crates/grains",
     "crates/space",
     "crates/wind",
     "crates/loading",
@@ -190,6 +191,7 @@ se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_detail = { path = "crates/detail" }
+se_grains = { path = "crates/grains" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
@@ -401,6 +403,10 @@ opt-level = 2
 [profile.dev.package.se_terrain]
 opt-level = 2
 
+# Phase 176 : des dizaines de milliers de grains, des centaines de pas par seconde simulée.
+[profile.dev.package.se_grains]
+opt-level = 3
+
 # Phase 160 : équilibre des bâtiments (grand système linéaire à chaque rupture).
 [profile.dev.package.se_destruction]
 opt-level = 2
@@ -473,6 +479,12 @@ opt-level = 2
 
 # Jeux de voiture (phase 171) : maillage du terrain, textures et essais du circuit.
 [profile.dev.package.se_race]
+opt-level = 2
+
+# Le rendu prépare chaque modèle au processeur (champs de distance, amas, rayons de référence) :
+# sans optimisation, la première image d'une région de 4 km² prenait plus de six minutes dans les
+# tests et l'éditeur en debug. Le compiler demande 20 s de plus.
+[profile.dev.package.se_render]
 opt-level = 2
 
 # Phase 143 : en debug, ce crate écrit une ligne par mot japonais ou chinois mesuré (« No
