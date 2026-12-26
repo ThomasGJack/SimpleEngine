@@ -14,7 +14,7 @@ use crate::three::pipelines::{ComputePipeline, Job, Later};
 pub(crate) struct Features(u32);
 
 /// Noms dans `trace.wgsl`, dans l'ordre des bits.
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "MOVING",
     "SUN",
     "LAMPS",
@@ -27,6 +27,7 @@ const NAMES: [&str; 13] = [
     "COATS",
     "PATTERNS",
     "SNOW",
+    "AIMS",
     "METER",
 ];
 
@@ -51,8 +52,10 @@ impl Features {
     /// Motifs procéduraux (rouille, rayures…).
     pub(crate) const PATTERNS: Self = Self(1 << 10);
     pub(crate) const SNOW: Self = Self(1 << 11);
+    /// Rebonds qui visent la lumière déjà trouvée (`path_aimed`).
+    pub(crate) const AIMS: Self = Self(1 << 12);
     /// Luxmètre : jamais utile à l'image d'un jeu.
-    const METER: Self = Self(1 << 12);
+    const METER: Self = Self(1 << 13);
 
     /// Programme de référence.
     pub(crate) const ALL: Self = Self((1 << NAMES.len()) - 1);

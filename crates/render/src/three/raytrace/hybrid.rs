@@ -1227,6 +1227,7 @@ impl HybridTracer {
             cached: false,
             reuse: None,
             guided: false,
+            aimed: false,
             lens: req.lens,
         });
         self.path_max = req.max_samples.max(1);

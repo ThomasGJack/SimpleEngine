@@ -220,6 +220,8 @@ pub(crate) struct TraceRequest {
     pub reuse: Option<Reuse>,
     /// Phase 151 : sources proches et puissantes tirées en priorité (`cs_light` seulement).
     pub guided: bool,
+    /// Phase 186 : rebonds tirés aussi vers la lumière déjà trouvée (`cs_light`, avec `cached`).
+    pub aimed: bool,
     /// Phase 210 : objectif réel (`cs_trace` seulement).
     pub lens: Option<ThinLens>,
 }
@@ -944,6 +946,7 @@ impl ReferenceTracer {
         let mut fitted = None;
         if let (Some(scene), None) = (&self.scene, request.reuse) {
             let mut needed = scene.features;
+            needed.note(Features::AIMS, request.cached && request.aimed);
             needed.note(Features::MOVING, tlas.any_moving);
             fitted = match fit {
                 Fit::No => None,
@@ -995,7 +998,7 @@ impl ReferenceTracer {
         params.misc[1] = f32::from(u8::from(request.stratified));
         params.misc[2] = f32::from(u8::from(spread));
         // Phase 186 : 2 si les rebonds visent aussi la lumière déjà trouvée.
-        let kept = u8::from(request.cached) * (1 + u8::from(request.guided));
+        let kept = u8::from(request.cached) * (1 + u8::from(request.aimed));
         params.cache = [f32::from(kept), CACHE_CELL, 0.0, 0.0];
         if request.guided {
             [params.cache[2], params.cache[3]] = scene.trees;

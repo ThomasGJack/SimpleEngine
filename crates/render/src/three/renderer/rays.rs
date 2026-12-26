@@ -572,6 +572,7 @@ impl Renderer3d {
             cached: rts.path_cache,
             reuse: rts.path_reuse,
             guided: rts.path_guided,
+            aimed: rts.path_aimed,
             fit: match (rts.path_fitted && !capture, self.patient) {
                 (true, false) => Fit::WhenReady,
                 (true, true) if self.fit_light_now => Fit::Now,
