@@ -4,3 +4,4 @@
 pub mod decimate;
 pub mod paint;
 pub mod unwrap;
+pub mod mesh;

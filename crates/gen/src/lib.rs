@@ -31,7 +31,7 @@ mod texture;
 
 pub use asset::{
     GENERATED_MANIFEST_VERSION, GeneratedFile, GeneratedManifest, GeneratedModel, LodFile,
-    MANIFEST_FILE, ModelRequest, check_name, generate_model_files, generate_model_from_image,
+    MANIFEST_FILE, ModelRequest, PhotoOrigin, check_name, generate_model_files, generate_model_from_image,
     save_generated_file,
 };
 pub use audio::{

@@ -128,27 +128,31 @@ id = "plaster"
 name = "plâtre"
 texts = ["an object made of white plaster"]
 
-# --- Genres d'objets. `hollow` : récipient ouvert. `fill` : part du volume visible qui est de la
+# --- Genres d'objets. `made_of` : matières courantes, préférées en cas de doute. `hollow` : récipient ouvert. `fill` : part du volume visible qui est de la
 # matière (une boîte est presque vide). `size` : taille courante du plus grand côté, en mètres,
 # proposée quand aucune mesure n'est donnée. `cased` : creux et fermé, il pèse le poids de sa paroi si
 # sa matière a une épaisseur `wall`. `doors` : a souvent des portes ou des tiroirs.
 [[kind]]
 id = "chaise"
+made_of = ["wood_european_beech", "wood_scots_pine", "polypropylene"]
 texts = ["a photo of a chair", "a photo of an armchair"]
 fill = 1.0
 size = 0.9
 [[kind]]
 id = "canapé"
+made_of = ["cotton_curtain", "leather"]
 texts = ["a photo of a sofa"]
 fill = 0.25
 size = 2.0
 [[kind]]
 id = "table"
+made_of = ["wood_english_oak", "wood_scots_pine", "mdf"]
 texts = ["a photo of a table", "a photo of a desk"]
 fill = 1.0
 size = 1.4
 [[kind]]
 id = "tabouret"
+made_of = ["wood_european_beech", "wood_scots_pine"]
 texts = ["a photo of a stool"]
 fill = 1.0
 size = 0.5
@@ -159,6 +163,7 @@ fill = 0.3
 size = 2.0
 [[kind]]
 id = "meuble de rangement"
+made_of = ["mdf", "wood_scots_pine"]
 texts = ["a photo of a cabinet with doors", "a photo of a chest of drawers", "a photo of a bookshelf"]
 fill = 0.25
 size = 1.2
@@ -171,41 +176,48 @@ fill = 0.2
 size = 0.45
 [[kind]]
 id = "tasse"
+made_of = ["ceramic_tile"]
 texts = ["a photo of a mug", "a photo of a cup"]
 fill = 1.0
 size = 0.11
 hollow = true
 [[kind]]
 id = "bol"
+made_of = ["ceramic_tile"]
 texts = ["a photo of a bowl"]
 fill = 1.0
 size = 0.16
 hollow = true
 [[kind]]
 id = "assiette"
+made_of = ["ceramic_tile"]
 texts = ["a photo of a plate"]
 fill = 1.0
 size = 0.26
 [[kind]]
 id = "pot de fleurs"
+made_of = ["clay_tile", "ceramic_tile"]
 texts = ["a photo of an empty flower pot", "a photo of a planter"]
 fill = 1.0
 size = 0.2
 hollow = true
 [[kind]]
 id = "vase"
+made_of = ["ceramic_tile", "glass"]
 texts = ["a photo of a vase"]
 fill = 1.0
 size = 0.25
 hollow = true
 [[kind]]
 id = "panier"
+made_of = ["bamboo", "polypropylene"]
 texts = ["a photo of an empty basket", "a photo of a bucket"]
 fill = 1.0
 size = 0.35
 hollow = true
 [[kind]]
 id = "casserole"
+made_of = ["stainless_steel_304", "cast_iron", "aluminium_alloy"]
 texts = ["a photo of a cooking pot", "a photo of a frying pan"]
 fill = 1.0
 size = 0.35
@@ -218,83 +230,98 @@ fill = 0.3
 size = 0.24
 [[kind]]
 id = "bouteille"
+made_of = ["glass", "polypropylene"]
 cased = true
 texts = ["a photo of a bottle", "a photo of a jar"]
 fill = 0.9
 size = 0.28
 [[kind]]
 id = "boîte"
+made_of = ["paperboard"]
 texts = ["a photo of a cardboard box", "a photo of a product box", "a photo of a board game box"]
 fill = 0.3
 size = 0.3
 [[kind]]
 id = "caisse"
+made_of = ["wood_scots_pine"]
 texts = ["a photo of a wooden crate", "a photo of a chest"]
 fill = 0.25
 size = 0.5
 doors = true
 [[kind]]
 id = "livre"
+made_of = ["paper"]
 texts = ["a photo of a book"]
 fill = 1.0
 size = 0.24
 [[kind]]
 id = "chaussure"
+made_of = ["leather", "cotton_curtain"]
 texts = ["a photo of a shoe", "a photo of a sneaker", "a photo of a boot", "a photo of a sandal"]
 fill = 0.45
 size = 0.29
 hollow = true
 [[kind]]
 id = "chapeau"
+made_of = ["cotton_curtain", "felt"]
 texts = ["a photo of a hat"]
 fill = 1.0
 size = 0.3
 hollow = true
 [[kind]]
 id = "vêtement"
+made_of = ["cotton_curtain"]
 texts = ["a photo of folded clothes", "a photo of a glove", "a photo of a towel"]
 fill = 0.4
 size = 0.35
 [[kind]]
 id = "sac"
+made_of = ["cotton_curtain", "leather"]
 texts = ["a photo of a bag", "a photo of a backpack", "a photo of a lunch bag"]
 fill = 0.15
 size = 0.4
 [[kind]]
 id = "peluche"
+made_of = ["felt"]
 texts = ["a photo of a plush toy", "a photo of a teddy bear"]
 fill = 0.3
 size = 0.3
 [[kind]]
 id = "figurine"
+made_of = ["polypropylene"]
 cased = true
 texts = ["a photo of a figurine", "a photo of a toy dinosaur", "a photo of an action figure"]
 fill = 0.8
 size = 0.15
 [[kind]]
 id = "jouet"
+made_of = ["polypropylene", "wood_european_beech"]
 cased = true
 texts = ["a photo of a toy", "a photo of a toy car", "a photo of a wooden toy"]
 fill = 0.7
 size = 0.2
 [[kind]]
 id = "ballon"
+made_of = ["rubber"]
 cased = true
 texts = ["a photo of a ball"]
 fill = 0.08
 size = 0.22
 [[kind]]
 id = "outil"
+made_of = ["steel", "polypropylene", "stainless_steel_304"]
 texts = ["a photo of a hand tool", "a photo of a hammer", "a photo of a kitchen utensil"]
 fill = 0.9
 size = 0.25
 [[kind]]
 id = "arme blanche"
+made_of = ["steel", "stainless_steel_304"]
 texts = ["a photo of a sword", "a photo of a knife"]
 fill = 1.0
 size = 0.5
 [[kind]]
 id = "appareil"
+made_of = ["abs"]
 cased = true
 texts = ["a photo of an electronic device", "a photo of a game console", "a photo of a computer keyboard", "a photo of a circuit board"]
 fill = 0.5
@@ -306,6 +333,7 @@ fill = 0.2
 size = 0.9
 [[kind]]
 id = "véhicule"
+made_of = ["steel"]
 texts = ["a photo of a real car", "a photo of a bicycle", "a photo of a motorcycle"]
 fill = 0.15
 size = 3.0
@@ -326,16 +354,19 @@ fill = 0.8
 size = 0.2
 [[kind]]
 id = "pierre"
+made_of = ["granite"]
 texts = ["a photo of a rock"]
 fill = 1.0
 size = 0.3
 [[kind]]
 id = "statue"
+made_of = ["plaster", "marble"]
 texts = ["a photo of a statue"]
 fill = 0.9
 size = 0.4
 [[kind]]
 id = "cartouche"
+made_of = ["paperboard"]
 texts = ["a photo of an ink cartridge box", "a photo of a coffee capsule box"]
 fill = 0.4
 size = 0.15

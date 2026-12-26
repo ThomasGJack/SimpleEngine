@@ -1,6 +1,6 @@
 //! La feuille A4 sur une seule photo : la séparer de l'objet, et en tirer la taille réelle.
 
-use glam::{DVec2, DVec3, Vec3};
+use glam::{DVec2, DVec3};
 
 use crate::Picture;
 use crate::geom::{Camera, convex_hull};
@@ -73,73 +73,104 @@ fn corners(mut hull: Vec<DVec2>) -> Option<[DVec2; 4]> {
     hull.try_into().ok()
 }
 
-/// La feuille est claire, sans couleur, et à quatre côtés droits.
-fn sheet(p: &Picture, label: &[u32], id: u32) -> Option<[DVec2; 4]> {
-    let w = p.size[0] as usize;
-    let mut points = Vec::new();
-    let mut sum = Vec3::ZERO;
-    let mut count = 0usize;
-    for y in 0..p.size[1] as usize {
-        let row = &label[y * w..(y + 1) * w];
-        let (Some(a), Some(b)) = (row.iter().position(|v| *v == id), row.iter().rposition(|v| *v == id))
-        else {
-            continue;
-        };
-        for x in [a, b + 1] {
-            points.push(DVec2::new(x as f64, y as f64));
-            points.push(DVec2::new(x as f64, y as f64 + 1.0));
-        }
-        for x in (a..=b).filter(|x| row[*x] == id) {
-            let c = &p.data[(y * w + x) * 3..][..3];
-            sum += Vec3::new(f32::from(c[0]), f32::from(c[1]), f32::from(c[2]));
-            count += 1;
-        }
+/// Coins de la feuille : une plage claire et sans couleur, à quatre côtés droits, entière sur la
+/// photo. L'objet peut en cacher un bout, pas un coin.
+fn sheet(p: &Picture, mask: &[u8]) -> Option<([DVec2; 4], Vec<u8>)> {
+    let (w, h) = (p.size[0] as usize, p.size[1] as usize);
+    let light: Vec<u8> = p
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|c| {
+            let (low, high) = (c.iter().min(), c.iter().max());
+            // Une ampoule jaunit le papier, sans le colorer franchement.
+            match (low, high) {
+                (Some(l), Some(h)) if f32::from(*l) > 0.75 * f32::from(*h) => *h,
+                _ => 0,
+            }
+        })
+        .collect();
+    let mut count = [0usize; 256];
+    for c in p.data.as_chunks::<3>().0 {
+        count[usize::from(*c.iter().max().unwrap_or(&0))] += 1;
     }
-    let mean = sum / count.max(1) as f32;
-    // Une ampoule jaunit le papier, sans le colorer franchement.
-    if mean.max_element() < 110.0 || mean.min_element() < 0.6 * mean.max_element() {
+    let mut left = w * h / 200;
+    let peak = (0..256).rev().find(|v| {
+        left = left.saturating_sub(count[*v]);
+        left == 0
+    })?;
+    if peak < 110 {
         return None;
     }
-    let four = corners(convex_hull(&points))?;
-    let full = count as f64 / area(&four).max(1.0);
-    (full > 0.94).then_some(four)
+    let bright: Vec<u8> =
+        light.iter().map(|v| if usize::from(*v) * 100 > peak * 60 { 255 } else { 0 }).collect();
+    let (label, areas) = pieces(&bright, w);
+    let mut order: Vec<usize> = (1..areas.len()).filter(|i| areas[*i] > w * h / 200).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(areas[*i]));
+    order.into_iter().take(4).find_map(|id| {
+        let mut points = Vec::new();
+        for y in 0..h {
+            let row = &label[y * w..(y + 1) * w];
+            let own = |v: &u32| *v as usize == id;
+            let (Some(a), Some(b)) = (row.iter().position(own), row.iter().rposition(own)) else {
+                continue;
+            };
+            // Coupée par le bord de la photo, ses vrais coins sont ailleurs.
+            if a == 0 || b + 1 == w || y == 0 || y + 1 == h {
+                return None;
+            }
+            for x in [a, b + 1] {
+                points.push(DVec2::new(x as f64, y as f64));
+                points.push(DVec2::new(x as f64, y as f64 + 1.0));
+            }
+        }
+        let four = corners(convex_hull(&points))?;
+        let inside = |x: usize, y: usize| {
+            let q = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
+            let side = |i: usize| (four[(i + 1) % 4] - four[i]).perp_dot(q - four[i]) > 0.0;
+            (0..4).all(side) || (0..4).all(|i| !side(i))
+        };
+        let (mut own, mut hidden) = (0usize, 0usize);
+        for i in 0..w * h {
+            if label[i] as usize == id {
+                own += 1;
+            } else if mask[i] > 127 && inside(i % w, i / w) {
+                hidden += 1;
+            }
+        }
+        let whole = area(&four);
+        ((own + hidden) as f64 > 0.95 * whole && own as f64 > 0.6 * whole).then(|| {
+            (four, label.iter().map(|l| if *l as usize == id { 255 } else { 0 }).collect())
+        })
+    })
 }
 
 /// Ne garde que l'objet dans un détourage : la feuille et les petits morceaux à part s'en vont.
 /// Rend aussi les coins de la feuille, s'il y en a une.
 #[must_use]
 pub fn alone(p: &Picture, mask: &[u8]) -> (Vec<u8>, Option<[DVec2; 4]>) {
-    let (label, areas) = pieces(mask, p.size[0] as usize);
-    let small = mask.len() / 500;
+    let total = |m: &[u8]| m.iter().filter(|v| **v > 127).count();
+    let mut mask = mask.to_vec();
     let mut found = None;
-    let mut best = (0, 0);
-    let big = areas.iter().filter(|a| **a > small).count();
-    for (id, a) in areas.iter().enumerate().skip(1).filter(|(_, a)| **a > small) {
+    if let Some((four, paper)) = sheet(p, &mask) {
+        let rest: Vec<u8> =
+            mask.iter().zip(&paper).map(|(m, s)| if *s > 0 { 0 } else { *m }).collect();
         // Seul sur la photo, un livre blanc est l'objet, pas la feuille.
-        if big > 1 && found.is_none() {
-            found = sheet(p, &label, id as u32);
-            if found.is_some() {
-                continue;
-            }
-        }
-        if *a > best.1 {
-            best = (id, *a);
+        if total(&rest) > mask.len() / 500 {
+            (mask, found) = (rest, Some(four));
         }
     }
-    if best.1 == 0 {
-        return (mask.to_vec(), None);
-    }
-    let keep = best.0 as u32;
-    let mut only: Vec<u8> = mask.iter().zip(&label).map(|(m, l)| if *l == keep { *m } else { 0 }).collect();
-    // Les morceaux proches en taille sont aussi l'objet (chaise coupée par un barreau), sauf la feuille.
-    if found.is_none() {
-        for (o, (m, l)) in only.iter_mut().zip(mask.iter().zip(&label)) {
-            if areas[*l as usize] * 20 > best.1 {
-                *o = *m;
-            }
+    let (label, areas) = pieces(&mask, p.size[0] as usize);
+    let best = areas.iter().copied().max().unwrap_or(0);
+    // Les morceaux proches en taille sont aussi l'objet : une chaise coupée par un barreau. Le
+    // liseré que laisse la feuille, lui, s'en va.
+    for (m, l) in mask.iter_mut().zip(&label) {
+        if *m > 127 && areas[*l as usize] * 12 < best {
+            *m = 0;
         }
     }
-    (only, found)
+    (mask, found)
 }
 
 /// Plan de la table vu par l'appareil, en mètres : normale et distance (`n · p = d`).

@@ -6490,6 +6490,7 @@ dependencies = [
  "se_mods",
  "se_nav",
  "se_patine",
+ "se_photo",
  "se_physics",
  "se_pixel",
  "se_platform",

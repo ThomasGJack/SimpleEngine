@@ -11,6 +11,9 @@ const DIM: usize = 768;
 /// Échelle des ressemblances de SigLIP 2 (`logit_scale` du modèle publié).
 const SCALE: f32 = 112.67;
 
+/// Combien de fois plus probable est une matière courante pour le genre d'objet reconnu.
+const USED: f32 = 8.0;
+
 /// Une matière proposée.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Matter {
@@ -42,6 +45,9 @@ pub struct Kind {
     /// Le plus souvent creux et fermé : son poids suit l'épaisseur de sa matière.
     #[serde(default)]
     pub cased: bool,
+    /// Matières courantes de ce genre d'objet.
+    #[serde(default)]
+    pub made_of: Vec<String>,
     texts: Vec<String>,
 }
 
@@ -146,8 +152,17 @@ impl Knowledge {
             all
         }
         let b = &self.book;
-        let matters = sorted(&b.material, group(b.material.iter().map(|m| m.texts.len()).collect()));
-        let kinds = sorted(&b.kind, group(b.kind.iter().map(|m| m.texts.len()).collect()));
+        let mut matter = group(b.material.iter().map(|m| m.texts.len()).collect());
+        let kind = group(b.kind.iter().map(|m| m.texts.len()).collect());
+        // Le genre d'objet départage deux matières qui se ressemblent en photo.
+        for (p, m) in matter.iter_mut().zip(&b.material) {
+            let used = b.kind.iter().zip(&kind).filter(|(k, _)| k.made_of.contains(&m.id));
+            *p *= 1.0 + (USED - 1.0) * used.map(|(_, q)| q).sum::<f32>();
+        }
+        let sum: f32 = matter.iter().sum();
+        matter.iter_mut().for_each(|p| *p /= sum);
+        let matters = sorted(&b.material, matter);
+        let kinds = sorted(&b.kind, kind);
         let risk = group(b.warning.iter().map(|m| m.texts.len()).collect());
         let warnings = b
             .warning
@@ -182,6 +197,9 @@ mod tests {
         let library = se_matter::Library::builtin().unwrap();
         for m in k.matters() {
             library.material(&m.id).unwrap();
+        }
+        for (kind, m) in k.book.kind.iter().flat_map(|o| o.made_of.iter().map(move |m| (o, m))) {
+            assert!(k.matters().iter().any(|o| o.id == *m), "{} : {m}", kind.id);
         }
         for w in k.words.as_chunks::<DIM>().0 {
             let n: f32 = w.iter().map(|v| v * v).sum();

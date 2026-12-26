@@ -62,7 +62,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "generate_model_from_image",
-            description: "Image PNG (chemin relatif aux assets) → modèle 3D .glb extrudé, couleurs ramenées à la palette du guide de style.",
+            description: "Image PNG (chemin relatif aux assets) → modèle 3D .glb extrudé, couleurs ramenées à la palette du guide de style : pour un dessin ou un logo. Pour un objet réel photographié, photo_object.",
             schema: object(
                 json!({ "image": { "type": "string" }, "name": name, "confirm": confirm }),
                 &["image", "name"],
@@ -135,7 +135,7 @@ pub fn defs() -> Vec<ToolDef> {
     ]
 }
 
-fn style(assets: &Path) -> Result<StyleGuide, String> {
+pub(crate) fn style(assets: &Path) -> Result<StyleGuide, String> {
     let path = assets.join(STYLE_FILE);
     if path.exists() {
         StyleGuide::load(&path).map_err(|e| e.to_string())
