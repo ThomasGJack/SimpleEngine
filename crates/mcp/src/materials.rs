@@ -135,7 +135,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "write_shader",
-            description: "Écrit un shader de surface WGSL (`path` relatif aux assets, extension .wgsl) après vérification. Un Material3d avec `\"shader\": path` l'utilise ; il est relu à chaud. Écraser un fichier existant demande `confirm: true`. Annulable.",
+            description: "Écrit un shader de surface WGSL (`path` relatif aux assets, extension .wgsl) après vérification. Pour l'eau, la pluie, la neige, le ciel ou une matière, le moteur a déjà mieux : lire tech_guide d'abord. Un Material3d avec `\"shader\": path` l'utilise ; il est relu à chaud. Écraser un fichier existant demande `confirm: true`. Annulable.",
             schema: object(
                 json!({
                     "path": { "type": "string" },

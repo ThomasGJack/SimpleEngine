@@ -31,6 +31,20 @@ Parle normalement. L'assistant cherche lui-même les bons outils avec `find_tool
 
 La [liste des outils](Outils-MCP) donne tous les noms, classés par sujet.
 
+## Elle connaît les technologies du moteur
+
+Demande « un ciel réaliste » et l'IA n'écrit pas un ciel à elle : sa recherche lui montre d'abord la fiche du sujet, qu'elle ouvre avec `tech_guide`. Une fiche dit :
+
+- quelle technologie du moteur utiliser, et ce qu'il ne faut pas recoder ;
+- une suite d'appels prête à jouer ;
+- les réglages réalistes, comme les lumens d'une ampoule ou la hauteur des vagues ;
+- le coût mesuré et la machine de la mesure, ou ce qui n'a pas encore été mesuré ;
+- comment alléger et comment vérifier le résultat.
+
+Il y a dix-neuf fiches : ciel, pluie, eau, lumière, voiture, engins, foule, PNJ, personnage, nature, ville, feu, destruction, matière, tissu, son, caméra, 2D et performance.
+
+C'est un conseil, pas une barrière : une IA peut l'ignorer. Si elle se met à écrire un shader de ciel ou une conduite de voiture, dis-lui « lis d'abord `tech_guide` ».
+
 ## Bien travailler avec elle
 
 **Demande une chose à la fois.** « Ajoute un double saut » donne un résultat facile à juger. « Fais un jeu complet comme mon préféré » en donne un que tu ne sauras pas corriger.
