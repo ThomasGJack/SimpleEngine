@@ -655,6 +655,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 
 | `bounds` | `crates/mcp/src/bounds.rs` | `check_bounds` | Vérifie les nombres des arguments contre les `minimum` / `maximum` du schéma de l'outil, avant tout appel (serveur compris) |
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
+| `tech` | `crates/mcp/src/tech.rs`, `tech/guides.rs` | `TECH_GUIDES`, `TechGuide`, `TechStep`, `TechCost`, `guides_for` | Fiches des technologies par grand sujet (quoi utiliser, recette, réglages réalistes, coûts) : outil `tech_guide`, signalées par `find_tools`. **Ajouter ou corriger une fiche** : `tech/guides.rs`, puis `cargo test -p se_mcp --test tech` (outils, arguments, coûts retrouvés dans la documentation) et `cargo test -p editor --test fiches` (chaque recette jouée) |
 | `play` | `crates/mcp/src/play.rs` | `MAX_PLAY_TICKS`, `MAX_VIDEO_FRAMES` ; (interne) `defs`, `call_play` | Phase 43 : l'IA voit et joue — `view_from` (vues `top` / `character`, 2D et 3D), `record_video` (GIF + planche PNG), `read_ui` (composants `UiLabel`), `observe` (entités autour, distance, direction), `press_action` (tient des actions d'`input.toml` N ticks), `playtest_report` (rapport Markdown + erreurs relevées automatiquement) |
 | `flow_tools` | `crates/mcp/src/flow_tools.rs` | (interne) `defs`, `call_flow` | Phase 44 : `explain_script` (l'IA écrit le déroulé d'un script en français, validé contre le code, lié au journal IA, annulable) et `get_script_flow` (déroulé + étapes en cours pendant le jeu) |
 | `components` | `crates/mcp/src/components.rs` | `starting_value(nom)`, `ENGINE_COMPONENTS` | Outil `describe_component` : rôle, champs et valeur de départ d'un composant ; sert aussi au menu « Ajouter un composant » de l'éditeur |
@@ -1705,6 +1706,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `bot_goto` (serveur) | `crates/server/src/mcp.rs` | 43 |
 | `describe_component` | `crates/mcp/src/components.rs` | |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
+| `tech_guide` | `crates/mcp/src/tech.rs` | |
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
 | `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`, `proc_graph_run` (groupe « génération procédurale » ; graphe de zone `semis/<zone>.seproc` rejoué à chaque appel, un undo, aperçu PNG, points de vue suggérés) | `crates/mcp/src/proc.rs` | 82 |
 | `patine_from_text`, `patine_import`, `patine_nodes`, `patine_read`, `patine_edit`, `patine_apply`, `patine_preview`, `patine_export` (groupe « matières (Patine) ») | `crates/mcp/src/patine.rs` | Phase 172 : créer, poser, régler et modifier une matière ; un seul undo par appel, aperçu PNG |

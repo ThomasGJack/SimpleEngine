@@ -66,8 +66,11 @@ fn engine_timeout(tool: &str) -> Duration {
 }
 
 pub(crate) const INSTRUCTIONS: &str = "SimpleEngine : moteur de jeu 2D et 3D. Pour un nouveau jeu : list_project_templates puis \
-create_project (dans l'éditeur), ou create_scene pour partir d'une scène vide. Il y a plus de 600 outils : \
-décris à find_tools ce que tu veux faire (« ajouter un ennemi », « musique ») pour trouver le bon. describe_component \
+create_project (dans l'éditeur), ou create_scene pour partir d'une scène vide. Il y a des centaines d'outils : \
+décris à find_tools ce que tu veux faire (« ajouter un ennemi », « musique ») pour trouver le bon. Le moteur a déjà ses \
+technologies pour le ciel, la pluie, l'eau, la lumière, les voitures, les foules, les personnages, la nature, le feu, la \
+destruction, les matières, le son… : avant de coder un effet ou un système toi-même, lis tech_guide (recette, réglages \
+réalistes, coût mesuré), et n'écris un script ou un shader que pour ce que le moteur ne fait pas. describe_component \
 donne les composants et leurs champs, script_api l'API des scripts Luau. Repère Y vers le haut, 1 unité = 1 mètre. \
 Les entités ont un ID stable ; les composants de base sont Name (texte), Transform \
 ({translation: [x, y], rotation, scale: [sx, sy]}), Sprite ({image, size: [w, h], color: [r, g, b, a]}) \

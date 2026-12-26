@@ -3254,3 +3254,13 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 **Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
 
 **Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.
+
+## Fiches des technologies pour les IA — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où l'IA les trouve | `find_tools` place la fiche du sujet avant ses outils ; la consigne de connexion n'en dit qu'une phrase | Une IA cherche avant d'agir. Une longue consigne serait lue à chaque connexion, même pour un jeu qui n'a ni ciel ni eau |
+| Contenu d'une fiche | Quoi utiliser, une recette d'appels, les réglages réalistes, le coût, comment alléger, ce qu'il ne faut pas recoder | Une liste d'outils dit ce qui existe, pas par quoi commencer |
+| Coûts | Chacun porte sa machine et cite le document du dépôt d'où il vient ; sans mesure, la fiche le dit | Un chiffre inventé serait répété par toutes les IA. Si la mesure change dans le document, un test demande de corriger la fiche |
+| Recettes | Jouées telles quelles dans l'éditeur par un test | Un exemple faux est pire que pas d'exemple |
+| Obliger l'IA | Non : elle peut toujours écrire son script ou son shader | Un jeu peut vouloir un ciel que le moteur ne fait pas |
