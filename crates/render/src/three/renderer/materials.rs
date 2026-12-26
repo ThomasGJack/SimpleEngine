@@ -207,7 +207,8 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
     ];
     let composed = composed.replacen("//#clouds", &sky.join("\n"), 1);
     if ray_traced {
-        format!(
+        use crate::three::raytrace::essai;
+        let text = format!(
             "enable wgpu_ray_query;\n{}",
             composed.replacen(
                 "//#raytrace",
@@ -218,7 +219,24 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
                 ),
                 1
             )
-        )
+        );
+        let mut text = text;
+        if essai("court") {
+            text = text.replace(
+                "light_past(origin, d, 2000.0)",
+                "light_past(origin, d, 0.01)",
+            );
+        }
+        if essai("lampes0") {
+            text = text.replace("let lamp = lamp_shape(shape);\n    let origin", "if shape < 1000u { return vec3<f32>(-1.0); }\n    let lamp = lamp_shape(shape);\n    let origin");
+        }
+        if essai("lampe_avant") {
+            text = text.replace(
+                "return lamp_past(origin, d, t_max);",
+                "return lamp_past_avant(origin, d, t_max);",
+            );
+        }
+        text
     } else {
         composed.replacen(
             "//#raytrace",

@@ -238,7 +238,7 @@ fn read_hit(h: RayIntersection) -> RayHit {
         return out;
     }
     out.found = true;
-    out.instance = h.instance_custom_data;
+    out.instance = h.instance_custom_data + h.geometry_index;
     out.triangle = h.primitive_index;
     out.barycentrics = h.barycentrics;
     out.t = h.t;

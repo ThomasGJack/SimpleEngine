@@ -113,7 +113,7 @@ fn trace_static(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     out.t = h.t;
     // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
     //#hit_normal
-    out.material = materials[h.instance_custom_data];
+    out.material = materials[h.instance_custom_data + h.geometry_index];
     return out;
 }
 
@@ -131,7 +131,7 @@ fn trace_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     out.t = h.t;
     // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
     //#hit_normal
-    out.material = materials[h.instance_custom_data];
+    out.material = materials[h.instance_custom_data + h.geometry_index];
     return out;
 }
 

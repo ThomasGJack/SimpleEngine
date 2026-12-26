@@ -1,7 +1,8 @@
 //! Phase 24 : ray tracing matériel (GPU qui annoncent `EXPERIMENTAL_RAY_QUERY`).
 //!
-//! - une BLAS (structure d'accélération de géométrie) par maillage statique, construite au
-//!   chargement du modèle ;
+//! - une BLAS (structure d'accélération de géométrie) pour tous les maillages opaques d'un modèle
+//!   statique, et une par maillage de verre, construites au chargement du modèle. Une BLAS par
+//!   maillage faisait fouiller à chaque rayon les 45 morceaux superposés d'un village ;
 //! - deux TLAS : le décor immobile, refaite seulement quand il change, et les modèles qui
 //!   bougent, refaite à chaque image ; chaque rayon interroge les deux, l'image est la même
 //!   qu'avec une seule ;
@@ -34,17 +35,18 @@ pub(crate) use light::{LightFilters, LightRequest, PathLight};
 use super::keyed::KeyMap;
 use super::renderer::parallel::par_chunks;
 
-/// BLAS d'un maillage et la description de sa géométrie.
+/// BLAS d'un ou plusieurs maillages d'un modèle, qui font une seule instance.
 struct MeshBlas {
     blas: wgpu::Blas,
-    size: wgpu::BlasTriangleGeometrySizeDescriptor,
+    /// Maillages, dans l'ordre des géométries, et la description de chacun.
+    parts: Vec<(usize, wgpu::BlasTriangleGeometrySizeDescriptor)>,
     built: bool,
     /// Un carré HLOD refait garde son identifiant et sa position, mais plus sa géométrie : ce
     /// numéro, propre à chaque maillage ajouté, entre dans l'empreinte des instances.
     version: u64,
 }
 
-/// Matériau moyen d'un objet, lu au point touché par un rayon (`instance_custom_data`).
+/// Matériau moyen d'un objet, lu au point touché par un rayon (`instance_custom_data` + `geometry_index`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct HitMaterial {
@@ -75,7 +77,7 @@ pub(crate) struct TraceInstance {
 
 impl TraceInstance {
     /// Ce qu'il faut garder de l'instance pour la suivre d'une image à l'autre. `rank` : rang de
-    /// l'objet, pour le retrouver ; `version` : voir [`RayTracer::mesh_version`].
+    /// l'objet, pour le retrouver ; `version` : voir [`RayTracer::group`].
     pub fn key(&self, rank: u32, merged: bool, version: u64) -> TraceKey {
         TraceKey {
             hash: instance_hash(self) ^ version.wrapping_mul(0x9E37_79B9_7F4A_7C15),
@@ -95,11 +97,20 @@ pub(crate) struct TraceKey {
     /// Empreinte de l'instance et de la version de son maillage.
     pub hash: u64,
     pub model: u32,
+    /// Premier maillage de sa BLAS.
     pub mesh: u32,
     /// Rang de l'objet dans la liste d'où il vient.
     pub rank: u32,
     /// Carré de décor lointain fusionné (HLOD).
     pub merged: bool,
+}
+
+impl TraceKey {
+    /// La même, qui change aussi avec `other`, un autre maillage de la même BLAS.
+    pub fn with(self, other: &Self) -> Self {
+        let hash = (self.hash.rotate_left(5) ^ other.hash).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        Self { hash, ..self }
+    }
 }
 
 /// [`TraceInstance::source`] d'un objet qui ne vient pas de la liste dessinée.
@@ -110,6 +121,11 @@ const MASK_OPAQUE: u8 = 0x01;
 const MASK_LAMP: u8 = 0x20;
 const MASK_TRANSPARENT: u8 = 0x02;
 
+/// ESSAI : vrai si `SE_ESSAI` contient `mot`.
+pub(crate) fn essai(mot: &str) -> bool {
+    std::env::var("SE_ESSAI").is_ok_and(|v| v.split(',').any(|m| m == mot))
+}
+
 /// Lumière qui traverse les objets transparents, sur les ombres et les reflets ray tracés.
 pub(crate) const TRANSMISSION_WGSL: &str = include_str!("transmission.wgsl");
 
@@ -117,10 +133,15 @@ pub(crate) const TRANSMISSION_WGSL: &str = include_str!("transmission.wgsl");
 pub(crate) struct RayTracer {
     /// Sommets du triangle touché lisibles (path tracing).
     pub vertex_return: bool,
+    device: wgpu::Device,
+    /// BLAS, par modèle et premier maillage.
     blas: HashMap<(u32, usize), MeshBlas>,
+    /// Premier maillage de la BLAS où est chaque maillage.
+    first_of: HashMap<(u32, usize), usize>,
     still: Structure,
     moving: Structure,
-    /// Un [`HitMaterial`] par instance (`instance_custom_data`) : décor, puis objets mobiles.
+    /// Un [`HitMaterial`] par maillage de chaque instance (`instance_custom_data` +
+    /// `geometry_index`) : décor, puis objets mobiles.
     materials: Vec<HitMaterial>,
     material_buffer: Option<wgpu::Buffer>,
     /// Objets des TLAS, dans l'ordre de leurs numéros (phase 149, path tracing et ultra seulement).
@@ -137,7 +158,10 @@ pub(crate) struct RayTracer {
 struct Structure {
     tlas: Option<(wgpu::Tlas, u32)>,
     hash: Option<u64>,
+    /// Instances.
     count: u32,
+    /// Matériaux de ces instances.
+    materials: u32,
     rebuilds: u64,
 }
 
@@ -205,7 +229,7 @@ impl Sides {
         let still = &self.still;
         let sides: Vec<bool> = par_chunks(instances, |part, _| {
             part.iter()
-                .map(|i| !still.contains_key(&i.hash))
+                .map(|i| !essai("fixe") && !still.contains_key(&i.hash))
                 .collect::<Vec<bool>>()
         })
         .concat();
@@ -345,10 +369,12 @@ fn rows_3x4(m: Mat4) -> [f32; 12] {
 }
 
 impl RayTracer {
-    pub fn new(vertex_return: bool) -> Self {
+    pub fn new(device: wgpu::Device, vertex_return: bool) -> Self {
         Self {
             vertex_return,
+            device,
             blas: HashMap::new(),
+            first_of: HashMap::new(),
             still: Structure::default(),
             moving: Structure::default(),
             materials: Vec::new(),
@@ -368,64 +394,104 @@ impl RayTracer {
         flags
     }
 
-    /// Prépare la BLAS d'un maillage (construite à la prochaine [`Self::build`]).
-    pub fn add_mesh(
+    /// Remplace les maillages du modèle `model` : (n°, sommets, indices). Leur BLAS est construite à
+    /// la prochaine [`Self::build`]. Un rayon ne fouille une BLAS qu'une fois : les maillages
+    /// traversés de la même façon (tous opaques) sont à donner ensemble dans `groups`.
+    pub fn set_meshes(&mut self, model: u32, groups: &[Vec<(usize, u32, u32)>]) {
+        self.blas.retain(|key, _| key.0 != model);
+        self.first_of.retain(|key, _| key.0 != model);
+        for group in groups {
+            let parts = group
+                .iter()
+                .map(|(mesh, vertex_count, index_count)| {
+                    let size = wgpu::BlasTriangleGeometrySizeDescriptor {
+                        vertex_format: wgpu::VertexFormat::Float32x3,
+                        vertex_count: *vertex_count,
+                        index_format: Some(wgpu::IndexFormat::Uint32),
+                        index_count: Some(*index_count),
+                        flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE
+                            | wgpu::AccelerationStructureGeometryFlags::NO_DUPLICATE_ANY_HIT_INVOCATION,
+                    };
+                    (*mesh, size)
+                })
+                .collect();
+            self.add_group(model, parts);
+        }
+    }
+
+    fn add_group(
         &mut self,
-        device: &wgpu::Device,
-        key: (u32, usize),
-        vertex_count: u32,
-        index_count: u32,
+        model: u32,
+        parts: Vec<(usize, wgpu::BlasTriangleGeometrySizeDescriptor)>,
     ) {
-        let size = wgpu::BlasTriangleGeometrySizeDescriptor {
-            vertex_format: wgpu::VertexFormat::Float32x3,
-            vertex_count,
-            index_format: Some(wgpu::IndexFormat::Uint32),
-            index_count: Some(index_count),
-            flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE
-                | wgpu::AccelerationStructureGeometryFlags::NO_DUPLICATE_ANY_HIT_INVOCATION,
+        let Some(&(first, _)) = parts.first() else {
+            return;
         };
-        let blas = device.create_blas(
+        let blas = self.device.create_blas(
             &wgpu::CreateBlasDescriptor {
                 label: Some("se_render.blas"),
                 flags: self.flags(),
                 update_mode: wgpu::AccelerationStructureUpdateMode::Build,
             },
             wgpu::BlasGeometrySizeDescriptors::Triangles {
-                descriptors: vec![size.clone()],
+                descriptors: parts.iter().map(|(_, size)| size.clone()).collect(),
             },
         );
         self.meshes_added += 1;
-        self.blas.insert(
-            key,
-            MeshBlas {
-                blas,
-                size,
-                built: false,
-                version: self.meshes_added,
-            },
-        );
+        for (mesh, _) in &parts {
+            self.first_of.insert((model, *mesh), first);
+        }
+        let group = MeshBlas {
+            blas,
+            parts,
+            built: false,
+            version: self.meshes_added,
+        };
+        self.blas.insert((model, first), group);
     }
 
-    /// Oublie la BLAS d'un maillage retiré.
+    /// Oublie un maillage retiré.
     pub fn remove_mesh(&mut self, key: (u32, usize)) {
+        self.alone(key);
         self.blas.remove(&key);
+        self.first_of.remove(&key);
     }
 
     /// Les sommets d'un maillage ont changé (phase 119) : sa BLAS est à refaire.
     pub fn mesh_changed(&mut self, key: (u32, usize)) {
+        self.alone(key);
         if let Some(mesh) = self.blas.get_mut(&key) {
             mesh.built = false;
         }
     }
 
-    /// Vrai si le maillage a une BLAS.
-    pub fn has_mesh(&self, key: (u32, usize)) -> bool {
-        self.blas.contains_key(&key)
+    /// Donne sa propre BLAS à un maillage qui change : les autres du modèle ne sont pas refaits
+    /// avec lui à chaque fois.
+    fn alone(&mut self, key: (u32, usize)) {
+        let Some(&first) = self.first_of.get(&key) else {
+            return;
+        };
+        let group = (key.0, first);
+        if self.blas.get(&group).is_none_or(|b| b.parts.len() < 2) {
+            return;
+        }
+        if let Some(blas) = self.blas.remove(&group) {
+            let (own, others) = blas.parts.into_iter().partition(|(m, _)| *m == key.1);
+            self.add_group(key.0, own);
+            self.add_group(key.0, others);
+        }
     }
 
-    /// Version du maillage, différente à chaque ajout ou remplacement ; `None` sans BLAS.
-    pub fn mesh_version(&self, key: (u32, usize)) -> Option<u64> {
-        self.blas.get(&key).map(|b| b.version)
+    /// Vrai si le maillage a une BLAS.
+    pub fn has_mesh(&self, key: (u32, usize)) -> bool {
+        self.first_of.contains_key(&key)
+    }
+
+    /// Maillages de la BLAS dont `key` est le premier, et sa version, différente à chaque ajout ou
+    /// remplacement ; `None` pour les autres maillages.
+    pub fn group(&self, key: (u32, usize)) -> Option<(impl Iterator<Item = usize> + '_, u64)> {
+        let blas = self.blas.get(&key)?;
+        Some((blas.parts.iter().map(|(mesh, _)| *mesh), blas.version))
     }
 
     /// Image isolée : tous les objets rejoignent le décor. Des faces superposées sont départagées
@@ -436,7 +502,7 @@ impl RayTracer {
 
     /// Construit les BLAS en attente et la TLAS des `instances`.
     /// `buffers(model, mesh)` donne (sommets, indices) d'un maillage ; `stride` = taille
-    /// d'un sommet (la position est en tête). `full` : l'instance complète d'une clé.
+    /// d'un sommet (la position est en tête). `full` : l'instance complète d'un maillage d'une clé.
     /// `keep_placed` : remplit [`Self::placed`].
     pub fn build<'a>(
         &mut self,
@@ -444,7 +510,7 @@ impl RayTracer {
         encoder: &mut wgpu::CommandEncoder,
         instances: &[TraceKey],
         (full, buffers): (
-            impl Fn(&TraceKey) -> Option<TraceInstance>,
+            impl Fn(&TraceKey, usize) -> Option<TraceInstance>,
             impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
         ),
         stride: u64,
@@ -460,7 +526,12 @@ impl RayTracer {
         if keep_placed {
             for side in [false, true] {
                 let of_side = instances.iter().zip(&sides).filter(|(_, s)| **s == side);
-                self.placed.extend(of_side.filter_map(|(i, _)| full(i)));
+                for (key, _) in of_side {
+                    if let Some(group) = self.blas.get(&(key.model, key.mesh as usize)) {
+                        let parts = group.parts.iter();
+                        self.placed.extend(parts.filter_map(|(m, _)| full(key, *m)));
+                    }
+                }
             }
         }
         let rebuild_still = self.still.hash != Some(keys[0]);
@@ -475,9 +546,11 @@ impl RayTracer {
             (&mut self.moving, rebuild_moving, keys[1], true),
         ];
         let mut first = 0u32;
+        self.instance_count = 0;
         for (part, rebuild, key, moving) in parts {
             if !rebuild {
-                first += part.count;
+                first += part.materials;
+                self.instance_count += part.count;
                 continue;
             }
             self.materials.truncate(first as usize);
@@ -511,13 +584,20 @@ impl RayTracer {
                 let Some(mesh) = self.blas.get(&(inst.model, inst.mesh as usize)) else {
                     continue;
                 };
-                let Some(inst) = full(inst) else {
+                let row = self.materials.len();
+                let mut kind = None;
+                for (part, _) in &mesh.parts {
+                    let whole = full(inst, *part);
+                    self.materials.extend(whole.as_ref().map(|w| w.material));
+                    kind = kind.or(whole);
+                }
+                let Some(inst) = kind else {
                     continue;
                 };
                 tlas[n as usize] = Some(wgpu::TlasInstance::new(
                     &mesh.blas,
                     rows_3x4(inst.transform),
-                    first + n,
+                    row as u32,
                     if inst.lamp {
                         MASK_LAMP
                     } else if inst.through {
@@ -526,20 +606,20 @@ impl RayTracer {
                         MASK_OPAQUE
                     },
                 ));
-                self.materials.push(inst.material);
                 n += 1;
             }
             part.count = n;
+            part.materials = self.materials.len() as u32 - first;
             part.hash = Some(key);
             part.rebuilds += 1;
-            first += n;
+            first += part.materials;
+            self.instance_count += n;
         }
-        self.instance_count = first;
         // Les matériaux des objets mobiles suivent ceux du décor : le début inchangé reste sur le GPU.
         let mut changed = if rebuild_still {
             0
         } else {
-            self.still.count as usize
+            self.still.materials as usize
         };
         let size = std::mem::size_of::<HitMaterial>();
         let room = self
@@ -569,13 +649,10 @@ impl RayTracer {
             if mesh.built {
                 continue;
             }
-            let Some((vertices, indices)) = buffers(key.0, key.1) else {
-                continue;
-            };
-            pending.push((
-                &mesh.blas,
-                vec![wgpu::BlasTriangleGeometry {
-                    size: &mesh.size,
+            let geometry = |(part, size)| {
+                let (vertices, indices) = buffers(key.0, part)?;
+                Some(wgpu::BlasTriangleGeometry {
+                    size,
                     vertex_buffer: vertices,
                     first_vertex: 0,
                     vertex_stride: stride,
@@ -583,8 +660,13 @@ impl RayTracer {
                     first_index: Some(0),
                     transform_buffer: None,
                     transform_buffer_offset: None,
-                }],
-            ));
+                })
+            };
+            let parts = mesh.parts.iter().map(|(part, size)| (*part, size));
+            let Some(parts) = parts.map(geometry).collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            pending.push((&mesh.blas, parts));
             keys.push(*key);
         }
         let entries: Vec<wgpu::BlasBuildEntry<'_>> = pending
