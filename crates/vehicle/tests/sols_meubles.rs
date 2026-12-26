@@ -159,3 +159,28 @@ fn a_fast_car_is_stopped_by_deep_snow() {
     let pushed = launch(1, 25);
     assert!((coast..120.0).contains(&pushed), "{pushed} m");
 }
+
+/// Un talus de sable cède sous les roues : la voiture le franchit sans s'envoler.
+#[test]
+fn a_bank_of_sand_gives_way_instead_of_launching_the_car() {
+    for (soil, name) in [(SoilKind::Sand, "sable"), (SoilKind::Snow, "neige")] {
+        let mut t = Trial::long("berline", soil, 0.35, 30.0);
+        let rest = t.state().position.y;
+        {
+            let mut s = t.state_mut();
+            s.position.z = 20.0;
+            // Posée sur le sol dur, avant le talus.
+            s.position.y = 0.516;
+            s.velocity.z = -9.5;
+        }
+        let (mut high, mut nose) = (f32::MIN, 0.0f32);
+        for _ in 0..40 {
+            t.engine.tick();
+            let s = t.state();
+            high = high.max(s.position.y - rest);
+            nose = nose.max(s.pitch.to_degrees());
+        }
+        println!("{name} : monte de {high:.2} m, nez à {nose:.1}°");
+        assert!(high < 0.35 && nose < 14.0, "{name} : {high} m, {nose}°");
+    }
+}

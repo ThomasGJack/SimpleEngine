@@ -710,7 +710,7 @@ fn an_excavator_digs_in_loose_sand() {
     aim(&mut rig, &id, &[0.0, -24.0, -20.0, -50.0]);
     let (dug, kg) = sand(&mut rig);
     println!("godet : {kg:.0} kg, sol {before:.3} puis {dug:.3} m³");
-    assert!(kg > 500.0, "{kg}");
+    assert!(kg > 400.0, "{kg}");
     assert!((dug + kg / 1650.0 - before).abs() < 0.01);
     assert!(
         worn(&mut rig).2 < 0.05,

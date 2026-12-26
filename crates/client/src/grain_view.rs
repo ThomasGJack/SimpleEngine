@@ -690,7 +690,7 @@ impl Zone {
             look,
             uv: flat / PATCH,
             patch: PATCH,
-            relief: 0.45,
+            relief: 0.3,
         };
         let frame = GrainFrame {
             dt,
@@ -785,4 +785,81 @@ fn scatter(n: u32) -> Vec3 {
         (h >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0
     };
     Vec3::new(next(), next(), next())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use se_ecs::LooseGround;
+
+    fn field() -> GroundBed {
+        let ground = LooseGround {
+            size: [10.0, 10.0],
+            depth: 0.3,
+            cell: 0.1,
+            soil: SoilKind::Sand,
+            mounds: Vec::new(),
+        };
+        GroundBed::new(&ground, DVec3::ZERO)
+    }
+
+    fn rolling(at: DVec3) -> Mover {
+        Mover {
+            at,
+            solid: GrainSolid {
+                shape: GrainShape::Ball(0.3),
+                at: Vec3::ZERO,
+                turn: Quat::IDENTITY,
+                velocity: Vec3::X,
+                spin: Vec3::ZERO,
+                friction: 0.5,
+            },
+            rests: false,
+        }
+    }
+
+    #[test]
+    fn grains_fill_what_the_surface_leaves_and_the_ground_closes() {
+        let ground = field();
+        let mut zone = Zone::new(1);
+        zone.settle_at(&ground, ground.local(DVec3::ZERO));
+        let mover = rolling(DVec3::new(0.0, 0.5, 0.0));
+        // Les naissances sont comptées par image : la zone s'ouvre en quelques-unes.
+        let mut grains = 0;
+        for _ in 0..6 {
+            zone.stir(&ground, false, &[&(&mover, mover.at)]);
+            grains += zone.births.len();
+            zone.births.clear();
+        }
+        let open: f32 = zone.dug.iter().sum::<f32>() * 0.01;
+        let born = grains as f32 * (0.1f32 / across(0.1) as f32).powi(3);
+        assert!(open > 0.01, "{open} m³ ouverts");
+        assert!((born / open - 1.0).abs() < 0.1, "{born} et {open} m³");
+        // Pas de mur : une marche de 3 cm au plus d'une colonne à la suivante.
+        for i in 0..zone.dug.len() {
+            for d in [IVec2::X, IVec2::Y] {
+                let near = slot(place(i) + d).map_or(0.0, |n| zone.dug[n]);
+                let own = zone.dug[i];
+                assert!((own - near).abs() < STAIR + 1e-5, "{own} puis {near}");
+            }
+        }
+        for _ in 0..80 {
+            zone.close(1.0 / 60.0);
+        }
+        assert_eq!((zone.dug.iter().sum::<f32>(), zone.grains()), (0.0, 0));
+    }
+
+    #[test]
+    fn the_zone_follows_without_losing_what_is_open() {
+        let ground = field();
+        let mut zone = Zone::new(1);
+        zone.settle_at(&ground, ground.local(DVec3::ZERO));
+        let mover = rolling(DVec3::new(3.0, 0.5, 0.0));
+        zone.stir(&ground, false, &[&(&mover, mover.at)]);
+        let (open, corner) = (zone.dug.iter().sum::<f32>(), zone.corner);
+        let shift = zone.follow(&ground, &[(&mover, mover.at)]);
+        assert!((shift - Vec3::X * 3.0).length() < 1e-4, "{shift}");
+        assert_eq!(zone.corner, corner + IVec2::new(30, 0));
+        assert!((zone.dug.iter().sum::<f32>() - open).abs() < 1e-4);
+    }
 }

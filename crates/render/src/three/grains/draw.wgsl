@@ -66,14 +66,16 @@ fn fs_grain(in: GrainOut) -> FragmentOut {
     let ball = grain_axes(in.middle) * vec3<f32>(in.disc, sqrt(1.0 - far));
     var v: VertexOut;
     v.clip = in.clip;
-    // Un peu relevé : sinon un grain à demi enfoui serait dans l'ombre du sol qui le porte.
-    v.world_pos = in.middle + (ball + vec3<f32>(0.0, 2.0, 0.0)) * in.own.x;
+    // Relevé de 5 cm : sinon, au soleil rasant, un grain serait dans l'ombre du sol qui le porte
+    // ou du bord que le jeu a abaissé pour lui.
+    let point = in.middle + ball * in.own.x;
+    v.world_pos = point + vec3<f32>(0.0, 0.05, 0.0);
     v.normal = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), ball, grain_look.skin.w));
-    v.uv = grain_look.skin.xy + (in.middle.xz - grain_look.corner.xz) / grain_look.skin.z;
+    v.uv = grain_look.skin.xy + (point.xz - grain_look.corner.xz) / grain_look.skin.z;
     v.tint = vec4<f32>(vec3<f32>(0.9 + 0.12 * in.own.y), 1.0);
     v.local_pos = v.world_pos;
     v.material_index = 0u;
     // Niveau de réduction fixe : d'un grain à l'autre, les dérivées ne veulent rien dire.
-    let base = textureSampleLevel(base_texture, base_sampler, v.uv, 2.0);
+    let base = textureSampleLevel(base_texture, base_sampler, v.uv, 1.0);
     return shade(v, true, base, plain_detail());
 }

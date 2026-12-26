@@ -3118,6 +3118,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 - **Une seule zone de 12,8 m par sol**, autour de ce qui bouge le plus près de l'œil, et 200 000 grains au plus. Une colonne de plus de 21 cm n'en reçoit pas : ils ressembleraient à des cailloux.
 - **Sable et neige plus souples à l'image** (son à 10 et 15 m/s) : deux fois moins de pas de calcul. Les forces du jeu ne viennent pas de là, mais de la portance.
 - **Boue sur la carte graphique** : même loi que la phase 188, reflet pris à la verticale du fond, et grille déplacée toutes les six images. Écart avec la référence : moins de 4 mm en hauteur, 2 % en étalement.
+- **Un sol meuble ne pousse pas une roue de plus de deux fois sa charge de repos** : au-delà, la roue s'y taille un chemin. Sans cette limite, un talus de 35 cm pris à 35 km/h lançait la voiture à 70 cm de haut, comme un trottoir ; elle le franchit maintenant en montant de moins de 35 cm. Limite connue : la valeur est réglée sur cet essai, pas mesurée.
 - **Un objet qui tombe s'enfonce jusqu'où le sol a pris son poids et son élan**, avec la surface qui touche vraiment à chaque profondeur.
 
 ## Sable, neige et boue face aux mesures (phase 188) — 2026-12-26

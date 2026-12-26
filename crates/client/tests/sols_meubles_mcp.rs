@@ -189,17 +189,51 @@ fn a_dune_and_a_shovel_hole_are_made_by_mcp() {
 }
 
 #[test]
+fn poured_sand_rests_at_its_angle_and_keeps_its_mass_for_a_minute() {
+    let mut s = Session::new("tas");
+    s.floor_and_sun();
+    let ground = s.json(
+        "loose_ground",
+        json!({ "size": [12, 12], "depth": 0.1, "soil": "sand" }),
+    );
+    let id = ground["id"].as_u64().unwrap();
+    for _ in 0..8 {
+        let heap = json!({ "shape": "heap", "position": [0, 0.1, 0], "liters": 250 });
+        s.json("loose_shape", heap);
+        s.step(4);
+    }
+    let mass = |v: &Value| v["grounds"][0]["mass_kg"].as_f64().unwrap();
+    let poured = s.json("loose_state", json!({ "id": id }));
+    s.step(60 * 20);
+    let (mut angles, near, far) = (Vec::new(), 0.4, 1.0);
+    let mut last = Value::Null;
+    for k in 0..8 {
+        let (sin, cos) = (f64::from(k) * std::f64::consts::FRAC_PI_4).sin_cos();
+        let points = json!([[near * cos, 0, near * sin], [far * cos, 0, far * sin]]);
+        last = s.json("loose_state", json!({ "id": id, "points": points }));
+        let height = |i: usize| last["points"][i]["height"].as_f64().unwrap();
+        angles.push(((height(0) - height(1)) / (far - near)).atan().to_degrees());
+    }
+    let mean = angles.iter().sum::<f64>() / 8.0;
+    println!("talus {mean:.2}° : {angles:.1?}");
+    assert!((mean - 34.0).abs() < 2.0, "talus à {mean}° : {angles:?}");
+    let drift = (mass(&last) / mass(&poured) - 1.0).abs();
+    assert!(drift < 1e-3, "masse changée de {drift}");
+    s.shot("tas", json!([3.2, 1.8, 3.6]), json!([0, 0.4, 0]));
+}
+
+#[test]
 fn a_car_made_by_mcp_gets_stuck_in_deep_snow() {
     let mut s = Session::new("neige");
     s.floor_and_sun();
     s.json(
         "loose_ground",
-        json!({ "position": [0, 0, -14], "size": [14, 28], "depth": 0.45, "soil": "neige" }),
+        json!({ "position": [0, 0, -18], "size": [14, 36], "depth": 0.45, "soil": "neige" }),
     );
     let spawn = json!({ "preset": "propulsion", "position": [0, 0, 5], "yaw": 0 });
     let car = s.json("vehicle_spawn", spawn)["id"].as_u64().unwrap();
     s.json("vehicle_drive", json!({ "id": car, "throttle": 1 }));
-    s.step(160);
+    s.step(200);
     let at = |s: &mut Session| {
         let e = s.json("vehicle_status", json!({ "id": car }));
         e["position"][2].as_f64().unwrap()
@@ -207,8 +241,8 @@ fn a_car_made_by_mcp_gets_stuck_in_deep_snow() {
     let first = at(&mut s);
     s.step(60);
     let last = at(&mut s);
-    println!("la voiture s'arrête à z = {last:.2} m");
-    assert!((-24.0..-1.0).contains(&last) && (last - first).abs() < 0.5);
+    println!("de z = {first:.2} m à {last:.2} m");
+    assert!((-28.0..-1.0).contains(&last) && (last - first).abs() < 0.5);
     let state = s.json("loose_state", json!({}));
     assert!(state["grounds"][0]["deepest_print"].as_f64().unwrap() > 0.15);
     s.shot("neige", json!([5.5, 2.6, 2.5]), json!([0.0, 0.2, -4.5]));

@@ -64,6 +64,8 @@ pub(super) struct Corner {
     stiff: f32,
     critical: f32,
     bar: f32,
+    /// Plus grande charge que porte le sol sous la roue (N).
+    most: f32,
     /// Part du couple moteur.
     pub(super) drive: f32,
     /// Couple des freins, pédale au plancher, à la température du moment (N·m).
@@ -73,6 +75,10 @@ pub(super) struct Corner {
     pub(super) steer: f32,
     camber: f32,
 }
+
+/// Charge où un sol meuble cède sous une roue lancée contre un talus, rapportée à celle du repos :
+/// elle s'y taille un chemin au lieu de lancer la voiture en l'air.
+const YIELDS: f32 = 2.0;
 
 /// Charge au repos de la roue `i` pour une voiture de masse `mass` (N).
 fn resting_load(p: &RealCarParams, i: usize, mass: f32) -> f32 {
@@ -202,6 +208,11 @@ pub(super) fn corners(
             } else {
                 p.antiroll_rear
             },
+            most: if mire.is_some() {
+                YIELDS * rest
+            } else {
+                f32::MAX
+            },
             drive: 0.5 * drive,
             brake: p.brake_force
                 * p.mass
@@ -299,7 +310,7 @@ pub(super) fn suspension(
             + c.critical * damper * rate;
         // Une roue en l'air ne tire pas la voiture vers le bas.
         hang.load[i] = if up > 0.2 && !car.is_lost(i) {
-            force.max(0.0)
+            force.clamp(0.0, c.most)
         } else {
             0.0
         };
