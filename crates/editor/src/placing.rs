@@ -302,6 +302,8 @@ pub struct Placing {
     pub tint: Option<[f32; 4]>,
     /// Objet auquel l'attacher.
     pub parent: Option<EntityId>,
+    /// Prefab : réglages de cet objet seul, par nom.
+    pub settings: serde_json::Map<String, Value>,
 }
 
 /// Nom affiché d'un asset : « Chaise » pour `@chaise`, « tonneau » pour `models/tonneau.glb`.
@@ -737,11 +739,12 @@ impl EditorState {
         let name = names.free(&base);
         if kind == AssetKind::Prefab {
             let start = commands.len();
-            se_mcp::prefab_commands(
-                &self.assets_root,
+            se_command::prefab::prefab_commands(
+                (&self.assets_root, &self.engine.registry),
                 asset,
                 &name,
                 Some(&value),
+                &item.settings,
                 &mut || alloc.allocate(),
                 commands,
             )?;

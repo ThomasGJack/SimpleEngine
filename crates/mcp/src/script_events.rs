@@ -69,11 +69,15 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 }
 
 fn state_json(state: &ScriptState) -> Value {
-    json!({
+    let mut value = json!({
         "script": state.script,
         "subscriptions": state.subscriptions,
         "timers": state.timers,
-    })
+    });
+    if !state.others.is_empty() {
+        value["others"] = state.others.values().map(state_json).collect();
+    }
+    value
 }
 
 impl ToolContext<'_> {
@@ -107,8 +111,10 @@ impl ToolContext<'_> {
             };
             let mut line = json!({ "id": id });
             if let Some(state) = world.get::<ScriptState>(e) {
-                timers += state.timers.len();
-                subscriptions += state.subscriptions.len();
+                for state in std::iter::once(state).chain(state.others.values()) {
+                    timers += state.timers.len();
+                    subscriptions += state.subscriptions.len();
+                }
                 line["state"] = state_json(state);
             } else if let Some(script) = world.get::<Script>(e) {
                 line["state"] = state_json(&ScriptState::new(&script.path));

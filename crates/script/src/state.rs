@@ -58,6 +58,9 @@ pub struct ScriptState {
     pub timers: Vec<ScriptTimer>,
     /// Numéro de la dernière minuterie créée.
     pub last_timer: u64,
+    /// États des autres scripts de l'objet (`Script.more`), par chemin.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub others: BTreeMap<String, ScriptState>,
 }
 
 /// Désigne une ou plusieurs minuteries : par numéro ou par nom de fonction.
@@ -86,6 +89,47 @@ impl ScriptState {
             script: path.to_owned(),
             ..Self::default()
         }
+    }
+
+    /// État du script `path` de l'objet, s'il a démarré.
+    #[must_use]
+    pub fn of(&self, path: &str) -> Option<&Self> {
+        if self.script == path {
+            Some(self)
+        } else {
+            self.others.get(path)
+        }
+    }
+
+    /// Comme [`Self::of`], pour le modifier.
+    pub fn of_mut(&mut self, path: &str) -> Option<&mut Self> {
+        if self.script == path {
+            Some(self)
+        } else {
+            self.others.get_mut(path)
+        }
+    }
+
+    /// Fait repartir de zéro le script `path`, dont `on_start` va être appelé. `all` : les
+    /// scripts de l'objet ; l'état de ceux qui n'y sont plus est oublié.
+    pub(crate) fn begin(&mut self, path: &str, all: &[&str]) {
+        if all.first() == Some(&path) {
+            let others = std::mem::take(&mut self.others);
+            *self = Self::new(path);
+            self.others = others;
+        } else {
+            if all.first() != Some(&self.script.as_str()) {
+                // Le premier script a changé et n'a pas d'état : celui de l'ancien s'efface.
+                let others = std::mem::take(&mut self.others);
+                *self = Self {
+                    others,
+                    ..Self::default()
+                };
+            }
+            self.others.insert(path.to_owned(), Self::new(path));
+        }
+        self.others
+            .retain(|p, _| all.iter().skip(1).any(|a| a == p));
     }
 
     /// Ajoute une minuterie et renvoie son numéro. Une minuterie répétée déjà en cours pour

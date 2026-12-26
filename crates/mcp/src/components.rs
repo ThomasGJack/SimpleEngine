@@ -131,6 +131,7 @@ pub const ENGINE_COMPONENTS: [&str; 58] = [
     "PlantLife",
     "PlantView",
     "Power",
+    "PrefabLink",
     "RopeLine",
     "RopeState",
     "Rubble",

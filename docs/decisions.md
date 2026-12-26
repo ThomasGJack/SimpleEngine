@@ -3370,3 +3370,16 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Heure | 10 h 36 | L'après-midi, le soleil rasant blanchissait les pentes vues à contre-jour |
 
 **Limite.** Si un réglage du jeu refait la route (`race_*`), relancer `habiller.py` : sinon la nouvelle route a les matières simples du moteur.
+
+## Objets prêts à poser — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Format | Le `.seprefab` existant, complété (version 3 : `description`, `settings`, liens entre parties) | Un second format ferait la même chose. Les fichiers de version 2 s'ouvrent toujours |
+| Lien | Composant `PrefabLink` sur chaque partie posée ; seulement pour un prefab à un seul objet principal | Sans objet principal, rien ne dit quelles parties vont ensemble une fois la scène modifiée |
+| Prefab modifié | Fusion à trois : ancien prefab, nouveau prefab, objet posé. Scène ouverte, autres scènes et variantes en un seul lot annulable | Ce qui a été changé à la main sur un objet ne se perd pas |
+| Réglages | Ils restent à l'objet quand il est reporté dans le prefab ou rendu identique, sauf demande (`settings: true`) | Une porte lente ne doit pas ralentir toutes les autres |
+| Plusieurs scripts | `Script` garde `path` et gagne `more` | Les scènes et les scripts existants ne changent pas |
+| Réseau | `PrefabLink` reste sur le serveur | Le joueur reçoit les parties elles-mêmes |
+
+**Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.

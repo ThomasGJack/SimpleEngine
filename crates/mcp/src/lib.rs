@@ -94,6 +94,7 @@ mod pixel;
 mod platform;
 mod play;
 mod populate;
+mod prefab;
 mod proc;
 mod quality;
 mod race;
@@ -126,7 +127,6 @@ mod workshop;
 mod world;
 
 pub use asset_links::plan_command;
-pub use assetpipe::prefab_commands;
 pub use bounds::{check_bounds, unknown_args};
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{

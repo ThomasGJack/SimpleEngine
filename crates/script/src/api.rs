@@ -415,6 +415,17 @@ pub(crate) fn with_api<R>(
                     .collect::<Vec<_>>())
             })?,
         )?;
+        entity.set(
+            "part",
+            scope.create_function(|_, (id, name): (LuaValue, String)| {
+                let mut world = ctx.world.borrow_mut();
+                let e = entity_by_id(&mut world, to_id(&id)?).map_err(runtime)?;
+                let part = se_command::prefab::part_of(&world, e, &name);
+                Ok(part
+                    .and_then(|p| se_ecs::ensure_id(&mut world, p))
+                    .map(|i| i.0))
+            })?,
+        )?;
         entity.set_readonly(true);
 
         let world_t = lua.create_table()?;

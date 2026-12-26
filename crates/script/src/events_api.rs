@@ -9,6 +9,7 @@ use se_command::{Command, EntityId, Signal, Signals, entity_by_id};
 use serde_json::Value;
 
 use crate::api::{ApiContext, apply, runtime, to_id};
+use crate::component::Script;
 use crate::convert::lua_to_json;
 use crate::state::{GlobalScriptStates, ScriptState, TimerRef};
 use crate::zone::{Zone, ZoneOccupants};
@@ -20,7 +21,10 @@ fn read_state(ctx: &ApiContext<'_>) -> mlua::Result<ScriptState> {
     let state = match ctx.entity.get() {
         Some(id) => {
             let e = entity_by_id(&mut world, id).map_err(runtime)?;
-            world.get::<ScriptState>(e).cloned()
+            world
+                .get::<ScriptState>(e)
+                .and_then(|s| s.of(&path))
+                .cloned()
         }
         None => world
             .get_resource::<GlobalScriptStates>()
@@ -34,6 +38,22 @@ fn read_state(ctx: &ApiContext<'_>) -> mlua::Result<ScriptState> {
 fn write_state(ctx: &ApiContext<'_>, state: ScriptState) -> mlua::Result<()> {
     match ctx.entity.get() {
         Some(id) => {
+            let mut world = ctx.world.borrow_mut();
+            let e = entity_by_id(&mut world, id).map_err(runtime)?;
+            // Le script en cours ne change que sa part : les autres scripts de l'objet gardent
+            // la leur.
+            let first = (world.get::<Script>(e)).is_none_or(|s| s.path == state.script);
+            let mut all = world.get::<ScriptState>(e).cloned().unwrap_or_default();
+            let state = if first {
+                ScriptState {
+                    others: all.others,
+                    ..state
+                }
+            } else {
+                all.others.insert(state.script.clone(), state);
+                all
+            };
+            drop(world);
             let value = serde_json::to_value(state).map_err(runtime)?;
             apply(
                 ctx,

@@ -486,7 +486,8 @@ impl EditorState {
         file.is_file().then_some(file)
     }
 
-    /// Crée un script de départ pour l'objet `id` et le lui attache, en une action annulable.
+    /// Crée un script de départ pour l'objet `id` et le lui attache, en une action annulable ; un
+    /// objet qui en a déjà un le garde, le nouveau s'y ajoute.
     /// Renvoie son chemin dans `scripts/`.
     pub fn add_script(&mut self, id: EntityId) -> Option<String> {
         let entity = self.entity(id)?;
@@ -507,6 +508,13 @@ impl EditorState {
                 }
             })
             .find(|f| !scripts.join(f).exists())?;
+        let script = match self.engine.world.get::<se_script::Script>(entity) {
+            Some(had) if !had.path.is_empty() => {
+                let more: Vec<&str> = had.paths().skip(1).chain([file.as_str()]).collect();
+                json!({ "path": had.path, "more": more })
+            }
+            _ => json!({ "path": file }),
+        };
         self.execute(Command::Batch {
             label: format!("ajouter le script « {file} »"),
             commands: vec![
@@ -517,7 +525,7 @@ impl EditorState {
                 Command::SetComponent {
                     id,
                     name: "Script".to_owned(),
-                    value: json!({ "path": file }),
+                    value: script,
                 },
             ],
         })?;
