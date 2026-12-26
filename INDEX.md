@@ -310,15 +310,16 @@ Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des 
 
 | Module | Fichier | Exports | Rôle |
 |---|---|---|---|
-| `heap` | `crates/grains/src/heap.rs` | `Heap` (`new`, `fill`, `advance`, `repeat`, `mass`), `Grain`, `PER_CELL` | Points matériels (MLS-MPM) sur grille creuse, déterministe sur tous les cœurs ; `advance` rend l'effort reçu par chaque solide |
+| `heap` | `crates/grains/src/heap.rs` | `Heap` (`new`, `fill`, `advance`, `repeat`, `mass`), `Grain`, `PER_CELL` | Points matériels (MLS-MPM) sur grille creuse, déterministe sur tous les cœurs ; `advance` rend l'effort reçu par chaque solide ; `mirror` : plans de symétrie, `ground_friction` : `None` pour une matière qui colle |
 | `matter` | `crates/grains/src/matter.rs` | `Matter` (`sand`, `snow`, `mud`, `with_sound`), `Nature` (`Dry`, `Snow`, `Paste`), `Strain` | Lois de la matière : frottement μ(I), neige qui se tasse et se casse, pâte de Herschel-Bulkley |
 | `solid` | `crates/grains/src/solid.rs` | `Solid`, `Shape`, `Push`, `Ground` | Décor et solides (boule, boîte, roue, gélule) que la matière touche |
-| `laws` | `crates/grains/src/laws.rs` | `run`, `LAWS`, `LawPoint`, `slope` | Sept essais face aux mesures publiées |
 | `soil` | `crates/grains/src/soil.rs` | `Soil` (`of`, `sink`, `floor`, `roll`, `slab`, `belly`, `thrust`, `plow`), `Footing`, `Tread`, `Sinking` | Portance d'un sol meuble (Bekker, Janosi-Hanamoto) : enfoncement, freinage et poussée d'une roue, d'une chenille ou d'un ventre de caisse |
 | `bed` | `crates/grains/src/bed.rs` | `Bed` (`lay`, `pour`, `raise`, `dig`, `press`, `settle`, `mass`, `stack`, `height`…), `Stack` | Relief par colonnes en quantités entières : ornières, bourrelets, éboulement au talus, aucune perte de matière |
 | `field` | `crates/grains/src/field.rs` | `GroundBed` (`height`, `footing`, `lie_on`, `is_from`…), `install_loose_ground`, `loose_ground_step`, `is_bare` | Le relief dans la scène : posé sur le décor, solide pour la physique, objets et pieds qui s'y enfoncent |
 | `stream` | `crates/grains/src/stream.rs` | `GroundStream` (`bytes`), `send`, `GroundReceiver` (`update`, `receive`) | Le même relief chez chaque joueur : carreaux changés seulement, 6 Ko/s au plus par joueur |
 | `authoring` | `crates/grains/src/authoring.rs` | `ground_command`, `shape_command`, `describe`, `GroundRequest`, `ShapeRequest`, `Shaping`, `Plan` | Créer un sol, une dune, un tas ou un trou par commande annulable ; mesurer un sol |
+| `laws` | `crates/grains/src/laws.rs` | `run`, `LAWS`, `LawPoint`, `slope`, `clay` | Douze essais face aux lois et aux mesures publiées (phase 188), lus par le tableau de fidélité (`crates/fidelity/src/probes/grains.rs`) |
+| `trials` | `crates/grains/src/trials.rs` | `step`, `roll`, `Walker`, `Record` (`mean`, `most`, `lost`), `Moment` | Pas d'une personne et roue chargée (phase 188) : force du sol, enfoncement et avance à chaque instant |
 
 Composant `LooseGround`, `Mound`, `SoilKind` dans `crates/ecs/src/loose_ground.rs`. Roues, chenilles et caisses : `crates/vehicle/src/soft.rs`. Image : `crates/client/src/loose_view.rs` (`LooseView`). Outils MCP `loose_ground`, `loose_shape`, `loose_state` : `crates/mcp/src/loose_ground.rs`. Morceau de décor retouché sans tout relire : `Physics3d::reshape_static`.
 

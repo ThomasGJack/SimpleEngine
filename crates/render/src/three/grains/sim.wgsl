@@ -40,7 +40,7 @@ struct Sim {
     tuning: vec4<f32>,
     // Loi de la matière.
     law: vec4<f32>,
-    // x : dernière valeur de la loi ; y : brassage ; z : temps de repos avant de se poser (s).
+    // x : dernière valeur de la loi ; y : dilatation où une pâte se déchire ; z : temps de repos avant de se poser (s).
     law_end: vec4<f32>,
     // Déplacement de la zone depuis la dernière image (m) ; w : sorte de matière.
     shift: vec4<f32>,
@@ -51,10 +51,9 @@ struct Sim {
 struct Step {
     // Temps depuis le début de l'image (s).
     time: f32,
-    // Numéro du pas dans l'image, et depuis le début pour le tirage au sort.
+    // Numéro du pas dans l'image.
     index: u32,
-    toss: u32,
-    spare: u32,
+    spare: vec2<u32>,
 }
 
 struct Solid {
@@ -291,7 +290,17 @@ fn seat(at: vec3<f32>, key: vec3<i32>) -> Seat {
 
 fn pressure(swell: f32) -> f32 {
     let p = -sim.stiff.x * swell;
-    return select(max(p, 0.0), p, u32(sim.shift.w) == SNOW);
+    switch u32(sim.shift.w) {
+        case SNOW: { return p; }
+        // Une pâte se tient, jusqu'à ce qu'elle se déchire.
+        case PASTE: { return select(p, 0.0, swell > sim.law_end.y); }
+        default: { return max(p, 0.0); }
+    }
+}
+
+// Dilatation au-delà de laquelle un grain ne partage plus la sienne avec ses voisins.
+fn loose() -> f32 {
+    return select(LOOSE, max(LOOSE, sim.law_end.y), u32(sim.shift.w) == PASTE);
 }
 
 var<workgroup> sums: array<atomic<i32>, 4096>;
@@ -352,7 +361,7 @@ fn cs_gather(
             vec4<f32>(g.spin[0].z, g.spin[1].z, g.spin[2].z, 0.0) * cell,
         );
         let push0 = vec4<f32>(g.velocity.xyz, 1.0) - push * s.f;
-        let kick0 = vec4<f32>(0.0, 0.0, 0.0, min(g.at.w, LOOSE)) - kick * s.f;
+        let kick0 = vec4<f32>(0.0, 0.0, 0.0, min(g.at.w, loose())) - kick * s.f;
         for (var n = 0u; n < 27u; n++) {
             let o = node_in(n, 3u);
             let weight = s.w[o.x].x * s.w[o.y].y * s.w[o.z].z;
@@ -576,7 +585,12 @@ fn follow(
             }
         }
         default: {
-            if swell > 0.0 {
+            // Cisaillement le plus fort (Tresca), par l'angle de Lode.
+            let whole = d.x * (d.y * d.z - m.y * m.y) - m.x * (m.x * d.z - m.y * m.z)
+                + m.z * (m.x * m.y - d.y * m.z);
+            let lode = clamp(2.5980762 * whole / max(felt * felt * felt, 1e-9), -1.0, 1.0);
+            let felt = felt * cos(asin(lode) / 3.0);
+            if swell > sim.law_end.y {
                 ease = 0.0;
             } else if felt > sim.law.x {
                 let give = sim.stiff.y * dt;
@@ -596,19 +610,6 @@ fn follow(
     (*grain).lean.w = m.x;
     (*grain).rest.x = m.y;
     (*grain).rest.y = m.z;
-}
-
-fn toss(at: vec3<f32>) -> vec3<f32> {
-    let b = bitcast<vec3<u32>>(at);
-    var h = b.x ^ (b.y << 11u | b.y >> 21u) ^ (b.z << 22u | b.z >> 10u) ^ (now.toss * 0x9E3779B9u);
-    var out: vec3<f32>;
-    for (var i = 0; i < 3; i++) {
-        h ^= h >> 16u;
-        h *= 0x7FEB352Du;
-        h ^= h >> 15u;
-        out[i] = f32(h >> 8u) * (2.0 / 16777216.0) - 1.0;
-    }
-    return out;
 }
 
 var<workgroup> olds: array<vec4<f32>, 512>;
@@ -649,6 +650,7 @@ fn cs_scatter(
         var before_v = vec4<f32>(0.0);
         var fresh = vec4<f32>(0.0);
         var thick = 0.0;
+        var counted = 0.0;
         var tx = vec4<f32>(0.0);
         var ty = vec4<f32>(0.0);
         var tz = vec4<f32>(0.0);
@@ -659,7 +661,9 @@ fn cs_scatter(
             let v = news[at] * weight;
             let before = olds[at];
             before_v += before * weight;
-            thick += before.w * before.w * weight;
+            let counts = clamp(olds[at].w * 2.5 - 1.0, 0.0, 1.0) * weight;
+            counted += counts;
+            thick += counts * olds[at].w;
             fresh += v;
             let d = vec3<f32>(o) - s.f;
             tx += v * d.x;
@@ -677,22 +681,27 @@ fn cs_scatter(
         let moved = fresh.xyz * dt;
         let most = 0.2 * cell;
         var at = g.at.xyz + moved * min(1.0, most / max(length(moved), 1e-9));
-        if sim.law_end.y > 0.0 {
-            let rate = sqrt(dot(r0, r0) + dot(r1, r1) + dot(r2, r2));
-            at += toss(at) * (sqrt(6.0 * sim.law_end.y * rate * dt) * cell);
-        }
-        let dense = max(thick / max(before_v.w, 1e-6), 1e-3);
+        // Densité vue là où est la matière : un bord n'y paraît pas creux.
+        let dense = select(max(before_v.w, 1e-3), thick / max(counted, 1e-3), counted > 1e-3);
         var swell = g.at.w;
-        let known = log(dense) + swell - g.velocity.w;
+        let paste = u32(sim.shift.w) == PASTE;
+        let known = log(dense) + swell - select(g.velocity.w, 0.0, paste);
         if known > sim.tuning.z {
             swell -= (known - sim.tuning.z) * sim.tuning.w;
+        } else if paste {
+            swell -= known * sim.tuning.w * counted * counted;
         }
-        let even_swell = min(swell, LOOSE);
+        if paste {
+            // Un grain compte pour la place qu'il occupe vraiment.
+            g.velocity.w = clamp(known, -0.5, 0.5) * counted;
+        }
+        let loose = loose();
+        let even_swell = min(swell, loose);
         swell += (fresh.w - even_swell) * sim.tuning.y;
         if swell > 0.0 && dense < FLYING {
             swell = max(swell, -log(dense));
         }
-        let limit = LOOSE + abs(even_swell);
+        let limit = loose + abs(even_swell);
         g.lean = vec4<f32>(
             clamp(vec3<f32>(tx.w, ty.w, tz.w) * 4.0, vec3<f32>(-limit), vec3<f32>(limit)),
             g.lean.w,

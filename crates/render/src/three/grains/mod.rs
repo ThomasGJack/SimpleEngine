@@ -37,6 +37,8 @@ const TILES: u32 = 12288;
 const NODES: u64 = 64 * 32;
 /// Octets d'un grain.
 const GRAIN: u64 = 112;
+/// Traction qu'une pâte supporte, en part de son seuil : voir `se_grains::Matter::pressure`.
+const STICKY: f32 = 3.0;
 /// Part de la durée limite prise pour un pas.
 const COURANT: f32 = 0.4;
 /// Écart entre deux numéros de pas dans leur tampon.
@@ -230,7 +232,6 @@ pub struct GrainPool {
     groups: [wgpu::BindGroup; 2],
     order_group: wgpu::BindGroup,
     current: usize,
-    tosses: u32,
 }
 
 impl GrainPool {
@@ -342,7 +343,6 @@ impl GrainPool {
             groups,
             order_group,
             current: 0,
-            tosses: 0,
         }
     }
 
@@ -421,7 +421,6 @@ impl GrainPool {
                 ],
             );
         }
-        self.tosses = self.tosses.wrapping_add(steps);
     }
 
     fn run(&self, encoder: &mut wgpu::CommandEncoder, at: u32, passes: &[(&ComputePipeline, Run)]) {
@@ -456,9 +455,9 @@ impl GrainPool {
         let points = room.floor[0] * room.floor[1];
         let toward = |time: f32| 1.0 - (-step / time).exp();
         // Mêmes réglages que `Tuning::of` de la référence.
-        let (kind, law, last, blend, crowd, join, stir) = match m.law {
+        let (kind, law, last, parting, blend, crowd, join) = match m.law {
             GrainLaw::Dry { slope, rush, size } => {
-                (0.0, [slope, rush, size, 0.0], 0.0, 0.02, 0.08, 0.01, 0.0)
+                (0.0, [slope, rush, size, 0.0], 0.0, 0.0, 0.02, 0.08, 0.01)
             }
             GrainLaw::Snow {
                 critical,
@@ -470,10 +469,10 @@ impl GrainPool {
                 1.0,
                 [critical, crush, harden, tension],
                 tear,
+                0.0,
                 0.02,
                 0.08,
                 0.01,
-                0.0,
             ),
             GrainLaw::Paste {
                 yield_stress,
@@ -482,10 +481,10 @@ impl GrainPool {
                 2.0,
                 [yield_stress, viscosity, 0.0, 0.0],
                 0.0,
+                STICKY * yield_stress / m.bulk,
                 0.1,
-                -0.02,
-                0.002,
-                3e-4,
+                0.0,
+                0.01,
             ),
         };
         let sim = SimUniform {
@@ -495,7 +494,7 @@ impl GrainPool {
             stiff: [m.bulk, m.shear, m.sound(), room.floor_friction],
             tuning: [1.0 - toward(blend), toward(0.001), crowd, toward(join)],
             law,
-            law_end: [last, stir, 0.0, 0.0],
+            law_end: [last, parting, 0.0, 0.0],
             shift: frame.shift.extend(kind).to_array(),
             floor: [
                 room.floor[0] as f32,
@@ -517,8 +516,6 @@ impl GrainPool {
             let index = i as u32;
             slot[..4].copy_from_slice(&time.to_le_bytes());
             slot[4..8].copy_from_slice(&index.to_le_bytes());
-            let toss = self.tosses.wrapping_add(index);
-            slot[8..12].copy_from_slice(&toss.to_le_bytes());
         }
         queue.write_buffer(&self.steps, 0, &clocks);
         let solids: Vec<SolidUniform> = solids.iter().map(solid).collect();

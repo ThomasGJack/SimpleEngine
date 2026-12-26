@@ -24,7 +24,8 @@ const WINDOW: usize = (SPAN * SPAN * SPAN) as usize;
 /// Part de la durée limite prise pour un pas.
 const COURANT: f32 = 0.4;
 
-/// Dilatation au-delà de laquelle un grain est à part : ses voisins ne la partagent pas.
+/// Dilatation au-delà de laquelle un grain est à part : ses voisins ne la partagent pas. Une pâte
+/// la supporte plus grande : voir [`Matter::parting`].
 const LOOSE: f32 = 0.002;
 
 /// Réglages du calcul, sans effet sur la matière elle-même.
@@ -40,28 +41,27 @@ struct Tuning {
     crowd: f32,
     /// Temps au bout duquel elle l'emporte (s).
     join: f32,
-    /// Brassage dû au cisaillement, en cellules² par unité de déformation : les grains d'une pâte
-    /// qui coule longtemps se rangeraient sinon en couches qui glissent.
-    stir: f32,
+    /// Matière qui ne change pas de volume : sa densité mesurée la corrige dans les deux sens, et sa
+    /// grille se déplace.
+    steady: bool,
 }
 
 impl Tuning {
     fn of(nature: &Nature) -> Self {
         match nature {
-            // La densité mesurée dépasse un peu la vraie dès que les grains sont mal répartis.
             Nature::Paste { .. } => Self {
                 blend: 0.1,
                 evening: 0.001,
-                crowd: -0.02,
-                join: 0.002,
-                stir: 3e-4,
+                crowd: 0.0,
+                join: 0.01,
+                steady: true,
             },
             Nature::Dry { .. } | Nature::Snow { .. } => Self {
                 blend: 0.02,
                 evening: 0.001,
                 crowd: 0.08,
                 join: 0.01,
-                stir: 0.0,
+                steady: false,
             },
         }
     }
@@ -69,6 +69,8 @@ impl Tuning {
 
 /// Temps au bout duquel la durée d'un pas est revue (s).
 const REVIEW: f32 = 0.02;
+/// Déformation moyenne au bout de laquelle la grille d'une pâte change de place.
+const TURN: f32 = 0.3;
 /// Densité sous laquelle un grain écarté des autres est en vol.
 const FLYING: f32 = 0.5;
 /// Part des ondes de pression amortie : les grains se choquent sans rebondir.
@@ -87,6 +89,8 @@ pub struct Grain {
     pub strain: Strain,
     /// Variation de la dilatation autour de lui, par cellule.
     pub lean: Vec3,
+    /// Pâte : écart entre la densité mesurée autour de lui et la sienne, en logarithme.
+    pub excess: f32,
 }
 
 /// Élan et masse, puis impulsion, posés sur un nœud.
@@ -119,11 +123,27 @@ struct Tile {
     key: IVec3,
     /// Paquets de grains voisins ; `u32::MAX` : aucun.
     around: [u32; 27],
+    loads: Box<[Load; NODES]>,
     flows: Box<[Flow; NODES]>,
+    /// Nœuds près d'un décor qui colle.
+    edges: Vec<Edge>,
+    /// Ce que le reflet y pose.
+    ghosts: Vec<Load>,
     /// Décor : normale et distance de chaque nœud, relevées une fois. `None` : loin du décor.
     ground: Option<Box<[Vec4; NODES]>>,
+    /// Vrai si le décor est près.
+    walled: bool,
     /// Effort rendu à chaque solide touché pendant l'avance (impulsion, moment).
     felt: Vec<(usize, Vec3, Vec3)>,
+}
+
+/// Nœud près d'un décor qui colle, et les nœuds autour de son image de l'autre côté. La matière y
+/// est prolongée par son reflet, qui va en sens inverse : la vitesse est nulle sur la paroi, et le
+/// bord ne pèse pas trop (14 % de plus sur une cellule et demie, sans cela).
+struct Edge {
+    slot: u32,
+    /// Carreau, nœud et part.
+    image: Vec<(u32, u32, f32)>,
 }
 
 /// Matière calculée en volume.
@@ -134,18 +154,31 @@ pub struct Heap {
     pub grains: Vec<Grain>,
     /// Pesanteur (m/s²).
     pub gravity: Vec3,
-    /// Frottement contre le décor ; `None` : la matière y colle.
+    /// Frottement contre le décor ; `None` : la matière y colle, comme toute pâte au départ. Une
+    /// pâte qui glisse perd du volume contre les parois : sa grille se déplace.
     pub ground_friction: Option<f32>,
+    /// Plans de reflet, en bas et en haut de X puis de Z (m) : la matière ne les traverse pas, n'y
+    /// frotte pas et ne s'en décolle pas, comme si son reflet la touchait. Un pied ou un tas
+    /// symétrique se calcule ainsi à moitié ; l'effort rendu est celui de la partie calculée.
+    pub mirror: [[f32; 2]; 2],
     tuning: Tuning,
     /// Carreaux au bout desquels la matière se retrouve elle-même le long de X (0 : jamais).
     period: i32,
     batches: Vec<Batch>,
     tiles: Vec<Tile>,
+    /// Place de chaque carreau dans `tiles`.
+    places: HashMap<IVec3, u32>,
+    /// Décalage de la grille (m). Celle d'une pâte change souvent de place : ses grains se
+    /// rangeraient sinon en couches calées sur elle.
+    shift: Vec3,
+    /// Déformation moyenne depuis le dernier décalage.
+    sheared: f32,
     /// Chemin qu'un grain a pu faire depuis le dernier rangement (m).
     strayed: f32,
     fastest: f32,
     count: usize,
     steps: u64,
+    moves: u32,
 }
 
 fn around(i: usize) -> IVec3 {
@@ -163,6 +196,18 @@ fn weights(f: Vec3) -> [Vec3; 3] {
     ]
 }
 
+/// Parts des quatre nœuds autour d'un point, à `f` cellule du deuxième : une droite entre deux
+/// nœuds se tromperait de 10 % sur la masse au bord.
+fn cubic(f: Vec3) -> [Vec3; 4] {
+    let (one, two) = (Vec3::ONE, Vec3::splat(2.0));
+    [
+        f * (f - one) * (two - f) / 6.0,
+        (f * f - one) * (f - two) * 0.5,
+        f * (f + one) * (two - f) * 0.5,
+        f * (f * f - one) / 6.0,
+    ]
+}
+
 impl Heap {
     /// Aucun grain, sur des cellules de `cell` mètres.
     #[must_use]
@@ -172,15 +217,23 @@ impl Heap {
             cell,
             grains: Vec::new(),
             gravity: Vec3::new(0.0, -9.81, 0.0),
-            ground_friction: Some(0.6),
+            ground_friction: match matter.nature {
+                Nature::Paste { .. } => None,
+                Nature::Dry { .. } | Nature::Snow { .. } => Some(0.6),
+            },
+            mirror: [[f32::NEG_INFINITY, f32::INFINITY]; 2],
             tuning: Tuning::of(&matter.nature),
             period: 0,
             batches: Vec::new(),
             tiles: Vec::new(),
+            places: HashMap::new(),
+            shift: Vec3::ZERO,
+            sheared: 0.0,
             strayed: f32::INFINITY,
             fastest: 0.0,
             count: 0,
             steps: 0,
+            moves: 0,
         }
     }
 
@@ -305,16 +358,21 @@ impl Heap {
     /// Range les grains par carreau et trouve les carreaux de nœuds dont ils ont besoin.
     fn arrange(&mut self, ground: &Ground<'_>) {
         let scale = 1.0 / self.cell;
+        if self.tuning.steady && self.sheared > TURN {
+            self.sheared = 0.0;
+            self.wander();
+        }
+        let shift = self.shift;
         if self.period > 0 {
             let long = (self.period * TILE) as f32 * self.cell;
             for g in &mut self.grains {
                 // Une demi-cellule d'avance : les carreaux commencent là.
-                let from = 0.5 * self.cell;
+                let from = 0.5 * self.cell - shift.x;
                 g.at.x = (g.at.x - from).rem_euclid(long) + from;
             }
         }
         let key = |g: &Grain| {
-            (g.at * scale - 0.5)
+            ((g.at + shift) * scale - 0.5)
                 .floor()
                 .as_ivec3()
                 .div_euclid(IVec3::splat(TILE))
@@ -367,10 +425,26 @@ impl Heap {
         self.count = self.grains.len();
     }
 
+    /// Déplace la grille, sauf en travers d'un plan de reflet : il doit rester sur des nœuds.
+    fn wander(&mut self) {
+        self.moves += 1;
+        let free = |axis: usize| self.mirror[axis].iter().all(|p| p.is_infinite());
+        let draw = |ratio: f64| spread(self.moves, ratio) * self.cell;
+        self.shift = Vec3::new(
+            if free(0) { draw(0.754_877_666) } else { 0.0 },
+            draw(0.569_840_29),
+            if free(1) { draw(0.438_579_02) } else { 0.0 },
+        );
+        for tile in &mut self.tiles {
+            tile.ground = None;
+        }
+    }
+
     /// Relie paquets et carreaux voisins.
     fn link(&mut self, ground: &Ground<'_>) {
         let mut known: HashMap<IVec3, Tile> = self.tiles.drain(..).map(|t| (t.key, t)).collect();
-        let mut places: HashMap<IVec3, u32> = HashMap::with_capacity(known.len());
+        let mut places = std::mem::take(&mut self.places);
+        places.clear();
         for (i, batch) in self.batches.iter_mut().enumerate() {
             for n in 0..27 {
                 let mut key = batch.key + around(n);
@@ -381,8 +455,12 @@ impl Heap {
                     let mut tile = known.remove(&key).unwrap_or_else(|| Tile {
                         key,
                         around: [u32::MAX; 27],
+                        loads: Box::new([Load::default(); NODES]),
                         flows: Box::new([Flow::default(); NODES]),
+                        edges: Vec::new(),
+                        ghosts: Vec::new(),
                         ground: None,
+                        walled: false,
                         felt: Vec::new(),
                     });
                     tile.around = [u32::MAX; 27];
@@ -395,7 +473,7 @@ impl Heap {
             }
         }
         // Décor : relevé une fois par carreau.
-        let cell = self.cell;
+        let (cell, shift) = (self.cell, self.shift);
         se_core::par_for_each_mut(&mut self.tiles, 8, |_, tile| {
             if tile.ground.is_some() {
                 return;
@@ -403,11 +481,11 @@ impl Heap {
             let mut near = false;
             let mut found = Box::new([Vec4::ZERO; NODES]);
             for (i, slot) in found.iter_mut().enumerate() {
-                let p = node(tile.key, i).as_vec3() * cell;
+                let p = node(tile.key, i).as_vec3() * cell - shift;
                 let gap = ground(p);
                 *slot = Vec4::W * gap;
                 near |= gap < 1.5 * cell;
-                if gap <= 0.0 {
+                if gap <= 1.5 * cell {
                     let e = 0.25 * cell;
                     let slope = |step: Vec3| ground(p + step) - ground(p - step);
                     let normal =
@@ -418,24 +496,116 @@ impl Heap {
             if !near {
                 found.fill(Vec4::W * (2.0 * cell));
             }
+            tile.walled = near;
             tile.ground = Some(found);
         });
+        self.places = places;
+        if self.ground_friction.is_none() {
+            self.reflect();
+        }
+    }
+
+    /// Trouve l'image de chaque nœud proche de la paroi.
+    fn reflect(&mut self) {
+        let (places, period, cell) = (&self.places, self.period, self.cell);
+        se_core::par_for_each_mut(&mut self.tiles, 8, |_, tile| {
+            tile.edges.clear();
+            let Some(ground) = tile.ground.as_ref().filter(|_| tile.walled) else {
+                return;
+            };
+            for (i, wall) in ground.iter().enumerate() {
+                let gap = wall.w / cell;
+                if gap.abs() >= 1.5 {
+                    continue;
+                }
+                let across = node(tile.key, i).as_vec3() - wall.xyz() * (2.0 * gap);
+                let low = across.round();
+                let low = if (across - low).abs().max_element() < 1e-3 {
+                    low
+                } else {
+                    across.floor()
+                };
+                let shares = cubic((across - low).max(Vec3::ZERO));
+                let mut image = Vec::new();
+                for (z, wz) in shares.iter().enumerate() {
+                    for (y, wy) in shares.iter().enumerate() {
+                        for (x, wx) in shares.iter().enumerate() {
+                            let share = wx.x * wy.y * wz.z;
+                            if share.abs() < 1e-3 {
+                                continue;
+                            }
+                            let step = IVec3::new(x as i32, y as i32, z as i32) - 1;
+                            let mut n = low.as_ivec3() + step;
+                            if period > 0 {
+                                n.x = n.x.rem_euclid(period * TILE);
+                            }
+                            let key = n.div_euclid(IVec3::splat(TILE));
+                            if let Some(home) = places.get(&key) {
+                                image.push((*home, place(n - key * TILE) as u32, share));
+                            }
+                        }
+                    }
+                }
+                tile.edges.push(Edge {
+                    slot: i as u32,
+                    image,
+                });
+            }
+        });
+    }
+
+    /// Ce que le reflet de la matière pose près des parois qui collent.
+    fn mirror_edges(&mut self) {
+        let mut ghosts: Vec<Vec<Load>> = self
+            .tiles
+            .iter_mut()
+            .map(|t| std::mem::take(&mut t.ghosts))
+            .collect();
+        let tiles = &self.tiles;
+        se_core::par_for_each_mut(&mut ghosts, 8, |t, ghosts| {
+            ghosts.clear();
+            ghosts.extend(tiles[t].edges.iter().map(|edge| {
+                let mut sum = Load::default();
+                for &(home, slot, share) in &edge.image {
+                    if let Some(tile) = tiles.get(home as usize) {
+                        let load = &tile.loads[slot as usize];
+                        sum.push += load.push * share;
+                        sum.kick += load.kick * share;
+                    }
+                }
+                if sum.push.w > 0.0 {
+                    sum
+                } else {
+                    Load::default()
+                }
+            }));
+        });
+        for (tile, ghosts) in self.tiles.iter_mut().zip(ghosts) {
+            tile.ghosts = ghosts;
+        }
     }
 
     /// Les grains posent leur élan et leurs efforts.
     fn gather(&mut self, dt: f32) {
         let (grains, matter, cell) = (&self.grains, &self.matter, self.cell);
+        let shift = self.shift;
         let scale = 1.0 / cell;
         let volume = self.grain_volume();
         let mass = volume * matter.density;
+        let loose = matter.parting().max(LOOSE);
         let calm = DAMPING * matter.density * matter.sound() * cell;
         se_core::par_for_each_mut(&mut self.batches, 4, |_, batch| {
             batch.window.fill(Load::default());
             let corner = batch.key * TILE - 1;
             for g in &grains[batch.from..batch.to] {
-                let (first, f, w) = seat(g.at * scale, corner);
+                let (first, f, w) = seat((g.at + shift) * scale, corner);
                 // Contrainte → impulsion : −dt · volume · 4/dx² · σ.
-                let k = -dt * volume * g.strain.volume() * 4.0 * scale * scale;
+                let k = -dt
+                    * volume
+                    * (g.strain.swell - g.strain.packed - g.excess).exp()
+                    * 4.0
+                    * scale
+                    * scale;
                 let [xx, yy, zz, xy, yz, zx] = g.strain.shear.map(|s| s * k);
                 let mut p = matter.pressure(&g.strain);
                 if p > 0.0 {
@@ -458,7 +628,7 @@ impl Heap {
                 ];
                 let push0 =
                     g.velocity.extend(1.0) * mass - push[0] * f.x - push[1] * f.y - push[2] * f.z;
-                let kick0 = Vec4::W * (g.strain.swell.min(LOOSE) * mass)
+                let kick0 = Vec4::W * (g.strain.swell.min(loose) * mass)
                     - kick[0] * f.x
                     - kick[1] * f.y
                     - kick[2] * f.z;
@@ -485,14 +655,12 @@ impl Heap {
         });
     }
 
-    /// Efforts, pesanteur, décor et solides, nœud par nœud.
-    fn resolve(&mut self, dt: f32, solids: &[Solid], felt: &mut [Push]) {
-        let (batches, cell, gravity) = (&self.batches, self.cell, self.gravity);
-        let ground_friction = self.ground_friction;
-        let full = cell.powi(3) * self.matter.density;
+    /// Réunit ce que les paquets ont posé sur chaque carreau de nœuds.
+    fn collect(&mut self) {
+        let batches = &self.batches;
         se_core::par_for_each_mut(&mut self.tiles, 8, |_, tile| {
-            tile.felt.clear();
-            let mut loads = [Load::default(); NODES];
+            let loads = &mut tile.loads;
+            loads.fill(Load::default());
             for (n, neighbor) in tile.around.iter().enumerate() {
                 let Some(batch) = batches.get(*neighbor as usize) else {
                     continue;
@@ -513,7 +681,22 @@ impl Heap {
                     }
                 }
             }
-            let origin = tile.key.as_vec3() * (TILE as f32 * cell);
+        });
+    }
+
+    /// Efforts, pesanteur, décor et solides, nœud par nœud.
+    fn resolve(&mut self, dt: f32, solids: &[Solid], felt: &mut [Push]) {
+        self.collect();
+        if self.ground_friction.is_none() {
+            self.mirror_edges();
+        }
+        let (cell, gravity, shift) = (self.cell, self.gravity, self.shift);
+        let ground_friction = self.ground_friction;
+        let mirror = self.mirror;
+        let full = cell.powi(3) * self.matter.density;
+        se_core::par_for_each_mut(&mut self.tiles, 8, |_, tile| {
+            tile.felt.clear();
+            let origin = tile.key.as_vec3() * (TILE as f32 * cell) - shift;
             let middle = origin + 1.5 * cell;
             let close: Vec<usize> = (0..solids.len())
                 .filter(|i| {
@@ -521,15 +704,26 @@ impl Heap {
                     s.at.distance(middle) < s.shape.reach() + 3.0 * cell
                 })
                 .collect();
-            for (i, load) in loads.iter().enumerate() {
+            let mut edges = tile.edges.iter().zip(&tile.ghosts).peekable();
+            for (i, load) in tile.loads.iter().enumerate() {
+                let real = load.push.w;
+                let mut load = *load;
+                let mut pull = gravity * dt * real;
+                let edge = edges.next_if(|(edge, _)| edge.slot == i as u32);
+                if let Some((_, ghost)) = edge {
+                    let back = Vec4::new(-1.0, -1.0, -1.0, 1.0);
+                    load.push += ghost.push * back;
+                    load.kick += ghost.kick * back;
+                    pull -= gravity * dt * ghost.push.w;
+                }
                 let mass = load.push.w;
                 if mass <= 0.0 {
                     tile.flows[i] = Flow::default();
                     continue;
                 }
                 let old = load.push.xyz() / mass;
-                let mut v = old + load.kick.xyz() / mass + gravity * dt;
-                let p = node(tile.key, i).as_vec3() * cell;
+                let mut v = old + (load.kick.xyz() + pull) / mass;
+                let p = node(tile.key, i).as_vec3() * cell - shift;
                 for s in &close {
                     let solid = &solids[*s];
                     let (gap, normal) = solid.meet(p);
@@ -537,17 +731,31 @@ impl Heap {
                         continue;
                     }
                     let own = solid.velocity_at(p);
-                    let after = own + slide(v - own, normal, Some(solid.friction));
-                    let given = (v - after) * mass;
+                    let after = own + slide(v - own, normal, solid.friction);
+                    let given = (v - after) * real;
                     v = after;
                     tile.felt.push((*s, given, (p - solid.at).cross(given)));
                 }
                 let mut room = 1.0;
                 if let Some(ground) = &tile.ground {
                     let g = ground[i];
-                    room = open(g.w / cell);
-                    if g.w <= 0.0 {
-                        v = slide(v, g.xyz(), ground_friction);
+                    if edge.is_none() {
+                        room = open(g.w / cell);
+                    }
+                    if let Some(friction) = ground_friction
+                        && g.w <= 0.0
+                    {
+                        v = slide(v, g.xyz(), friction);
+                    }
+                }
+                let [x, z] = mirror;
+                for (v, p, [low, high]) in [(&mut v.x, p.x, x), (&mut v.z, p.z, z)] {
+                    let far = (p - low).min(high - p) / cell;
+                    if far < 1.5 {
+                        room *= open(far);
+                    }
+                    if far < 0.01 {
+                        *v = 0.0;
                     }
                 }
                 tile.flows[i] = Flow {
@@ -569,25 +777,28 @@ impl Heap {
     /// Les grains reprennent leur vitesse et avancent. Renvoie la plus grande vitesse.
     fn scatter(&mut self, dt: f32) -> f32 {
         let (tiles, matter, cell) = (&self.tiles, &self.matter, self.cell);
+        let shift = self.shift;
         let scale = 1.0 / cell;
         let Tuning {
             blend,
             evening,
             crowd,
             join,
-            stir,
+            steady,
         } = self.tuning;
+        let loose = matter.parting().max(LOOSE);
         let toward = |time: f32| 1.0 - (-dt / time).exp();
         let (keep, level, join) = (1.0 - toward(blend), toward(evening), toward(join));
-        let turn_of = self.steps as u32;
-        let mut work: Vec<(&Batch, &mut [Grain], f32)> = Vec::with_capacity(self.batches.len());
+        let glued = self.ground_friction.is_none();
+        let mut work: Vec<(&Batch, &mut [Grain], [f32; 2])> =
+            Vec::with_capacity(self.batches.len());
         let mut rest = &mut self.grains[..];
         for batch in &self.batches {
             let (mine, others) = rest.split_at_mut(batch.to - batch.from);
             rest = others;
-            work.push((batch, mine, 0.0));
+            work.push((batch, mine, [0.0; 2]));
         }
-        se_core::par_for_each_mut(&mut work, 4, |_, (batch, grains, fastest)| {
+        se_core::par_for_each_mut(&mut work, 4, |_, (batch, grains, seen)| {
             let mut window = [Flow::default(); WINDOW];
             for z in 0..SPAN {
                 for y in 0..SPAN {
@@ -600,13 +811,29 @@ impl Heap {
                     }
                 }
             }
+            // Distance au décor de chaque nœud, quand il est près et qu'il colle.
+            let near = |t: &u32| tiles[*t as usize].walled;
+            let walls = (glued && batch.around.iter().any(near)).then(|| {
+                let mut walls = [0.0; WINDOW];
+                for (i, gap) in walls.iter_mut().enumerate() {
+                    let i = i as i32;
+                    let l = IVec3::new(i % SPAN, i / SPAN % SPAN, i / (SPAN * SPAN)) - 1;
+                    let t = l.div_euclid(IVec3::splat(TILE));
+                    let n = (t.x + 1) + (t.y + 1) * 3 + (t.z + 1) * 9;
+                    let ground = &tiles[batch.around[n as usize] as usize].ground;
+                    *gap = ground
+                        .as_ref()
+                        .map_or(2.0 * cell, |g| g[place(l - t * TILE)].w);
+                }
+                walls
+            });
             let corner = batch.key * TILE - 1;
-            let mut top = 0.0f32;
+            let (mut top, mut turned) = (0.0f32, 0.0);
             for g in grains.iter_mut() {
-                let (first, f, w) = seat(g.at * scale, corner);
+                let (first, f, w) = seat((g.at + shift) * scale, corner);
                 let (mut old, mut new) = (Vec4::ZERO, Vec4::ZERO);
                 let mut turn = [Vec4::ZERO; 3];
-                let mut thick = 0.0;
+                let (mut thick, mut counted) = (0.0, 0.0);
                 for (c, wz) in w.iter().enumerate() {
                     let mut plane = Vec4::ZERO;
                     for (b, wy) in w.iter().enumerate() {
@@ -617,9 +844,11 @@ impl Heap {
                         let share = wz.z * wy.y;
                         let (v0, v1, v2) = (n0.new * w[0].x, n1.new * w[1].x, n2.new * w[2].x);
                         let line = (v0 + v1 + v2) * share;
-                        let thickness = |n: &Flow, w: &Vec3| n.old.w * n.old.w * w.x;
-                        thick += share
-                            * (thickness(n0, &w[0]) + thickness(n1, &w[1]) + thickness(n2, &w[2]));
+                        for (n, w) in [(n0, &w[0]), (n1, &w[1]), (n2, &w[2])] {
+                            let counts = (n.old.w * 2.5 - 1.0).clamp(0.0, 1.0) * w.x * share;
+                            counted += counts;
+                            thick += counts * n.old.w;
+                        }
                         let (o0, o1, o2) = (n0.old * w[0].x, n1.old * w[1].x, n2.old * w[2].x);
                         let here = (o0 + o1 + o2) * share;
                         old += here;
@@ -640,25 +869,39 @@ impl Heap {
                     Vec3::new(cx.z, cy.z, cz.z),
                 ];
                 g.velocity = new.xyz() + (g.velocity - old.xyz()) * keep;
+                let before = g.at;
                 g.at += new.xyz() * dt;
-                if stir > 0.0 {
-                    let rate = g
-                        .spin
-                        .iter()
-                        .map(|r| r.length_squared())
-                        .sum::<f32>()
-                        .sqrt();
-                    g.at += toss(g.at, turn_of) * ((6.0 * stir * rate * dt).sqrt() * cell);
+                if steady {
+                    let rate = g.spin.iter().map(|r| r.length_squared()).sum::<f32>();
+                    turned += rate.sqrt() * dt;
+                }
+                if let Some(walls) = &walls {
+                    let (gap, normal) = apart(walls, first, f, &w);
+                    // La grille ne tombe pas juste sur la paroi : le grain y rebondit.
+                    let gap = gap + (g.at - before).dot(normal);
+                    if gap < 0.0 {
+                        g.at -= normal * (2.0 * gap);
+                    }
                 }
                 // Densité vue là où est la matière : un bord n'y paraît pas creux.
-                let dense = (thick / old.w.max(1e-6)).max(1e-3);
+                let dense = if counted > 1e-3 {
+                    thick / counted
+                } else {
+                    old.w.max(1e-3)
+                };
                 let volume = g.strain.swell - g.strain.packed;
                 let known = dense.ln() + volume;
                 if known > crowd {
                     // Trop de matière au même endroit : les grains se repoussent.
                     g.strain.swell -= (known - crowd) * join;
+                } else if steady {
+                    g.strain.swell -= known * join * counted * counted;
                 }
-                let shared = g.strain.swell.min(LOOSE);
+                if steady {
+                    // Un grain compte pour la place qu'il occupe vraiment.
+                    g.excess = known.clamp(-0.5, 0.5) * counted;
+                }
+                let shared = g.strain.swell.min(loose);
                 g.strain.swell += (new.w - shared) * level;
                 if g.strain.swell > 0.0 && dense < FLYING {
                     // En vol, trop loin des autres pour que la grille voie qu'il s'en écarte.
@@ -672,9 +915,12 @@ impl Heap {
                     .max(new.length_squared())
                     .max(g.velocity.length_squared());
             }
-            *fastest = top;
+            *seen = [top, turned];
         });
-        work.iter().map(|w| w.2).fold(0.0, f32::max).sqrt()
+        let turned = work.iter().map(|w| w.2[1]).sum::<f32>();
+        let top = work.iter().map(|w| w.2[0]).fold(0.0, f32::max).sqrt();
+        self.sheared += turned / self.grains.len() as f32;
+        top
     }
 }
 
@@ -689,16 +935,36 @@ fn seat(x: Vec3, corner: IVec3) -> (usize, Vec3, [Vec3; 3]) {
     (slot(base), f, weights(f))
 }
 
+/// Distance au décor d'un grain et normale, tirées de celles des nœuds autour.
+fn apart(walls: &[f32; WINDOW], first: usize, f: Vec3, w: &[Vec3; 3]) -> (f32, Vec3) {
+    let slopes = [f - 1.5, 2.0 - 2.0 * f, f - 0.5];
+    let (mut gap, mut normal) = (0.0, Vec3::ZERO);
+    for c in 0..3 {
+        for b in 0..3 {
+            for a in 0..3 {
+                let at = first + a + b * SPAN as usize + c * (SPAN * SPAN) as usize;
+                let far = walls.get(at).copied().unwrap_or(0.0);
+                let (x, y, z) = (w[a].x, w[b].y, w[c].z);
+                gap += far * x * y * z;
+                normal += far
+                    * Vec3::new(
+                        slopes[a].x * y * z,
+                        x * slopes[b].y * z,
+                        x * y * slopes[c].z,
+                    );
+            }
+        }
+    }
+    (gap, normal.normalize_or(Vec3::Y))
+}
+
 /// Vitesse le long d'une paroi : rien n'y entre, et le frottement freine.
 #[inline]
-fn slide(v: Vec3, normal: Vec3, friction: Option<f32>) -> Vec3 {
+fn slide(v: Vec3, normal: Vec3, friction: f32) -> Vec3 {
     let into = v.dot(normal);
     if into >= 0.0 {
         return v;
     }
-    let Some(friction) = friction else {
-        return Vec3::ZERO;
-    };
     let along = v - normal * into;
     let speed = along.length();
     if speed <= -friction * into {
@@ -735,20 +1001,6 @@ fn place(l: IVec3) -> usize {
 #[inline]
 fn slot(l: IVec3) -> usize {
     (l.x + (l.y + l.z * SPAN) * SPAN) as usize
-}
-
-/// Tirage au sort dans le cube −1..1, toujours le même pour un même grain au même pas.
-#[inline]
-fn toss(at: Vec3, step: u32) -> Vec3 {
-    let mut h = at.x.to_bits() ^ at.y.to_bits().rotate_left(11) ^ at.z.to_bits().rotate_left(22);
-    h ^= step.wrapping_mul(0x9E37_79B9);
-    let mut next = || {
-        h ^= h >> 16;
-        h = h.wrapping_mul(0x7FEB_352D);
-        h ^= h >> 15;
-        (h >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0
-    };
-    Vec3::new(next(), next(), next())
 }
 
 /// Suite bien répartie entre 0 et 1.

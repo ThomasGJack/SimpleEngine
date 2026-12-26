@@ -3,7 +3,8 @@
 //! [`Heap`] calcule la matière par points matériels, sur le processeur : c'est la référence, juste
 //! et déterministe. On lui donne une [`Matter`], des grains ([`Heap::fill`] ou [`Heap::grains`]),
 //! le décor et les solides qui la touchent ; [`Heap::advance`] rend l'effort reçu par chacun.
-//! [`laws`] la compare aux lois et aux mesures connues.
+//! [`laws`] la compare aux lois et aux mesures connues ; [`trials`] y fait marcher une personne et
+//! rouler une roue, et relève ce que le sol leur rend.
 
 pub mod authoring;
 pub mod bed;
@@ -15,6 +16,7 @@ pub mod soil;
 mod solid;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stream;
+pub mod trials;
 
 pub use bed::{Bed, Stack};
 pub use field::{GroundBed, install_loose_ground, is_bare, loose_ground_step};
