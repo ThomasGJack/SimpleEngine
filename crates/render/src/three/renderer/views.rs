@@ -108,11 +108,14 @@ pub(super) enum LodMetric {
 }
 
 impl LodMetric {
-    pub(super) fn pick(&self, model: &GpuModel, sphere: &Sphere) -> u8 {
+    pub(super) fn pick(&self, model: &GpuModel, transform: &Mat4, sphere: &Sphere) -> u8 {
         if model.lods.is_empty() || sphere.radius < 0.0 {
             return 0;
         }
-        let scale = sphere.radius / model.radius.max(1e-4);
+        // Sans la marge des modèles animés, qui les croirait plus grands.
+        let slack = model.slack();
+        let radius = sphere.radius / slack;
+        let scale = radius / model.radius.max(1e-4);
         match *self {
             Self::Full => 0,
             Self::Perspective {
@@ -120,8 +123,14 @@ impl LodMetric {
                 focal,
                 tolerance,
             } => {
-                let distance = (sphere.center.distance(eye) - sphere.radius).max(0.05);
-                model.pick_lod(scale * focal / distance, tolerance)
+                let distance = if slack > 1.0 {
+                    // Un personnage est haut et mince : sa sphère arrive bien avant lui.
+                    let (lo, hi) = world_box(transform, model.bounds);
+                    eye.clamp(lo, hi).distance(eye)
+                } else {
+                    sphere.center.distance(eye) - radius
+                };
+                model.pick_lod(scale * focal / distance.max(0.05), tolerance)
             }
             Self::Ortho { texel, tolerance } => model.pick_lod(scale / texel.max(1e-6), tolerance),
         }
@@ -424,7 +433,9 @@ pub(super) fn view_lods(
             .filter(|m| {
                 instance.flesh.is_none() || m.skeleton.as_ref().is_none_or(|s| s.body.is_none())
             })
-            .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
+            .map_or(0, |m| {
+                metric.pick(m, &instance.transform, &spheres[i as usize])
+            })
     };
     let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();
     if lods.iter().all(|&l| l == 0) {

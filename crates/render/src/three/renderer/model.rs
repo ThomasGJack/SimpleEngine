@@ -365,6 +365,15 @@ impl GpuModel {
             .sum()
     }
 
+    /// Marge de la sphère englobante : os et blend shapes peuvent sortir de la boîte de repos.
+    pub(super) fn slack(&self) -> f32 {
+        if self.is_animated() || !self.morph_names.is_empty() {
+            1.5
+        } else {
+            1.0
+        }
+    }
+
     /// Maillages du niveau `lod` (0 = modèle complet).
     pub(super) fn level(&self, lod: u8) -> &[GpuMesh] {
         match lod.checked_sub(1) {
@@ -629,9 +638,7 @@ pub(super) fn instance_bounds(
     if !(lo.cmple(hi).all() && lo.is_finite() && hi.is_finite()) {
         return (Sphere::unknown(), None);
     }
-    // Os et blend shapes peuvent sortir de la boîte de repos.
-    let deformable = model.is_animated() || !model.morph_names.is_empty();
-    let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
+    let sphere = Sphere::of_box(&i.transform, (lo, hi), model.slack());
     (sphere, Some(world_box(&i.transform, (lo, hi))))
 }
 

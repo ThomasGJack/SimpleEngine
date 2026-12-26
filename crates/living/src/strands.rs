@@ -557,7 +557,11 @@ fn lay(
         };
         dir = (dir * (1.0 - comb) + target * comb).normalize_or(dir);
         let heavy = weight * (0.35 + t) * (step / 0.012).min(2.5);
-        let stray = if style.cut == Cut::Afro { 0.30 } else { 0.045 };
+        let stray = match style.cut {
+            Cut::Afro => 0.30,
+            Cut::Long | Cut::Ponytail => 0.022,
+            _ => 0.045,
+        };
         dir = (dir - Vec3::Y * heavy + dice.vector() * stray).normalize_or(dir);
         // Les cheveux longs dégagent le visage.
         if style.falls() && p.z > 0.012 && p.y < 1.735 {

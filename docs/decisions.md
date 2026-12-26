@@ -3272,6 +3272,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Pupille | Watson et Yellott, sur la lumière que reçoit le visage, sans attendre la carte graphique ; mise à jour à moins de 10 m | Au loin, elle ne se voit pas |
 | Points des mèches | Courbe lisse par les points tracés, réduite aux endroits où la mèche tourne | Des segments égaux cassaient les boucles et gaspillaient des triangles sur les parties droites |
 | Profondeur des mèches d'abord | Dessinées une première fois sans lumière, puis éclairées là où elles se voient | Même image ; des dizaines de mèches se recouvrent dans chaque pixel |
+| Distance d'un personnage | Mesurée jusqu'à sa boîte, sans la marge gardée pour ses mouvements | Sa sphère arrivait à 27 cm de la caméra quand il était à 50 : un gros plan dessinait un million de triangles de cheveux au lieu de 170 000, pour la même image |
 | Longueur près de la mâchoire | La forme simplifiée de la tête est corrigée à la racine de chaque mèche | Une barbe de 6 mm était étirée jusqu'à 3 cm |
 | Sourcils et cils | Même teinte que les cheveux, avec plus de pigment | Des cils blonds comme les cheveux donnaient un regard sans contour |
 | Qualité du portrait comparé | Haute, tête entière, carreaux d'un trentième de la hauteur ; ceux que touche le fond uni sont écartés | La qualité moyenne simplifie la lumière à l'ombre ; à contre-jour, un bord de ciel pèse plus que la peau |

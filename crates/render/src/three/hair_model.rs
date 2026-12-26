@@ -15,14 +15,14 @@ use super::model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 use super::simplify::LodLevel;
 
 /// Niveaux suivants : une mèche gardée sur tant, largeur multipliée.
-const LEVELS: [(usize, f32); 4] = [(3, 2.3), (10, 6.0), (36, 17.0), (110, 40.0)];
+const LEVELS: [(usize, f32); 4] = [(3, 2.6), (10, 6.4), (36, 17.0), (110, 40.0)];
 /// Écart entre un ruban et sa courbe, en largeur de ruban : invisible à la distance où il sert.
-const BEND: f32 = 0.8;
+const BEND: f32 = 1.3;
 /// Morceaux de courbe entre deux points d'une mèche.
 const SMOOTH: usize = 4;
 /// Un niveau sert dès que ses rubans font moins de tant de pixels, au seuil ordinaire : plus
 /// fins qu'un pixel, ils scintilleraient.
-const THIN: f32 = 2.4;
+const THIN: f32 = 2.8;
 /// Os d'une chevelure souple : la tête, puis les pointes.
 pub const HAIR_BONES: [&str; 2] = ["tete", "pointes"];
 
