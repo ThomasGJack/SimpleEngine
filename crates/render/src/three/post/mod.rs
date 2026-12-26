@@ -121,6 +121,8 @@ const LENS_TILES: u32 = 30;
 const LENS_REACH: f32 = 0.06;
 /// Phase 210 : zones de l'image pour l'éclaircissement local, en pixels.
 const ZONE: u32 = 24;
+/// Phase 210 : cases de la cellule de l'appareil photo (`camera.wgsl`).
+const METER_SIZE: (u32, u32) = (24, 16);
 const COMMON: &str = include_str!("common.wgsl");
 const CAMERA_STATE: &str = include_str!("camera_state.wgsl");
 
@@ -321,6 +323,8 @@ pub(crate) struct Targets {
     velocity_tiles: Option<wgpu::TextureView>,
     /// Phase 210 : état de l'appareil photo (image en cours et précédente).
     camera: [wgpu::Texture; 2],
+    /// Phase 210 : lumière et poids de chaque case de la cellule.
+    meter: wgpu::TextureView,
     lens: Option<LensTargets>,
     zones: Option<wgpu::TextureView>,
     _textures: Vec<wgpu::Texture>,
@@ -455,6 +459,7 @@ impl Targets {
             let size = (post_size.0.div_ceil(ZONE), post_size.1.div_ceil(ZONE));
             make("se_render.zones", size, EXPOSURE_FORMAT, 1, 1)
         });
+        let meter = make("se_render.meter", METER_SIZE, VELOCITY_FORMAT, 1, 1);
         let camera = ["se_render.camera_a", "se_render.camera_b"].map(|label| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -510,6 +515,7 @@ impl Targets {
             velocity,
             velocity_tiles,
             camera,
+            meter,
             lens,
             zones,
             _textures: keep,
@@ -531,6 +537,7 @@ struct Pipelines {
     motion_tiles: RenderPipeline,
     /// Phase 210 : appareil photo réel.
     camera: RenderPipeline,
+    meter: RenderPipeline,
     zones: RenderPipeline,
     lens_setup: RenderPipeline,
     lens_tiles: RenderPipeline,
@@ -766,6 +773,7 @@ impl PostProcessor {
             motion: pipe(&motion, "fs_motion", HDR_FORMAT, None),
             motion_tiles: pipe(&motion, "fs_tiles", VELOCITY_FORMAT, None),
             camera: pipe(&camera, "fs_camera", HDR_FORMAT, None),
+            meter: pipe(&camera, "fs_meter", VELOCITY_FORMAT, None),
             zones: pipe(&camera, "fs_zones", EXPOSURE_FORMAT, None),
             lens_setup: pipe(&lens, "fs_lens_setup", HDR_FORMAT, None),
             lens_tiles: pipe(&lens, "fs_lens_tiles", VELOCITY_FORMAT, None),
@@ -1586,8 +1594,18 @@ impl PostProcessor {
             camera_cur = 1 - prev;
             let views = [prev, camera_cur].map(|i| view(&targets.camera[i]));
             let src = view_of(&targets, slot);
-            let g = self.group(device, &targets, u_after, &src, Some(&views[0]), None, None);
-            Self::pass(encoder, &p.camera, &views[1], &g, false);
+            let g = self.group(device, &targets, u_after, &src, None, None, None);
+            Self::pass(encoder, &p.meter, &targets.meter, &g, false);
+            let read = self.group(
+                device,
+                &targets,
+                u_after,
+                &targets.meter,
+                Some(&views[0]),
+                None,
+                None,
+            );
+            Self::pass(encoder, &p.camera, &views[1], &read, false);
             let zones = targets.zones.as_ref().filter(|_| camera.shadow_lift > 0.0);
             if let Some(zones) = zones {
                 Self::pass(encoder, &p.zones, zones, &g, false);

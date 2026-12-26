@@ -64,6 +64,48 @@ fn cylinder(d: f32, reach: f32) -> f32 {
     return 1.0 - smoothstep(reach, 1.1 * reach + 1e-3, d);
 }
 
+// Demi-longueur du flou en `uv` (pixels).
+fn reach_at(uv: vec2<f32>) -> f32 {
+    return 0.5 * length(velocity_at(uv) * post.size.xy);
+}
+
+struct Own {
+    color: vec3<f32>,
+    reach: f32,
+};
+
+// Couleur et flou propres d'un point qui semble immobile près d'un objet qui bouge. Le bord de
+// l'objet est lissé, sa vitesse ne l'est pas. Sans correction, une ligne nette resterait à sa place
+// au milieu du flou :
+// - un pixel du bord peut avoir la profondeur de l'objet sans sa vitesse : il prend celle du voisin ;
+// - un pixel du décor contient déjà un peu de l'objet : sa couleur est prise un peu plus loin.
+fn own_at(uv: vec2<f32>, color: vec3<f32>, z: f32, reach: f32) -> Own {
+    let px = post.size.zw;
+    var own = Own(color, reach);
+    var away = vec2<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let sign = f32(i % 2) * 2.0 - 1.0;
+        let side = select(vec2<f32>(0.0, sign), vec2<f32>(sign, 0.0), i < 2) * px;
+        let there = far_at(uv + side);
+        if in_front(z, there) < 0.5 {
+            // Deux pixels plus loin : le voisin direct peut être un de ces bords sans vitesse.
+            if reach_at(uv + side * 2.0) > reach + 0.5 {
+                away -= side;
+            }
+        } else if in_front(there, z) > 0.5 {
+            own.reach = max(own.reach, reach_at(uv + side));
+        }
+    }
+    if any(away != vec2<f32>(0.0)) {
+        let at = uv + away * 1.5;
+        // Sauf si un autre objet se trouve de ce côté.
+        if in_front(z, far_at(at)) > 0.5 {
+            own.color = textureSampleLevel(src_tex, point_sampler, at, 0.0).rgb;
+        }
+    }
+    return own;
+}
+
 @fragment
 fn fs_motion(in: FsIn) -> @location(0) vec4<f32> {
     let center = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0);
@@ -90,7 +132,10 @@ fn fs_motion(in: FsIn) -> @location(0) vec4<f32> {
     }
     let z = far_at(in.uv);
     // Demi-longueurs : le flou s'étend de part et d'autre du pixel.
-    let reach = 0.5 * length(velocity_at(in.uv) * post.size.xy);
+    var own = Own(center.rgb, reach_at(in.uv));
+    if own.reach + 0.5 < 0.5 * longest {
+        own = own_at(in.uv, own.color, z, own.reach);
+    }
     let count = i32(post.motion.y);
     let offset = ign(in.pos.xy) - 0.5;
     // Chaque instant de la pose compte autant. À cet instant, ce pixel montre soit ce qui passe
@@ -102,11 +147,11 @@ fn fs_motion(in: FsIn) -> @location(0) vec4<f32> {
         let uv = in.uv + velocity * t;
         let d = abs(t) * longest;
         let z_there = far_at(uv);
-        let reach_there = 0.5 * length(velocity_at(uv) * post.size.xy);
+        let reach_there = reach_at(uv);
         let passing = in_front(z_there, z) * cylinder(d, reach_there);
-        let leaving = in_front(z, z_there) * cylinder(d, reach);
+        let leaving = in_front(z, z_there) * cylinder(d, own.reach);
         let there = textureSampleLevel(src_tex, lin_sampler, uv, 0.0).rgb;
-        sum += mix(center.rgb, there, max(passing, leaving));
+        sum += mix(own.color, there, max(passing, leaving));
     }
     return vec4<f32>(sum / f32(count), center.a);
 }
