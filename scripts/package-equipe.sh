@@ -21,4 +21,6 @@ target/sebuild-paquet --licences equipe "$stage/LICENCES-TIERS.txt"
 mkdir -p "$out"
 archive="$out/SimpleEngine-Equipe-$version-linux-x64.tar.gz"
 tar -czf "$archive" --owner=0 --group=0 --numeric-owner -C "$stage" .
+# À côté, le script que la commande d'installation télécharge.
+install -m 0755 scripts/equipe.sh "$out/equipe.sh"
 echo "Serveur d'équipe prêt : $archive"

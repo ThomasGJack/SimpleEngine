@@ -4,7 +4,8 @@
 #   - SimpleEngine-X.Y.Z-windows-x64.zip        la version portable (sert aussi aux mises à jour du hub)
 #   - SimpleEngine-X.Y.Z-linux-x64(.zip)         les mêmes pour Linux
 #   - SimpleEngine-X.Y.Z-sources.zip             le code source de la version
-#   - SimpleEngine-Equipe-X.Y.Z-linux-x64.tar.gz le serveur d'équipe (scripts/equipe.sh)
+#   - SimpleEngine-Equipe-X.Y.Z-linux-x64.tar.gz le serveur d'équipe
+#   - equipe.sh                                  son installation en une commande
 #   - SHA256SUMS.txt                             les empreintes, vérifiées par l'installeur
 # Les notes viennent de `docs/versions/X.Y.Z.md` si ce fichier existe, sinon de la section
 # « [X.Y.Z] » de CHANGELOG.md (GitHub refuse des notes de plus de 125 000 caractères).
@@ -175,6 +176,7 @@ jobs:
             dist/SimpleEngine-Setup-*-linux-x64
             dist/SimpleEngine-*-linux-x64.zip
             dist/SimpleEngine-Equipe-*-linux-x64.tar.gz
+            dist/equipe.sh
 
   publish:
     needs: [meta, sources, windows, linux]

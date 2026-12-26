@@ -21,7 +21,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 0 | 6 |
-| Créer en équipe | 0 | 0 | 5 |
+| Créer en équipe | 1 | 0 | 4 |
 
 **En cours**
 
@@ -1875,7 +1875,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 *Version visée : 0.3. Demande et accord du mainteneur le 26 décembre 2026. Les durées et tailles sont des objectifs, pas encore mesurés. Ordre : 221, 222, 223, 224, 225.*
 
-### [ ] Phase 221 — Serveur d'équipe, panneau et comptes
+### [x] Phase 221 — Serveur d'équipe, panneau et comptes
 - **Vague :** feuille de route 3, version 0.3 (première du bloc)
 - **Pourquoi :** la collaboration de la phase 58 partage une scène entre des éditeurs ouverts en même temps, sans comptes ni chiffrement. Une équipe a besoin d'un lieu commun, toujours allumé.
 - **Déjà là, à réutiliser :** rôles et console web de `se_admin` (39), sauvegardes de `se_deploy` (40), `axum`, paquet Linux des versions (éditeur, client et serveur compilés).
@@ -1890,6 +1890,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - sur un serveur Linux neuf, on passe de la commande au panneau ouvert en moins de 5 minutes, sans modifier de fichier ;
   - chaque case du tableau des permissions est testée, y compris par des demandes envoyées sans passer par le panneau ;
   - un serveur effacé puis restauré depuis une sauvegarde retrouve ses comptes et ses projets.
+- **Fait (26 décembre 2026) :** Ubuntu 24.04 neuf avec systemd, dans un conteneur et avec l'archive sur le réseau local : 1,5 s de la commande au panneau ouvert ; sur Internet s'ajoute le téléchargement (environ 7 Mo). Chaque case du tableau est testée par des demandes directes (`crates/team/tests/permissions.rs`), la restauration sur un serveur effacé aussi (`serveur.rs`, puis avec le vrai script d'installation). Fenêtre et outils MCP essayés avec un vrai serveur (`crates/editor/tests/equipe.rs`). Certificat public obtenu d'une autorité d'essai ; reste à le voir délivré par Let's Encrypt sur un serveur en ligne.
 
 ### [ ] Phase 222 — Projet partagé
 - **Vague :** feuille de route 3, version 0.3 (après la phase 221)

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installe, met à jour ou retire le serveur d'équipe SimpleEngine sur un Linux avec systemd.
 #
-#   curl -fsSL ADRESSE/equipe.sh | sudo sh
-#   curl -fsSL ADRESSE/equipe.sh | sudo sh -s -- --adresse equipe.exemple.fr
+#   curl -fsSL https://github.com/ThomasGJack/SimpleEngine/releases/latest/download/equipe.sh | sudo sh
+#   curl -fsSL …/equipe.sh | sudo sh -s -- --adresse equipe.exemple.fr
 #
 # Options :
 #   --adresse A       IP ou nom de domaine tapé par l'équipe (défaut : l'IP de cette machine)
