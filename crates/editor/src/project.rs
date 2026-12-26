@@ -79,6 +79,7 @@ impl EditorState {
         next.autosave_interval = self.autosave_interval;
         next.project_generation = self.project_generation + 1;
         next.recent_file.clone_from(&self.recent_file);
+        next.quality = self.quality;
         next.projects_dir.clone_from(&self.projects_dir);
         next.link_dir.clone_from(&self.link_dir);
         next.machine.clone_from(&self.machine);

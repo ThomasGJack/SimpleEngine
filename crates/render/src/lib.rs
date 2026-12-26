@@ -59,7 +59,7 @@ pub use gpu_timer::GpuTimer;
 pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
 pub use offscreen::{
-    MeterSettings, OffscreenRenderer, ReferenceImage, ReferenceReport, read_texture,
+    MeterSettings, OffscreenRenderer, ReferenceImage, ReferenceReport, TextureCopy, read_texture,
 };
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,

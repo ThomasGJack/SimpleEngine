@@ -236,7 +236,7 @@ impl Piece {
             for _ in 0..8 {
                 let (next, at, bary) = walk(p, face, &body.rings, corners);
                 close = at;
-                edge = body.open[next as usize] && bary.min_element() <= 1e-4;
+                edge = body.at_rim(next, bary);
                 if next == face {
                     break;
                 }
@@ -545,6 +545,8 @@ pub(super) const FACING: f32 = -0.3;
 
 /// Deux points de la peau à plus de cette distance au repos (m) sont de deux membres différents.
 pub(super) const APART: f32 = 0.1;
+/// Une autre peau doit être plus proche d'autant (m) pour remplacer celle que suit un sommet.
+pub(super) const SLID: f32 = 0.03;
 
 /// Contact avec un triangle : place où aller et ce qu'il faut savoir de la peau.
 struct Touch {
@@ -831,8 +833,14 @@ impl Loom {
                         })
                     };
                     let known = nearest(p, corners(piece.skin[i])).0.distance(p);
+                    // Là où un morceau du modèle passe sur un autre, le plus proche compte.
+                    let margin = if body.joined(piece.skin[i]) {
+                        0.0
+                    } else {
+                        SLID
+                    };
                     if let Some((face, away)) = seek(&|_| true)
-                        && away + 0.03 < known
+                        && away + margin < known
                     {
                         // Le tissu a glissé loin de ce qu'il suivait.
                         piece.skin[i] = face;
@@ -984,7 +992,7 @@ impl Loom {
                     let carried = close - (a * bary.x + b * bary.y + c * bary.z);
                     let mut t = touch(p, close, normal, fabric.thickness);
                     // Au-delà du bord d'un trou, il n'y a pas de peau.
-                    if body.open[f as usize] && bary.min_element() <= 1e-4 {
+                    if body.at_rim(f, bary) {
                         t.push = 0.0;
                     }
                     (t, carried)

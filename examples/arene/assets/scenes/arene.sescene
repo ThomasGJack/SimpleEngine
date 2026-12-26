@@ -597,6 +597,7 @@
         "Name": "Viseur joueur 1",
         "UiLabel": {
           "text": "+",
+          "color": [0.85, 0.1, 0.05, 1.0],
           "position": [
             0.0,
             0.0
@@ -605,7 +606,7 @@
           "role": "viseur",
           "player": 1,
           "anchor": "center",
-          "background": true
+          "background": false
         }
       }
     },
@@ -708,6 +709,7 @@
         "Name": "Viseur joueur 2",
         "UiLabel": {
           "text": "+",
+          "color": [0.85, 0.1, 0.05, 1.0],
           "position": [
             0.0,
             0.0
@@ -716,7 +718,7 @@
           "role": "viseur",
           "player": 2,
           "anchor": "center",
-          "background": true
+          "background": false
         }
       }
     },
@@ -819,6 +821,7 @@
         "Name": "Viseur joueur 3",
         "UiLabel": {
           "text": "+",
+          "color": [0.85, 0.1, 0.05, 1.0],
           "position": [
             0.0,
             0.0
@@ -827,7 +830,7 @@
           "role": "viseur",
           "player": 3,
           "anchor": "center",
-          "background": true
+          "background": false
         }
       }
     },
@@ -930,6 +933,7 @@
         "Name": "Viseur joueur 4",
         "UiLabel": {
           "text": "+",
+          "color": [0.85, 0.1, 0.05, 1.0],
           "position": [
             0.0,
             0.0
@@ -938,7 +942,7 @@
           "role": "viseur",
           "player": 4,
           "anchor": "center",
-          "background": true
+          "background": false
         }
       }
     },

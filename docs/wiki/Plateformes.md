@@ -8,7 +8,7 @@ Cette page dit où ton jeu peut tourner, ce qui a été réellement testé et co
 | Linux 64 bits (x86_64) | oui | oui | tests complets, avec un rendu logiciel sans vraie carte graphique |
 | macOS 11 ou plus récent, puce Apple | oui | depuis les sources | compilation et lancement sans fenêtre |
 | Steam Deck | oui | non prévu | version Linux et réglages simulés, jamais sur un vrai Deck |
-| Android 9 ou plus récent (arm64) | oui | non | un vrai téléphone, le Galaxy S22 : 59 images par seconde en 2D, 42 et 53 dans deux jeux 3D ; émulateur pour le reste |
+| Android 9 ou plus récent (arm64) | oui | non | un vrai téléphone, le Galaxy S22 : 59 images par seconde en 2D, 58 dans deux jeux 3D ; émulateur pour le reste |
 | Navigateur | jeux en ligne | non | client web relié à un serveur |
 | iPhone, iPad, consoles | non | non | non pris en charge |
 
@@ -58,6 +58,8 @@ Par défaut, l'image est réglée sur la qualité « bas », limitée à 60 imag
 - les manettes Bluetooth ne sont pas lues ;
 - le format `.aab` demandé par Google Play n'est pas produit ;
 - seuls les téléphones 64 bits (arm64) sont acceptés.
+
+Sur un téléphone, la 3D se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. La qualité baisse toute seule si le jeu ralentit. Pour choisir vous-même, réglez `render_scale` et `budget` dans les `RenderSettings` de la scène.
 
 Un jeu en ligne marche aussi sur téléphone : un manche pour se déplacer, et des boutons qui changent selon ce qui est à portée. Le joueur peut viser au doigt ou en inclinant l'appareil.
 

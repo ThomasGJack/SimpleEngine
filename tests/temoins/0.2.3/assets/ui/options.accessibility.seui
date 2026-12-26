@@ -1,0 +1,381 @@
+{
+  "version": 1,
+  "name": "options.accessibility",
+  "focus": "options.accessibility.text",
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "start",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1216,
+        "height": 624,
+        "children": [
+          {
+            "type": "panel",
+            "width": 282,
+            "padding": [
+              24,
+              16,
+              24,
+              16
+            ],
+            "gap": 6,
+            "background": "panel_header",
+            "radius": 16,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "padding": [
+                  0,
+                  0,
+                  12,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Options",
+                    "size": 26
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "LB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "options.accessibility.tab.graphics",
+                "text": "Graphismes",
+                "action": "replace:options.graphics",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.accessibility.tab.audio",
+                "text": "Audio",
+                "action": "replace:options.audio",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.accessibility.tab.controls",
+                "text": "Contrôles",
+                "action": "replace:options.controls",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.accessibility.tab.accessibility",
+                "text": "Accessibilité",
+                "variant": "tab",
+                "active": true,
+                "width": 250
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "grow": 1,
+            "padding": [
+              24,
+              28,
+              24,
+              28
+            ],
+            "gap": 4,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Accessibilité",
+                    "size": 22
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 13,
+                    "color": "warn",
+                    "id": "options.accessibility.pending"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "LECTURE",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Taille du texte",
+                "control": {
+                  "type": "slider",
+                  "id": "options.accessibility.text",
+                  "value": 100,
+                  "min": 80,
+                  "max": 200,
+                  "step": 10,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Sous-titres",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.subtitles",
+                  "value": true
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Fond des sous-titres",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.subtitle_bg",
+                  "value": true
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Sons montrés à l'écran",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.captions",
+                  "value": false
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Mode daltonien",
+                "control": {
+                  "type": "choice",
+                  "id": "options.accessibility.colorblind",
+                  "options": [
+                    "Aucun",
+                    "Protanopie",
+                    "Deutéranopie",
+                    "Tritanopie",
+                    "Noir et blanc"
+                  ],
+                  "value": "Aucun"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Contraste élevé",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.contrast",
+                  "value": false
+                }
+              },
+              {
+                "type": "text",
+                "text": "CONFORT",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Réduire les animations",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.motion",
+                  "value": false
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Commandes adaptées",
+                "control": {
+                  "type": "button",
+                  "id": "options.accessibility.assist",
+                  "text": "Régler",
+                  "action": "open:options.assist",
+                  "width": 160,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "text",
+                "text": "Le lecteur d'écran du système lit les menus et l'affichage du jeu dès qu'il est allumé.",
+                "size": 13,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 540,
+                "padding": [
+                  8,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "width": 310,
+            "padding": [
+              24,
+              20,
+              24,
+              20
+            ],
+            "gap": 10,
+            "border": "border",
+            "children": [
+              {
+                "type": "text",
+                "text": "À PROPOS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Taille du texte",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "Agrandit tous les textes de l'interface. Les écrans se réorganisent tout seuls.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "options.accessibility.defaults",
+                "text": "Rétablir par défaut",
+                "action": "defaults",
+                "width": 270,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "options.accessibility.apply",
+                "text": "Appliquer",
+                "action": "apply",
+                "variant": "primary",
+                "width": 270,
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Modifier"
+          ],
+          [
+            "X",
+            "Par défaut"
+          ],
+          [
+            "Y",
+            "Appliquer"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

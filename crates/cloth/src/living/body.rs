@@ -15,6 +15,12 @@ const LONGEST: f32 = 0.05;
 const HIDDEN: f32 = 0.06;
 /// Distance (m) sous laquelle un autre morceau prolonge la peau.
 const BESIDE: f32 = 0.03;
+/// Largeur (m) de la pente qui monte vers le bord d'un morceau posé sur la peau.
+const SLOPE: f32 = 0.04;
+/// Part d'un coin sous laquelle un point est sur l'arête d'en face.
+pub(super) const RIM: f32 = 1e-4;
+/// Bit de [`Body::open`] : un autre morceau du modèle continue la peau.
+pub(super) const JOINED: u32 = 8;
 
 /// Forme de la peau, sans sa pose.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -29,8 +35,9 @@ pub struct Body {
     pub across: Vec<[u32; 3]>,
     /// Sommets repères, répartis sur la peau, et un de leurs triangles.
     pub seeds: Vec<[u32; 2]>,
-    /// Triangle au bord d'un trou de la peau.
-    pub open: Vec<bool>,
+    /// Arêtes de chaque triangle au bord d'un trou de la peau : le bit `k` est celle d'en face du
+    /// coin `k`. Le bit [`JOINED`] dit qu'un autre morceau du modèle continue la peau ici.
+    pub open: Vec<u32>,
     /// Pose de repos.
     pub rest: Vec<Vec3>,
     /// Normale au repos.
@@ -142,17 +149,9 @@ impl Body {
         let joined: Vec<[u32; 3]> = faces.iter().map(|f| f.map(|i| weld[i as usize])).collect();
         let rings = rings(&joined, &around);
         let across = across(&joined, &rings);
-        let mut pairs: Vec<(u32, u32)> = joined
-            .iter()
-            .flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])])
-            .flat_map(|(a, b)| [(a, b), (b, a)])
-            .collect();
-        pairs.sort_unstable();
-        let shared = |a: u32, b: u32| {
-            pairs.partition_point(|p| *p <= (a, b)) - pairs.partition_point(|p| *p < (a, b))
-        };
-        let open = (joined.iter().zip(&beside))
-            .map(|(f, beside)| !beside && (0..3).any(|k| shared(f[k], f[(k + 1) % 3]) < 2))
+        lean(&mut points, &weld, &joined);
+        let open = (rims(&joined).into_iter().zip(&beside))
+            .map(|(open, beside)| if *beside { JOINED } else { open })
             .collect();
         let mut taken: std::collections::HashMap<[i32; 3], Vec<Vec3>> =
             std::collections::HashMap::new();
@@ -188,6 +187,19 @@ impl Body {
             open,
             rest: points,
         }
+    }
+
+    /// Le point de coordonnées `bary` du triangle `face` est-il au bord d'un trou ? Au-delà, il n'y
+    /// a pas de peau.
+    #[must_use]
+    pub fn at_rim(&self, face: u32, bary: Vec3) -> bool {
+        on_rim(self.open[face as usize], bary)
+    }
+
+    /// Un autre morceau du modèle continue-t-il la peau au triangle `face` ?
+    #[must_use]
+    pub fn joined(&self, face: u32) -> bool {
+        self.open[face as usize] & JOINED != 0
     }
 
     /// Peau et normales dans la pose `bones`.
@@ -269,6 +281,74 @@ fn joined_groups(weld: &[u32], faces: &[[u32; 3]]) -> Vec<u32> {
         .collect()
 }
 
+/// Fait monter la peau jusqu'au bord du morceau qui la recouvre : posé sur la marche d'un ourlet,
+/// le tissu fait une pente et ne se plie pas dans l'angle.
+fn lean(points: &mut [Vec3], weld: &[u32], joined: &[[u32; 3]]) {
+    let mut part = vec![u32::MAX; points.len()];
+    for (f, group) in joined.iter().zip(joined_groups(weld, joined)) {
+        for i in f {
+            part[*i as usize] = group;
+        }
+    }
+    let mut edges = Vec::new();
+    for (f, open) in joined.iter().zip(rims(joined)) {
+        for k in (0..3).filter(|k| open >> k & 1 == 1) {
+            edges.push([f[(k + 1) % 3], f[(k + 2) % 3]]);
+        }
+    }
+    if edges.is_empty() {
+        return;
+    }
+    let normals = smooth(points, joined);
+    let mut lifts = vec![Vec3::ZERO; points.len()];
+    for i in (0..points.len()).filter(|i| part[*i] != u32::MAX) {
+        let (p, n) = (points[i], normals[i]);
+        let mut most = 0.0f32;
+        for [a, b] in &edges {
+            if part[*a as usize] == part[i] || normals[*a as usize].dot(n) < 0.5 {
+                continue;
+            }
+            let (a, b) = (points[*a as usize] - p, points[*b as usize] - p);
+            let (flat_a, flat_b) = (a - n * a.dot(n), b - n * b.dot(n));
+            let along = flat_b - flat_a;
+            let t = (-flat_a.dot(along) / along.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            let up = a.lerp(b, t).dot(n);
+            let far = (flat_a + along * t).length();
+            if (0.0..BESIDE).contains(&up) && far < SLOPE {
+                most = most.max(up * (1.0 - far / SLOPE));
+            }
+        }
+        lifts[i] = n * most;
+    }
+    for (p, i) in points.iter_mut().zip(weld) {
+        *p += lifts[*i as usize];
+    }
+}
+
+/// Arêtes de chaque triangle qu'aucun autre ne partage : le bit `k` est celle d'en face du coin
+/// `k`.
+fn rims(faces: &[[u32; 3]]) -> Vec<u32> {
+    let edge = |f: &[u32; 3], k: usize| {
+        let (a, b) = (f[(k + 1) % 3], f[(k + 2) % 3]);
+        (a.min(b), a.max(b))
+    };
+    let mut edges: Vec<_> = (faces.iter())
+        .flat_map(|f| (0..3).map(move |k| edge(f, k)))
+        .collect();
+    edges.sort_unstable();
+    let shared = |e| edges.partition_point(|p| *p <= e) - edges.partition_point(|p| *p < e);
+    let bit = |f: &[u32; 3], k: usize| u32::from(shared(edge(f, k)) < 2) << k;
+    faces
+        .iter()
+        .map(|f| bit(f, 0) | bit(f, 1) | bit(f, 2))
+        .collect()
+}
+
+/// Le point de coordonnées `bary` d'un triangle est-il sur l'une de ses arêtes `open` ?
+fn on_rim(open: u32, bary: Vec3) -> bool {
+    (0..3).any(|k| open >> k & 1 == 1 && bary[k] <= RIM)
+}
+
 /// Retire les triangles cachés sous un autre morceau du modèle : la peau sous un short, le haut
 /// d'un bras dans l'épaule. Le tissu ne touche que ce qui se voit. Dit aussi quels triangles
 /// restants ont un autre morceau tout près : la peau continue là, même au bord de l'un.
@@ -278,6 +358,8 @@ fn outer(points: &[Vec3], weld: &[u32], faces: Vec<[u32; 3]>) -> (Vec<[u32; 3]>,
         let alone = vec![false; faces.len()];
         return (faces, alone);
     }
+    let open = rims(&(faces.iter().map(|f| f.map(|i| weld[i as usize]))).collect::<Vec<_>>());
+    let normals = smooth(points, &faces);
     let corners = |f: &[u32; 3]| f.map(|i| points[i as usize]);
     let cell = |p: Vec3| (p / HIDDEN).floor().as_ivec3();
     let mut near: std::collections::HashMap<[i32; 3], Vec<u32>> = std::collections::HashMap::new();
@@ -291,7 +373,8 @@ fn outer(points: &[Vec3], weld: &[u32], faces: Vec<[u32; 3]>) -> (Vec<[u32; 3]>,
         let [a, b, c] = corners(&faces[k]);
         let p = (a + b + c) / 3.0;
         let at = cell(p);
-        let mut best = (HIDDEN * HIDDEN, 1.0);
+        let out = (b - a).cross(c - a);
+        let mut best = (HIDDEN * HIDDEN, 1.0, false);
         for x in -1..=1 {
             for y in -1..=1 {
                 for z in -1..=1 {
@@ -301,10 +384,19 @@ fn outer(points: &[Vec3], weld: &[u32], faces: Vec<[u32; 3]>) -> (Vec<[u32; 3]>,
                             continue;
                         }
                         let [u, v, w] = corners(&faces[other as usize]);
-                        let close = nearest(p, [u, v, w]).0;
+                        let (close, bary) = nearest(p, [u, v, w]);
                         let away = close.distance_squared(p);
                         if away < best.0 {
-                            best = (away, (p - close).dot((v - u).cross(w - u)));
+                            // Sous l'ourlet d'un short ou au bout d'un poignet, la peau se voit.
+                            let past = on_rim(open[other as usize], bary);
+                            let facing = (v - u).cross(w - u);
+                            // Sur une arête, la normale d'une seule face se tromperait de côté.
+                            let normal: Vec3 = (0..3)
+                                .map(|c| normals[faces[other as usize][c] as usize] * bary[c])
+                                .sum();
+                            let height = if past { 1.0 } else { (p - close).dot(normal) };
+                            // Un poignet près de la hanche ne la continue pas : il lui fait face.
+                            best = (away, height, facing.dot(out) > 0.0);
                         }
                     }
                 }
@@ -314,8 +406,8 @@ fn outer(points: &[Vec3], weld: &[u32], faces: Vec<[u32; 3]>) -> (Vec<[u32; 3]>,
     };
     (0..faces.len())
         .map(|k| (faces[k], beside(k)))
-        .filter(|(_, (_, height))| *height >= 0.0)
-        .map(|(f, (away, _))| (f, away < BESIDE * BESIDE))
+        .filter(|(_, (_, height, _))| *height >= 0.0)
+        .map(|(f, (away, _, along))| (f, along && away < BESIDE * BESIDE))
         .unzip()
 }
 

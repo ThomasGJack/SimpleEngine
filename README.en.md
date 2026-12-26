@@ -23,7 +23,7 @@
 </p>
 
 > [!NOTE]
-> The project is young and moving fast. [Version 0.2.2](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 25, 2026. This page describes the `main` branch, which may be slightly ahead and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). APIs and file formats may still change.
+> The project is young and moving fast. [Version 0.2.3](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 26, 2026. This page describes the `main` branch, which may be slightly ahead and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). APIs and file formats may still change.
 
 > [!IMPORTANT]
 > SimpleEngine is developed in French. For now, the editor, the roadmap, almost all of the wiki and the other documents linked from this page are only available in French. Names in the code are in English, and questions, issues and pull requests in English are welcome.
@@ -114,7 +114,7 @@ The goal of the current roadmap is realism within a beginner's reach: every syst
 | C. Materials, weather and cars | 3 | 7 | 0 |
 | D. Nature, gestures and machines | 0 | 0 | 15 |
 | E. A small AI that lightens the work | 0 | 0 | 1 |
-| Help for beginners | 1 | 0 | 6 |
+| Help for beginners | 1 | 1 | 5 |
 | Creating as a team | 3 | 0 | 2 |
 <!-- /avancement -->
 

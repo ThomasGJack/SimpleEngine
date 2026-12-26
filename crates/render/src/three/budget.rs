@@ -27,6 +27,11 @@ const UP_AFTER: f32 = 2.0;
 const COOLDOWN: f32 = 1.0;
 /// Au-dessus de `target × DOWN_RATIO` : trop lent.
 const DOWN_RATIO: f32 = 1.05;
+/// Une image compte pour `target × OUTLIER` au plus : l'arrivée d'une scène ou un shader
+/// compilé (plusieurs secondes au téléphone) ne fait pas baisser la qualité pour longtemps.
+const OUTLIER: f32 = 1.5;
+/// Dépassement qu'une seule image peut ajouter, en secondes.
+const ONE_FRAME: f32 = 0.1;
 /// En dessous de `target × UP_RATIO` : assez de marge pour remonter.
 const UP_RATIO: f32 = 0.7;
 
@@ -81,6 +86,7 @@ impl BudgetController {
             0.0
         };
         if frame_ms.is_finite() && frame_ms > 0.0 {
+            let frame_ms = frame_ms.min(settings.target_ms * OUTLIER);
             // Moyenne glissante d'environ un quart de seconde.
             let k = (dt / 0.25).clamp(0.05, 1.0);
             self.smoothed = if self.smoothed > 0.0 {
@@ -95,7 +101,7 @@ impl BudgetController {
         }
         let target = settings.target_ms;
         if self.smoothed > target * DOWN_RATIO {
-            self.over += dt;
+            self.over += dt.min(ONE_FRAME);
             self.under = 0.0;
         } else if self.smoothed < target * UP_RATIO {
             self.under += dt;
@@ -234,6 +240,16 @@ mod tests {
             c.update(&b, 5.0, 1.0 / 60.0);
         }
         assert_eq!(c.level(), 0);
+    }
+
+    #[test]
+    fn one_endless_frame_does_not_lower_quality() {
+        let mut c = BudgetController::default();
+        c.update(&on(), 6_600.0, 0.5);
+        for _ in 0..600 {
+            c.update(&on(), 14.0, 1.0 / 60.0);
+        }
+        assert_eq!(c.stats(&on()).changes, 0);
     }
 
     #[test]

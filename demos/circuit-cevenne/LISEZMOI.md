@@ -47,7 +47,7 @@ python demos/circuit-cevenne/circuit/telephone.py
 cargo run --release -p se_build --bin sebuild -- demos/circuit-cevenne/telephone/circuit-cevenne-telephone.seproj --platform android
 ```
 
-Le script (il demande aussi `fast-simplification`) tire du jeu une version légère : voitures à 10 000 ou 20 000 triangles au lieu de 190 000 et plus, terrain allégé loin de la route, la moitié des arbres, une seule petite image par matière, herbe courte autour de la voiture. Direction sous le pouce gauche, gaz et frein sous le pouce droit.
+Le script (il demande aussi `fast-simplification`) tire du jeu une version légère : voitures à 20 000 triangles au lieu de 190 000 et plus, terrain allégé loin de la route, la moitié des arbres, une seule petite image par matière, herbe courte autour de la voiture. Direction sous le pouce gauche, gaz et frein sous le pouce droit.
 
 ## Refaire le film
 

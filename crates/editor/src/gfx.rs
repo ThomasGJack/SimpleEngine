@@ -10,6 +10,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
 use crate::reader::ReaderLink;
+use crate::shot::Shots;
 
 /// Une fenêtre du système : surface wgpu et intégration egui (contexte egui propre).
 ///
@@ -250,7 +251,14 @@ impl WindowGfx {
     }
 
     /// Dessine la sortie d'egui et présente l'image.
-    pub fn paint(&mut self, gpu: &GpuContext, mut output: egui::FullOutput) {
+    ///
+    /// `shots` : captures de toute la fenêtre à servir au passage.
+    pub fn paint(
+        &mut self,
+        gpu: &GpuContext,
+        mut output: egui::FullOutput,
+        shots: Option<&mut Shots>,
+    ) {
         if let Some(update) = &mut output.platform_output.accesskit_update {
             crate::reader::name_controls(update);
         }
@@ -267,6 +275,15 @@ impl WindowGfx {
         }
         let to_free = update_textures(gpu, &mut self.renderer, &mut output.textures_delta);
         self.draw(gpu, &jobs, ppp);
+        if let Some(shots) = shots.filter(|s| s.wants_window()) {
+            let screen = egui_wgpu::ScreenDescriptor {
+                size_in_pixels: [self.config.width, self.config.height],
+                pixels_per_point: ppp,
+            };
+            let texture =
+                window_texture(gpu, &mut self.renderer, self.config.format, &jobs, &screen);
+            shots.window_drawn(gpu, &texture);
+        }
         for id in &to_free {
             self.renderer.free_texture(id);
             self.textures.remove(id);
@@ -308,6 +325,34 @@ pub(crate) fn update_textures(
         }
     }
     delta.free.drain().collect()
+}
+
+/// Image de toute une fenêtre, à copier.
+pub(crate) fn window_texture(
+    gpu: &GpuContext,
+    renderer: &mut egui_wgpu::Renderer,
+    format: wgpu::TextureFormat,
+    jobs: &[egui::ClippedPrimitive],
+    screen: &egui_wgpu::ScreenDescriptor,
+) -> wgpu::Texture {
+    let [width, height] = screen.size_in_pixels;
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("editor.window_shot"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    draw_egui(gpu, renderer, &view, jobs, screen);
+    texture
 }
 
 /// Dessine l'interface dans `view`, sur le fond de l'éditeur.

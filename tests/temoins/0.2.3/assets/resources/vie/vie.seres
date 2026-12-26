@@ -1,0 +1,5 @@
+version = 1
+name = "vie"
+description = "Ressource officielle (phase 52) : life sim façon Sims — besoins, humeurs, relations, activités sur des objets, interactions sociales, autonomie. Actions dans le moteur (se_gameplay) : life.*"
+resource_version = "1.0.0"
+dependencies = []

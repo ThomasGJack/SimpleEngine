@@ -26,6 +26,7 @@ impl Viewer<'_> {
         }
         self.frame_requests_3d(ui);
         if playing {
+            self.view_controls(ui, rect);
             return;
         }
         // Après les outils : un objet saisi à cette image ne fait pas tourner la vue.
