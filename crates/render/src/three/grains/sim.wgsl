@@ -40,7 +40,8 @@ struct Sim {
     tuning: vec4<f32>,
     // Loi de la matière.
     law: vec4<f32>,
-    // x : dernière valeur de la loi ; y : dilatation où une pâte se déchire ; z : temps de repos avant de se poser (s).
+    // x : dernière valeur de la loi ; y : dilatation où une pâte se déchire ; z : 1 pour tout
+    // calculer, même ce qui dort ; w : repos au bout duquel un grain redevient du sol (s).
     law_end: vec4<f32>,
     // Déplacement de la zone depuis la dernière image (m) ; w : sorte de matière.
     shift: vec4<f32>,
@@ -55,7 +56,9 @@ struct Step {
     time: f32,
     // Numéro du pas dans l'image.
     index: u32,
-    spare: vec2<u32>,
+    // Durée jusqu'au rangement suivant (s).
+    span: f32,
+    spare: u32,
 }
 
 struct Solid {
@@ -84,8 +87,9 @@ struct Grain {
 }
 
 struct Block {
+    // Grains ; bit de poids fort : quelque chose y bouge.
     count: atomic<u32>,
-    // Numéro du paquet de grains + 1.
+    // Numéro du paquet de grains + 1, et ce qu'on en fait : `AWAKE`, `NEAR`.
     batch: atomic<u32>,
     // Numéro du carreau de nœuds + 1, et bit de poids fort : déjà demandé.
     tile: atomic<u32>,
@@ -97,7 +101,11 @@ struct Book {
     batches: atomic<u32>,
     tiles: atomic<u32>,
     placed: atomic<u32>,
-    // Adresses : carreau de chaque paquet, puis de chaque carreau de nœuds.
+    // Paquets qui posent leurs efforts, et paquets qui avancent.
+    near: atomic<u32>,
+    awake: atomic<u32>,
+    // Adresses : carreau de chaque paquet, puis de chaque carreau de nœuds. Viennent ensuite les
+    // numéros des paquets `NEAR`, puis `AWAKE`.
     keys: array<u32>,
 }
 
@@ -116,6 +124,14 @@ struct Book {
 
 const NONE: u32 = 0xffffffffu;
 const ASKED: u32 = 0x80000000u;
+const STIRRED: u32 = 0x80000000u;
+// Un paquet sans rien qui bouge autour de lui dort : ses grains ne changent plus. Ceux qui
+// touchent un paquet éveillé posent quand même leurs efforts : ils le portent.
+const AWAKE: u32 = 0x80000000u;
+const NEAR: u32 = 0x40000000u;
+const BATCH: u32 = 0x3fffffffu;
+// Temps de calme avant de s'endormir (s).
+const DROWSY: f32 = 0.3;
 
 fn block_of(key: vec3<i32>) -> u32 {
     if any(key < vec3<i32>(0)) || any(vec3<u32>(key) >= sim.tiles.xyz) {
@@ -157,6 +173,23 @@ fn cs_birth(@builtin(global_invocation_id) id: vec3<u32>) {
     grains[slot] = g;
 }
 
+// Vrai si un solide en mouvement est à moins d'un carreau de celui-ci.
+fn solid_near(key: vec3<i32>) -> bool {
+    let side = f32(TILE) * sim.scale.x;
+    let middle = (vec3<f32>(key) + 0.5) * side - sim.offset.xyz * sim.scale.x;
+    for (var s = 0u; s < sim.limits.z; s++) {
+        let solid = solids[s];
+        if dot(solid.velocity.xyz, solid.velocity.xyz) + dot(solid.spin.xyz, solid.spin.xyz) < 1e-4 {
+            continue;
+        }
+        let gap = middle - solid.at.xyz - solid.velocity.xyz * now.time;
+        if length(gap) < solid.spin.w + 1.5 * side {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Déplace la zone, retire ce qui en est sorti et compte les grains de chaque carreau.
 @compute @workgroup_size(256)
 fn cs_count(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -177,13 +210,25 @@ fn cs_count(@builtin(global_invocation_id) id: vec3<u32>) {
         grains[id.x].rest.w = -1.0;
         return;
     }
-    let rank = atomicAdd(&blocks[block].count, 1u);
+    // Oublié au repos, ou recouvert par le sol qui remonte : il est redevenu du sol.
+    g.rest.z += now.span;
+    if g.rest.z > sim.law_end.w || g.at.y < floor_at(g.at.xz).x - 0.75 * sim.scale.x {
+        grains[id.x].rest.w = -1.0;
+        return;
+    }
+    let before = atomicAdd(&blocks[block].count, 1u);
+    let rank = before & ~STIRRED;
+    var stirs = g.rest.z < DROWSY || sim.law_end.z > 0.0;
     if rank == 0u {
+        stirs = stirs || solid_near(key);
         let batch = atomicAdd(&book.batches, 1u);
         if batch < sim.limits.x {
             book.keys[batch] = block;
             atomicStore(&blocks[block].batch, batch + 1u);
         }
+    }
+    if stirs && (before & STIRRED) == 0u {
+        atomicOr(&blocks[block].count, STIRRED);
     }
     g.rest.w = f32(rank);
     grains[id.x] = g;
@@ -196,9 +241,33 @@ fn cs_reserve(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let block = book.keys[id.x];
-    let count = atomicLoad(&blocks[block].count);
+    let count = atomicLoad(&blocks[block].count) & ~STIRRED;
     atomicStore(&blocks[block].start, atomicAdd(&book.placed, count));
     let key = key_of(block);
+    // Éveillé : ça bouge chez lui ou chez un voisin. Un carreau plus loin, il porte seulement.
+    var reach = 3;
+    for (var n = 0; n < 125 && reach > 1; n++) {
+        let away = vec3<i32>(n % 5, n / 5 % 5, n / 25) - 2;
+        let far = max(abs(away.x), max(abs(away.y), abs(away.z)));
+        if far >= reach {
+            continue;
+        }
+        let near = block_of(key + away);
+        if near != NONE && (atomicLoad(&blocks[near].count) & STIRRED) != 0u {
+            reach = far;
+        }
+    }
+    if reach > 2 {
+        return;
+    }
+    let lists = sim.limits.x + sim.limits.y;
+    book.keys[lists + atomicAdd(&book.near, 1u)] = id.x;
+    if reach > 1 {
+        atomicOr(&blocks[block].batch, NEAR);
+        return;
+    }
+    atomicOr(&blocks[block].batch, NEAR | AWAKE);
+    book.keys[lists + sim.limits.x + atomicAdd(&book.awake, 1u)] = id.x;
     for (var n = 0; n < 27; n++) {
         let near = block_of(key + vec3<i32>(n % 3, n / 3 % 3, n / 9) - 1);
         if (atomicOr(&blocks[near].tile, ASKED) & ASKED) != 0u {
@@ -235,7 +304,8 @@ fn order(slot: u32, groups: u32) {
 }
 
 // Nombre de groupes des calculs suivants : 0 grains, 1 paquets par 64, 2 paquets, 3 carreaux ;
-// puis de quoi dessiner les grains.
+// 4 et 5 servent au
+// dessin ; 6 paquets qui posent leurs efforts, 7 paquets qui avancent.
 @compute @workgroup_size(1)
 fn cs_order() {
     let batches = min(atomicLoad(&book.batches), sim.limits.x);
@@ -243,6 +313,8 @@ fn cs_order() {
     order(1u, (batches + 63u) / 64u);
     order(2u, batches);
     order(3u, min(atomicLoad(&book.tiles), sim.limits.y));
+    order(6u, atomicLoad(&book.near));
+    order(7u, atomicLoad(&book.awake));
 }
 
 // Les grains rangés deviennent les grains.
@@ -326,17 +398,30 @@ fn cs_gather(
     @builtin(workgroup_id) group: vec3<u32>,
     @builtin(local_invocation_index) local: u32,
 ) {
-    let block = book.keys[group.x];
+    // Remis à zéro ensemble : le pipeline le ferait avec un seul fil.
+    for (var n = local; n < WINDOW * 8u; n += 256u) {
+        atomicStore(&sums[n], 0);
+    }
+    workgroupBarrier();
+    let batch = book.keys[sim.limits.x + sim.limits.y + group.x];
+    let block = book.keys[batch];
     let key = key_of(block);
     let start = atomicLoad(&blocks[block].start);
-    let count = atomicLoad(&blocks[block].count);
+    let count = atomicLoad(&blocks[block].count) & ~STIRRED;
+    let asleep = (atomicLoad(&blocks[block].batch) & AWAKE) == 0u;
     let cell = sim.scale.x;
     let calm = DAMPING * sim.scale.w * sim.stiff.z * cell;
     let push_of = -sim.scale.y * 4.0 / (cell * cell * sim.scale.w);
     for (var i = local; i < count; i += 256u) {
-        let g = grains[start + i];
+        var g = grains[start + i];
         if !alive(g) {
             continue;
+        }
+        if asleep {
+            g.velocity = vec4<f32>(0.0, 0.0, 0.0, g.velocity.w);
+            for (var n = 0; n < 3; n++) {
+                g.spin[n] = vec4<f32>(0.0, 0.0, 0.0, g.spin[n].w);
+            }
         }
         let s = seat(g.at.xyz, key);
         let k = push_of * exp(g.at.w - g.velocity.w);
@@ -372,7 +457,7 @@ fn cs_gather(
         }
     }
     workgroupBarrier();
-    let out = group.x * WINDOW * 2u;
+    let out = batch * WINDOW * 2u;
     for (var n = local; n < WINDOW; n += 256u) {
         let a = n * 8u;
         windows[out + n * 2u] = vec4<f32>(vec4<i32>(
@@ -471,8 +556,9 @@ fn load_at(node: vec3<i32>) -> Load {
         if block == NONE {
             continue;
         }
-        let batch = atomicLoad(&blocks[block].batch);
-        if batch == 0u || batch > sim.limits.x {
+        let marked = atomicLoad(&blocks[block].batch);
+        let batch = marked & BATCH;
+        if (marked & NEAR) == 0u || batch > sim.limits.x {
             continue;
         }
         let start_at = ((batch - 1u) * WINDOW + slot(vec3<u32>(l - away * TILE + 1))) * 2u;
@@ -673,7 +759,7 @@ fn cs_scatter(
     @builtin(workgroup_id) group: vec3<u32>,
     @builtin(local_invocation_index) local: u32,
 ) {
-    let block = book.keys[group.x];
+    let block = book.keys[book.keys[2u * sim.limits.x + sim.limits.y + group.x]];
     let key = key_of(block);
     for (var n = local; n < WINDOW; n += 256u) {
         let l = vec3<i32>(node_in(n, 8u)) - 1 + TILE;
@@ -690,7 +776,7 @@ fn cs_scatter(
     }
     workgroupBarrier();
     let start = atomicLoad(&blocks[block].start);
-    let count = atomicLoad(&blocks[block].count);
+    let count = atomicLoad(&blocks[block].count) & ~STIRRED;
     let cell = sim.scale.x;
     let dt = sim.scale.y;
     for (var i = local; i < count; i += 256u) {
@@ -733,7 +819,6 @@ fn cs_scatter(
         let moved = fresh.xyz * dt;
         let most = 0.2 * cell;
         var at = g.at.xyz + moved * min(1.0, most / max(length(moved), 1e-9));
-        let buried = at.y < floor_at(at.xz).x - 0.75 * cell;
         if sim.stiff.w < 0.0 {
             // La grille ne tombe pas juste sur le fond : le grain y rebondit.
             let under = floor_at(at.xz);
@@ -767,11 +852,11 @@ fn cs_scatter(
         );
         g.at = vec4<f32>(at, swell);
         follow(&g, r0, r1, r2, dt);
-        // Au repos, le temps passe ; en mouvement, il repart de zéro.
-        g.rest.z = select(g.rest.z + dt, 0.0, dot(fresh.xyz, fresh.xyz) > 0.0025);
-        // Oublié au repos, ou recouvert par le sol qui remonte : il est redevenu du sol.
-        if g.rest.z > 4.0 || buried {
-            g.rest.w = -1.0;
+        // Au repos, le temps passe à chaque rangement ; en mouvement, il repart de zéro. Une pâte
+        // coule encore quand elle paraît arrêtée.
+        let slow = select(0.05, 0.01, paste);
+        if dot(fresh.xyz, fresh.xyz) > slow * slow {
+            g.rest.z = 0.0;
         }
         grains[start + i] = g;
     }

@@ -41,6 +41,8 @@ const GRAIN: u64 = 112;
 const STICKY: f32 = 3.0;
 /// Images entre deux déplacements de la grille d'une pâte.
 const WANDER: u32 = 6;
+/// Repos au bout duquel un grain redevient du sol (s).
+const LIFETIME: f32 = 4.0;
 /// Part de la durée limite prise pour un pas.
 const COURANT: f32 = 0.4;
 /// Écart entre deux numéros de pas dans leur tampon.
@@ -237,6 +239,11 @@ pub struct GrainPool {
     current: usize,
     /// Images calculées.
     images: u32,
+    /// Solides de l'image d'avant : quand l'un d'eux s'en va, ce qu'il retenait doit bouger.
+    held: usize,
+    restless: bool,
+    /// Repos au bout duquel un grain redevient du sol (s).
+    lifetime: f32,
 }
 
 impl GrainPool {
@@ -292,13 +299,17 @@ impl GrainPool {
             buffer("grains.b", most, store),
         ];
         let blocks = buffer("grains.blocks", count * 16, store);
-        let book = buffer("grains.book", 16 + u64::from(BATCHES + TILES) * 4, store);
+        let book = buffer(
+            "grains.book",
+            24 + u64::from(3 * BATCHES + TILES) * 4,
+            store,
+        );
         let windows = buffer("grains.windows", u64::from(BATCHES) * WINDOW, store);
         let flows = buffer("grains.flows", u64::from(TILES) * NODES, store);
         let feed = buffer("grains.feed", (points + 4 * MOST_BIRTHS as u64) * 4, store);
         let orders = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grains.orders"),
-            contents: bytemuck::bytes_of(&[0u32; 16]),
+            contents: bytemuck::bytes_of(&[0u32; 24]),
             usage: store | wgpu::BufferUsages::INDIRECT,
         });
         let group = |from: usize| {
@@ -354,6 +365,9 @@ impl GrainPool {
             order_group,
             current: 0,
             images: 0,
+            held: 0,
+            restless: false,
+            lifetime: LIFETIME,
         }
     }
 
@@ -367,6 +381,16 @@ impl GrainPool {
     #[must_use]
     pub fn grain_volume(&self) -> f32 {
         self.room.cell.powi(3) / PER_CELL
+    }
+
+    /// Garde les grains au repos `seconds` secondes avant d'en refaire du sol.
+    pub fn keep_for(&mut self, seconds: f32) {
+        self.lifetime = seconds;
+    }
+
+    /// Calcule tous les grains, même ceux qui dorment loin de ce qui bouge : pour comparer.
+    pub fn compute_all(&mut self, all: bool) {
+        self.restless = all;
     }
 
     /// Pas nécessaires pour `dt` secondes si rien ne va plus vite que `speed` (m/s).
@@ -392,7 +416,9 @@ impl GrainPool {
             .min(self.matter.sound());
         let steps = self.steps_for(frame.dt.min(0.05), speed);
         let step = frame.dt.min(0.05) / steps as f32;
-        self.upload(gpu, frame, (solids, births), step, steps);
+        let all = self.restless || solids.len() < self.held;
+        self.held = solids.len();
+        self.upload(gpu, frame, (solids, births), (step, steps, all));
         self.images = self.images.wrapping_add(1);
 
         if !births.is_empty() {
@@ -407,7 +433,7 @@ impl GrainPool {
         for at in 0..steps {
             if at.is_multiple_of(TIDY) {
                 encoder.clear_buffer(&self.blocks, 0, None);
-                encoder.clear_buffer(&self.book, 4, Some(12));
+                encoder.clear_buffer(&self.book, 4, Some(20));
                 self.run(
                     encoder,
                     at,
@@ -427,9 +453,9 @@ impl GrainPool {
                 encoder,
                 at,
                 &[
-                    (&p.gather, Run::Told(2)),
+                    (&p.gather, Run::Told(6)),
                     (&p.resolve, Run::Told(3)),
-                    (&p.scatter, Run::Told(2)),
+                    (&p.scatter, Run::Told(7)),
                 ],
             );
         }
@@ -460,8 +486,7 @@ impl GrainPool {
         gpu: &GpuContext,
         frame: &GrainFrame<'_>,
         (solids, births): (&[GrainSolid], &[[f32; 4]]),
-        step: f32,
-        steps: u32,
+        (step, steps, all): (f32, u32, bool),
     ) {
         let (room, m) = (&self.room, &self.matter);
         let points = room.floor[0] * room.floor[1];
@@ -517,7 +542,7 @@ impl GrainPool {
             stiff: [m.bulk, m.shear, m.sound(), room.floor_friction],
             tuning: [1.0 - toward(blend), toward(0.001), crowd, toward(join)],
             law,
-            law_end: [last, parting, 0.0, 0.0],
+            law_end: [last, parting, f32::from(u8::from(all)), self.lifetime],
             shift: frame.shift.extend(kind).to_array(),
             floor: [
                 room.floor[0] as f32,
@@ -540,6 +565,8 @@ impl GrainPool {
             let index = i as u32;
             slot[..4].copy_from_slice(&time.to_le_bytes());
             slot[4..8].copy_from_slice(&index.to_le_bytes());
+            let span = TIDY.min(steps - index) as f32 * step;
+            slot[8..12].copy_from_slice(&span.to_le_bytes());
         }
         queue.write_buffer(&self.steps, 0, &clocks);
         let solids: Vec<SolidUniform> = solids.iter().map(solid).collect();
@@ -563,6 +590,17 @@ impl GrainPool {
                 bytemuck::cast_slice(&births),
             );
         }
+    }
+
+    /// Paquets de grains, et ceux d'entre eux qui bougent. Attend la carte graphique : pour les
+    /// essais et les mesures.
+    ///
+    /// # Errors
+    /// Lecture refusée par la carte graphique.
+    pub fn stirred(&self, gpu: &GpuContext) -> Result<[u32; 2], String> {
+        let book = fetch(gpu, &self.book, 24)?;
+        let at = |i: usize| book.get(i).map_or(0, |v| v.to_bits());
+        Ok([at(1), at(5)])
     }
 
     /// Relit les grains et attend le résultat : pour les essais et les mesures, jamais en jeu.
@@ -721,8 +759,11 @@ fn passes(
                 layout: Some(if tells { &telling } else { &plain }),
                 module: &module,
                 entry_point: Some(entry),
-                // Les sommes de groupe partent de zéro à chaque paquet.
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                // Chaque calcul remplit lui-même sa mémoire de groupe, à plusieurs fils.
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
                 cache: None,
             },
         )

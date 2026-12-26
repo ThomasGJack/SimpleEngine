@@ -90,7 +90,7 @@ fn main() -> Result<()> {
     let out = PathBuf::from(args.next().context("dossier de sortie attendu")?);
     let wide = args.next().map_or(Ok(1920), |n| n.parse())?;
     let images: u32 = args.next().map_or(Ok(300), |n| n.parse())?;
-    for (soil, depth, hour) in [("snow", 0.35, 7.6), ("sand", 0.35, 8.2)] {
+    for (soil, depth, hour) in [("snow", 0.45, 9.5), ("sand", 0.3, 10.0)] {
         film(&out.join(soil), (soil, depth, hour), wide, images)?;
     }
     Ok(())
@@ -101,10 +101,10 @@ fn film(out: &Path, (soil, depth, hour): (&str, f64, f64), wide: u32, images: u3
     let mut s = Studio::new()?;
     s.json("load_scene", json!({ "path": "scenes/piste.sescene" }))?;
     s.json("set_time_of_day", json!({ "hour": hour }))?;
-    // Sur la ligne droite, devant la voiture garée.
+    // Vers la droite de la voiture garée, l'aire est libre sur plus de cent mètres.
     s.json(
         "loose_ground",
-        json!({ "position": [0, 0, START - 36.0], "size": [18, 40], "depth": depth, "soil": soil, "cell": 0.1 }),
+        json!({ "position": [38, 0, START], "size": [44, 16], "depth": depth, "soil": soil, "cell": 0.05 }),
     )?;
     let car = s.json("vehicle_status", json!({}))?["vehicles"][0]["id"].clone();
     // La scène la gare au point mort, en boîte manuelle.
@@ -112,33 +112,37 @@ fn film(out: &Path, (soil, depth, hour): (&str, f64, f64), wide: u32, images: u3
         "set_component",
         json!({ "id": car, "component": "VehicleEquipment", "value": { "engine": true } }),
     )?;
+    let mut found = s.engine.world.query::<&mut se_vehicle::VehicleState>();
+    for mut state in found.iter_mut(&mut s.engine.world) {
+        state.yaw = -std::f32::consts::FRAC_PI_2;
+    }
     s.json("vehicle_drive", json!({ "id": car, "throttle": 1 }))?;
     // Jusqu'au bord, à une trentaine de km/h.
-    let mut z = START;
+    let mut x = 0.0;
     for _ in 0..600 {
         s.call("step", json!({ "n": 1 }))?;
         let state = s.json("vehicle_status", json!({ "id": car }))?;
-        z = state["position"][2].as_f64().context("voiture perdue")?;
-        if z < START - 13.0 {
+        x = state["position"][0].as_f64().context("voiture perdue")?;
+        if x > 13.0 {
             break;
         }
     }
     for image in 0..images {
         s.call("step", json!({ "n": 1 }))?;
         let state = s.json("vehicle_status", json!({ "id": car }))?;
-        let now = state["position"][2].as_f64().context("voiture perdue")?;
-        z += (now - z) * 0.2;
+        let now = state["position"][0].as_f64().context("voiture perdue")?;
+        x += (now - x) * 0.2;
         // De l'avant droit jusqu'à l'arrière, en montant : les ornières se voient à la fin.
         let share = f64::from(image) / f64::from(images.max(2) - 1);
         let turned = share * share * (3.0 - 2.0 * share);
         let angle = 0.75 - 1.9 * turned;
         let (far, high) = (5.0 + 1.2 * turned, 1.1 + 1.5 * turned);
-        let eye = [far * angle.cos(), high, z - 0.4 - far * angle.sin()];
+        let eye = [x + 0.4 + far * angle.sin(), high, START + far * angle.cos()];
         s.shot(
             &out.join(format!("{image:04}.png")),
             wide,
             eye,
-            [0.0, 0.5, z - 0.2],
+            [x + 0.2, 0.5, START],
         )?;
     }
     println!("{soil} : {images} images dans {}", out.display());

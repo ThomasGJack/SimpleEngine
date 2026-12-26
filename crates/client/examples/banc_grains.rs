@@ -1,5 +1,5 @@
 //! Banc de la phase 176 : coût de 200 000 grains par image sur la carte graphique, sous une roue
-//! qui roule. `cargo run --release -p client --example banc_grains [-- images]`.
+//! qui roule ; comme en jeu, puis avec tous les grains recalculés sans repos. `cargo run --release -p client --example banc_grains [-- images]`.
 
 use std::time::Instant;
 
@@ -29,12 +29,14 @@ fn main() -> Result<()> {
         ("neige", Matter::snow().with_sound(15.0)),
         ("boue", Matter::mud()),
     ] {
-        run(&gpu, name, matter, images)?;
+        for all in [false, true] {
+            run(&gpu, name, matter, images, all)?;
+        }
     }
     Ok(())
 }
 
-fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize) -> Result<()> {
+fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -> Result<()> {
     let room = GrainRoom {
         cell: CELL,
         tiles: TILES,
@@ -45,6 +47,9 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize) -> Result<()
     };
     let mut pool = GrainPool::new(gpu, gpu_matter(&matter), room)
         .context("cette carte graphique ne peut pas calculer les grains")?;
+    // Tous les grains restent, sinon le temps mesuré baisserait avec leur nombre.
+    pool.keep_for(f32::MAX);
+    pool.compute_all(all);
     let floor = vec![FLOOR; 128 * 128];
     // Une bande de 12 cm d'épaisseur, large de 1,2 m.
     let gap = CELL / PER_CELL.cbrt();
@@ -89,12 +94,13 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize) -> Result<()
         }
     }
     let grains = pool.read(gpu).map_err(anyhow::Error::msg)?.len();
+    let [packs, stirred] = pool.stirred(gpu).map_err(anyhow::Error::msg)?;
     costs.sort_by(f64::total_cmp);
     let mean = costs.iter().sum::<f64>() / costs.len().max(1) as f64;
     let at = |share: f64| costs[((costs.len() - 1) as f64 * share) as usize];
     println!(
-        "{name} : {grains} grains, {} pas au plus calme ; {mean:.2} ms par image, médiane {:.2}, 95 % sous {:.2}",
-        pool.steps_for(DT, 2.0),
+        "{name}, {} : {grains} grains, {stirred} paquets sur {packs} ; {mean:.2} ms par image, médiane {:.2}, 95 % sous {:.2}",
+        if all { "tout calculé" } else { "comme en jeu" },
         at(0.5),
         at(0.95),
     );

@@ -12,7 +12,9 @@ use se_ecs::{SoilKind, SoilTrial};
 use se_grains::bench::{Asked, Recording, SoilTest, wait};
 use se_grains::{Heap, Matter};
 use se_render::GpuContext;
-use se_render::grains::{GrainFrame, GrainPool, GrainRoom, GrainSample};
+use se_render::grains::{
+    GrainFrame, GrainPool, GrainRoom, GrainSample, GrainShape, GrainSolid, MOST_BIRTHS,
+};
 
 fn gpu() -> Option<GpuContext> {
     match GpuContext::new_headless() {
@@ -118,6 +120,99 @@ fn a_column_of_snow_falls_the_same_way() {
 #[test]
 fn a_column_of_mud_falls_the_same_way() {
     compare("boue", Matter::mud());
+}
+
+/// Une boule roule dans une bande de matière ; renvoie les grains et la part de paquets éveillés.
+fn furrow(gpu: &GpuContext, matter: Matter, all: bool) -> (Vec<Vec3>, f32) {
+    let room = GrainRoom {
+        cell: CELL,
+        tiles: [32, 8, 16],
+        grains: 60_000,
+        floor: [53, 40],
+        floor_step: 0.1,
+        floor_friction: 0.6,
+    };
+    let mut pool = GrainPool::new(gpu, gpu_matter(&matter), room).unwrap();
+    pool.compute_all(all);
+    let gap = CELL * 0.5;
+    let mut births: Vec<[f32; 4]> = (0..180 * 40 * 6)
+        .map(|k| {
+            let p = Vec3::new((k % 180) as f32, (k / 7200) as f32, (k / 180 % 40) as f32) + 0.5;
+            (p * gap + Vec3::new(0.7, FLOOR, 0.9))
+                .extend(0.0)
+                .to_array()
+        })
+        .collect();
+    let (floor, dt) = (vec![FLOOR; 53 * 40], 1.0 / 60.0);
+    let mut share = 0.0;
+    for image in 0..90 {
+        let born: Vec<_> = births.drain(..births.len().min(MOST_BIRTHS)).collect();
+        // Posée d'abord, elle part au bout d'une demi-seconde.
+        let speed = if image < 30 { 0.0 } else { 1.5 };
+        let ball = GrainSolid {
+            shape: GrainShape::Ball(0.15),
+            at: Vec3::new(1.0 + speed * dt * (image - 30) as f32, FLOOR + 0.2, 1.3),
+            turn: Quat::IDENTITY,
+            velocity: Vec3::X * speed,
+            spin: Vec3::Z * (-speed / 0.15),
+            friction: 0.5,
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let frame = GrainFrame {
+            dt,
+            shift: Vec3::ZERO,
+            floor: &floor,
+            births: &born,
+            solids: &[ball],
+        };
+        pool.advance(gpu, &mut encoder, &frame);
+        gpu.queue.submit([encoder.finish()]);
+        if image % 10 == 9 && image > 40 {
+            let [packs, stirred] = pool.stirred(gpu).unwrap();
+            share += stirred as f32 / packs as f32 / 5.0;
+        }
+    }
+    let grains = pool.read(gpu).unwrap();
+    (grains.iter().map(|g| g.at).collect(), share)
+}
+
+/// Les grains posés loin de la boule dorment, et le sillon reste le même que s'ils étaient tous
+/// calculés.
+#[test]
+fn sleeping_grains_leave_the_same_furrow() {
+    let Some(gpu) = gpu() else { return };
+    for (name, matter) in [
+        ("sable", Matter::sand().with_sound(10.0)),
+        ("neige", Matter::snow().with_sound(15.0)),
+    ] {
+        let (full, whole) = furrow(&gpu, matter, true);
+        let (eased, share) = furrow(&gpu, matter, false);
+        assert_eq!(full.len(), eased.len(), "{name} : aucun grain perdu");
+        let relief = |grains: &[Vec3]| {
+            let mut tops = vec![0.0_f32; 90 * 20];
+            for p in grains {
+                let (x, z) = (((p.x - 0.7) / CELL) as usize, ((p.z - 0.9) / CELL) as usize);
+                if x < 90 && z < 20 {
+                    tops[x + 90 * z] = tops[x + 90 * z].max(p.y - FLOOR);
+                }
+            }
+            tops
+        };
+        let gaps: Vec<f32> = (relief(&full).iter().zip(relief(&eased)))
+            .map(|(a, b)| (a - b).abs())
+            .collect();
+        let mean = gaps.iter().sum::<f32>() / gaps.len() as f32;
+        println!(
+            "{name} : {:.0} % des paquets éveillés ({:.0} % sans repos), écart moyen {:.2} mm",
+            share * 100.0,
+            whole * 100.0,
+            mean * 1000.0
+        );
+        assert!(
+            share < 0.7 && mean < 0.1 * CELL,
+            "{name} : {share}, {mean} m"
+        );
+    }
 }
 
 /// Phase 188 : un essai du banc de sol, calculé en direct jusqu'au bout. Les grains sont rendus
