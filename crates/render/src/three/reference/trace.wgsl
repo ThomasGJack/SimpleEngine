@@ -711,6 +711,48 @@ fn material_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
     return ps * spec + (1.0 - ps) * n_dot_l / PI;
 }
 
+// Phase 186 — d'où vient la lumière : de loin, une fenêtre est petite et un rebond tiré selon le seul
+// matériau la manque presque toujours. Des cases du cache retiennent la direction moyenne de la
+// lumière trouvée, celle du ciel et celle des surfaces éclairées à part ; une partie des rebonds
+// part autour d'elles (loi de von Mises et Fisher). La densité du tirage compte les deux façons de
+// viser : la moyenne reste exacte.
+struct Lobe {
+    axis: vec3<f32>,
+    // Resserrement autour de l'axe ; part des rebonds tirés ainsi (0 : direction inconnue).
+    tight: f32,
+    part: f32,
+};
+const LOBES: u32 = 2u;
+var<private> lobes: array<Lobe, LOBES>;
+
+fn lobe_pdf(i: u32, l: vec3<f32>) -> f32 {
+    let k = lobes[i].tight;
+    return k / (2.0 * PI * (1.0 - exp(-2.0 * k))) * exp(k * (dot(lobes[i].axis, l) - 1.0));
+}
+
+fn lobe_direction(i: u32, u: vec2<f32>) -> vec3<f32> {
+    let k = lobes[i].tight;
+    let z = clamp(1.0 + log(u.x + (1.0 - u.x) * exp(-2.0 * k)) / k, -1.0, 1.0);
+    let r = sqrt(max(1.0 - z * z, 0.0));
+    let phi = 2.0 * PI * u.y;
+    return normalize(basis(lobes[i].axis) * vec3<f32>(r * cos(phi), r * sin(phi), z));
+}
+
+// Densité du rebond suivant, toutes façons de viser comprises.
+fn next_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
+    var pdf = material_pdf(m, n, v, l);
+    let left = 1.0 - lobes[0].part - lobes[1].part;
+    if left < 1.0 {
+        pdf *= left;
+        for (var i = 0u; i < LOBES; i++) {
+            if lobes[i].part > 0.0 {
+                pdf += lobes[i].part * lobe_pdf(i, l);
+            }
+        }
+    }
+    return pdf;
+}
+
 // Réponse du matériau (cosinus compris), nulle sous la surface réelle.
 fn material_eval(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
     if on_fiber {
@@ -1018,7 +1060,7 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
         return out;
     }
     let pdf = emitter_pdf(index, e.area, d2, cos_light, origin, s.geometric);
-    out.light = f / (pdf + material_pdf(m, s.normal, v, l));
+    out.light = f / (pdf + next_pdf(m, s.normal, v, l));
     out.dir = l;
     out.dist = dist;
     // Un objet fermé se cache lui-même : ses faces vues de dos sont presque toujours à l'ombre,
@@ -1158,6 +1200,79 @@ fn cache_add(at: u32, light: vec3<f32>) {
 
 // Vrai dans `cs_light` quand le cache sert.
 var<private> cached: bool;
+// Vrai si les rebonds sont tirés vers la lumière déjà trouvée.
+var<private> aiming: bool;
+
+// Rugosité à partir de laquelle un rebond peut viser ainsi : un reflet net sait déjà où il va.
+const LOBE_ROUGHNESS: f32 = 0.15;
+// Rebonds qui visent : les suivants comptent peu et s'arrêtent dans le cache.
+const LOBE_BOUNCES: u32 = 2u;
+// Côté d'une case de directions, en cases ordinaires.
+const LOBE_CELL: f32 = 16.0;
+// Poids d'un dépôt de lumière 1, et le plus grand : la somme tient sur 32 bits.
+const LOBE_WEIGHT: f32 = 256.0;
+const LOBE_HEAVIEST: f32 = 64.0;
+// Poids à partir duquel une direction est connue.
+const LOBE_KNOWN: f32 = 64.0;
+// Lumière trop étalée pour être visée : le tirage du matériau fait aussi bien.
+const LOBE_LOOSE: f32 = 2.0;
+const LOBE_TIGHTEST: f32 = 200.0;
+// Part des rebonds tirés vers le ciel, et vers les surfaces éclairées.
+const LOBE_PARTS: vec2<f32> = vec2<f32>(0.3, 0.3);
+
+// Direction moyenne connue près de `s` (sorte `i`) ; la case voisine est lue parfois : les bords
+// disparaissent.
+fn lobe_find(s: Point, i: u32) -> Lobe {
+    var lobe: Lobe;
+    let size = cache_size(s.position) * LOBE_CELL;
+    let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
+    let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
+    let at = cache_find(cache_place(near, s.geometric, size, 2u + i), false);
+    if at == CACHE_NONE || bitcast<f32>(atomicLoad(&cache[at + 8u])) < LOBE_KNOWN {
+        return lobe;
+    }
+    let mean = 2.0 * vec3<f32>(
+        bitcast<f32>(atomicLoad(&cache[at + 5u])),
+        bitcast<f32>(atomicLoad(&cache[at + 6u])),
+        bitcast<f32>(atomicLoad(&cache[at + 7u])),
+    ) - 1.0;
+    let r = min(length(mean), 0.999);
+    let tight = min(r * (3.0 - r * r) / (1.0 - r * r), LOBE_TIGHTEST);
+    if tight < LOBE_LOOSE {
+        return lobe;
+    }
+    lobe.axis = mean / max(length(mean), 1e-6);
+    lobe.tight = tight;
+    lobe.part = LOBE_PARTS[i];
+    return lobe;
+}
+
+// Rebond dont la lumière dira d'où elle vient. Poids : lumière revenue, une fois la direction tirée.
+struct Aimed {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    dir: vec3<f32>,
+    gain: vec3<f32>,
+};
+
+fn lobe_add(a: Aimed, i: u32, light: vec3<f32>) {
+    // Au carré : ce qui fait le grain, ce sont les tirages rares et très clairs.
+    let back = luminance(finite_or_zero(a.gain * light)) / daylight_scale();
+    let weight = min(back * back * LOBE_WEIGHT, LOBE_HEAVIEST);
+    let units = u32(max(weight, 0.0) + rand());
+    if units == 0u {
+        return;
+    }
+    let at = cache_find(cache_place(a.position, a.normal, cache_size(a.position) * LOBE_CELL, 2u + i), true);
+    if at == CACHE_NONE || atomicLoad(&cache[at + 4u]) >= CACHE_FULL * 16u {
+        return;
+    }
+    let v = vec3<u32>((a.dir * 0.5 + 0.5) * CACHE_SCALE * f32(units) + 0.5);
+    atomicAdd(&cache[at + 1u], v.x);
+    atomicAdd(&cache[at + 2u], v.y);
+    atomicAdd(&cache[at + 3u], v.z);
+    atomicAdd(&cache[at + 4u], units);
+}
 
 // Points du chemin dont la lumière est à déposer dans le cache.
 struct Deposit {
@@ -1222,6 +1337,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var answered = false;
     var answer = vec3<f32>(0.0);
     // Lumière du chemin en arrivant au premier rebond, et ce qu'il en revient à la caméra.
+    var aimed: Aimed;
+    // 1 : un rebond attend de savoir s'il finit dans le ciel ; 2 : il a touché une surface.
+    var aim_state = 0u;
+    var aim_through = vec3<f32>(1.0);
+    var aim_before = vec3<f32>(0.0);
     var bounce_before = vec3<f32>(0.0);
     var bounce_through = vec3<f32>(1.0);
     var awaiting = false;
@@ -1242,6 +1362,10 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 leaving = first.glass && hit.found;
             }
             if !hit.found {
+                if aim_state == 1u {
+                    lobe_add(aimed, 0u, sky(dir));
+                    aim_state = 0u;
+                }
                 if REUSE && awaiting {
                     found.usable = true;
                     found.sample.sky = true;
@@ -1294,6 +1418,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
             }
             let is_first = !first.seen;
+            if aim_state == 1u && s.shading != 4u {
+                aim_state = 2u;
+                aim_through = through;
+                aim_before = radiance;
+            }
             if is_first {
                 first.seen = true;
                 first.glass = s.shading == 4u;
@@ -1461,9 +1590,16 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     let at = cache_find(cache_place(near, s.geometric, size, 0u), false);
                     if at != CACHE_NONE {
                         let known = cache_read(at);
-                        if known.w >= CACHE_ENOUGH && rand() >= CACHE_REFRESH {
-                            radiance += gain * known.rgb;
-                            break;
+                        if known.w >= CACHE_ENOUGH {
+                            // Le chemin qui continue tient la case à jour, sans ramener son grain.
+                            if !answered {
+                                answered = true;
+                                answer = radiance + gain * known.rgb;
+                            }
+                            if rand() >= CACHE_REFRESH {
+                                radiance += gain * known.rgb;
+                                break;
+                            }
                         }
                     }
                 }
@@ -1494,12 +1630,24 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             let mirrored = through_mirror;
             through_mirror = is_first && m.roughness < 0.15;
+            lobes[0].part = 0.0;
+            lobes[1].part = 0.0;
+            let aims = aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5;
+            if aims {
+                lobes[0] = lobe_find(s, 0u);
+                lobes[1] = lobe_find(s, 1u);
+            }
             splitting = split_here;
             radiance += through * direct_ideal(s, v, ideal);
             if !on_fiber {
                 radiance += through * direct_emitters(s, v, m);
             }
             splitting = false;
+            if aim_state == 2u {
+                // Lumière que la surface touchée renvoie du premier coup.
+                lobe_add(aimed, 1u, (radiance - aim_before) / max(aim_through, vec3<f32>(1e-6)));
+                aim_state = 0u;
+            }
             if cached && mirrored && s.shading != 4u && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
                 // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien
                 // d'autre ne visite : leurs cases fines ne se remplissent jamais. Des cases larges ne
@@ -1549,9 +1697,13 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
 
             // Direction suivante, tirée selon le matériau.
             var l: vec3<f32>;
-            let reflected = spread2(DRAW_LOBE, 0u).x < specular_choice(m);
+            let choice = spread2(DRAW_LOBE, 0u);
+            let reflected = choice.x < specular_choice(m) && choice.y >= lobes[0].part + lobes[1].part;
             let aim = spread2(DRAW_DIRECTION, 0u);
-            if reflected {
+            if choice.y < lobes[0].part + lobes[1].part {
+                l = lobe_direction(select(1u, 0u, choice.y < lobes[0].part), aim);
+                floor_roughness = CAUSTIC_ROUGHNESS;
+            } else if reflected {
                 l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness, aim));
             } else {
                 l = cosine_direction(s.normal, aim);
@@ -1560,10 +1712,14 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             if m.roughness >= CAUSTIC_ROUGHNESS {
                 floor_roughness = CAUSTIC_ROUGHNESS;
             }
+            var pdf: f32;
             if on_fiber {
+                // Un cheveu renvoie la lumière à sa façon : il ne vise pas la fenêtre.
                 l = fiber_sample(v);
+                pdf = fiber_pdf(v, l);
+            } else {
+                pdf = next_pdf(m, s.normal, v, l);
             }
-            let pdf = material_pdf(m, s.normal, v, l);
             if pdf <= 0.0 {
                 break;
             }
@@ -1581,7 +1737,12 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     found.pdf = pdf;
                 }
             }
-            through *= material_eval(m, s, v, l) / pdf;
+            let gain = material_eval(m, s, v, l) / pdf;
+            if aims {
+                aimed = Aimed(s.position, s.geometric, l, gain);
+                aim_state = 1u;
+            }
+            through *= gain;
             let strongest = max(through.r, max(through.g, through.b));
             if strongest <= 0.0 {
                 break;
@@ -1626,6 +1787,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         awaiting = false;
         deposit_count = 0u;
         answered = false;
+        aim_state = 0u;
         // Tirages sans lien avec ceux de l'autre chemin.
         spread_seed = hash_u(spread_seed);
         spread_bounce = 0u;
@@ -1974,6 +2136,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     surface_only = !lit;
     sight = select(MASK_ALL, MASK_TRANSPARENT, is_sky(id));
     cached = params.cache.x > 0.5;
+    aiming = cached && params.cache.x > 1.5;
     reusing = REUSE && params.prev_camera.w > 0.5;
     let fresh = reusing && is_fresh(id);
     let count = max(params.size.w, 1u);

@@ -23,6 +23,9 @@ struct Params {
     tune: vec4<f32>,
     // Taille du G-buffer (l, h), lampes, rayons par pixel multipliés (captures : image unique, sans historique).
     full: vec4<u32>,
+    // Boîte de ce qui bouge.
+    moving_lo: vec4<f32>,
+    moving_hi: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -144,10 +147,11 @@ fn trace_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
 // Point touché le plus proche, décor immobile et objets qui bougent confondus.
 fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     let still = trace_static(origin, dir, t_max);
-    if !anything_moves() {
+    let reach = max(select(t_max, still.t, still.found), 0.002);
+    if !meets_moving(origin, dir, reach) {
         return still;
     }
-    let moving = trace_moving(origin, dir, max(select(t_max, still.t, still.found), 0.002));
+    let moving = trace_moving(origin, dir, reach);
     if moving.found && (!still.found || moving.t < still.t) {
         return moving;
     }
@@ -162,7 +166,7 @@ fn mask_blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> boo
     if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
         return true;
     }
-    if !anything_moves() {
+    if !meets_moving(origin, dir, t_max) {
         return false;
     }
     var moving: RAY_QUERY_TYPE;
@@ -177,6 +181,20 @@ fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
 
 fn anything_moves() -> bool {
     return (params.opts.w & 64u) != 0u;
+}
+
+// Faux si le rayon passe à côté de tout ce qui bouge : `tlas_moving` n'est alors pas fouillée.
+fn meets_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
+    if !anything_moves() {
+        return false;
+    }
+    // Une direction nulle sur un axe donnerait 0 / 0.
+    let slope = 1.0 / select(dir, vec3<f32>(1e-9), abs(dir) < vec3<f32>(1e-9));
+    let a = (params.moving_lo.xyz - origin) * slope;
+    let b = (params.moving_hi.xyz - origin) * slope;
+    let near = min(a, b);
+    let far = max(a, b);
+    return max(max(near.x, near.y), max(near.z, 0.0)) <= min(min(far.x, far.y), min(far.z, t_max));
 }
 
 //#transmission

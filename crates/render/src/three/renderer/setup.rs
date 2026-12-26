@@ -355,7 +355,7 @@ impl Renderer3d {
                     glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: 32,
+                        size: 64,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),
@@ -1024,7 +1024,22 @@ impl Renderer3d {
                 None,
                 (wgpu::DepthBiasState::default(), true, None),
             );
-            self.depth_pipelines.push((samples, pipeline));
+            // Sans elle, chaque feuille cachée par une autre était éclairée pour rien.
+            let cut = make_pipeline(
+                device,
+                "se_render.depth_first_cut",
+                &self.pbr_layout,
+                (&self.base_module, "vs_detail"),
+                (false, samples),
+                Some(wgpu::FragmentState {
+                    module: &self.base_module,
+                    entry_point: Some("fs_cut"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[],
+                }),
+                (wgpu::DepthBiasState::default(), true, None),
+            );
+            self.depth_pipelines.push((samples, [pipeline, cut]));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache

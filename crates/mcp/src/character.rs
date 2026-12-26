@@ -143,7 +143,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         def(
             "cloth_attach",
             ToolHints::SET,
-            "Simule un vêtement du personnage en tissu (NeDO sur GPU si des poids sont présents, sinon solveur classique ; purement visuel, calculé par chaque client). `garment` : emplacement porté (ex. \"cape\", \"bas\"). Options : `iterations` (5 par défaut), `solver` (auto, nedo, classique). Annulable.",
+            "Simule en tissu un habit du modèle de catalogue, déjà porté (pour de vrais vêtements taillés sur le corps : `clothes_dress`) (NeDO sur GPU si des poids sont présents, sinon solveur classique ; purement visuel, calculé par chaque client). `garment` : emplacement porté (ex. \"cape\", \"bas\"). Options : `iterations` (5 par défaut), `solver` (auto, nedo, classique). Annulable.",
             object(
                 json!({
                     "id": id_schema(),

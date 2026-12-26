@@ -9,6 +9,7 @@ use se_core::glb_objects::{glb_header, matrix, vec3};
 use serde_json::Value;
 
 use super::names::{Link, Part, part};
+use super::works::{Chain, EnginePlan, GearPlan};
 use crate::damage::Role;
 use crate::damage::parts::{Named, named};
 
@@ -34,6 +35,8 @@ pub struct Item {
     pub radius: f32,
     /// Milieu de sa boîte.
     pub center: Vec3,
+    /// Elle bascule avec le groupe moteur.
+    pub rocks: bool,
     /// Du pivot au coin de sa boîte le plus loin de l'axe (m).
     pub span: f32,
 }
@@ -64,6 +67,14 @@ impl Item {
 pub struct Rig {
     /// Pièces, dans l'ordre de leurs noms.
     pub items: Vec<Item>,
+    /// Moteur calculé ([`super::works`]) ; `None` : celui d'un modèle.
+    pub engine: Option<Arc<EnginePlan>>,
+    /// Dents de la boîte et du pont calculés.
+    pub gears: Option<Arc<GearPlan>>,
+    /// Première roue de l'essieu dont on voit le pont : 0 à l'avant, 2 à l'arrière.
+    pub axle: usize,
+    /// Chaînes de distribution.
+    pub chains: Vec<Chain>,
 }
 
 impl Rig {
@@ -140,11 +151,15 @@ impl Rig {
                 reach: (low.y * size, high.y * size),
                 radius: wide.clone().fold(0.0, f32::max) * size * std::f32::consts::FRAC_1_SQRT_2,
                 center: world.transform_point3((low + high) * 0.5),
+                rocks: part.on_engine(),
                 span: wide.fold(0.0, f32::max) * size,
             });
         }
         items.sort_by(|a, b| a.name.cmp(&b.name));
-        Self { items }
+        Self {
+            items,
+            ..Self::default()
+        }
     }
 
     /// Pièces d'un modèle des assets, gardées en mémoire ; vide s'il n'en a pas.

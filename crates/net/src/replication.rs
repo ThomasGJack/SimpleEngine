@@ -405,6 +405,9 @@ impl ReplicationRegistry {
             }
             if let Ok(Some(mut value)) = registry.get(world, entity, name) {
                 Self::strip_local(name, &mut value);
+                if name == "Collider3d" && is_loose_piece(&value) {
+                    continue;
+                }
                 // Phase 127 : entité touchée ou regardée, citée par son identifiant réseau.
                 if LINKED.contains(&name.as_str())
                     && let Some(links) = registry.entity_links(name)
@@ -425,6 +428,14 @@ impl ReplicationRegistry {
         }
         out
     }
+}
+
+/// Forme d'une pièce tombée que ni joueur ni véhicule ne touche : le client n'en calcule aucun
+/// choc, elle ne part pas.
+fn is_loose_piece(collider: &serde_json::Value) -> bool {
+    collider["layer"] == "debris"
+        && (collider["collides_with"].as_array())
+            .is_some_and(|with| !with.iter().any(|l| l == "character" || l == "vehicle"))
 }
 
 impl Default for ReplicationRegistry {

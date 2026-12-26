@@ -23,6 +23,8 @@ pub(crate) const PATTERN_WGSL: &str = include_str!("pattern.wgsl");
 pub(crate) const FLESH_WGSL: &str = include_str!("flesh.wgsl");
 /// Grain des sols vus de près (WGSL).
 const GROUND_WGSL: &str = include_str!("ground.wgsl");
+/// Feuilles minces traversées par la lumière (WGSL).
+pub(crate) const LEAF_WGSL: &str = include_str!("leaf.wgsl");
 
 /// Shader PBR avec les formules communes insérées à leurs marqueurs.
 pub(crate) fn material_source() -> String {
@@ -45,6 +47,7 @@ pub(crate) fn material_source() -> String {
             ),
             1,
         )
+        .replacen("//#leaf", LEAF_WGSL, 1)
 }
 
 /// Table d'énergie, 4 valeurs par ligne (tableau d'un uniforme WGSL).

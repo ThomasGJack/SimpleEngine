@@ -30,10 +30,17 @@ fn every_wired_line_is_measured_and_faithful() {
         if row.status.measured() {
             assert!(row.cost.is_some(), "{} : coût absent", row.id);
         } else {
-            // Lumière, visages, images et vitesse : leurs sondes sont dans le client, qui a ses tests.
-            let in_client = ["lumiere/", "images/", "vitesse/", "visage/visage-"]
-                .iter()
-                .any(|s| row.id.starts_with(s));
+            // Lumière, visages, images, vitesse et photo : leurs sondes sont dans le client, qui a
+            // ses tests.
+            let in_client = [
+                "lumiere/",
+                "images/",
+                "vitesse/",
+                "photo/",
+                "visage/visage-",
+            ]
+            .iter()
+            .any(|s| row.id.starts_with(s));
             assert!(
                 matches!(row.status, Status::Pending | Status::Skipped)
                     || (in_client && row.status == Status::Unavailable),
@@ -295,4 +302,26 @@ fn a_soft_body_with_variable_detail_ends_where_the_full_one_does() {
         assert_eq!(row.status, Status::Within);
     }
     assert_eq!(report.rows().count(), 12);
+}
+
+#[test]
+fn the_engine_follows_its_sheet() {
+    let mut board = Board::builtin().unwrap();
+    let options = Options {
+        subject: Some("moteur".to_owned()),
+        ..Options::default()
+    };
+    let report = board.run(&options, |_| {}).unwrap();
+    let own: Vec<_> = (report.rows())
+        .filter(|r| {
+            ["ralenti", "demarreur", "coup", "retour"]
+                .iter()
+                .any(|k| r.id.contains(k))
+        })
+        .collect();
+    assert_eq!(own.len(), 8);
+    for row in own {
+        println!("{} {:?} {:?}", row.id, row.status, row.measured);
+        assert_eq!(row.status, Status::Within, "{}", row.id);
+    }
 }

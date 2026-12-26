@@ -57,7 +57,17 @@ impl MaterialUniform {
         let textured = f32::from(u8::from(m.base_color_texture.is_some()));
         Self {
             base_color: m.base_color,
-            emissive: [r, g, b, maps.hollow()],
+            emissive: [
+                r,
+                g,
+                b,
+                // Une feuille est trop mince pour avoir aussi un creux.
+                if maps.leaf > 0.0 {
+                    -maps.leaf
+                } else {
+                    maps.hollow()
+                },
+            ],
             params: [
                 average.metallic,
                 average.roughness,
@@ -210,6 +220,8 @@ pub(super) struct GpuModel {
     /// Change quand la géométrie change sous le même numéro (phase 119) : les ombres gardées
     /// en cache sont alors redessinées.
     pub(super) revision: u32,
+    /// Sommets changés depuis son chargement : sa boîte peut ne plus le contenir.
+    pub(super) reshaped: bool,
     pub(super) meshes: Vec<GpuMesh>,
     /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
     pub(super) lods: Vec<GpuLod>,
@@ -1331,6 +1343,7 @@ impl Renderer3d {
             living: meshes.iter().any(|m| m.living),
             kinds: readiness::mesh_kinds(every),
             revision,
+            reshaped: false,
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
             merged: merged.is_some(),
@@ -1462,6 +1475,7 @@ impl Renderer3d {
         // Phase 119 : ombres et rayons suivent la nouvelle forme.
         if let Some(model) = self.models.get_mut(id.0 as usize) {
             model.revision = model.revision.wrapping_add(1);
+            model.reshaped = true;
         }
         if let Some(rt) = self.rt.as_mut() {
             rt.tracer.mesh_changed((id.0, mesh));

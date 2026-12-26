@@ -4,11 +4,15 @@
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_vehicle::equipment::Gearbox;
+use se_vehicle::mechanics::{STOPPED, bench_wheels, health_of};
 use se_vehicle::mechanism::Drive;
 use se_vehicle::real::engine::likely_gear;
 use se_vehicle::real::state::ENGINE_CUT;
 use se_vehicle::state::FLAG_ENGINE_OFF;
-use se_vehicle::{ShownDrive, Vehicle, VehicleEquipment, VehicleLights, VehicleState};
+use se_vehicle::{
+    ShownDrive, Vehicle, VehicleEquipment, VehicleGears, VehicleLights, VehicleMechanics,
+    VehicleState,
+};
 
 use super::wheels::Motion;
 
@@ -40,9 +44,11 @@ pub(super) fn drive(
         .filter(|(e, _)| *e == car)
         .map(|(_, state)| state);
     let state = driven.or_else(|| world.get::<VehicleState>(car).copied());
+    let health = health_of(world, car);
     let running = own.engine
         && lights.running
-        && state.is_none_or(|s| s.flags & FLAG_ENGINE_OFF == 0 && s.car.asked != ENGINE_CUT);
+        && state.is_none_or(|s| s.flags & FLAG_ENGINE_OFF == 0 && s.car.asked != ENGINE_CUT)
+        && !health.has(STOPPED);
     let manual = own.gearbox == Gearbox::Manual;
     let real = vehicle.params.real_car();
     let (gas, brake, gear, shifting) = match (&state, real) {
@@ -54,17 +60,27 @@ pub(super) fn drive(
             false,
         ),
         (None, _) => {
-            let gear = if manual {
+            let sent = world.get::<VehicleGears>(car);
+            let gear = if let Some(sent) = sent {
+                sent.gear
+            } else if manual {
                 own.gear
             } else if lights.reverse {
                 -1
             } else {
                 real.map_or(1, |p| likely_gear(p, motion.speed))
             };
-            (0.0, f32::from(u8::from(lights.brake)), gear, false)
+            let gas = sent.map_or(0.0, VehicleGears::gas);
+            (gas, f32::from(u8::from(lights.brake)), gear, false)
         }
     };
-    let creeps = gear != 0 && motion.speed.abs() < CREEP && gas < 0.2;
+    let own_mechanics = world.get::<VehicleMechanics>(car);
+    let bench = motion.speed.abs() < 0.3 && own_mechanics.is_some_and(|m| m.bench);
+    let rolled = match real.filter(|_| bench && running && !shifting) {
+        Some(p) => bench_wheels(p, gear, motion.rpm).map(|w| w * motion.dt.clamp(-0.2, 0.2)),
+        None => motion.rolled,
+    };
+    let creeps = !bench && gear != 0 && motion.speed.abs() < CREEP && gas < 0.2;
     Drive {
         running,
         rpm: motion.rpm,
@@ -73,8 +89,11 @@ pub(super) fn drive(
         clutch: f32::from(u8::from(shifting || creeps)),
         gear,
         steer: motion.steer,
-        rolled: motion.rolled,
+        rolled,
         turn: lights.turn,
+        faults: own_mechanics.map(|m| m.faults.clone()).unwrap_or_default(),
+        dead: 1.0 - health.power(),
+        inertia: real.map_or(0.15, |p| p.engine_inertia),
         rain: rain_on(world, car),
     }
 }

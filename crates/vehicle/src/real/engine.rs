@@ -1,5 +1,7 @@
 //! Moteur et boîte de vitesses.
 
+use crate::mechanics::{STOPPED, usable};
+
 use super::params::RealCarParams;
 use super::state::{CarState, ENGINE_CUT, NEUTRAL};
 
@@ -100,7 +102,7 @@ fn rpm_at(p: &RealCarParams, speed: f32, gear: i8) -> f32 {
 fn accepted(p: &RealCarParams, car: &CarState, forward: f32) -> i8 {
     let wanted = match car.asked {
         NEUTRAL | ENGINE_CUT => return 0,
-        n => n.clamp(-1, gear_count(p)),
+        n => usable(p, car.health, n),
     };
     let against = if wanted < 0 {
         forward > 1.5
@@ -126,8 +128,18 @@ fn elapse(p: &RealCarParams, shift: f32, dt: f32) -> f32 {
     }
 }
 
+/// Le moteur ne tourne pas encore seul : la boîte reste au point mort, le temps du démarreur.
+/// Une voiture posée dans le monde a déjà un rapport engagé, moteur en marche.
+fn is_starting(p: &RealCarParams, car: &CarState) -> bool {
+    p.electric < 0.5 && (car.health.has(STOPPED) || car.gear == 0 && car.rpm < 0.85 * p.idle_rpm)
+}
+
 /// Boîte manuelle : engage le rapport demandé, le temps d'un débrayage.
 pub fn shift_by_hand(p: &RealCarParams, car: &mut CarState, forward: f32, dt: f32) {
+    if is_starting(p, car) && !matches!(car.asked, NEUTRAL | ENGINE_CUT) {
+        car.gear = 0;
+        return;
+    }
     if car.shift > 0.0 {
         car.shift = elapse(p, car.shift, dt);
         return;
@@ -151,6 +163,10 @@ pub fn shift(p: &RealCarParams, car: &mut CarState, speed: f32, reverse: bool, d
         car.shift = elapse(p, car.shift, dt);
         return;
     }
+    if is_starting(p, car) {
+        car.gear = 0;
+        return;
+    }
     let old = car.gear;
     if reverse {
         car.gear = -1;
@@ -164,6 +180,18 @@ pub fn shift(p: &RealCarParams, car: &mut CarState, speed: f32, reverse: bool, d
             car.gear += 1;
         } else if car.gear > 1 && rpm(car.gear - 1) < 0.75 * up {
             car.gear -= 1;
+        }
+        // Un rapport démonté se saute ; sans aucun plus petit, le suivant fait l'affaire.
+        let way = if car.gear < old { -1 } else { 1 };
+        while car.health.is_missing(car.gear) {
+            let next = car.gear + way;
+            if !(1..=gear_count(p)).contains(&next) {
+                car.gear = (1..=gear_count(p))
+                    .find(|g| !car.health.is_missing(*g))
+                    .unwrap_or(0);
+                break;
+            }
+            car.gear = next;
         }
     }
     if car.gear != old {
@@ -209,6 +237,7 @@ mod tests {
         let mut car = CarState::default();
         let mut ask = |asked: i8, forward: f32| {
             car.asked = asked;
+            car.rpm = p.idle_rpm;
             for _ in 0..40 {
                 shift_by_hand(&p, &mut car, forward, 0.05);
             }

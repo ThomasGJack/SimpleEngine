@@ -43,6 +43,7 @@ pub const SHOWN: &[&str] = &[
     // Personnages.
     "Character",
     "Cloth",
+    "Clothes",
     "FootIk",
     "Stride",
     "Figure",

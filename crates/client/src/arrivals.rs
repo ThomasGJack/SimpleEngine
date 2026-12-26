@@ -185,7 +185,7 @@ fn prepare(queue: &Queue, sender: &SyncSender<Arrival>) {
         let Some((name, file)) = next else { break };
         // Un fichier abîmé ne doit pas laisser son objet attendu pour toujours.
         let model = std::panic::catch_unwind(|| {
-            let model = crate::view3d::load_model_data(&file).ok()?;
+            let model = crate::view3d::load_scene_model(&file).ok()?;
             let prep = ModelPrep::new(&model);
             Some((model, prep))
         })

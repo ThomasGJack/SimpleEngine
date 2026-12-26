@@ -83,8 +83,11 @@ pub struct AccountProof {
 /// glaces automatiques ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
 /// `RopeLine`) ;
 /// 30 = phase 187 : boîte noire des voitures (composant `BlackBox`) ;
-/// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` (31 : phase 183, 32 :
-/// phase 189, 33 : phase 176).
+/// 31 = phase 183 : mécanique visible (composants `VehicleMechanics` et
+/// `VehicleGears`), air dans l'admission et pannes dans l'état de la voiture conduite (huit
+/// octets), éléments changés d'une liste dans les correctifs (`"#"`, voir [`crate::patch`]) ;
+/// 32 = phase 189 : tenue d'un personnage (composant `Clothes`), étoffe d'un drapeau ;
+/// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` (33 : phase 176).
 pub const PROTOCOL_VERSION: u32 = 34;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

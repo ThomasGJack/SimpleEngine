@@ -109,6 +109,7 @@ fn ready(world: &mut World, entity: Entity) -> Option<VehicleState> {
         (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
         let own = world.get::<VehicleEquipment>(entity);
         state.car.asked = own.map_or(0, VehicleEquipment::asked);
+        state.car.health = crate::mechanics::health_of(world, entity);
         if own.is_none_or(|e| e.aids) {
             state.flags &= !FLAG_AIDS_OFF;
         } else {
@@ -206,6 +207,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     settle(world, entity, next);
     righting::update(world, entity, &vehicle.params, input, dt);
     lights::update(world, entity, input, true);
+    crate::mechanics::tell(world, entity);
     note(world, entity, log.into_inner());
 }
 
@@ -284,6 +286,7 @@ fn press_buttons(world: &mut World, job: &Job) {
         righting::update(world, entity, params, job.input, dt);
     }
     lights::update(world, job.entity, job.input, job.running);
+    crate::mechanics::tell(world, job.entity);
 }
 
 /// Occupants assis, par identifiant.
@@ -375,7 +378,10 @@ pub fn vehicle_step_system(world: &mut World) {
         }
         let running = online
             || world.get::<VehicleAi>(entity).is_some()
-            || world.get::<VehicleControls>(entity).is_some();
+            || world.get::<VehicleControls>(entity).is_some()
+            || world
+                .get::<crate::VehicleMechanics>(entity)
+                .is_some_and(|m| m.bench);
         if !running && parked.sleeps(world, entity, ticks) {
             continue;
         }
@@ -573,6 +579,8 @@ pub const REPLICATED_COMPONENTS: &[&str] = &[
     "VehicleRigging",
     "VehicleLights",
     "VehicleEquipment",
+    "VehicleMechanics",
+    "VehicleGears",
     "RailTrack",
     "VehicleDamage",
     "VehicleDebris",
