@@ -8,7 +8,7 @@ Cette page dit où ton jeu peut tourner, ce qui a été réellement testé et co
 | Linux 64 bits (x86_64) | oui | oui | tests complets, avec un rendu logiciel sans vraie carte graphique |
 | macOS 11 ou plus récent, puce Apple | oui | depuis les sources | compilation et lancement sans fenêtre |
 | Steam Deck | oui | non prévu | version Linux et réglages simulés, jamais sur un vrai Deck |
-| Android 9 ou plus récent (arm64) | oui | non | émulateur, jamais sur un vrai téléphone |
+| Android 9 ou plus récent (arm64) | oui | non | un vrai téléphone, le Galaxy S22 : 59 images par seconde en 2D, 42 et 53 dans deux jeux 3D ; émulateur pour le reste |
 | Navigateur | jeux en ligne | non | client web relié à un serveur |
 | iPhone, iPad, consoles | non | non | non pris en charge |
 
