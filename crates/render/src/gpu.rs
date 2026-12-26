@@ -171,6 +171,12 @@ impl GpuContext {
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
 
+    /// Nom de la carte ou de la puce graphique.
+    #[must_use]
+    pub fn adapter_name(&self) -> String {
+        self.adapter.get_info().name
+    }
+
     /// `true` si le processeur dessine à la place d'une carte graphique.
     #[must_use]
     pub fn is_software(&self) -> bool {

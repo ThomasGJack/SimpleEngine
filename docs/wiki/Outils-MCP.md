@@ -830,7 +830,7 @@ Elle est produite à partir du moteur : 801 outils, en 76 groupes. La colonne «
 
 | Outil | Permission | Rôle |
 |---|---|---|
-| `get_mobile_settings` | read | Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope ; `touch.online` : commandes des parties en ligne, « moteur » si le jeu n'a pas de touch_online.toml |
+| `get_mobile_settings` | read | Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, compteur d'images (`show_fps`), et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope ; `touch.online` : commandes des parties en ligne, « moteur » si le jeu n'a pas de touch_online.toml |
 | `set_mobile_settings` | scripts | Règle la section [mobile] du .seproj ; seuls les champs donnés changent |
 | `set_touch_controls` | scripts | Écrit les manches, zones de visée et boutons à l'écran d'un téléphone (assets/touch.toml) |
 
