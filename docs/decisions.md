@@ -2763,3 +2763,13 @@ Mesure sur la machine de 4 cœurs, trois passages alternés de 250 ticks, 1 500 
 | Réseau | `PrefabLink` reste sur le serveur | Le joueur reçoit les parties elles-mêmes |
 
 **Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.
+
+## Souris pendant l'essai d'un jeu — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand le jeu prend la souris | Quand il la demande (`capture_mouse` ou `input.capture_mouse`), même règle que le jeu exporté | Un jeu au curseur garde son curseur, et l'essai montre ce que verra le joueur |
+| Raccourci | Maj + touche à gauche du 1, par sa place | « ² » en AZERTY, « ` » en QWERTY : même geste |
+| Revenir au jeu | Un clic dans la vue ou le même raccourci ; ce clic ne tire pas | Comme dans le jeu exporté |
+| Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
+| Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |

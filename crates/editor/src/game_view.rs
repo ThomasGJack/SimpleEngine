@@ -10,7 +10,7 @@ use se_command::{Command, CommandSource};
 use se_race::scene::{Rebuild, is_stale, read_track, rebuild_commands};
 use se_ui::{FlowEvent, UiFlow};
 
-use crate::state::{EditorState, Severity};
+use crate::state::{EditorState, PlayMode, Severity};
 
 /// Temps sans nouveau mouvement avant de refaire la route.
 const SETTLE: Duration = Duration::from_millis(350);
@@ -76,6 +76,15 @@ impl EditorState {
                 }
             }
         }
+    }
+
+    /// Le jeu tourne et vise à la souris, sans menu ouvert.
+    #[must_use]
+    pub fn game_wants_mouse(&self) -> bool {
+        let world = &self.engine.world;
+        self.mode() == PlayMode::Playing
+            && !GameUi::takes_input(world)
+            && self.game_io.wants_mouse_capture(world)
     }
 
     /// Ferme les écrans du jeu à la fin de la lecture.
