@@ -29,7 +29,7 @@ impl Probe for Press {
             return Ok(Vec::new());
         }
         let mut out = Vec::new();
-        let mut worst = 0.0_f32;
+        let (mut worst, mut spent) = (0.0_f32, 0.0);
         for (name, width) in [("0.8", 0.8), ("1.0", 1.0), ("1.2", 1.2)] {
             let (doors, ms) = timed(|| {
                 (0..DRAWS)
@@ -39,6 +39,7 @@ impl Probe for Press {
             let doors = doors.ok_or_else(|| {
                 ProbeError::Failed(format!("porte de {name} m : tout le monde n'est pas passé"))
             })?;
+            spent += ms;
             let flow = doors.iter().map(|d| d.flow).sum::<f32>() / DRAWS as f32;
             for d in &doors {
                 worst = worst.max(d.overlap.0).max(d.overlap.1);
@@ -48,7 +49,9 @@ impl Probe for Press {
                     .costing(ms, "quatre passages"),
             );
         }
-        out.push(Reading::new("door/overlap", f64::from(worst * 100.0)));
+        out.push(
+            Reading::new("door/overlap", f64::from(worst * 100.0)).costing(spent, "douze passages"),
+        );
         Ok(out)
     }
 }

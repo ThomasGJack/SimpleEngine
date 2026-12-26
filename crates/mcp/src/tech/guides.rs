@@ -718,7 +718,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Ne jamais présenter ces temps comme une étude de sécurité d'un vrai bâtiment : c'est un repère de jeu.",
             "Ne pas pousser les gens par script : changer les sorties, leur largeur ou les guides.",
         ],
-        check: "crowd_evacuation : `inside` à 0, `hurt` à 0, `total_s` ; puis crowd_plan. Pour comparer, crowd_exit change une sortie et crowd_evacuate recommence avec `refill`.",
+        check: "crowd_evacuation : personne à l'intérieur, aucun blessé, et le temps de sortie ; puis crowd_plan. Pour comparer, crowd_exit change une sortie et crowd_evacuate recommence avec `refill`.",
         also: &["crowd_exit", "crowd_alarm", "crowd_evacuation", "crowd_map"],
         page: "PNJ-et-foules",
     },

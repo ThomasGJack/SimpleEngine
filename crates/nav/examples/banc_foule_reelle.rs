@@ -53,7 +53,8 @@ fn main() -> anyhow::Result<()> {
         } else {
             (
                 Vec2::new(rng.range(-55.0, 55.0), rng.range(5.0, 55.0)),
-                Vec3::new((i % 12) as f32 * 9.0 - 50.0, 0.0, [8.0, 52.0][i % 2]),
+                // Chacun son but : ils se croisent sans s'entasser.
+                Vec3::new(rng.range(-55.0, 55.0), 0.0, rng.range(5.0, 55.0)),
             )
         };
         engine.world.spawn((
