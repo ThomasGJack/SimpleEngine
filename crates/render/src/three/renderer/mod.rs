@@ -642,6 +642,19 @@ impl Renderer3d {
         grains.place(gpu, key, volume, view, places);
     }
 
+    /// Phase 188 : garde l'état présent des grains de la zone `key`, une seule fois.
+    pub fn remember_grains(&mut self, gpu: &GpuContext, key: u64) {
+        if let Some(pool) = self.grains.as_mut().and_then(|g| g.pool_mut(key)) {
+            pool.remember(gpu);
+        }
+    }
+
+    /// Ramène les grains de la zone `key` à l'état gardé. Faux si aucun ne l'est.
+    pub fn rewind_grains(&mut self, gpu: &GpuContext, key: u64) -> bool {
+        let pool = self.grains.as_mut().and_then(|g| g.pool_mut(key));
+        pool.is_some_and(|pool| pool.rewind(gpu))
+    }
+
     /// Oublie les grains de la zone `key`.
     pub fn drop_grains(&mut self, key: u64) {
         if let Some(grains) = &mut self.grains {

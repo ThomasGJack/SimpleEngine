@@ -342,6 +342,11 @@ impl GrainRenderer {
         self.stills.remove(&key);
     }
 
+    /// Zone `key`, modifiable.
+    pub(crate) fn pool_mut(&mut self, key: u64) -> Option<&mut GrainPool> {
+        self.pools.get_mut(&key).map(|s| &mut s.pool)
+    }
+
     /// Zone `key`, pour les essais et les mesures.
     pub(crate) fn pool(&self, key: u64) -> Option<&GrainPool> {
         self.pools.get(&key).map(|s| &s.pool)

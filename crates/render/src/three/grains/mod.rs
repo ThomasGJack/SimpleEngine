@@ -244,6 +244,8 @@ pub struct GrainPool {
     restless: bool,
     /// Repos au bout duquel un grain redevient du sol (s).
     lifetime: f32,
+    /// Grains et leur nombre, tels que [`Self::remember`] les a trouvés.
+    start: Option<[wgpu::Buffer; 2]>,
 }
 
 impl GrainPool {
@@ -368,6 +370,7 @@ impl GrainPool {
             held: 0,
             restless: false,
             lifetime: LIFETIME,
+            start: None,
         }
     }
 
@@ -391,6 +394,41 @@ impl GrainPool {
     /// Calcule tous les grains, même ceux qui dorment loin de ce qui bouge : pour comparer.
     pub fn compute_all(&mut self, all: bool) {
         self.restless = all;
+    }
+
+    /// Garde l'état présent, une seule fois, pour y revenir avec [`Self::rewind`].
+    pub fn remember(&mut self, gpu: &GpuContext) {
+        if self.start.is_some() {
+            return;
+        }
+        let copy = |size| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grains.start"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            })
+        };
+        let start = [copy(self.grains[0].size()), copy(4)];
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&self.grains[self.current], 0, &start[0], 0, None);
+        encoder.copy_buffer_to_buffer(&self.book, 0, &start[1], 0, 4);
+        gpu.queue.submit([encoder.finish()]);
+        self.start = Some(start);
+    }
+
+    /// Revient à l'état gardé, sans rien recréer. Faux si aucun ne l'est.
+    pub fn rewind(&mut self, gpu: &GpuContext) -> bool {
+        let Some([grains, count]) = &self.start else {
+            return false;
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(grains, 0, &self.grains[self.current], 0, None);
+        encoder.copy_buffer_to_buffer(count, 0, &self.book, 0, 4);
+        gpu.queue.submit([encoder.finish()]);
+        // La première image réveille tout.
+        self.held = usize::MAX;
+        true
     }
 
     /// Pas nécessaires pour `dt` secondes si rien ne va plus vite que `speed` (m/s).

@@ -232,6 +232,9 @@ fn live(test: SoilTest, guide: Option<Arc<Recording>>) -> Option<Vec<Vec3>> {
         pool.advance(&gpu, &mut encoder, &frame);
         gpu.queue.submit([encoder.finish()]);
         images += 1;
+        if live.loaded() {
+            pool.remember(&gpu);
+        }
     }
     let grains = pool.read(&gpu).unwrap();
     println!(
@@ -284,8 +287,17 @@ fn surface(grains: &[Vec3]) -> [f32; 240] {
 
 /// L'empreinte laissée en direct a la forme de celle du calcul exact, à moins d'une cellule.
 #[test]
-fn a_live_step_leaves_the_measured_print() {
-    let test = SoilTest::new(SoilTrial::Step, SoilKind::Sand, None, None).unwrap();
+fn a_live_step_leaves_the_measured_print_in_sand() {
+    live_step(SoilKind::Sand);
+}
+
+#[test]
+fn a_live_step_leaves_the_measured_print_in_snow() {
+    live_step(SoilKind::Snow);
+}
+
+fn live_step(soil: SoilKind) {
+    let test = SoilTest::new(SoilTrial::Step, soil, None, None).unwrap();
     let Asked::Ready(exact) = wait(test, Duration::from_secs(600)) else {
         panic!("le calcul exact n'a pas fini");
     };
@@ -300,7 +312,7 @@ fn a_live_step_leaves_the_measured_print() {
     let gaps: Vec<f32> = now.iter().zip(&then).map(|(a, b)| (a - b).abs()).collect();
     let low = |v: &[f32]| 100.0 * v.iter().copied().fold(f32::MAX, f32::min);
     println!(
-        "écart moyen {:.2} cm, fond de l'empreinte {:.1} cm en direct, {:.1} cm exact",
+        "{soil:?} : écart moyen {:.2} cm, fond de l'empreinte {:.1} cm en direct, {:.1} cm exact",
         mean(&gaps),
         low(&now),
         low(&then)
@@ -324,4 +336,36 @@ fn a_live_snow_cylinder_keeps_standing() {
         return;
     };
     assert!((height - 20.0).abs() < 1.0, "{height}");
+}
+
+/// Au tour suivant, les grains reviennent exactement à leur départ.
+#[test]
+fn a_rewound_trial_starts_again_from_the_same_grains() {
+    let Some(gpu) = gpu() else { return };
+    let test = SoilTest::new(SoilTrial::Cylinder, SoilKind::Mud, None, None).unwrap();
+    let mut live = SoilLive::new(test, Quat::IDENTITY, None);
+    let (matter, room) = live.setup();
+    let mut pool = GrainPool::new(&gpu, matter, room).unwrap();
+    assert!(!pool.rewind(&gpu), "rien n'est encore gardé");
+    let run = |live: &mut SoilLive, pool: &mut GrainPool| {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        pool.advance(&gpu, &mut encoder, &live.advance(1.0));
+        gpu.queue.submit([encoder.finish()]);
+    };
+    while !live.loaded() {
+        run(&mut live, &mut pool);
+    }
+    pool.remember(&gpu);
+    let places =
+        |pool: &GrainPool| -> Vec<Vec3> { pool.read(&gpu).unwrap().iter().map(|g| g.at).collect() };
+    let start = places(&pool);
+    for _ in 0..5 {
+        run(&mut live, &mut pool);
+    }
+    assert_ne!(start, places(&pool), "la boue a commencé à couler");
+    assert!(pool.rewind(&gpu));
+    live.rewind();
+    assert_eq!(start, places(&pool));
+    run(&mut live, &mut pool);
+    assert_eq!(places(&pool).len(), start.len(), "aucun grain perdu");
 }

@@ -17,7 +17,7 @@ use se_render::grains::GrainView;
 use se_render::{GpuContext, ModelData, ModelId, ModelInstance, Renderer3d};
 
 use crate::loose_view::{PATCH, sample};
-use crate::soil_live::{SoilLive, starts};
+use crate::soil_live::{SLOWEST, SoilLive, starts};
 
 /// Épaisseur des parois du bac (m), et ce qui dépasse de la matière.
 const WALL: f32 = 0.012;
@@ -55,7 +55,12 @@ pub struct SoilBenchView {
     parts: HashMap<usize, Parts>,
     shown: HashMap<(usize, Entity), Shown>,
     next: u64,
+    /// Par moteur de rendu : instant de l'image d'avant et part de l'avance permise.
+    paces: HashMap<usize, (f64, f32)>,
 }
+
+/// Image trop longue (s) : les essais en direct ralentissent.
+const SLOW: f64 = 0.035;
 
 /// Ajoute à l'image les bancs de sol de `world`, à l'instant `clock`. Les instances sont mesurées
 /// depuis `origin`.
@@ -85,9 +90,17 @@ pub(crate) fn draw(
             renderer.drop_grains(old.key);
         }
     }
+    let (before, pace) = view.paces.entry(owner).or_insert((clock, 1.0));
+    match clock - *before {
+        spent if spent > SLOW => *pace = (*pace * 0.7).max(SLOWEST),
+        spent if spent > 0.0 => *pace = (*pace * 1.05).min(1.0),
+        _ => {}
+    }
+    *before = clock;
+    let pace = *pace;
     for (entity, bench, place) in benches {
         let id = (owner, entity);
-        let now = (clock, origin, capture);
+        let now = (clock, origin, capture, pace);
         if let Err(e) = view.show(gpu, renderer, id, &bench, &place, now, out) {
             eprintln!("[rendu] banc de sol : {e:#}");
         }
@@ -100,6 +113,7 @@ impl SoilBenchView {
     pub fn gpu_lost(&mut self) {
         self.parts.clear();
         self.shown.clear();
+        self.paces.clear();
     }
 
     fn parts(&mut self, gpu: &GpuContext, renderer: &mut Renderer3d, owner: usize) -> Result<()> {
@@ -137,7 +151,7 @@ impl SoilBenchView {
         id: (usize, Entity),
         bench: &SoilBench,
         place: &Transform3d,
-        (clock, origin, capture): (f64, DVec3, bool),
+        (clock, origin, capture, pace): (f64, DVec3, bool, f32),
         out: &mut Vec<ModelInstance>,
     ) -> Result<()> {
         // Un réglage impossible est expliqué par l'inspecteur et les outils.
@@ -187,10 +201,17 @@ impl SoilBenchView {
                     Asked::Working(_) => None,
                 },
             };
-            let again = shown.live.as_ref().is_none_or(|live| {
-                (live.ended() && time < live.time() - 0.05)
-                    || live.guide().is_some() != guide.is_some()
-            });
+            let mut again =
+                (shown.live.as_ref()).is_none_or(|live| live.guide().is_some() != guide.is_some());
+            if let Some(live) = &mut shown.live
+                && !again
+                && live.ended()
+                && time < live.time() - 0.05
+            {
+                // Tour suivant : les mêmes grains reviennent à leur place, sans rien recréer.
+                again = !renderer.rewind_grains(gpu, shown.key);
+                live.rewind();
+            }
             if again || shown.drawn.is_none_or(|d| d.1 != turn) {
                 renderer.drop_grains(shown.key);
                 self.next += 1;
@@ -210,10 +231,13 @@ impl SoilBenchView {
             let look = view(middle - live.middle());
             // Une machine lente finit l'essai commencé avant de suivre le tour suivant.
             let late = time < live.time() - 0.05;
+            live.set_pace(pace);
             let frame = live.advance(if late { test.seconds() } else { time });
             if !renderer.advance_grains(gpu, shown.key, setup, &look, &frame) {
                 // Programmes de calcul encore en préparation : l'essai partira avec eux.
                 *live = SoilLive::new(test, turn, live.guide().cloned());
+            } else if live.loaded() {
+                renderer.remember_grains(gpu, shown.key);
             }
         } else {
             let recording = match ask(test) {

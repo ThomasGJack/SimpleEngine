@@ -5,16 +5,18 @@
 use std::sync::Arc;
 
 use glam::{Quat, Vec3};
-use se_ecs::SoilTrial;
+use se_ecs::{SoilKind, SoilTrial};
 use se_grains::bench::{Recording, SoilTest, matter_of};
 use se_grains::trials::grip;
-use se_grains::{Heap, Shape};
+use se_grains::{Heap, Matter, Shape};
 use se_render::grains::{GrainFrame, GrainMatter, GrainRoom, GrainShape, GrainSolid, MOST_BIRTHS};
 
 use crate::loose_view::gpu_matter;
 
 /// Plus longue avance d'une image (s) : un ralentissement du jeu se rattrape en plusieurs images.
 const LONGEST: f32 = 1.0 / 60.0;
+/// Plus petite part de cette avance quand le jeu ralentit.
+pub(crate) const SLOWEST: f32 = 0.25;
 /// Avance d'une image où le temps s'arrête : assez pour faire naître des grains.
 const STILL: f32 = 1e-6;
 /// Écart entre deux images d'un enregistrement (s).
@@ -35,6 +37,7 @@ pub struct SoilLive {
     starts: Vec<[f32; 4]>,
     born: usize,
     time: f32,
+    pace: f32,
     walls: Vec<GrainSolid>,
     guide: Option<Arc<Recording>>,
     births: Vec<[f32; 4]>,
@@ -130,6 +133,7 @@ impl SoilLive {
             starts,
             born: 0,
             time: 0.0,
+            pace: 1.0,
             walls,
             guide,
             births: Vec::new(),
@@ -140,7 +144,7 @@ impl SoilLive {
     /// Matière et taille du calcul.
     #[must_use]
     pub fn setup(&self) -> (GrainMatter, GrainRoom) {
-        (gpu_matter(&matter_of(self.test.soil)), self.room)
+        (gpu_matter(&supple(self.test.soil)), self.room)
     }
 
     /// Du coin de la zone au milieu du fond.
@@ -166,6 +170,23 @@ impl SoilLive {
         self.time >= self.test.seconds() - 1e-3
     }
 
+    /// Vrai quand toute la matière est là et que l'essai n'est pas parti.
+    #[must_use]
+    pub fn loaded(&self) -> bool {
+        self.born == self.starts.len() && self.time == 0.0
+    }
+
+    /// Repart du début, avec les grains déjà nés.
+    pub fn rewind(&mut self) {
+        self.time = 0.0;
+    }
+
+    /// Part de l'avance permise à chaque image : une machine lente voit l'essai au ralenti, sans
+    /// que le jeu saccade.
+    pub fn set_pace(&mut self, pace: f32) {
+        self.pace = pace.clamp(SLOWEST, 1.0);
+    }
+
     /// Chemin suivi par le pied ou la roue.
     #[must_use]
     pub fn guide(&self) -> Option<&Arc<Recording>> {
@@ -179,7 +200,7 @@ impl SoilLive {
         self.births.extend_from_slice(&self.starts[self.born..to]);
         // Le temps part quand toute la matière est là.
         let dt = if self.born == self.starts.len() {
-            (until - self.time).clamp(STILL, LONGEST)
+            (until - self.time).clamp(STILL, LONGEST * self.pace)
         } else {
             STILL
         };
@@ -225,6 +246,17 @@ impl SoilLive {
             births: &self.births,
             solids: &self.solids,
         }
+    }
+}
+
+/// Matière calculée en direct : plus souple que la vraie, pour de plus longs pas. Une neige à
+/// 15 m/s perd des grains sous le pied.
+fn supple(soil: SoilKind) -> Matter {
+    let matter = matter_of(soil);
+    match soil {
+        SoilKind::Sand => matter.with_sound(10.0),
+        SoilKind::Snow => matter.with_sound(30.0),
+        SoilKind::Mud => matter,
     }
 }
 
