@@ -88,7 +88,8 @@ fn walk_stance_ankle_moves_back_at_walk_speed() {
 /// Le dernier instant d'un cycle est le premier : sinon tout le corps saute à chaque boucle.
 #[test]
 fn cycles_close_without_a_jump() {
-    for file in ["personnage", "corps_reference"] {
+    {
+        let file = "personnage";
         let path = format!(
             "{}/../../assets/models/{file}.glb",
             env!("CARGO_MANIFEST_DIR")

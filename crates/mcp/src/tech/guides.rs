@@ -66,7 +66,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         use_first: "Le ciel vivant (set_sky) pour de vrais nuages qui se forment et passent, set_time_of_day pour le soleil, la nuit et la durée du jour. Pas de skybox ni de shader de ciel à écrire.",
         recipe: &[
             step(
-                "add_weather",
+                "set_time_of_day",
                 r#"{"hour": 19.5, "day_length": 0}"#,
                 "Soleil bas du soir, heure arrêtée ; crée l'environnement s'il manque.",
             ),
@@ -142,7 +142,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
                 "Le vent qui amène l'averse.",
             ),
             step(
-                "set_weather",
+                "add_weather",
                 r#"{"kind": "shower", "x": 0, "z": 0, "rain": 10, "minutes": 5, "grown": true}"#,
                 "Une bonne pluie de cinq minutes, déjà formée au-dessus du joueur.",
             ),
@@ -1508,7 +1508,6 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "prefab_apply",
             "prefab_revert",
             "prefab_variant",
-            "place_assets",
         ],
         page: "Objets-prets-a-poser",
     },
