@@ -15,3 +15,4 @@ keep = ["ui", "audio/race"]
 [mobile]
 application_id = "fr.simplegames.coupecevenne"
 orientation = "landscape"
+show_fps = true
