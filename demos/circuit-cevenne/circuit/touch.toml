@@ -40,4 +40,4 @@ kind = "button"
 at = [0.5, 0.09]
 size = 0.10
 label = "Pause"
-binding = "Key:Escape"
+binding = "Pad:Start"
