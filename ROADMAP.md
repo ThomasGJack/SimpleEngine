@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 221**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 222**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -17,17 +17,16 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 3 | 4 | 0 |
-| C. Matières, météo et voitures | 3 | 7 | 0 |
+| C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 0 | 5 |
+| Aides pour les débutants | 1 | 0 | 6 |
 
 **En cours**
 
 | Phase | Ce qui reste |
 |---|---|
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
-| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Alléger dix coureurs habillés : 2,95 ms par image pour 2 demandées. |
 | [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
@@ -1753,6 +1752,31 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** tout modèle de jeu multijoueur a le bouton « Inviter » dès sa création, sans ouvrir de port ni écrire de ligne ;
   - par MCP, « ouvre ma partie à deux amis » rend le code et la liste des joueurs.
 
+### [ ] Phase 221 — Projet partagé en direct sur un serveur
+- **Vague :** feuille de route 3 (à venir ; de préférence après la phase 215)
+- **Pourquoi :** plusieurs éditeurs modifient déjà la même scène en direct, mais chacun doit avoir le même dossier de projet : modèles, sons, textures et scripts ne circulent pas. La connexion n'est pas chiffrée, et rien n'empêche deux personnes, ou deux IA, de refaire le même travail.
+- **Référence :** le projet du serveur : après chaque essai, tous les dossiers ont la même empreinte, fichier par fichier.
+- **Déjà là, à réutiliser :** `crates/collab` (scène, présence, ordre des commandes), système de commandes, empreintes et envoi d'assets, déploiement et sauvegardes d'un serveur (`deploy_server`, `backup_now`), Git dans l'éditeur, droits par client du MCP.
+- **Ce qui manque :** un serveur qui garde le projet entier, l'envoi des fichiers, des comptes, des verrous et un historique commun.
+- **Livrables :** le projet vit sur un serveur dédié ; chacun s'y connecte et tout le monde crée en même temps.
+  - **tout circule :** scènes, objets prêts à poser, modèles, sons, textures, scripts et réglages ; seul ce qui a changé est envoyé, et un gros fichier ne retarde pas les changements de scène ;
+  - **verrous :** une personne ou son IA réserve un objet, un fichier, une ressource ou une zone de la carte, avec une raison ; les autres le voient sur place, et le serveur refuse leurs changements ;
+  - **IA prévenues :** avant de travailler, l'IA lit les verrous, prend le sien et le rend après ; si la place est prise, elle dit par qui, pour quoi, et propose autre chose ;
+  - **verrou oublié :** il se libère quand son auteur se déconnecte, après un court délai pour une simple coupure ; un responsable peut le lever ;
+  - **sécurité :** connexion chiffrée, invitation à durée limitée, comptes, droits par personne (voir, modifier, gérer) ;
+  - **historique :** qui a changé quoi et quand, avec retour en arrière d'un changement ou du projet entier ;
+  - **coupure :** on continue sur sa copie, puis elle se remet à jour ; deux versions d'un même fichier sont montrées, aucune n'est perdue ;
+  - **installation :** depuis l'éditeur, sur un serveur Linux ou sur un PC du même réseau.
+- **À respecter :** un script reçu s'exécute dans la sandbox ; aucun fichier n'est écrit hors du projet ; clés et mots de passe ne sont jamais partagés ; le serveur MCP de chacun reste sur sa machine.
+- **Références que le mainteneur peut fournir :** un essai à deux ou trois, chacun avec son IA, sur son serveur.
+- **Validé si :**
+  - quatre éditeurs, deux personnes et deux IA, travaillent une heure sur le même projet : les quatre dossiers et celui du serveur finissent identiques ;
+  - un changement de scène arrive chez les autres en moins de 200 ms, un script en moins d'une seconde, et un modèle de 50 Mo sans retenir le reste ;
+  - deux IA qui reçoivent la même demande ne la font pas deux fois : la seconde annonce que la partie est prise ;
+  - une coupure de cinq minutes, un arrêt brutal du serveur et deux changements du même fichier ne perdent aucun travail ;
+  - sans invitation valable, ou sans le droit de modifier, rien ne passe ;
+  - par MCP, poser, lire et rendre un verrou se fait en un appel chacun ; « qui travaille sur quoi ? » rend la liste.
+
 ### [ ] Phase 216 — Une photo devient un objet du jeu
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** `generate_model_from_image` existe, mais il découpe la silhouette et l'épaissit : une chaise photographiée devient une plaque en forme de chaise.
@@ -1860,7 +1884,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
-| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
+| En parallèle, à tout moment | 180, 214, 215, 216, 217, 220, 221 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
 
 ## Références que le mainteneur peut encore fournir
 
