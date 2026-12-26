@@ -93,6 +93,8 @@ pub struct Mesh {
     pub stiffness: Vec<f32>,
     /// Triangle → triangles qui le touchent, lui compris.
     pub rings: Links,
+    /// Pour chaque triangle, celui d'en face de chaque coin, par-delà l'arête (lui-même au bord).
+    pub across: Vec<[u32; 3]>,
     /// Triangle au bord du tissu.
     pub border: Vec<bool>,
     /// Longueur moyenne des arêtes (m).
@@ -266,6 +268,7 @@ impl Mesh {
             bends: Links::default(),
             stiffness: Vec::new(),
             rings: Links::default(),
+            across: Vec::new(),
             border: Vec::new(),
             edge: total / edges.len().max(1) as f32,
         };
@@ -323,6 +326,7 @@ impl Mesh {
         self.stiffness = rows.into_values().collect();
         let corners: Vec<[u32; 3]> = self.panels.iter().map(|p| p.corners).collect();
         self.rings = rings(&corners, &self.around);
+        self.across = across(&corners, &self.rings);
     }
 }
 
@@ -343,6 +347,20 @@ pub(crate) fn rings(faces: &[[u32; 3]], around: &Links) -> Links {
         start.push(items.len() as u32);
     }
     Links { start, items }
+}
+
+/// Pour chaque triangle, son voisin par-delà l'arête en face de chaque coin, ou lui-même au bord.
+pub(crate) fn across(faces: &[[u32; 3]], rings: &Links) -> Vec<[u32; 3]> {
+    let beyond = |f: u32, k: usize| {
+        let ids = faces[f as usize];
+        let (a, b) = (ids[(k + 1) % 3], ids[(k + 2) % 3]);
+        (rings.of(f as usize).iter().copied())
+            .find(|g| *g != f && [a, b].iter().all(|i| faces[*g as usize].contains(i)))
+            .unwrap_or(f)
+    };
+    (0..faces.len() as u32)
+        .map(|f| [0, 1, 2].map(|k| beyond(f, k)))
+        .collect()
 }
 
 fn fold(panels: &[Panel], flat: &[[glam::DVec2; 3]], corners: [u32; 4], sides: [usize; 2]) -> Fold {

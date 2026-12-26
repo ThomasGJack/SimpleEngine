@@ -189,6 +189,8 @@ pub struct RayTracingStats {
     pub bounce_light: bool,
     /// Éclairage de chaque pixel par les rayons (préréglage ultra).
     pub path_lighting: bool,
+    /// Cet éclairage utilise un programme taillé pour la scène (`path_fitted`).
+    pub path_fitted: bool,
     /// Image entière en path tracing.
     pub path_tracing: bool,
     /// Débruitage actif.
@@ -1225,6 +1227,7 @@ impl HybridTracer {
             cached: false,
             reuse: None,
             guided: false,
+            aimed: false,
             lens: req.lens,
         });
         self.path_max = req.max_samples.max(1);

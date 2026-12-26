@@ -31,6 +31,9 @@ pub fn character_blockers() -> CollisionMask {
 /// Eau connue en un point (les pieds d'un personnage).
 pub type WaterMap = Arc<dyn Fn(Vec3) -> Option<CharacterWater> + Send + Sync>;
 
+/// Part de l'allure qu'un sol meuble laisse à qui a les pieds en ce point : 1 sur un sol dur.
+pub type SoilMap = Arc<dyn Fn(DVec3) -> f32 + Send + Sync>;
+
 /// Phase 113 : point du monde d'où mesurer les positions d'un personnage placé en `feet` : le
 /// centre du monde près de lui, sinon le personnage lui-même, pour que ses pas ne soient pas
 /// arrondis. Il ne dépend que de `feet` : serveur et client font le même calcul.
@@ -44,6 +47,7 @@ fn frame(feet: DVec3) -> DVec3 {
 
 struct Space3d<'a> {
     waters: Option<&'a WaterMap>,
+    soils: Option<&'a SoilMap>,
     world: &'a rp::PhysicsWorld,
     /// Point du monde d'où sont mesurées les positions.
     origin: rp::Vector,
@@ -141,6 +145,10 @@ impl Space for Space3d<'_> {
             .and_then(|water| water((from_exact(self.origin) + feet.as_dvec3()).as_vec3()))
     }
 
+    fn pace(&self, feet: Vec3) -> f32 {
+        (self.soils).map_or(1.0, |pace| pace(from_exact(self.origin) + feet.as_dvec3()))
+    }
+
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
         let shape = shape(capsule);
         let here = self.at(capsule, p);
@@ -171,6 +179,17 @@ impl Physics3d {
         self.waters = waters;
     }
 
+    /// Sols meubles qui ralentissent les personnages. Donnés par `se_grains`.
+    pub fn set_soils(&mut self, soils: Option<SoilMap>) {
+        self.soils = soils;
+    }
+
+    /// Part de l'allure que le sol laisse aux pieds posés en `p`.
+    #[must_use]
+    pub fn pace_at(&self, p: DVec3) -> f32 {
+        self.soils.as_ref().map_or(1.0, |pace| pace(p))
+    }
+
     /// Un pas de personnage : `feet` est la position de ses pieds. Lecture seule (utilisable
     /// en parallèle pour une foule) ; appliquer ensuite [`Physics3d::push_bodies`] là où la
     /// physique fait autorité.
@@ -186,6 +205,7 @@ impl Physics3d {
     ) -> CharacterStep {
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude,
@@ -209,6 +229,7 @@ impl Physics3d {
         let origin = frame(feet);
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: exact(origin),
             exclude,
@@ -259,6 +280,7 @@ impl Physics3d {
     pub fn glide(&self, config: &CharacterConfig, from: Vec3, to: Vec3) -> Vec3 {
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude: None,
@@ -311,6 +333,7 @@ impl Physics3d {
         let origin = local_origin(feet);
         let space = Space3d {
             waters: self.waters.as_ref(),
+            soils: self.soils.as_ref(),
             world: self.rapier(),
             origin: exact(origin),
             exclude: None,

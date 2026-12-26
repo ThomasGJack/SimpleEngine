@@ -76,6 +76,17 @@ where
     }
 }
 
+/// Lance un long calcul à part, sur la moitié des cœurs au plus : ses [`par_for_each_mut`] ne
+/// prennent pas la place de ceux du jeu. Attend sa fin ; à appeler depuis un autre fil que celui
+/// du jeu. `at_once` calculs semblables se partagent ces cœurs.
+pub fn par_aside<R: Send>(at_once: usize, work: impl FnOnce() -> R + Send) -> R {
+    let threads = (worker_threads() / 2 / at_once.max(1)).max(1);
+    match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+        Ok(pool) => pool.install(work),
+        Err(_) => work(),
+    }
+}
+
 /// Applique `f(index, élément)` à chaque élément, en parallèle par morceaux d'au moins
 /// `min_chunk` éléments. Résultats dans l'ordre de `items` (déterministe).
 ///

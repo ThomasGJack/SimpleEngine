@@ -16,6 +16,7 @@ use crate::ground::Ground;
 use crate::physics::GRAVITY;
 use crate::real::params::AIR_DENSITY;
 use crate::real::tyre::Tyre;
+use crate::soft::{Mire, resist, wheel_tread};
 
 /// Durée visée d'un sous-pas (s).
 const SUBSTEP: f32 = 0.002;
@@ -454,8 +455,22 @@ pub fn step(
         rolling: p.rolling * on.rolling,
         nominal: half,
     };
+    let (q, travel) = (s.rotation, s.velocity * dt);
+    let mire = std::array::from_fn(|i| {
+        let end = if i == 0 { -0.5 } else { 0.5 };
+        let at = s.position + q * Vec3::new(0.0, 0.0, end * p.wheelbase);
+        let share = if i == 0 {
+            p.front_weight
+        } else {
+            1.0 - p.front_weight
+        };
+        let load = 2.0 * half * share;
+        let tread = wheel_tread(p.wheel_radius, load / GRAVITY);
+        Mire::under(ground, (at, travel), q * Vec3::NEG_Z, load, &tread)
+    });
     let road = Road {
         ground,
+        mire,
         normal,
         wind,
         tyre,
@@ -469,6 +484,8 @@ pub fn step(
 /// Ce qui ne change pas pendant un pas.
 struct Road<'a> {
     ground: &'a dyn Ground,
+    /// Sable, neige ou boue sous chaque roue.
+    mire: [Option<Mire>; 2],
     normal: Vec3,
     wind: Vec3,
     tyre: Tyre,
@@ -509,7 +526,8 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
         let end = if i == 0 { -0.5 } else { 0.5 };
         let arm = at(Vec3::new(0.0, core, end * p.wheelbase)) - road.normal * core;
         let foot = com + arm;
-        let gap = road.ground.height(foot.x, foot.z) - foot.y;
+        let sink = road.mire[i].map_or(0.0, |m| m.sink[0]);
+        let gap = road.ground.height(foot.x, foot.z) - sink - foot.y;
         contact[i] = arm;
         let straight = up.dot(road.normal);
         if straight < 0.25 {
@@ -596,7 +614,15 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
         let camber = camber / (1.0 - camber * camber).sqrt();
         let thrust = 0.85 * camber * road.tyre.peak_angle / (1.5 * road.tyre.mu);
         let wheel = n.wheel_speed[i];
-        let f = road.tyre.force(
+        let tyre = match &road.mire[i] {
+            Some(m) => Tyre {
+                mu: road.tyre.mu.min(m.grip),
+                slide: 1.0,
+                ..road.tyre
+            },
+            None => road.tyre,
+        };
+        let f = tyre.force(
             (wheel * radius - v_long) / base,
             v_lat / base + thrust,
             load[i],
@@ -638,10 +664,15 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
         }
         // Effort à la vitesse finale de la roue.
         let long = f.long + f.stiffness * (next - wheel) * radius / base;
-        let most = road.tyre.grip_at(load[i]) * load[i];
+        let most = tyre.grip_at(load[i]) * load[i];
         let room = (most * most - f.lat * f.lat).max(0.0).sqrt();
         let long = long.clamp(-room, room);
-        let total = road.normal * load[i] + heading * long + right * f.lat;
+        let mut total = road.normal * load[i] + heading * long + right * f.lat;
+        if let Some(m) = &road.mire[i]
+            && load[i] > 0.0
+        {
+            total += resist(slide, road.normal, m.drag, 0.4 * mass / h);
+        }
         force += total;
         moment += contact[i].cross(total);
         // La roue qui accélère repousse le cadre, et celle qui tourne résiste au roulis.

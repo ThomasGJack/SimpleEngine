@@ -123,6 +123,9 @@ pub struct MaterialMaps {
     /// l'alpha donne la hauteur (blanc : au ras du maillage). 0 : aucun. Fichier glTF : nombre
     /// `se_relief` dans les `extras` de la matière.
     pub relief: f32,
+    /// Motif plus fin qu'un pixel dès qu'on s'éloigne (trame d'une étoffe) : la texture est lue
+    /// dans ses images réduites, sans quoi elle dessine des ondulations.
+    pub fine: bool,
 }
 
 impl Default for MaterialMaps {
@@ -144,6 +147,7 @@ impl Default for MaterialMaps {
             ground: 0.0,
             leaf: 0.0,
             relief: 0.0,
+            fine: false,
         }
     }
 }
@@ -152,10 +156,11 @@ impl MaterialMaps {
     /// Cette matière demande le shader complet (cartes, vernis, verre, découpe).
     #[must_use]
     pub fn is_active(&self) -> bool {
-        // Le grain du sol est dans tous les shaders : il n'en demande pas un plus lourd.
+        // Le grain du sol et la trame fine n'en demandent pas un plus lourd.
         *self
             != Self {
                 ground: self.ground,
+                fine: self.fine,
                 ..Self::default()
             }
     }

@@ -89,6 +89,10 @@ pub struct MobileSettings {
     /// depuis `game_version`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version_code: Option<u32>,
+    /// Compteur d'images par seconde par-dessus le jeu, pour un essai (à retirer avant de
+    /// publier).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub show_fps: bool,
 }
 
 impl MobileSettings {

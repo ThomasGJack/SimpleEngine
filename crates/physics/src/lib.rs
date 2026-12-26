@@ -67,7 +67,7 @@ pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
     CharacterWater,
 };
-pub use character3d::{WaterMap, character_blockers};
+pub use character3d::{SoilMap, WaterMap, character_blockers};
 pub use column::Column;
 pub use components::{BodyKind, Collider, RigidBody};
 pub use controller::CharacterController;
@@ -84,7 +84,7 @@ pub use joints::{
 pub use knocks::{ContactKnocks, Knock, Rub, Stance};
 pub use layers::{CollisionLayer, CollisionMask};
 pub use momentum::{CharacterMotion, turn_toward};
-pub use near::{NearPoint, NearSolid};
+pub use near::{NearForm, NearPoint, NearSolid};
 pub use physics3d::{
     Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, Footing, KinematicMass, Physics3d,
     Physics3dConfig, Physics3dStats, PhysicsBudget, PhysicsDriver, Reaction, RigidBody3d,
@@ -93,8 +93,8 @@ pub use physics3d::{
 };
 pub use points::Shared;
 pub use query3d::{
-    QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape, sunk_in,
-    surface_in,
+    QueryFilter3d, RayHit3d, RayQuery3d, SOFT_PART, SweepHit3d, nearest_in, ray_in, ray_shape,
+    sunk_in, surface_in,
 };
 pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use se_cloth::living::trial::{Air, Measures, Runner};
-use se_cloth::living::{Breeze, Cut, Drive, Fabric, GpuLoom, Loom, Shape, Wear, sheet};
+use se_cloth::living::{Breeze, Cut, Drive, Fabric, GpuLoom, Loom, Shape, Wear, nearest, sheet};
 use se_render::GpuContext;
 
 fn gpu() -> Option<GpuContext> {
@@ -209,4 +209,75 @@ fn the_gpu_waves_the_flag_like_the_cpu() {
         );
         assert!(mean < 2e-4, "{mean}");
     }
+}
+
+/// Où la droite partant de `from` vers `to` perce un triangle (distance signée).
+fn pierced(from: Vec3, to: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {
+    let (ab, ac) = (b - a, c - a);
+    let h = to.cross(ac);
+    let det = ab.dot(h);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let s = from - a;
+    let u = s.dot(h) / det;
+    let q = s.cross(ab);
+    let v = to.dot(q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then(|| ac.dot(q) / det)
+}
+
+/// Sommets du short posés sur le t-shirt au lieu d'être dessous : en s'éloignant de la peau on ne
+/// croise plus le t-shirt, en y revenant on le croise.
+fn over_the_shirt(loom: &Loom, skin: &[Vec3]) -> usize {
+    let (short, shirt) = (&loom.pieces[0], &loom.pieces[1]);
+    let body = loom.body.as_ref().unwrap();
+    let panels: Vec<[Vec3; 3]> = (shirt.shape.levels[shirt.level].panels.iter())
+        .map(|p| p.corners.map(|i| shirt.x[i as usize]))
+        .collect();
+    let low = shirt.x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+    (short.x.iter().filter(|p| p.y > low))
+        .filter(|p| {
+            let faces = (body.faces.iter()).map(|f| f.map(|i| skin[i as usize]));
+            let close = faces
+                .filter(|t| t[0].distance_squared(**p) < 0.01)
+                .min_by(|a, b| {
+                    let away = |t: &[Vec3; 3]| nearest(**p, *t).0.distance(**p);
+                    away(a).total_cmp(&away(b))
+                });
+            let Some([a, b, c]) = close else { return false };
+            let out = (b - a).cross(c - a).normalize_or_zero();
+            let hits: Vec<f32> = (panels.iter())
+                .filter(|t| t[0].distance_squared(**p) < 0.0144)
+                .filter_map(|t| pierced(**p, out, *t))
+                .collect();
+            hits.iter().all(|h| *h < 0.0) && hits.iter().any(|h| *h > -0.05)
+        })
+        .count()
+}
+
+/// Le short reste sous le t-shirt pendant la course : 1 sommet sur 100 au plus par-dessus, en
+/// moyenne, près de l'ourlet.
+#[test]
+fn the_short_stays_under_the_shirt() {
+    let runner = runner();
+    let wears = runner.outfit(1).unwrap();
+    let mut loom = Loom::dressed(runner.body(), &wears, 1, runner.bones(0));
+    for piece in &mut loom.pieces {
+        piece.air = Some(Runner::breeze(Air::Headwind));
+    }
+    let mut over = Vec::new();
+    for n in 1..=150 {
+        let bones = runner.bones(n * 2);
+        loom.follow(&wears, 15, bones);
+        if n > 40 && n % 5 == 0 {
+            over.push(over_the_shirt(&loom, &runner.body().posed(bones).0));
+        }
+    }
+    let mean = over.iter().sum::<usize>() as f32 / over.len() as f32;
+    let share = mean / loom.pieces[0].x.len() as f32;
+    assert!(
+        share < 0.01,
+        "{:.1} % du short dehors : {over:?}",
+        share * 100.0
+    );
 }

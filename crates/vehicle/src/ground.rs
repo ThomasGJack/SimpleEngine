@@ -114,6 +114,13 @@ pub trait Ground: Send + Sync {
         None
     }
 
+    /// Sable, neige ou boue où une roue s'enfonce au point `at`, posé sur le sol (phase 176).
+    /// Par défaut : aucun.
+    fn soft(&self, at: Vec3) -> Option<se_grains::Footing> {
+        let _ = at;
+        None
+    }
+
     /// Voies ferrées de la scène (phase 167). Par défaut : aucune.
     fn rails(&self) -> &[Arc<Rail>] {
         &[]
@@ -264,6 +271,10 @@ impl Ground for AtLevel<'_> {
 
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
         self.ground.earth(at)
+    }
+
+    fn soft(&self, at: Vec3) -> Option<se_grains::Footing> {
+        self.ground.soft(at)
     }
 
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {

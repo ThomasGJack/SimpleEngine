@@ -21,6 +21,7 @@ use crate::land::tracks::{ROLLERS, Track, belt_step, belts, contact, shear};
 use crate::land::trailer::{Convoy, Pull};
 use crate::params::VehicleKind;
 use crate::physics::GRAVITY;
+use crate::soft::{Mire, resist, wheel_tread};
 use crate::state::{
     FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL, VehicleState,
 };
@@ -536,6 +537,21 @@ struct Spot {
     height: f32,
     climb: f32,
     grip: f32,
+    /// Ce que le sable, la neige ou la boue retient (N).
+    mire: f32,
+}
+
+impl Spot {
+    /// Le même sol, dans lequel on s'enfonce.
+    fn soaked(mut self, mire: Option<Mire>, dt: f32) -> Self {
+        if let Some(m) = mire {
+            self.height -= m.sink[0];
+            self.climb -= (m.sink[1] - m.sink[0]) / dt;
+            self.grip = self.grip.min(m.grip);
+            self.mire = m.drag;
+        }
+        self
+    }
 }
 
 /// Bras pendant un pas, dans le repère du centre de gravité.
@@ -665,7 +681,11 @@ fn crawl(
         }
         let slide = Vec2::new(v.dot(ahead) - belt, v.dot(right));
         let rub = shear(slide, spot.grip * t.grip * (0.4 + 0.6 * k), load);
-        let push = body.rotation.inverse() * (normal * load + ahead * rub.x + right * rub.y);
+        let mut push = normal * load + ahead * rub.x + right * rub.y;
+        if spot.mire > 0.0 {
+            push += resist(v, normal, spot.mire, 20.0 * mass);
+        }
+        let push = body.rotation.inverse() * push;
         out.0 += push;
         out.1 += arm.cross(push);
         out.2 += rub.x;
@@ -1170,7 +1190,12 @@ pub fn step(
                 road.normal,
                 spot.grip * w.grip,
             );
-            if let Some((force, point)) = roll(m, w, *at, &body, at_ground, &o, angle, power, k) {
+            if let Some((mut force, point)) = roll(m, w, *at, &body, at_ground, &o, angle, power, k)
+            {
+                if spot.mire > 0.0 {
+                    let v = body.velocity + body.rotation * body.spin.cross(point);
+                    force += resist(v, road.normal, spot.mire, 20.0 * m.mass * w.load);
+                }
                 loads.push(point, body.rotation.inverse() * force);
                 touching += w.load;
             }
@@ -1316,9 +1341,16 @@ fn survey(
         let a = body.at + arm;
         let b = body.at + body.velocity * dt + turn * arm;
         let height = ground.height(a.x, a.z);
+        let mire = rubber.and_then(|w| {
+            let load = w.load * m.mass * GRAVITY;
+            let tread = wheel_tread(w.radius, w.load * m.mass);
+            let ahead = body.rotation * Vec3::NEG_Z;
+            Mire::under(ground, (a, b - a), ahead, load, &tread)
+        });
         Spot {
             height,
             climb: (ground.height(b.x, b.z) - height) / dt,
+            mire: 0.0,
             grip: rubber.map_or(0.0, |w| {
                 let under = Vec3::new(a.x, height, a.z);
                 let wet = (ground.puddle(under)).map_or(s.car.wet, |p| {
@@ -1330,6 +1362,7 @@ fn survey(
                     .grip
             }),
         }
+        .soaked(mire, dt)
     };
     let floor = look(Vec3::ZERO, None);
     let reach = m.low.abs().max(m.high.abs()).length() + m.rest().abs() + 1.0;
@@ -1368,8 +1401,9 @@ fn survey(
                     let arm = body.rotation * (*at + contact(t, i));
                     let (a, b) = (body.at + arm, body.at + body.velocity * dt + turn * arm);
                     let height = ground.height(a.x, a.z);
-                    Spot {
+                    let spot = Spot {
                         height,
+                        mire: 0.0,
                         climb: (ground.height(b.x, b.z) - height) / dt,
                         grip: ground
                             .surface(a.x, a.z)
@@ -1377,7 +1411,15 @@ fn survey(
                             .grip
                             // Les patins mordent mieux qu'un pneu dans la terre.
                             .max(0.55),
+                    };
+                    let load = t.load * m.mass * GRAVITY;
+                    let ahead = body.rotation * Vec3::NEG_Z;
+                    let mut soft =
+                        Mire::crawler(ground, (a, b - a), ahead, load, (t.width, t.length));
+                    if let Some(soft) = &mut soft {
+                        soft.drag /= ROLLERS as f32;
                     }
+                    spot.soaked(soft, dt)
                 })),
                 _ => None,
             })

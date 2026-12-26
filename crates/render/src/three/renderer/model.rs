@@ -516,7 +516,8 @@ impl MapUses {
             first: Vec::new(),
             more: Vec::new(),
         };
-        if !model.materials.iter().any(|m| m.maps.is_active()) {
+        let mapped = |m: &MaterialData| m.maps.is_active() || m.maps.fine;
+        if !model.materials.iter().any(mapped) {
             return uses;
         }
         let mut found: Vec<Option<MapRole>> = vec![None; model.images.len()];
@@ -1513,5 +1514,30 @@ impl Renderer3d {
             });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Une trame fine a ses images réduites sans passer au shader complet.
+    #[test]
+    fn a_fine_pattern_gets_smaller_images_only() {
+        let mut model = ModelData {
+            origin: "étoffe".into(),
+            meshes: Vec::new(),
+            materials: vec![MaterialData {
+                base_color_texture: Some(0),
+                ..MaterialData::default()
+            }],
+            images: vec![ImageData::from_rgba(1, 1, vec![255; 4]).unwrap()],
+            skeleton: Skeleton::default(),
+            notes: Vec::new(),
+        };
+        assert!(MapUses::new(&model).first.is_empty());
+        model.materials[0].maps.fine = true;
+        assert_eq!(MapUses::new(&model).first.len(), 1);
+        assert!(!model.materials[0].maps.is_active());
     }
 }

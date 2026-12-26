@@ -182,6 +182,7 @@ pub struct EditorState {
     pub mcp_error: Option<String>,
     /// Journal IA.
     pub mcp_log: McpLog,
+    /// À part en mémoire : une dizaine de Ko.
     capturer: Box<Capturer>,
     /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
     build_seen: u64,
@@ -319,6 +320,7 @@ impl EditorState {
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_liquid::install_liquids(&mut engine);
+        se_grains::install_loose_ground(&mut engine);
         se_gas::install_gas(&mut engine);
         // Phase 179 : scènes des essais de référence.
         se_trials::install(&mut engine);

@@ -50,6 +50,7 @@ mod players;
 mod profiler;
 mod sky;
 mod smoke_fire;
+mod soil;
 mod structure;
 mod talk;
 mod wind;
@@ -1751,11 +1752,20 @@ impl Viewer<'_> {
                 }
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
+                let soil = (empty || is_3d) && self.soil_create_ui(ui);
                 let bearing = (empty || is_3d) && self.structure_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
-                if liquid || broken || bearing || wind || electric || gas || create.is_some() {
+                if liquid
+                    || broken
+                    || soil
+                    || bearing
+                    || wind
+                    || electric
+                    || gas
+                    || create.is_some()
+                {
                     ui.close();
                 }
             });
@@ -2010,6 +2020,7 @@ impl Viewer<'_> {
             .unwrap_or_default();
         self.inspector_header(ui, id, entity, &components);
         self.bench_ui(ui, id, entity);
+        self.soil_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

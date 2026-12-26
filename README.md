@@ -1,23 +1,14 @@
 <p align="center"><b>Français</b> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <img src="assets/branding/png/reseaux/readme_banniere_1600x400.png" alt="SimpleEngine, le moteur de jeu pour tous" width="100%">
+  <a href="https://se.simplegames.fr"><img src="docs/images/vitrine/banniere.jpg" alt="SimpleEngine, le moteur de jeu pour tous" width="100%"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/ThomasGJack/SimpleEngine?include_prereleases&style=flat-square&color=f08a3c&label=version"></a>
-  <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
-  <a href="LICENSE"><img alt="Licence GPL v3 avec exception pour les jeux" src="https://img.shields.io/badge/licence-GPL%20v3%20%2B%20exception%20jeux-f08a3c?style=flat-square"></a>
-  <a href="https://discord.gg/WWAdCtxHwz"><img alt="Discord" src="https://img.shields.io/badge/Discord-rejoindre-5865f2?style=flat-square&logo=discord&logoColor=white"></a>
-  <a href="https://m8ven.ai/mcp/thomasgjack-simpleengine-us7ekd?s=readme"><img alt="Note M8ven" src="https://m8ven.ai/badge/mcp/thomasgjack-simpleengine-us7ekd?v=9ce350637e68650927a9087cc20dd58c"></a>
-</p>
-
-<p align="center">
-  <a href="https://se.simplegames.fr"><b>Site officiel</b></a> ·
-  <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Installer-SimpleEngine">Installer</a> ·
-  <a href="https://github.com/ThomasGJack/SimpleEngine/wiki">Documentation</a> ·
-  <a href="ROADMAP.md">Feuille de route</a> ·
-  <a href="https://youtube.com/@JackLania">YouTube</a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img src="docs/images/vitrine/bouton-telecharger.png" height="44" alt="Télécharger"></a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/wiki"><img src="docs/images/vitrine/bouton-documentation.png" height="44" alt="Documentation"></a>
+  <a href="https://se.simplegames.fr"><img src="docs/images/vitrine/bouton-site.png" height="44" alt="Site officiel"></a>
+  <a href="https://discord.gg/WWAdCtxHwz"><img src="docs/images/vitrine/bouton-discord.png" height="44" alt="Discord"></a>
 </p>
 
 **SimpleEngine est un moteur de jeu 2D et 3D, libre et gratuit, écrit en Rust.** On y crée un jeu dans un éditeur, en scripts Luau, ou en décrivant ce que l'on veut à un assistant IA qui se sert des mêmes outils. Il s'adresse aux professionnels, aux amateurs et à ceux qui n'ont jamais ouvert un moteur de jeu.
@@ -25,27 +16,33 @@
 **Vos jeux sont à vous.** Vous pouvez les vendre partout, sans rien nous reverser.
 
 <p align="center">
-  <img src="docs/wiki/images/course-desert.jpg" alt="Une course automobile dans le désert, au coucher du soleil" width="100%">
-  <br><sub>Un jeu de course créé puis exporté avec SimpleEngine : menu, adversaires et partie en ligne compris.</sub>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/ThomasGJack/SimpleEngine?include_prereleases&style=flat-square&color=f08a3c&label=version"></a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="LICENSE"><img alt="Licence GPL v3 avec exception pour les jeux" src="https://img.shields.io/badge/licence-GPL%20v3%20%2B%20exception%20jeux-f08a3c?style=flat-square"></a>
+  <a href="https://m8ven.ai/mcp/thomasgjack-simpleengine-us7ekd?s=readme"><img alt="Note M8ven" src="https://m8ven.ai/badge/mcp/thomasgjack-simpleengine-us7ekd?v=9ce350637e68650927a9087cc20dd58c"></a>
 </p>
 
 > [!NOTE]
-> Le projet est jeune et avance vite. La [version 0.2.2](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 25 décembre 2026 ; cette page décrit la branche `main`, qui peut avoir un peu d'avance et que tu peux [compiler toi-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). Les API et les formats peuvent encore changer.
+> Le projet est jeune et avance vite. La [version 0.2.2](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 25 décembre 2026 ; cette page décrit la branche `main`, qui peut avoir un peu d'avance et que vous pouvez [compiler vous-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). Les API et les formats peuvent encore changer.
 
 ## Ce qu'on peut faire avec
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/wiki/images/course-ile.webp" alt="Départ d'une course sur une île, avec huit voitures"><br><b>Partir d'un modèle.</b> Plateforme 2D, aventure 3D, arène multijoueur ou jeu de voiture : le projet est jouable dès sa création, et un <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas">tutoriel intégré</a> guide les débutants.</td>
-    <td width="50%" valign="top"><img src="docs/images/editeur_reflexion_ia.jpg" alt="L'éditeur explique un script étape par étape"><br><b>Travailler avec une IA.</b> Plus de 700 outils <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/IA-et-MCP">MCP</a> lui permettent de construire une scène, d'écrire un script, de regarder le résultat et de jouer pour le tester. Elle est facultative.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/modeles.jpg" alt="Départ d'une course dans un décor de montagne" width="100%"><br><b>Partir d'un modèle.</b> Plateforme 2D, aventure 3D, arène multijoueur ou jeu de voiture : le projet est jouable dès sa création, et un <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas">tutoriel intégré</a> guide les débutants.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/ia.jpg" alt="L'éditeur explique un script étape par étape" width="100%"><br><b>Travailler avec une IA.</b> Plus de 700 outils <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/IA-et-MCP">MCP</a> lui permettent de construire une scène, d'écrire un script, de regarder le résultat et de jouer pour le tester. Elle est facultative.</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/wiki/images/foret-sylve.jpg" alt="Une forêt au feuillage dense"><br><b>Afficher de grands mondes.</b> Éclairage global en temps réel, géométrie virtualisée, lancer de rayons, météo, terrain et villes générés. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Rendu-2D-et-3D">Voir le rendu</a>.</td>
-    <td valign="top"><img src="docs/images/2d_donjon.jpg" alt="Un donjon en 2D éclairé par des torches"><br><b>Faire de la 2D.</b> Éditeur de pixel art, tuiles, lumières et ombres, ou personnages 2D dans un décor 3D.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/lac.webp" alt="Un village au bord d'un lac de montagne, au coucher du soleil" width="100%"><br><b>Afficher de grands mondes.</b> Éclairage global en temps réel, géométrie virtualisée, lancer de rayons, météo, terrain et villes générés. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Rendu-2D-et-3D">Voir le rendu</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/jeux-2d.jpg" alt="Une bataille de boules de neige en pixel art" width="100%"><br><b>Faire de la 2D.</b> Éditeur de pixel art, tuiles, lumières et ombres, ou personnages 2D dans un décor 3D. Ici, un petit jeu en ligne fait avec le moteur.</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/wiki/images/destruction-mur-anime.webp" alt="Un mur de brique se brise et ses morceaux tombent"><br><b>Simuler des matières.</b> Le chêne, l'acier et le verre ont leur vrai poids et leur vraie résistance : ils flottent, glissent, sonnent et cassent en conséquence. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Physique-et-matieres">Voir la physique</a>.</td>
-    <td valign="top"><img src="docs/wiki/images/foule-1000.jpg" alt="Mille personnages différents"><br><b>Peupler et jouer en ligne.</b> Chaque personnage a son allure et son occupation. En ligne, le serveur décide de tout, le client prédit et lisse. Un script modifié est rechargé sans déconnecter personne. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Multijoueur">Voir le multijoueur</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/voiture.webp" alt="Un break couvert de boue roule sur une piste de terre" width="100%"><br><b>Conduire.</b> Pneus, suspensions, moteur et tôle sont calculés pièce par pièce. La voiture se salit, se plie et tombe en panne. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Voitures-realistes">Voir les voitures</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/matieres.jpg" alt="Un rideau prend feu après un court-circuit" width="100%"><br><b>Simuler des matières.</b> Le chêne, l'acier et le verre ont leur vrai poids et leur vraie résistance. Un fil trop chargé chauffe, fond et met le feu au rideau. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Physique-et-matieres">Voir la physique</a>.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/en-ligne.jpg" alt="Deux joueurs dans une ville animée" width="100%"><br><b>Jouer en ligne.</b> Le serveur décide de tout, le client prédit et lisse. Un script modifié est rechargé sans déconnecter personne. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Multijoueur">Voir le multijoueur</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/editeur.jpg" alt="L'éditeur ouvert sur un jeu de plateforme" width="100%"><br><b>Tout régler dans l'éditeur.</b> Un mode simple pour débuter, un mode complet pour le reste, et Ctrl+Z partout. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Editeur">Découvrir l'éditeur</a>.</td>
   </tr>
 </table>
 
@@ -62,8 +59,6 @@ git clone https://github.com/ThomasGJack/SimpleEngine.git
 cd SimpleEngine
 cargo run --release -p editor
 ```
-
-<p align="center"><img src="docs/wiki/images/editeur-projet.jpg" alt="L'éditeur ouvert sur le modèle de jeu de plateforme" width="100%"></p>
 
 L'écran d'accueil propose le tutoriel et les modèles de jeu. Pour confier le travail à un assistant IA, suivez [Connecter une IA](https://github.com/ThomasGJack/SimpleEngine/wiki/Connecter-une-IA).
 
@@ -106,9 +101,20 @@ L'éditeur, l'IA et les scripts passent par les mêmes commandes ; ce que font l
 
 ## Feuille de route
 
-La version 0.2, pensée pour les débutants, est sortie. La **feuille de route 3** a commencé le 25 décembre 2026. Son but : le réalisme à la portée d'un débutant, dans un moteur fidèle (comparé à des mesures et des vidéos réelles, avec l'écart écrit), presque gratuit en images par seconde, et juste du premier coup, sans réglage. Elle avance par vagues : A, mesurer et partager le temps de calcul ; B, les bases du réalisme (lumière, corps, liquides, voiture, marche, matières) ; C, ce qui s'appuie dessus ; D, nature, gestes et machines ; E, une petite IA qui apprend du calcul exact ; et, à tout moment, des aides pour les débutants.
+Le but de la feuille de route en cours : le réalisme à la portée d'un débutant. Chaque système est comparé à des mesures réelles, doit coûter le moins possible en images par seconde, et doit être juste du premier coup, sans réglage. Une étape n'est cochée que lorsque son critère mesurable est rempli.
 
-En cours : la vague A (tableau de fidélité, une seule porte vers l'ECS et sa mesure, simulation à détail variable, dix essais de physique de référence) et les écrans de chargement. Rien de cela n'est encore dans une version. Une étape n'est cochée que lorsque son critère mesurable est rempli. Tout est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).
+<!-- avancement -->
+| Étape | Terminé | En cours | À venir |
+|---|:-:|:-:|:-:|
+| A. Mesurer et partager le temps | 2 | 2 | 0 |
+| B. Bases du réalisme | 3 | 4 | 0 |
+| C. Matières, météo et voitures | 3 | 7 | 0 |
+| D. Nature, gestes et machines | 0 | 0 | 14 |
+| E. Petite IA qui allège le calcul | 0 | 0 | 1 |
+| Aides pour les débutants | 1 | 0 | 4 |
+<!-- /avancement -->
+
+« En cours » compte aussi ce qui est codé et attend une mesure ou un essai. Chaque phase a sa carte, avec ce qui reste à faire, dans le [tableau de la feuille de route](https://github.com/users/ThomasGJack/projects/2). Le détail est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).
 
 ## Participer
 
@@ -130,4 +136,4 @@ SimpleEngine est un logiciel libre, sous licence [GNU GPL v3](LICENSE) avec une 
 
 Ce résumé n'a pas de valeur juridique, seuls les textes liés font foi. Les éléments de tiers gardent leur licence, dont la police Manrope (OFL) et les [mesures KEMAR](crates/audio/data/LISEZMOI.md) de Bill Gardner et Keith Martin, MIT Media Lab.
 
-<p align="center"><sub>Un projet <a href="https://simplegames.fr">SimpleGames</a></sub></p>
+<p align="center"><sub>Un projet <a href="https://simplegames.fr">SimpleGames</a> · <a href="https://youtube.com/@JackLania">YouTube</a></sub></p>

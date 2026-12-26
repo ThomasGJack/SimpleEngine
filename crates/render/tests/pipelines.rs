@@ -11,8 +11,8 @@ use glam::{Mat4, Vec2, Vec3};
 use se_render::{
     Camera3d, DecalInstance, DecalKind, Frame3d, GrassPatch, LiquidLook, MaterialOverride,
     ModelData, ModelInstance, OffscreenRenderer, ParticleParams, ParticleSystem, PointLight,
-    PostSettings, Quality, Renderer3d, Sky, StyleMode, StyleSettings, TankLayer, TankSurface,
-    WaterSurface, read_texture,
+    PostSettings, Quality, Renderer3d, ShadingModel, Sky, StyleMode, StyleSettings, TankLayer,
+    TankSurface, WaterSurface, read_texture,
 };
 
 fn renderer() -> Option<OffscreenRenderer> {
@@ -421,7 +421,7 @@ fn an_ultra_game_starts_before_its_light_is_compiled() {
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default());
-    let mut draw = |instances| {
+    let mut draw = |instances: &[ModelInstance]| {
         let frame = Frame3d {
             instances,
             ..start.clone()
@@ -442,10 +442,17 @@ fn an_ultra_game_starts_before_its_light_is_compiled() {
             "{}",
             p.summary()
         );
-        assert_eq!(p.instances, 1);
-        (stats.path_lighting, stats.fallbacks.len())
+        (
+            stats.path_lighting,
+            stats.path_fitted,
+            stats.fallbacks.len(),
+        )
     };
-    assert_eq!(draw(&toon), (false, 1), "remplacé, et dit par les outils");
+    assert_eq!(
+        draw(&toon),
+        (false, false, 1),
+        "remplacé, et dit par les outils"
+    );
     let started = std::time::Instant::now();
     while !draw(&toon).0 {
         assert!(
@@ -453,6 +460,28 @@ fn an_ultra_game_starts_before_its_light_is_compiled() {
             "l'éclairage ultra n'arrive pas"
         );
     }
+    // Phase 173 : un programme taillé pour la scène se compile à côté, puis le remplace.
+    let started = std::time::Instant::now();
+    while !draw(&toon).1 {
+        assert!(
+            started.elapsed().as_secs() < 240,
+            "le programme taillé pour la scène n'arrive pas"
+        );
+    }
+    // Du verre apparaît, qu'il ne connaît pas : le programme général revient à cette image même,
+    // et le taillé dès que le verre s'en va.
+    let glass = ModelInstance {
+        material: Some(MaterialOverride {
+            shading: ShadingModel::Glass,
+            ..MaterialOverride::default()
+        }),
+        transform: Mat4::from_translation(Vec3::X * 2.0),
+        ..plain[0]
+    };
+    let with_glass = draw(&[toon[0], glass]);
+    assert!(with_glass.0 && !with_glass.1, "{with_glass:?}");
+    let without = draw(&toon);
+    assert!(without.0 && without.1, "{without:?}");
 }
 
 /// Une eau apparue en cours de partie se prépare sans arrêter l'image, puis se montre.

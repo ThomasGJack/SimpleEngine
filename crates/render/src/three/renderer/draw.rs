@@ -956,7 +956,7 @@ impl Renderer3d {
             ),
         );
         self.mark_pass(gpu, encoder, "vitesse des objets");
-        let mut lit_by_rays = false;
+        let mut lit_by_rays = None;
         if rt_light {
             lit_by_rays = self.run_path_light(
                 gpu,
@@ -1096,7 +1096,8 @@ impl Renderer3d {
             ),
             sun_shadows,
         );
-        self.rt_stats.path_lighting = lit_by_rays;
+        self.rt_stats.path_lighting = lit_by_rays.is_some();
+        self.rt_stats.path_fitted = lit_by_rays == Some(true);
         if self.light_waits(frame) {
             self.rt_stats.fallbacks.push(
                 "éclairage ultra : shaders en préparation ; lumière de la haute qualité en attendant"

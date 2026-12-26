@@ -11,8 +11,10 @@ use se_ecs::query::{Has, QueryData, QueryFilter, QueryState, With, Without};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_ecs::{
-    Environment, LivingSky, Model3d, RealMaterial, Season, Transform3d, Weather, local_origin,
+    Environment, LivingSky, Model3d, RealMaterial, Season, SoilKind, Transform3d, Weather,
+    local_origin,
 };
+use se_grains::GroundBed;
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Column, KinematicMass,
     Physics3d, QueryFilter3d, RayHit3d, Reaction, RigidBody3d, SolidShape,
@@ -23,7 +25,7 @@ use crate::components::Vehicle;
 use crate::damage::{CrashLog, crushed};
 use crate::ground::{Ground, GroundResource, Wall, read_between};
 use crate::hull::{Placed, VehicleHull};
-use crate::land::dig::{Earth, earth};
+use crate::land::dig::{Earth, earth, loose};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::puddles::Puddles;
@@ -43,6 +45,23 @@ pub(crate) fn only<T: Component>(world: &World) -> Option<&T> {
         .filter(|a| a.contains(id))
         .flat_map(|a| a.entities())
         .find_map(|e| world.get::<T>(e.id()))
+}
+
+/// Ce composant sur toutes les entités qui le portent.
+pub(crate) fn all<T: Component>(world: &World) -> Vec<(Entity, &T)> {
+    if !any::<T>(world) {
+        return Vec::new();
+    }
+    let Some(id) = world.component_id::<T>() else {
+        return Vec::new();
+    };
+    world
+        .archetypes()
+        .iter()
+        .filter(|a| a.contains(id))
+        .flat_map(|a| a.entities())
+        .filter_map(|e| Some((e.id(), world.get::<T>(e.id())?)))
+        .collect()
 }
 
 /// Vrai si au moins une entité porte ce composant. Bien moins cher qu'une requête, pour ne rien
@@ -110,6 +129,8 @@ pub struct WorldGround<'a> {
     wind: Option<&'a se_wind::WindField>,
     basins: Option<&'a se_liquid::Basins>,
     puddles: Option<&'a Puddles>,
+    /// Sables, neiges et boues de la scène.
+    beds: Vec<(Entity, &'a GroundBed)>,
     base: GroundResource,
     exclude: Option<Entity>,
     origin: DVec3,
@@ -128,6 +149,7 @@ impl<'a> WorldGround<'a> {
             wind: world.get_resource::<se_wind::WindField>(),
             basins: world.get_resource::<se_liquid::Basins>(),
             puddles: world.get_resource::<Puddles>(),
+            beds: all::<GroundBed>(world),
             base: GroundResource::of(world),
             exclude: vehicle,
             origin: DVec3::ZERO,
@@ -204,7 +226,7 @@ impl<'a> WorldGround<'a> {
         let (Some(column), Some(shape)) = (&self.column, body.hull.around()) else {
             return false;
         };
-        let filter = self.filter(solid_layers());
+        let filter = self.walls();
         column.is_clear(shape, (body.position, body.rotation), delta, &filter)
     }
 
@@ -252,7 +274,14 @@ impl<'a> WorldGround<'a> {
             fixed_only: true,
             exclude: self.exclude,
             origin: self.origin,
+            hard_only: false,
         }
+    }
+
+    /// Ce qui arrête une caisse : tout sauf le sable, la neige et la boue, dont
+    /// [`crate::soft`] calcule la résistance.
+    fn walls(&self) -> QueryFilter3d {
+        self.filter(solid_layers()).hard()
     }
 
     fn hit(
@@ -264,12 +293,20 @@ impl<'a> WorldGround<'a> {
         layers: CollisionMask,
     ) -> Option<RayHit3d> {
         let (at, filter) = (Vec3::new(x, from, z), self.filter(layers));
-        match &self.column {
+        let mut hit = match &self.column {
             Some(column) if column.holds(at, 0.0, &filter) => {
                 column.ground_below(at, depth, &filter)
             }
             _ => self.physics?.ground_below(at, depth, &filter),
+        }?;
+        // Le maillage d'un sol meuble a un tick de retard : l'ornière du tick d'avant n'y est pas
+        // encore, et une voiture rapide roulerait sur la neige qu'elle vient d'écraser.
+        if let Some((_, bed)) = self.beds.iter().find(|(e, _)| *e == hit.entity)
+            && let Some(top) = bed.height(self.origin + hit.point.as_dvec3())
+        {
+            hit.point.y = (top - self.origin.y) as f32;
         }
+        Some(hit)
     }
 }
 
@@ -408,7 +445,24 @@ impl Ground for WorldGround<'_> {
         self.puddles?.at(self.origin + at.as_dvec3())
     }
 
+    fn soft(&self, at: Vec3) -> Option<se_grains::Footing> {
+        let at = self.origin + at.as_dvec3();
+        self.beds.iter().find_map(|(_, b)| b.footing(at))
+    }
+
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        let place = self.origin + at.as_dvec3();
+        for (_, bed) in &self.beds {
+            let top = bed.height(place);
+            let found = bed.bed.footing(bed.local(place)).zip(top);
+            if let Some((soft, top)) = found.filter(|(f, _)| f.deep > 0.01) {
+                let top = (top - self.origin.y) as f32;
+                // Les dents peuvent être loin dedans ou juste au-dessus.
+                if top - at.y < soft.deep + 1.0 && at.y - top < 0.5 {
+                    return Some((loose(soft.kind), top));
+                }
+            }
+        }
         let terrains = self.terrains?;
         let (x, z) = self.round(at.x, at.z);
         let at = Vec3::new(x, at.y, z);
@@ -430,6 +484,17 @@ impl Ground for WorldGround<'_> {
 
     fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
         let hit = self.hit(x, z, level + STEP_UP, DEPTH, solid_layers());
+        if !self.beds.is_empty()
+            && let Some(soft) = hit
+                .as_ref()
+                .and_then(|h| self.soft(Vec3::new(x, h.point.y, z)))
+        {
+            return match soft.kind {
+                SoilKind::Sand => Surface::Sand,
+                SoilKind::Snow => Surface::Snow,
+                SoilKind::Mud => Surface::Dirt,
+            };
+        }
         let on_terrain = hit.is_none_or(|h| h.layer == CollisionLayer::Terrain);
         if on_terrain {
             let (x, z) = self.round(x, z);
@@ -454,7 +519,7 @@ impl Ground for WorldGround<'_> {
         };
         let at = Vec3::new(center.x, level + CLEARANCE + radius, center.y);
         let shape = ColliderShape3d::Sphere { radius };
-        let filter = self.filter(solid_layers());
+        let filter = self.walls();
         let out = physics.push_out(&shape, at, Quat::IDENTITY, WALKABLE_Y, &filter);
         Vec2::new(out.x, out.z)
     }
@@ -471,7 +536,7 @@ impl Ground for WorldGround<'_> {
                 &|| body.hull.solids(body.lost),
                 (body.position, body.rotation),
                 WALKABLE_Y,
-                &self.filter(solid_layers()),
+                &self.walls(),
             )?;
             Some(Wall {
                 push: Vec2::new(wall.push.x, wall.push.z),
@@ -499,7 +564,7 @@ impl Ground for WorldGround<'_> {
             });
         let physics = self.physics.filter(|_| !self.is_clear(body, delta));
         let here = physics.and_then(|physics| {
-            let filter = self.filter(solid_layers());
+            let filter = self.walls();
             let sweep = |shape: &SolidShape, delta: Vec3| {
                 let from = (body.position, body.rotation);
                 physics.sweep_to_wall(shape, from, delta, WALKABLE_Y, &filter)
@@ -528,7 +593,7 @@ impl Ground for WorldGround<'_> {
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
         let shape = ColliderShape3d::Sphere { radius };
         let at = from + Vec3::Y * (CLEARANCE + radius);
-        let filter = self.filter(solid_layers());
+        let filter = self.walls();
         let hit = self
             .physics?
             .sweep(&shape, at, Quat::IDENTITY, delta, &filter)?;

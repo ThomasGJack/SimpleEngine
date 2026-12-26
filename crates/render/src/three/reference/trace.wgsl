@@ -101,7 +101,8 @@ struct Instance {
 // de pixels, puis leurs places (x, y sur 16 bits).
 @group(0) @binding(19) var<storage, read_write> reservoirs: array<atomic<u32>>;
 
-// Réemploi des tirages compilé ou non (`trace_source`).
+// Réemploi des tirages (`REUSE`) et parties utiles à la scène (`HAS_…`, voir `fitted.rs`). Du code
+// jamais exécuté ralentit quand même chaque rayon : ce qu'une scène n'a pas sort du programme.
 //#kept
 
 const PI: f32 = 3.14159265;
@@ -255,7 +256,7 @@ fn trace_ray(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> RayHit
     rayQueryInitialize(&rq, tlas, RayDesc(1u, mask, 0.0, t_max, origin, dir));
     rayQueryProceed(&rq);
     let still = read_hit(rayQueryGetCommittedIntersection(&rq));
-    if params.rays.x == 0u {
+    if !HAS_MOVING || params.rays.x == 0u {
         return still;
     }
     var rq_moving: ray_query;
@@ -277,7 +278,7 @@ fn blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> bool {
     if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
         return true;
     }
-    if params.rays.x == 0u {
+    if !HAS_MOVING || params.rays.x == 0u {
         return false;
     }
     var rq_moving: ray_query;
@@ -350,6 +351,10 @@ struct Point {
     smooth_normal: vec3<f32>,
 };
 
+fn is_glass(p: Point) -> bool {
+    return HAS_GLASS && p.shading == 4u;
+}
+
 // Cartes d'une matière, à la suite des sommets dans `geometry` : premier mot des détails de
 // sommets, trois textures (premier texel, largeur, hauteur), puis `places`, `factors`, `glow` et
 // `finish` de `Material` (pbr.wgsl).
@@ -395,7 +400,20 @@ fn load_detail(mesh: vec4<u32>, block: u32, corner: u32) -> DetailVertex {
     );
 }
 
-fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> Point {
+// Forme de la surface à un endroit d'un triangle, sans sa matière.
+struct Shape {
+    // Dans le modèle, puis dans le monde.
+    local: vec3<f32>,
+    position: vec3<f32>,
+    // Normale géométrique et normale lissée, vers l'extérieur du modèle.
+    outward: vec3<f32>,
+    normal: vec3<f32>,
+    uv: vec2<f32>,
+    // Aire du triangle dans le monde (m²).
+    area: f32,
+};
+
+fn shape_at(index: u32, triangle: u32, bary: vec2<f32>) -> Shape {
     let mesh = instances[index].mesh;
     let a = load_vertex(mesh, triangle * 3u);
     let b = load_vertex(mesh, triangle * 3u + 1u);
@@ -405,7 +423,8 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
     let r0 = instances[index].rows[0];
     let r1 = instances[index].rows[1];
     let r2 = instances[index].rows[2];
-    var p: Point;
+    var p: Shape;
+    p.local = local;
     p.position = vec3<f32>(dot(r0.xyz, local) + r0.w, dot(r1.xyz, local) + r1.w, dot(r2.xyz, local) + r2.w);
     let e1 = b.position - a.position;
     let e2 = c.position - a.position;
@@ -415,28 +434,40 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
     );
     let twice = length(g);
     p.area = twice * 0.5;
-    p.geometric = g / max(twice, 1e-20);
+    p.outward = g / max(twice, 1e-20);
     let n = a.normal * w + b.normal * bary.x + c.normal * bary.y;
     let nw = instances[index].normal[0].xyz * n.x + instances[index].normal[1].xyz * n.y + instances[index].normal[2].xyz * n.z;
-    p.normal = select(p.geometric, normalize(nw), dot(nw, nw) > 1e-20);
+    p.normal = select(p.outward, normalize(nw), dot(nw, nw) > 1e-20);
     // Le sens du triangle peut être inversé par une échelle négative : la normale du modèle
     // dit où est l'extérieur.
-    if dot(p.geometric, p.normal) < 0.0 {
-        p.geometric = -p.geometric;
+    if dot(p.outward, p.normal) < 0.0 {
+        p.outward = -p.outward;
     }
-    p.front = dot(p.geometric, dir) <= 0.0;
-    let raised = p.normal;
-    if !p.front {
-        p.geometric = -p.geometric;
-        p.normal = -p.normal;
-    }
+    p.uv = a.uv * w + b.uv * bary.x + c.uv * bary.y;
+    return p;
+}
+
+fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> Point {
+    return surface_of(shape_at(index, triangle, bary), index, triangle, bary, dir);
+}
+
+fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> Point {
+    let mesh = instances[index].mesh;
+    let w = 1.0 - bary.x - bary.y;
+    let raised = shape.normal;
+    let uv = shape.uv;
+    var p: Point;
+    p.position = shape.position;
+    p.area = shape.area;
+    p.front = dot(shape.outward, dir) <= 0.0;
+    p.geometric = select(-shape.outward, shape.outward, p.front);
+    p.normal = select(-raised, raised, p.front);
     p.smooth_normal = p.normal;
 
-    let uv = a.uv * w + b.uv * bary.x + c.uv * bary.y;
     let tint = instances[index].tint;
     let tex = instances[index].texture;
     var tex_color = vec4<f32>(1.0);
-    let block = tex.w;
+    let block = select(0u, tex.w, HAS_MAPS);
     if block == 0u && tex.y > 0u {
         tex_color = sample_texture(tex, uv);
     }
@@ -459,6 +490,9 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
         if factors.z != 0.0 {
             let bump = map_sample(block, 1u, tex, uv, uv1, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xy * 2.0 - 1.0;
             let t = da.tangent.xyz * w + db.tangent.xyz * bary.x + dc.tangent.xyz * bary.y;
+            let r0 = instances[index].rows[0];
+            let r1 = instances[index].rows[1];
+            let r2 = instances[index].rows[2];
             let tw = vec3<f32>(dot(r0.xyz, t), dot(r1.xyz, t), dot(r2.xyz, t));
             let mirror = select(1.0, -1.0, dot(cross(r0.xyz, r1.xyz), r2.xyz) < 0.0);
             let side = cross(raised, tw) * da.tangent.w * mirror;
@@ -501,28 +535,32 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
         s.opacity = o.params.z;
         p.ior = max(o.params.w, 1.0001);
         p.shading = u32(o.emissive.w + 0.5);
-        apply_pattern(&s, o, local);
+        if HAS_PATTERNS {
+            apply_pattern(&s, o, shape.local);
+        }
     }
     // Une vitre faite d'une simple feuille n'a ni dedans ni dehors : vue de derrière comme de devant,
     // le rayon y entre depuis l'air. Prise pour la sortie d'un bloc de verre, elle réfléchissait tout
     // au-delà de 41° : un pare-brise vu du volant montrait l'habitacle.
-    if p.shading == 4u && (mesh.w & 64u) != 0u {
+    if is_glass(p) && (mesh.w & 64u) != 0u {
         p.thin = true;
         p.front = true;
     }
     p.base = clamp(s.base_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-    p.alpha = select(1.0, clamp(s.base_color.a, 0.0, 1.0), (mesh.w & 1u) != 0u && p.shading != 4u);
+    p.alpha = select(1.0, clamp(s.base_color.a, 0.0, 1.0), (mesh.w & 1u) != 0u && !is_glass(p));
     p.emission = max(s.emissive, vec3<f32>(0.0));
     if p.shading == 5u {
         p.emission = (p.emission + max(s.base_color.rgb, vec3<f32>(0.0))) * bitcast<f32>(params.rays.z);
         p.base = vec3<f32>(0.0);
     } else {
-        var snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
-        // Sous un toit, pas de neige (même règle que `open_sky` du temps réel).
-        if snow > 0.0 && blocked(p.position + p.normal * 0.3 + vec3<f32>(0.0, 0.45, 0.0), vec3<f32>(0.0, 1.0, 0.0), 200.0, MASK_OPAQUE) {
-            snow = 0.0;
+        if HAS_SNOW {
+            var snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
+            // Sous un toit, pas de neige (même règle que `open_sky` du temps réel).
+            if snow > 0.0 && blocked(p.position + p.normal * 0.3 + vec3<f32>(0.0, 0.45, 0.0), vec3<f32>(0.0, 1.0, 0.0), 200.0, MASK_OPAQUE) {
+                snow = 0.0;
+            }
+            p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
         }
-        p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
     }
     if !p.front && (mesh.w & 8u) != 0u {
         p.emission = vec3<f32>(0.0);
@@ -558,7 +596,7 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     var through = vec3<f32>(1.0);
-    if params.scene.w == 0u {
+    if !HAS_CLEAR || params.scene.w == 0u {
         return through;
     }
     var o = origin;
@@ -569,7 +607,7 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
             return through;
         }
         let s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
-        if s.shading == 4u {
+        if is_glass(s) {
             let eta = select(1.0 / s.ior, s.ior, s.front);
             // En sortie, l'angle est celui du rayon non réfracté : même Fresnel qu'à l'entrée.
             let f = fresnel_dielectric(abs(dot(s.normal, dir)), max(eta, 1.0 / eta));
@@ -597,15 +635,29 @@ const LAMP_CASE: f32 = 0.3;
 // Comme `transmittance` jusqu'à une lampe, sans l'objet fermé qui la contient : vu d'elle, il montre
 // d'abord l'envers d'une face. Même règle que les cartes d'ombre, qui ne dessinent pas l'envers.
 fn lamp_transmittance(origin: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec3<f32> {
-    let light = transmittance(origin, dir, dist);
-    if any(light > vec3<f32>(0.0)) {
-        return light;
+    var reach = dist;
+    var light = vec3<f32>(0.0);
+    // Une seule place dans le programme pour les deux essais : chaque copie de ce calcul coûte.
+    for (var i = 0u; i < 2u; i++) {
+        light = transmittance(origin, dir, reach);
+        if i == 1u || any(light > vec3<f32>(0.0)) {
+            break;
+        }
+        let hit = trace_ray(origin + dir * dist, -dir, min(LAMP_CASE, dist), MASK_OPAQUE);
+        if !hit.found {
+            break;
+        }
+        // Une vitre sans épaisseur n'a pas d'envers : il faut sa matière pour la reconnaître.
+        var front = dot(shape_at(hit.instance, hit.triangle, hit.barycentrics).outward, dir) >= 0.0;
+        if HAS_GLASS {
+            front = surface_point(hit.instance, hit.triangle, hit.barycentrics, -dir).front;
+        }
+        if front {
+            break;
+        }
+        reach = dist - hit.t * 1.001 - 1e-4;
     }
-    let hit = trace_ray(origin + dir * dist, -dir, min(LAMP_CASE, dist), MASK_OPAQUE);
-    if !hit.found || surface_point(hit.instance, hit.triangle, hit.barycentrics, -dir).front {
-        return light;
-    }
-    return transmittance(origin, dir, dist - hit.t * 1.001 - 1e-4);
+    return light;
 }
 
 // --- Ciel ---------------------------------------------------------------------------------
@@ -677,7 +729,7 @@ fn material_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
     if n_dot_l <= 0.0 {
         return 0.0;
     }
-    if sensing {
+    if HAS_METER && sensing {
         return n_dot_l / PI;
     }
     let h = normalize(v + l);
@@ -722,7 +774,7 @@ fn lobe_direction(i: u32, u: vec2<f32>) -> vec3<f32> {
 fn next_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
     var pdf = material_pdf(m, n, v, l);
     let left = 1.0 - lobes[0].part - lobes[1].part;
-    if left < 1.0 {
+    if HAS_AIMS && left < 1.0 {
         pdf *= left;
         for (var i = 0u; i < LOBES; i++) {
             if lobes[i].part > 0.0 {
@@ -738,7 +790,7 @@ fn material_eval(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>) -> vec3<f32>
     if dot(s.geometric, l) <= 0.0 {
         return vec3<f32>(0.0);
     }
-    if sensing {
+    if HAS_METER && sensing {
         return vec3<f32>(max(dot(s.normal, l), 0.0) / PI);
     }
     let parts = brdf_eval(m, s.normal, v, l);
@@ -801,7 +853,7 @@ fn split_light(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>, light: vec3<f3
 fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     let origin = leave(s.position, s.geometric);
-    if params.sun_color.w > 0.5 {
+    if HAS_SUN && params.sun_color.w > 0.5 {
         // Direction dans le disque du soleil.
         let axis = -params.sun_dir.xyz;
         let u = spread2(DRAW_SUN, 0u);
@@ -819,10 +871,10 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         }
     }
     let count = params.scene.y;
-    if count > 0u {
+    if HAS_LAMPS && count > 0u {
         // Réservoir : lampe tirée selon sa contribution sans ombre. Toutes les lampes sont
         // candidates jusqu'à 64, sinon 64 tirées au hasard, ou 16 choisies par l'arbre.
-        let by_tree = count > 64u && params.cache.w > 0.0;
+        let by_tree = HAS_TREES && count > 64u && params.cache.w > 0.0;
         let tries = select(min(count, 64u), 16u, by_tree);
         var total = 0.0;
         var chosen = vec3<f32>(0.0);
@@ -849,7 +901,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             var to = lights[k * 2u].xyz - s.position;
             var beam = 1.0;
             let shape = u32(lights[k * 2u + 1u].w + 0.5);
-            if shape > 0u {
+            if HAS_LAMP_SHAPES && shape > 0u {
                 let lamp = lamp_shape(shape);
                 if lamp.kind >= LAMP_PANEL {
                     to = lamp_surface_point(lamp, lights[k * 2u].xyz, -to, on_lamp) - s.position;
@@ -968,7 +1020,7 @@ fn tree_chance(root: u32, trail: u32, p: vec3<f32>, n: vec3<f32>) -> f32 {
 // `p` sur une surface de normale `n`.
 fn emitter_pdf(index: u32, area: f32, dist2: f32, cos_light: f32, p: vec3<f32>, n: vec3<f32>) -> f32 {
     var pick = instances[index].normal[0].w;
-    if params.cache.z > 0.0 && pick > 0.0 {
+    if HAS_TREES && params.cache.z > 0.0 && pick > 0.0 {
         pick = tree_chance(u32(params.cache.z), bitcast<u32>(instances[index].normal[1].w), p, n);
     }
     return pick * dist2 / (f32(instances[index].mesh.z) * max(area * cos_light, 1e-12));
@@ -990,7 +1042,7 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     let choice = spread2(DRAW_EMITTER, k);
     let r = choice.x;
     var index = 0u;
-    if params.cache.z > 0.0 {
+    if HAS_TREES && params.cache.z > 0.0 {
         let picked = tree_pick(u32(params.cache.z), origin, s.geometric, r);
         if picked.chance <= 0.0 {
             return out;
@@ -1015,21 +1067,23 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     let q = sqrt(point.x);
     let u = point.y;
     let bary = vec2<f32>(q * (1.0 - u), q * u);
-    // Position d'abord (le côté éclairant dépend de la direction).
-    var e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
-    let to = e.position - origin;
+    // Position d'abord : le côté éclairant dépend de la direction.
+    let shape = shape_at(index, triangle, bary);
+    let to = shape.position - origin;
     let d2 = dot(to, to);
     if d2 < 1e-10 {
         return out;
     }
     let dist = sqrt(d2);
     let l = to / dist;
-    let cos_light = abs(dot(e.geometric, l));
-    if (instances[index].mesh.w & 8u) != 0u {
-        e = surface_point(index, triangle, bary, l);
+    let cos_light = abs(dot(shape.outward, l));
+    let reply = material_eval(m, s, v, l);
+    if cos_light <= 1e-6 || max(reply.r, max(reply.g, reply.b)) <= 0.0 {
+        return out;
     }
-    let f = material_eval(m, s, v, l) * e.emission * e.alpha;
-    if cos_light <= 1e-6 || max(f.r, max(f.g, f.b)) <= 0.0 {
+    let e = surface_of(shape, index, triangle, bary, l);
+    let f = reply * e.emission * e.alpha;
+    if max(f.r, max(f.g, f.b)) <= 0.0 {
         return out;
     }
     let pdf = emitter_pdf(index, e.area, d2, cos_light, origin, s.geometric);
@@ -1038,8 +1092,7 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     out.dist = dist;
     // Un objet fermé se cache lui-même : ses faces vues de dos sont presque toujours à l'ombre,
     // elles passent après les autres (sans être exclues : un plan éclaire des deux côtés).
-    let outward = select(-e.geometric, e.geometric, e.front);
-    out.weight = luminance(out.light) * select(1.0, 0.05, dot(outward, l) > 0.0);
+    out.weight = luminance(out.light) * select(1.0, 0.05, dot(shape.outward, l) > 0.0);
     return out;
 }
 
@@ -1048,12 +1101,12 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
 // est appliquée à chaque candidat : le résultat reste exact en moyenne.
 fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let count = params.scene.z;
-    if count == 0u {
+    if !HAS_GLOW || count == 0u {
         return vec3<f32>(0.0);
     }
     let origin = leave(s.position, s.geometric);
     // L'arbre propose déjà les bonnes sources : moins de candidats suffisent.
-    let candidates = select(EMITTER_CANDIDATES, TREE_CANDIDATES, params.cache.z > 0.0);
+    let candidates = select(EMITTER_CANDIDATES, TREE_CANDIDATES, HAS_TREES && params.cache.z > 0.0);
     var kept: EmitterSample;
     var total = 0.0;
     for (var i = 0u; i < candidates; i++) {
@@ -1093,6 +1146,10 @@ const CACHE_SURE: f32 = 256.0;
 const CACHE_REFRESH: f32 = 0.125;
 // Rugosité à partir de laquelle la lumière qui repart ne dépend presque plus du regard.
 const CACHE_ROUGHNESS: f32 = 0.5;
+// Premier genre de case d'un quart d'espace (`cache_side`). Quatre fois plus de cases, donc deux
+// fois plus larges : elles se remplissent presque aussi vite.
+const CACHE_SIDES: u32 = 8u;
+const CACHE_SIDED: f32 = 2.0;
 // Côté d'une case large, en cases ordinaires.
 const CACHE_WIDE: f32 = 8.0;
 // Côté des plus grandes, en cases larges.
@@ -1110,7 +1167,8 @@ fn cache_size(p: vec3<f32>) -> f32 {
     return exp2(ceil(log2(max(distance(p, params.camera.xyz), 0.5) * params.cache.y)));
 }
 
-// Case de `p` sur une surface de normale `n`, `kind` 1 pour une case large (place dans la table, clé jamais nulle).
+// Case de `p` sur une surface de normale `n`, `kind` 1 pour une case large,
+// `CACHE_SIDES` et suivants pour un quart d'espace (place dans la table, clé jamais nulle).
 fn cache_place(p: vec3<f32>, n: vec3<f32>, size: f32, kind: u32) -> vec2<u32> {
     let cell = vec3<u32>(vec3<i32>(floor(p / size)));
     let a = abs(n);
@@ -1124,6 +1182,14 @@ fn cache_place(p: vec3<f32>, n: vec3<f32>, size: f32, kind: u32) -> vec2<u32> {
     let h = hash_u(cell.x + hash_u(cell.y + hash_u(cell.z + hash_u(level))));
     let key = hash_u(cell.z + 31u * hash_u(cell.x + 17u * hash_u(cell.y + 7u * level)));
     return vec2<u32>(h & (CACHE_CELLS - 1u), max(key, 1u));
+}
+
+// Quart d'espace d'où un point est regardé. Une surface à relief (Oren-Nayar) renvoie plus de
+// lumière vers sa source : une seule moyenne pour tous les regards éclaircissait de 3 % un mur vu
+// de l'autre côté.
+fn cache_side(n: vec3<f32>, v: vec3<f32>) -> u32 {
+    let m = basis(n);
+    return u32(dot(v, m[0]) > 0.0) + 2u * u32(dot(v, m[1]) > 0.0);
 }
 
 // Premier mot de la case, `CACHE_NONE` si elle n'existe pas (et que `create` est faux ou que la
@@ -1220,27 +1286,21 @@ fn lobe_find(s: Point, i: u32) -> Lobe {
     return lobe;
 }
 
-// Rebond dont la lumière dira d'où elle vient. Poids : lumière revenue, une fois la direction tirée.
-struct Aimed {
-    position: vec3<f32>,
-    normal: vec3<f32>,
-    dir: vec3<f32>,
-    gain: vec3<f32>,
-};
-
-fn lobe_add(a: Aimed, i: u32, light: vec3<f32>) {
+// Note que le rebond parti de `position` (normale `n`) vers `dir` a trouvé cette lumière. `gain` : part
+// que la surface en renvoie, une fois la direction tirée.
+fn lobe_add(position: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, gain: f32, i: u32, light: vec3<f32>) {
     // Au carré : ce qui fait le grain, ce sont les tirages rares et très clairs.
-    let back = luminance(finite_or_zero(a.gain * light)) / daylight_scale();
+    let back = gain * luminance(finite_or_zero(light)) / daylight_scale();
     let weight = min(back * back * LOBE_WEIGHT, LOBE_HEAVIEST);
     let units = u32(max(weight, 0.0) + rand());
     if units == 0u {
         return;
     }
-    let at = cache_find(cache_place(a.position, a.normal, cache_size(a.position) * LOBE_CELL, 2u + i), true);
+    let at = cache_find(cache_place(position, n, cache_size(position) * LOBE_CELL, 2u + i), true);
     if at == CACHE_NONE || atomicLoad(&cache[at + 4u]) >= CACHE_FULL * 16u {
         return;
     }
-    let v = vec3<u32>((a.dir * 0.5 + 0.5) * CACHE_SCALE * f32(units) + 0.5);
+    let v = vec3<u32>((dir * 0.5 + 0.5) * CACHE_SCALE * f32(units) + 0.5);
     atomicAdd(&cache[at + 1u], v.x);
     atomicAdd(&cache[at + 2u], v.y);
     atomicAdd(&cache[at + 3u], v.z);
@@ -1310,11 +1370,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var answered = false;
     var answer = vec3<f32>(0.0);
     // Lumière du chemin en arrivant au premier rebond, et ce qu'il en revient à la caméra.
-    var aimed: Aimed;
-    // 1 : un rebond attend de savoir s'il finit dans le ciel ; 2 : il a touché une surface.
-    var aim_state = 0u;
-    var aim_through = vec3<f32>(1.0);
-    var aim_before = vec3<f32>(0.0);
+    // Rebond qui attend de savoir ce qu'il trouve : part renvoyée par la surface d'où il part (0 : aucun).
+    var aim_gain = 0.0;
     var bounce_before = vec3<f32>(0.0);
     var bounce_through = vec3<f32>(1.0);
     var awaiting = false;
@@ -1335,9 +1392,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 leaving = first.glass && hit.found;
             }
             if !hit.found {
-                if aim_state == 1u {
-                    lobe_add(aimed, 0u, sky(dir));
-                    aim_state = 0u;
+                if HAS_AIMS && aim_gain > 0.0 {
+                    lobe_add(from_point, from_normal, dir, aim_gain, 0u, sky(dir));
                 }
                 if REUSE && awaiting {
                     found.usable = true;
@@ -1357,8 +1413,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             if facing < 1e-3 {
                 s.normal = normalize(s.normal + v * (1e-3 - facing));
             }
-            let veil = skip_alpha && !first.seen && s.shading != 4u && (instances[hit.instance].mesh.w & 17u) == 1u;
-            if veil || (s.alpha < 1.0 && rand() >= s.alpha) {
+            let veil = skip_alpha && !first.seen && !is_glass(s) && (instances[hit.instance].mesh.w & 17u) == 1u;
+            if HAS_CLEAR && (veil || (s.alpha < 1.0 && rand() >= s.alpha)) {
                 crossings += 1u;
                 awaiting = false;
                 if crossings > MAX_CROSSINGS {
@@ -1370,7 +1426,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 last_pdf = 0.0;
                 continue;
             }
-            if max(s.emission.r, max(s.emission.g, s.emission.b)) > 0.0 {
+            if HAS_GLOW && max(s.emission.r, max(s.emission.g, s.emission.b)) > 0.0 {
                 var weight = 1.0;
                 if last_pdf > 0.0 {
                     let d = s.position - from_point;
@@ -1391,14 +1447,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
             }
             let is_first = !first.seen;
-            if aim_state == 1u && s.shading != 4u {
-                aim_state = 2u;
-                aim_through = through;
-                aim_before = radiance;
-            }
             if is_first {
                 first.seen = true;
-                first.glass = s.shading == 4u;
+                first.glass = is_glass(s);
                 first.instance = hit.instance;
                 first.t = distance(s.position, origin_in);
                 first.normal = s.normal;
@@ -1421,8 +1472,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 break;
             }
 
-            leaving = leaving && s.shading == 4u;
-            if s.shading == 4u {
+            leaving = leaving && is_glass(s);
+            if is_glass(s) {
                 // Verre : reflet ou réfraction selon Fresnel, sur une microfacette.
                 let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, floor_roughness), dot(s.normal, v));
                 let alpha = s.roughness * s.roughness;
@@ -1466,6 +1517,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                         first.reflected_t = 0.0;
                     }
                     dir = reflect(dir, h);
+                    aim_gain = 0.0;
                     if dot(dir, s.geometric) <= 0.0 {
                         break;
                     }
@@ -1481,6 +1533,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     }
                     if dot(refracted, s.geometric) >= 0.0 {
                         break;
+                    }
+                    if !s.thin {
+                        aim_gain = 0.0;
                     }
                     dir = normalize(refracted);
                     through *= sqrt(s.base);
@@ -1501,7 +1556,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             if bounce > max_bounces {
                 break;
             }
-            if s.coat > 0.0 {
+            if HAS_COATS && s.coat > 0.0 {
                 // Vernis : le chemin suit soit son reflet, soit la surface qu'il recouvre, chacun
                 // compté à l'inverse de sa probabilité.
                 let c = brdf_view(vec3<f32>(0.0), 0.0, s.coat_roughness, max(dot(s.smooth_normal, v), 1e-3));
@@ -1518,8 +1573,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
             }
             let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
-            if cached && bounce > 0u && s.shading != 4u && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
-                let size = cache_size(s.position);
+            if cached && bounce > 0u && !is_glass(s) && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
+                let size = cache_size(s.position) * CACHE_SIDED;
+                let side = CACHE_SIDES + cache_side(s.geometric, v);
                 let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
                 let gain = through * albedo;
                 // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
@@ -1531,7 +1587,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                     let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                     let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
-                    let at = cache_find(cache_place(near, s.geometric, size, 0u), false);
+                    let at = cache_find(cache_place(near, s.geometric, size, side), false);
                     if at != CACHE_NONE {
                         let known = cache_read(at);
                         if known.w >= CACHE_ENOUGH {
@@ -1548,7 +1604,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     }
                 }
                 if deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
-                    let at = cache_find(cache_place(s.position, s.geometric, size, 0u), true);
+                    let at = cache_find(cache_place(s.position, s.geometric, size, side), true);
                     if at != CACHE_NONE {
                         deposits[deposit_count] = Deposit(at, radiance, gain);
                         deposit_count += 1u;
@@ -1569,22 +1625,25 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             let mirrored = through_mirror;
             through_mirror = is_first && m.roughness < 0.15;
-            lobes[0].part = 0.0;
-            lobes[1].part = 0.0;
-            let aims = aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5;
+            if HAS_AIMS {
+                lobes[0].part = 0.0;
+                lobes[1].part = 0.0;
+            }
+            let aims = HAS_AIMS && aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5;
             if aims {
                 lobes[0] = lobe_find(s, 0u);
                 lobes[1] = lobe_find(s, 1u);
             }
             splitting = split_here;
-            radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
+            let struck = direct_ideal(s, v, ideal) + direct_emitters(s, v, m);
+            radiance += through * struck;
             splitting = false;
-            if aim_state == 2u {
+            if HAS_AIMS && aim_gain > 0.0 {
                 // Lumière que la surface touchée renvoie du premier coup.
-                lobe_add(aimed, 1u, (radiance - aim_before) / max(aim_through, vec3<f32>(1e-6)));
-                aim_state = 0u;
+                lobe_add(from_point, from_normal, dir, aim_gain, 1u, struck);
+                aim_gain = 0.0;
             }
-            if cached && mirrored && s.shading != 4u && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
+            if cached && mirrored && !is_glass(s) && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
                 // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien
                 // d'autre ne visite : leurs cases fines ne se remplissent jamais. Des cases larges ne
                 // gardent que la lumière qui rebondit, sans l'éclairage direct, calculé juste au-dessus.
@@ -1634,9 +1693,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             // Direction suivante, tirée selon le matériau.
             var l: vec3<f32>;
             let choice = spread2(DRAW_LOBE, 0u);
-            let reflected = choice.x < specular_choice(m) && choice.y >= lobes[0].part + lobes[1].part;
+            let reflected = choice.x < specular_choice(m) && (!HAS_AIMS || choice.y >= lobes[0].part + lobes[1].part);
             let aim = spread2(DRAW_DIRECTION, 0u);
-            if choice.y < lobes[0].part + lobes[1].part {
+            if HAS_AIMS && choice.y < lobes[0].part + lobes[1].part {
                 l = lobe_direction(select(1u, 0u, choice.y < lobes[0].part), aim);
                 floor_roughness = CAUSTIC_ROUGHNESS;
             } else if reflected {
@@ -1668,8 +1727,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             let gain = material_eval(m, s, v, l) / pdf;
             if aims {
-                aimed = Aimed(s.position, s.geometric, l, gain);
-                aim_state = 1u;
+                aim_gain = luminance(gain);
             }
             through *= gain;
             let strongest = max(through.r, max(through.g, through.b));
@@ -1699,7 +1757,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             // Le chemin n'a continué que pour tenir la case à jour.
             radiance = answer;
         }
-        if !mirror_waits {
+        if !HAS_GLASS || !mirror_waits {
             break;
         }
         mirror_waits = false;
@@ -1714,7 +1772,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         awaiting = false;
         deposit_count = 0u;
         answered = false;
-        aim_state = 0u;
+        aim_gain = 0.0;
         // Tirages sans lien avec ceux de l'autre chemin.
         spread_seed = hash_u(spread_seed);
         spread_bounce = 0u;
@@ -2020,7 +2078,7 @@ fn cs_surface(
             var s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
             let flags = instances[hit.instance].mesh.w;
             // Mêmes surfaces traversées que dans `path`.
-            if (s.shading != 4u && (flags & 17u) == 1u) || (s.alpha < 1.0 && rand() >= s.alpha) {
+            if (!is_glass(s) && (flags & 17u) == 1u) || (s.alpha < 1.0 && rand() >= s.alpha) {
                 origin = leave(s.position, -s.geometric);
                 continue;
             }
@@ -2028,7 +2086,7 @@ fn cs_surface(
             if facing < 1e-3 {
                 s.normal = normalize(s.normal - dir * (1e-3 - facing));
             }
-            let glass = s.shading == 4u;
+            let glass = is_glass(s);
             var diffuse_albedo = vec3<f32>(0.0);
             var specular_albedo = vec3<f32>(f32(glass));
             if !glass {
