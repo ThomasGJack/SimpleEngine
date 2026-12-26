@@ -211,7 +211,8 @@ struct Pass<'a> {
 
 /// Shader du débruitage et de l'écriture dans la scène.
 pub(crate) fn light_filters_source() -> String {
-    format!("{RELIEF_WGSL}\n{}", include_str!("light.wgsl"))
+    let tmp_src = std::env::var("SE_TMP_LIGHT").ok().and_then(|p| std::fs::read_to_string(p).ok());
+    format!("{RELIEF_WGSL}\n{}", tmp_src.as_deref().unwrap_or(include_str!("light.wgsl")))
 }
 
 /// Passes du débruitage et écriture dans la scène.

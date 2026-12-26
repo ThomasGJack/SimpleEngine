@@ -376,7 +376,8 @@ pub(crate) struct ReferenceTracer {
 
 /// Source du path tracer avec les formules communes au rendu temps réel.
 fn trace_source(reuse: bool) -> String {
-    se_shader::compose(include_str!("trace.wgsl"), None)
+    let tmp_src = std::env::var("SE_TMP_TRACE").ok().and_then(|p| std::fs::read_to_string(p).ok());
+    se_shader::compose(tmp_src.as_deref().unwrap_or(include_str!("trace.wgsl")), None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
