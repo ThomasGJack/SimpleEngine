@@ -50,6 +50,7 @@ mod light;
 mod lighting;
 mod lights_gpu;
 mod lueur;
+mod machinery;
 mod maille;
 mod maps;
 mod massive;
@@ -118,6 +119,7 @@ pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
 };
+pub use machinery::{PartView, has_fixed_side, machine_model};
 pub use maille::{
     CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,

@@ -273,6 +273,16 @@ impl Machine {
 
     /// La cause la plus forte : une source affaiblie, une charge plus lourde, un lien qui cède.
     fn culprit(&self) -> Option<String> {
+        // Au bout de sa course, tout le reste (courroie qui patine, moteur calé) en découle.
+        for (i, p) in self.pieces.iter().enumerate() {
+            let ends = matches!(
+                p.spec.part,
+                PartKind::Drum { .. } | PartKind::Cylinder { .. } | PartKind::Rack { .. }
+            );
+            if ends && let Some(note) = self.at_stop(i) {
+                return Some(format!("{} est {note}", p.called()));
+            }
+        }
         // Ce qui cède ou serre se voit tout de suite.
         for (i, p) in self.pieces.iter().enumerate() {
             let slips = matches!(

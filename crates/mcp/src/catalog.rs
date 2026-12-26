@@ -425,6 +425,10 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("chaleur et feu", crate::heat::TOOLS),
     ("électricité", crate::electric::TOOLS),
     ("cordes et ponts suspendus", crate::ropes::TOOLS),
+    (
+        "machines, engrenages, treuils et vérins",
+        crate::machines::TOOLS,
+    ),
     ("destruction et corps mous", crate::destruction::TOOLS),
     ("laboratoire d'essais", crate::lab::TOOLS),
     ("structures et effondrement", crate::structure::TOOLS),

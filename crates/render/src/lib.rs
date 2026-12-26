@@ -96,7 +96,7 @@ pub use three::{
     MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps,
     MaterialOverride, MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelPrep, MoonLook,
     MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle,
-    OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, ParticleParams, ParticleSystem,
+    OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, PartView, ParticleParams, ParticleSystem,
     PlanetBelow, PlanetPoint, PointLight, PostSettings, ProbeGrid, Quality, ROPE_LAY,
     RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Relief, Renderer3d,
     SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter,
@@ -104,7 +104,7 @@ pub use three::{
     StyleMode, StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask,
     SurfacePattern, SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace,
     Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap,
-    fold_normal, heat_glow, sky_radiance_cpu, sun_transmittance,
+    fold_normal, has_fixed_side, heat_glow, machine_model, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent,

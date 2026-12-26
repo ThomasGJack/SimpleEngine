@@ -396,6 +396,21 @@ impl Train {
         (c, n.weight * c * t)
     }
 
+    /// Effort d'un bout sur sa propre pièce. Derrière une vis qui se bloque, plus rien ne pèse à
+    /// la tête, mais la pièce le sent toujours.
+    fn own(&self, row: &Row, arm: &Arm) -> f64 {
+        let n = &self.nodes[arm.node];
+        let c = arm.arm * n.ratio;
+        let way = self.groups[n.group].way;
+        if way == 0.0 {
+            c
+        } else if (c * way > 0.0) == row.pushes {
+            c * arm.yields
+        } else {
+            c * arm.costs
+        }
+    }
+
     fn solve(&mut self) {
         let mut s = std::mem::take(&mut self.scratch);
         let speed = |sums: &[[f64; 2]], g: usize| -> f64 {
@@ -497,8 +512,7 @@ impl Train {
             for a in &r.arms {
                 let n = &self.nodes[a.node];
                 slip += a.arm * n.ratio * s.next[n.group];
-                let (_, t) = self.lever(r, a);
-                s.pulls[a.node] += t / n.weight * r.force;
+                s.pulls[a.node] += self.own(r, a) * r.force;
             }
             // Une faute se compare à la taille de ce qui est en jeu, vitesse ou effort.
             let over = |most: f64| (r.force - most).abs() / (r.force.abs() + most.abs());
@@ -619,7 +633,7 @@ impl Train {
                 let n = &self.nodes[a.node];
                 let speed = a.arm * n.ratio * self.groups[n.group].mean;
                 slip += speed;
-                lost -= self.lever(r, a).1 / n.weight * r.force * self.groups[n.group].mean * h;
+                lost -= self.own(r, a) * r.force * self.groups[n.group].mean * h;
             }
             let r = &mut self.rows[i];
             (r.slip, r.lost) = (slip, lost);

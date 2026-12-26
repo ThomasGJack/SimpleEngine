@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "description": "Poser un train d'engrenages, changer les dents d'une roue, ajouter une roue contre elle, la remplacer, tout annuler.",
+  "project": "collecte-3d",
+  "steps": [
+    {"click": "Autres"},
+    {"click": "Machine"},
+    {"click": "Moulin à eau et scie"},
+    {"expect": {"entity": "roue à eau"}},
+    {"expect": {"selected": "roue à eau"}}
+  ]
+}

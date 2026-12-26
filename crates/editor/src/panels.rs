@@ -44,6 +44,7 @@ mod layers;
 mod light_meter;
 mod liquid;
 mod lives;
+mod machines;
 mod matter;
 mod particles;
 mod pixel;
@@ -1852,6 +1853,7 @@ impl Viewer<'_> {
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                let machine = (empty || is_3d) && self.machine_create_ui(ui);
                 if liquid
                     || broken
                     || soil
@@ -1859,6 +1861,7 @@ impl Viewer<'_> {
                     || wind
                     || electric
                     || gas
+                    || machine
                     || create.is_some()
                 {
                     ui.close();
@@ -2161,6 +2164,7 @@ impl Viewer<'_> {
         self.gas_ui(ui, id, entity);
         self.heat_ui(ui, id, entity);
         self.electric_ui(ui, id, entity);
+        self.machine_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.structure_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);

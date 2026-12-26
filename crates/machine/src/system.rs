@@ -160,6 +160,17 @@ fn stuff_of(spec: &MachinePart, library: Option<&se_matter::Library>) -> Stuff {
     }
 }
 
+/// Toutes les pièces de la scène, même quand rien ne tourne.
+#[must_use]
+pub fn pieces(world: &mut World) -> Vec<Piece> {
+    let mut query = world.query_filtered::<Entity, With<MachinePart>>();
+    let entities: Vec<Entity> = query.iter(world).collect();
+    match world.get_resource::<Machines>() {
+        Some(m) => m.pieces(world, &entities).1,
+        None => Machines::default().pieces(world, &entities).1,
+    }
+}
+
 type Moved = Or<(Changed<MachinePart>, Changed<Transform3d>)>;
 type Touched = QueryState<Entity, (With<MachinePart>, Moved)>;
 
@@ -260,8 +271,8 @@ impl Machines {
         false
     }
 
-    fn rebuild(&mut self, world: &mut World, entities: &[Entity]) {
-        self.builds += 1;
+    /// Les pièces de `entities` et leur état, dans l'ordre de leurs numéros.
+    fn pieces(&self, world: &World, entities: &[Entity]) -> (Vec<(EntityId, Entity)>, Vec<Piece>) {
         let needs = |e: &Entity| {
             world
                 .get::<MachinePart>(*e)
@@ -277,7 +288,7 @@ impl Machines {
             .filter_map(|e| Some((*world.get::<EntityId>(*e)?, *e)))
             .collect();
         list.sort_unstable_by_key(|(id, _)| id.0);
-        let pieces: Vec<Piece> = list
+        let pieces = list
             .iter()
             .filter_map(|(id, e)| {
                 let spec = world.get::<MachinePart>(*e)?.clone();
@@ -294,6 +305,12 @@ impl Machines {
                 })
             })
             .collect();
+        (list, pieces)
+    }
+
+    fn rebuild(&mut self, world: &mut World, entities: &[Entity]) {
+        self.builds += 1;
+        let (list, pieces) = self.pieces(world, entities);
         let of: BTreeMap<EntityId, Entity> = list.iter().copied().collect();
         self.loose
             .retain(|(a, b)| of.contains_key(a) && of.contains_key(b));
