@@ -108,9 +108,16 @@ pub(crate) enum Fit {
     Now,
 }
 
+/// Prépare le programme de certaines parties.
+#[cfg(not(target_arch = "wasm32"))]
+type Make = dyn Fn(Features) -> Later<ComputePipeline> + Send + Sync;
+/// Le navigateur n'a qu'un fil, et ses objets de rendu n'en changent pas.
+#[cfg(target_arch = "wasm32")]
+type Make = dyn Fn(Features) -> Later<ComputePipeline>;
+
 /// Programmes taillés pour les scènes déjà montrées.
 pub(crate) struct Fitted {
-    make: Box<dyn Fn(Features) -> Later<ComputePipeline> + Send + Sync>,
+    make: Box<Make>,
     programs: Vec<Program>,
     frame: u32,
     /// Dernière image où chaque partie a servi (0 : jamais).
@@ -121,11 +128,9 @@ pub(crate) struct Fitted {
 }
 
 impl Fitted {
-    pub(crate) fn new(
-        make: impl Fn(Features) -> Later<ComputePipeline> + Send + Sync + 'static,
-    ) -> Self {
+    pub(crate) fn new(make: Box<Make>) -> Self {
         Self {
-            make: Box::new(make),
+            make,
             programs: Vec::new(),
             frame: 0,
             seen: [0; NAMES.len()],
@@ -237,12 +242,12 @@ mod tests {
     fn asked() -> (Fitted, std::sync::Arc<std::sync::Mutex<Vec<Features>>>) {
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let list = std::sync::Arc::clone(&asked);
-        let fitted = Fitted::new(move |features| {
+        let fitted = Fitted::new(Box::new(move |features| {
             if let Ok(mut list) = list.lock() {
                 list.push(features);
             }
             Later::new(|| panic!("compilé dans l'image"))
-        });
+        }));
         (fitted, asked)
     }
 

@@ -682,7 +682,7 @@ impl ReferenceTracer {
         let device = &gpu.device;
         let fitted = {
             let (device, layout) = (device.clone(), programs.light_layout.clone());
-            Fitted::new(move |features| {
+            Fitted::new(Box::new(move |features| {
                 let (device, layout) = (device.clone(), layout.clone());
                 Later::new(move || {
                     pipeline(
@@ -693,7 +693,7 @@ impl ReferenceTracer {
                         "cs_light",
                     )
                 })
-            })
+            }))
         };
         Self {
             fitted,
