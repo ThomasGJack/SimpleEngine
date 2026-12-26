@@ -2761,5 +2761,6 @@ Mesure sur la machine de 4 cœurs, trois passages alternés de 250 ticks, 1 500 
 | Réglages | Ils restent à l'objet quand il est reporté dans le prefab ou rendu identique, sauf demande (`settings: true`) | Une porte lente ne doit pas ralentir toutes les autres |
 | Plusieurs scripts | `Script` garde `path` et gagne `more` | Les scènes et les scripts existants ne changent pas |
 | Réseau | `PrefabLink` reste sur le serveur | Le joueur reçoit les parties elles-mêmes |
+| Poids d'un objet posé sans réglage | 100 kg/m³ dans l'éditeur et par MCP, ou la matière réelle de l'objet ; un fichier ou un script qui n'en dit rien garde 1 | Une caisse ou un ballon courants font 40 à 85 kg/m³. Changer la valeur des fichiers aurait alourdi cent fois les objets des jeux existants |
 
 **Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.
