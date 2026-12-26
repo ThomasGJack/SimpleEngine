@@ -2146,6 +2146,15 @@ impl LueurRenderer {
             return;
         }
         self.fields_dirty = false;
+        let limits = gpu.device.limits();
+        let room = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        let slots = self.fields.iter_mut().flatten();
+        let mut all: Vec<_> = (slots.chain(self.maille_fields.values_mut()))
+            .map(|slot| &mut slot.field)
+            .collect();
+        field::fit(&mut all, (room / 4) as usize);
         let mut words: Vec<u32> = Vec::new();
         let slots = self.fields.iter_mut().flatten();
         for slot in slots.chain(self.maille_fields.values_mut()) {
@@ -2162,7 +2171,7 @@ impl LueurRenderer {
         }
         let bytes = (words.len() * 4) as u64;
         if bytes > self.mesh_fields_len {
-            self.mesh_fields_len = bytes.next_power_of_two();
+            self.mesh_fields_len = bytes.next_power_of_two().min(room);
             self.mesh_fields = buffer(
                 &gpu.device,
                 "se_render.lueur_mesh_fields",

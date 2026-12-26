@@ -10,6 +10,7 @@ mod heavens;
 mod liquid;
 
 use crate::three::pipelines::RenderPipeline;
+use std::ops::Range;
 use std::sync::Arc;
 
 use glam::{DVec3, Vec2, Vec3};
@@ -75,6 +76,9 @@ pub struct Sky {
     pub glow: f32,
     /// Astres (phase 211) ; `None` : une belle nuit d'été sans lune, et le clair de lune constant.
     pub heavens: Option<Heavens>,
+    /// Phase 186 : lumière du jour rapportée à celle des lampes. 1 : échelle d'origine, où une
+    /// lampe éclaire [`crate::REAL_DAYLIGHT`] fois trop à côté du soleil. Voir [`Self::scale`].
+    pub daylight: f32,
 }
 
 impl Default for Sky {
@@ -98,11 +102,35 @@ impl Default for Sky {
             living: false,
             glow: 0.0,
             heavens: None,
+            daylight: 1.0,
         }
     }
 }
 
 impl Sky {
+    /// Ce qui multiplie toute la lumière du ciel. La nuit de SE montre déjà ce que voit un œil
+    /// habitué au noir : la vraie échelle du jour la rejoint au crépuscule, pendant que le soleil
+    /// passe de l'horizon à 6° dessous.
+    #[must_use]
+    pub fn scale(&self) -> f32 {
+        let set = ((self.to_sun().y + 0.105) / 0.105).clamp(0.0, 1.0);
+        (self.daylight.max(1e-3) * self.thick_clouds()).powf(set.max(self.vacuum.clamp(0.0, 1.0)))
+    }
+
+    /// Part de la lumière que laissent passer les nuages de pluie, bien plus épais que les
+    /// autres : 16 % du beau temps en tout (nimbostratus, Kasten et Czeplak, 1980), dont la
+    /// couverture seule n'ôte qu'une partie. À l'échelle d'origine, le temps garde son allure ; un
+    /// ciel vivant calcule l'épaisseur de ses nuages.
+    fn thick_clouds(&self) -> f32 {
+        if self.living || self.daylight <= 1.0 || self.precipitation <= 0.0 {
+            1.0
+        } else if self.lightning {
+            0.6
+        } else {
+            0.37
+        }
+    }
+
     /// Direction vers le soleil (unitaire).
     #[must_use]
     pub fn to_sun(&self) -> Vec3 {
@@ -136,7 +164,7 @@ impl Sky {
 
     /// Lumière de la nuit.
     fn night_light(&self) -> heavens::Night {
-        self.heavens.unwrap_or_default().night()
+        self.heavens.unwrap_or_default().night(self.scale())
     }
 
     /// Lueur du ciel de nuit, déjà fondue au crépuscule, avec celle des villes à l'horizon.
@@ -151,7 +179,7 @@ impl Sky {
             return glow;
         }
         // Les lampes et la lune ne comptent qu'une fois le jour parti.
-        glow * heavens::dusk(self) + heavens::blue_hour(self)
+        glow * heavens::dusk(self) + heavens::blue_hour(self) * self.scale()
     }
 
     /// Intensité de l'éclair à cet instant (0 à 1).
@@ -183,7 +211,7 @@ impl Sky {
         let sun = if self.eclipsed {
             0.0
         } else {
-            atmosphere::SUN_INTENSITY
+            atmosphere::SUN_INTENSITY * self.scale()
         };
         DirectionalLight {
             direction: if v > 0.5 {
@@ -193,7 +221,7 @@ impl Sky {
             },
             color: ground.color.lerp(hue(tint), v),
             intensity: ground.intensity + (sun * tint.max_element() - ground.intensity) * v,
-            ambient: ground.ambient.lerp(Vec3::splat(0.035), v),
+            ambient: ground.ambient.lerp(Vec3::splat(0.035 * self.scale()), v),
             shadows: ground.shadows || v > 0.5 && !self.eclipsed,
         }
     }
@@ -226,7 +254,7 @@ impl Sky {
         let ambient = self.diffuse_light();
         // Un éclair éclaire autant la nuit que le jour.
         let ambient = if self.living {
-            ambient + Vec3::new(0.72, 0.8, 1.0) * self.glow
+            ambient + Vec3::new(0.72, 0.8, 1.0) * (self.glow * self.scale())
         } else {
             ambient
         };
@@ -253,7 +281,12 @@ impl Sky {
         DirectionalLight {
             direction: self.sun_direction,
             color: hue(transmit),
-            intensity: atmosphere::SUN_INTENSITY * day * clouds * gloom * transmit.max_element(),
+            intensity: atmosphere::SUN_INTENSITY
+                * self.scale()
+                * day
+                * clouds
+                * gloom
+                * transmit.max_element(),
             ambient,
             shadows: (self.living || self.cloud_cover < 0.8) && day > 0.05,
         }
@@ -264,8 +297,10 @@ impl Sky {
     /// la lumière du soleil. Sert à l'ambiante et à l'éclairage indirect (Lueur).
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
-        self.ground_diffuse()
-            .lerp(Vec3::splat(0.01), self.vacuum.clamp(0.0, 1.0))
+        self.ground_diffuse().lerp(
+            Vec3::splat(0.01 * self.scale()),
+            self.vacuum.clamp(0.0, 1.0),
+        )
     }
 
     fn ground_diffuse(&self) -> Vec3 {
@@ -281,7 +316,7 @@ impl Sky {
                 sum += sky_radiance_cpu(dir, to_sun);
             }
         }
-        let sky = sum / 24.0 * self.sun_tint();
+        let sky = sum / 24.0 * self.sun_tint() * self.scale();
         let flash = if self.living { 0.0 } else { self.flash() };
         // Un ciel couvert éclaire presque autant, mais sans couleur.
         let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
@@ -297,7 +332,7 @@ impl Sky {
     pub fn fog_color(&self) -> Vec3 {
         let to_sun = self.to_sun();
         let horizon_dir = Vec3::new(-to_sun.x, 0.05, -to_sun.z).normalize_or(Vec3::X);
-        let horizon = sky_radiance_cpu(horizon_dir, to_sun) * self.sun_tint();
+        let horizon = sky_radiance_cpu(horizon_dir, to_sun) * self.sun_tint() * self.scale();
         let gray = Vec3::splat(horizon.dot(Vec3::new(0.3, 0.5, 0.2)));
         let base = horizon.lerp(
             gray,
@@ -408,6 +443,18 @@ pub struct GrassPatch {
     pub color: Vec3,
 }
 
+/// Brins par place de la grille (`BLADES` dans `grass.wgsl`).
+const BLADES: u32 = 3;
+/// Places par côté d'un carré de la grille (`TILE` dans `grass.wgsl`).
+const GRASS_TILE: u32 = 32;
+
+/// Lumières de l'image, cartes d'ombre du soleil et des lampes.
+pub(crate) type GrassLights<'a> = (
+    &'a wgpu::Buffer,
+    &'a wgpu::TextureView,
+    &'a wgpu::TextureView,
+);
+
 impl GrassPatch {
     /// (écart entre brins, brins par côté de la grille autour de la caméra).
     #[must_use]
@@ -418,6 +465,62 @@ impl GrassPatch {
         // Au plus ~1 million de brins par zone.
         let side = ((radius * 2.0 / spacing).ceil() as u32).clamp(2, 1024);
         (radius * 2.0 / side as f32, side)
+    }
+
+    /// Instances à dessiner : les carrés de la grille qui touchent la zone, le rayon d'affichage
+    /// et l'image. `rest` : reste de l'origine dans une place ([`GrassUniform`]). Une zone de 5 m
+    /// de large parcourait sinon le million de places autour de la caméra.
+    fn visible_tiles(&self, view_proj: glam::Mat4, eye: Vec3, rest: Vec2) -> Vec<Range<u32>> {
+        let (spacing, side) = self.grid();
+        let radius = self.radius.clamp(1.0, 200.0);
+        let tiles = side.div_ceil(GRASS_TILE);
+        let count = GRASS_TILE * GRASS_TILE;
+        let first = ((Vec2::new(eye.x, eye.z) + rest) / spacing).floor() - (side / 2) as f32;
+        // Un brin couché par le vent sort de sa place d'au plus sa longueur.
+        let reach = self.height * 1.4;
+        let margin = Vec2::splat(reach + spacing);
+        let middle = Vec2::new(self.center.x, self.center.z);
+        let edge = self.area * 0.5 + spacing;
+        let planes = {
+            let (x, y, z, w) = (
+                view_proj.row(0),
+                view_proj.row(1),
+                view_proj.row(2),
+                view_proj.row(3),
+            );
+            [w + x, w - x, w + y, w - y, z]
+        };
+        let mut found: Vec<Range<u32>> = Vec::new();
+        for tile in 0..tiles * tiles {
+            let at = Vec2::new((tile % tiles) as f32, (tile / tiles) as f32) * GRASS_TILE as f32;
+            let lo = (first + at) * spacing - rest;
+            let hi = lo + GRASS_TILE as f32 * spacing;
+            let apart = (lo - middle).max(middle - hi);
+            let near = Vec2::new(eye.x, eye.z).clamp(lo - spacing, hi + spacing);
+            if apart.x > edge.x
+                || apart.y > edge.y
+                || near.distance(Vec2::new(eye.x, eye.z)) > radius
+            {
+                continue;
+            }
+            let (lo, hi) = (lo - margin, hi + margin);
+            let low = Vec3::new(lo.x, self.center.y - reach, lo.y);
+            let high = Vec3::new(hi.x, self.center.y + reach, hi.y);
+            // Le coin le plus avancé vers l'intérieur de chaque plan.
+            let hidden = planes.iter().any(|p| {
+                let n = p.truncate();
+                n.dot(Vec3::select(n.cmpge(Vec3::ZERO), high, low)) + p.w < 0.0
+            });
+            if hidden {
+                continue;
+            }
+            let range = tile * count..(tile + 1) * count;
+            match found.last_mut() {
+                Some(last) if last.end == range.start => last.end = range.end,
+                _ => found.push(range),
+            }
+        }
+        found
     }
 }
 
@@ -781,9 +884,14 @@ pub struct NatureRenderer {
     layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
     item_layout: wgpu::BindGroupLayout,
+    /// Lampes et ombres reçues par l'herbe.
+    lit_layout: wgpu::BindGroupLayout,
+    shadow_sampler: wgpu::Sampler,
     depth_layout: wgpu::BindGroupLayout,
     cover_layout: wgpu::BindGroupLayout,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Instances visibles de chaque zone d'herbe.
+    grass_tiles: Vec<Vec<Range<u32>>>,
     /// Empreinte du ciel (image de référence, phase 149).
     sky_key: u64,
     /// Phase 113 : origine de l'image.
@@ -819,11 +927,22 @@ impl NatureRenderer {
         let sky = module("se_render.sky_shader", include_str!("sky.wgsl"));
         let grass = module(
             "se_render.grass_shader",
-            &[include_str!("grass.wgsl"), &shade_source(2)].concat(),
+            &[
+                &super::effects::lights_source(),
+                include_str!("grass.wgsl"),
+                super::brdf::LEAF_WGSL,
+                &shade_source(2),
+            ]
+            .concat(),
         );
         let post = module(
             "se_render.nature_post_shader",
-            &[include_str!("post.wgsl"), &cover::source(2, [0, 1])].concat(),
+            &[
+                include_str!("haze.wgsl"),
+                include_str!("post.wgsl"),
+                &cover::source(2, [0, 1]),
+            ]
+            .concat(),
         );
         let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
@@ -869,6 +988,29 @@ impl NatureRenderer {
             label: Some("se_render.nature_item_layout"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
+        let seen_by_blades = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty,
+            count: None,
+        };
+        let shadow_maps = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        };
+        let lit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.grass_lights_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                seen_by_blades(1, shadow_maps),
+                seen_by_blades(2, shadow_maps),
+                seen_by_blades(
+                    3,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                ),
+            ],
+        });
         let depth_layout = depth_layout(device);
         let cover_layout = cover::layout(device);
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -878,7 +1020,12 @@ impl NatureRenderer {
         });
         let item_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_items"),
-            bind_group_layouts: &[Some(&layout), Some(&item_layout), Some(clouds)],
+            bind_group_layouts: &[
+                Some(&layout),
+                Some(&item_layout),
+                Some(clouds),
+                Some(&lit_layout),
+            ],
             immediate_size: 0,
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -956,9 +1103,12 @@ impl NatureRenderer {
             layout,
             group,
             item_layout,
+            lit_layout,
+            shadow_sampler: super::effects::medium_shadow_sampler(device),
             depth_layout,
             cover_layout,
             items: Vec::new(),
+            grass_tiles: Vec::new(),
             sky_key: 0,
             origin: DVec3::ZERO,
         }
@@ -990,7 +1140,7 @@ impl NatureRenderer {
             sun_color: light.color.extend(light.intensity.max(0.0)).to_array(),
             params: [0.0; 4],
             wind: [0.0; 4],
-            tint: [1.0, 1.0, 1.0, 0.0],
+            tint: [1.0, 1.0, 1.0, 1.0],
             fog_color: background.extend(1.0).to_array(),
             ambient: light.ambient.extend(0.0).to_array(),
             origin: self.origin.as_vec3().extend(0.0).to_array(),
@@ -1068,7 +1218,7 @@ impl NatureRenderer {
                 // l'image : il est compté en négatif.
                 if sky.living { -sky.glow } else { sky.flash() },
             ],
-            tint: sky.foliage_tint.extend(0.0).to_array(),
+            tint: sky.foliage_tint.extend(sky.scale()).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
             origin: (self.origin.as_vec3())
@@ -1083,7 +1233,7 @@ impl NatureRenderer {
             night: (sky.night_dome())
                 .extend(heavens::squash(to_sun.y))
                 .to_array(),
-            sun_look: (sky.sun_tint())
+            sun_look: (sky.sun_tint() * sky.scale())
                 .extend(sky.heavens.map_or(OLD_SUN_RADIUS, |h| h.sun_radius))
                 .to_array(),
         };
@@ -1099,11 +1249,17 @@ impl NatureRenderer {
         // Tout sauf les matrices : ce qui change le ciel vu dans une direction donnée.
         self.sky_key = super::reference::hash_words(1, &bytemuck::bytes_of(&uniform)[128..]);
         let mut bytes: Vec<Vec<u8>> = Vec::new();
+        self.grass_tiles.clear();
         for g in grass {
             let (spacing, side) = g.grid();
             // Brins numérotés depuis le centre du monde : les mêmes quelle que soit l'origine.
             let cells = (self.origin / f64::from(spacing)).floor();
             let rest = self.origin - cells * f64::from(spacing);
+            self.grass_tiles.push(g.visible_tiles(
+                glam::Mat4::from_cols_array_2d(&uniform.view_proj),
+                Vec3::from_slice(&uniform.camera[..3]),
+                Vec2::new(rest.x as f32, rest.z as f32),
+            ));
             bytes.push(
                 bytemuck::bytes_of(&GrassUniform {
                     center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
@@ -1176,24 +1332,41 @@ impl NatureRenderer {
     }
 
     /// Herbe : à dessiner après les objets opaques. `clouds` : groupe des nuages.
-    pub fn draw_grass(
+    /// `lights` : lumières de l'image, puis cartes d'ombre du soleil et des lampes.
+    pub(crate) fn draw_grass(
         &self,
+        device: &wgpu::Device,
         pass: &mut wgpu::RenderPass<'_>,
-        clouds: &wgpu::BindGroup,
+        (clouds, lights): (&wgpu::BindGroup, GrassLights<'_>),
         grass: &[GrassPatch],
         samples: u32,
     ) {
         let Some(pipelines) = self.scene(samples) else {
             return;
         };
+        if grass.is_empty() {
+            return;
+        }
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let (uniform, sun_shadows, point_shadows) = lights;
+        let lit = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.grass_lights"),
+            layout: &self.lit_layout,
+            entries: &[
+                entry(0, uniform.as_entire_binding()),
+                entry(1, wgpu::BindingResource::TextureView(sun_shadows)),
+                entry(2, wgpu::BindingResource::TextureView(point_shadows)),
+                entry(3, wgpu::BindingResource::Sampler(&self.shadow_sampler)),
+            ],
+        });
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(2, clouds, &[]);
+        pass.set_bind_group(3, &lit, &[]);
         pass.set_pipeline(&pipelines.grass);
-        for (i, g) in grass.iter().enumerate() {
-            if let Some((_, group)) = self.items.get(i) {
-                let (_, side) = g.grid();
-                pass.set_bind_group(1, group, &[]);
-                pass.draw(0..15, 0..side * side);
+        for ((_, group), tiles) in self.items.iter().zip(&self.grass_tiles) {
+            pass.set_bind_group(1, group, &[]);
+            for range in tiles {
+                pass.draw(0..15 * BLADES, range.clone());
             }
         }
     }
@@ -1358,6 +1531,33 @@ mod tests {
     }
 
     #[test]
+    fn rain_clouds_let_through_what_was_measured() {
+        // Éclairement au sol, à π près.
+        let ground = |cloud_cover, precipitation, daylight| {
+            let sky = Sky {
+                cloud_cover,
+                precipitation,
+                daylight,
+                ..Sky::default()
+            };
+            let light = sky.light();
+            light.intensity * sky.to_sun().y / std::f32::consts::PI + light.ambient.y
+        };
+        // Nimbostratus : 16 % du beau temps (Kasten et Czeplak, 1980).
+        let part = ground(0.9, 0.6, crate::REAL_DAYLIGHT) / ground(0.0, 0.0, crate::REAL_DAYLIGHT);
+        assert!((0.12..0.21).contains(&part), "{part}");
+        // L'échelle d'origine garde son allure, et la nuit sa lumière.
+        assert!(ground(0.9, 0.6, 1.0) / ground(0.0, 0.0, 1.0) > 0.35);
+        let night = |precipitation| Sky {
+            precipitation,
+            daylight: crate::REAL_DAYLIGHT,
+            sun_direction: Vec3::Y,
+            ..Sky::default()
+        };
+        assert_eq!(night(0.6).scale(), night(0.0).scale());
+    }
+
+    #[test]
     fn a_sky_without_drawn_clouds_keeps_its_sun() {
         let sky = |cloud_cover, living| Sky {
             cloud_cover,
@@ -1392,5 +1592,46 @@ mod tests {
         };
         let (_, side) = g.grid();
         assert!(side <= 1024);
+    }
+
+    /// Aucun brin visible n'est oublié, et une zone étroite ne parcourt plus toute la grille.
+    #[test]
+    fn grass_tiles_keep_every_visible_blade() {
+        let g = GrassPatch {
+            center: Vec3::new(3.0, 0.2, -6.0),
+            area: Vec2::new(12.0, 5.0),
+            density: 60.0,
+            height: 0.3,
+            radius: 20.0,
+            color: Vec3::ONE,
+        };
+        let eye = Vec3::new(-2.0, 1.6, 4.0);
+        let view_proj = Camera3d::look_at(eye, Vec3::new(4.0, 0.0, -7.0)).view_projection(1.6);
+        let rest = Vec2::new(0.03, 0.05);
+        let tiles = g.visible_tiles(view_proj, eye, rest);
+        let (spacing, side) = g.grid();
+        let first = ((Vec2::new(eye.x, eye.z) + rest) / spacing).floor() - (side / 2) as f32;
+        let mut seen = 0;
+        for z in 0..side {
+            for x in 0..side {
+                let base = (first + Vec2::new(x as f32 + 0.5, z as f32 + 0.5)) * spacing - rest;
+                let rel = (base - Vec2::new(3.0, -6.0)).abs();
+                let clip = view_proj * Vec3::new(base.x, 0.2, base.y).extend(1.0);
+                let ndc = clip.truncate() / clip.w;
+                if rel.x > 6.0 || rel.y > 2.5 || clip.w <= 0.0 || ndc.x.abs().max(ndc.y.abs()) > 1.0
+                {
+                    continue;
+                }
+                let tile = x / GRASS_TILE + side.div_ceil(GRASS_TILE) * (z / GRASS_TILE);
+                let instance = tile * GRASS_TILE * GRASS_TILE;
+                assert!(tiles.iter().any(|r| r.contains(&instance)), "{x} {z}");
+                seen += 1;
+            }
+        }
+        let drawn: u32 = tiles.iter().map(|r| r.end - r.start).sum();
+        assert!(
+            seen > 500 && drawn < side * side / 3,
+            "{seen} {drawn} {side}"
+        );
     }
 }

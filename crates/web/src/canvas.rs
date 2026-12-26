@@ -1035,6 +1035,7 @@ impl Renderer {
         let (mut decals, mut grass, mut hearths) = (Vec::new(), Vec::new(), Vec::new());
         let mut style = se_render::StyleSettings::default();
         let mut map_camera = None;
+        let mut map_photo = None;
         let mut turning_seen = Vec::new();
         let piloted: Vec<u32> = (scene.entities.iter())
             .filter_map(|e| e.look.drives)
@@ -1051,6 +1052,7 @@ impl Renderer {
             let key = u64::from(e.net_id);
             if let (None, Some(camera)) = (map_camera, &look.camera) {
                 map_camera = Some(se_look::to_render_camera(t, camera, origin));
+                map_photo = look.photo.as_ref().filter(|p| p.enabled);
             }
             let start = look.start.map_or(0.0, |s| s.start).min(time);
             if let Some(fire) = &look.fire {
@@ -1079,7 +1081,10 @@ impl Renderer {
                 grass.push(se_look::grass_patch(placed.translation, field));
             }
             if let Some(light) = &look.light {
-                let lamp = se_look::lamp(light, &placed);
+                let mut lamp = se_look::lamp(light, &placed);
+                if self.post.light_scale == se_render::LightScale::Real {
+                    lamp.intensity *= se_look::flux_kept(light);
+                }
                 if lamp.modelled {
                     let (gpu, assets) = (&self.gpu, &mut self.assets);
                     let mut load = |path: &str| {
@@ -1179,6 +1184,7 @@ impl Renderer {
             (lights.len(), volumes.len(), particles.len());
         report.models = instances.len();
         let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        let mut post = self.post.clone();
         let camera = match eye {
             Some(t) => {
                 let p = t.position();
@@ -1191,7 +1197,14 @@ impl Renderer {
                 || three.scene_bounds(&instances).map(Err),
                 |camera| Some(Ok(camera)),
             ) {
-                Some(Ok(camera)) => camera,
+                Some(Ok(mut camera)) => {
+                    if let Some(photo) = map_photo {
+                        let fov = photo.fov_for(camera.fov_y.to_degrees(), aspect);
+                        camera.fov_y = fov.to_radians();
+                        post.camera = se_look::physical_camera(photo, aspect);
+                    }
+                    camera
+                }
                 Some(Err((min, max))) => {
                     Camera3d::framing(min, max, Vec3::new(0.0, 0.6, 1.0), aspect)
                 }
@@ -1220,7 +1233,7 @@ impl Renderer {
         };
         let frame = Frame3d {
             light,
-            post: self.post.clone(),
+            post,
             dt,
             time,
             sky,
@@ -1235,7 +1248,8 @@ impl Renderer {
             continuous: true,
             origin,
             ..Frame3d::new(camera, &instances)
-        };
+        }
+        .in_light_scale();
         let result = three
             .draw(&self.gpu, encoder, target, size, &frame)
             .map_err(|e| e.to_string());

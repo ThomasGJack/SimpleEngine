@@ -473,6 +473,12 @@ opt-level = 2
 [profile.dev.package.se_race]
 opt-level = 2
 
+# Le rendu prépare chaque modèle au processeur (champs de distance, amas, rayons de référence) :
+# sans optimisation, la première image d'une région de 4 km² prenait plus de six minutes dans les
+# tests et l'éditeur en debug. Le compiler demande 20 s de plus.
+[profile.dev.package.se_render]
+opt-level = 2
+
 # Phase 143 : en debug, ce crate écrit une ligne par mot japonais ou chinois mesuré (« No
 # segmentation model » : les dictionnaires, inutiles ici, ne sont pas embarqués).
 [profile.dev.package.icu_provider]

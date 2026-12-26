@@ -59,12 +59,12 @@ impl Viewer<'_> {
         } else {
             self.ui_state.body.pending = None;
             if next != flesh {
-                self.set_body(id, "Flesh", &next);
+                self.set_component_of(id, "Flesh", &next);
             }
             if strength != tone {
                 let mut r = ragdoll.clone().unwrap_or_default();
                 r.strength = strength;
-                self.set_body(id, "ActiveRagdoll", &r);
+                self.set_component_of(id, "ActiveRagdoll", &r);
             }
         }
 
@@ -73,9 +73,9 @@ impl Viewer<'_> {
             for (view, label) in VIEWS {
                 let current = study.unwrap_or_default() == view;
                 if ui.selectable_label(current, label).clicked() {
-                    self.set_body(id, "BodyStudy", &BodyStudy { view });
+                    self.set_component_of(id, "BodyStudy", &BodyStudy { view });
                     if ragdoll.is_none() {
-                        self.set_body(id, "ActiveRagdoll", &ActiveRagdoll::default());
+                        self.set_component_of(id, "ActiveRagdoll", &ActiveRagdoll::default());
                     }
                 }
             }
@@ -119,7 +119,12 @@ impl Viewer<'_> {
         }
     }
 
-    fn set_body(&mut self, id: EntityId, name: &str, value: &impl serde::Serialize) {
+    pub(super) fn set_component_of(
+        &mut self,
+        id: EntityId,
+        name: &str,
+        value: &impl serde::Serialize,
+    ) {
         match serde_json::to_value(value) {
             Ok(value) => {
                 self.state.execute(Command::SetComponent {

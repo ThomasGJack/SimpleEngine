@@ -252,6 +252,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Model3d>("Model3d");
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<crate::PlayerCamera>("PlayerCamera");
+        let _ = registry.register::<crate::PhotoCamera>("PhotoCamera");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
         let _ = registry.register::<Animator>("Animator");
         let _ = registry.register::<MoveLock>("MoveLock");
@@ -293,6 +294,7 @@ impl ComponentRegistry {
         // Phase 158 : vent.
         let _ = registry.register::<crate::WindSource>("WindSource");
         let _ = registry.register::<crate::WindCloth>("WindCloth");
+        let _ = registry.register::<crate::Clothes>("Clothes");
         let _ = registry.register::<crate::WindBlocker>("WindBlocker");
         // Phase 156 : gaz et pression.
         let _ = registry.register::<crate::GasVolume>("GasVolume");

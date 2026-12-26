@@ -12,13 +12,14 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
+- [clothes](#clothes) : Vêtements taillés sur un personnage (4)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (24)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (26)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
@@ -28,6 +29,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [cine](#cine) : Cinématiques : objets, caméra et événements (3)
 - [trail](#trail) : Trajets à suivre (Sillage) (3)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (5)
+- [light](#light) : Luxmètre : mesurer la lumière d'un endroit (2)
 - [loading](#loading) : Écran de chargement et étapes du jeu (6)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -334,6 +336,7 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `LightReading` | `{position: Vec3, normal: Vec3, lux: number, direct_lux: number, bounce_lux: number, luminance: number, color: {number}, uncertainty: number}` | Relevé du luxmètre : lumière reçue (lux), part directe et part venue des rebonds, lumière renvoyée vers la caméra (cd/m²), couleur et incertitude (lux). |
 | `SaveInfo` | `{slot: string, title: string, saved_at: number, played: number}` | Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s). |
 | `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
 | `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
@@ -819,6 +822,56 @@ Change la gravité : deux nombres pour le monde 2D, trois pour le monde 3D.
 
 ```lua
 physics.set_gravity({ 0, -1.62, 0 }) -- comme sur la Lune
+```
+
+## clothes
+
+Vêtements taillés sur un personnage.
+
+### clothes.wear
+
+`clothes.wear(args: {id: EntityId, pieces: {string | {garment: string, fabric: string?, color: {number}?, ease: number?, length: number?, density: number?, stretch: number?, bend: number?}}, replace: boolean?}): string`
+
+Met des vêtements simulés : un nom suffit (short, pantalon, jupe, tshirt, chemise, robe, pull, veste, blouson, cape) ; ease va de 0 (près du corps) à 2 (très ample).
+
+```lua
+clothes.wear({ id = self, pieces = { { garment = "tshirt", ease = 1.6 }, { garment = "veste", fabric = "cuir" } } })
+```
+
+### clothes.remove
+
+`clothes.remove(args: {id: EntityId, garments: {string}?}): string`
+
+Ôte des vêtements simulés, ou tous si garments est absent.
+
+```lua
+clothes.wear({ id = self, pieces = { "tshirt", "cape" } })
+clothes.remove({ id = self, garments = { "cape" } })
+```
+
+### clothes.worn
+
+`clothes.worn(id: EntityId): {{garment: string, layer: number, fabric: string, color: {number}, ease: number, length: number, density_kg_m2: number, stretch_n_m: {number}, bend_n_m: number}}`
+
+Vêtements simulés que porte un personnage, de la peau vers l'extérieur.
+
+```lua
+clothes.wear({ id = self, pieces = { "pull" } })
+for _, piece in clothes.worn(self) do
+    log.info(piece.garment, piece.fabric)
+end
+```
+
+### clothes.catalog
+
+`clothes.catalog(): {garments: {{garment: string, label: string, covers: string, layer: number, fabric: string}}, fabrics: {{fabric: string, label: string, usage: string, density_kg_m2: number, stretch_n_m: {number}, shear_n_m: number, bend_n_m: number, thickness_mm: number, friction: number}}}`
+
+Vêtements que l'on sait tailler et étoffes, avec leurs grandeurs réelles.
+
+```lua
+for _, etoffe in clothes.catalog().fabrics do
+    log.info(etoffe.fabric, etoffe.density_kg_m2, "kg/m2")
+end
 ```
 
 ## material
@@ -1532,6 +1585,35 @@ local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "boutons")
 ```
 
+### vehicle.show_mechanics
+
+`vehicle.show_mechanics(vehicle: EntityId, settings: {view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?})`
+
+Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.show_mechanics(auto, { view = "exploded", gear = 3, slow_motion = 0.02 })
+vehicle.show_mechanics(auto, { faults = { dead_cylinders = { 3 } } })
+```
+
+### vehicle.mechanics
+
+`vehicle.mechanics(vehicle: EntityId, parts: string?): {engine: any, gearbox: any, rpm: {crankshaft: number, camshaft: number, input: number, countershaft: number, output: number, wheels: {number}}, health: {running: boolean, torque_percent: number, power_steering: boolean, driveline: boolean, mounts: boolean}, view: any, faults: any, removed: {string}, replaced: {[string]: string}, part_names: {[string]: {string}}?, parts: {{name: string, group: string, state: string, rpm: number?}}?}`
+
+État de la mécanique d'une voiture : cylindrée et ordre d'allumage, dents et démultiplications, vitesse de chaque arbre (tr/min), pannes et noms des pièces. parts : engine, gearbox, differential, exhaust, bearings ou all, donne l'état de chaque pièce (ok, removed, replaced, dead, broken) et sa vitesse.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+local etat = vehicle.mechanics(auto, "engine")
+log.info(etat.rpm.crankshaft, "tr/min")
+for _, piece in etat.parts or {} do
+    if piece.state ~= "ok" then
+        log.info(piece.name, piece.state)
+    end
+end
+```
+
 ### vehicle.wheels
 
 `vehicle.wheels(vehicle: EntityId): {{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}}`
@@ -1857,9 +1939,9 @@ wind.source({ id = ventilo, on = false })
 
 ### wind.cloth
 
-`wind.cloth(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}): EntityId`
+`wind.cloth(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, fabric: string?, density: number?, stretch: number?, bend: number?, colors: {{number}}?}): EntityId`
 
-Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
+Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile) ; fabric : jersey, toile, polyester, laine, cuir ou soie.
 
 ```lua
 local drapeau = wind.cloth({ position = { 0, 6, 0 }, size = { 1.8, 1.2 }, colors = { { 0, 0.1, 0.5 }, { 1, 1, 1 }, { 0.8, 0, 0.05 } } })
@@ -2092,6 +2174,32 @@ Scènes du jeu, triées par nom.
 
 ```lua
 log.info(table.concat(scene.list(), ", "))
+```
+
+## light
+
+Luxmètre : mesurer la lumière d'un endroit.
+
+### light.measure
+
+`light.measure(name: string, at: Vec3 | EntityId, normal: Vec3?)`
+
+Demande une mesure de lumière. at = un objet (le luxmètre se pose au milieu de son dessus) ou un point ; avec un point, normal = direction vers laquelle tourner le capteur (vers le haut par défaut). Le relevé se lit avec light.read(name) quelques images plus tard. Pour les réglages et les essais, pas à chaque image.
+
+```lua
+light.measure("table", self)
+light.measure("sol", { 0, 0.01, 0 })
+```
+
+### light.read
+
+`light.read(name: string): LightReading?`
+
+Dernier relevé demandé sous ce nom, ou nil s'il n'est pas prêt.
+
+```lua
+local r = light.read("table")
+if r then log.info(r.lux, "lux, dont", r.bounce_lux, "par rebonds") end
 ```
 
 ## loading

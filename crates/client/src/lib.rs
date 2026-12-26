@@ -26,6 +26,7 @@ pub mod character_view;
 pub mod chat_overlay;
 pub mod city_view;
 pub mod cloth_view;
+pub mod clothes_view;
 pub mod collision_view;
 pub mod console;
 pub mod creator;
@@ -54,9 +55,12 @@ pub mod hud;
 pub mod key_labels;
 pub mod keys;
 pub mod lamp_view;
+pub mod light_meter;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+mod part_labels;
+mod photo_camera;
 pub mod plants_view;
 mod study_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
@@ -107,6 +111,7 @@ pub mod view3d;
 pub mod view3d_texture;
 pub mod voice_talk;
 pub mod vr;
+mod wardrobe;
 mod warmup;
 mod wheel_view;
 pub mod wind_sound;

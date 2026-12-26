@@ -29,6 +29,7 @@ pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
         living: false,
         glow: 0.0,
         heavens: Some(crate::heavens::heavens_of(env, time)),
+        daylight: 1.0,
     }
 }
 

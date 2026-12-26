@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_anim.workspace = true
+# Étoffes et vêtements du catalogue, lus aussi par les outils MCP et les scripts.
+se_ecs.workspace = true
 se_render.workspace = true
 wgpu.workspace = true
 glam.workspace = true
@@ -17,6 +20,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
+se_wind.workspace = true
 
 [lints]
 workspace = true

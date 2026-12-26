@@ -104,7 +104,10 @@ pub use effects::{
 pub use furniture::FURNITURE;
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use ies::{IesError, LightProfile, PROFILE_ROWS, PROFILE_STEPS};
-pub use lamp::{CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES};
+pub use lamp::{
+    CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES,
+    REAL_DAYLIGHT,
+};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
@@ -144,16 +147,18 @@ pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use pipelines::ShaderCount;
 pub use post::{
-    AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
-    EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
-    Quality, RayTracingSettings, Reflections, Relief, ShadowFilter, Shadows, SimpleEffect,
-    SkyVault, Ssao, Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    AntiAliasing, Bloom, Cadence, CameraReading, ColorGrading, ContactShadows, Culling,
+    DepthOfField, EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode,
+    MotionBlur, Myriade, PhysicalCamera, PostSettings, Quality, RayTracingSettings, Reflections,
+    Relief, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao, Ssr, Streaming, ThinLens, Tonemap,
+    Transparency, TransparencyMode, Vignette, blur_diameter, exact_aperture,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use rain::{MAX_WET_WHEELS, WetWheel};
 pub use raytrace::RayTracingStats;
-pub(crate) use reference::reference_post;
+pub use reference::meter::{LightProbe, ProbeLight};
 pub use reference::{PathTraceSettings, ReferenceStats, reference_key};
+pub(crate) use reference::{meter, reference_post};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, FleshCells, FleshLook, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance,

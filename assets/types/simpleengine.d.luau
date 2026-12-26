@@ -9,6 +9,8 @@ export type Vec2 = {number}
 export type Vec3 = {number}
 -- Premier objet touché par un rayon : entité, distance, point touché et direction de la surface.
 export type RayHit = {entity: EntityId, distance: number, point: Vec2 | Vec3, normal: Vec2 | Vec3}
+-- Relevé du luxmètre : lumière reçue (lux), part directe et part venue des rebonds, lumière renvoyée vers la caméra (cd/m²), couleur et incertitude (lux).
+export type LightReading = {position: Vec3, normal: Vec3, lux: number, direct_lux: number, bounce_lux: number, luminance: number, color: {number}, uncertainty: number}
 -- Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).
 export type SaveInfo = {slot: string, title: string, saved_at: number, played: number}
 -- Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale.
@@ -132,6 +134,18 @@ declare physics: {
     gravity: (flat: boolean?) -> Vec2 | Vec3,
     -- Change la gravité : deux nombres pour le monde 2D, trois pour le monde 3D.
     set_gravity: (gravity: Vec2 | Vec3) -> (),
+}
+
+-- Vêtements taillés sur un personnage
+declare clothes: {
+    -- Met des vêtements simulés : un nom suffit (short, pantalon, jupe, tshirt, chemise, robe, pull, veste, blouson, cape) ; ease va de 0 (près du corps) à 2 (très ample).
+    wear: (args: {id: EntityId, pieces: {string | {garment: string, fabric: string?, color: {number}?, ease: number?, length: number?, density: number?, stretch: number?, bend: number?}}, replace: boolean?}) -> string,
+    -- Ôte des vêtements simulés, ou tous si garments est absent.
+    remove: (args: {id: EntityId, garments: {string}?}) -> string,
+    -- Vêtements simulés que porte un personnage, de la peau vers l'extérieur.
+    worn: (id: EntityId) -> {{garment: string, layer: number, fabric: string, color: {number}, ease: number, length: number, density_kg_m2: number, stretch_n_m: {number}, bend_n_m: number}},
+    -- Vêtements que l'on sait tailler et étoffes, avec leurs grandeurs réelles.
+    catalog: () -> {garments: {{garment: string, label: string, covers: string, layer: number, fabric: string}}, fabrics: {{fabric: string, label: string, usage: string, density_kg_m2: number, stretch_n_m: {number}, shear_n_m: number, bend_n_m: number, thickness_mm: number, friction: number}}},
 }
 
 -- Matériaux réels : poids, frottement, son, aspect
@@ -274,6 +288,10 @@ declare vehicle: {
     equip: (vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}) -> (),
     -- Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.
     equipment: (vehicle: EntityId) -> {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?},
+    -- Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
+    show_mechanics: (vehicle: EntityId, settings: {view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?}) -> (),
+    -- État de la mécanique d'une voiture : cylindrée et ordre d'allumage, dents et démultiplications, vitesse de chaque arbre (tr/min), pannes et noms des pièces. parts : engine, gearbox, differential, exhaust, bearings ou all, donne l'état de chaque pièce (ok, removed, replaced, dead, broken) et sa vitesse.
+    mechanics: (vehicle: EntityId, parts: string?) -> {engine: any, gearbox: any, rpm: {crankshaft: number, camshaft: number, input: number, countershaft: number, output: number, wheels: {number}}, health: {running: boolean, torque_percent: number, power_steering: boolean, driveline: boolean, mounts: boolean}, view: any, faults: any, removed: {string}, replaced: {[string]: string}, part_names: {[string]: {string}}?, parts: {{name: string, group: string, state: string, rpm: number?}}?},
     -- Ce que fait chaque roue d'une voiture réaliste, dans l'ordre avant gauche, avant droite, arrière gauche, arrière droite : charge sur le sol (N, et au repos), débattement (mm), dérive et braquage (degrés), glissement (%, -100 quand elle bloque), vitesse et part de l'adhérence utilisée.
     wheels: (vehicle: EntityId) -> {{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}},
     -- Refait les essais de la vidéo de référence avec cette voiture, sans toucher à la scène, et rend le tableau : accélération, passages de rapport, freinage, braquage, virage et dos-d'âne. Quelques millisecondes : à appeler une fois, pas à chaque tick.
@@ -344,8 +362,8 @@ declare wind: {
     set: (args: {beaufort: number?, from: string?, speed: number?, x: number?, z: number?, gusts: number?, ground: string?}) -> EntityId,
     -- Crée ou modifie un vent local : "fan" (ventilateur), "rotor" (hélicoptère) ou "tornado".
     source: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}) -> EntityId,
-    -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
-    cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
+    -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile) ; fabric : jersey, toile, polyester, laine, cuir ou soie.
+    cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, fabric: string?, density: number?, stretch: number?, bend: number?, colors: {{number}}?}) -> EntityId,
     -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
     at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, storm_outflow: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
     -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
@@ -398,6 +416,14 @@ declare scene: {
     current: () -> string?,
     -- Scènes du jeu, triées par nom.
     list: () -> {string},
+}
+
+-- Luxmètre : mesurer la lumière d'un endroit
+declare light: {
+    -- Demande une mesure de lumière. at = un objet (le luxmètre se pose au milieu de son dessus) ou un point ; avec un point, normal = direction vers laquelle tourner le capteur (vers le haut par défaut). Le relevé se lit avec light.read(name) quelques images plus tard. Pour les réglages et les essais, pas à chaque image.
+    measure: (name: string, at: Vec3 | EntityId, normal: Vec3?) -> (),
+    -- Dernier relevé demandé sous ce nom, ou nil s'il n'est pas prêt.
+    read: (name: string) -> LightReading?,
 }
 
 -- Écran de chargement et étapes du jeu

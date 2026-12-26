@@ -152,7 +152,8 @@ fn fs_impostor(in: ImpostorOut) -> FlatOut {
     }
     // L'atlas est déjà éclairé (soleil par défaut) ; on module par la lumière de la scène.
     // 5,196 = longueur de la couleur du soleil par défaut (blanc × 3) utilisé pour l'atlas.
-    let light = clamp(length(scene.light_color.rgb) / 5.196, 0.3, 1.5);
+    let light = clamp(length(scene.light_color.rgb) / scene.light_color.w / 5.196, 0.3, 1.5)
+        * scene.light_color.w;
     let shadow = sun_shadow(in.world_pos, normalize(-scene.light_dir.xyz), 1.0, in.clip.xy)
         * cloud_shadow(in.world_pos);
     var color = texel.rgb * in.tint.rgb;

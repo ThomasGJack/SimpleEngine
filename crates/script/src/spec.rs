@@ -185,6 +185,13 @@ pub const API_TYPES: &[ApiType] = &[
               de la surface.",
     },
     ApiType {
+        name: "LightReading",
+        definition: "{position: Vec3, normal: Vec3, lux: number, direct_lux: number, \
+                     bounce_lux: number, luminance: number, color: {number}, uncertainty: number}",
+        doc: "Relevé du luxmètre : lumière reçue (lux), part directe et part venue des rebonds, \
+              lumière renvoyée vers la caméra (cd/m²), couleur et incertitude (lux).",
+    },
+    ApiType {
         name: "SaveInfo",
         definition: "{slot: string, title: string, saved_at: number, played: number}",
         doc: "Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).",
@@ -1254,6 +1261,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("message", "Messages entre scripts"),
     ("zone", "Qui est dans une zone"),
     ("physics", "Rayons, vitesses, poussées, articulations"),
+    ("clothes", "Vêtements taillés sur un personnage"),
     (
         "material",
         "Matériaux réels : poids, frottement, son, aspect",
@@ -1291,6 +1299,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("cine", "Cinématiques : objets, caméra et événements"),
     ("trail", "Trajets à suivre (Sillage)"),
     ("scene", "Niveau suivant, recommencer, retour au menu"),
+    ("light", "Luxmètre : mesurer la lumière d'un endroit"),
     ("loading", "Écran de chargement et étapes du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

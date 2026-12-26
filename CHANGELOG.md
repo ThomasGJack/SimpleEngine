@@ -7,6 +7,26 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un vrai moteur sous chaque capot.** Toute voiture a son moteur, de 1 à 12 cylindres, en ligne, en V, à plat ou électrique, avec sa boîte, son différentiel, son échappement et ses roulements : il suffit d'ouvrir le capot. Chaque pièce bouge selon le calcul de la voiture, avec le bon nombre de dents et le bon ordre d'allumage. Capot fermé, rien n'est calculé.
+- **Voir à travers une voiture** : transparence, coupe, vue éclatée avec le nom de chaque pièce en 13 langues, chemin du couple allumé, ralenti. « Montre le moteur en vue éclatée, puis passe la troisième au ralenti » suffit (`vehicle_mechanics`, `vehicle.show_mechanics` en Luau, section **Mécanique** de l'atelier).
+- **Des pannes qu'on voit, qu'on entend et qu'on sent** : cylindre mort, courroie cassée, silentbloc mort, pignon abîmé, pièce démontée. En ligne, tout le monde voit la même. Un objet Blender remplace une pièce par son nom.
+- **Une carrosserie transparente plus légère** : même image, sans calculer les ombres, les lampes ni les reflets à chaque couche de tôle, et deux fois moins de couches. Les pièces qui ne bougent pas se dessinent ensemble, et les gaz se voient passer dans les tubes d'échappement.
+- **Rayons plus rapides quand peu de choses bougent, même image** : un rayon qui passe loin des objets mobiles ne les cherche plus. Une seule roue qui tourne faisait payer toute l'image.
+- **Des voitures simples à l'arrêt ou en ligne droite plus légères** : leurs ombres ne se recalculent plus à chaque image, et les petits modèles se dessinent en moins d'étapes.
+- **Un carambolage plus léger en ligne** : seuls les enfoncements qui changent sont envoyés, pas toute la tôle à chaque fois.
+- **Le moteur au point mort suit la pédale** : démarreur, ralenti et coups de gaz sont comparés à un calcul de référence, dans le tableau de fidélité.
+- **Lancer de rayons plus rapide, même image.** Un village fait d'un seul modèle n'est plus fouillé morceau par morceau, et l'ombre d'une lampe dans son globe ne se calcule plus deux fois.
+- **La lumière traverse les feuilles.** Un feuillage éclairé par derrière devient vert clair au lieu de noir, sans couture entre ses deux faces. Reconnu tout seul sur les modèles de plantes ; `se_leaf` (0 à 1, propriété de la matière dans Blender) le règle.
+- **Une herbe de vraie taille.** Brins de 8 à 14 mm au lieu de 7 à 11 cm, qui retombent, jaunissent au pied, reçoivent l'ombre du décor et la lumière des lampes.
+- **Des montagnes nettes par temps clair.** L'air les bleuit avec la distance, comme en vrai, au lieu de les noyer dans un voile jaune.
+- **Un lac qui reflète ce qui est hors de l'image.** Montagnes, arbres et maisons au-dessus du cadre se voient dans l'eau ; plus de points blancs dans le reflet des arbres ni de coupure nette au bas de l'image. Les reflets gardent la brume des montagnes, et l'eau passe à l'ombre avec elles. Sous l'eau, le fond garde sa vraie profondeur derrière un quai et ne brille plus en traits clairs.
+- **Forêts et prairies plus rapides, même image.** Une feuille cachée par une autre n'est plus éclairée, et l'herbe hors du champ n'est plus calculée. Sur le lac de montagne, la passe des objets prend quatre fois moins de temps en rendu logiciel.
+- **Les pieds des grands décors ne sont plus dans le noir.** Un terrain ou un village fait d'un seul grand modèle éteignait la lumière du ciel sur tout ce qu'il porte. La lumière indirecte voit maintenant sa vraie hauteur.
+- **Un monde de référence pour juger le rendu.** `demos/lac-de-montagne` : un village au bord d'un lac au coucher du soleil, 119 lampes, 10 000 arbres, des montagnes et un ciel vivant, filmés par un travelling toujours identique. `banc_jeu --cine` suit ce trajet, mesure chaque passe et enregistre les images à comparer.
+- **De vrais vêtements, d'un seul nom.** « Mets-lui un t-shirt ample et une veste, et fais-le courir » suffit : dix vêtements (short, pantalon, jupe, t-shirt, chemise, robe, pull, veste, blouson, cape) sont taillés sur le corps du personnage, tombent, flottent à la course et au vent, et suivent la peau sans la traverser. Outils `clothes_dress`, `clothes_remove`, `clothes_state`, `clothes_catalog`, module Luau `clothes`, section « Vêtements » de l'éditeur avec essayage à l'arrêt, en marche et en course.
+- **Six étoffes aux grandeurs réelles** : jersey, toile, polyester, laine, cuir et soie, avec leur masse, leur raideur à l'étirement et au pliage. Tout se règle.
+- **Les vêtements d'un personnage arrêté se posent et ne coûtent plus rien**, puis repartent au premier mouvement. Une foule habillée s'allège d'elle-même : les personnages proches gardent un tissu fin, les plus lointains un tissu plus simple.
+- **Un vêtement sent la vitesse de celui qui le porte.** Courir dans l'air calme ou sur place face au vent gonfle le t-shirt de la même façon.
 - **Des chocs de voiture comme en vrai (phase 187).** Contre un mur à 50 km/h, une voiture du catalogue freine, rebondit et se plie comme de vraies voitures d'essai, sans réglage : l'avant s'écrase, l'habitacle tient, l'arrière reste droit. Citadine, berline et utilitaire réagissent selon leur masse et la longueur de leur avant (`front_length`). La tôle se plie peu à peu à l'écran, même entre deux pas du jeu.
 - **Une boîte noire dans chaque voiture** : décélération, vitesse, force, enfoncement et énergie de ses quatre derniers chocs, avec leurs courbes. Outil MCP `vehicle_black_box`, `vehicle.black_box` en Luau, atelier de l'éditeur.
 - **« Lance cette voiture contre un mur à 50 km/h »** : `trial` de `vehicle_crash` joue un essai normalisé et rend le tableau face aux vrais essais, avec une image. Trois scènes au ralenti dans `demos/voiture-reference`, et vingt et une lignes au tableau de fidélité.
@@ -16,6 +36,18 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Dans la poussière sans à-coups.** Une bouffée de fumée, de poussière ou d'embruns qui enveloppe la caméra s'efface à mesure qu'on y entre. Avant, elle remplissait l'image puis disparaissait d'un coup.
 - **Bord de l'eau juste.** Vue de près, l'eau d'une mare ou d'un gué montrait une bande grise le long de la rive proche : le fond caché par la berge était remplacé par une couleur moyenne. On voit maintenant la berge noyée.
 - **La saleté cache le vernis.** Une couche de boue, de poussière ou de neige posée sur un modèle verni ne brille plus au travers.
+- **Une caméra réglée comme un vrai appareil photo.** Quatre boutons dans l'inspecteur d'une caméra : Jeu, Portrait, Paysage et Cinéma. L'exposition se fait toute seule, de jour comme de nuit. Qui veut aller plus loin règle ouverture, pose, sensibilité, focale, capteur et mise au point ; le flou a la taille et la forme que donnerait l'objectif, premier plan compris, et ce qui bouge file selon le temps de pose. Le jeu garde une image nette tant que rien n'est demandé.
+- **« Fais un portrait d'Alice à 85 mm f/1,8 au coucher du soleil ».** `photo_capture` et `photo_save` cadrent le sujet, choisissent l'heure et rendent la photo avec ses réglages, sans rien changer dans la scène. `photo_camera` règle la caméra du jeu.
+- **Zones sombres éclaircies** (`shadow_lift` de `PhotoCamera`) : l'intérieur d'une voiture reste lisible en plein soleil, sans délaver le dehors.
+- **Option « Image nette »** dans les écrans d'accessibilité : elle coupe le flou, les défauts d'objectif et le bruit, quel que soit le choix du créateur.
+- **Une seule échelle de lumière (phase 186).** Dans un projet neuf, le soleil, le ciel, les lampes et les écrans se mesurent dans la même unité : une ampoule de 800 lumens éclaire comme une vraie à côté d'une fenêtre en plein jour. Les projets existants gardent leur allure ; le réglage tient dans `render.toml` (`light_scale`), ou dans les réglages de rendu d'une scène.
+- **Un luxmètre.** « Donne-moi les lux sur la table » : outil `light_measure`, panneau **Affichage > Luxmètre** de l'éditeur, `light.measure` en Luau. Il donne la lumière reçue, la part directe, celle des rebonds, et la luminance vue de la caméra.
+- **Moins de grain dans les pièces éclairées par une fenêtre.** En qualité ultra, la lumière retient d'où vient le jour (la fenêtre, la tache de soleil au sol) et vise par là. Les murs portent moins de nuages, et la luminosité moyenne est plus juste. Se coupe avec `path_guided`.
+- **Un œil qui s'habitue.** À la vraie échelle, l'exposition automatique passe d'une rue au soleil à une chambre éclairée par une lampe ; elle met plus longtemps à s'habituer au noir.
+- **Lampes choisies en watts** : `watts` de `light_add` (ampoule LED). Une lampe neuve d'un projet à la vraie échelle donne ses vrais lumens.
+- **Météo `cloudless`** : un ciel sans aucun nuage. `clear` en garde 15 %.
+- **Tous les effets d'affichage coupés d'un seul réglage** (`display_effects: false`), pour comparer une image à une photo.
+- **Pièce de référence, jour et nuit** : trois scènes dans `scenes/lumiere/`, comparées à une pièce calculée par un autre logiciel (`banc_piece`).
 - **Une pluie comme dehors.** Les gouttes ont la taille et la vitesse mesurées pour leur intensité, et le vent les penche. Le sol s'assombrit selon sa matière, l'eau rejoint les creux du décor, des ronds s'y forment, puis la route sèche par les bords et sous le passage des roues. L'eau coule sur les murs et perle sur les vitres, qui s'embuent par temps froid.
 - **« Fais pleuvoir ».** L'outil `make_it_rain`, ou les boutons **Faire pleuvoir** et **Faire venir un orage** de l'inspecteur, jouent toute la scène : tonnerre au loin, vent qui se lève, pluie, éclaircie, route qui sèche. Rien à régler.
 - **Des voitures sur l'eau.** Hauteur d'eau, sculptures et pression décident ensemble de l'adhérence de chaque roue. Les roues lèvent des gerbes et de la brume, et les essuie-glaces, automatiques par défaut, nettoient vraiment le pare-brise.
@@ -77,6 +109,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.
+- **Les corps du catalogue suivent mieux leurs os** : les flancs ne partent plus avec les bras, ni les cuisses avec le bassin.
 - **Une ville vivante demande environ un quart de temps de calcul en moins au serveur.** Piétons, circulation et envoi aux joueurs ne refont plus le travail qui ne change rien. Le résultat est identique.
 - **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
 - **Cent voitures réalistes se calculent plus de trois fois plus vite**, même avec tous les cœurs du processeur : 0,12 ms par tick au lieu de 0,41 sur un Ryzen 7 9800X3D. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne coûte presque plus rien.
@@ -93,6 +127,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.
+- **Le brouillard revient au sol.** Depuis l'air des montagnes, brume et brouillard ne cachaient plus rien de ce que l'on voit en regardant vers le bas : une forêt à 400 m restait nette par temps de brouillard.
+- **Grandes régions.** Le terrain d'une région de 4 km² demandait à la carte graphique un tampon de lumière deux fois trop grand, et l'image échouait. Les plus grands champs de distance grossissent maintenant pour tenir dans ce que la carte accepte. En debug, sa première image demande 1 min 30 au lieu de plus de 9 minutes.
+- **Décollage d'un vaisseau en ligne.** À l'écran du pilote, la navette sautait parfois d'un mètre puis revenait au sol avant de partir : sa trajectoire était prolongée avant l'heure du départ.
+- **La pluie assombrit vraiment le jour.** À l'échelle réelle de lumière, un ciel de pluie laissait passer presque la moitié du soleil ; il en laisse 16 %, comme mesuré.
+- **Le personnage par défaut ne saute plus de trois centimètres à chaque boucle** de marche ou de recul : la première image du clip gardait la hauteur du bassin du clip précédent.
 - **Des foules qui se laissent passer.** Une personne arrêtée au milieu d'une rue s'écarte dès qu'elle voit arriver quelqu'un de bloqué, et ses voisins avec elle. Sur mille piétons qui se croisent et restent à leur arrivée, tous arrivent, avec 4 longs blocages en moyenne au lieu de 126.
 - En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
 - **Un ralenti fluide sur une machine lente.** Au ralenti extrême, l'image restait figée d'un pas du jeu à l'autre quand les pas étaient longs à calculer.

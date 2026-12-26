@@ -262,6 +262,19 @@ struct Around {
     above: Option<Above>,
 }
 
+/// `p`, ou le milieu de l'étendue d'eau qui le recouvre, juste au-dessus : sous l'eau, une sonde
+/// ne verrait que le fond ; du milieu, elle voit toutes les rives.
+fn above_water(p: Vec3, water: &[WaterSurface]) -> Vec3 {
+    water
+        .iter()
+        .filter(|w| w.flowing.is_none())
+        .find(|w| {
+            let d = (p.xz() - w.center.xz()).abs() * 2.0;
+            d.x < w.size.x && d.y < w.size.y && p.y < w.center.y + 2.0
+        })
+        .map_or(p, |w| w.center + Vec3::Y * 2.0)
+}
+
 impl Renderer3d {
     /// Ce qui entoure `p` : objets dont la boîte le contient, première surface au-dessus.
     fn around(&self, instances: &[ModelInstance], p: Vec3) -> Around {
@@ -672,11 +685,13 @@ impl Renderer3d {
                 self.env = Some(EnvCube::new(device, size));
                 self.groups_dirty = true;
             }
-            let wanted = frame
-                .reflection_probe
-                .map_or(Vec3::new(center.x, min.y + PROBE_HEIGHT, center.z), |p| {
-                    p.position
-                });
+            let wanted = frame.reflection_probe.map_or_else(
+                || {
+                    let low = Vec3::new(center.x, min.y + PROBE_HEIGHT, center.z);
+                    above_water(low, frame.water)
+                },
+                |p| p.position,
+            );
             // Phase 121 : une sonde placée d'office sort des objets et du sol ; elle ne bouge que
             // si la scène change de place ou si un objet ou le terrain vient sur elle.
             let kept = self
@@ -842,6 +857,10 @@ impl Renderer3d {
             let mut sig = Signature::default();
             for &i in &lists[v].0 {
                 let instance = order[i as usize];
+                // Un voile ne fait pas d'ombre : elle se garde quand il bouge.
+                if (instance.material.as_ref()).is_some_and(MaterialOverride::is_veil) {
+                    continue;
+                }
                 let model = models.get(instance.model.0 as usize);
                 let animated =
                     instance.morph_weights.is_some() || model.is_some_and(|m| m.is_animated());

@@ -37,6 +37,34 @@ public struct RECT { public int Left, Top, Right, Bottom; }
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 '@
 [void][SeBench.Win]::SetProcessDPIAware()
+# Fenêtre visible du jeu (classe « Window Class » de winit). `MainWindowHandle` donne parfois une
+# fenêtre cachée du même processus : la vidéo était alors vide.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class SeWindow {
+    delegate bool Each(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder name, int size);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    public static IntPtr Of(uint pid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner != pid || !IsWindowVisible(h)) return true;
+            var name = new StringBuilder(200);
+            GetClassName(h, name, 200);
+            if (name.ToString() != "Window Class") return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
 
 $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
 $encoders = & $ffmpeg -hide_banner -encoders 2>$null | Out-String
@@ -62,8 +90,8 @@ try {
         Start-Sleep -Milliseconds 250
         $proc.Refresh()
         if ($proc.HasExited) { throw "la démo s'est arrêtée avant d'ouvrir sa fenêtre (code $($proc.ExitCode))" }
-    } while ($proc.MainWindowHandle -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline)
-    $h = $proc.MainWindowHandle
+        $h = [SeWindow]::Of($proc.Id)
+    } while ($h -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline)
     if ($h -eq [IntPtr]::Zero) { throw "aucune fenêtre après $WindowTimeout s" }
     if ($Size) {
         # Fenêtre restaurée (pas maximisée) puis redimensionnée pour que sa zone de rendu

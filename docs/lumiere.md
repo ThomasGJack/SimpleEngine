@@ -7,6 +7,42 @@ SimpleEngine calcule chaque image de deux façons :
 
 La référence dit ce que la lumière doit donner. Un outil compare les deux et montre où le temps réel se trompe (phase 149). La phase 121 a corrigé les défauts trouvés ; ils sont listés plus bas avec ce qu'il en reste.
 
+## Une seule échelle de lumière (phase 186)
+
+À la vraie échelle, une unité du rendu vaut 100 cd/m² pour le soleil, le ciel, les lampes et les surfaces lumineuses. Le réglage est `light_scale` : `"real"` ou `"classic"`, dans `render.toml` pour tout le projet, ou dans les `RenderSettings` d'une scène, qui passent avant. Les projets neufs sont à la vraie échelle.
+
+Limite : la nuit, dehors, la lune et le ciel gardent une lumière de jeu, plus forte que la vraie.
+
+### Mesurer la lumière d'un point
+
+| Où | Comment |
+|---|---|
+| Éditeur | **Affichage > Luxmètre**, puis un clic dans la vue 3D |
+| MCP | `light_measure` avec `id` (dessus d'un objet) ou `at` et `normal` |
+| Luau | `light.measure(nom, position)`, puis `light.read(nom)` un peu plus tard |
+
+La réponse donne `lux`, `direct_lux`, `bounce_lux`, l'incertitude, la luminance vue de la caméra et un repère courant. Le calcul demande une carte avec ray tracing ; il ne coûte rien quand personne ne mesure.
+
+### La pièce de référence
+
+`piece_reference_jour`, `piece_reference_nuit` et `piece_reference_nuit_deux_lampes` reprennent une pièce calculée par un autre logiciel ([fiche](references-calculees/docs/11_lumiere.md)). Le banc : `cargo run --release -p client --example banc_piece`.
+
+Mesuré le 26 décembre 2026 (rendu logiciel du conteneur, mêmes calculs que sur une carte) :
+
+| Essai | Attendu | Mesuré |
+|---|---|---|
+| Lumière directe aux 37 points, jour | géométrie, 1 % | 0,5 % au pire |
+| Lumière directe aux 37 points, nuit | géométrie, 1 % (0,03 lux sous 1 lux) | 0,8 % au pire, 0,007 lux sous 1 lux |
+| Feuille sur la table, jour | 1 756 lux, 429 cd/m² | 1 775 lux, 433 cd/m² |
+| Feuille, nuit, une lampe puis deux | 189,7 puis 211,7 lux | 190,2 puis 212,2 lux |
+| Part reçue après 1, 2, 4 et 8 rebonds, jour | 38, 65, 87 et 98 % | 38,4, 64,5, 86,8 et 97,9 % |
+| Bords de la tache de soleil | 0,78 et −0,15 m (sur le tapis) | 0,775 et −0,150 m |
+| 576 zones en « ultra » 1080p, jour | 5 % en médiane, 10 % au pire | 0,9 et 5,3 % |
+| 576 zones en « ultra » 1080p, nuit | 5 % en médiane, 10 % au pire | 1,3 et 3,7 % |
+| Image entière, nuit, face à la photo | FLIP de 0,05 | 0,045 |
+
+La lumière directe se juge avec 16 millions de tirages par point (`--most 1048576`) : à un million, un coin de ciel aperçu entre le dossier et l'assise d'une chaise donnait encore 4 % d'erreur.
+
 ## Comparer une scène
 
 Il faut un GPU avec ray tracing matériel (`get_render_capabilities` le dit).

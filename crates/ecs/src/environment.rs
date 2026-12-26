@@ -26,17 +26,20 @@ pub enum Weather {
     Fog,
     /// Neige (s'accumule au sol et sur la végétation).
     Snow,
+    /// Phase 186 : ciel sans un seul nuage ([`Self::Clear`] en garde quelques-uns).
+    Cloudless,
 }
 
 impl Weather {
     /// Toutes les météos, dans l'ordre.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Clear,
         Self::Cloudy,
         Self::Rain,
         Self::Storm,
         Self::Fog,
         Self::Snow,
+        Self::Cloudless,
     ];
 
     /// Nom dans les fichiers et les outils (`"clear"`, `"rain"`…).
@@ -49,6 +52,7 @@ impl Weather {
             Self::Storm => "storm",
             Self::Fog => "fog",
             Self::Snow => "snow",
+            Self::Cloudless => "cloudless",
         }
     }
 
@@ -72,6 +76,7 @@ impl Weather {
     #[must_use]
     pub fn cloud_cover(self) -> f32 {
         match self {
+            Self::Cloudless => 0.0,
             Self::Clear => 0.15,
             Self::Cloudy => 0.7,
             Self::Rain => 0.9,
@@ -85,7 +90,7 @@ impl Weather {
     #[must_use]
     pub fn fog_density(self) -> f32 {
         match self {
-            Self::Clear => 0.0004,
+            Self::Clear | Self::Cloudless => 0.0004,
             Self::Cloudy => 0.0008,
             Self::Rain => 0.003,
             Self::Storm => 0.005,

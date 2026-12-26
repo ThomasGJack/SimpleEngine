@@ -87,10 +87,10 @@ const CLOTH: ApiSpec = api(
     "cloth",
     &[(
         "args",
-        "{id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}",
+        "{id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, fabric: string?, density: number?, stretch: number?, bend: number?, colors: {{number}}?}",
     )],
     "EntityId",
-    "Crée ou modifie un tissu dans le vent : \"side\" (drapeau), \"top\" (rideau) ou \"corners\" (voile).",
+    "Crée ou modifie un tissu dans le vent : \"side\" (drapeau), \"top\" (rideau) ou \"corners\" (voile) ; fabric : jersey, toile, polyester, laine, cuir ou soie.",
     "local drapeau = wind.cloth({ position = { 0, 6, 0 }, size = { 1.8, 1.2 }, colors = { { 0, 0.1, 0.5 }, { 1, 1, 1 }, { 0.8, 0, 0.05 } } })\nlog.info(\"drapeau\", drapeau)",
 );
 

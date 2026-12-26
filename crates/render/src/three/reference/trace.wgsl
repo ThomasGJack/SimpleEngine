@@ -35,8 +35,13 @@ struct Params {
     prev_view_proj: mat4x4<f32>,
     prev_camera: vec4<f32>,
     // x : 1 si des objets bougent (`tlas_moving` n'est pas vide) ; y : 1 si `cs_surface` s'occupe des
-    // pixels qui ne sont pas éclairés à cette image.
+    // pixels qui ne sont pas éclairés à cette image ; z : lumière d'un blanc dessiné sans éclairage
+    // (nombre à virgule).
     rays: vec4<u32>,
+    // Phase 210 — objectif réel (`cs_trace`) : demi-largeur et demi-hauteur de l'ouverture dans le
+    // monde (vers la droite et vers le bas de l'image), axe de visée. w : distance nette, lamelles,
+    // 0. Ouverture nulle : sténopé.
+    lens: array<vec4<f32>, 3>,
     brdf_table: array<vec4<u32>, 264>,
 };
 
@@ -238,7 +243,7 @@ fn read_hit(h: RayIntersection) -> RayHit {
         return out;
     }
     out.found = true;
-    out.instance = h.instance_custom_data;
+    out.instance = h.instance_custom_data + h.geometry_index;
     out.triangle = h.primitive_index;
     out.barycentrics = h.barycentrics;
     out.t = h.t;
@@ -509,7 +514,7 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
     p.alpha = select(1.0, clamp(s.base_color.a, 0.0, 1.0), (mesh.w & 1u) != 0u && p.shading != 4u);
     p.emission = max(s.emissive, vec3<f32>(0.0));
     if p.shading == 5u {
-        p.emission += max(s.base_color.rgb, vec3<f32>(0.0));
+        p.emission = (p.emission + max(s.base_color.rgb, vec3<f32>(0.0))) * bitcast<f32>(params.rays.z);
         p.base = vec3<f32>(0.0);
     } else {
         var snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
@@ -662,11 +667,18 @@ fn specular_choice(m: BrdfView) -> f32 {
     return clamp(s / max(s + d, 1e-6), 0.05, 1.0);
 }
 
+// Vrai pendant l'éclairage direct d'un luxmètre (`cs_meter`) : la surface renvoie toute la lumière
+// reçue, la même dans toutes les directions.
+var<private> sensing: bool;
+
 // Densité (par stéradian) du tirage de `l` par le matériau.
 fn material_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
     let n_dot_l = dot(n, l);
     if n_dot_l <= 0.0 {
         return 0.0;
+    }
+    if sensing {
+        return n_dot_l / PI;
     }
     let h = normalize(v + l);
     let c = cross(n, h);
@@ -679,10 +691,55 @@ fn material_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
     return ps * spec + (1.0 - ps) * n_dot_l / PI;
 }
 
+// Phase 186 — d'où vient la lumière : de loin, une fenêtre est petite et un rebond tiré selon le seul
+// matériau la manque presque toujours. Des cases du cache retiennent la direction moyenne de la
+// lumière trouvée, celle du ciel et celle des surfaces éclairées à part ; une partie des rebonds
+// part autour d'elles (loi de von Mises et Fisher). La densité du tirage compte les deux façons de
+// viser : la moyenne reste exacte.
+struct Lobe {
+    axis: vec3<f32>,
+    // Resserrement autour de l'axe ; part des rebonds tirés ainsi (0 : direction inconnue).
+    tight: f32,
+    part: f32,
+};
+const LOBES: u32 = 2u;
+var<private> lobes: array<Lobe, LOBES>;
+
+fn lobe_pdf(i: u32, l: vec3<f32>) -> f32 {
+    let k = lobes[i].tight;
+    return k / (2.0 * PI * (1.0 - exp(-2.0 * k))) * exp(k * (dot(lobes[i].axis, l) - 1.0));
+}
+
+fn lobe_direction(i: u32, u: vec2<f32>) -> vec3<f32> {
+    let k = lobes[i].tight;
+    let z = clamp(1.0 + log(u.x + (1.0 - u.x) * exp(-2.0 * k)) / k, -1.0, 1.0);
+    let r = sqrt(max(1.0 - z * z, 0.0));
+    let phi = 2.0 * PI * u.y;
+    return normalize(basis(lobes[i].axis) * vec3<f32>(r * cos(phi), r * sin(phi), z));
+}
+
+// Densité du rebond suivant, toutes façons de viser comprises.
+fn next_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
+    var pdf = material_pdf(m, n, v, l);
+    let left = 1.0 - lobes[0].part - lobes[1].part;
+    if left < 1.0 {
+        pdf *= left;
+        for (var i = 0u; i < LOBES; i++) {
+            if lobes[i].part > 0.0 {
+                pdf += lobes[i].part * lobe_pdf(i, l);
+            }
+        }
+    }
+    return pdf;
+}
+
 // Réponse du matériau (cosinus compris), nulle sous la surface réelle.
 fn material_eval(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
     if dot(s.geometric, l) <= 0.0 {
         return vec3<f32>(0.0);
+    }
+    if sensing {
+        return vec3<f32>(max(dot(s.normal, l), 0.0) / PI);
     }
     let parts = brdf_eval(m, s.normal, v, l);
     return parts.diffuse + parts.specular;
@@ -976,7 +1033,7 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
         return out;
     }
     let pdf = emitter_pdf(index, e.area, d2, cos_light, origin, s.geometric);
-    out.light = f / (pdf + material_pdf(m, s.normal, v, l));
+    out.light = f / (pdf + next_pdf(m, s.normal, v, l));
     out.dir = l;
     out.dist = dist;
     // Un objet fermé se cache lui-même : ses faces vues de dos sont presque toujours à l'ombre,
@@ -1093,12 +1150,12 @@ fn cache_find(place: vec2<u32>, create: bool) -> u32 {
 
 // Moyenne d'une case (rgb) et nombre de tirages (w).
 fn cache_read(at: u32) -> vec4<f32> {
-    return vec4<f32>(
+    let light = vec3<f32>(
         bitcast<f32>(atomicLoad(&cache[at + 5u])),
         bitcast<f32>(atomicLoad(&cache[at + 6u])),
         bitcast<f32>(atomicLoad(&cache[at + 7u])),
-        bitcast<f32>(atomicLoad(&cache[at + 8u])),
     );
+    return vec4<f32>(light * daylight_scale(), bitcast<f32>(atomicLoad(&cache[at + 8u])));
 }
 
 fn cache_add(at: u32, light: vec3<f32>) {
@@ -1106,7 +1163,7 @@ fn cache_add(at: u32, light: vec3<f32>) {
         return;
     }
     // Arrondi au hasard : une lumière très faible garde sa moyenne.
-    let kept = finite_or_zero(light);
+    let kept = finite_or_zero(light) / daylight_scale();
     let v = vec3<u32>(kept * min(1.0, CACHE_BRIGHTEST / max(max(kept.r, max(kept.g, kept.b)), 1e-6)) * CACHE_SCALE + vec3<f32>(rand(), rand(), rand()));
     atomicAdd(&cache[at + 1u], v.x);
     atomicAdd(&cache[at + 2u], v.y);
@@ -1116,6 +1173,79 @@ fn cache_add(at: u32, light: vec3<f32>) {
 
 // Vrai dans `cs_light` quand le cache sert.
 var<private> cached: bool;
+// Vrai si les rebonds sont tirés vers la lumière déjà trouvée.
+var<private> aiming: bool;
+
+// Rugosité à partir de laquelle un rebond peut viser ainsi : un reflet net sait déjà où il va.
+const LOBE_ROUGHNESS: f32 = 0.15;
+// Rebonds qui visent : les suivants comptent peu et s'arrêtent dans le cache.
+const LOBE_BOUNCES: u32 = 2u;
+// Côté d'une case de directions, en cases ordinaires.
+const LOBE_CELL: f32 = 16.0;
+// Poids d'un dépôt de lumière 1, et le plus grand : la somme tient sur 32 bits.
+const LOBE_WEIGHT: f32 = 256.0;
+const LOBE_HEAVIEST: f32 = 64.0;
+// Poids à partir duquel une direction est connue.
+const LOBE_KNOWN: f32 = 64.0;
+// Lumière trop étalée pour être visée : le tirage du matériau fait aussi bien.
+const LOBE_LOOSE: f32 = 2.0;
+const LOBE_TIGHTEST: f32 = 200.0;
+// Part des rebonds tirés vers le ciel, et vers les surfaces éclairées.
+const LOBE_PARTS: vec2<f32> = vec2<f32>(0.3, 0.3);
+
+// Direction moyenne connue près de `s` (sorte `i`) ; la case voisine est lue parfois : les bords
+// disparaissent.
+fn lobe_find(s: Point, i: u32) -> Lobe {
+    var lobe: Lobe;
+    let size = cache_size(s.position) * LOBE_CELL;
+    let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
+    let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
+    let at = cache_find(cache_place(near, s.geometric, size, 2u + i), false);
+    if at == CACHE_NONE || bitcast<f32>(atomicLoad(&cache[at + 8u])) < LOBE_KNOWN {
+        return lobe;
+    }
+    let mean = 2.0 * vec3<f32>(
+        bitcast<f32>(atomicLoad(&cache[at + 5u])),
+        bitcast<f32>(atomicLoad(&cache[at + 6u])),
+        bitcast<f32>(atomicLoad(&cache[at + 7u])),
+    ) - 1.0;
+    let r = min(length(mean), 0.999);
+    let tight = min(r * (3.0 - r * r) / (1.0 - r * r), LOBE_TIGHTEST);
+    if tight < LOBE_LOOSE {
+        return lobe;
+    }
+    lobe.axis = mean / max(length(mean), 1e-6);
+    lobe.tight = tight;
+    lobe.part = LOBE_PARTS[i];
+    return lobe;
+}
+
+// Rebond dont la lumière dira d'où elle vient. Poids : lumière revenue, une fois la direction tirée.
+struct Aimed {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    dir: vec3<f32>,
+    gain: vec3<f32>,
+};
+
+fn lobe_add(a: Aimed, i: u32, light: vec3<f32>) {
+    // Au carré : ce qui fait le grain, ce sont les tirages rares et très clairs.
+    let back = luminance(finite_or_zero(a.gain * light)) / daylight_scale();
+    let weight = min(back * back * LOBE_WEIGHT, LOBE_HEAVIEST);
+    let units = u32(max(weight, 0.0) + rand());
+    if units == 0u {
+        return;
+    }
+    let at = cache_find(cache_place(a.position, a.normal, cache_size(a.position) * LOBE_CELL, 2u + i), true);
+    if at == CACHE_NONE || atomicLoad(&cache[at + 4u]) >= CACHE_FULL * 16u {
+        return;
+    }
+    let v = vec3<u32>((a.dir * 0.5 + 0.5) * CACHE_SCALE * f32(units) + 0.5);
+    atomicAdd(&cache[at + 1u], v.x);
+    atomicAdd(&cache[at + 2u], v.y);
+    atomicAdd(&cache[at + 3u], v.z);
+    atomicAdd(&cache[at + 4u], units);
+}
 
 // Points du chemin dont la lumière est à déposer dans le cache.
 struct Deposit {
@@ -1149,17 +1279,23 @@ var<private> found: Found;
 
 // --- Chemin -------------------------------------------------------------------------------
 
+// Départ d'un chemin ailleurs qu'à la caméra (`cs_meter`) : rebonds déjà comptés, densité du tirage
+// de sa direction et surface d'où il part.
+var<private> start_bounce: u32;
+var<private> start_pdf: f32;
+var<private> start_normal: vec3<f32>;
+
 fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var origin = origin_in;
     var dir = dir_in;
     var through = vec3<f32>(1.0);
     var radiance = vec3<f32>(0.0);
     // Densité du dernier tirage ; 0 : direction imposée (caméra, verre), sans autre tirage.
-    var last_pdf = 0.0;
+    var last_pdf = start_pdf;
     // Position d'où part la direction tirée (les traversées d'alpha ne la changent pas).
     var from_point = origin;
-    var from_normal = vec3<f32>(0.0);
-    var bounce = 0u;
+    var from_normal = start_normal;
+    var bounce = start_bounce;
     var crossings = 0u;
     // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
     var floor_roughness = 0.0;
@@ -1174,6 +1310,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var answered = false;
     var answer = vec3<f32>(0.0);
     // Lumière du chemin en arrivant au premier rebond, et ce qu'il en revient à la caméra.
+    var aimed: Aimed;
+    // 1 : un rebond attend de savoir s'il finit dans le ciel ; 2 : il a touché une surface.
+    var aim_state = 0u;
+    var aim_through = vec3<f32>(1.0);
+    var aim_before = vec3<f32>(0.0);
     var bounce_before = vec3<f32>(0.0);
     var bounce_through = vec3<f32>(1.0);
     var awaiting = false;
@@ -1194,6 +1335,10 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 leaving = first.glass && hit.found;
             }
             if !hit.found {
+                if aim_state == 1u {
+                    lobe_add(aimed, 0u, sky(dir));
+                    aim_state = 0u;
+                }
                 if REUSE && awaiting {
                     found.usable = true;
                     found.sample.sky = true;
@@ -1246,6 +1391,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
             }
             let is_first = !first.seen;
+            if aim_state == 1u && s.shading != 4u {
+                aim_state = 2u;
+                aim_through = through;
+                aim_before = radiance;
+            }
             if is_first {
                 first.seen = true;
                 first.glass = s.shading == 4u;
@@ -1384,9 +1534,16 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     let at = cache_find(cache_place(near, s.geometric, size, 0u), false);
                     if at != CACHE_NONE {
                         let known = cache_read(at);
-                        if known.w >= CACHE_ENOUGH && rand() >= CACHE_REFRESH {
-                            radiance += gain * known.rgb;
-                            break;
+                        if known.w >= CACHE_ENOUGH {
+                            // Le chemin qui continue tient la case à jour, sans ramener son grain.
+                            if !answered {
+                                answered = true;
+                                answer = radiance + gain * known.rgb;
+                            }
+                            if rand() >= CACHE_REFRESH {
+                                radiance += gain * known.rgb;
+                                break;
+                            }
                         }
                     }
                 }
@@ -1412,9 +1569,21 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             let mirrored = through_mirror;
             through_mirror = is_first && m.roughness < 0.15;
+            lobes[0].part = 0.0;
+            lobes[1].part = 0.0;
+            let aims = aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5;
+            if aims {
+                lobes[0] = lobe_find(s, 0u);
+                lobes[1] = lobe_find(s, 1u);
+            }
             splitting = split_here;
             radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
             splitting = false;
+            if aim_state == 2u {
+                // Lumière que la surface touchée renvoie du premier coup.
+                lobe_add(aimed, 1u, (radiance - aim_before) / max(aim_through, vec3<f32>(1e-6)));
+                aim_state = 0u;
+            }
             if cached && mirrored && s.shading != 4u && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
                 // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien
                 // d'autre ne visite : leurs cases fines ne se remplissent jamais. Des cases larges ne
@@ -1464,9 +1633,13 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
 
             // Direction suivante, tirée selon le matériau.
             var l: vec3<f32>;
-            let reflected = spread2(DRAW_LOBE, 0u).x < specular_choice(m);
+            let choice = spread2(DRAW_LOBE, 0u);
+            let reflected = choice.x < specular_choice(m) && choice.y >= lobes[0].part + lobes[1].part;
             let aim = spread2(DRAW_DIRECTION, 0u);
-            if reflected {
+            if choice.y < lobes[0].part + lobes[1].part {
+                l = lobe_direction(select(1u, 0u, choice.y < lobes[0].part), aim);
+                floor_roughness = CAUSTIC_ROUGHNESS;
+            } else if reflected {
                 l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness, aim));
             } else {
                 l = cosine_direction(s.normal, aim);
@@ -1475,7 +1648,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             if m.roughness >= CAUSTIC_ROUGHNESS {
                 floor_roughness = CAUSTIC_ROUGHNESS;
             }
-            let pdf = material_pdf(m, s.normal, v, l);
+            let pdf = next_pdf(m, s.normal, v, l);
             if pdf <= 0.0 {
                 break;
             }
@@ -1493,7 +1666,12 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     found.pdf = pdf;
                 }
             }
-            through *= material_eval(m, s, v, l) / pdf;
+            let gain = material_eval(m, s, v, l) / pdf;
+            if aims {
+                aimed = Aimed(s.position, s.geometric, l, gain);
+                aim_state = 1u;
+            }
+            through *= gain;
             let strongest = max(through.r, max(through.g, through.b));
             if strongest <= 0.0 {
                 break;
@@ -1530,12 +1708,13 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         through = mirror_through;
         last_pdf = 0.0;
         floor_roughness = 0.0;
-        bounce = 0u;
+        bounce = start_bounce;
         crossings = 1u;
         through_mirror = true;
         awaiting = false;
         deposit_count = 0u;
         answered = false;
+        aim_state = 0u;
         // Tirages sans lien avec ceux de l'autre chemin.
         spread_seed = hash_u(spread_seed);
         spread_bounce = 0u;
@@ -1558,6 +1737,23 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     return radiance;
 }
 
+// Point au hasard d'un diaphragme de surface π, le même que `iris` (`post/lens.wgsl`).
+fn lens_point(blades: f32) -> vec2<f32> {
+    let angle = rand() * 6.2831853;
+    let r = sqrt(rand());
+    if blades < 2.5 {
+        return vec2<f32>(cos(angle), sin(angle)) * r;
+    }
+    // Un triangle du polygone, puis un point dans ce triangle.
+    let half_side = PI / blades;
+    let apothem = sqrt(half_side / tan(half_side));
+    let side = floor(angle / (2.0 * half_side));
+    let along = (2.0 * rand() - 1.0) * tan(half_side);
+    let middle = (2.0 * side + 1.0) * half_side - 0.2;
+    let axis = vec2<f32>(cos(middle), sin(middle));
+    return apothem * r * (axis + along * vec2<f32>(-axis.y, axis.x));
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= params.size.x || id.y >= params.size.y {
@@ -1570,14 +1766,23 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
         seed = hash_u(id.x + hash_u(id.y + hash_u(done + i)));
         let uv = (vec2<f32>(id.xy) + vec2<f32>(rand(), rand())) / vec2<f32>(params.size.xy);
         let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
-        let dir = normalize(far.xyz / far.w - params.camera.xyz);
-        var c = path(params.camera.xyz, dir);
+        var dir = normalize(far.xyz / far.w - params.camera.xyz);
+        var eye = params.camera.xyz;
+        if params.lens[0].w > 0.0 {
+            // Tous les rayons d'un pixel se croisent sur le plan net.
+            let sharp = dir * (params.lens[0].w / dot(dir, params.lens[2].xyz));
+            let p = lens_point(params.lens[1].w);
+            let start = params.lens[0].xyz * p.x + params.lens[1].xyz * p.y;
+            dir = normalize(sharp - start);
+            eye += start;
+        }
+        var c = path(eye, dir);
         // Un nombre invalide ne doit pas contaminer la moyenne.
         if !(dot(c, c) < 1e30) {
             c = vec3<f32>(0.0);
         }
         if params.camera.w > 0.0 {
-            c *= min(1.0, params.camera.w / max(max(c.r, max(c.g, c.b)), 1e-6));
+            c *= min(1.0, params.camera.w * daylight_scale() / max(max(c.r, max(c.g, c.b)), 1e-6));
         }
         total += c;
     }
@@ -1590,6 +1795,72 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(accum_out, vec2<i32>(id.xy), vec4<f32>(mean, 1.0));
 }
 
+// Phase 186 — luxmètre et luminancemètre. `accum_in` : une colonne par mesure, lignes :
+// position et sorte (0 : lumière reçue, 1 : lumière renvoyée vers l'œil, 2 et 3 : place et normale
+// de ce que l'œil voit dans cette direction), normale, œil.
+// Chaque mesure remplit un carré de `METER_TILE` texels, tous indépendants : leur dispersion donne
+// l'incertitude. Lumière reçue : éclairement / π.
+const METER_TILE: u32 = 32u;
+const METER_ROW: u32 = 64u;
+
+// Lumière reçue en `at` par une surface de normale `n`, divisée par π.
+fn light_received(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var s: Point;
+    s.position = at;
+    s.normal = n;
+    s.geometric = n;
+    let m = brdf_view(vec3<f32>(1.0), 0.0, 1.0, 1.0);
+    sensing = true;
+    var sum = direct_ideal(s, n, m) + direct_emitters(s, n, m);
+    sensing = false;
+    let l = cosine_direction(n, vec2<f32>(rand(), rand()));
+    start_bounce = 1u;
+    start_pdf = max(dot(n, l), 1e-6) / PI;
+    start_normal = n;
+    sum += path(leave(at, n), l);
+    return sum;
+}
+
+// Ce que voit `eye` vers `toward` : place par rapport à `eye`, ou normale. 0 : rien.
+fn aimed(eye: vec3<f32>, toward: vec3<f32>, normal: bool) -> vec3<f32> {
+    let dir = normalize(toward - eye);
+    let hit = trace_ray(eye, dir, FAR, MASK_OPAQUE);
+    if !hit.found {
+        return vec3<f32>(0.0);
+    }
+    let s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
+    return select(s.position - eye, s.geometric, normal);
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_meter(@builtin(global_invocation_id) id: vec3<u32>) {
+    let tile = id.xy / METER_TILE;
+    let index = tile.y * METER_ROW + tile.x;
+    if index >= textureDimensions(accum_in).x || tile.x >= METER_ROW {
+        return;
+    }
+    let at = textureLoad(accum_in, vec2<u32>(index, 0u), 0);
+    let facing = textureLoad(accum_in, vec2<u32>(index, 1u), 0);
+    let eye = textureLoad(accum_in, vec2<u32>(index, 2u), 0).xyz;
+    var total = vec3<f32>(0.0);
+    let count = max(params.size.w, 1u);
+    for (var i = 0u; i < count; i++) {
+        seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
+        var c: vec3<f32>;
+        if at.w > 1.5 {
+            c = aimed(eye, at.xyz, at.w > 2.5);
+        } else if at.w > 0.5 {
+            start_bounce = 0u;
+            start_pdf = 0.0;
+            c = path(eye, normalize(at.xyz - eye));
+        } else {
+            c = light_received(at.xyz, facing.xyz);
+        }
+        total += finite_or_zero(c);
+    }
+    textureStore(accum_out, id.xy, vec4<f32>(total / f32(count), 1.0));
+}
+
 fn finite_or_zero(c: vec3<f32>) -> vec3<f32> {
     return select(vec3<f32>(0.0), c, dot(c, c) < 1e30);
 }
@@ -1600,7 +1871,13 @@ fn bounded(c: vec3<f32>) -> vec3<f32> {
     if params.camera.w <= 0.0 {
         return f;
     }
-    return f * min(1.0, params.camera.w / max(max(f.r, max(f.g, f.b)), 1e-6));
+    return f * min(1.0, params.camera.w * daylight_scale() / max(max(f.r, max(f.g, f.b)), 1e-6));
+}
+
+// Phase 186 : force du jour dans l'unité de la scène. Les plafonds et les nombres à 16 bits, prévus
+// pour un jour ordinaire, sont comptés dans cette unité (1 : échelle d'origine, ou nuit).
+fn daylight_scale() -> f32 {
+    return max(bitcast<f32>(params.rays.z), 1.0);
 }
 
 fn octahedral(n: vec3<f32>) -> u32 {
@@ -1786,6 +2063,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     surface_only = !lit;
     sight = select(MASK_ALL, MASK_TRANSPARENT, is_sky(id));
     cached = params.cache.x > 0.5;
+    aiming = cached && params.cache.x > 1.5;
     reusing = REUSE && params.prev_camera.w > 0.5;
     let fresh = reusing && is_fresh(id);
     let count = max(params.size.w, 1u);
@@ -1854,8 +2132,11 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
     let approximate = !center.glass && (instances[center.instance].mesh.w & 36u) != 0u;
     let mean_distance = select(0.0, reach.x / max(reach.y, reach.x * 1e-3), reach.x > 0.0);
-    textureStore(diffuse_out, p, vec4<f32>(diffuse / same, select(-1.0, moments.x / same, lit)));
-    textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
+    // Rangé dans l'unité du jour ; `fs_compose` défait la division.
+    let unit = 1.0 / daylight_scale();
+    let squares = moments * unit * unit / same;
+    textureStore(diffuse_out, p, vec4<f32>(diffuse * unit / same, select(-1.0, squares.x, lit)));
+    textureStore(specular_out, p, vec4<f32>(specular * unit / same, squares.y));
     // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
     // centre (moins de 1). Négatif si le soleil atteint la surface.
     let packed = floor(min(mean_distance, 1000.0) * 64.0) + part * 0.99;

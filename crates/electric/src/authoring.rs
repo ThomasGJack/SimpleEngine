@@ -345,7 +345,9 @@ fn lumens(watts: f32, kind: BulbKind) -> f32 {
 }
 
 /// Aspect de départ d'un appareil neuf : visible et reconnaissable sans rien régler.
-fn looks(device: &Device) -> Vec<(&'static str, Value)> {
+///
+/// `real` : la scène suit la vraie échelle de lumière, la lampe donne ses vrais lumens.
+fn looks(device: &Device, real: bool) -> Vec<(&'static str, Value)> {
     let mut list = match device {
         Device::Lamp { watts, kind, .. } => {
             let light = lumens(*watts, *kind);
@@ -361,11 +363,16 @@ fn looks(device: &Device) -> Vec<(&'static str, Value)> {
                     json!({ "base_color": [0.9, 0.9, 0.88, 1.0], "roughness": 0.4,
                             "emissive": color.map(|c: f32| c * 12.0) }),
                 ),
-                // 800 lumens (une ampoule courante) donnent 8, la torche du moteur.
                 (
                     "PointLight",
-                    json!({ "color": color, "intensity": light / 100.0,
-                            "range": (light.sqrt() * 0.4).clamp(2.0, 60.0) }),
+                    if real {
+                        json!({ "color": color, "lumens": light,
+                                "range": (light.sqrt() * 0.4).clamp(2.0, 60.0) })
+                    } else {
+                        // 800 lumens (une ampoule courante) donnent 8, la torche du moteur.
+                        json!({ "color": color, "intensity": light / 100.0,
+                                "range": (light.sqrt() * 0.4).clamp(2.0, 60.0) })
+                    },
                 ),
             ];
         }
@@ -503,7 +510,7 @@ pub fn device_command(world: &mut World, request: &DeviceRequest) -> Result<Plan
         &start,
         request.position,
         components,
-        looks(&device),
+        looks(&device, se_ecs::real_light(world)),
     )?;
     Ok(plan(id, format!("{label} {id}{}", said(&device)), commands))
 }

@@ -74,6 +74,19 @@ impl TyreGround {
     }
 }
 
+/// Pannes qui s'entendent.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MotorFaults {
+    /// Cylindres qui n'allument plus : bit 0 pour le premier dans l'ordre d'allumage.
+    pub dead: u16,
+    /// Courroie d'accessoires cassée : alternateur, pompe et ventilateur se taisent.
+    pub belt: bool,
+    /// Support mort : chaque explosion cogne dans la caisse.
+    pub mount: bool,
+    /// Coups par seconde d'une dent cassée ; 0 : aucune.
+    pub chip_hz: f32,
+}
+
 /// Ce que le véhicule fait entendre. Posé à chaque pas par le jeu ; jamais enregistré.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct EngineDrive {
@@ -101,6 +114,8 @@ pub struct EngineDrive {
     pub wet: f32,
     /// Part des roues qui touchent le sol.
     pub contact: f32,
+    /// Pannes de la mécanique.
+    pub faults: MotorFaults,
     /// Demi-longueur, demi-largeur et demi-hauteur de l'habitacle (m) : dedans, le son change.
     pub cabin: glam::Vec3,
 }
@@ -123,6 +138,7 @@ impl EngineDrive {
             ground: TyreGround::Asphalt,
             wet: 0.0,
             contact: 1.0,
+            faults: MotorFaults::default(),
             cabin: glam::Vec3::new(0.8, 0.7, 1.2),
         }
     }

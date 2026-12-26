@@ -58,7 +58,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
@@ -1270,6 +1269,8 @@ struct App {
     log_seq: u64,
     console: Option<Console>,
     mcp: Option<McpRuntime>,
+    /// Luxmètre des scripts (phase 186), ouvert à la première demande.
+    meter: Option<Capturer>,
     /// Streaming d'assets depuis un serveur (`--asset-server`).
     streamer: Option<AssetStreamer>,
     /// Serveur d'assets quand le MCP est éteint (sinon il est dans `mcp`).
@@ -1445,6 +1446,7 @@ impl App {
             click: false,
             script_clicks: Vec::new(),
             options,
+            meter: None,
             engine,
             textures,
             models: SceneModels::beside_game(asset_root.clone()),
@@ -2339,6 +2341,12 @@ impl App {
                 self.ticked = Some(started.elapsed());
             }
             self.game_io.after_ticks(&mut self.engine.world);
+        }
+        if se_ecs::LightMeter::waiting(&self.engine.world) {
+            let (assets, filter) = (&self.models.asset_root, self.options.filter);
+            (self.meter)
+                .get_or_insert_with(|| Capturer::new(assets.clone(), filter))
+                .measure_light(&mut self.engine);
         }
         // Même en pause : c'est là que le joueur règle ses options.
         self.game_io.apply_volumes(&self.engine.world);
