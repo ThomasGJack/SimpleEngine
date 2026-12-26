@@ -1,23 +1,14 @@
 <p align="center"><a href="README.md">Français</a> · <b>English</b></p>
 
 <p align="center">
-  <img src="assets/branding/png/reseaux/readme_banniere_1600x400.png" alt="SimpleEngine, the game engine for everyone" width="100%">
+  <a href="https://se.simplegames.fr"><img src="docs/images/vitrine/banniere-en.jpg" alt="SimpleEngine, the game engine for everyone" width="100%"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ThomasGJack/SimpleEngine?include_prereleases&style=flat-square&color=f08a3c&label=release"></a>
-  <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
-  <a href="LICENSE"><img alt="GPL v3 license with the Free games exception" src="https://img.shields.io/badge/license-GPL%20v3%20%2B%20games%20exception-f08a3c?style=flat-square"></a>
-  <a href="https://discord.gg/WWAdCtxHwz"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865f2?style=flat-square&logo=discord&logoColor=white"></a>
-  <a href="https://m8ven.ai/mcp/thomasgjack-simpleengine-us7ekd?s=readme"><img alt="M8ven Score" src="https://m8ven.ai/badge/mcp/thomasgjack-simpleengine-us7ekd?v=9ce350637e68650927a9087cc20dd58c"></a>
-</p>
-
-<p align="center">
-  <a href="https://se.simplegames.fr"><b>Website</b></a> ·
-  <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Installer-SimpleEngine">Install</a> ·
-  <a href="https://github.com/ThomasGJack/SimpleEngine/wiki">Documentation</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
-  <a href="https://youtube.com/@JackLania">YouTube</a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img src="docs/images/vitrine/bouton-telecharger-en.png" height="44" alt="Download"></a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/wiki"><img src="docs/images/vitrine/bouton-documentation.png" height="44" alt="Documentation"></a>
+  <a href="https://se.simplegames.fr/en/"><img src="docs/images/vitrine/bouton-site-en.png" height="44" alt="Website"></a>
+  <a href="https://discord.gg/WWAdCtxHwz"><img src="docs/images/vitrine/bouton-discord.png" height="44" alt="Discord"></a>
 </p>
 
 **SimpleEngine is a free, open source 2D and 3D game engine written in Rust.** You can build a game in a visual editor, with Luau scripts, or by telling an AI assistant what you want and letting it use the same tools. It is meant for professionals, hobbyists, and people who have never opened a game engine before.
@@ -25,8 +16,10 @@
 **Your games are yours.** Sell them anywhere, and owe us nothing.
 
 <p align="center">
-  <img src="docs/wiki/images/course-desert.jpg" alt="A car race in the desert at sunset" width="100%">
-  <br><sub>A racing game made and exported with SimpleEngine, including its menu, opponents and online play.</sub>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ThomasGJack/SimpleEngine?include_prereleases&style=flat-square&color=f08a3c&label=release"></a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="LICENSE"><img alt="GPL v3 license with the Free games exception" src="https://img.shields.io/badge/license-GPL%20v3%20%2B%20games%20exception-f08a3c?style=flat-square"></a>
+  <a href="https://m8ven.ai/mcp/thomasgjack-simpleengine-us7ekd?s=readme"><img alt="M8ven Score" src="https://m8ven.ai/badge/mcp/thomasgjack-simpleengine-us7ekd?v=9ce350637e68650927a9087cc20dd58c"></a>
 </p>
 
 > [!NOTE]
@@ -39,16 +32,20 @@
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/wiki/images/course-ile.webp" alt="Eight cars at the start of a race on an island"><br><b>Start from a template.</b> 2D platformer, 3D adventure, multiplayer arena or car game: the project is playable as soon as you create it, and a <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas">built-in tutorial</a> guides beginners.</td>
-    <td width="50%" valign="top"><img src="docs/images/editeur_reflexion_ia.jpg" alt="The editor explaining a script step by step"><br><b>Work with an AI.</b> More than 700 <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/IA-et-MCP">MCP</a> tools let it build a scene, write a script, look at the result and play the game to test it. Using one is optional.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/modeles.jpg" alt="Start of a race in a mountain setting" width="100%"><br><b>Start from a template.</b> 2D platformer, 3D adventure, multiplayer arena or car game: the project is playable as soon as you create it, and a <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas">built-in tutorial</a> guides beginners.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/ia.jpg" alt="The editor explaining a script step by step" width="100%"><br><b>Work with an AI.</b> More than 700 <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/IA-et-MCP">MCP</a> tools let it build a scene, write a script, look at the result and play the game to test it. Using one is optional.</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/wiki/images/foret-sylve.jpg" alt="A forest with dense foliage"><br><b>Render large worlds.</b> Dynamic global illumination, virtualized geometry, ray tracing, weather, and generated terrain and cities. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Rendu-2D-et-3D">More about rendering</a>.</td>
-    <td valign="top"><img src="docs/images/2d_donjon.jpg" alt="A 2D dungeon lit by torches"><br><b>Make 2D games.</b> Pixel art editor, tiles, lights and shadows, or 2D characters in a 3D setting.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/lac.webp" alt="A village by a mountain lake at sunset" width="100%"><br><b>Render large worlds.</b> Dynamic global illumination, virtualized geometry, ray tracing, weather, and generated terrain and cities. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Rendu-2D-et-3D">More about rendering</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/jeux-2d.jpg" alt="A pixel art snowball fight" width="100%"><br><b>Make 2D games.</b> Pixel art editor, tiles, lights and shadows, or 2D characters in a 3D setting. Shown here: a small online game made with the engine.</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/wiki/images/destruction-mur-anime.webp" alt="A brick wall breaking, its pieces falling to the ground"><br><b>Simulate real materials.</b> Oak, steel and glass have their true weight and strength, and they float, slide, sound and break accordingly. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Physique-et-matieres">More about physics</a>.</td>
-    <td valign="top"><img src="docs/wiki/images/foule-1000.jpg" alt="A thousand different characters"><br><b>Fill your world and play online.</b> Every character has its own look and something to do. Online, the server decides everything while the client predicts and smooths. Edited scripts hot reload without disconnecting anyone. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Multijoueur">More about multiplayer</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/voiture.webp" alt="A muddy estate car driving on a dirt track" width="100%"><br><b>Drive.</b> Tyres, suspension, engine and bodywork are computed part by part. The car gets dirty, bends and breaks down. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Voitures-realistes">More about cars</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/matieres.jpg" alt="A curtain catching fire after a short circuit" width="100%"><br><b>Simulate real materials.</b> Oak, steel and glass have their true weight and strength. An overloaded wire heats up, melts and sets the curtain on fire. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Physique-et-matieres">More about physics</a>.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/en-ligne.jpg" alt="Players in a busy town" width="100%"><br><b>Play online.</b> The server decides everything while the client predicts and smooths. Edited scripts hot reload without disconnecting anyone. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Multijoueur">More about multiplayer</a>.</td>
+    <td width="50%" valign="top"><img src="docs/images/vitrine/editeur.jpg" alt="The editor with a platformer open" width="100%"><br><b>Do it all in the editor.</b> A simple mode to get started, a full mode for the rest, and Ctrl+Z everywhere. <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Editeur">Discover the editor</a>.</td>
   </tr>
 </table>
 
@@ -65,8 +62,6 @@ git clone https://github.com/ThomasGJack/SimpleEngine.git
 cd SimpleEngine
 cargo run --release -p editor
 ```
-
-<p align="center"><img src="docs/wiki/images/editeur-projet.jpg" alt="The editor with the platformer template open" width="100%"></p>
 
 The welcome screen offers the tutorial and the game templates. To hand the work to an AI assistant, see [Connecting an AI](https://github.com/ThomasGJack/SimpleEngine/wiki/Connecter-une-IA).
 
@@ -109,9 +104,20 @@ The editor, the AI and the scripts all go through the same commands, and anythin
 
 ## Roadmap
 
-Version 0.2, designed for beginners, is out. **Roadmap 3** started on December 25, 2026. Its goal: realism within a beginner's reach, in an engine that is faithful (compared with real measurements and videos, with the remaining gap written down), almost free in frames per second, and right the first time, with no tuning. It moves in waves: A, measure and share computing time; B, the foundations of realism (light, bodies, liquids, cars, walking, materials); C, what builds on them; D, nature, gestures and machines; E, a small AI that learns from the exact computation; and, at any time, help for beginners.
+The goal of the current roadmap is realism within a beginner's reach: every system is compared with real measurements, has to cost as few frames per second as possible, and must be right the first time, with no tuning. A step is only ticked once its measurable criterion is met.
 
-In progress: wave A (fidelity dashboard, a single gateway to the ECS and its measurement, variable-detail simulation, ten reference physics tests) and loading screens. None of this is in a release yet. A step is only ticked once its measurable criterion is met. The full plan is in [`ROADMAP.md`](ROADMAP.md), and new features are listed in the [changelog](CHANGELOG.md).
+<!-- avancement -->
+| Stage | Done | In progress | Next |
+|---|:-:|:-:|:-:|
+| A. Measure and share the time budget | 2 | 2 | 0 |
+| B. Foundations of realism | 3 | 4 | 0 |
+| C. Materials, weather and cars | 3 | 7 | 0 |
+| D. Nature, gestures and machines | 0 | 0 | 14 |
+| E. A small AI that lightens the work | 0 | 0 | 1 |
+| Help for beginners | 1 | 0 | 4 |
+<!-- /avancement -->
+
+"In progress" includes work that is written but still needs a measurement or a trial. Details are in [`ROADMAP.md`](ROADMAP.md) (in French), and new features in the [changelog](CHANGELOG.md).
 
 ## Contribute
 

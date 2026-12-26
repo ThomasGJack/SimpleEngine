@@ -1,6 +1,19 @@
-<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/assets/branding/png/reseaux/readme_banniere_1600x400.png" alt="SimpleEngine" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/vitrine/banniere.jpg" alt="SimpleEngine, le moteur de jeu pour tous" width="100%"></p>
 
-SimpleEngine est un moteur de jeu 2D et 3D, libre et gratuit. Ce wiki explique comment l'installer, créer un jeu, le mettre en ligne et le vendre. Choisis le parcours qui te ressemble, ou cherche une page dans le menu de droite.
+SimpleEngine est un moteur de jeu 2D et 3D, libre et gratuit. Ce wiki explique comment l'installer, créer un jeu, le mettre en ligne et le vendre. Choisis le parcours qui te ressemble, ou cherche une page dans le menu.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="#je-débute"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/vitrine/editeur.jpg" alt="L'éditeur ouvert sur un jeu de plateforme" width="100%"></a><br><a href="#je-débute"><b>Je débute</b></a><br>Installer, suivre le tutoriel, modifier un premier jeu.</td>
+    <td width="50%" valign="top"><a href="#je-veux-créer-mon-jeu"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/vitrine/modeles.jpg" alt="Départ d'une course en montagne" width="100%"></a><br><a href="#je-veux-créer-mon-jeu"><b>Je veux créer mon jeu</b></a><br>Décor, personnages, voitures, menus et son.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="#je-veux-travailler-avec-une-ia"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/vitrine/ia.jpg" alt="L'éditeur explique un script" width="100%"></a><br><a href="#je-veux-travailler-avec-une-ia"><b>Je veux travailler avec une IA</b></a><br>Brancher un assistant et lui parler.</td>
+    <td width="50%" valign="top"><a href="#je-mets-mon-jeu-en-ligne"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/vitrine/en-ligne.jpg" alt="Deux joueurs dans une ville" width="100%"></a><br><a href="#je-mets-mon-jeu-en-ligne"><b>Je mets mon jeu en ligne</b></a><br>Serveur, modération, publication et vente.</td>
+  </tr>
+</table>
+
+Tu sais déjà programmer ? Va droit aux [concepts du moteur](Concepts-du-moteur). Envie de participer ? [Voici comment aider](#je-veux-aider).
 
 ## Je débute
 
@@ -13,13 +26,6 @@ Aucune connaissance n'est demandée. En suivant ces pages dans l'ordre, tu termi
 Un mot t'échappe ? Le [glossaire](Glossaire) l'explique. Quelque chose bloque ? Vois [Ça ne marche pas](Ca-ne-marche-pas) ou demande sur [Discord](https://discord.gg/WWAdCtxHwz).
 
 ## Je veux créer mon jeu
-
-<table>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-desert.jpg" alt="Une course dans le désert"></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/studio-meuble.jpg" alt="Un studio meublé, vu de haut"></td>
-  </tr>
-</table>
 
 | Pour… | Lis |
 |---|---|
@@ -58,14 +64,7 @@ Tu peux [contribuer](Contribuer) sans écrire de code. Des [tâches faciles](htt
 
 ## Ce qui arrive
 
-La **feuille de route 3** a commencé le 25 décembre 2026. Son but : le réalisme à la portée d'un débutant. Chaque système sera comparé à des mesures et à des vidéos réelles, coûtera le moins possible en images par seconde et sera juste du premier coup, sans réglage. Elle avance par vagues :
-
-1. **A. Mesurer et partager le temps** (en cours) : tableau de fidélité, une seule porte vers l'ECS et sa mesure, simulation à détail variable, dix essais de physique de référence ;
-2. **B. Bases du réalisme** : lumière, corps, liquides, voiture, marche et matières ;
-3. **C. Ce qui s'appuie dessus**, puis **D. Nature, gestes et machines** ;
-4. **E. Petite IA**, qui apprend du calcul exact pour aller plus vite.
-
-À tout moment, des aides pour les débutants avancent à côté, à commencer par les écrans de chargement (en cours). Rien de tout cela n'est encore dans une version : le détail est dans la [feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md#feuille-de-route-3).
+Le but de la feuille de route en cours est le réalisme à la portée d'un débutant : chaque système est comparé à des mesures réelles, coûte le moins possible en images par seconde et doit être juste du premier coup, sans réglage. Ce qui est terminé, en cours et à venir est tenu à jour dans [Où on en est](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md#où-on-en-est).
 
 > [!NOTE]
 > Le projet est jeune : la version 0.2.2 date du 25 décembre 2026. Ce wiki suit la branche `main`, qui peut avoir un peu d'avance sur elle. [Installer SimpleEngine](Installer-SimpleEngine) t'aide à choisir entre les deux.

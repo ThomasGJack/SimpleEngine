@@ -8,6 +8,51 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
+## Où on en est
+
+*(Feuille de route 3. Résumé écrit par `python3 tools/roadmap/tableau.py`, à partir des cases de ce fichier et de `tools/roadmap/en-cours.toml` : ne pas le modifier à la main.)*
+
+<!-- avancement -->
+| Étape | Terminé | En cours | À venir |
+|---|:-:|:-:|:-:|
+| A. Mesurer et partager le temps | 2 | 2 | 0 |
+| B. Bases du réalisme | 3 | 4 | 0 |
+| C. Matières, météo et voitures | 3 | 7 | 0 |
+| D. Nature, gestes et machines | 0 | 0 | 14 |
+| E. Petite IA qui allège le calcul | 0 | 0 | 1 |
+| Aides pour les débutants | 1 | 0 | 4 |
+
+**En cours**
+
+| Phase | Ce qui reste |
+|---|---|
+| [176. Sable, neige et boue en volume](#--phase-176--sable-neige-et-boue-en-volume) | Passer sous 4 ms pour 200 000 grains, sur le sable, la boue et la neige. |
+| [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
+| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Alléger dix coureurs habillés, et empêcher le short de traverser le t-shirt. |
+| [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
+| [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
+
+**Codé, reste une mesure ou un essai**
+
+| Phase | Ce qui reste |
+|---|---|
+| [109. Tutoriels et aide aux débutants](#--phase-109--tutoriels-et-aide-aux-débutants) | Un débutant doit suivre le tutoriel jusqu'à un petit jeu, sans aide. |
+| [124. Image finale](#--phase-124--image-finale) | Vérifier la sortie HDR sur un vrai écran. |
+| [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
+| [147. Builds mobiles](#--phase-147--builds-mobiles) | Mesurer sur un vrai téléphone Android. iOS viendra après. |
+| [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
+| [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Confirmer le gain de vitesse de la lumière « ultra » sur la RTX 5070 Ti. |
+| [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
+| [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
+| [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
+| [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
+| [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
+| [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
+| [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
+| [211. Soleil, lune et étoiles exacts](#--phase-211--soleil-lune-et-étoiles-exacts) | Mesurer le ciel allégé sur un ordinateur portable. |
+| [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
+<!-- /avancement -->
+
 ## Règles
 
 **Règle : tout en Rust.** Une brique existante n'est reprise que si elle est en Rust, très bonne, et modifiable pour SE. Exceptions : Luau (C++, scripts), la DLL Steam et Tracy (en option). `rapier` est gardé, et modifié si une phase en a besoin.
@@ -560,7 +605,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
 
-**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). La phase 180 est faite ; le reste n'est pas encore livré.
+**En cours depuis le 25 décembre 2026.** L'avancement est en haut de ce fichier, « Où on en est ».
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 

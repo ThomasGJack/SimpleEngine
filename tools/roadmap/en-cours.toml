@@ -1,0 +1,83 @@
+# Ce qui se fait en ce moment, en mots simples. Lu par tools/roadmap/tableau.py.
+# Une phase absente d'ici est « Terminé » si ROADMAP.md la coche, « À venir » sinon.
+# etat : "cours" (on y travaille) ou "mesure" (codé, il reste une mesure ou un essai).
+
+[109]
+etat = "mesure"
+reste = "Un débutant doit suivre le tutoriel jusqu'à un petit jeu, sans aide."
+
+[124]
+etat = "mesure"
+reste = "Vérifier la sortie HDR sur un vrai écran."
+
+[129]
+etat = "mesure"
+reste = "Une écoute à l'aveugle par une personne."
+
+[147]
+etat = "mesure"
+reste = "Mesurer sur un vrai téléphone Android. iOS viendra après."
+
+[165]
+etat = "mesure"
+reste = "Un essai par une personne non voyante, au lecteur d'écran."
+
+[173]
+etat = "mesure"
+reste = "Confirmer le gain de vitesse de la lumière « ultra » sur la RTX 5070 Ti."
+
+[176]
+etat = "cours"
+reste = "Passer sous 4 ms pour 200 000 grains, sur le sable, la boue et la neige."
+
+[181]
+etat = "mesure"
+reste = "Mesurer le coût de dix et de cent corps."
+
+[184]
+etat = "mesure"
+reste = "Mesurer une scène entière sur la carte graphique."
+
+[185]
+etat = "mesure"
+reste = "Mesurer le miel, l'eau et la cascade en 1080p."
+
+[188]
+etat = "cours"
+reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
+
+[189]
+etat = "cours"
+reste = "Alléger dix coureurs habillés, et empêcher le short de traverser le t-shirt."
+
+[191]
+etat = "mesure"
+reste = "Mesurer le feu allégé, de près et par dix."
+
+[193]
+etat = "cours"
+reste = "Alléger les visages, de près et dans une foule de cinquante."
+
+[194]
+etat = "mesure"
+reste = "Mesurer le coût d'une averse complète."
+
+[195]
+etat = "cours"
+reste = "Enregistrer dix vrais objets, puis faire une écoute à l'aveugle."
+
+[204]
+etat = "mesure"
+reste = "Mesurer une vitre qui casse : moins de 2 ms."
+
+[205]
+etat = "mesure"
+reste = "Mesurer cent cordes actives et le pont de 200 m."
+
+[211]
+etat = "mesure"
+reste = "Mesurer le ciel allégé sur un ordinateur portable."
+
+[218]
+etat = "mesure"
+reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
