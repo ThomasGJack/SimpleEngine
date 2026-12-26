@@ -864,6 +864,9 @@ pub struct RayTracingSettings {
     /// Avec `path_lighting`, tire en priorité les lampes et objets lumineux qui éclairent le plus
     /// l'endroit regardé : une ville peut avoir des milliers de lampes.
     pub path_guided: bool,
+    /// Avec `path_lighting`, un seul rayon d'ombre à chaque rebond, vers la source qui y compte le
+    /// plus, au lieu d'un par sorte de source.
+    pub path_single_shadow: bool,
     /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
     /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
     /// vérifications de lumière et les captures.
@@ -897,6 +900,7 @@ impl Default for RayTracingSettings {
             path_cache: true,
             path_reuse: false,
             path_guided: true,
+            path_single_shadow: false,
             path_tracing: false,
             path_bounces: 3,
             path_max_samples: 1024,

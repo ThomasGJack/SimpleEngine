@@ -556,6 +556,7 @@ impl Renderer3d {
             cached: rts.path_cache,
             reuse: rts.path_reuse,
             guided: rts.path_guided,
+            single_shadow: rts.path_single_shadow,
             still: capture,
             steady_view_proj,
         };

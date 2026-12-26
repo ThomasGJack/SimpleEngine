@@ -404,6 +404,8 @@ overrides!(
         path_reuse: bool,
         /// Sources proches et puissantes tirées en priorité.
         path_guided: bool,
+        /// Un seul rayon d'ombre par rebond.
+        path_single_shadow: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).

@@ -215,6 +215,8 @@ pub(crate) struct TraceRequest {
     pub reuse: Option<Reuse>,
     /// Phase 151 : sources proches et puissantes tirées en priorité (`cs_light` seulement).
     pub guided: bool,
+    /// Phase 173 : un seul rayon d'ombre par rebond (`cs_light` seulement).
+    pub single_shadow: bool,
 }
 
 /// Vues nécessaires au réemploi des tirages (`reuse.wgsl`).
@@ -909,6 +911,7 @@ impl ReferenceTracer {
         }
         params.rays[0] = u32::from(tlas.any_moving);
         params.rays[1] = u32::from(surface.is_some());
+        params.rays[2] = u32::from(request.single_shadow);
         params.prev_camera = [0.0; 4];
         if let Some(reuse) = &request.reuse {
             params.steady_view_proj = reuse.steady_view_proj.to_cols_array_2d();
