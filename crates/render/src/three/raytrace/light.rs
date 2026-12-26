@@ -241,7 +241,14 @@ struct Pass<'a> {
 
 /// Shader du débruitage et de l'écriture dans la scène.
 pub(crate) fn light_filters_source() -> String {
-    format!("{RELIEF_WGSL}\n{}", include_str!("light.wgsl"))
+    // ESSAI 213 (à retirer) : shader relu du disque.
+    let own = std::env::var("SE_LIGHT")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok());
+    format!(
+        "{RELIEF_WGSL}\n{}",
+        own.unwrap_or_else(|| include_str!("light.wgsl").to_owned())
+    )
 }
 
 /// Passes du débruitage et écriture dans la scène.
