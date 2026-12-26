@@ -57,6 +57,29 @@ fn bright(samples: &[f32], rate: u32) -> Vec<f32> {
     out
 }
 
+/// Décalage d'ensemble de la voix sur les lèvres (s) : celui où la voix faiblit le plus quand elles
+/// se touchent. Il évite de prendre l'occlusion d'un son pour celle du voisin.
+fn lag(levels: &[f32], step: f32, lips: impl Fn(f32) -> bool) -> f32 {
+    /// Plus grand décalage cherché, en pas.
+    const FAR: isize = 60;
+    let shut: Vec<usize> = (0..levels.len())
+        .filter(|k| lips(*k as f32 * step))
+        .collect();
+    let loud = levels.iter().fold(1e-9f32, |a, b| a.max(*b));
+    let heard = |by: isize| -> f32 {
+        (shut.iter())
+            .map(|k| {
+                let at = (*k as isize + by).max(0) as usize;
+                (levels.get(at).copied().unwrap_or(0.0) / loud).min(0.3)
+            })
+            .sum()
+    };
+    let best = (-FAR..=FAR)
+        .map(|by| (heard(by), by.abs(), by))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    best.map_or(0.0, |(.., by)| by as f32 * step)
+}
+
 /// Écarts de chaque p, b, m de `speech`, entre la voix `samples` et la bouche vue par des images à
 /// `fps`. `closed(t)` : lèvres jointes, 0 à 1, à l'instant `t`. Un son dont l'occlusion ne s'entend pas
 /// (fin de phrase, deux sons collés) n'est pas compté.
@@ -84,7 +107,13 @@ pub fn offsets(
                 (true, None) => start = Some(t),
                 (false, Some(s)) => {
                     let mid = (s + t) * 0.5;
-                    if t - s >= 0.02 && best.is_none_or(|b| (mid - near).abs() < (b - near).abs()) {
+                    // Un silence qui déborde de la fenêtre n'est pas une occlusion : son milieu ne
+                    // dit rien.
+                    if s > from
+                        && k < count
+                        && t - s >= 0.02
+                        && best.is_none_or(|b| (mid - near).abs() < (b - near).abs())
+                    {
                         best = Some(mid);
                     }
                     start = None;
@@ -94,20 +123,33 @@ pub fn offsets(
         }
         best
     };
+    let shift = lag(&levels, STEP, lips);
+    let sounds: Vec<_> = (speech.timed())
+        .filter(|(said, ..)| matches!(said.phone, Phone::P | Phone::B | Phone::M))
+        .collect();
     let mut out = Vec::new();
-    for (said, start, end) in speech.timed() {
-        if !matches!(said.phone, Phone::P | Phone::B | Phone::M) {
-            continue;
-        }
+    for &(said, start, end) in &sounds {
         let near = (start + end) * 0.5;
-        let (from, to) = ((start - REACH).max(0.0), end + REACH);
+        let (from, to) = (
+            (start - REACH + shift.min(0.0)).max(0.0),
+            end + REACH + shift.max(0.0),
+        );
         let (a, b) = ((from / STEP) as usize, (to / STEP) as usize);
         let loud = (a..b).map(level).fold(0.0f32, f32::max);
         let quiet = |t: f32| level((t / STEP) as usize) < loud * 0.12;
         if let (Some(heard), Some(seen)) = (
-            middle(from, to, near, &quiet),
+            middle(from, to, near + shift, &quiet),
             middle(from, to, near, &lips),
         ) {
+            // L'occlusion d'un voisin n'est pas la sienne.
+            let theirs = |at: f32| {
+                (sounds.iter())
+                    .map(|(_, s, e)| (s + e) * 0.5)
+                    .any(|other| (at - other).abs() < (at - near).abs() - STEP)
+            };
+            if theirs(heard - shift) || theirs(seen) {
+                continue;
+            }
             out.push(Offset {
                 phone: said.phone,
                 heard,

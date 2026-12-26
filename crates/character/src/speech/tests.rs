@@ -172,7 +172,7 @@ fn a_late_voice_is_measured_late() {
     let voice = trial_voice(&speech, Voice::default(), rate);
     let closed = |t: f32| speech.mouth_at(t).0[Mouth::CLOSED];
     let there = sync::offsets(&speech, &voice, rate, 60.0, closed);
-    assert!(there.len() >= 8, "{there:?}");
+    assert!(there.len() >= 6, "{there:?}");
     assert!(there.iter().all(sync::Offset::holds), "{there:?}");
     let mean = |all: &[sync::Offset]| {
         all.iter().map(sync::Offset::sound_late).sum::<f32>() / all.len() as f32

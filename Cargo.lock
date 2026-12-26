@@ -6193,6 +6193,7 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_audio",
+ "se_character",
  "se_cloth",
  "se_command",
  "se_core",
