@@ -79,7 +79,7 @@ fn fs_grain(in: GrainOut) -> FragmentOut {
             dot(seed, vec3<f32>(39.3467, 11.135, 83.155)),
             dot(seed, vec3<f32>(73.1562, 52.235, 9.151)),
         )) * 43758.5453);
-        let size = mix(0.75, 0.22, in.own.z);
+        let size = mix(0.75, 0.17, in.own.z);
         let inside = (across - cell - 0.5 - (luck.xy - 0.5) * (1.0 - 2.0 * min(size, 0.5))) / size;
         if dot(inside, inside) > 1.0 || luck.z < in.own.z * (0.35 + 0.6 * far) {
             discard;
