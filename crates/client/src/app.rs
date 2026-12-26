@@ -1249,6 +1249,9 @@ struct App {
     /// Durée des ticks de cette image.
     ticked: Option<Duration>,
     last_drawn: Instant,
+    /// Fin de la dernière image montrée : `last_drawn` en est le début, et l'attente de l'écran
+    /// entre les deux ne doit pas compter deux fois dans les durées d'images.
+    last_shown: Instant,
     /// Temps entre deux rafraîchissements de l'écran.
     refresh: Duration,
     camera: Camera2d,
@@ -1475,6 +1478,7 @@ impl App {
             clock: DisplayClock::default(),
             ticked: None,
             last_drawn: now,
+            last_shown: now,
             refresh: DEFAULT_REFRESH,
             camera: Camera2d::default(),
             camera_fitted: false,
@@ -1598,6 +1602,7 @@ impl App {
         // Le temps passé ailleurs ne compte pas.
         self.last_frame = Instant::now();
         self.last_drawn = self.last_frame;
+        self.last_shown = self.last_frame;
         self.loading.come_back();
         self.clock = DisplayClock::default();
         self.fps_window = self.last_frame;
@@ -2054,7 +2059,6 @@ impl App {
         let clock = self.clock;
         let gap = self.pacing.interval(self.refresh);
         let mut last = self.last_drawn;
-        let shown_before = last;
         let ((), images) = crate::render_thread::run_beside(
             last + gap,
             gap,
@@ -2076,12 +2080,8 @@ impl App {
         self.lit2d = lit;
         self.last_drawn = last;
         self.note_ticks(extraction, step);
-        let mut before = shown_before;
         for at in &images {
-            let seconds = at.saturating_duration_since(before).as_secs_f32();
-            crate::player_data::image_shown(&mut self.engine.world, seconds);
-            self.fps_overlay.image_shown(seconds);
-            before = *at;
+            self.count_image(*at);
         }
         if let Some(at) = images.last() {
             self.models.image_shown(*at);
@@ -2090,6 +2090,14 @@ impl App {
         self.fps_frames += images.len() as u32;
         self.pacing
             .shown_during_tick(&images, last, self.clock.lag());
+    }
+
+    /// Une image a fini d'être montrée à `at` : sa durée va aux statistiques et au compteur.
+    fn count_image(&mut self, at: Instant) {
+        let seconds = at.saturating_duration_since(self.last_shown).as_secs_f32();
+        self.last_shown = at;
+        crate::player_data::image_shown(&mut self.engine.world, seconds);
+        self.fps_overlay.image_shown(seconds);
     }
 
     /// Règle le retard d'affichage sur la durée des ticks ; l'image qui suit demande encore
@@ -2550,6 +2558,7 @@ impl App {
         // Le temps du chargement ne compte pas pour la partie.
         self.last_frame = Instant::now();
         self.last_drawn = self.last_frame;
+        self.last_shown = self.last_frame;
         self.click = false;
         self.script_clicks.clear();
         Ok(false)
@@ -2654,8 +2663,7 @@ impl App {
         }
         if status == FrameStatus::Presented {
             self.gpu.frame_shown(&mut self.engine.world);
-            crate::player_data::image_shown(&mut self.engine.world, dt);
-            self.fps_overlay.image_shown(dt);
+            self.count_image(Instant::now());
             self.total_frames += 1;
             if self.total_frames == 1 {
                 say!(
