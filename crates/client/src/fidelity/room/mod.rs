@@ -131,6 +131,9 @@ pub fn with_room<T>(
     with_room_set(renderer, assets, room, (size, &set), run)
 }
 
+/// Change les réglages de rendu d'une scène avant sa photo.
+type SetSettings<'a> = &'a dyn Fn(&mut RenderSettings);
+
 /// Comme [`with_room`], après avoir changé les réglages de rendu de la scène par `set`.
 ///
 /// # Errors
@@ -139,7 +142,7 @@ pub fn with_room_set<T>(
     renderer: &mut OffscreenRenderer,
     assets: &Path,
     room: &str,
-    (size, set): ((u32, u32), &dyn Fn(&mut RenderSettings)),
+    (size, set): ((u32, u32), SetSettings<'_>),
     run: impl FnOnce(&mut OffscreenRenderer, &Frame3d<'_>) -> Result<T, RenderError>,
 ) -> Result<T> {
     let mut engine = Engine::new(20.0)?;

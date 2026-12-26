@@ -3646,7 +3646,7 @@ fn offscreen_frame<T>(
         let mine = |e: &Entity| e == entity || parts.contains(e);
         let drawn: Vec<_> = (scene.instances.iter().zip(&scene.entities))
             .filter(|(_, e)| mine(e))
-            .map(|(i, _)| i.clone())
+            .map(|(i, _)| *i)
             .collect();
         *found = three.scene_bounds(&drawn);
     }

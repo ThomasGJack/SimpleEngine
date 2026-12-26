@@ -118,8 +118,10 @@ mod tests {
 
     #[test]
     fn a_game_camera_adds_nothing_and_a_disabled_one_disappears() {
+        let plain = physical_camera(&PhotoCamera::default(), 1.78).unwrap();
+        assert!(plain.is_plain());
         let game = physical_camera(&PhotoPreset::Game.camera(), 1.78).unwrap();
-        assert!(game.is_plain());
+        assert!(game.metered);
         assert_eq!(game, PhysicalCamera { ..game.clean() });
         let off = PhotoCamera {
             enabled: false,

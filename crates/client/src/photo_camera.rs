@@ -105,7 +105,7 @@ fn subject(world: &mut World, three: &Renderer3d, scene: &Scene3d, name: &str) -
     let parts = se_ecs::descendants_of(world, entity);
     let drawn: Vec<_> = (scene.instances.iter().zip(&scene.entities))
         .filter(|(_, e)| **e == entity || parts.contains(e))
-        .map(|(i, _)| i.clone())
+        .map(|(i, _)| *i)
         .collect();
     let place = world.get::<se_ecs::Transform3d>(entity)?;
     let ahead = place.forward();

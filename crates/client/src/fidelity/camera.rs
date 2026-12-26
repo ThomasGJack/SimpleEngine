@@ -19,7 +19,9 @@ use super::{failed, picture};
 use crate::capture::Capturer;
 
 /// Scène connue : nom, fichier, puis heure et temps s'ils ne sont pas ceux du fichier.
-const PLACES: [(&str, &str, Option<(f32, Weather)>); 4] = [
+type Place = (&'static str, &'static str, Option<(f32, Weather)>);
+
+const PLACES: [Place; 4] = [
     ("soleil", "exterieur_soleil", Some((13.0, Weather::Clear))),
     ("couvert", "exterieur_soleil", Some((13.0, Weather::Storm))),
     ("piece", "piece_reference_nuit", None),
