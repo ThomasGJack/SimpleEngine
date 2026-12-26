@@ -26,6 +26,8 @@ struct Pass {
 @group(1) @binding(0) var<storage, read_write> vertices: array<f32>;
 
 const NONE: u32 = 0xffffffffu;
+/// Éléments menés de front par le groupe qui tend une pièce.
+const TEAM: u32 = 256u;
 const BEHIND: u32 = 0x80000000u;
 
 // Fiche d'une pièce.
@@ -97,6 +99,8 @@ const M_AREA: u32 = 10u;
 const M_EDGE: u32 = 11u;
 const M_BEND: u32 = 12u;
 const M_MIDDLES: u32 = 13u;
+const M_BATCHES: u32 = 14u;
+const M_BATCH_COUNT: u32 = 15u;
 
 // Régions de l'état d'une pièce, puis d'un porteur.
 const S_X: u32 = 0u;
@@ -342,46 +346,70 @@ fn stretch_panel(rec: u32, mesh: u32, f: u32, taut: bool) {
     if w.z > 0.0 { state[base + ids.z] = vec4(c + s.gc * pull * w.z, 0.0); }
 }
 
-@compute @workgroup_size(64)
-fn sweep(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
-    let u = unit(g, l);
-    if !u.on { return; }
-    stretch_panel(u.rec, mesh_now(u.rec), u.i, false);
+/// Lots d'un niveau, dans l'ordre : ceux d'un même lot ne partagent aucun sommet.
+fn sweep(rec: u32, mesh: u32, taut: bool, l: u32) {
+    let batches = data[mesh + M_BATCHES];
+    let count = data[mesh + M_BATCH_COUNT];
+    for (var b = 0u; b < count; b++) {
+        let end = data[batches + b + 1u];
+        for (var f = data[batches + b] + l; f < end; f += TEAM) { stretch_panel(rec, mesh, f, taut); }
+        storageBarrier();
+    }
 }
 
-/// Avant un passage grossier : ce qu'il aura déplacé se lira en soustrayant.
-@compute @workgroup_size(64)
-fn save(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
-    let u = unit(g, l);
-    if !u.on { return; }
-    state[slot(u.rec, S_SAVED, u.i)] = state[slot(u.rec, S_P, u.i)];
+/// Tend une pièce, du maillage grossier au plus fin. Un seul groupe la mène d'un bout à l'autre :
+/// attendre entre deux lots coûte bien moins qu'un lancement par lot.
+@compute @workgroup_size(TEAM)
+fn tighten(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+    let rec = blocks[pass_.first_block + g.x + g.y * GROUPS_WIDE].x;
+    if g.x + g.y * GROUPS_WIDE >= pass_.blocks { return; }
+    let own = recs[rec + R_LEVEL];
+    let base = slot(rec, S_P, 0u);
+    let saved = slot(rec, S_SAVED, 0u);
+    for (var level = 0u; level < own; level++) {
+        // Ce que ce passage aura déplacé se lit en soustrayant ; les sommets plus fins suivent.
+        let mesh = mesh_of(rec, level);
+        let count = data[mesh + M_COUNT];
+        for (var i = l; i < count; i += TEAM) { state[saved + i] = state[base + i]; }
+        storageBarrier();
+        sweep(rec, mesh, true, l);
+        for (var i = l; i < count; i += TEAM) { state[saved + i] = state[base + i] - state[saved + i]; }
+        storageBarrier();
+        for (var finer = level + 1u; finer <= own; finer++) {
+            let first = data[mesh_of(rec, finer - 1u) + M_COUNT];
+            let end = data[mesh_of(rec, finer) + M_COUNT];
+            let middles = data[mesh_of(rec, finer) + M_MIDDLES];
+            for (var i = first + l; i < end; i += TEAM) {
+                let at = middles + (i - first) * 2u;
+                let d = (state[saved + data[at]] + state[saved + data[at + 1u]]) * 0.5;
+                state[saved + i] = d;
+                if rest_of(rec, i).w < 1.0 { state[base + i] += d; }
+            }
+            storageBarrier();
+        }
+    }
+    let mesh = mesh_of(rec, own);
+    sweep(rec, mesh, false, l);
+    let leashes = recs[rec + R_LEASH];
+    if leashes == NONE { return; }
+    let count = data[mesh + M_COUNT];
+    for (var i = l; i < count; i += TEAM) { leash(rec, base, leashes + i * 6u, i); }
 }
 
-@compute @workgroup_size(64)
-fn sweep_coarse(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
-    let u = unit(g, l);
-    if !u.on { return; }
-    stretch_panel(u.rec, mesh_of(u.rec, pass_.level), u.i, true);
-}
-
-@compute @workgroup_size(64)
-fn moved(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
-    let u = unit(g, l);
-    if !u.on { return; }
-    let saved = slot(u.rec, S_SAVED, u.i);
-    state[saved] = state[slot(u.rec, S_P, u.i)] - state[saved];
-}
-
-@compute @workgroup_size(64)
-fn follow(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
-    let u = unit(g, l);
-    if !u.on { return; }
-    let first = data[mesh_of(u.rec, pass_.level - 1u) + M_COUNT];
-    let at = data[mesh_of(u.rec, pass_.level) + M_MIDDLES] + (u.i - first) * 2u;
-    let saved = slot(u.rec, S_SAVED, 0u);
-    let d = (state[saved + data[at]] + state[saved + data[at + 1u]]) * 0.5;
-    state[saved + u.i] = d;
-    if rest_of(u.rec, u.i).w < 1.0 { state[slot(u.rec, S_P, u.i)] += d; }
+/// Retient un sommet à portée des points tenus par le corps.
+fn leash(rec: u32, base: u32, at: u32, i: u32) {
+    if rest_of(rec, i).w >= 1.0 { return; }
+    var p = state[base + i].xyz;
+    for (var k = 0u; k < 3u; k++) {
+        let reach = num(at + k * 2u + 1u) * SLACK;
+        if reach > 0.0 {
+            let anchor = state[base + data[at + k * 2u]].xyz;
+            let d = p - anchor;
+            let away = length(d);
+            if away > reach { p = anchor + d * (reach / away); }
+        }
+    }
+    state[base + i] = vec4(p, 0.0);
 }
 
 // ---------------------------------------------------------------- poids, air, pliage
@@ -476,25 +504,6 @@ fn predict(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index)
     var p = x + v * STEP;
     if held > 0.0 { p += (home - p) * (1.0 - pow(max(1.0 - held, 0.0), 60.0 * STEP)); }
     state[to] = vec4(p, 0.0);
-}
-
-@compute @workgroup_size(64)
-fn leash(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
-    let u = unit(g, l);
-    if !u.on || rest_of(u.rec, u.i).w >= 1.0 { return; }
-    let base = slot(u.rec, S_P, 0u);
-    var p = state[base + u.i].xyz;
-    let at = recs[u.rec + R_LEASH] + u.i * 6u;
-    for (var k = 0u; k < 3u; k++) {
-        let reach = num(at + k * 2u + 1u) * SLACK;
-        if reach > 0.0 {
-            let anchor = state[base + data[at + k * 2u]].xyz;
-            let d = p - anchor;
-            let away = length(d);
-            if away > reach { p = anchor + d * (reach / away); }
-        }
-    }
-    state[base + u.i] = vec4(p, 0.0);
 }
 
 // ---------------------------------------------------------------- contact

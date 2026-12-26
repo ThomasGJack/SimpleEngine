@@ -20,7 +20,7 @@ const GROUPS_WIDE: u32 = 1024;
 /// Mots d'une fiche.
 const RECORD: usize = 75;
 /// Mots de la description d'un niveau.
-const MESH: usize = 14;
+const MESH: usize = 16;
 /// Finesses décrites dans une fiche.
 const LEVELS: usize = 4;
 /// Régions de l'état d'une pièce, d'un corps, et de ses triangles suivis.
@@ -108,12 +108,15 @@ impl Pool {
                 }
                 return Some(at);
             }
-            let len = (self.len.checked_mul(2)?).max(self.len.checked_add(count)?);
-            let size = u64::from(len) * self.item;
+            // Deux fois plus grand, ou tout ce que la carte accepte.
             let limits = gpu.device.limits();
-            if size > limits.max_storage_buffer_binding_size || size > limits.max_buffer_size {
+            let most = (limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
+            let most = u32::try_from(most / self.item).unwrap_or(u32::MAX);
+            let len = (self.len.saturating_mul(2).min(most)).max(self.len.checked_add(count)?);
+            if len > most {
                 return None;
             }
+            let size = u64::from(len) * self.item;
             let bigger = Self::make(gpu, self.label, size);
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             encoder.copy_buffer_to_buffer(&self.buffer, 0, &bigger, 0, self.buffer.size());
@@ -192,11 +195,15 @@ impl Fixed {
             rest: self.floats(
                 (shape.rest.iter().zip(&shape.held)).flat_map(|(p, held)| [p.x, p.y, p.z, *held]),
             ),
-            leash: self.push(
-                (shape.leashes.iter())
-                    .flatten()
-                    .flat_map(|(i, l)| [*i, l.to_bits()]),
-            ),
+            leash: if shape.leashes.iter().flatten().any(|l| l.1 > 0.0) {
+                self.push(
+                    (shape.leashes.iter())
+                        .flatten()
+                        .flat_map(|(i, l)| [*i, l.to_bits()]),
+                )
+            } else {
+                NONE
+            },
             meshes: [0; LEVELS],
         };
         for (level, mesh) in shape.levels.iter().enumerate().take(LEVELS) {
@@ -227,8 +234,10 @@ impl Fixed {
                     Some(l) => self.push(shape.middles[l].iter().flatten().copied()),
                     None => 0,
                 },
+                self.push(mesh.batches.iter().copied()),
+                mesh.batches.len() as u32 - 1,
             ];
-            const { assert!(MESH == 14) };
+            const { assert!(MESH == 16) };
             at.meshes[level] = self.push(head);
         }
         self.shapes.insert(key(shape), (Arc::clone(shape), at));
@@ -334,17 +343,12 @@ enum Stage {
     InsertCloth,
     LookAround,
     Predict,
-    Save,
-    SweepCoarse,
-    Moved,
-    Follow,
-    Sweep,
-    Leash,
+    Tighten,
     HoldApart,
     Show,
 }
 
-const STAGES: [(Stage, &str); 16] = [
+const STAGES: [(Stage, &str); 11] = [
     (Stage::PoseBody, "pose_body"),
     (Stage::PosePiece, "pose_piece"),
     (Stage::Refine, "refine"),
@@ -353,12 +357,7 @@ const STAGES: [(Stage, &str); 16] = [
     (Stage::InsertCloth, "insert_cloth"),
     (Stage::LookAround, "look_around"),
     (Stage::Predict, "predict"),
-    (Stage::Save, "save"),
-    (Stage::SweepCoarse, "sweep_coarse"),
-    (Stage::Moved, "moved"),
-    (Stage::Follow, "follow"),
-    (Stage::Sweep, "sweep"),
-    (Stage::Leash, "leash"),
+    (Stage::Tighten, "tighten"),
     (Stage::HoldApart, "hold_apart"),
     (Stage::Show, "show"),
 ];
@@ -979,88 +978,8 @@ impl GpuLoom {
         let moving = plan.span(tasks.iter().map(|t| [t.rec, 0, count(t, t.level)]), 0);
         plan.stage(Stage::InsertCloth, moving, base);
         plan.stage(Stage::LookAround, moving, base);
-        // Lots de chaque niveau.
-        let batches = |plan: &mut Plan, level: Option<usize>| -> Vec<Span> {
-            let mesh = |t: &Task| match level {
-                Some(l) if l >= t.level => None,
-                l => Some(&t.shape.levels[l.unwrap_or(t.level)]).map(|m| m.batches.clone()),
-            };
-            let lots: Vec<(u32, Vec<u32>)> = (tasks.iter())
-                .filter_map(|t| Some((t.rec, mesh(t)?)))
-                .collect();
-            let most = lots.iter().map(|l| l.1.len() - 1).max().unwrap_or(0);
-            (0..most)
-                .map(|k| {
-                    let parts = lots.iter().filter_map(|(rec, b)| {
-                        let (from, to) = (*b.get(k)?, *b.get(k + 1)?);
-                        Some([*rec, from, to - from])
-                    });
-                    plan.span(parts, 0)
-                })
-                .collect()
-        };
-        let deepest = tasks.iter().map(|t| t.level).max().unwrap_or(0);
-        struct Coarse {
-            verts: Span,
-            batches: Vec<Span>,
-            follow: Vec<(usize, Span)>,
-        }
-        let coarse: Vec<Coarse> = (0..deepest)
-            .map(|l| {
-                let deeper = || tasks.iter().filter(move |t| t.level > l);
-                Coarse {
-                    verts: plan.span(deeper().map(|t| [t.rec, 0, count(t, l)]), 0),
-                    batches: batches(&mut plan, Some(l)),
-                    follow: (l + 1..=deepest)
-                        .map(|m| {
-                            let parts = deeper().filter(|t| t.level >= m).map(|t| {
-                                let first = count(t, m - 1);
-                                [t.rec, first, count(t, m) - first]
-                            });
-                            (m, plan.span(parts, 0))
-                        })
-                        .collect(),
-                }
-            })
-            .collect();
-        let fine = batches(&mut plan, None);
-        let tied = plan.span(
-            (tasks.iter())
-                .filter(|t| t.shape.leashes.iter().flatten().any(|l| l.1 > 0.0))
-                .map(|t| [t.rec, 0, count(t, t.level)]),
-            0,
-        );
-        // Les étapes du milieu sont les mêmes à chaque pas.
-        let middle: Vec<(Stage, u32, u32)> = {
-            let from = plan.steps.len();
-            for (l, c) in coarse.iter().enumerate() {
-                let at = Pass {
-                    level: l as u32,
-                    ..base
-                };
-                plan.stage(Stage::Save, c.verts, at);
-                for span in &c.batches {
-                    plan.stage(Stage::SweepCoarse, *span, at);
-                }
-                plan.stage(Stage::Moved, c.verts, at);
-                for (m, span) in &c.follow {
-                    plan.stage(
-                        Stage::Follow,
-                        *span,
-                        Pass {
-                            level: *m as u32,
-                            ..base
-                        },
-                    );
-                }
-            }
-            for span in &fine {
-                plan.stage(Stage::Sweep, *span, base);
-            }
-            plan.stage(Stage::Leash, tied, base);
-            let steps = plan.steps.split_off(from);
-            steps.into_iter().map(|(s, at, n, _)| (s, at, n)).collect()
-        };
+        // Un groupe par pièce : elle se tend en entier, lot après lot.
+        let whole = plan.span(tasks.iter().map(|t| [t.rec, 0, 1]), 0);
         for n in 0..steps {
             let at = Pass {
                 from_t: n as f32 / steps as f32,
@@ -1071,9 +990,7 @@ impl GpuLoom {
                 ..base
             };
             plan.stage(Stage::Predict, moving, at);
-            for (stage, settings, count) in &middle {
-                plan.steps.push((*stage, *settings, *count, None));
-            }
+            plan.stage(Stage::Tighten, whole, at);
             plan.stage(Stage::HoldApart, moving, at);
         }
         let end = Pass {
