@@ -837,7 +837,7 @@ fn cs_scatter(
         let own = fresh.xyz + (g.velocity.xyz - before_v.xyz) * sim.tuning.x;
         g.velocity = vec4<f32>(own, g.velocity.w);
         let moved = fresh.xyz * dt;
-        let most = 0.2 * cell;
+        let most = 0.24 * cell;
         var at = g.at.xyz + moved * min(1.0, most / max(length(moved), 1e-9));
         if sim.stiff.w < 0.0 {
             // Ni dans un pied ou une paroi : il revient vers leur surface, sans quitter sa fenêtre.

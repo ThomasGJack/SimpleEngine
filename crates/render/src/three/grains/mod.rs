@@ -27,7 +27,7 @@ pub const MOST_SOLIDS: usize = 48;
 pub const MOST_BIRTHS: usize = 16384;
 /// Pas par image, au plus.
 const MOST_STEPS: u32 = 128;
-/// Pas entre deux rangements : un grain avance d'un cinquième de cellule par pas au plus.
+/// Pas entre deux rangements : un grain avance d'un quart de cellule par pas au plus.
 const TIDY: u32 = 4;
 /// Paquets de grains au plus, et octets de la fenêtre de chacun.
 const BATCHES: u32 = 4096;
@@ -45,6 +45,8 @@ const WANDER: u32 = 6;
 const LIFETIME: f32 = 4.0;
 /// Part de la durée limite prise pour un pas.
 const COURANT: f32 = 0.5;
+/// Part de cellule qu'un grain parcourt en un pas, au plus ; comme `most` dans `sim.wgsl`.
+const STRIDES: f32 = 0.24;
 /// Écart entre deux numéros de pas dans leur tampon.
 const STRIDE: u64 = 256;
 
@@ -494,7 +496,12 @@ impl GrainPool {
     /// Pas nécessaires pour `dt` secondes si rien ne va plus vite que `speed` (m/s).
     #[must_use]
     pub fn steps_for(&self, dt: f32, speed: f32) -> u32 {
-        let longest = COURANT * self.room.cell / (self.matter.sound() + speed);
+        // La grille suit la matière : seul le son compte vraiment, tant qu'un grain reste dans la
+        // part de cellule permise. La somme des deux, d'usage, sert de borne basse.
+        let (cell, sound) = (self.room.cell, self.matter.sound());
+        let heard = COURANT * cell / (sound + 0.25 * speed);
+        let moved = STRIDES * cell / speed.max(1e-3);
+        let longest = heard.min(moved).max(COURANT * cell / (sound + speed));
         (dt / longest).ceil().clamp(1.0, MOST_STEPS as f32) as u32
     }
 
