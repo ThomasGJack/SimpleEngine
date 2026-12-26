@@ -102,7 +102,7 @@ impl Surface {
     /// (`grass`, `road`, `wood_oak`, `steel`…). `None` s'il n'évoque aucun revêtement.
     #[must_use]
     pub fn of_material(id: &str) -> Option<Self> {
-        const WORDS: [(&str, Surface); 27] = [
+        const WORDS: [(&str, Surface); 32] = [
             ("asphalt", Surface::Asphalt),
             ("road", Surface::Asphalt),
             ("route", Surface::Asphalt),
@@ -112,6 +112,9 @@ impl Surface {
             ("gravel", Surface::Gravel),
             ("grass", Surface::Grass),
             ("herbe", Surface::Grass),
+            ("lawn", Surface::Grass),
+            ("turf", Surface::Grass),
+            ("gazon", Surface::Grass),
             ("sand", Surface::Sand),
             ("sable", Surface::Sand),
             ("snow", Surface::Snow),
@@ -122,6 +125,8 @@ impl Surface {
             ("soil", Surface::Dirt),
             ("clay", Surface::Dirt),
             ("mud", Surface::Dirt),
+            ("earth", Surface::Dirt),
+            ("silt", Surface::Dirt),
             ("terre", Surface::Dirt),
             ("rock", Surface::Rock),
             ("roche", Surface::Rock),

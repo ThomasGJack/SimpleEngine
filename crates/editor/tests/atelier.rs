@@ -226,3 +226,32 @@ fn a_beginner_sees_how_a_submarine_floats_and_pierces_it() {
     desk.click("Vider l'eau");
     assert_eq!(desk.vehicle().1.machine.breach, [0; 6]);
 }
+
+/// Phase 187 : sans aucun réglage, une voiture construite d'une phrase passe un essai de choc,
+/// montre ses courbes, se cabosse et se répare.
+#[test]
+fn a_beginner_throws_a_car_at_a_wall_and_reads_the_curves() {
+    let Ok(gpu) = GpuContext::new_headless() else {
+        assert!(std::env::var("SE_REQUIRE_GPU").is_err(), "pas de GPU");
+        return;
+    };
+    let mut desk = Desk::new(&gpu);
+    desk.click("Construire");
+    desk.frame();
+    desk.click("Mur à 50 km/h");
+    assert!(desk.sees("comme de vraies voitures"));
+    assert!(desk.sees("Décélération (g)"));
+    assert!(desk.sees("Enfoncement (cm)"));
+    // L'essai n'a rien abîmé.
+    assert!(!desk.sees("Boîte noire"));
+
+    desk.click("Cabosser la voiture");
+    desk.frame();
+    assert!(desk.sees("Boîte noire (1)"));
+    let shown: Vec<&str> = desk.texts.iter().map(|(t, _)| t.as_str()).collect();
+    println!("{shown:?}");
+
+    desk.click("Réparer");
+    desk.frame();
+    assert!(!desk.sees("Boîte noire"));
+}

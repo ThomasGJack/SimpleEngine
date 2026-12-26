@@ -12,7 +12,7 @@ use super::params::RealCarParams;
 use super::road::Road;
 use super::sim::{brake_heat_factor, current_mass};
 use super::state::{CarState, ENGINE_CUT, WHEELS};
-use super::tyre::{FLAT_DROP, Tyre, flatness};
+use super::tyre::{FLAT_DROP, Tyre, UnderWheel, flatness};
 use crate::ground::Ground;
 use crate::physics::GRAVITY;
 use crate::state::VehicleState;
@@ -122,6 +122,16 @@ pub(super) fn corners(
         });
         at[i] = a;
         let surface = ground.surface(a.x, a.z);
+        let water = ground.puddle(a).map_or_else(
+            || UnderWheel::from(car.wet),
+            |p| {
+                let mm = p.film + p.depth;
+                UnderWheel {
+                    wet: (mm / se_sky::FILM).clamp(0.0, 1.0),
+                    depth: Some(mm),
+                }
+            },
+        );
         let rest = resting_load(p, i, p.mass);
         // Un pneu éclaté garde les réglages d'un pneu plein : `flat` dit déjà tout.
         let (air, flat) = if car.is_burst(i) {
@@ -150,16 +160,20 @@ pub(super) fn corners(
             1.0 - p.front_drive
         };
         Corner {
-            tyre: Tyre::new(
-                p,
-                surface.grip(car.wet, car.snow, p.tyre_winter),
-                car.wet,
-                speed,
-                car.tyre_temp[i],
-                car.tyre_wear[i],
-                (air, flat),
-                rest,
-            ),
+            tyre: {
+                let mut tyre = Tyre::new(
+                    p,
+                    surface.grip(water.wet, car.snow, p.tyre_winter),
+                    water,
+                    speed,
+                    car.tyre_temp[i],
+                    car.tyre_wear[i],
+                    (air, flat),
+                    rest,
+                );
+                tyre.rolling += rubbing(car.damage[i / 2]);
+                tyre
+            },
             road,
             place: wheel - cg,
             drop: FLAT_DROP * p.wheel_radius * flat,
@@ -201,6 +215,14 @@ impl Corner {
         self.camber = camber.to_radians() * side;
         self.heading = Quat::from_rotation_y(self.steer + toe) * Vec3::NEG_Z;
     }
+}
+
+/// Tôle froissée qui frotte sur les roues de son bout de la voiture : roulement ajouté, pour un
+/// bout abîmé de `damage` (0 à 1). Une épave s'arrête en un mètre ou deux au lieu de repartir
+/// en roue libre ; un choc de ville laisse rouler.
+fn rubbing(damage: f32) -> f32 {
+    let t = ((damage - 0.45) / 0.25).clamp(0.0, 1.0);
+    0.35 * t * t
 }
 
 /// Braquage d'une roue avant : la roue intérieure tourne plus (Ackermann).

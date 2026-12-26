@@ -6,6 +6,8 @@
 //! tick : le moment du premier contact est cherché le long du pas, puis la fin du pas est
 //! refaite avec les vitesses d'après le choc.
 
+use std::sync::Arc;
+
 use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::entity::Entity;
@@ -14,14 +16,15 @@ use se_ecs::world::World;
 use se_ecs::{Transform3d, local_origin};
 
 use crate::components::{ScriptedMotion, Vehicle};
-use crate::damage::crush::absorbed;
+use crate::damage::crush::{BUMPER, Pulse, Sheet, absorbed, shock};
 use crate::damage::step::Crashes;
-use crate::damage::{Crash, VehicleShell, crushed};
+use crate::damage::{Crash, Told, VehicleShell, crushed};
 use crate::flat;
 use crate::hull::{SIDES, VehicleHull, turned};
-use crate::impact::{BODY_FRICTION, Body, collide};
+use crate::impact::{BODY_FRICTION, Body, collide, rate, sheet_of, strips_of};
 use crate::params::VehicleParams;
 use crate::physics::wrap_angle;
+use crate::solid::kept;
 use crate::state::VehicleState;
 
 /// Écart de position (m) entre deux instants essayés le long d'un pas.
@@ -188,14 +191,14 @@ impl Car {
     }
 
     /// Reçoit les vitesses de `body` et refait les `back` dernières secondes du pas. `into` :
-    /// vers l'autre véhicule.
-    fn take(&mut self, body: &Body, back: f32, into: Vec2) {
+    /// vers l'autre véhicule ; `depth` : ce que sa tôle a perdu (m).
+    fn take(&mut self, body: &Body, back: f32, into: Vec2, depth: f32) {
         if self.driven {
             return;
         }
         let old = self.state;
         let whole = crushed(&self.params, &old);
-        body.give_back(&self.params, &mut self.state);
+        body.give_back(&self.params, &mut self.state, (-into, depth));
         let s = &mut self.state;
         s.position.x += (s.velocity.x - old.velocity.x) * back;
         s.position.z += (s.velocity.z - old.velocity.z) * back;
@@ -211,11 +214,12 @@ impl Car {
     }
 
     /// Le choc, dans le repère de ce véhicule. `into` : vers l'autre, `other` : son contour.
+    /// La tôle est calculée ensuite ([`crumple`]).
     fn crash(
         &self,
         (point, into): (Vec2, Vec2),
         other: &Outline,
-        (energy, jolt): (f32, f32),
+        (closing, jolt): (f32, f32),
         (low, high): (f32, f32),
     ) -> Crash {
         let s = &self.state;
@@ -228,13 +232,14 @@ impl Car {
         Crash {
             at: turn * local,
             push: turn * push,
-            energy,
+            closing,
             jolt,
             reach: (
                 along.into_iter().fold(0.0, f32::min),
                 along.into_iter().fold(0.0, f32::max),
             ),
             band: Some((low - s.position.y, high - s.position.y)),
+            ..Crash::default()
         }
     }
 
@@ -245,6 +250,32 @@ impl Car {
             self.moved = true;
         }
     }
+}
+
+/// Les deux tôles s'écrasent l'une contre l'autre : à chaque instant la plus tendre cède.
+fn crumple((a, ca): (&Car, &mut Crash), (b, cb): (&Car, &mut Crash), ease: f32) -> Pulse {
+    let sheet = |car: &Car, crash: &Crash| {
+        let (law, from) = sheet_of(&car.params, &car.state, crash.push, car.stiffness);
+        let hit = (crash.push, crash.at, crash.reach);
+        let strips = strips_of(&car.params, &car.state, &law, car.hull.bounds(), hit)?;
+        Some((law, strips, from))
+    };
+    let whole = absorbed(ca.closing, ease);
+    let pulse = match (sheet(a, ca), sheet(b, cb)) {
+        (Some(x), Some(y)) if ca.closing > BUMPER => {
+            let sheets = [&x, &y].map(|(law, strips, from)| Sheet {
+                law,
+                strips,
+                from: *from,
+            });
+            shock(&sheets, ca.closing, ease)
+        }
+        _ => Pulse::default(),
+    };
+    let [ea, eb] = pulse.taken.map(|t| t.energy);
+    let part = if ea + eb > 0.0 { ea / (ea + eb) } else { 0.5 };
+    (ca.energy, cb.energy) = (whole * part, whole * (1.0 - part));
+    pulse
 }
 
 fn pair(cars: &mut [Car], i: usize, j: usize) -> Option<(&mut Car, &mut Car)> {
@@ -292,33 +323,36 @@ fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool, band: (f32, f32)) ->
     y.center -= y.velocity * left;
     let ease = x.ease(point, normal) + y.ease(point, normal);
     let (va, vb) = (x.velocity, y.velocity);
-    let closing = collide(&mut x, &mut y, point, normal, BODY_FRICTION);
+    let before = x.energy() + y.energy();
+    let hit = collide(&mut x, &mut y, point, normal, BODY_FRICTION);
+    let closing = hit.closing;
     let mut crashes = None;
+    let mut depths = (0.0, 0.0);
     if closing > HIT_SPEED {
-        // Même force des deux côtés : la tôle la plus molle prend la plus grande part.
-        let energy = absorbed(closing, ease);
-        let soft = b.stiffness / (a.stiffness + b.stiffness).max(1e-6);
         let (ja, jb) = ((x.velocity - va).length(), (y.velocity - vb).length());
         // Un véhicule sur son trajet imposé ne dévie pas, mais sa tôle a senti le choc.
         let (ja, jb) = (ja.max(0.3 * closing), jb.max(0.3 * closing));
-        crashes = Some((
-            a.crash(
-                (point, normal),
-                &contact.outlines.1,
-                (energy * soft, ja),
-                band,
-            ),
-            b.crash(
-                (point, -normal),
-                &contact.outlines.0,
-                (energy * (1.0 - soft), jb),
-                band,
-            ),
-        ));
+        let mut ca = a.crash((point, normal), &contact.outlines.1, (closing, ja), band);
+        let mut cb = b.crash((point, -normal), &contact.outlines.0, (closing, jb), band);
+        let pulse = Arc::new(crumple((a, &mut ca), (b, &mut cb), ease));
+        let told = |sheet: usize, car: &Car| Told {
+            pulse: pulse.clone(),
+            sheet,
+            depth: pulse.taken[sheet].left * rate(&car.params),
+            stiffness: car.stiffness,
+            mass: car.params.mass(),
+            late: left,
+            lost: before - x.energy() - y.energy(),
+            rub: hit.rub,
+        };
+        let (ta, tb) = (told(0, a), told(1, b));
+        depths = (ta.depth, tb.depth);
+        (ca.told, cb.told) = (Some(ta), Some(tb));
+        crashes = Some((ca, cb));
     }
     if closing > 0.0 {
-        a.take(&x, left, normal);
-        b.take(&y, left, -normal);
+        a.take(&x, left, normal, depths.0);
+        b.take(&y, left, -normal, depths.1);
     }
     let common = (
         (a.state.position.y + a.span.0).max(b.state.position.y + b.span.0),
@@ -387,53 +421,57 @@ pub(crate) fn bump<'a>(own: &mut Car, others: impl Iterator<Item = &'a mut Car>,
 /// Calcule les chocs entre tous les véhicules du monde, dans l'ordre des `EntityId`, et
 /// remplit [`VehicleHits`].
 pub fn vehicle_collisions(world: &mut World, dt: f32) {
-    let mut query = world.query::<(
-        Entity,
-        &EntityId,
-        &Vehicle,
-        &VehicleState,
-        Option<&ScriptedMotion>,
-        Option<&VehicleShell>,
-        Option<&VehicleHull>,
-    )>();
     // Les places d'abord : une voiture loin des autres n'est pas recopiée.
-    let mut found: Vec<_> = query
-        .iter(world)
-        .map(|(entity, id, v, state, driven, shell, hull)| {
-            let boxed;
-            let reach = if let Some(hull) = hull {
-                hull.reach()
-            } else {
-                boxed = VehicleHull::of_params(&v.params);
-                boxed.reach()
-            };
-            (
-                *id,
-                Spot::new(state, reach),
-                entity,
-                v,
-                state,
-                driven,
-                shell,
-                hull,
-            )
-        })
-        .collect();
+    type Shape = (
+        Entity,
+        &'static EntityId,
+        &'static Vehicle,
+        &'static VehicleState,
+        Option<&'static VehicleHull>,
+    );
+    let mut found: Vec<(EntityId, Entity, Spot)> = kept::<Shape, (), _>(world, |query, world| {
+        let spot = |(entity, id, v, state, hull): (_, &EntityId, &Vehicle, _, Option<_>)| {
+            let reach = hull.map_or_else(
+                || VehicleHull::of_params(&v.params).reach(),
+                VehicleHull::reach,
+            );
+            (*id, entity, Spot::new(state, reach))
+        };
+        query.iter(world).map(spot).collect()
+    });
     found.sort_unstable_by_key(|f| f.0);
-    let spots: Vec<Spot> = found.iter().map(|f| f.1).collect();
+    let spots: Vec<Spot> = found.iter().map(|f| f.2).collect();
     let pairs = near_pairs(&spots, dt);
     let mut hits = Vec::new();
     let mut crashes = Vec::new();
     if !pairs.is_empty() {
+        // Seules celles qui ont une voisine sont recopiées ; elles gardent leur ordre.
+        let mut place = vec![usize::MAX; spots.len()];
+        for &(i, j) in &pairs {
+            (place[i], place[j]) = (0, 0);
+        }
+        for (rank, p) in place.iter_mut().filter(|p| **p == 0).enumerate() {
+            *p = rank;
+        }
+        let pairs: Vec<_> = pairs.iter().map(|&(i, j)| (place[i], place[j])).collect();
+        let shared = &*world;
         let mut cars: Vec<Car> = found
-            .into_iter()
-            .map(|(_, _, entity, v, state, driven, shell, hull)| {
-                let hull = hull
+            .iter()
+            .zip(&place)
+            .filter(|(_, p)| **p != usize::MAX)
+            .filter_map(|(&(_, entity, _), _)| {
+                let v = shared.get::<Vehicle>(entity)?;
+                let hull = shared
+                    .get::<VehicleHull>(entity)
                     .cloned()
                     .unwrap_or_else(|| VehicleHull::of_params(&v.params));
-                let mut car = Car::new(entity, v.params.clone(), hull, *state, driven.is_some());
-                car.stiffness = shell.map_or(1.0, |s| s.stiffness);
-                car
+                let state = *shared.get::<VehicleState>(entity)?;
+                let driven = shared.get::<ScriptedMotion>(entity).is_some();
+                let mut car = Car::new(entity, v.params.clone(), hull, state, driven);
+                car.stiffness = shared
+                    .get::<VehicleShell>(entity)
+                    .map_or(1.0, |s| s.stiffness);
+                Some(car)
             })
             .collect();
         // Tour où chaque voiture a bougé pour la dernière fois, et où chaque paire a été vue :

@@ -60,7 +60,7 @@ Dans l'éditeur, l'onglet **Éditeur d'UI** montre l'écran : clique sur un él�
 | `button` | Bouton, avec une `action` |
 | `toggle`, `slider`, `choice` | Interrupteur, curseur, choix dans une liste |
 | `setting` | Ligne d'options : un libellé et un contrôle |
-| `bar` | Barre de vie ou de progression |
+| `bar` | Barre de vie ou de progression ; plus haute que large, elle se remplit vers le haut |
 | `slot`, `slots` | Case ou grille d'inventaire |
 | `radial`, `hints` | Menu en cercle, rappel des touches |
 | `input` | Champ de texte, y compris au clavier japonais ou chinois |
@@ -138,6 +138,45 @@ Ces écrans agissent sans script, et les choix du joueur reviennent à la partie
 - **Commandes** : sensibilité et inversion de la souris, touches.
 
 Garde les identifiants des widgets (`options.audio.music`…) si tu refais ces écrans : c'est par eux que le moteur les reconnaît.
+
+## L'écran de chargement
+
+Ton jeu en a déjà un. Il se montre au lancement, au changement de scène et à l'entrée sur un serveur, quand l'attente dépasse un quart de seconde. La barre suit le vrai travail : à la première ouverture elle estime, ensuite elle se règle sur la fois précédente.
+
+Pour le changer, demande à ton IA : « ajoute un écran de chargement avec mon logo, une barre orange et des astuces ». Sans IA, ouvre **Affichage > Chargement** : chaque réglage se voit tout de suite dans l'aperçu, qui peut aussi jouer une attente lente ou une panne.
+
+Les réglages vont dans `loading.toml`, dans les assets :
+
+```toml
+version = 1
+style = "bar"            # bar, ring, steps ou image
+accent = "#ff8c1a"
+logo = "ui/logo.png"
+tips = ["Cours avec Maj.", "Les tonneaux cachent des pièces."]
+press_to_play = false    # true : attend un appui avant de jouer
+min_seconds = 0.0        # durée minimale, pour lire une astuce
+```
+
+Pour aller plus loin, « Dessiner mon écran » écrit `ui/loading.seui`, que tu modifies dans l'Éditeur d'UI. Garde au moins un champ relié à `@loading` : un écran sans lien est ignoré.
+
+Un script client ajoute ses propres étapes. La barre les attend, et se souvient de leur durée :
+
+```lua
+local chunks = 0
+
+function on_update(dt)
+    if chunks < 40 then
+        chunks += 1
+        loading.step("monde", chunks, 40, "Création du monde")
+    elseif loading.active() then
+        loading.finish("monde")
+    end
+end
+```
+
+Si une étape n'avance plus pendant une minute, l'écran le dit et propose de continuer. Un fichier absent, un serveur muet ou un téléchargement coupé ont chacun leur message, avec « Réessayer ».
+
+Dans un navigateur, l'écran suit les mêmes réglages, sans la musique ni ton `ui/loading.seui`.
 
 ## Changer l'allure
 

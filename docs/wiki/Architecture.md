@@ -18,7 +18,7 @@ flowchart LR
     N --> DB[("PostgreSQL")]
 ```
 
-Au centre, un ECS (`bevy_ecs`) contient tout l'état du jeu. Autour, chaque partie du moteur lit et écrit des composants sans connaître les autres. Le serveur utilise les mêmes bibliothèques que le client, sans le rendu ni la fenêtre.
+Au centre, un ECS (`se_ecs`) contient tout l'état du jeu. Autour, chaque partie du moteur lit et écrit des composants sans connaître les autres. Le serveur utilise les mêmes bibliothèques que le client, sans le rendu ni la fenêtre.
 
 ## Ce que devient une modification
 

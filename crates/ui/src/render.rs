@@ -11,7 +11,7 @@ use crate::draw::Color;
 use crate::font::Ink;
 use crate::shape::TextRequest;
 use crate::transition::Effect;
-use crate::{DrawCmd, Picture, Rect, RichText, Ui, UiError};
+use crate::{DrawCmd, Fit, Picture, Rect, RichText, Ui, UiError};
 
 /// Ce qui sait envoyer une image au GPU (fenêtre ou rendu hors écran).
 pub trait TextureLoader {
@@ -409,13 +409,16 @@ impl UiRenderer {
                     s.filter = Some(TextureFilter::Nearest);
                     sprites.push(s);
                 }
-                DrawCmd::Image { rect, path, tint } => {
-                    let (texture, _) = self.image(loader, &path)?;
-                    let mut s = Sprite::new(
-                        texture,
-                        world_center(&rect),
-                        Vec2::new(rect.w, rect.h) * to_world,
-                    );
+                DrawCmd::Image {
+                    rect,
+                    path,
+                    tint,
+                    fit,
+                } => {
+                    let (texture, px) = self.image(loader, &path)?;
+                    let (size, uv) = placed(fit, Vec2::new(rect.w, rect.h), px);
+                    let mut s = Sprite::new(texture, world_center(&rect), size * to_world);
+                    s.uv = uv;
                     s.color = tint;
                     sprites.push(s);
                 }
@@ -516,6 +519,21 @@ impl UiRenderer {
     }
 }
 
+/// Taille affichée et partie visible (`u0, v0, u1, v1`) d'une image de `px` pixels dans `frame`.
+fn placed(fit: Fit, frame: Vec2, px: Vec2) -> (Vec2, [f32; 4]) {
+    const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+    if fit == Fit::Stretch || frame.min_element() <= 0.0 || px.min_element() <= 0.0 {
+        return (frame, WHOLE);
+    }
+    let ratio = frame / px;
+    if fit == Fit::Contain {
+        return (px * ratio.min_element(), WHOLE);
+    }
+    let seen = ratio / ratio.max_element();
+    let edge = (Vec2::ONE - seen) * 0.5;
+    (frame, [edge.x, edge.y, 1.0 - edge.x, 1.0 - edge.y])
+}
+
 /// Applique l'effet d'une transition (opacité, décalage, taille) aux sprites d'un écran.
 fn apply_effect(
     sprites: &mut [Sprite],
@@ -535,5 +553,19 @@ fn apply_effect(
             arc.width *= effect.scale;
         }
         s.color[3] *= effect.alpha;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_image_keeps_its_shape_when_asked() {
+        let (frame, wide) = (Vec2::new(100.0, 100.0), Vec2::new(400.0, 200.0));
+        assert_eq!(placed(Fit::Stretch, frame, wide).0, frame);
+        assert_eq!(placed(Fit::Contain, frame, wide).0, Vec2::new(100.0, 50.0));
+        let (size, uv) = placed(Fit::Cover, frame, wide);
+        assert_eq!((size, uv), (frame, [0.25, 0.0, 0.75, 1.0]));
     }
 }

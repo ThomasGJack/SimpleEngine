@@ -72,6 +72,7 @@ type Visible = Or<(
         With<se_ecs::WindSource>,
         With<se_audio::AudioEmitter>,
         With<se_ecs::WindCloth>,
+        With<se_ecs::RopeLine>,
     )>,
     Or<(
         With<se_audio::AudioOccluder>,

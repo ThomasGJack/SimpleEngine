@@ -663,6 +663,86 @@ fn ultra_mirrors_and_glass_leave_no_trail() {
     assert_eq!(black, 0, "pixels noirs au bord de la vitre");
 }
 
+/// Phases 121 et 151 : en « ultra », un sol mat au soleil garde sa luminosité quand la caméra marche
+/// de côté, dans les deux sens. Il renvoie plus de soleil vers lui qu'à l'opposé, et la lumière
+/// gardée des images d'avant restait celle d'un autre point de vue. L'ombre, elle, reste sombre.
+#[test]
+fn ultra_sunlit_ground_keeps_its_brightness_when_walking() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let mut mat = ModelData::builtin("@cube").unwrap();
+    mat.materials[0].metallic = 0.0;
+    mat.materials[0].roughness = 1.0;
+    let mat = r.load_model(&mat).unwrap();
+    let grey = [0.5, 0.5, 0.5, 1.0];
+    let scene = [
+        block(
+            mat,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(80.0, 0.1, 80.0),
+            grey,
+        ),
+        block(cube, Vec3::new(1.5, 1.0, 0.0), Vec3::splat(2.0), grey),
+    ];
+    let mut post = settings(AntiAliasing::None);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    let mut run = |step: f32| {
+        let frames = 40;
+        let mut image = None;
+        for i in 0..frames {
+            let aside = Vec3::X * (i - frames + 1) as f32 * step;
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: i as f32 / 60.0,
+                    light: DirectionalLight {
+                        direction: Vec3::new(1.0, -0.5, 0.0),
+                        ..DirectionalLight::default()
+                    },
+                    camera: Camera3d::look_at(
+                        Vec3::new(0.0, 1.7, 6.0) + aside,
+                        Vec3::new(0.0, 0.5, 0.0) + aside,
+                    ),
+                    ..Frame3d::new(camera(), &scene)
+                })
+                .unwrap(),
+            );
+        }
+        image.unwrap()
+    };
+    let (still, right, left) = (run(0.0), run(0.05), run(-0.05));
+    if !r.renderer_3d().unwrap().ray_tracing_stats().supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    save("sol_arret", &still);
+    save("sol_droite", &right);
+    save("sol_gauche", &left);
+    let mean = |image: &ImageData, (x0, y0): (u32, u32), (x1, y1): (u32, u32)| {
+        let sum: u32 = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .map(|(x, y)| u32::from(image.rgba()[((y * SIZE.0 + x) * 4 + 1) as usize]))
+            .sum();
+        sum as f32 / ((x1 - x0) * (y1 - y0)) as f32
+    };
+    let ground = |image: &ImageData| mean(image, (40, 270), (280, 350));
+    let (at_rest, to_right, to_left) = (ground(&still), ground(&right), ground(&left));
+    println!(
+        "ultra : sol au soleil {at_rest:.2} à l'arrêt, {to_right:.2} et {to_left:.2} en marchant"
+    );
+    assert!(
+        (to_right - at_rest).abs() < 1.0,
+        "{to_right:.2} au lieu de {at_rest:.2}"
+    );
+    assert!(
+        (to_left - at_rest).abs() < 1.0,
+        "{to_left:.2} au lieu de {at_rest:.2}"
+    );
+}
+
 /// Phase 121 : en « ultra », au bord d'un objet, un rayon peut voir l'objet et la scène tramée ce
 /// qui est derrière. Le pixel gardait alors la lumière de la scène tramée : des points clairs le
 /// long des arêtes d'une pièce sombre.

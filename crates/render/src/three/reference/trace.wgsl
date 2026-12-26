@@ -712,6 +712,8 @@ struct First {
 var<private> first: First;
 // Vrai pendant l'éclairage direct de cette surface.
 var<private> splitting: bool;
+// Vrai si un tirage du soleil atteint cette première surface.
+var<private> sun_reaches: bool;
 // Vrai si les surfaces à alpha devant elle sont dessinées par une autre passe.
 var<private> skip_alpha: bool;
 
@@ -752,7 +754,9 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
-            let light = f * transmittance(origin, l, FAR);
+            let open = transmittance(origin, l, FAR);
+            let light = f * open;
+            sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
             split_light(m, s, v, l, light, FAR * 0.5);
             sum += light;
         }
@@ -1036,6 +1040,9 @@ const CACHE_ROUGHNESS: f32 = 0.5;
 const CACHE_WIDE: f32 = 8.0;
 // Côté des plus grandes, en cases larges.
 const CACHE_WIDER: f32 = 4.0;
+// Derrière une vitre, presque chaque pixel visite le mur qu'il montre : des cases de taille normale se
+// remplissent vite, alors que des cases larges y effaçaient les ombres.
+const CACHE_PANE: f32 = 1.0;
 // Rugosité à partir de laquelle une case large sert : l'éclat, qui suit le regard, vient surtout de
 // l'éclairage direct, qu'elle ne contient pas.
 const WIDE_ROUGHNESS: f32 = 0.25;
@@ -1368,16 +1375,16 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
                 // éclaire directement ce qu'on voit, suit toujours son chemin : lu dans le cache, il
                 // rendait un mur jusqu'à 15 % trop clair et un autre 10 % trop sombre.
-                // Vu dans un reflet net, un point est lu dans le cache : le suivre rendait un miroir
-                // granuleux.
-                if (bounce > 1u || through_mirror) && distance(s.position, from_point) > size * 1.5 {
+                // Vu dans un reflet net, un point garde lui aussi son éclairage direct, calculé plus bas :
+                // lu ici, le bord des ombres reflétées était flou.
+                if bounce > 1u && !through_mirror && distance(s.position, from_point) > size * 1.5 {
                     // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                     let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                     let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
                     let at = cache_find(cache_place(near, s.geometric, size, 0u), false);
                     if at != CACHE_NONE {
                         let known = cache_read(at);
-                        if known.w >= select(CACHE_ENOUGH, CACHE_SURE, through_mirror) && rand() >= CACHE_REFRESH {
+                        if known.w >= CACHE_ENOUGH && rand() >= CACHE_REFRESH {
                             radiance += gain * known.rgb;
                             break;
                         }
@@ -1414,7 +1421,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 // gardent que la lumière qui rebondit, sans l'éclairage direct, calculé juste au-dessus.
                 var stop = false;
                 let gain = through * max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
-                var size = cache_size(s.position) * CACHE_WIDE;
+                var size = cache_size(s.position) * select(CACHE_WIDE, CACHE_PANE, bounce == 0u);
                 // Deux largeurs : la plus grande est connue dès les premières images et sert en
                 // attendant l'autre.
                 for (var level = 0u; level < 3u; level++) {
@@ -1792,7 +1799,9 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     var moments = vec2<f32>(0.0);
     var reach = vec2<f32>(0.0);
     var same = 0.0;
+    var sunny = 0.0;
     for (var i = 0u; i < count; i++) {
+        sun_reaches = false;
         seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
         start_spread(id, params.size.z + i, turn);
         // Le premier échantillon vise le centre du pixel, comme la scène tramée.
@@ -1816,6 +1825,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
         }
         if first.seen && first.instance == center.instance {
             same += 1.0;
+            sunny += f32(sun_reaches);
             diffuse_albedo += first.diffuse_albedo;
             specular_albedo += first.specular_albedo;
             let d = bounded(first.diffuse / max(first.diffuse_albedo, vec3<f32>(1e-3)));
@@ -1847,9 +1857,9 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     textureStore(diffuse_out, p, vec4<f32>(diffuse / same, select(-1.0, moments.x / same, lit)));
     textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
     // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
-    // centre (moins de 1).
+    // centre (moins de 1). Négatif si le soleil atteint la surface.
     let packed = floor(min(mean_distance, 1000.0) * 64.0) + part * 0.99;
-    textureStore(direct_out, p, vec4<f32>(direct / f32(count), packed));
+    textureStore(direct_out, p, vec4<f32>(direct / f32(count), select(packed, -packed, sunny > 0.5 * same)));
     textureStore(guide_out, p, vec4<u32>(
         octahedral(center.normal) | (u32(center.roughness * 255.0 + 0.5) << 24u),
         bitcast<u32>(center.t),

@@ -1,4 +1,5 @@
-// Après les objets (phase 22) : air et brume jusqu'au décor + pluie / neige + éclair.
+// Après les objets (phase 22) : air et brume jusqu'au décor + neige + éclair. La pluie est dans
+// `rain.wgsl` (phase 194).
 // Couleur prémultipliée, mélangée par-dessus l'image (One, OneMinusSrcAlpha).
 
 @group(1) @binding(0) var depth_tex: texture_2d<f32>;
@@ -26,8 +27,8 @@ fn vs_post(@builtin(vertex_index) vi: u32) -> PostOut {
     return out;
 }
 
-// Une couche de gouttes ou de flocons sur un cylindre de rayon `d` autour de la caméra.
-fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, snowing: bool, seed: f32) -> f32 {
+// Une couche de flocons sur un cylindre de rayon `d` autour de la caméra.
+fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, seed: f32) -> f32 {
     let horizontal = length(rd.xz);
     if horizontal < 0.05 {
         return 0.0;
@@ -41,14 +42,10 @@ fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, snowing
     var u = angle * d;
     var v = p.y;
     let time = nature.camera.w;
-    var cell = vec2<f32>(0.25, 1.4);
-    var speed = 9.0;
-    if snowing {
-        cell = vec2<f32>(0.3, 0.3);
-        speed = 1.2;
-        u += sin(time * 0.7 + v * 0.8 + seed) * 0.15;
-    }
-    // Une goutte dérive avec le vent pendant qu'elle tombe : la pente est le rapport des deux
+    let cell = vec2<f32>(0.3, 0.3);
+    let speed = 1.2;
+    u += sin(time * 0.7 + v * 0.8 + seed) * 0.15;
+    // Un flocon dérive avec le vent pendant qu'il tombe : la pente est le rapport des deux
     // vitesses, vue depuis la caméra.
     let across = dot(wind, vec2<f32>(-rd.z, rd.x)) / horizontal;
     u += clamp(across / speed, -4.0, 4.0) * (v - nature.camera.y);
@@ -64,15 +61,9 @@ fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, snowing
     }
     let local = fract(vec2<f32>(u, v) / cell) - vec2<f32>(0.5);
     let offset = (hash21(id * 1.7 + 4.1) - 0.5) * 0.6;
-    if snowing {
-        let r = length(vec2<f32>(local.x - offset, local.y * 1.0));
-        let size = 0.06 * cell.x / max(d * 0.08, 0.04);
-        return smoothstep(0.12, 0.0, r) * clamp(size, 0.3, 1.0);
-    }
-    let width = 0.012 / cell.x;
-    let line = smoothstep(width, 0.0, abs(local.x - offset));
-    let streak = smoothstep(0.5, 0.1, abs(local.y));
-    return line * streak * 0.55;
+    let r = length(vec2<f32>(local.x - offset, local.y));
+    let size = 0.06 * cell.x / max(d * 0.08, 0.04);
+    return smoothstep(0.12, 0.0, r) * clamp(size, 0.3, 1.0);
 }
 
 @fragment
@@ -93,20 +84,16 @@ fn fs_post(in: PostOut) -> Veil {
     }
 
     var pa = 0.0;
-    if nature.params.z > 0.0 {
-        let snowing = nature.wind.z > 0.5;
+    if nature.params.z > 0.0 && nature.wind.z > 0.5 {
         let wind = wind_near_ground(cam.xz, nature.wind.xy);
         for (var i = 0; i < 4; i++) {
             let d = 3.0 * pow(2.0, f32(i));
-            pa += precip_layer(rd, wind, d, scene_dist, snowing, f32(i));
+            pa += precip_layer(rd, wind, d, scene_dist, f32(i));
         }
         pa = clamp(pa, 0.0, 0.85);
     }
-    var precip_rgb = vec3<f32>(0.75, 0.8, 0.85);
-    if nature.wind.z > 0.5 {
-        precip_rgb = vec3<f32>(0.95);
-    }
-    // Gouttes et flocons renvoient la lumière du ciel et des éclairs : presque rien la nuit.
+    var precip_rgb = vec3<f32>(0.95);
+    // Les flocons renvoient la lumière du ciel et des éclairs : presque rien la nuit.
     let around = dot(nature.fog_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     precip_rgb *= clamp((around + 0.7 * max(-nature.wind.w, 0.0)) / 0.3, 0.0, 1.0);
     // Éclair d'un ciel simple : flash blanc sur toute l'image.

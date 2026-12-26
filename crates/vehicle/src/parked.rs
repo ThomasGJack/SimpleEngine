@@ -1,10 +1,10 @@
 //! Voitures garées : posée, sans conducteur et sans rien qui la touche, une voiture ne se calcule
-//! plus. Un pas entier la relit deux fois par seconde (sol qui bouge, vent, pluie) et rattrape le
-//! temps passé pour ses freins, ses pneus et son carburant.
+//! plus. Un pas entier la relit toutes les deux secondes (vent, pluie, crue), ou dans la demi-seconde
+//! si le décor a changé, et rattrape le temps passé pour ses freins, ses pneus et son carburant.
 
 use std::collections::BTreeMap;
 
-use se_ecs::change_detection::Tick;
+use se_ecs::change_detection::{DetectChanges, Tick};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
@@ -13,14 +13,17 @@ use se_physics::Physics3d;
 
 use crate::components::Vehicle;
 use crate::equipment::VehicleEquipment;
+use crate::ground::GroundResource;
 use crate::machine::Core;
 use crate::params::VehicleParams;
 use crate::state::{FLAG_GROUNDED, VehicleState};
 
 /// Ticks immobiles avant de s'endormir.
 const CALM: u32 = 20;
-/// Ticks entre deux pas entiers d'une voiture endormie.
+/// Ticks entre deux pas entiers d'une voiture endormie quand le décor a changé depuis le dernier.
 const NAP: u32 = 10;
+/// Et quand rien n'a bougé.
+const LONG_NAP: u32 = 40;
 /// Vitesse (m/s et rad/s) sous laquelle une voiture ne bouge plus.
 const STILL: f32 = 2e-3;
 
@@ -34,30 +37,55 @@ struct Rest {
     state: Option<Tick>,
     vehicle: Option<Tick>,
     equipment: Option<Tick>,
+    /// Décor pendant son dernier pas.
+    scenery: Scenery,
 }
+
+/// De quoi savoir si le sol a changé : décor de la physique (terrains compris) et sol de repli.
+type Scenery = (u64, Option<Tick>);
 
 /// Voitures immobiles du monde. Un cache : vidé, elles se rendorment en une seconde.
 #[derive(Resource, Debug, Default)]
-pub struct Parked(BTreeMap<Entity, Rest>);
+pub struct Parked {
+    cars: BTreeMap<Entity, Rest>,
+    scenery: Scenery,
+}
 
 impl Parked {
     /// Voitures endormies en ce moment.
     #[must_use]
     pub fn asleep(&self) -> usize {
-        self.0.values().filter(|r| r.calm >= CALM).count()
+        self.cars.values().filter(|r| r.calm >= CALM).count()
     }
 
     /// Oublie les voitures disparues.
     pub(crate) fn forget_lost(&mut self, world: &World) {
-        self.0.retain(|e, _| world.get_entity(*e).is_ok());
+        self.cars.retain(|e, _| world.get_entity(*e).is_ok());
+    }
+
+    /// Relève l'état du décor, au début d'un tick.
+    pub(crate) fn look_down(&mut self, world: &World) {
+        self.scenery = (
+            world
+                .get_resource::<Physics3d>()
+                .map_or(0, Physics3d::scenery_revision),
+            world
+                .get_resource_ref::<GroundResource>()
+                .map(|r| r.last_changed()),
+        );
     }
 
     /// Vrai si `entity` dort encore pendant ces `ticks` : elle n'a rien à calculer.
     pub(crate) fn sleeps(&mut self, world: &World, entity: Entity, ticks: u32) -> bool {
-        let Some(rest) = self.0.get_mut(&entity) else {
+        let Some(rest) = self.cars.get_mut(&entity) else {
             return false;
         };
-        if rest.calm < CALM || rest.asleep + ticks >= NAP {
+        let nap = if rest.scenery == self.scenery {
+            LONG_NAP
+        } else {
+            NAP
+        };
+        if rest.calm < CALM || rest.asleep + ticks >= nap {
             return false;
         }
         let touched = world
@@ -67,7 +95,7 @@ impl Parked {
             && written::<Vehicle>(world, entity) == rest.vehicle
             && written::<VehicleEquipment>(world, entity) == rest.equipment;
         if touched || !same {
-            self.0.remove(&entity);
+            self.cars.remove(&entity);
             return false;
         }
         rest.asleep += ticks;
@@ -76,38 +104,32 @@ impl Parked {
 
     /// Ticks dormis depuis le dernier pas, à rattraper maintenant.
     pub(crate) fn wake(&mut self, entity: Entity) -> u32 {
-        self.0
+        self.cars
             .get_mut(&entity)
             .map_or(0, |r| std::mem::take(&mut r.asleep))
     }
 
-    /// Note le résultat d'un pas de `ticks` : `idle` si personne ne conduit.
-    pub(crate) fn note(
-        &mut self,
-        world: &World,
-        entity: Entity,
-        (before, idle): (&VehicleState, bool),
-        params: &VehicleParams,
-        ticks: u32,
-    ) {
-        let still = idle
-            && can_sleep(params)
+    /// Note le résultat d'un pas de `ticks` : `still` si personne ne la conduit et qu'elle n'a pas
+    /// bougé ([`has_stopped`]).
+    pub(crate) fn note(&mut self, world: &World, entity: Entity, still: bool, ticks: u32) {
+        let still = still
             && world
-                .get::<VehicleState>(entity)
-                .is_some_and(|now| has_stopped(before, now));
+                .get::<Vehicle>(entity)
+                .is_some_and(|v| can_sleep(&v.params));
         if !still {
-            self.0.remove(&entity);
+            self.cars.remove(&entity);
             return;
         }
-        let calm = self.0.get(&entity).map_or(0, |r| r.calm);
+        let calm = self.cars.get(&entity).map_or(0, |r| r.calm);
         let rest = Rest {
             calm: (calm + ticks).min(CALM),
             asleep: 0,
             state: written::<VehicleState>(world, entity),
             vehicle: written::<Vehicle>(world, entity),
             equipment: written::<VehicleEquipment>(world, entity),
+            scenery: self.scenery,
         };
-        self.0.insert(entity, rest);
+        self.cars.insert(entity, rest);
     }
 }
 
@@ -130,7 +152,8 @@ fn can_sleep(params: &VehicleParams) -> bool {
     }
 }
 
-fn has_stopped(before: &VehicleState, now: &VehicleState) -> bool {
+/// Vrai si la voiture ne bouge plus d'un pas à l'autre.
+pub(crate) fn has_stopped(before: &VehicleState, now: &VehicleState) -> bool {
     let slow = [
         now.velocity.length(),
         now.yaw_rate,

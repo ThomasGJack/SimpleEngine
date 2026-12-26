@@ -186,6 +186,9 @@ params_struct!(
         max_wade_depth: 0.5,
         /// Dégâts des chocs (1 = réalistes, 0 = aucun).
         damage_rate: 1.0,
+        /// Longueur de l'avant (m), du pare-chocs au tablier : ce qui s'écrase dans un choc.
+        /// 0 = déduite de la longueur.
+        front_length: 0.0,
         /// Conduite : 0 = réaliste, 1 = arcade, entre les deux = mélange des deux.
         arcade: 0.0,
     }
@@ -254,6 +257,7 @@ impl RealCarParams {
             "berline" => base,
             "citadine" => Self {
                 mass: 1000.0,
+                front_length: 0.95,
                 fuel_capacity: 40.0,
                 length: 3.8,
                 width: 1.68,
@@ -580,6 +584,8 @@ impl RealCarParams {
             },
             "camion" => Self {
                 mass: 12000.0,
+                // Cabine avancée : presque rien devant les pieds du conducteur.
+                front_length: 0.7,
                 fuel_capacity: 250.0,
                 fuel_consumption: 200.0,
                 length: 8.5,

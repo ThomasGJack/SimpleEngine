@@ -82,24 +82,25 @@ pub use three::{
 };
 pub use three::{
     AlphaMode, AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing,
-    AverageMaterial, BUILTIN_MODELS, Bloom, Camera3d, ColorGrading, ContactShadows, DecalInstance,
-    DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES, EffectsRenderer,
-    EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel, FieldSettings, FleshCells,
-    FleshLook, FlowMesh, FlowVertex, FlowingSurface, FoliageParams, Frame3d, Gi, GrassPatch,
-    HEAT_POINTS, HeatLook, Heavens, Interpolation, KTX2_MIME, LiquidKinds, LiquidLook, LodChain,
-    LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS, MAX_MORPH_TARGETS,
-    MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS,
-    MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps, MaterialOverride,
-    MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelPrep, MoonLook, MorphTarget,
-    MotionBlur, Mover, NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle, OLD_SUN_RADIUS,
-    ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, ParticleParams, ParticleSystem, PlanetBelow, PlanetPoint,
-    PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings, RayTracingStats,
-    ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings,
-    ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex,
-    Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings, SurfaceImages, SurfaceLayer,
-    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, SurfacePlacement, TankLayer, TankSurface,
-    TextureMap, Tonemap, UvPlace, Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable, WakeTrail,
-    WaterSurface, WindMap, fold_normal, heat_glow, sky_radiance_cpu, sun_transmittance,
+    AverageMaterial, BUILTIN_MODELS, Bloom, CABLE_LAY, Camera3d, ColorGrading, ContactShadows,
+    DecalInstance, DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES,
+    EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel,
+    FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, FoliageParams,
+    Frame3d, Gi, GrassPatch, HEAT_POINTS, HeatLook, Heavens, Interpolation, KTX2_MIME, LINK_PITCH,
+    LiquidKinds, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS,
+    MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS,
+    MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps,
+    MaterialOverride, MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelPrep, MoonLook,
+    MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle,
+    OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, ParticleParams, ParticleSystem,
+    PlanetBelow, PlanetPoint, PointLight, PostSettings, ProbeGrid, Quality, ROPE_LAY,
+    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Relief, Renderer3d,
+    SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter,
+    Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye,
+    StyleMode, StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask,
+    SurfacePattern, SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace,
+    Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap,
+    fold_normal, heat_glow, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent,
@@ -125,10 +126,13 @@ pub use three::{
 pub use three::{
     CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster,
     MailleInstance, MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer,
-    MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
-    TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
+    MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, ShaderCount, Side, SizeTest,
+    Sphere, TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
-pub use three::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, SkyRender, StratusLayer};
+pub use three::{
+    CloudFlash, CloudMap, CloudScene, GroundTile, GroundWater, MAX_FLASHES, MAX_WET_WHEELS,
+    SkyRender, StratusLayer, WATER_TILE, WetWheel, WiperArm,
+};
 pub use three::{
     DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,
     VitrailStats, reference_key,

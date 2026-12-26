@@ -70,6 +70,7 @@ mod real_material;
 mod registry;
 mod removals;
 mod render_settings;
+mod rope;
 mod scatter;
 mod seasons;
 mod smoke_fire;
@@ -131,8 +132,8 @@ pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_id
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use liquid_flow::{FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource};
 pub use living_sky::{
-    CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
-    wind_aloft,
+    CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
+    evaporation, saturation_pressure, wind_aloft,
 };
 pub use maille::Maille;
 pub use material::{
@@ -154,10 +155,12 @@ pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
     LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
-    ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
-    ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
-    StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
+    ReflectionsOverride, ReliefOverride, RenderInfo, RenderQuality, RenderSettings,
+    ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride,
+    SsrOverride, StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride,
+    VignetteOverride,
 };
+pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;
 pub use seasons::{
     BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,

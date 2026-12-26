@@ -241,11 +241,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** le path tracer (phases 24 et 104) devient l'image de vérité : textures, normales, rugosité, transparence, lampes ponctuelles, matériaux émissifs et ciel, que son mode temps réel ignore en partie aujourd'hui (couleur de base seule, pas de lampes ponctuelles) ; mêmes formules de matériau dans le path tracer et le rendu temps réel ; outil qui compare les deux images et montre où elles diffèrent (mesure d'écart perceptuel écrite en Rust), lancé par les tests et par MCP ; scènes d'essai : pièce fermée, miroir, métal rugueux, verre, rue mouillée de nuit, extérieur au soleil.
 - **Validé si :** une surface blanche dans une lumière uniforme ne crée ni ne perd d'énergie (écart sous 1 %) ; une lampe suit la loi en 1/d² à 1 % près ; pour chaque scène d'essai, l'écart du rendu temps réel est mesuré, et chaque défaut (reflet faux, fuite de lumière, ombre décollée) est listé avec sa cause.
 
-### [ ] Phase 121 — Lumières réalistes
+### [x] Phase 121 — Lumières réalistes
 - **Vague :** 3
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
-- **État (2026-12-25) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Les traînées derrière les objets vus dans un miroir ou à travers une vitre et les vitres mouchetées sont corrigées (mesure sur le PC fixe à faire). Restent un peu de grain sur une boule chromée en mouvement et l'écart en mouvement (0,071 dans la rue mouillée avant ces corrections). Chiffres dans `docs/lumiere.md`.
+- **État :** validé le 2026-12-25 sur la RTX 5070 Ti, 1080p. En « ultra », à l'arrêt, les neuf scènes sont sous 0,05 (0,045 au pire). Ville de nuit en « moyen » : 82 images par seconde, phares, néons et lampe torche ombrés. Chiffres dans `docs/lumiere.md`.
 
 ### [x] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
@@ -278,11 +278,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
 - **Reste :** le code est livré (lot 5) et le test de la voiture passe ; il manque la vérification de la sortie HDR sur un écran réel (`set_hdr_output {"mode": "auto"}`), puis passer ce réglage en `auto` par défaut.
 
-### [ ] Phase 151 — Lumière optimisée à fond
+### [x] Phase 151 — Lumière optimisée à fond
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
-- **État (2026-12-25) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent à prouver que l'écart à la référence n'a augmenté sur aucune scène depuis la fin de la phase 121, avec les mêmes images de référence (les techniques seules en ajoutent 0,005 au plus à l'arrêt), et le grain d'une boule chromée en mouvement. Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-26) :** fait. Sur la RTX 5070 Ti en 1080p, la lumière est divisée par 2,0 (verre) à 4,8 (salle des lampes) dans les neuf scènes. Face à la même image de référence, l'écart baisse dans toutes les scènes éclairées, à l'arrêt et en mouvement ; face à la référence de l'époque, dehors, il montait de 0,003 à 0,004 (référence corrigée depuis). Aucune traînée, et le bord des objets reflétés reste lisse quand la caméra bouge. Au tout premier lancement, la carte met environ une minute à préparer l'ultra ; le jeu s'affiche en « haut » en attendant. Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 
@@ -560,7 +560,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
 
-**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). Rien de tout cela n'est encore livré.
+**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). La phase 180 est faite ; le reste n'est pas encore livré.
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 
@@ -623,7 +623,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AQ — Habiller son jeu
 
-### [ ] Phase 180 — Écrans de chargement
+### [x] Phase 180 — Écrans de chargement
 - **Vague :** feuille de route 3
 - **Pourquoi :** un créateur ne peut pas choisir ce que son joueur voit pendant une attente, et le joueur ne sait pas où elle en est.
 - **Déjà là, à réutiliser :** au démarrage d'un jeu 3D, `Warmup` (`crates/client/src/warmup.rs`) crée le moteur, lit les modèles et compile les shaders de la scène sur d'autres fils, et mesure la durée de chaque étape ; les écrans `.seui` ont déjà un nœud `bar`, des thèmes et des transitions ; `assets/ui/loading.seui` donne une maquette ; `scene.load` change de scène.
@@ -642,6 +642,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - pendant l'attente, l'écran reste animé, sans image de plus de 100 ms sur le PC fixe, et la fenêtre répond ;
   - **coût :** l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
   - un modèle absent, un serveur injoignable et une coupure pendant le téléchargement affichent chacun leur message, et « Réessayer » repart sans relancer le jeu.
+- **État (2026-12-25) :** fait. Mesuré sur le PC fixe (RTX 5070 Ti, Dernier Virage, 1600 x 900, qualité haute) : l'écran allonge l'attente de 0,7 % au plus ; pire image 98 ms quand tous les shaders se recompilent, 25 ms quand le pilote les a gardés ; barre à 9 points près au plus sur cinq lancements de suite, lents (25,7 s) et rapides (2,8 s) mêlés, sans jamais reculer. Jeu en ligne qui télécharge ses assets : 4,4 points près, mesuré en conteneur, comme les trois échecs et « Réessayer ». Sur le PC fixe, un petit jeu 2D (Pong) est prêt 50 ms après l'ouverture de sa fenêtre : la barre n'a pas le temps de s'y lire. Pas essayé : un téléphone, et la 3D WebGPU dans un navigateur (seule la vue simplifiée l'a été).
 
 ## Bloc AR — Corps en chair et en muscles
 
@@ -675,7 +676,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AS — La voiture, dehors et dedans
 
-### [ ] Phase 182 — Voiture comparée à une référence
+### [x] Phase 182 — Voiture comparée à une référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** le banc des voitures vérifie l'arrêt et l'adhérence, mais pas ce que fait chaque roue. Une charge fausse sur un pneu ou une suspension trop raide passe inaperçue.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 02 à 05 et 11 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md) pour l'accélération et la boîte.
@@ -718,7 +719,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Pourquoi :** le moteur calcule le régime, le rapport, le son de chaque cylindre et la charge des roues, mais sous le capot il n'y a rien à voir. Un créateur ne peut pas faire un jeu de garage, une vue en transparence ou une panne que le joueur trouve de ses yeux.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md), cycle complet d'un 4 cylindres de 2,0 L. Le niveau et le timbre de ses sons ne sont pas des cibles.
 - **Déjà là, à réutiliser :** l'atelier de véhicules et ses pièces (phase 166) ; le son moteur calculé cylindre par cylindre (`crates/audio/src/motor/`) ; la boîte, l'embrayage et le différentiel de `crates/vehicle/src/real/` ; `se_heat` et `se_gas` pour l'échappement ; les capots et portes qui s'ouvrent et les dégâts (phase 118 et voitures déformables).
-- **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni vue transparente, ni coupe, ni vue éclatée.
+- **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni coupe, ni vue éclatée. La vue transparente existe (`vehicle_equip`, `cutaway`), mais coûte 8,5 ms par image sur la RTX 5070 Ti au dos-d'âne, contre 0,26 ms opaque : chaque couche de tôle est éclairée en entier.
 - **Livrables :** une voiture dont on ouvre le capot, qu'on voit en transparence ou en pièces détachées, et dont chaque pièce bouge selon le vrai calcul du véhicule.
   - **moteur :** de 1 à 12 cylindres, en ligne, en V ou à plat. Pistons, bielles, vilebrequin, soupapes, cames, distribution et accessoires se construisent d'après l'alésage, la course et l'ordre d'allumage ; les cames tournent à demi-vitesse et chaque cylindre montre son temps ;
   - **boîte :** arbres, pignons au bon nombre de dents, crabots, fourchettes et levier. Débrayer, passer le point mort et enclencher se voient, marche arrière comprise, et le chemin du couple s'éclaire ;
@@ -834,7 +835,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** une pièce neuve avec une fenêtre et une lampe du catalogue, choisie en watts ou en lumens, est bien exposée de jour comme de nuit, sans toucher à l'exposition ni aux rebonds ;
   - par MCP, « éclaire cette pièce comme en plein jour et donne-moi les lux sur la table » rend la valeur et une capture.
 
-### [ ] Phase 187 — Choc de voiture comparé à de vrais essais
+### [x] Phase 187 — Choc de voiture comparé à de vrais essais
 - **Vague :** feuille de route 3 (après les phases 182 et 184)
 - **Pourquoi :** les voitures se plient déjà, mais rien ne dit si elles freinent, rebondissent et s'écrasent comme de vraies voitures.
 - **Référence :** fiche [`12_choc.md`](docs/references-calculees/docs/12_choc.md). Seule la partie « Mesuré sur de vraies voitures » est une cible.
@@ -1003,7 +1004,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 *Règles communes aux phases 192 à 218 : chaque nombre attendu porte sa source ; quand aucune mesure publiée n'a été confirmée, la phase le dit et commence par en trouver une. Les coûts en millisecondes et les tolérances sont des choix de départ, pas des mesures. Un jeu de données n'entre dans le dépôt qu'après vérification de sa licence ; sinon, on garde le lien.*
 
-### [ ] Phase 192 — Tableau de fidélité
+### [x] Phase 192 — Tableau de fidélité
 - **Vague :** feuille de route 3 (la première : avant toutes les autres phases de réalisme)
 - **Pourquoi :** les références arrivent en nombre et chaque système a son propre banc. Rien ne dit d'un coup d'œil où le moteur est fidèle, où il s'écarte, ni si une optimisation d'hier vient d'abîmer le réalisme.
 - **Référence :** toutes celles du dépôt ([`reference-physique`](docs/reference-physique/README.md), [`reference-corps-voiture`](docs/reference-corps-voiture/README.md), [`references-calculees`](docs/references-calculees/README.md)), puis celles des phases suivantes.
@@ -1025,7 +1026,12 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le mode court dure moins de 3 minutes sur le PC fixe ; le tableau n'ajoute rien au temps d'image d'un jeu ;
   - **débutant :** le panneau dit en une phrase par sujet « fidèle », « proche » ou « à revoir », avec une image ou une courbe ; aucun réglage n'est demandé ;
   - par MCP, « est-ce que mon moteur est toujours fidèle ? » rend le tableau, les lignes rouges et leur cause probable.
-- **État :** en cours. Le tableau répond par commande, par MCP et dans l'éditeur ; les bancs cités et les dix essais de la phase 179 y sont, et les trois défauts volontaires rougissent leurs lignes. Sur le PC fixe (RTX 5070 Ti, 2026-12-25), deux lancements de suite donnent les mêmes verdicts. Il reste à confirmer que le mode court tient sous 3 minutes depuis que la lumière est mesurée en 1080p (4 min 9 s avant allègement), et à publier la page de résultats.
+- **État (2026-12-25) :** fait. Sur le PC fixe (RTX 5070 Ti, 1920 × 1080), 251 mesures sur 252 sont dans leur tolérance ; la page est dans [`docs/fidelite.md`](docs/fidelite.md).
+  - **Durée :** 85 s en mode court, 19 min en mode complet. Le premier lancement sur une machine, ou après un changement de scène ou du tracé de référence, calcule les images de référence et dure 15 min. Le tableau ne tourne que sur demande : rien n'est ajouté à un jeu.
+  - **Deux lancements de suite :** mêmes verdicts. Un seul écart bouge de plus de 1 % d'un lancement à l'autre : la scène du miroir (0,0204 ou 0,0208 pour une limite de 0,05), cause non trouvée.
+  - **Défauts volontaires :** frottement, lampe et son rougissent leurs lignes, avec la bonne cause ; aucune autre ligne ne change d'état.
+  - **Ligne rouge :** la pièce à fenêtre, caméra immobile, dépasse sa tolérance de 0,28 % (0,0501 pour 0,05). Elle reste rouge jusqu'à ce que la lumière soit corrigée (phases 121 et 151).
+  - **Pas encore branché :** 64 références, qui attendent leur phase (181 à 183, 187 à 189, 191…).
 
 ### [ ] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)
@@ -1729,7 +1735,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
-- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Restent le suivi du banc dans le tableau de fidélité (phase 192) et les étapes 3 à 5.
+- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Étape 3 en cours, pour le lot 24 : la copie est dans `vendor/bevy_ecs`, avec un lancement des systèmes récrit et une suppression en masse plus rapide ; restent ses mesures et son rejeu sur le PC fixe. L'outil MCP `get_tick_profile` rend la part de l'ECS, et le tableau de fidélité suit sa vitesse. Étapes 4 et 5 faites : README, wiki, site et `CLAUDE.md` parlent de `se_ecs`, et aucun exemple Rust ne cite plus Bevy.
 - **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
   - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;

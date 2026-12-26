@@ -37,6 +37,7 @@ use crate::components::{
     LooseShard, Rubble, RubbleShards, StructurePart,
 };
 use crate::fissure::Growth;
+use crate::geometry::Convex;
 use crate::lab::{dice, fatigue};
 use crate::pattern::{Pattern, Shard, half_extents, thinnest};
 use crate::strength::{Blow, Brittle, DEFAULT_YOUNG, Failure, Impact, Resistance};
@@ -154,27 +155,41 @@ struct Rest {
 /// éclat trop mince pour avoir un volume.
 struct Hulls {
     held: Option<rp::SharedShape>,
-    loose: Option<rp::SharedShape>,
+    /// Avec sa masse pour une densité de 1.
+    loose: Option<(rp::SharedShape, rp::MassProperties)>,
 }
 
 /// Morceaux découpés en un tick après lesquels le reste attend le suivant : une vitre.
 const CUT_PER_TICK: usize = 200;
 
-/// Morceaux dont un même cœur calcule les formes d'affilée.
-const HULLS_PER_TASK: usize = 4;
+/// Morceaux dont un même cœur calcule les formes d'affilée : en dessous, réveiller un autre cœur
+/// coûte plus qu'il ne fait gagner.
+const HULLS_PER_TASK: usize = 16;
+
+/// Forme de collision d'un morceau. Ses faces sont connues depuis la découpe : l'enveloppe de ses
+/// sommets n'est cherchée que si l'arrondi les a mal refermées.
+fn hull(shape: &Convex) -> Option<rp::SharedShape> {
+    let closed = shape.closed_mesh().and_then(|(points, sides)| {
+        let points = points.iter().map(|p| v(*p)).collect();
+        rp::SharedShape::convex_mesh(points, &sides)
+    });
+    closed.or_else(|| {
+        let points: Vec<rp::Vector> = shape.points().iter().map(|p| v(*p)).collect();
+        rp::SharedShape::convex_hull(&points)
+    })
+}
 
 /// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
 fn hulls(pattern: &Pattern) -> Vec<Hulls> {
     se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
-        let points = shard.shape.points();
-        let hull = |scale: f32| {
-            let points: Vec<rp::Vector> = points.iter().map(|p| v(*p * scale)).collect();
-            rp::SharedShape::convex_hull(&points)
-        };
-        Hulls {
-            held: hull(1.0),
-            loose: hull(SHRINK),
-        }
+        let held = hull(&shard.shape);
+        let loose = held.as_ref().and_then(|held| {
+            let small = held.as_convex_polyhedron()?.clone();
+            let small = small.scaled(v(Vec3::splat(SHRINK)))?;
+            let unit = rp::Shape::mass_properties(&small, 1.0);
+            Some((rp::SharedShape::new(small), unit))
+        });
+        Hulls { held, loose }
     })
 }
 
@@ -201,6 +216,8 @@ pub(crate) struct Live {
 #[derive(Resource, Default)]
 pub struct Ruins {
     pub(crate) live: BTreeMap<Entity, Live>,
+    /// Requête des objets brisés, gardée d'un tick à l'autre.
+    broken: Option<QueryState<Entity, With<Rubble>>>,
     matter: HashMap<String, Result<Brittle, String>>,
     pub(crate) library: Option<Library>,
     overload: HashMap<Entity, u8>,
@@ -521,8 +538,11 @@ pub fn install_physics_with_destruction(engine: &mut Engine, config: Physics3dCo
     }
 }
 
-pub(crate) fn settings(world: &mut World) -> DestructionSettings {
-    let mut query = world.query::<&DestructionSettings>();
+/// Réglages de la scène. `query` est gardée d'un tick à l'autre plutôt que refaite à chaque fois.
+pub(crate) fn settings(
+    world: &World,
+    query: &mut QueryState<&'static DestructionSettings>,
+) -> DestructionSettings {
     query.iter(world).next().copied().unwrap_or_default()
 }
 
@@ -572,7 +592,11 @@ fn take_bullets(world: &mut World, ruins: &mut Ruins) {
 }
 
 /// Système exclusif : chocs du tick à venir.
-pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
+pub fn before_physics(
+    world: &mut World,
+    any: &mut QueryState<(), AnyBreakable>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         // `peek` d'abord : un monde sans destruction ne doit rien écrire.
         if world.get_resource::<Ruins>().is_some_and(|r| {
@@ -605,7 +629,7 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     with_ruins(world, |world, physics, ruins| {
         ruins.tick += 1;
         ruins.cut = 0;
@@ -686,7 +710,7 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
             .get_entity(*e)
             .is_ok_and(|e| e.contains::<Rubble>() || e.contains::<Fallen>())
     });
-    let mut query = world.query_filtered::<Entity, With<Rubble>>();
+    let mut query = (ruins.broken.take()).unwrap_or_else(|| world.query_filtered());
     let mut stale: Vec<Entity> = query
         .iter(world)
         .filter(|e| {
@@ -696,6 +720,7 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
                 .is_none_or(|l| l.seen != stamps(world, *e))
         })
         .collect();
+    ruins.broken = Some(query);
     stale.sort_unstable();
     // Au chargement d'une ville, tous les gravats se découpent au même tick : un par cœur.
     let mut uncut: Vec<(Entity, Rubble)> = stale
@@ -957,7 +982,7 @@ fn release(
     let collider = hulls[index]
         .loose
         .clone()
-        .map(rp::ColliderBuilder::new)
+        .map(|(shape, unit)| rp::ColliderBuilder::new(shape).unit_mass(unit))
         .unwrap_or_else(|| rp::ColliderBuilder::ball((0.3 * shard.radius).into()))
         .mass((frame.density * shard.volume).into())
         .friction(frame.friction.into())
@@ -2238,14 +2263,18 @@ fn push_shards(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32, g
 }
 
 /// Système exclusif : charges posées, état des morceaux et budget.
-pub fn after_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
+pub fn after_physics(
+    world: &mut World,
+    any: &mut QueryState<(), AnyBreakable>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         return;
     }
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     with_ruins(world, |world, physics, ruins| {
         hold_back(physics, ruins);
         settle(world, physics, ruins);
@@ -2959,4 +2988,44 @@ pub fn weaken(world: &mut World, entity: Entity, strength: f32) -> bool {
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::Cut;
+
+    #[test]
+    fn the_faces_of_a_cut_give_the_same_solid_as_the_hull_of_its_points() {
+        let (mut closed, mut all) = (0, 0);
+        for (cut, half) in [
+            (Cut::Radial, Vec3::new(0.6, 0.7, 0.003)),
+            (Cut::Dice(60), Vec3::new(0.6, 0.7, 0.003)),
+            (Cut::Splinters, Vec3::new(0.75, 0.015, 0.1)),
+            (Cut::Blocks, Vec3::new(1.5, 1.1, 0.1)),
+        ] {
+            for seed in 0..40 {
+                let pattern = Pattern::new(&Rubble {
+                    shape: ColliderShape3d::Box { half_extents: half },
+                    seed,
+                    cut,
+                    ..crate::pattern::tests::wall(40)
+                });
+                for shard in &pattern.shards {
+                    all += 1;
+                    closed += usize::from(shard.shape.closed_mesh().is_some());
+                    let points: Vec<_> = shard.shape.points().iter().map(|p| v(*p)).collect();
+                    let known = hull(&shard.shape).unwrap();
+                    let sought = rp::SharedShape::convex_hull(&points).unwrap();
+                    let (known, sought) = (known.mass_properties(1.0), sought.mass_properties(1.0));
+                    let gap = known.mass() / sought.mass() - 1.0;
+                    assert!(gap.abs() < 1e-4, "{cut:?}, graine {seed} : {gap}");
+                    let gap = known.local_com.distance(sought.local_com);
+                    assert!(gap < 1e-5, "{cut:?}, graine {seed} : {gap} m");
+                }
+            }
+        }
+        println!("{closed} morceaux fermés sur {all}");
+        assert!(closed * 100 > all * 90, "{closed} sur {all}");
+    }
 }

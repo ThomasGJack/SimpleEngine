@@ -3,35 +3,15 @@
 //! sol mouillé que les autres.
 
 use glam::DVec2;
+pub use se_ecs::evaporation;
 use se_ecs::{DRIFT_ALTITUDES, Environment, LivingSky, WET_MEMORY, wind_aloft};
 
 use crate::SkyNow;
-use crate::air::saturation_pressure;
 
 /// Eau qu'un sol dur retient avant de ruisseler (mm).
 pub const FILM: f32 = 0.5;
 /// Pas de calcul (s).
 const STEP: f32 = 90.0;
-
-/// Évaporation d'un sol mouillé (mm/h) sous un ciel couvert à `cover` : formule de Penman
-/// (1948), une part pour le soleil, une part pour le vent et l'air sec.
-#[must_use]
-pub fn evaporation(sky: &LivingSky, env: &Environment, cover: f32) -> f32 {
-    let t = sky.temperature;
-    let full = saturation_pressure(t);
-    // Pente de la pression de vapeur (hPa/°C) et constante psychrométrique.
-    let slope = full * 17.27 * 237.3 / (t + 237.3).powi(2);
-    let share = slope / (slope + 0.66);
-    let height = ((env.time_of_day - 6.0) / 12.0 * std::f32::consts::PI)
-        .sin()
-        .max(0.0);
-    let sun = 700.0 * height * (1.0 - 0.75 * cover.clamp(0.0, 1.0));
-    // 2,45 MJ évaporent 1 mm d'eau par mètre carré.
-    let by_sun = sun * 3600.0 / 2.45e6;
-    let wind = glam::Vec2::from(env.wind).length();
-    let by_air = 0.26 * (1.0 + 0.54 * wind) * full * (1.0 - sky.humidity) / 24.0;
-    share * by_sun + (1.0 - share) * by_air
-}
 
 /// Film d'eau (mm) après `dt` secondes sous `rain` mm/h, avec `drying` mm/h d'évaporation.
 #[must_use]
@@ -57,6 +37,66 @@ pub fn rewound(sky: &LivingSky, env: &Environment, seconds: f32) -> LivingSky {
     then
 }
 
+/// Un morceau du passé vu d'un ensemble de lieux.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spell {
+    /// Durée (s).
+    pub seconds: f32,
+    /// Pluie en chaque lieu (mm/h) ; vide s'il n'est rien tombé.
+    pub rain: Vec<f32>,
+    /// Eau (mm/h) que l'air reprend à un sol mouillé où il ne pleut pas.
+    pub drying: f32,
+}
+
+/// Pluie et séchage en chacun des lieux `places` (X, Z), tous à moins de `reach` mètres de
+/// `around`, du plus ancien au plus récent, entre l'horloge `from` et maintenant.
+#[must_use]
+pub fn spells(
+    sky: &LivingSky,
+    env: &Environment,
+    places: &[DVec2],
+    (around, reach): (DVec2, f64),
+    from: f64,
+) -> Vec<Spell> {
+    let span = (sky.clock - from).clamp(0.0, f64::from(WET_MEMORY));
+    let steps = (span / f64::from(STEP)).ceil().max(1.0) as usize;
+    let length = span / steps as f64;
+    // Un ciel qui n'a pas encore vécu : ce qu'il montre dure depuis toujours.
+    let still = sky.falls.is_empty();
+    let present = SkyNow::new(sky, env);
+    let dry_now = evaporation(sky, env, present.cover.stratus);
+    let mut out = Vec::with_capacity(steps);
+    for k in (0..steps).rev() {
+        let then = rewound(sky, env, ((k as f64 + 0.5) * length) as f32);
+        let now = SkyNow::new(&then, env);
+        let (layer, drying) = if still {
+            (present.layer_rain(), dry_now)
+        } else {
+            let half = 0.5 * length;
+            let [a, b] = [-half, half].map(|d| sky.fall_at(then.clock + d).dried);
+            (
+                sky.fall_at(then.clock).rain,
+                ((b - a) / length.max(1e-6) * 3600.0) as f32,
+            )
+        };
+        let mut cells = now.cells(around, reach);
+        cells.retain(|c| c.rain > 0.0);
+        let rain = if cells.is_empty() && layer <= 0.0 {
+            Vec::new()
+        } else {
+            (places.iter())
+                .map(|at| layer + cells.iter().map(|c| c.rain_at(*at)).sum::<f32>())
+                .collect()
+        };
+        out.push(Spell {
+            seconds: length as f32,
+            rain,
+            drying,
+        });
+    }
+    out
+}
+
 /// Film d'eau (mm) en chacun des lieux `places` (X, Z), tous à moins de `reach` mètres de
 /// `around`.
 #[must_use]
@@ -64,24 +104,16 @@ pub fn films(
     sky: &LivingSky,
     env: &Environment,
     places: &[DVec2],
-    (around, reach): (DVec2, f64),
+    around: (DVec2, f64),
 ) -> Vec<f32> {
     let mut out = vec![0.0; places.len()];
-    let steps = (WET_MEMORY / STEP) as usize;
-    for k in (0..steps).rev() {
-        let then = rewound(sky, env, (k as f32 + 0.5) * STEP);
-        let now = SkyNow::new(&then, env);
-        let mut cells = now.cells(around, reach);
-        cells.retain(|c| c.rain > 0.0);
-        if cells.is_empty() && now.layer_rain() <= 0.0 && out.iter().all(|w| *w <= 0.0) {
-            continue;
-        }
-        let dry = evaporation(sky, env, now.cover.stratus);
-        for (film, at) in out.iter_mut().zip(places) {
-            let rain = now.layer_rain() + cells.iter().map(|c| c.rain_at(*at)).sum::<f32>();
+    let start = sky.clock - f64::from(WET_MEMORY);
+    for spell in spells(sky, env, places, around, start) {
+        for (i, film) in out.iter_mut().enumerate() {
+            let rain = spell.rain.get(i).copied().unwrap_or_default();
             // Sous l'averse, l'air est saturé : rien ne sèche.
-            let drying = if rain > 0.1 { 0.0 } else { dry };
-            *film = film_step(*film, rain, drying, STEP);
+            let drying = if rain > 0.1 { 0.0 } else { spell.drying };
+            *film = film_step(*film, rain, drying, spell.seconds);
         }
     }
     out

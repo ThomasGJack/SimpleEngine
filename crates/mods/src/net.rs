@@ -392,13 +392,32 @@ pub(crate) fn agent() -> ureq::Agent {
 }
 
 pub(crate) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let mut response = agent.get(url).call().map_err(|e| format!("{url} : {e}"))?;
-    response
-        .body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|e| format!("{url} : {e}"))
+    get_with(agent, url, limit, &mut |_| ())
+}
+
+/// [`get`], qui dit à `received` combien d'octets sont arrivés.
+fn get_with(
+    agent: &ureq::Agent,
+    url: &str,
+    limit: u64,
+    received: &mut dyn FnMut(u64),
+) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+
+    let fail = |e: &dyn std::fmt::Display| format!("{url} : {e}");
+    let mut response = agent.get(url).call().map_err(|e| fail(&e))?;
+    let mut body = response.body_mut().with_config().limit(limit).reader();
+    let mut bytes = Vec::new();
+    loop {
+        let more = (&mut body)
+            .take(64 * 1024)
+            .read_to_end(&mut bytes)
+            .map_err(|e| fail(&e))?;
+        if more == 0 {
+            return Ok(bytes);
+        }
+        received(bytes.len() as u64);
+    }
 }
 
 /// Lit `mods.json` sur le serveur d'assets `server_url` (avant de rejoindre).
@@ -451,23 +470,43 @@ pub fn download_mods(
     cache: &Path,
     verified_only: bool,
 ) -> Result<DownloadedMods, ModError> {
+    download_mods_with(server_url, list, cache, verified_only, &mut |_, _| ())
+}
+
+/// [`download_mods`], qui dit à `progress` les octets reçus et ceux à recevoir. Les archives
+/// déjà reçues restent en cache : un nouvel essai reprend à la première qui manque.
+///
+/// # Errors
+/// Comme [`download_mods`].
+pub fn download_mods_with(
+    server_url: &str,
+    list: &ServerModList,
+    cache: &Path,
+    verified_only: bool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<DownloadedMods, ModError> {
     let agent = agent();
     let mut packages = Vec::new();
     let mut downloaded_bytes = 0;
     let mut reused = 0;
     let objects = cache.join("objets");
     std::fs::create_dir_all(&objects).map_err(|e| ModError::io(&objects, &e))?;
+    let total = list.mods.iter().map(|m| m.size).sum();
+    let mut before = 0;
+    progress(0, total);
     for entry in &list.mods {
         let path = cached_archive(cache, entry);
         let ok_cached = std::fs::read(&path).is_ok_and(|b| sha256_hex(&b) == entry.archive);
+        let mut received = |bytes: u64| progress(before + bytes.min(entry.size), total);
         if ok_cached {
             reused += 1;
+            received(entry.size);
         } else {
             let mut errors = Vec::new();
             let mut got = None;
             for base in list.mirrors.iter().map(String::as_str).chain([server_url]) {
                 let url = format!("{}/files/{}", base.trim_end_matches('/'), entry.archive);
-                match get(&agent, &url, MAX_ARCHIVE_BYTES) {
+                match get_with(&agent, &url, MAX_ARCHIVE_BYTES, &mut received) {
                     Ok(bytes) if sha256_hex(&bytes) == entry.archive => {
                         got = Some(bytes);
                         break;
@@ -489,6 +528,7 @@ pub fn download_mods(
             std::fs::write(&tmp, &bytes).map_err(|e| ModError::io(&tmp, &e))?;
             std::fs::rename(&tmp, &path).map_err(|e| ModError::io(&path, &e))?;
         }
+        before += entry.size;
         let pkg = ModPackage::open(&path, &cache.join("extraits"))?;
         let refuse = |reason: String| ModError::Signature {
             id: entry.id.clone(),

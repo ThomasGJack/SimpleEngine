@@ -1,6 +1,6 @@
 //! Page Markdown du tableau.
 
-use crate::board::{Mode, Report, Row, Status, Verdict, number};
+use crate::board::{Mode, Report, Row, Status, Verdict, number, share};
 
 /// Le tableau en Markdown. `machine` et `version` disent d'où viennent les mesures.
 #[must_use]
@@ -86,8 +86,7 @@ fn line(r: &Row) -> String {
         "| {} | {expected} | {} | {gap} | {} | {} | {mark}{} | {} |\n",
         cell(&title),
         r.measured.map_or_else(dash, |m| unit(number(m))),
-        r.used
-            .map_or_else(dash, |u| format!("{} %", number(u * 100.0))),
+        r.used.map_or_else(dash, share),
         r.cost
             .map_or_else(dash, |c| format!("{} ms par {}", number(c.ms), c.per)),
         cell(&state),

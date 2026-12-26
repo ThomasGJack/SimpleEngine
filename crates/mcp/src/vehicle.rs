@@ -98,7 +98,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_equip",
-            description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : off, pause, slow, fast ; `rear_wiper` ; `parking_brake` ; `aids: false` coupe les aides à la conduite (antiblocage, antipatinage, correcteur de trajectoire, volant retenu au clavier ; en jeu, touche G). `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur. `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
+            description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : auto (au capteur de pluie, par défaut), off, pause, slow, fast ; `rear_wiper` ; `parking_brake` ; `aids: false` coupe les aides à la conduite (antiblocage, antipatinage, correcteur de trajectoire, volant retenu au clavier ; en jeu, touche G). `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur. `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -106,7 +106,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                     "windows": {},
                     "hood": { "type": "number", "minimum": 0, "maximum": 1 },
                     "trunk": { "type": "number", "minimum": 0, "maximum": 1 },
-                    "wipers": { "type": "string", "enum": ["off", "pause", "slow", "fast"] },
+                    "wipers": { "type": "string", "enum": ["auto", "off", "pause", "slow", "fast"] },
                     "rear_wiper": { "type": "boolean" },
                     "parking_brake": { "type": "boolean" },
                     "aids": { "type": "boolean" },
@@ -256,6 +256,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::vehicle_damage::damage_tool_defs());
     defs.extend(crate::cabin::cabin_tool_defs());
     defs.extend(crate::engine_sound::engine_sound_tool_defs());
+    defs.extend(crate::tyres::tyre_tool_defs());
     defs
 }
 
@@ -593,6 +594,7 @@ impl ToolContext<'_> {
             "vehicle_equip" => self.vehicle_equip(client, args),
             "vehicle_damage_settings" => self.vehicle_damage_settings(client, args),
             "vehicle_crash" => self.vehicle_crash(client, args),
+            "vehicle_black_box" => self.vehicle_black_box(args),
             other => return self.call_workshop(client, other, args),
         })
     }

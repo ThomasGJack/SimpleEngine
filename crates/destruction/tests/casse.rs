@@ -199,6 +199,10 @@ fn a_pane_breaks_and_its_shards_settle_without_trembling() {
     }
     e.run_ticks(20);
     assert_eq!(&shards, e.world.get::<RubbleShards>(w).unwrap());
+    // La bille roule peut-être encore ; les éclats posés, eux, ne coûtent plus rien.
+    let physics = e.world.resource::<Physics3d>();
+    let awake = physics.rapier().islands.active_bodies().count();
+    assert!(awake <= 1, "{awake} corps encore calculés");
 }
 
 #[test]

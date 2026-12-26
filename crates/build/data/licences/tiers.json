@@ -732,7 +732,7 @@
       "name": "bevy_ecs",
       "version": "0.20.1",
       "licence": "MIT",
-      "source": "https://crates.io/crates/bevy_ecs/0.20.1",
+      "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         34
@@ -5068,7 +5068,7 @@
       "version": "0.3.2",
       "licence": "MIT",
       "source": "https://crates.io/crates/sys-locale/0.3.2",
-      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
+      "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         271
       ]

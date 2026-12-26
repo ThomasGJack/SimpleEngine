@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use glam::{DVec3, Vec3};
-use se_audio::{EarGearbox, EngineDrive, EngineLayout, EngineSound, TyreGround};
+use se_audio::{EarGearbox, EngineDrive, EngineLayout, EngineSound, TyreGround, TyreNoise};
 use se_core::GamePaused;
 use se_ecs::Transform3d;
 use se_ecs::change_detection::{DetectChanges, Tick};
@@ -18,21 +18,15 @@ use se_ecs::resource::Resource;
 use se_ecs::world::{Ref, World};
 
 use crate::components::{Seats, Vehicle, VehicleAi, VehicleControls};
-use crate::ground::Ground;
 use crate::machine::Core;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::real::RealCarParams;
-use crate::road::road_weather;
-use crate::solid::WorldGround;
+use crate::skid::{TyreEffects, Tyres, update_tyres};
 use crate::state::{FLAG_ENGINE_OFF, FLAG_GROUNDED, VehicleState};
 use crate::surface::Surface;
 
 /// Temps qu'un moteur sans conducteur tourne encore après avoir roulé (s).
 const LINGER: f32 = 6.0;
-/// Temps entre deux lectures du revêtement et de l'eau (s).
-const LOOK: f32 = 0.25;
-/// Accélération latérale (m/s²) où un pneu de route commence à crier.
-const CRY: f32 = 8.0;
 
 /// Ce que le jeu sait de plus sur un moteur. Sans lui, tout est déduit du véhicule.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
@@ -57,11 +51,7 @@ struct EngineMemory {
     gearbox: EarGearbox,
     position: DVec3,
     speed: f32,
-    slip: f32,
     awake: f32,
-    look: f32,
-    ground: TyreGround,
-    wet: f32,
 }
 
 /// Bruit du moteur de `vehicle`, `None` s'il n'a pas de moteur à faire entendre.
@@ -171,25 +161,21 @@ fn aero() -> EngineSound {
     }
 }
 
-/// Glissement entendu (0 à 1) des pneus.
-fn tyre_slip(vehicle: &Vehicle, state: &VehicleState) -> f32 {
-    let (sin, cos) = state.yaw.sin_cos();
-    let along = state.velocity.dot(Vec3::new(-sin, 0.0, -cos));
-    let across = state.velocity.dot(Vec3::new(cos, 0.0, -sin)).abs();
-    // Virage pris à la limite de l'adhérence, puis dérive.
-    let turn = ((along * state.yaw_rate).abs() - CRY) / 5.0;
-    let drift = (across - 1.4) / 5.0;
-    let spin = vehicle.params.real_car().map_or(0.0, |p| {
-        let worst = state
-            .car
-            .wheel_speed
-            .iter()
-            .map(|w| (w * p.wheel_radius - along).abs())
-            .fold(0.0, f32::max);
-        // Un pneu qui tire glisse toujours un peu : 12 % sans bruit.
-        (worst - 1.0 - 0.12 * along.abs()) / 5.0
-    });
-    turn.clamp(0.0, 0.6).max(drift).max(spin).clamp(0.0, 1.0)
+/// Sol tel que le pneu le fait entendre.
+fn heard_ground(surface: Surface) -> TyreGround {
+    match surface {
+        Surface::Asphalt => TyreGround::Asphalt,
+        Surface::Concrete => TyreGround::Concrete,
+        Surface::Rock => TyreGround::Cobbles,
+        Surface::Gravel => TyreGround::Gravel,
+        Surface::Dirt => TyreGround::Dirt,
+        Surface::Grass => TyreGround::Grass,
+        Surface::Sand => TyreGround::Sand,
+        Surface::Snow => TyreGround::Snow,
+        Surface::Ice => TyreGround::Ice,
+        Surface::Wood => TyreGround::Wood,
+        Surface::Metal => TyreGround::Metal,
+    }
 }
 
 /// Habitacle (demi-largeur, demi-hauteur, demi-longueur) : aucun sur une moto ou un bateau
@@ -209,6 +195,7 @@ fn cabin(params: &VehicleParams) -> Vec3 {
 /// fois par image, là où le son est joué ; `own` : véhicule conduit par prédiction, en ligne.
 pub fn update_vehicle_sounds(world: &mut World, dt: f32, own: Option<(Entity, VehicleState)>) {
     let dt = dt.clamp(1e-3, 0.25);
+    update_tyres(world, dt, own.as_ref());
     let hush = GamePaused::is_on(world) || world.get_resource::<VehicleHush>().is_some_and(|h| h.0);
     let vehicles: Vec<Entity> = world
         .query_filtered::<Entity, (
@@ -277,12 +264,7 @@ fn drive_of(
                     gearbox: EarGearbox::default(),
                     position,
                     speed: 0.0,
-                    slip: 0.0,
                     awake: 0.0,
-                    // Tous les véhicules ne regardent pas le sol à la même image.
-                    look: LOOK * (entity.index_u32() % 8) as f32 / 8.0,
-                    ground: TyreGround::Hard,
-                    wet: 0.0,
                 },
                 (None, _) => return None,
             }
@@ -351,11 +333,26 @@ fn drive_of(
         (g.rpm, g.load, i8::try_from(g.gear).unwrap_or(1))
     };
 
-    let slip = match state {
-        Some(s) if wheels && s.has(FLAG_GROUNDED) => tyre_slip(vehicle, s),
-        _ => 0.0,
-    };
-    memory.slip += (slip - memory.slip) * (1.0 - (-dt * 14.0).exp());
+    let felt = world.get::<Tyres>(entity).filter(|_| wheels);
+    let tyres = felt.map_or_else(Default::default, |t| {
+        t.wheels.map(|w| TyreNoise {
+            slide: w.slide.length(),
+            load: w.share,
+            loose: w.loose,
+            ground: heard_ground(w.ground()),
+        })
+    });
+    // La caisse roule sur le sol de la roue la plus chargée.
+    let under = felt.and_then(|t| {
+        let on = t.wheels.iter().filter(|w| w.touches);
+        on.max_by(|a, b| a.load.total_cmp(&b.load))
+    });
+    let ground = under.map_or(TyreGround::Asphalt, |w| heard_ground(w.ground()));
+    let wet = under.map_or(0.0, |w| w.wet);
+    let tyre_volume = world
+        .get::<TyreEffects>(entity)
+        .map_or(1.0, |e| e.safe().sound);
+    let slip = felt.map_or(0.0, Tyres::loosest);
     let contact = match state {
         Some(s) => f32::from(s.has(FLAG_GROUNDED)),
         None => 1.0,
@@ -372,31 +369,15 @@ fn drive_of(
         load,
         gear,
         speed,
-        slip: memory.slip,
-        ground: memory.ground,
-        wet: memory.wet,
+        slip,
+        tyres,
+        tyre_volume,
+        ground,
+        wet,
         contact,
         cabin: cabin(&vehicle.params),
         ..EngineDrive::idle(sound)
     };
-    memory.look -= dt;
-    if memory.look <= 0.0 && wheels && speed > 0.5 {
-        memory.look = LOOK;
-        let wet = world.get::<VehicleState>(entity).map(|s| s.car.wet);
-        let ground = WorldGround::around(world, Some(entity), position);
-        let at = (position - ground.origin()).as_vec3();
-        memory.ground = match ground.surface_from(at.x, at.z, at.y) {
-            Surface::Gravel
-            | Surface::Dirt
-            | Surface::Grass
-            | Surface::Sand
-            | Surface::Snow
-            | Surface::Ice => TyreGround::Loose,
-            _ => TyreGround::Hard,
-        };
-        let before = wet.unwrap_or(memory.wet);
-        memory.wet = road_weather(world, position.as_vec3(), before).0;
-    }
     world.entity_mut(entity).insert(memory);
     // Garé, moteur coupé : rien à entendre.
     (running || speed > 0.6).then_some(drive)

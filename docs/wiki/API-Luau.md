@@ -18,7 +18,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (23)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (24)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
@@ -28,6 +28,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [cine](#cine) : Cinématiques : objets, caméra et événements (3)
 - [trail](#trail) : Trajets à suivre (Sillage) (3)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (5)
+- [loading](#loading) : Écran de chargement et étapes du jeu (6)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -1421,9 +1422,9 @@ end
 
 ### vehicle.crash
 
-`vehicle.crash(vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?): {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}}`
+`vehicle.crash(vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?, trial: string?}?): {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}, black_box: {[string]: any}?, trial: {trial: string, about: string, ok: boolean, rows: {{name: string, unit: string, value: number, expected: number, range: {number}, ok: boolean}}}?}`
 
-Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
+Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. trial, seul, sur une voiture neuve : essai normalisé (wall_50, wall_56, pole_front_40, pole_side_32) comparé à de vrais essais. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
 
 ```lua
 function on_start(self: EntityId)
@@ -1433,6 +1434,20 @@ function on_start(self: EntityId)
 end
 function choc(self: EntityId, info: any, auto: EntityId?)
     log.info("véhicule", auto, "moteur", info.engine, "pièces tombées", #info.fallen)
+end
+```
+
+### vehicle.black_box
+
+`vehicle.black_box(vehicle: EntityId): {{tick: number, push: {number}, fixed: boolean, speed_kmh: number, change_kmh: number, peak_g: number, peak_ms: number, pulse_ms: number, stop_ms: number, rebound: number, force_kn: number, depth_cm: {number}, lost_kj: number, sheet_kj: number, rub_kj: number, parts_kj: number, decel_g: {number}, crush_cm: {number}}}`
+
+Boîte noire d'un véhicule : ses quatre derniers chocs, du plus ancien au plus récent, le plus violent toujours gardé. Pic de décélération (g) et son moment, durée, rebond, force, enfoncement le plus grand puis restant, énergies ; decel_g et crush_cm sont les courbes, un point tous les 2 ms depuis le contact. Une réparation complète la vide.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.crash(auto, { speed_kmh = 50 })
+for _, choc in vehicle.black_box(auto) do
+    log.info(choc.speed_kmh, "km/h", choc.peak_g, "g à", choc.peak_ms, "ms")
 end
 ```
 
@@ -1498,7 +1513,7 @@ end
 
 `vehicle.equip(vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?})`
 
-Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
+Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : auto (au capteur de pluie, par défaut), off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
@@ -2077,6 +2092,74 @@ Scènes du jeu, triées par nom.
 
 ```lua
 log.info(table.concat(scene.list(), ", "))
+```
+
+## loading
+
+Écran de chargement et étapes du jeu.
+
+### loading.show
+
+`loading.show()`
+
+Montre l'écran de chargement jusqu'à loading.hide(). Le jeu tourne derrière.
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.step
+
+`loading.step(id: string, done: number, total: number?, text: string?)`
+
+Avancement d'une étape du jeu : « 34 sur 52 ». Sans total, l'écran dit « en cours ». text = nom montré, ou @clé d'une traduction. L'écran attend loading.finish(id).
+
+```lua
+loading.step("monde", 3, 10, "Génération du monde")
+loading.finish("monde")
+```
+
+### loading.finish
+
+`loading.finish(id: string)`
+
+Termine une étape du jeu. Quand il n'en reste plus, la partie commence.
+
+```lua
+loading.step("monde", 1)
+loading.finish("monde")
+```
+
+### loading.hide
+
+`loading.hide()`
+
+Retire l'écran montré par loading.show().
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.active
+
+`loading.active(): boolean`
+
+Vrai tant que l'écran de chargement cache le jeu.
+
+```lua
+if not loading.active() then log.info("le joueur voit le jeu") end
+```
+
+### loading.progress
+
+`loading.progress(): number`
+
+Avancement de 0 à 1 ; 1 quand rien ne se charge.
+
+```lua
+log.info("chargement", loading.progress())
 ```
 
 ## ui

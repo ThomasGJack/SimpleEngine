@@ -10,7 +10,7 @@ use crate::map::{self, MapLook, MapView};
 use crate::reader::{AccessNode, AccessRole};
 use crate::theme::Theme;
 use crate::transition::Effect;
-use crate::{Font, RichText, UiError};
+use crate::{Fit, Font, RichText, UiError};
 
 /// Hauteur de la résolution virtuelle par défaut : l'UI est pensée pour 720 unités de haut,
 /// puis agrandie ou réduite à la taille réelle de l'écran.
@@ -290,6 +290,7 @@ enum Kind {
     Image {
         path: String,
         tint: Color,
+        fit: Fit,
     },
     Button {
         label: String,
@@ -1724,8 +1725,20 @@ impl Ui {
             Kind::Image {
                 path: path.into(),
                 tint: [1.0; 4],
+                fit: Fit::Stretch,
             },
         )
+    }
+
+    /// Place d'une image dans son cadre.
+    pub fn set_fit(&mut self, id: WidgetId, new: Fit) {
+        if let Some(Widget {
+            kind: Kind::Image { fit, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *fit = new;
+        }
     }
 
     /// Ajoute un bouton (focalisable).
@@ -1872,8 +1885,9 @@ impl Ui {
                                 })
                                 .unwrap_or((0.0, 0.0));
                             Size {
-                                width: known.width.unwrap_or(content.0),
-                                height: known.height.unwrap_or(content.1),
+                                // Une marge plus grande que le cadre laisse une place négative.
+                                width: known.width.unwrap_or(content.0).max(0.0),
+                                height: known.height.unwrap_or(content.1).max(0.0),
                             }
                         },
                     )
@@ -2272,10 +2286,11 @@ impl Ui {
                     });
                 }
             }
-            Kind::Image { path, tint } => out.push(DrawCmd::Image {
+            Kind::Image { path, tint, fit } => out.push(DrawCmd::Image {
                 rect,
                 path: path.clone(),
                 tint: *tint,
+                fit: *fit,
             }),
             Kind::Button {
                 label, style, hint, ..
@@ -2528,7 +2543,7 @@ impl Ui {
                 text,
                 shown,
             } => {
-                let r = rect.h * 0.5;
+                let r = rect.h.min(rect.w) * 0.5;
                 if hc {
                     // Contour blanc : la longueur totale se voit même quand la barre est vide.
                     round(out, expand(rect, 1.5), t.border, r + 1.5);
@@ -2542,15 +2557,21 @@ impl Ui {
                     0.0
                 };
                 if frac > 0.0 {
-                    round(
-                        out,
+                    // Plus haute que large, elle se remplit de bas en haut.
+                    let filled = if rect.h > rect.w {
+                        let h = rect.h * frac;
+                        Rect {
+                            y: rect.y + rect.h - h,
+                            h,
+                            ..rect
+                        }
+                    } else {
                         Rect {
                             w: (rect.w * frac).max(rect.h.min(rect.w * frac * 4.0)),
                             ..rect
-                        },
-                        *color,
-                        r,
-                    );
+                        }
+                    };
+                    round(out, filled, *color, r);
                 }
                 if *text {
                     let label = format!("{}", value.round());

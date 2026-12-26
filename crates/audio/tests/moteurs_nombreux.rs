@@ -11,6 +11,7 @@ use glam::{DVec3, Vec3};
 use se_audio::motor::spectrum_peak;
 use se_audio::{
     AudioEngine, ENGINE_SOUND_PRESETS, EngineDrive, EngineSound, Listener, Listening, SpatialAudio,
+    TyreGround, TyreNoise,
 };
 use se_ecs::Transform3d;
 use se_ecs::entity::Entity;
@@ -83,13 +84,31 @@ fn level(samples: &[f32]) -> f32 {
 #[test]
 #[ignore = "mesure, à lancer en version optimisée"]
 fn cost_of_many_engines() {
-    for count in [1, 8, 32, 100, 300] {
+    for (count, skids) in [
+        (1, 0),
+        (1, 1),
+        (8, 0),
+        (8, 8),
+        (32, 0),
+        (32, 32),
+        (100, 0),
+        (300, 0),
+    ] {
         let mut stage = Stage::new();
         for i in 0..count {
             let name = ENGINE_SOUND_PRESETS[i % ENGINE_SOUND_PRESETS.len()].0;
             let a = i as f32 * 2.4;
             let r = 6.0 + 3.0 * (i as f32).sqrt() * 3.0;
-            stage.car(name, Vec3::new(a.cos() * r, 0.0, a.sin() * r));
+            let car = stage.car(name, Vec3::new(a.cos() * r, 0.0, a.sin() * r));
+            if i < skids {
+                let mut drive = stage.world.get_mut::<EngineDrive>(car).unwrap();
+                drive.tyres = [TyreNoise {
+                    slide: 7.0,
+                    load: 1.0,
+                    loose: 1.0,
+                    ground: TyreGround::Asphalt,
+                }; 4];
+            }
         }
         let mut out = Vec::new();
         for _ in 0..10 {
@@ -102,7 +121,7 @@ fn cost_of_many_engines() {
             cpu += c / 40.0;
         }
         println!(
-            "{count} voitures : image {:.3} ms, fil du son {:.1} % d'un cœur",
+            "{count} voitures dont {skids} en dérapage : image {:.3} ms, fil du son {:.1} % d'un cœur",
             sync * 1000.0,
             cpu * 100.0
         );

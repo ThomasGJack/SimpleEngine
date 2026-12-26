@@ -1,0 +1,238 @@
+# Pluie, éclairs et sols mouillés (phase 194).
+version = 1
+id = "pluie"
+title = "Pluie, orages et sols mouillés"
+order = 92
+
+[[line]]
+id = "gouttes-1-1"
+title = "Gouttes de 1,0 à 1,1 mm sous 1 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/1/1"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-1-2"
+title = "Gouttes de 2,0 à 2,1 mm sous 1 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/1/2"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-1-3"
+title = "Gouttes de 3,0 à 3,1 mm sous 1 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/1/3"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-10-1"
+title = "Gouttes de 1,0 à 1,1 mm sous 10 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/10/1"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-10-2"
+title = "Gouttes de 2,0 à 2,1 mm sous 10 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/10/2"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-10-3"
+title = "Gouttes de 3,0 à 3,1 mm sous 10 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/10/3"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-50-1"
+title = "Gouttes de 1,0 à 1,1 mm sous 50 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/50/1"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-50-2"
+title = "Gouttes de 2,0 à 2,1 mm sous 50 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/50/2"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "gouttes-50-3"
+title = "Gouttes de 3,0 à 3,1 mm sous 50 mm/h"
+unit = "/m³/mm"
+tolerance = "15 %"
+probe = "rain"
+measure = "drops/50/3"
+source = "8 000 e^(−ΛD), Λ = 4,1 R^−0,21 : Marshall et Palmer (1948)"
+
+[[line]]
+id = "chute-1"
+title = "Vitesse de chute d'une goutte de 1 mm"
+accept = [3.8, 4.83]
+unit = "m/s"
+probe = "rain"
+measure = "fall/1"
+source = "Gunn et Kinzer (1949) : 4,0 à 4,6 m/s de 1 à 1,2 mm, à 5 % près"
+
+[[line]]
+id = "chute-1-2"
+title = "Vitesse de chute d'une goutte de 1,2 mm"
+accept = [3.8, 4.83]
+unit = "m/s"
+probe = "rain"
+measure = "fall/1.2"
+source = "Gunn et Kinzer (1949) : 4,0 à 4,6 m/s de 1 à 1,2 mm, à 5 % près"
+
+[[line]]
+id = "chute-1-8"
+title = "Vitesse de chute d'une goutte de 1,8 mm"
+accept = [5.8, 6.83]
+unit = "m/s"
+probe = "rain"
+measure = "fall/1.8"
+source = "Gunn et Kinzer (1949) : 6,1 à 6,5 m/s de 1,8 à 2 mm, à 5 % près"
+
+[[line]]
+id = "chute-2"
+title = "Vitesse de chute d'une goutte de 2 mm"
+accept = [5.8, 6.83]
+unit = "m/s"
+probe = "rain"
+measure = "fall/2"
+source = "Gunn et Kinzer (1949) : 6,1 à 6,5 m/s de 1,8 à 2 mm, à 5 % près"
+
+[[line]]
+id = "sable-mouille"
+title = "Sable mouillé : part de lumière renvoyée (0,182 sec)"
+expected = 0.091
+unit = ""
+tolerance = "15 %"
+probe = "rain"
+measure = "albedo/sable"
+source = "Ångström (1925)"
+
+[[line]]
+id = "terreau-mouille"
+title = "Terreau noir mouillé : part de lumière renvoyée (0,141 sec)"
+expected = 0.084
+unit = ""
+tolerance = "15 %"
+probe = "rain"
+measure = "albedo/terreau"
+source = "Ångström (1925)"
+
+[[line]]
+id = "aquaplanage"
+title = "Vitesse où un pneu à 2,3 bar flotte sur une route inondée"
+expected = 96.0
+unit = "km/h"
+tolerance = "5 %"
+probe = "rain"
+measure = "float/2.3"
+source = "Horne et Dreher (1963) : 63 km/h × √bar"
+
+[[line]]
+id = "decharges"
+title = "Décharges par éclair au sol, médiane"
+accept = [3.0, 5.0]
+unit = ""
+probe = "rain"
+measure = "flash/strokes"
+source = "Berger et al. (1975), Rakov et Uman (2003)"
+
+[[line]]
+id = "ecart-decharges"
+title = "Temps entre deux décharges, médiane"
+expected = 60.0
+unit = "ms"
+tolerance = "20 %"
+probe = "rain"
+measure = "flash/gap"
+source = "Berger et al. (1975), Rakov et Uman (2003)"
+
+[[line]]
+id = "duree-eclair"
+title = "Durée d'un éclair à plusieurs décharges, médiane"
+expected = 200.0
+unit = "ms"
+tolerance = "20 %"
+probe = "rain"
+measure = "flash/total"
+source = "Berger et al. (1975), Rakov et Uman (2003)"
+
+[[line]]
+id = "courant-eclair"
+title = "Courant de la première décharge, médiane"
+expected = 30.0
+unit = "kA"
+tolerance = "20 %"
+probe = "rain"
+measure = "flash/current"
+source = "Berger et al. (1975), Rakov et Uman (2003)"
+
+[[line]]
+id = "tonnerre-1-km"
+title = "Retard du tonnerre à 1 km"
+expected = 3.0
+unit = "s"
+tolerance = "0.2 s"
+probe = "rain"
+measure = "thunder/1000"
+source = "distance / vitesse du son à 15 °C"
+
+[[line]]
+id = "bilan-eau"
+title = "Une heure d'averse et une heure de soleil : eau perdue dans le compte"
+expected = 0.0
+unit = "%"
+tolerance = "1 %"
+probe = "rain"
+measure = "balance/flat"
+source = "tombée = ruisselée + bue + évaporée + restante"
+
+[[line]]
+id = "sechage-ete"
+title = "Séchage du bitume : été, 28 °C, 3 m/s"
+unit = "min"
+tolerance = "5 %"
+probe = "rain"
+measure = "drying/été"
+source = "Penman (1948), forme de Shuttleworth (1993)"
+
+[[line]]
+id = "sechage-vent"
+title = "Séchage du bitume : 15 °C, vent de 8 m/s"
+unit = "min"
+tolerance = "5 %"
+probe = "rain"
+measure = "drying/vent"
+source = "Penman (1948), forme de Shuttleworth (1993)"
+
+[[line]]
+id = "sechage-gris"
+title = "Séchage du bitume : ciel gris, 10 °C"
+unit = "min"
+tolerance = "5 %"
+probe = "rain"
+measure = "drying/gris"
+source = "Penman (1948), forme de Shuttleworth (1993)"

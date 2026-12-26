@@ -3,6 +3,7 @@
 mod bindings;
 mod draw;
 mod feeds;
+mod flesh_cache;
 mod frame;
 mod hlod_pass;
 mod instances;
@@ -81,6 +82,7 @@ use crate::three::post::{
 use crate::three::profile::{
     CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
 };
+use crate::three::rain::{RainInput, RainRenderer};
 use crate::three::raytrace::{
     HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayScene, RayTracer,
     RayTracingStats, RtFrame, TraceInstance,
@@ -154,6 +156,10 @@ pub struct Renderer3d {
     cut_shadow: Option<[RenderPipeline; 2]>,
     /// Un modèle chargé a des cartes ou des couleurs de sommets.
     detail_used: bool,
+    /// Un modèle chargé a un relief creusé.
+    relief_used: bool,
+    /// Les réglages de l'image montrent ce relief.
+    relief_on: bool,
     map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
@@ -192,7 +198,8 @@ pub struct Renderer3d {
     shadow_layout: wgpu::BindGroupLayout,
     shadow_sampler: wgpu::Sampler,
     joints: wgpu::Buffer,
-    joint_capacity: usize,
+    /// Peaux déformées déjà calculées, rangées après les os.
+    flesh: flesh_cache::FleshCache,
     material_layout: wgpu::BindGroupLayout,
     /// Vues des passes (caméra principale, faces des sondes) : un [`SceneUniform`] par
     /// emplacement, à décalage dynamique.
@@ -212,6 +219,8 @@ pub struct Renderer3d {
     point_shadows: DepthArray,
     /// Ce qui abrite de la pluie et de la neige.
     cover: CoverMap,
+    /// Phase 194 : pluie et gerbes.
+    rain: RainRenderer,
     sh_view: wgpu::TextureView,
     _sh_texture: wgpu::Texture,
     env: Option<EnvCube>,
@@ -321,7 +330,7 @@ pub struct Renderer3d {
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
     /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
-    prepared_kinds: (bool, usize),
+    prepared_kinds: (bool, bool, usize),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
@@ -337,11 +346,18 @@ pub struct Renderer3d {
     /// pas : la nuit, sans ombre du soleil ni d'une lampe, elles s'en passent.
     drawn_rays: bool,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
-    drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
+    drawn_source: Option<(
+        readiness::Source,
+        crate::RayTracingSettings,
+        crate::Relief,
+        u32,
+    )>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
     /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.
     warming: bool,
+    /// Morceaux finis de cette image de préparation.
+    warm_parts: Vec<wgpu::CommandBuffer>,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -654,6 +670,27 @@ impl Renderer3d {
             name: SUBMIT_STAGE.to_owned(),
             ms,
         });
+    }
+
+    /// Fin de la passe `label`. Une image de préparation y coupe aussi ses commandes : `wgpu` les
+    /// enregistre sous un verrou dont la fenêtre a besoin, et un pilote qui vient de compiler y
+    /// passe plus de 100 ms.
+    pub(super) fn mark_pass(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        label: &'static str,
+    ) {
+        self.timer.mark(encoder, label);
+        if self.warming {
+            let next = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.warm_up_part"),
+                });
+            self.warm_parts
+                .push(std::mem::replace(encoder, next).finish());
+        }
     }
 
     /// Profil de la dernière image : temps CPU, temps GPU par passe (deux images de

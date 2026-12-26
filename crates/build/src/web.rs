@@ -219,6 +219,21 @@ fn write_ui_files(src: &Path, dst: &Path) -> Result<(), BuildError> {
         let content = std::fs::read(&from).map_err(|e| BuildError::io(&from, &e))?;
         write(file, &content)?;
     }
+    // Écran de chargement : ses réglages, et les traductions de ses textes.
+    let mut texts = vec!["loading.toml".to_owned()];
+    let locales = std::fs::read_dir(src.join("i18n")).into_iter().flatten();
+    texts.extend(
+        (locales
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok()))
+        .filter(|name| name.ends_with(".json"))
+        .map(|name| format!("i18n/{name}")),
+    );
+    for file in texts {
+        if let Ok(content) = std::fs::read(src.join(&file)) {
+            write(&file, &content)?;
+        }
+    }
     for (file, content) in se_ui::engine_fonts() {
         if !src.join(file).is_file() {
             write(file, content)?;

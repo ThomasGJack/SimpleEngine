@@ -7,7 +7,7 @@ use se_ecs::ComponentRegistry;
 use se_ecs::world::World;
 use se_script::api;
 use se_vehicle::damage::tools::{
-    CrashWish, crash_command, repair_command, report, shell_command, tell,
+    CrashWish, black_box, crash_command, repair_command, report, shell_command, tell,
 };
 use se_vehicle::equipment::tools;
 use se_vehicle::naval::{Damage, damage_command};
@@ -190,14 +190,25 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ("vehicle", "EntityId"),
                 (
                     "args",
-                    "{side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?",
+                    "{side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?, trial: string?}?",
                 ),
             ],
-            "{speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}}",
-            "Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».",
+            "{speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}, black_box: {[string]: any}?, trial: {trial: string, about: string, ok: boolean, rows: {{name: string, unit: string, value: number, expected: number, range: {number}, ok: boolean}}}?}",
+            "Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. trial, seul, sur une voiture neuve : essai normalisé (wall_50, wall_56, pole_front_40, pole_side_32) comparé à de vrais essais. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».",
             "function on_start(self: EntityId)\n    message.on(\"vehicle_damage\", \"choc\")\n    local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\n    vehicle.crash(auto, { side = \"front\", speed_kmh = 60, width = 0.3 })\nend\nfunction choc(self: EntityId, info: any, auto: EntityId?)\n    log.info(\"véhicule\", auto, \"moteur\", info.engine, \"pièces tombées\", #info.fallen)\nend",
         ),
         crash,
+    ),
+    (
+        api(
+            "vehicle",
+            "black_box",
+            &[("vehicle", "EntityId")],
+            "{{tick: number, push: {number}, fixed: boolean, speed_kmh: number, change_kmh: number, peak_g: number, peak_ms: number, pulse_ms: number, stop_ms: number, rebound: number, force_kn: number, depth_cm: {number}, lost_kj: number, sheet_kj: number, rub_kj: number, parts_kj: number, decel_g: {number}, crush_cm: {number}}}",
+            "Boîte noire d'un véhicule : ses quatre derniers chocs, du plus ancien au plus récent, le plus violent toujours gardé. Pic de décélération (g) et son moment, durée, rebond, force, enfoncement le plus grand puis restant, énergies ; decel_g et crush_cm sont les courbes, un point tous les 2 ms depuis le contact. Une réparation complète la vide.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.crash(auto, { speed_kmh = 50 })\nfor _, choc in vehicle.black_box(auto) do\n    log.info(choc.speed_kmh, \"km/h\", choc.peak_g, \"g à\", choc.peak_ms, \"ms\")\nend",
+        ),
+        recorded,
     ),
     (
         api(
@@ -267,7 +278,7 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ),
             ],
             "",
-            "Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.",
+            "Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : auto (au capteur de pluie, par défaut), off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.equip(auto, { windows = { fl = 1 }, trunk = 1 })\nvehicle.equip(auto, { gearbox = \"manual\", gear = 1 })",
         ),
         equip,
@@ -484,6 +495,10 @@ fn repair(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resu
 
 fn damage(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     json(report(world, a.id("vehicle")?)?)
+}
+
+fn recorded(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    json(black_box(world, a.id("vehicle")?)?)
 }
 
 /// Table d'arguments, sans les champs à `nil`.

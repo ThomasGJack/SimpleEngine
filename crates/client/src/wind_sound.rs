@@ -5,7 +5,9 @@ use se_audio::{AudioEngine, Bus, Hearing, VoiceId};
 use se_ecs::world::World;
 use se_wind::{WindField, WindSound};
 
-const RATE: u32 = 24_000;
+use crate::rain_sound::RainVoices;
+
+pub(crate) const RATE: u32 = 24_000;
 /// Durée d'une boucle (s) : assez longue pour ne pas s'entendre revenir.
 const LOOP_SECONDS: f32 = 7.0;
 /// Hauteur du sifflement fabriqué (Hz), avant changement de vitesse de lecture.
@@ -15,9 +17,10 @@ const LOOK_EVERY: u32 = 60;
 /// Plus bas que cela, la voix s'arrête.
 const SILENT: f32 = 1e-3;
 
-/// Voix du vent en cours.
+/// Voix du vent en cours, et de la pluie qu'il porte.
 #[derive(Default)]
 pub struct WindVoices {
+    rain: RainVoices,
     voices: Option<[VoiceId; 3]>,
     leaves: f32,
     age: u32,
@@ -26,10 +29,10 @@ pub struct WindVoices {
 }
 
 /// Bruit blanc reproductible, de −1 à 1.
-struct Noise(u32);
+pub(crate) struct Noise(pub(crate) u32);
 
 impl Noise {
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -38,7 +41,7 @@ impl Noise {
 }
 
 /// Boucle sans raccord : la fin se fond dans ce qui précède le début.
-fn looped(mut next: impl FnMut() -> f32) -> Vec<f32> {
+pub(crate) fn looped(mut next: impl FnMut() -> f32) -> Vec<f32> {
     let (length, fade) = ((LOOP_SECONDS * RATE as f32) as usize, RATE as usize / 2);
     let raw: Vec<f32> = (0..length + fade).map(|_| next()).collect();
     let mut out: Vec<f32> = raw[fade..].to_vec();
@@ -68,7 +71,7 @@ fn roar() -> Vec<f32> {
 }
 
 /// Filtre passe-bande à deux pôles autour de `hz`.
-fn band(hz: f32, width: f32) -> impl FnMut(f32) -> f32 {
+pub(crate) fn band(hz: f32, width: f32) -> impl FnMut(f32) -> f32 {
     let r = (-std::f32::consts::PI * width / RATE as f32).exp();
     let turn = 2.0 * r * (std::f32::consts::TAU * hz / RATE as f32).cos();
     let (mut a, mut b) = (0.0f32, 0.0f32);
@@ -110,7 +113,7 @@ fn leaves() -> Vec<f32> {
     })
 }
 
-fn hearing(gain: f32, cutoff_hz: f32) -> Hearing {
+pub(crate) fn hearing(gain: f32, cutoff_hz: f32) -> Hearing {
     // Sans trajet : le vent vient de partout, il ne passe ni par les murs ni par l'écho.
     Hearing {
         distance: 0.0,
@@ -137,7 +140,8 @@ impl WindVoices {
                 self.last = field.sound(ear, self.leaves);
             }
         }
-        self.voices.is_some() || self.loudest() > SILENT
+        let rain = self.rain.listen(world);
+        rain || self.voices.is_some() || self.loudest() > SILENT
     }
 
     fn loudest(&self) -> f32 {
@@ -149,8 +153,9 @@ impl WindVoices {
     /// # Errors
     /// Trop de voix, bus absent.
     pub fn play(&mut self, audio: &mut AudioEngine) -> Result<(), se_audio::AudioError> {
+        self.rain.play(audio)?;
         if self.loudest() <= SILENT {
-            self.stop(audio);
+            self.hush(audio);
             return Ok(());
         }
         let sound = self.last;
@@ -182,8 +187,13 @@ impl WindVoices {
         Ok(())
     }
 
-    /// Fait taire le vent.
+    /// Fait taire le vent et la pluie.
     pub fn stop(&mut self, audio: &mut AudioEngine) {
+        self.rain.stop(audio);
+        self.hush(audio);
+    }
+
+    fn hush(&mut self, audio: &mut AudioEngine) {
         for voice in self.voices.take().into_iter().flatten() {
             audio.stop_voice(voice);
         }

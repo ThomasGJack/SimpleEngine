@@ -3,9 +3,11 @@
 //! Un immeuble de cinq étages perd les poteaux d'une façade au rez-de-chaussée ; ce qu'ils
 //! portaient tombe et se brise. Mesure 12 s de jeu à partir de la rupture.
 //!
+//! `--scene casse` (phase 204) frappe à la place une vitre, une planche et un mur au même tick.
+//!
 //! ```text
 //! cargo run --release -p client --example banc_effondrement -- [--quality high,ultra]
-//!     [--size 1920x1080] [--png dossier]
+//!     [--size 1920x1080] [--png dossier] [--scene immeuble|casse]
 //! ```
 
 use std::path::PathBuf;
@@ -30,6 +32,8 @@ struct Options {
     qualities: Vec<String>,
     size: (u32, u32),
     png: Option<PathBuf>,
+    /// Une vitre, une planche et un mur au lieu de l'immeuble.
+    small: bool,
 }
 
 fn parse() -> Result<Options> {
@@ -37,6 +41,7 @@ fn parse() -> Result<Options> {
         qualities: vec!["high".to_owned()],
         size: (1920, 1080),
         png: None,
+        small: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -52,7 +57,16 @@ fn parse() -> Result<Options> {
                 o.size = (w.parse()?, h.parse()?);
             }
             "--png" => o.png = Some(value.into()),
-            other => bail!("option « {other} » inconnue ; options : --quality, --size, --png"),
+            "--scene" => {
+                o.small = match value.as_str() {
+                    "casse" => true,
+                    "immeuble" => false,
+                    other => bail!("scène « {other} » inconnue ; scènes : immeuble, casse"),
+                }
+            }
+            other => {
+                bail!("option « {other} » inconnue ; options : --quality, --size, --png, --scene")
+            }
         }
     }
     Ok(o)
@@ -81,8 +95,8 @@ fn call(engine: &mut Engine, tool: &str, args: Value) -> Result<Value> {
     })
 }
 
-/// Sol, soleil et immeuble ; renvoie les poteaux du rez-de-chaussée de la façade gauche.
-fn town(engine: &mut Engine) -> Result<Vec<Value>> {
+/// Sol et soleil.
+fn ground(engine: &mut Engine) -> Result<()> {
     call(
         engine,
         "create_entity",
@@ -103,6 +117,12 @@ fn town(engine: &mut Engine) -> Result<Vec<Value>> {
         "matter_apply",
         json!({ "id": ground["id"], "material": "asphalt" }),
     )?;
+    Ok(())
+}
+
+/// Immeuble ; renvoie les poteaux du rez-de-chaussée de la façade gauche.
+fn town(engine: &mut Engine) -> Result<Vec<Value>> {
+    ground(engine)?;
     let made = call(
         engine,
         "structure_object",
@@ -119,6 +139,78 @@ fn town(engine: &mut Engine) -> Result<Vec<Value>> {
         bail!("aucun poteau A au rez-de-chaussée de l'immeuble");
     }
     Ok(posts)
+}
+
+/// Vitre, planche et mur, puis le choc que chacun reçoit.
+fn objects(engine: &mut Engine) -> Result<Vec<Value>> {
+    ground(engine)?;
+    let mut blows = Vec::new();
+    for (kind, material, x, size, mass) in [
+        ("pane", "glass", -3.0, [1.2, 1.4, 0.006], 1.0),
+        ("floor", "pine", 0.0, [1.5, 0.03, 0.2], 20.0),
+        ("wall", "brick", 4.0, [3.0, 2.2, 0.2], 200.0),
+    ] {
+        let made = call(
+            engine,
+            "destruction_object",
+            json!({ "kind": kind, "material": material, "position": [x, 0.4, 0], "size": size }),
+        )?;
+        blows.push(json!({ "id": made["id"], "mass": mass, "speed": 15.0 }));
+    }
+    Ok(blows)
+}
+
+/// Temps des images et des ticks de la petite casse, comparés à la même vue avant les chocs.
+fn small_breaks(
+    o: &Options,
+    quality: &str,
+    renderer: &mut OffscreenRenderer,
+    engine: &mut Engine,
+    blows: &[Value],
+) -> Result<()> {
+    let mut models = SceneModels::new(std::env::temp_dir());
+    let mut run = |engine: &mut Engine, count: u32| -> Result<(Vec<f64>, Vec<f64>)> {
+        let (mut ticks, mut frames) = (Vec::new(), Vec::new());
+        for _ in 0..count {
+            let begin = Instant::now();
+            engine.tick();
+            ticks.push(begin.elapsed().as_secs_f64() * 1e3);
+            for _ in 0..FRAMES {
+                let begin = Instant::now();
+                view3d::draw_offscreen(renderer, o.size, engine, &mut models)?;
+                renderer.gpu().wait_idle()?;
+                frames.push(begin.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+        Ok((ticks, frames))
+    };
+    run(engine, WARMUP)?;
+    let before = run(engine, 40)?;
+    for blow in blows {
+        let out = call(engine, "destruction_hit", blow.clone())?;
+        if out["breaks"] != true {
+            bail!("rien n'a cassé : {out}");
+        }
+    }
+    let falling = run(engine, 40)?;
+    run(engine, 320)?;
+    let resting = run(engine, 40)?;
+    let median = |all: &[f64]| {
+        let mut all = all.to_vec();
+        all.sort_by(f64::total_cmp);
+        all.get(all.len() / 2).copied().unwrap_or(0.0)
+    };
+    for (name, (ticks, frames)) in [("avant", before), ("chute", falling), ("repos", resting)] {
+        let first: Vec<String> = frames.iter().take(6).map(|f| format!("{f:.2}")).collect();
+        println!(
+            "{quality} {name} : tick {:.3} ms (premier {:.2}), image {:.2} ms, premières {}",
+            median(&ticks),
+            ticks.first().copied().unwrap_or(0.0),
+            median(&frames),
+            first.join(" ")
+        );
+    }
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -142,7 +234,16 @@ fn main() -> Result<()> {
             se_physics::Physics3dConfig::default(),
         );
         let mut models = SceneModels::new(std::env::temp_dir());
-        let posts = town(&mut engine)?;
+        let (posts, eye) = if o.small {
+            (objects(&mut engine)?, [0.5, 2.0, 8.0])
+        } else {
+            (town(&mut engine)?, [-19.0, 9.0, 17.0])
+        };
+        let turn = if o.small {
+            [-5.0, 0.0, 0.0]
+        } else {
+            [-7.0, -45.0, 0.0]
+        };
         call(
             &mut engine,
             "set_render_quality",
@@ -153,10 +254,14 @@ fn main() -> Result<()> {
             "create_entity",
             json!({ "components": {
                 "Camera3d": {},
-                "Transform3d": { "translation": [-19.0, 9.0, 17.0], "rotation": [-7.0, -45.0, 0.0] }
+                "Transform3d": { "translation": eye, "rotation": turn }
             } }),
         )?;
         engine.run_ticks(40);
+        if o.small {
+            small_breaks(&o, quality, &mut renderer, &mut engine, &posts)?;
+            continue;
+        }
         for _ in 0..WARMUP {
             view3d::draw_offscreen(&mut renderer, o.size, &mut engine, &mut models)?;
         }

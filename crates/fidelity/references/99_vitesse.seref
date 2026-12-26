@@ -36,3 +36,47 @@ source = "mesure gardée sur cette machine (perf_check)"
 probe = "speed"
 measure = "gpu"
 noisy = true
+
+[[line]]
+id = "ecs_creer"
+title = "ECS, créer 100 000 objets : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "creer"
+noisy = true
+
+[[line]]
+id = "ecs_supprimer"
+title = "ECS, supprimer 100 000 objets : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "supprimer"
+noisy = true
+
+[[line]]
+id = "ecs_acces"
+title = "ECS, lire 100 000 objets au hasard : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "acces"
+noisy = true
+
+[[line]]
+id = "ecs_lancer"
+title = "ECS, lancer 100 systèmes vides : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "lancer"
+noisy = true

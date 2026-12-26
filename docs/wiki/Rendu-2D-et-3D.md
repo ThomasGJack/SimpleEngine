@@ -56,6 +56,8 @@ Le moteur lit les modèles `.glb`, le format que Blender exporte directement. Gl
 
 Un modèle Blender garde toutes ses images : couleur, relief, rugosité et métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe. Branche-les sur le nœud *Principled BSDF*, puis exporte en *glTF Binary*. Ce qui n'est pas affiché (velouté, irisation, images du vernis) est signalé dans la console, et l'IA le voit avec `inspect_model`.
 
+Un sol ou un mur peut aussi avoir un [vrai creux](Creer-des-matieres#du-vrai-creux) entre ses pierres.
+
 La lumière a sa propre page : [Lumière](Lumiere).
 
 ## Les matériaux
@@ -120,11 +122,22 @@ On voit l'averse arriver de loin. Elle arrose un endroit puis un autre, au même
 
 | Outil | Rôle |
 |---|---|
+| `make_it_rain` | Toute la scène d'un coup : tonnerre au loin, vent, pluie, éclaircie, route qui sèche |
+| `rain_trial` | Tableau mesuré : eau au sol, adhérence, distance d'arrêt et séchage |
 | `add_weather` | Averse (`shower`), orage (`storm`) ou front (`front`) : départ, arrivée, vitesse, pluie, éclairs |
 | `set_sky` | Part de chaque sorte de nuages, température, humidité ; `speed: 60` fait passer une heure de ciel en une minute |
 | `get_sky` | Les nuages en cours, et le temps qu'il fait en un lieu |
 | `sky_forecast` | Quand il pleuvra à chaque endroit et où tomberont les prochains éclairs, sans lancer le jeu |
 | `remove_weather` | Retirer un phénomène |
+
+### La pluie
+
+Dis « fais pleuvoir », ou clique sur **Faire pleuvoir** ou **Faire venir un orage** dans l'inspecteur de l'environnement, puis lance le jeu. La pluie arrive au bout d'une minute et demie, après le vent.
+
+- **Flaques :** l'eau va dans les creux du décor. Pour en avoir une, creuse le sol de quelques centimètres.
+- **Séchage :** il suit la température, le vent et le soleil, et prend en général une heure. `set_sky` avec `speed: 20` le montre en trois minutes.
+- **Vitres :** toute matière `glass` qui voit le ciel reçoit des gouttes ; elle s'embue par temps froid et humide.
+- **Son :** il change sous un toit et dans une voiture, sans réglage.
 
 Une scène existante garde son ciel simple jusqu'au premier `set_sky` ou `add_weather`. La scène `scenes/orage.sescene` montre le résultat.
 

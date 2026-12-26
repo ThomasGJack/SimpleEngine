@@ -2,6 +2,7 @@
 //! particules, décalques, sons… comme en solo.
 
 use se_audio::{AudioEmitter, MusicTrigger, ReverbZone};
+use se_ecs::entity::EntityHashMap;
 use se_ecs::prelude::*;
 use se_ecs::query::{Changed, Or};
 use se_ecs::resource::IsResource;
@@ -32,8 +33,10 @@ pub const SHOWN: &[&str] = &[
     "ReflectionProbe",
     "RenderSettings",
     "RenderStyle",
+    "RopeLine",
     "ScatterField",
     "SmokeFire",
+    "TyreEffects",
     "Water",
     "WetFilm",
     // Personnages.
@@ -79,13 +82,18 @@ pub fn register(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
     se_populate::register_populate_components(registry)
 }
 
+type Moved = (
+    With<Replicated>,
+    Without<Player>,
+    Without<IsResource>,
+    Or<(Changed<Transform3d>, Changed<Transform>)>,
+);
+
 type Resized = (
     With<Replicated>,
     Without<Player>,
     Or<(
         Added<Replicated>,
-        Changed<Transform3d>,
-        Changed<Transform>,
         Or<(
             Changed<Collider3d>,
             Changed<Collider>,
@@ -116,18 +124,38 @@ type Resized = (
             Changed<se_ecs::WorldPanel>,
             Changed<se_ecs::Bolt>,
             Changed<se_ecs::Cable>,
+            Changed<se_ecs::RopeLine>,
         )>,
     )>,
 );
 
 /// Tient à jour le rayon de chaque entité, pour qu'un grand sol ou le soleil restent là quand
 /// un joueur s'éloigne de leur centre.
+///
+/// `known` : échelle, au tick précédent, des objets qui bougeaient. Une foule bouge à chaque tick
+/// sans changer de taille : la remesurer coûtait plus que la faire marcher.
 pub fn update_reach(
     mut commands: Commands,
     changed: Query<EntityRef, (Resized, Without<IsResource>)>,
+    moved: Query<(EntityRef, Has<se_ecs::Cable>), Moved>,
     mut models: ResMut<ModelSizes>,
+    mut known: Local<EntityHashMap<f32>>,
+    mut next: Local<EntityHashMap<f32>>,
+    mut turn: Local<u32>,
 ) {
-    for entity in &changed {
+    *turn = turn.wrapping_add(1);
+    next.clear();
+    let moved = moved.iter().filter_map(|(entity, cable)| {
+        let (id, scale) = (entity.id(), scale_of(&entity));
+        next.insert(id, scale);
+        // De temps en temps quand même, chacun son tour : son modèle a pu être refait. La portée
+        // d'un câble dépend, elle, de sa position.
+        let again = turn
+            .wrapping_add(id.index_u32())
+            .is_multiple_of(RECHECK_TICKS);
+        (cable || again || known.get(&id) != Some(&scale)).then_some(entity)
+    });
+    for entity in changed.iter().chain(moved) {
         let reach = reach_of(&entity, &mut models);
         let old = entity.get::<AutoReach>().map_or(0.0, |r| r.0);
         // Un petit objet garde la zone d'intérêt ordinaire, qui compte déjà 50 m de marge.
@@ -135,6 +163,18 @@ pub fn update_reach(
         if reach != old {
             commands.entity(entity.id()).insert(AutoReach(reach));
         }
+    }
+    std::mem::swap(&mut *known, &mut *next);
+}
+
+/// Ticks entre deux mesures d'un objet qui bouge sans changer de taille (5 s à 20 Hz).
+const RECHECK_TICKS: u32 = 100;
+
+fn scale_of(entity: &EntityRef) -> f32 {
+    match (entity.get::<Transform3d>(), entity.get::<Transform>()) {
+        (Some(t), _) => t.scale.abs().max_element(),
+        (None, Some(t)) => t.scale.abs().max_element(),
+        (None, None) => 1.0,
     }
 }
 
@@ -164,11 +204,7 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
     {
         return f32::INFINITY;
     }
-    let scale = match (entity.get::<Transform3d>(), entity.get::<Transform>()) {
-        (Some(t), _) => t.scale.abs().max_element(),
-        (None, Some(t)) => t.scale.abs().max_element(),
-        (None, None) => 1.0,
-    };
+    let scale = scale_of(entity);
     let half = |size: [f32; 2]| 0.5 * size[0].hypot(size[1]);
     let mut reach = 0.0f32;
     let mut add = |r: f32| reach = reach.max(r);
@@ -223,6 +259,11 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
             add(from.distance(glam::Vec3::from_array(*point)));
         }
         add(c.length.unwrap_or(0.0));
+    }
+    // Une corde ou un pont se voit d'aussi loin que son point le plus éloigné.
+    if let Some(line) = entity.get::<se_ecs::RopeLine>() {
+        let far = |m: f32, p: &glam::Vec3| m.max(p.length());
+        add(line.points().iter().flatten().fold(0.0, far));
     }
     if let Some(w) = entity.get::<se_ecs::WindSource>() {
         add(w.radius.max(w.height));
