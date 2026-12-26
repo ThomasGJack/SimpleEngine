@@ -59,6 +59,8 @@ Par défaut, l'image est réglée sur la qualité « bas », limitée à 60 imag
 - le format `.aab` demandé par Google Play n'est pas produit ;
 - seuls les téléphones 64 bits (arm64) sont acceptés.
 
+Sur un téléphone, la 3D se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. La qualité baisse toute seule si le jeu ralentit. Pour choisir vous-même, réglez `render_scale` et `budget` dans les `RenderSettings` de la scène.
+
 Un jeu en ligne marche aussi sur téléphone : un manche pour se déplacer, et des boutons qui changent selon ce qui est à portée. Le joueur peut viser au doigt ou en inclinant l'appareil.
 
 ## Navigateur

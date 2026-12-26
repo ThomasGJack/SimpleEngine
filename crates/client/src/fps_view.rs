@@ -1,12 +1,12 @@
-//! Compteur d'images par seconde en haut du jeu (phase 147), demandé par `show_fps` dans la
+//! Compteur d'images par seconde en bas du jeu (phase 147), demandé par `show_fps` dans la
 //! section `[mobile]` du projet. Une capture d'écran suffit alors à rapporter un essai :
 //! images par seconde, images les plus lentes, modèle du téléphone, puce graphique et qualité.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use se_render::{Camera2d, Sprite};
+use se_render::{Camera2d, PassTime, RenderProfile, Sprite};
 use se_ui::taffy::{
     self,
     style_helpers::{auto, length},
@@ -17,6 +17,8 @@ use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
 const REFRESH: f32 = 0.5;
 /// Les premières secondes ne comptent pas : le jeu finit de se charger.
 const SETTLING: f32 = 3.0;
+/// Temps entre deux lignes de coût dans le journal.
+const COST_EVERY: Duration = Duration::from_secs(10);
 /// Largeur d'une case de l'histogramme, en secondes.
 const BIN: f32 = 0.000_5;
 /// Cases de 0 à 1 s ; une image plus lente compte dans la dernière.
@@ -84,6 +86,7 @@ pub struct FpsOverlay {
     window: (f32, u32),
     fps: f32,
     shown: Option<([String; 3], f32)>,
+    costed: Option<Instant>,
 }
 
 impl FpsOverlay {
@@ -104,12 +107,24 @@ impl FpsOverlay {
             window: (0.0, 0),
             fps: 0.0,
             shown: None,
+            costed: None,
         }
     }
 
     /// Le GPU a été perdu : les textures seront recréées au prochain dessin.
     pub fn gpu_lost(&mut self) {
         self.renderer.forget_textures();
+    }
+
+    /// Toutes les [`COST_EVERY`], où passe le temps de l'image 3D : de quoi choisir quoi alléger
+    /// dans le journal du téléphone, sans outil.
+    pub fn cost(&mut self, profile: &RenderProfile) -> Option<String> {
+        let due = self.costed.is_none_or(|last| last.elapsed() >= COST_EVERY);
+        if !self.enabled || !due {
+            return None;
+        }
+        self.costed = Some(Instant::now());
+        Some(cost_line(profile))
     }
 
     /// Une image a été montrée `dt` secondes après la précédente.
@@ -188,16 +203,47 @@ impl FpsOverlay {
     }
 }
 
+fn cost_line(profile: &RenderProfile) -> String {
+    let longest = |stages: &[PassTime]| {
+        let mut stages: Vec<_> = stages.iter().collect();
+        stages.sort_by(|a, b| b.ms.total_cmp(&a.ms));
+        (stages.iter().take(6))
+            .map(|s| format!("{} {:.1}", s.name, s.ms))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let gpu = if profile.gpu_timing {
+        format!(
+            "GPU {:.1} ms ({})",
+            profile.gpu_ms,
+            longest(&profile.passes)
+        )
+    } else {
+        "GPU sans horodatage".to_owned()
+    };
+    format!(
+        "coût 3D : {gpu} ; CPU {:.1} ms ({}) ; {} appels, {} triangles ; palier {} ({:.1} ms pour {:.1})",
+        profile.cpu_ms,
+        longest(&profile.cpu_stages),
+        profile.draw_calls,
+        profile.triangles,
+        profile.budget.level,
+        profile.budget.measured_ms,
+        profile.budget.target_ms,
+    )
+}
+
 fn draw(ui: &mut Ui, lines: &[String; 3], height: f32) {
     let root = ui.root();
-    // Bandeau centré en haut : les commandes tactiles et les scores sont surtout sur les côtés.
+    // Bandeau centré en bas : les commandes tactiles sont sur les côtés, la pause et les scores
+    // en haut.
     let mut row = PanelStyle::column(0.0);
     row.layout.position = taffy::Position::Absolute;
     row.layout.inset = taffy::Rect {
         left: length(0.0),
-        top: length(height * 0.012),
+        top: auto(),
         right: length(0.0),
-        bottom: auto(),
+        bottom: length(height * 0.012),
     };
     row.layout.align_items = taffy::AlignItems::CENTER;
     let row = ui.panel(root, row);
@@ -321,7 +367,7 @@ mod tests {
                 let file = std::path::Path::new(&dir).join("compteur-fps.png");
                 std::fs::write(file, image.to_png().unwrap()).unwrap();
             }
-            let pixel = image.pixel(480, 10).unwrap();
+            let pixel = image.pixel(480, 422).unwrap();
             assert!(
                 image.pixel(20, 400).unwrap()[0] > 150,
                 "le jeu reste visible"
