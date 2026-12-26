@@ -51,7 +51,10 @@ impl CollabWindow {
     }
 
     fn ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
-        if state.collab.is_none() {
+        if !state.collab_status()["active"]
+            .as_bool()
+            .unwrap_or_default()
+        {
             theme::section(ui, "Moi");
             ui.horizontal(|ui| {
                 ui.label("Nom");

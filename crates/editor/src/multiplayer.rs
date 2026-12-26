@@ -35,7 +35,7 @@ impl Drop for LocalMatch {
 }
 
 /// Programme livré à côté de l'éditeur (`bin/server`, `target/debug/client`…).
-fn sibling(name: &str) -> Result<PathBuf, String> {
+pub(crate) fn sibling(name: &str) -> Result<PathBuf, String> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // `deps/` : l'éditeur lancé par les tests.
@@ -52,7 +52,7 @@ fn sibling(name: &str) -> Result<PathBuf, String> {
         })
 }
 
-fn command(program: PathBuf, project: &std::path::Path) -> Command {
+pub(crate) fn command(program: PathBuf, project: &std::path::Path) -> Command {
     let mut command = Command::new(program);
     command
         .current_dir(project)
@@ -79,7 +79,7 @@ fn is_measure(line: &str) -> bool {
 }
 
 /// Envoie les lignes de `child` à la console de l'éditeur, préfixées par `who`.
-fn forward(child: &mut Child, who: &str, tx: &Sender<(Severity, String)>) {
+pub(crate) fn forward(child: &mut Child, who: &str, tx: &Sender<(Severity, String)>) {
     let streams: [(Option<Box<dyn std::io::Read + Send>>, Severity); 2] = [
         (
             child.stdout.take().map(|s| Box::new(s) as _),
