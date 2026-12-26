@@ -139,7 +139,8 @@ Tes résultats sont utiles, surtout avec une carte graphique absente de cette pa
 ## Ce qui n'est pas encore mesuré
 
 - 1 000 joueurs pendant 24 heures d'affilée.
-- Un jeu sur un vrai téléphone ou dans un vrai casque de réalité virtuelle.
+- Un jeu dans un vrai casque de réalité virtuelle.
+- Un téléphone autre que le Galaxy S22, et une partie de plus de 3 minutes sur téléphone.
 - Une partie avec 1 000 vraies personnes, sur de vraies connexions.
 
 Les relevés complets, avec leurs conditions, sont dans les [archives de la feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/roadmap-archive.md) et les [décisions techniques](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/decisions.md).

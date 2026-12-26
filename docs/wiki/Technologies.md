@@ -104,9 +104,8 @@ Une brique extérieure est choisie de préférence en Rust. Les exceptions sont 
 
 ## Ce qui n'est pas prêt
 
-- iOS n'est pas pris en charge, et Android n'a pas encore été mesuré sur un vrai téléphone.
-- L'essai de 1 000 joueurs pendant 24 heures d'affilée reste à faire.
-- Les API et les formats peuvent encore changer : le projet est en version 0.1.
+- iOS n'est pas pris en charge, et Android n'a été mesuré que sur un seul téléphone, un Galaxy S22.
+- Les API et les formats peuvent encore changer : le projet est en version 0.2.
 
 La [feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md) montre ce qui est terminé et ce qui vient.
 
