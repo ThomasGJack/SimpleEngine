@@ -348,15 +348,12 @@ def principal():
         texte = texte.replace(clavier, doigt)
     menu.write_text(texte, encoding="utf8")
 
-    # Le pouce droit cache le coin de l'écran : la vitesse passe en bas, au milieu.
+    # Le pouce droit cache le coin du bas : la vitesse passe sous le chronomètre.
     hud = SORTIE / "ui/course_hud.seui"
     ecran = json.loads(hud.read_text(encoding="utf8"))
     vitesse = next(p for p in ecran["root"]["children"] if "right" in p and "bottom" in p)
-    for bord in ("absolute", "right", "bottom"):
-        del vitesse[bord]
-    ecran["root"]["children"].remove(vitesse)
-    ecran["root"]["children"].append({"type": "panel", "absolute": True, "left": 0, "bottom": 56, "width": "100%",
-                                      "align": "center", "children": [vitesse]})
+    del vitesse["bottom"]
+    vitesse["top"] = 104
     hud.write_text(json.dumps(ecran, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
 
     scene = SORTIE / "scenes/course.sescene"
