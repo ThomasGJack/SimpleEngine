@@ -138,6 +138,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Lumière ultra : un métal mat n'est plus trop clair.** Une partie de sa lumière directe était comptée deux fois (6 % de trop sur une boule d'acier brossé).
 - **Lumière ultra : une pièce qu'on regarde sans bouger ne s'assombrit plus.** L'image perdait un peu plus de 1 % de sa lumière en quelques secondes, à cause d'un arrondi répété.
 - **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
 - **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.
