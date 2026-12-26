@@ -61,12 +61,12 @@ PLANS = [
     (.3, 3.2, glisse([3.6, .5, -5.2], [1.6, .7, -5.6], [-.6, .3, .5], [-1.2, .3, 3])),
     (3.6, 5.0, None),
     (14.0, 2.6, glisse([1.9, .1, 1.9], [1.8, .05, 1.0], [.6, -.05, -3.5], [.6, -.05, -3.5])),
-    (24.0, 3.2, bord(38, 7.5, .5)),
-    (33.0, 4.0, None),
-    (44.0, 3.0, glisse([-1.2, 1.5, -7.5], [1.4, 1.2, -7.0], [0, .2, 4], [0, .2, 4])),
-    (56.0, 3.0, glisse([-.38, .62, .34], [-.38, .62, .34], [-.30, .37, -1.0], [-.30, .37, -1.0])),
-    (66.0, 3.0, glisse([9, 7, 11], [-3, 6, 12], [0, 0, -8], [0, 0, -8])),
-    (92.0, 3.6, None),
+    (24.0, 3.4, bord(38, 10.5, 1.3)),
+    (35.0, 4.0, None),
+    (45.0, 3.0, glisse([-1.2, 1.5, -7.5], [1.4, 1.2, -7.0], [0, .2, 4], [0, .2, 4])),
+    (54.0, 3.4, glisse([-.38, .62, .40], [-.38, .62, .40], [-.32, .44, -1.0], [-.32, .44, -1.0])),
+    (62.0, 3.6, glisse([9, 7, -9], [-3, 6, -13], [0, 0, 8], [0, 0, 8])),
+    (90.0, 4.4, None),
 ]
 
 args = [str(client), "--project", str(JEU), "--paused", "--tick-rate", str(IPS), "--quality", os.environ.get("QUALITE", "high"),
@@ -86,6 +86,8 @@ def outil(nom, **a):
 try:
     for _ in range(180):
         time.sleep(1)
+        if jeu.poll() is not None:
+            sys.exit(f"le jeu s'est arrêté : voir {sortie / 'jeu.log'}")
         sys.modules.pop("client_mcp", None)
         try:
             import client_mcp as m
@@ -96,6 +98,10 @@ try:
             continue
     else:
         sys.exit(f"le jeu ne répond pas : voir {sortie / 'jeu.log'}")
+    # Des adversaires rapides, pour qu'ils restent dans l'image.
+    entite = next(e for e in json.loads((JEU / "assets/scenes/course.sescene").read_text(encoding="utf8"))["entities"]
+                  if "RaceGame" in e["components"])
+    outil("set_component", id=entite["id"], component="RaceGame", value=entite["components"]["RaceGame"] | {"difficulty": "difficile"})
     outil("race_control", action="start")
     outil("race_control", action="autopilot", on=True)
     fait, numero = 0, 0
@@ -105,9 +111,11 @@ try:
             n = min(150, vise - fait)
             outil("step", n=n)
             fait += n
-        joueur = json.loads(outil("vehicle_status"))["vehicles"][0]
-        depart, total = joueur, round(duree * IPS)
+        depart = json.loads(outil("vehicle_status"))["vehicles"][0]
+        total = round(duree * IPS)
         for i in range(total):
+            # Une capture montre la voiture au début du pas : la caméra la vise là, pas un mètre plus loin.
+            avant = json.loads(outil("vehicle_status"))["vehicles"][0] if camera and i % pas == 0 else None
             outil("step", n=1)
             fait += 1
             numero += 1
@@ -115,8 +123,7 @@ try:
                 continue
             vue = {}
             if camera:
-                joueur = json.loads(outil("vehicle_status"))["vehicles"][0]
-                vue["eye"], vue["look_at"] = camera(i / max(total - 1, 1), joueur, depart)
+                vue["eye"], vue["look_at"] = camera(i / max(total - 1, 1), avant, depart)
             r = outil("screenshot", width=large, height=haut, **vue)
             image = Path(r.split("IMAGE ")[1].split("\n")[0])
             with Image.open(image) as im:
