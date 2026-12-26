@@ -6888,6 +6888,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_sea"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+]
+
+[[package]]
 name = "se_seasons"
 version = "0.2.3"
 dependencies = [
