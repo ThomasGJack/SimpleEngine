@@ -90,6 +90,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des foules qui se laissent passer.** Une personne arrêtée au milieu d'une rue s'écarte dès qu'elle voit arriver quelqu'un de bloqué, et ses voisins avec elle. Sur mille piétons qui se croisent et restent à leur arrivée, tous arrivent, avec 4 longs blocages en moyenne au lieu de 126.
 - En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
 - **Un ralenti fluide sur une machine lente.** Au ralenti extrême, l'image restait figée d'un pas du jeu à l'autre quand les pas étaient longs à calculer.
+- **Terrain vallonné : les reflets montrent le bon décor.** Sans `ReflectionProbe`, la scène était vue d'un point placé sous la colline : le métal et la peinture reflétaient le ciel par en dessous et le sol par au-dessus. Ce point reste maintenant au-dessus du sol.
 - **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.
 - Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
 - **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.

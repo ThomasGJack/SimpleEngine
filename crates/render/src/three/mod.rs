@@ -36,6 +36,7 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod floors;
 mod furniture;
 mod gltf_material;
 mod hlod;
