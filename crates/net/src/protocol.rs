@@ -82,8 +82,11 @@ pub struct AccountProof {
 /// 28 = phase 194 : pluie et séchage des dernières heures dans le ciel (`LivingSky.falls`), essuie-
 /// glaces automatiques ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
 /// `RopeLine`) ;
-/// 30 = phase 187 : boîte noire des voitures (composant `BlackBox`).
-pub const PROTOCOL_VERSION: u32 = 30;
+/// 30 = phase 187 : boîte noire des voitures (composant `BlackBox`) ;
+/// 31 = phase 183 : mécanique visible (composants `VehicleMechanics` et
+/// `VehicleGears`), air dans l'admission et pannes dans l'état de la voiture conduite (huit
+/// octets), éléments changés d'une liste dans les correctifs (`"#"`, voir [`crate::patch`]).
+pub const PROTOCOL_VERSION: u32 = 31;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

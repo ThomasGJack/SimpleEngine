@@ -2,6 +2,7 @@
 
 mod crash;
 mod detail;
+mod engine;
 mod gait;
 mod lab;
 mod liquid;
@@ -17,6 +18,7 @@ use std::time::Instant;
 
 pub use crash::Crashes;
 pub use detail::SoftDetail;
+pub use engine::Engines;
 pub use gait::Gait;
 pub use lab::Lab;
 pub use liquid::Liquids;
@@ -43,6 +45,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Trials),
         Box::new(SoftDetail),
         Box::new(Vehicles),
+        Box::new(Engines),
         Box::new(Crashes),
         Box::new(Liquids),
         Box::new(Ropes),

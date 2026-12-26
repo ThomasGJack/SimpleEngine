@@ -115,9 +115,42 @@ pub enum Part {
     GasTube(bool),
     /// Tige d'un vérin.
     GasRod(bool),
+    /// Courroie d'accessoires.
+    Belt,
+    /// Maillon d'une chaîne de distribution : chaîne, rang.
+    Chain(u8, u8),
+    /// Arbre intermédiaire d'une boîte à trois arbres.
+    ShaftCounter,
+    /// Pignon de renvoi de la marche arrière.
+    Idler,
+    /// Satellite du différentiel ; son axe tourne avec la couronne.
+    Satellite(u8),
+    /// Planétaire, lié à la roue.
+    SideGear(u8),
+    /// Arbre de transmission et pignon d'attaque, qui suivent la sortie de boîte.
+    Propshaft,
+    /// Bague extérieure du roulement d'une roue.
+    OuterRace(u8),
+    /// Bague intérieure, qui tourne avec la roue.
+    InnerRace(u8),
+    /// Cage des billes.
+    Cage(u8),
+    /// Bille : roue, rang.
+    Ball(u8, u8),
+    /// Ligne d'échappement, qui suit un peu le moteur.
+    Exhaust,
 }
 
 impl Part {
+    /// Cylindre dont la pièce fait partie, à partir de 0.
+    #[must_use]
+    pub fn cylinder(self) -> Option<usize> {
+        match self {
+            Self::Piston(i) | Self::Rod(i) | Self::Valve(_, i) => Some(i.into()),
+            _ => None,
+        }
+    }
+
     /// Caché par les carters : dessiné seulement en vue éclatée.
     #[must_use]
     pub fn inside(self) -> bool {
@@ -135,6 +168,37 @@ impl Part {
                 | Self::Dog(_)
                 | Self::Fork(_)
                 | Self::Differential
+                | Self::Chain(..)
+                | Self::ShaftCounter
+                | Self::Idler
+                | Self::Satellite(_)
+                | Self::SideGear(_)
+        )
+    }
+
+    /// Tourne sur elle-même quand la voiture roule ou que le moteur tourne.
+    #[must_use]
+    pub fn spins(self) -> bool {
+        matches!(
+            self,
+            Self::Crank
+                | Self::CrankPulley
+                | Self::Pulley
+                | Self::Camshaft(_)
+                | Self::Turbo
+                | Self::Fan
+                | Self::ShaftIn
+                | Self::ShaftOut
+                | Self::ShaftCounter
+                | Self::Idler
+                | Self::Gear(_)
+                | Self::Dog(_)
+                | Self::Differential
+                | Self::SideGear(_)
+                | Self::Propshaft
+                | Self::Driveshaft(_)
+                | Self::InnerRace(_)
+                | Self::Cage(_)
         )
     }
 
@@ -144,7 +208,7 @@ impl Part {
         self.inside()
             || matches!(
                 self,
-                Self::Casing | Self::Block | Self::Pulley | Self::CrankPulley
+                Self::Casing | Self::Block | Self::Pulley | Self::CrankPulley | Self::Belt
             )
     }
 
@@ -187,6 +251,85 @@ impl Part {
     }
 }
 
+/// Moteur, boîte, pont ou ligne d'échappement d'un seul bloc, sans pièce qui bouge : la mécanique
+/// calculée le remplace quand elle se montre.
+#[must_use]
+pub fn stand_in(name: &str) -> bool {
+    let (owner, text) = name.split_once('.').unwrap_or((name, ""));
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    let text = text.split('.').next().unwrap_or(text);
+    if owner == "engine" {
+        return digits(text);
+    }
+    let whole = ["engine", "gearbox", "exhaust", "propshaft", "axle"];
+    owner == "chassis" && whole.contains(&text)
+}
+
+/// Début du nom d'une pièce, sans son groupe, et texte qui la nomme à l'écran
+/// (`engine.mechanics.<texte>`). Le premier qui convient l'emporte.
+const LABELS: [(&str, &str); 49] = [
+    ("crankshaft", "crankshaft"),
+    ("flywheel", "flywheel"),
+    ("piston", "piston"),
+    ("rod", "rod"),
+    ("valve_in", "valve_in"),
+    ("valve_ex", "valve_ex"),
+    ("camshaft", "camshaft"),
+    ("timing_chain", "timing"),
+    ("sprocket", "timing"),
+    ("block", "block"),
+    ("head", "head"),
+    ("rocker", "cover"),
+    ("case", "case"),
+    ("sump", "sump"),
+    ("belt", "belt"),
+    ("pulley_alternator", "alternator"),
+    ("pulley_water", "water_pump"),
+    ("pulley_ac", "air_compressor"),
+    ("pulley_crank", "crankshaft"),
+    ("accessories", "accessories"),
+    ("fan", "fan"),
+    ("intake", "intake"),
+    ("manifold", "manifold"),
+    ("turbo", "turbo"),
+    ("stator", "stator"),
+    ("shaft_in", "clutch_shaft"),
+    ("shaft_counter", "countershaft"),
+    ("shaft_out", "output_shaft"),
+    ("gear_r", "reverse"),
+    ("gearbox", "gearbox"),
+    ("gear_", "gear"),
+    ("idler", "idler"),
+    ("dog", "dog"),
+    ("fork", "fork"),
+    ("rails", "fork"),
+    ("lever", "lever"),
+    ("differential", "differential"),
+    ("satellite", "satellite"),
+    ("side_gear", "side_gear"),
+    ("halfshaft", "halfshaft"),
+    ("pinion_drive", "propshaft"),
+    ("propshaft", "propshaft"),
+    ("axle", "axle"),
+    ("bearing", "bearing"),
+    ("catalyst", "catalyst"),
+    ("resonator", "resonator"),
+    ("silencer", "silencer"),
+    ("exhaust", "exhaust"),
+    ("engine", "block"),
+];
+
+/// Texte et numéro d'une pièce calculée, pour l'écrire sur l'image. Seuls les pistons et les
+/// rapports ont un numéro : les autres pièces d'une même sorte partagent leur nom.
+#[must_use]
+pub fn label(name: &str) -> Option<(&'static str, Option<u8>)> {
+    let text = name.split_once('.').map_or(name, |n| n.1);
+    let (_, key) = LABELS.iter().find(|(start, _)| text.starts_with(start))?;
+    let counted = matches!(*key, "piston" | "gear");
+    let number = text.rsplit('_').next().and_then(|n| n.parse().ok());
+    Some((key, number.filter(|_| counted)))
+}
+
 /// Roue dite par la fin d'un nom : `fl`, `fr`, `rl`, `rr` ; `l` et `r` : à l'avant.
 fn wheel(word: &str) -> Option<u8> {
     match word {
@@ -205,7 +348,8 @@ fn number(word: &str, most: u8) -> Option<u8> {
 }
 
 fn cams(word: &str) -> Option<Cams> {
-    match word {
+    // `in_2` : arbre de la seconde rangée d'un V.
+    match word.split('_').next()? {
         "in" => Some(Cams::Intake),
         "ex" => Some(Cams::Exhaust),
         _ => None,
@@ -228,11 +372,17 @@ fn engine(text: &str) -> Part {
         "fan" => Some(Part::Fan),
         "shaft" if rest == "in" => Some(Part::ShaftIn),
         "shaft" if rest == "out" => Some(Part::ShaftOut),
+        "shaft" if rest == "counter" => Some(Part::ShaftCounter),
+        "gear" if rest == "r" => Some(Part::Gear(8)),
         "gear" => number(rest, 8).map(Part::Gear),
         // `dog_34` : entre la troisième et la quatrième.
+        "dog" if rest == "r" => Some(Part::Dog(8)),
+        "fork" if rest == "r" => Some(Part::Fork(8)),
         "dog" => rest.get(..1).and_then(|n| number(n, 8)).map(Part::Dog),
         "fork" => rest.get(..1).and_then(|n| number(n, 8)).map(Part::Fork),
         "differential" => Some(Part::Differential),
+        "belt" => Some(Part::Belt),
+        "idler" => Some(Part::Idler),
         "block" | "head" | "rocker" | "sump" | "timing" | "cover" | "gearbox" | "case"
             if rest != "belt" =>
         {

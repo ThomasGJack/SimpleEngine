@@ -98,6 +98,8 @@ pub struct SceneModels {
     plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
     pub(crate) panels: crate::world_panels::PanelImages,
+    /// Noms des pièces de mécanique (phase 183).
+    pub(crate) part_labels: crate::part_labels::LabelImages,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -124,11 +126,16 @@ pub struct PreloadReport {
     pub upload_ms: f64,
 }
 
+/// Modèle de la scène, dessiné d'un bloc : comme [`load_model_data`], ses petits maillages réunis.
+pub(crate) fn load_scene_model(path: &Path) -> Result<ModelData, se_render::RenderError> {
+    load_model_data(path).map(ModelData::joined)
+}
+
 /// Décode en parallèle (fils de [`se_core::par_map`]) les modèles `paths`, dans l'ordre.
 /// Les textures passent par le cache des assets préparés s'il est actif.
 #[must_use]
 pub fn decode_models_parallel(paths: &[PathBuf]) -> Vec<Result<ModelData, se_render::RenderError>> {
-    se_core::par_map(paths, 1, |_, path| load_model_data(path))
+    se_core::par_map(paths, 1, |_, path| load_scene_model(path))
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -632,6 +639,7 @@ impl SceneModels {
             rain: crate::rain_view::RainView::default(),
             plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
+            part_labels: crate::part_labels::LabelImages::default(),
         }
     }
 
@@ -1158,6 +1166,8 @@ pub struct Scene3d {
     pub flesh: crate::flesh_view::FleshFrame,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
+    /// Noms des pièces de mécanique à écrire sur l'image (phase 183).
+    pub part_labels: Vec<crate::damage_view::PartLabel>,
     /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
     pub(crate) car_lamps: Vec<(usize, se_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
@@ -1890,6 +1900,7 @@ where
         characters: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
+        part_labels: Vec::new(),
         car_lamps: Vec::new(),
         morph_weights: Vec::new(),
         flesh: crate::flesh_view::FleshFrame::default(),
@@ -2805,7 +2816,7 @@ fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::Adva
 fn window_loader(
     renderer: &mut WindowRenderer,
 ) -> impl FnMut(&Path) -> Result<ModelId, se_render::RenderError> + '_ {
-    |path| load_model_data(path).and_then(|model| renderer.load_model(&model))
+    |path| load_scene_model(path).and_then(|model| renderer.load_model(&model))
 }
 
 /// Dessine la scène 3D du monde dans la fenêtre.
@@ -3197,11 +3208,18 @@ pub fn extract_window(
         renderer.gpu_and_renderer_3d()?,
         (&cameras, (w, h), dt),
     )?;
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
@@ -3599,7 +3617,7 @@ fn offscreen_frame<T>(
         sync_maille(&mut engine.world, models, gpu, three)?;
     }
     let mut load =
-        |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
+        |path: &Path| load_scene_model(path).and_then(|model| renderer.load_model(&model));
     models.watched_from = eye;
     let scene = collect_3d(
         &mut engine.world,
@@ -3731,11 +3749,18 @@ fn offscreen_frame<T>(
     if eye.is_none() {
         watch_liquids(&mut engine.world, &cameras, scene.origin, size);
     }
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         &mut engine.world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        &engine.world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();

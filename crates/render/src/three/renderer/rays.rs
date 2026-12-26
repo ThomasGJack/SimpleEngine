@@ -404,11 +404,7 @@ impl Renderer3d {
         pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
-        for (index, g) in groups
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| self.shows_through(g))
-        {
+        for (index, g) in groups.iter().enumerate().filter(|(_, g)| self.mirrors(g)) {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };

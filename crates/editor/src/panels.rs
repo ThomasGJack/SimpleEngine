@@ -87,6 +87,7 @@ mod assets;
 mod bar;
 mod compat;
 mod fields;
+mod mechanics;
 mod photo;
 mod scene2d;
 pub use compat::CompatWindow;

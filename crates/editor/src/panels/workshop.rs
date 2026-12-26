@@ -46,6 +46,8 @@ pub struct WorkshopPanel {
     pub trial: Option<Trial>,
     /// Derniers essais de la vidéo de référence.
     pub reference: Option<super::wheels::ReferenceBench>,
+    /// Mécanique de la voiture affichée.
+    pub mechanics: super::mechanics::MechanicsPanel,
     /// Dernier choc d'essai.
     pub crash: Option<super::crash::CrashBench>,
     /// Le clavier conduit le véhicule affiché.
@@ -71,6 +73,7 @@ impl Default for WorkshopPanel {
             part: 0,
             trial: None,
             reference: None,
+            mechanics: super::mechanics::MechanicsPanel::default(),
             crash: None,
             driving: false,
             message: String::new(),
@@ -550,6 +553,11 @@ impl Viewer<'_> {
             ui.label("Choisissez un véhicule de la scène, ou construisez-en un.");
             return;
         };
+        if let Some(mut asked) = super::mechanics::mechanics_ui(ui, &mut panel.mechanics, state, id)
+        {
+            asked["id"] = json!(id.0);
+            panel.tool(state, "vehicle_mechanics", asked);
+        }
         super::wheels::wheels_ui(ui, &mut panel.reference, &mut panel.message, state, id);
         super::crash::crash_ui(ui, panel, state, id);
         let Some(mut design) = panel.design.clone() else {

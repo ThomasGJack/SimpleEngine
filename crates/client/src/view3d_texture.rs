@@ -17,7 +17,7 @@ use se_render::{
 
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
-    self, FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
+    self, FieldHost, FrameSettings, SceneModels, collect_3d, load_scene_model, prepare_post,
     publish_lueur, resolve_shaders, sync_fields, sync_maille, sync_plants,
 };
 
@@ -198,7 +198,7 @@ pub fn render_texture(
     models.preload(world, |model| three.load_model(gpu, model));
     sync_maille(world, models, gpu, three)?;
     let mut load =
-        |path: &Path| load_model_data(path).and_then(|model| three.load_model(gpu, &model));
+        |path: &Path| load_scene_model(path).and_then(|model| three.load_model(gpu, &model));
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
     models
         .rubble
@@ -244,11 +244,18 @@ pub fn render_texture(
         three,
         sprites,
     };
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         world,
         &models.asset_root,
         &mut target,
         (&[camera], origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        world,
+        &models.asset_root,
+        &mut target,
+        (&[camera], &mut panels),
     );
     scene.gather_solids(world, three);
     let ahead = alpha.clamp(0.0, 1.0)

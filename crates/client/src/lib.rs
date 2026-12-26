@@ -58,6 +58,7 @@ pub mod light_meter;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+mod part_labels;
 mod photo_camera;
 pub mod plants_view;
 mod study_view;

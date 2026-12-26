@@ -237,7 +237,9 @@ impl Renderer3d {
             let model = models.get(i.model.0 as usize);
             let mut key = draw_key(i);
             key.1 &= !without_layers.get(index).is_some_and(|w| *w);
-            let key = pack_key(key, model.map_or(u32::MAX, |m| m.rank));
+            let veil = i.material.as_ref().is_some_and(MaterialOverride::is_veil);
+            // Les voiles à part : leur pipeline est bien plus léger.
+            let key = pack_key(key, model.map_or(u32::MAX, |m| m.rank)) | u128::from(veil) << 101;
             match model {
                 Some(model) => {
                     let (sphere, aabb) = instance_bounds(i, model);
@@ -780,7 +782,7 @@ impl Renderer3d {
             && (self.loading_frame
                 || self.patient
                 || self.rt.as_ref().is_some_and(|rt| rt.hybrid.glass_ready()))
-            && culled.main.iter().any(|g| self.shows_through(g));
+            && culled.main.iter().any(|g| self.mirrors(g));
         if let Some(rt) = self.rt.as_mut() {
             rt.glass.prepare(gpu, mirrors.then_some(size));
         }
