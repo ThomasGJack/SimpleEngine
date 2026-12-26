@@ -8,7 +8,7 @@ use crate::brush::{Brush, Falloff};
 use crate::layers::PaintRules;
 use crate::river::net::{Ledger, LiveWater, RiverWish, Rivers, Role};
 use crate::spline::{SplineKind, TerrainSpline, cumulative_lengths};
-use crate::{Cave, Heightmap, Layers, TerrainError, TerrainRecipe};
+use crate::{Cave, Heightmap, Layers, TerrainError, TerrainRecipe, TerrainWear};
 
 /// Coordonnées d'un morceau (chunk) de terrain : (0, 0) = coin nord-ouest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -383,6 +383,23 @@ impl Terrain {
             }
         }
         out
+    }
+
+    /// Fait entrer l'usure du jeu dans le relief : c'est désormais le sol de départ.
+    pub fn keep_wear(&mut self, wear: &TerrainWear) {
+        if wear.is_empty() {
+            return;
+        }
+        for j in 0..self.heights.rows() {
+            for i in 0..self.heights.cols() {
+                let at = self.heights.sample_pos(i, j);
+                let rise = wear.at(at.x, at.y);
+                if rise != 0.0 {
+                    self.heights
+                        .set(i, j, self.heights.get(i as isize, j as isize) + rise);
+                }
+            }
+        }
     }
 
     /// Laisse passer `years` années sur les rivières et les versants.

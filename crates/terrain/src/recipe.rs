@@ -173,6 +173,9 @@ pub enum Feature {
         /// Nombre de cascades.
         #[serde(default = "default_falls")]
         falls: u32,
+        /// Âge des méandres : 0 presque droite, 7 ordinaire, 15 très sinueuse.
+        #[serde(default = "default_age")]
+        age: f32,
         /// Sommets enneigés.
         #[serde(default)]
         snow: bool,
@@ -223,6 +226,9 @@ impl Feature {
     }
 }
 
+fn default_age() -> f32 {
+    RiverWish::default().age
+}
 fn default_name() -> String {
     "terrain".to_owned()
 }
@@ -468,8 +474,14 @@ impl TerrainRecipe {
                     width,
                     rain,
                     falls,
+                    age,
                     ..
                 } => {
+                    if !(0.0..=30.0).contains(age) {
+                        return Err(TerrainError::Invalid(what(&format!(
+                            "age = {age} (de 0 à 30)"
+                        ))));
+                    }
                     check_positive(&what("relief"), *relief)?;
                     check_positive(&what("rain"), *rain)?;
                     if let Some(width) = width
@@ -582,8 +594,9 @@ impl TerrainRecipe {
                 width,
                 rain,
                 falls,
+                age,
                 snow,
-            } => Some((*sea, *relief, *width, *rain, *falls, *snow)),
+            } => Some((*sea, *relief, *width, *rain, *falls, *age, *snow)),
             _ => None,
         });
         if let Some((sea, relief, .., snow)) = watershed {
@@ -609,7 +622,7 @@ impl TerrainRecipe {
             erode(&mut map, &self.erosion, u64::from(seed));
         }
         let rivers = match watershed {
-            Some((_, relief, width, rain, falls, _)) => {
+            Some((_, relief, width, rain, falls, age, _)) => {
                 let mut bare = Terrain::flat("", Vec2::ONE, 1.0, 0.0)?;
                 bare.heights = map;
                 bare.water_level = self.water_level;
@@ -619,7 +632,7 @@ impl TerrainRecipe {
                     falls,
                     fall_height: (relief * 0.03).clamp(4.0, 25.0),
                     seed,
-                    ..RiverWish::default()
+                    age,
                 };
                 let rivers = bare.dig_rivers(&wish)?;
                 map = bare.heights;

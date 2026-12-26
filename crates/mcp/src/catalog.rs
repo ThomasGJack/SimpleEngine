@@ -496,6 +496,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("ray_tracing", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
+    ("river_", "monde"),
     ("vegetation", "monde"),
     ("foliage", "monde"),
     ("world_", "monde"),

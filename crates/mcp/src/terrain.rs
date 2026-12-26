@@ -29,7 +29,7 @@ use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Terrains déjà chargés : chemin → (JSON du `.seterrain` lu, terrain).
 #[derive(Resource, Default)]
-pub struct TerrainCache(HashMap<PathBuf, (String, Terrain)>);
+pub struct TerrainCache(pub(crate) HashMap<PathBuf, (String, Terrain)>);
 
 /// Modification d'un terrain chargé : (résumé, détails JSON).
 type TerrainEdit = fn(&mut Terrain, &Map<String, Value>) -> Result<(String, Value), String>;
@@ -272,7 +272,10 @@ impl ToolContext<'_> {
         })
     }
 
-    fn terrain_path(&self, args: &Map<String, Value>) -> Result<(String, PathBuf), String> {
+    pub(crate) fn terrain_path(
+        &self,
+        args: &Map<String, Value>,
+    ) -> Result<(String, PathBuf), String> {
         let rel = arg_str(args, "path")?.to_owned();
         let path = safe_path(self.assets_root, &rel, se_terrain::TERRAIN_EXTENSION)?;
         Ok((rel, path))
@@ -559,7 +562,9 @@ impl ToolContext<'_> {
             ));
         }
         register_terrain_components(&mut self.engine.registry).map_err(|e| e.to_string())?;
-        let commands = bake_commands(self.assets_root, &rel, &prefix, &out, &options, lod, &old);
+        let mut commands =
+            bake_commands(self.assets_root, &rel, &prefix, &out, &options, lod, &old);
+        commands.extend(river_commands(&terrain, &prefix)?);
         let bytes: usize = out.files.iter().map(|(_, b)| b.len()).sum();
         let triangles: usize = out.chunks.iter().map(|c| c.triangles).sum();
         self.execute(
@@ -686,6 +691,23 @@ pub(crate) fn bake_commands(
         commands.push(entity(format!("{prefix} / grotte {k}"), cave, [0.0; 3]));
     }
     commands
+}
+
+/// Entités de la rivière calculée en jeu, si le terrain lui en confie une.
+pub(crate) fn river_commands(terrain: &Terrain, prefix: &str) -> Result<Vec<Command>, String> {
+    if terrain.live.is_none() {
+        return Ok(Vec::new());
+    }
+    let pieces = se_liquid::river_pieces(terrain)?;
+    let commands = pieces.into_iter().map(|(name, mut components)| {
+        components.insert("Name".to_owned(), json!(format!("{prefix} / {name}")));
+        Command::CreateEntity {
+            id: None,
+            components,
+            scene_order: None,
+        }
+    });
+    Ok(commands.collect())
 }
 
 /// Identifiants des entités d'une cuisson (nom `prefix` ou `prefix / …`), triés.

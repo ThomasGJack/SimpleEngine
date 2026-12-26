@@ -702,23 +702,24 @@ fn fed_by(
     out
 }
 
-/// Fait avancer les crues et donne à leurs sources le débit du moment. `true` s'il y en a.
+/// Fait avancer les crues et donne à leurs sources le débit du moment. Renvoie leur place et
+/// l'accélération de l'usure.
 fn surge(
     world: &mut World,
     sources: &mut [(Entity, Option<EntityId>, LiquidSource, Vec3)],
     dt: f32,
-) -> bool {
-    let mut any = false;
-    for (entity, _, source, _) in sources {
+) -> Vec<(Vec3, f32)> {
+    let mut any = Vec::new();
+    for (entity, _, source, at) in sources {
         let Some(mut surge) = world.get_mut::<LiquidSurge>(*entity) else {
             continue;
         };
         surge.age += dt;
         source.rate = surge.rate(source.rate);
+        any.push((*at, surge.wear.max(f32::MIN_POSITIVE)));
         if surge.is_over() {
             world.entity_mut(*entity).remove::<LiquidSurge>();
         }
-        any = true;
     }
     any
 }
@@ -900,6 +901,9 @@ pub(crate) fn step_flows(
         } else {
             Vec::new()
         };
+        let rush = (surging.iter())
+            .filter(|(at, _)| field.view.cell_at(*at).is_some())
+            .fold(0.0, |m: f32, (_, wear)| m.max(*wear));
         let resting = flow.river && field.is_resting(&fed);
         for (source, id, settings, at) in sources.iter().filter(|_| !resting) {
             run_source(
@@ -935,11 +939,13 @@ pub(crate) fn step_flows(
         // Un corps a pu réveiller une rivière figée.
         if !(resting && field.is_resting(&fed)) {
             field.step(flow, flowing, sky, dt);
-            if flow.erosion > 0.0 {
-                erode::step(world, &mut field, flow, &flowing, dt);
+            let wear = flow.erosion.max(rush);
+            if wear > 0.0 {
+                erode::step(world, &mut field, (flow, wear), &flowing, dt);
             }
             let mut steady = std::mem::take(&mut field.steady);
-            if flow.river && !surging && steady.watch(field.grid(), || field.silt().afloat, &fed) {
+            if flow.river && rush == 0.0 && steady.watch(field.grid(), || field.silt().afloat, &fed)
+            {
                 field.grid_mut().freeze();
             }
             field.steady = steady;

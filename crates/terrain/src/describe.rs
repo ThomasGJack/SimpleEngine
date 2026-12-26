@@ -536,6 +536,7 @@ fn watershed(segments: &[Segment], tokens: &[String], size: f32) -> Option<(Feat
         width,
         rain: crate::river::net::RiverWish::default().rain,
         falls,
+        age: 7.0,
         snow: mountain.snow,
     };
     Some((country, note))
@@ -1047,6 +1048,7 @@ mod tests {
                     sea: Side::South,
                     width: None,
                     falls: 2,
+                    age: 7.0,
                     ..
                 }]
             ),

@@ -17,18 +17,19 @@ const EVERY: u32 = 20;
 /// Changement du sol trop petit pour être reporté (m).
 const CRUMB: f32 = 2e-4;
 
-/// Un tick d'érosion, juste après celui de l'eau.
+/// Un tick d'érosion, juste après celui de l'eau. `flow` : l'étendue, et combien de fois plus vite
+/// que nature le sol y change.
 pub(super) fn step(
     world: &mut World,
     field: &mut FlowField,
-    flow: &LiquidFlow,
+    flow: (&LiquidFlow, f32),
     flowing: &Flowing,
     dt: f32,
 ) {
     let Some(solids) = world.remove_resource::<TerrainSolids>() else {
         return;
     };
-    let middle = field.view.origin() + glam::Vec3::new(flow.size[0], 0.0, flow.size[1]) * 0.5;
+    let middle = field.view.origin() + glam::Vec3::new(flow.0.size[0], 0.0, flow.0.size[1]) * 0.5;
     if let Some(land) = land_under(&solids, field, middle) {
         let worn = world.entity_mut(land).take::<TerrainWear>();
         let worn = worn.or_else(|| solids.blank_wear(land));
@@ -83,12 +84,13 @@ impl Land<'_> {
 
 fn advance(
     field: &mut FlowField,
-    flow: &LiquidFlow,
+    flow: (&LiquidFlow, f32),
     flowing: &Flowing,
     dt: f32,
     land: &Land<'_>,
     wear: &mut TerrainWear,
 ) {
+    let (flow, hurry) = flow;
     let mut silt = std::mem::take(&mut field.silt);
     let busy = silt.busy(field.grid());
     let outside = wear.revision() != silt.left_at;
@@ -109,7 +111,7 @@ fn advance(
     }
     lay(field, &silt.tiles, wear, &stale);
 
-    silt.step(field.grid(), flowing, (dt, flow.erosion.min(1e5)), &busy);
+    silt.step(field.grid(), flowing, (dt, hurry.min(1e5)), &busy);
 
     // Report sur le terrain, un carreau sur vingt à chaque tick.
     silt.clock = silt.clock.wrapping_add(1);

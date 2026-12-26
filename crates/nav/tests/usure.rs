@@ -28,7 +28,11 @@ fn a_bank_washed_away_closes_the_path_and_a_bar_opens_it_again() {
         for _ in 0..40 {
             nav_sync_obstacles(world);
         }
-        world.resource::<NavWorld>().mesh.find_path(from, to).is_ok()
+        world
+            .resource::<NavWorld>()
+            .mesh
+            .find_path(from, to)
+            .is_ok()
     };
     assert!(look(&mut world));
     // L'eau prend tout le travers du terrain, sur deux mètres de fond.
@@ -52,6 +56,12 @@ fn a_bank_washed_away_closes_the_path_and_a_bar_opens_it_again() {
     let route = nav.mesh.find_path(from, to).unwrap();
     let bar = origin.y + 38.0..origin.y + 46.0;
     let crossing = |p: &&Vec2| (p.x - middle.x).abs() < 6.0;
-    assert!(route.points.iter().filter(crossing).all(|p| bar.contains(&p.y)));
+    assert!(
+        route
+            .points
+            .iter()
+            .filter(crossing)
+            .all(|p| bar.contains(&p.y))
+    );
     assert!(!nav.mesh.is_walkable(middle - Vec2::new(0.0, 10.0)));
 }

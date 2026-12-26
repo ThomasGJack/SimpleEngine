@@ -211,6 +211,10 @@ pub struct LiquidSurge {
     /// Décrue (s).
     #[serde(default = "LiquidSurge::default_fall")]
     pub fall: f32,
+    /// Combien de fois plus vite que nature la crue creuse et dépose : quelques minutes de jeu
+    /// valent les heures d'une vraie crue.
+    #[serde(default = "LiquidSurge::default_wear")]
+    pub wear: f32,
     /// Temps passé depuis le début (s).
     #[serde(default)]
     pub age: f32,
@@ -226,6 +230,9 @@ impl LiquidSurge {
     fn default_fall() -> f32 {
         60.0
     }
+    fn default_wear() -> f32 {
+        60.0
+    }
 
     /// Crue de `peak` m³/s, à la durée ordinaire.
     #[must_use]
@@ -235,6 +242,7 @@ impl LiquidSurge {
             rise: Self::default_rise(),
             hold: Self::default_hold(),
             fall: Self::default_fall(),
+            wear: Self::default_wear(),
             age: 0.0,
         }
     }

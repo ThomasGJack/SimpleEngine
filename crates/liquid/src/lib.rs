@@ -26,6 +26,7 @@ mod flow;
 mod flow_authoring;
 mod geometry;
 mod ripples;
+mod river;
 mod tank;
 mod waves;
 mod wetting;
@@ -74,6 +75,7 @@ pub use flow_authoring::{
 };
 pub use geometry::{Cut, Solid};
 pub use ripples::{RIPPLE_SIDE, TankRipples};
+pub use river::{river_cell, river_pieces};
 pub use tank::{TankChange, step_tank};
 pub use waves::{WavePoint, Waves};
 

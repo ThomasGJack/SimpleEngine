@@ -102,6 +102,7 @@ mod rain;
 mod reliability;
 mod render;
 mod replaced;
+mod river;
 mod ropes;
 mod script_events;
 mod senses;
