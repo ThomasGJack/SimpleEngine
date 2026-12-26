@@ -15,6 +15,7 @@ se_detail.workspace = true
 se_ecs.workspace = true
 se_matter.workspace = true
 se_physics.workspace = true
+se_sea.workspace = true
 se_sky.workspace = true
 se_terrain.workspace = true
 serde.workspace = true

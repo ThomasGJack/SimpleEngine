@@ -26,6 +26,7 @@ mod flow;
 mod flow_authoring;
 mod geometry;
 mod ripples;
+mod sea;
 mod tank;
 mod waves;
 mod wetting;
@@ -34,7 +35,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use glam::{DVec3, Quat, Vec2, Vec3};
+use glam::{DVec2, DVec3, Quat, Vec2, Vec3, Vec3Swizzles as _};
 use se_core::{Engine, FixedStep};
 use se_ecs::entity::Entity;
 use se_ecs::query::{Or, QueryState, With};
@@ -50,6 +51,7 @@ use se_physics::{
     BodyKind, CharacterWater, Collider3d, ColliderShape3d, ExternalForce3d, ImposedDrag, Physics3d,
     Physics3dConfig, Polyhedron, RigidBody3d,
 };
+use se_sea::{Point, SeaNow};
 use serde::Serialize;
 
 pub use authoring::{
@@ -73,6 +75,7 @@ pub use flow_authoring::{
 };
 pub use geometry::{Cut, Solid};
 pub use ripples::{RIPPLE_SIDE, TankRipples};
+pub use sea::{prepare_seas, sea_key, sea_now};
 pub use tank::{TankChange, step_tank};
 pub use waves::{WavePoint, Waves};
 
@@ -175,9 +178,37 @@ struct Basin {
     /// Pente de la surface (X, Z) : l'eau pousse vers le bas de la vague.
     slope: Vec3,
     /// Houle d'une mer ou d'un lac.
-    waves: Option<Waves>,
+    waves: Option<Heave>,
     /// Eau calculée case par case : un corps y fait des vagues.
     flowing: bool,
+}
+
+/// Ce qui agite une étendue au niveau fixe.
+#[derive(Clone)]
+enum Heave {
+    /// Hauteur réglée à la main.
+    Set(Waves),
+    /// Mer réelle (phase 196).
+    Sea(Arc<SeaNow>),
+}
+
+impl Heave {
+    fn at(&self, p: DVec2) -> Point {
+        match self {
+            Self::Set(waves) => {
+                let here = waves.at(p.as_vec2());
+                Point {
+                    rise: here.rise,
+                    slope: here.slope,
+                    velocity: here.velocity,
+                    // Le mouvement s'éteint avec la profondeur : e⁻ᵏᶻ pour une vague de 20 m.
+                    fade: std::f32::consts::TAU / 20.0,
+                    breaking: 0.0,
+                }
+            }
+            Self::Sea(sea) => sea.at(p),
+        }
+    }
 }
 
 /// Instant affiché par un client (s) : ses vagues sont alors celles du serveur. Absent, c'est
@@ -309,8 +340,8 @@ impl Basins {
     fn find_exactly(&self, exact: DVec3) -> Option<Cow<'_, Basin>> {
         let p = exact.as_vec3();
         if let Some(basin) = self.0.still.iter().find(|b| b.holds(exact)) {
-            return Some(match basin.waves {
-                Some(waves) => Cow::Owned(basin.lifted(&waves, p)),
+            return Some(match &basin.waves {
+                Some(waves) => Cow::Owned(basin.lifted(waves, exact)),
                 None => Cow::Borrowed(basin),
             });
         }
@@ -402,6 +433,30 @@ impl Basins {
         })
     }
 
+    /// Niveau de la surface au-dessus de points proches (X, Z, comptés depuis `centre`), comme
+    /// [`Self::surface_exactly`] : une coque entière coûte à peine plus qu'un point.
+    pub fn levels(&self, centre: DVec3, points: &[Vec2], out: &mut [Option<f32>]) {
+        let place = |p: Vec2| centre + DVec3::new(p.x.into(), 0.0, p.y.into());
+        let mut from: Option<(usize, se_sea::Patch<'_>)> = None;
+        for (p, out) in points.iter().zip(out) {
+            let at = place(*p);
+            let still = self.0.still.iter().position(|b| b.holds(at));
+            let sea = still.and_then(|i| match &self.0.still[i].waves {
+                Some(Heave::Sea(sea)) => Some((i, sea)),
+                _ => None,
+            });
+            let Some((i, sea)) = sea else {
+                *out = self.surface_exactly(at).map(|s| s.surface);
+                continue;
+            };
+            if from.as_ref().is_none_or(|(known, _)| *known != i) {
+                from = Some((i, sea.around(centre.xz())));
+            }
+            let rise = from.as_ref().map_or(0.0, |(_, patch)| patch.height(*p));
+            *out = (self.0.still[i].layers.last()).map(|(top, _)| top + rise);
+        }
+    }
+
     /// Pression du liquide au point `p` (Pa), au-dessus de celle de l'air : le poids de la
     /// colonne au-dessus, couche par couche. `None` hors du liquide.
     #[must_use]
@@ -424,7 +479,8 @@ impl Basins {
         let still = &self.0.still;
         if let Some(index) = still.iter().position(|b| b.holds(p)) {
             let basin = &still[index];
-            let rise = basin.waves.map_or(0.0, |w| w.at(Vec2::new(p.x, p.z)).rise);
+            let at = p.as_dvec3();
+            let rise = (basin.waves.as_ref()).map_or(0.0, |w| w.at(at.xz()).rise);
             let (_, fluid) = basin.layers.iter().find(|(top, _)| p.y - rise <= *top)?;
             return Some(Pool {
                 index,
@@ -537,16 +593,15 @@ impl Basins {
 
 impl Basin {
     /// Le même, avec la vague qui passe en `p`.
-    fn lifted(&self, waves: &Waves, p: Vec3) -> Self {
-        let here = waves.at(Vec2::new(p.x, p.z));
+    fn lifted(&self, waves: &Heave, p: DVec3) -> Self {
+        let here = waves.at(p.xz());
         let mut out = self.clone();
         let mut below = 0.0;
         if let Some((top, _)) = out.layers.last_mut() {
             *top += here.rise;
-            below = (*top - p.y).max(0.0);
+            below = (*top - p.y as f32).max(0.0);
         }
-        // Le mouvement s'éteint avec la profondeur : e⁻ᵏᶻ pour une vague de 20 m.
-        let fade = (-below * std::f32::consts::TAU / 20.0).exp();
+        let fade = (-below * here.fade).exp();
         out.current += here.velocity * fade;
         out.slope += Vec3::new(here.slope.x, 0.0, here.slope.y) * fade;
         out
@@ -676,6 +731,8 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     drops::step(world, &mut cache, (dt, gravity), &mut report);
     ripples::step(world, &mut cache, (dt, -gravity.y), true);
     pools.flows = flow::step_flows(world, &mut cache, &bodies, (dt, -gravity.y), &mut report);
+    sea::advance(world);
+    sea::prepare(world);
     collect_basins(world, &mut cache, &mut pools.still, &mut report);
     let basins = Basins(Arc::new(pools));
     let touched = push_bodies(world, &bodies, &basins, dt, gravity, &mut report);
@@ -721,6 +778,7 @@ pub(crate) fn share_received(world: &mut World, dt: f32) {
             });
         }
     }
+    sea::prepare(world);
     collect_basins(world, &mut cache, &mut pools.still, &mut report);
     drops::mirror(world, &mut cache, dt);
     let gravity = world
@@ -821,7 +879,13 @@ fn rotation(t: &Transform3d) -> Quat {
 /// Instant des vagues (s).
 #[must_use]
 pub fn water_time(world: &World) -> f32 {
-    let now = world.get_resource::<WaterClock>().map_or_else(
+    water_seconds(world) as f32
+}
+
+/// Comme [`water_time`], sans l'arrondi qui fait sauter une mer au bout de quelques heures.
+#[must_use]
+pub fn water_seconds(world: &World) -> f64 {
+    world.get_resource::<WaterClock>().map_or_else(
         || {
             let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
             tick as f64
@@ -830,8 +894,7 @@ pub fn water_time(world: &World) -> f32 {
                     .map_or(0.05, |s| f64::from(s.0))
         },
         |clock| clock.0,
-    );
-    now as f32
+    )
 }
 
 fn collect_basins(
@@ -874,8 +937,19 @@ fn collect_basins(
         .iter(world)
         .next()
         .map_or(DEFAULT_WIND, |e| Vec2::from(e.wind));
-    let mut waters = world.query::<(Option<&EntityId>, &Water, &Transform3d)>();
-    for (id, water, t) in waters.iter(world) {
+    let mut seas = sea::all(world, water_seconds(world));
+    let mut waters = world.query::<(Entity, Option<&EntityId>, &Water, &Transform3d)>();
+    for (entity, id, water, t) in waters.iter(world) {
+        let waves = match seas.remove(&entity) {
+            Some(sea) => Some(Heave::Sea(sea)),
+            None => (water.kind == WaterKind::Ocean && water.wave_height > 0.0).then_some(
+                Heave::Set(Waves {
+                    height: water.wave_height,
+                    wind,
+                    time,
+                }),
+            ),
+        };
         match cache.fluid(&water.liquid) {
             Ok(fluid) => basins.push(Basin {
                 id: id.copied(),
@@ -887,13 +961,7 @@ fn collect_basins(
                 layers: vec![(t.translation.y, fluid)],
                 current: Vec3::new(water.flow[0], 0.0, water.flow[1]),
                 slope: Vec3::ZERO,
-                waves: (water.kind == WaterKind::Ocean && water.wave_height > 0.0).then_some(
-                    Waves {
-                        height: water.wave_height,
-                        wind,
-                        time,
-                    },
-                ),
+                waves,
                 flowing: false,
             }),
             Err(e) => report.problems.push(e),

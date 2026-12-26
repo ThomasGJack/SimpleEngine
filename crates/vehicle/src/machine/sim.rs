@@ -759,7 +759,9 @@ pub fn step(
         let ahead = (body.rotation * Vec3::NEG_Z).xz().normalize_or(Vec2::NEG_Y);
         let half = m.low.abs().max(m.high.abs()).xz();
         let centre = (body.at + body.velocity * (0.5 * dt)).xz();
-        Waves::read(centre, ahead, half, calm, |p| ground.water_level(p.x, p.y))
+        Waves::read(centre, ahead, half, calm, |points, out| {
+            ground.water_levels(centre, points, out);
+        })
     });
     let flow = Flow {
         water,

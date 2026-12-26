@@ -386,6 +386,26 @@ impl Ground for WorldGround<'_> {
         })
     }
 
+    fn water_levels(&self, centre: Vec2, points: &[Vec2], out: &mut [Option<f32>]) {
+        let (x, z) = self.place(centre.x, centre.y);
+        let mut from = [Vec2::ZERO; 16];
+        if let Some(basins) = self.basins
+            && let Some(from) = from.get_mut(..points.len())
+        {
+            for (f, p) in from.iter_mut().zip(points) {
+                *f = *p - centre;
+            }
+            basins.levels(DVec3::new(x, f64::from(SKY), z), from, out);
+        } else {
+            out.fill(None);
+        }
+        for (p, out) in points.iter().zip(out) {
+            if out.is_none() {
+                *out = self.water_level(p.x, p.y);
+            }
+        }
+    }
+
     fn wind(&self, p: Vec3) -> Vec3 {
         self.wind
             .map_or(Vec3::ZERO, |field| field.mean_at(p + self.origin.as_vec3()))

@@ -18,7 +18,7 @@ const BIN: u32 = 16;
 
 /// Boîte englobante d'un morceau de décor.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Bounds {
+pub(crate) struct Bounds {
     pub min: Vec3,
     pub max: Vec3,
 }
@@ -53,7 +53,16 @@ struct Piece<'a> {
     ground: bool,
 }
 
-impl Piece<'_> {
+impl<'a> Piece<'a> {
+    fn new(bounds: Bounds, scenery: &'a Scenery3d) -> Self {
+        Self {
+            scenery,
+            bounds,
+            ground: scenery.layer == CollisionLayer::Terrain
+                || scenery.shape.shape_type() == ShapeType::HeightField,
+        }
+    }
+
     fn cast(&self, from: Vec3, dir: Vec3, length: f32) -> Option<f32> {
         let ray = Ray::new(v(from), v(dir));
         self.scenery
@@ -122,12 +131,7 @@ pub(super) fn read_bed(
         .filter(|(b, _)| {
             b.max.x >= low.x && b.min.x <= high.x && b.max.z >= low.z && b.min.z <= high.z
         })
-        .map(|(bounds, scenery)| Piece {
-            scenery,
-            bounds: *bounds,
-            ground: scenery.layer == CollisionLayer::Terrain
-                || scenery.shape.shape_type() == ShapeType::HeightField,
-        })
+        .map(|(bounds, scenery)| Piece::new(*bounds, scenery))
         .collect();
     let columns = (xs.end - xs.start).div_ceil(BIN);
     let rows = (zs.end - zs.start).div_ceil(BIN);
@@ -192,6 +196,28 @@ pub(super) fn read_bed(
             grid.set_wall(*x, *z, axis, top, None);
         }
     }
+}
+
+/// Hauteur du sol sous une rangée de points (X, à la profondeur `z`) ; `None` là où il n'y a
+/// rien. Sert au relevé du fond de la mer.
+pub(crate) fn tops(
+    scenery: &[(Bounds, Scenery3d)],
+    z: f64,
+    xs: impl Iterator<Item = f64>,
+) -> Vec<Option<f32>> {
+    let row = z as f32;
+    let pieces: Vec<Piece<'_>> = scenery
+        .iter()
+        .filter(|(b, _)| b.min.z <= row && b.max.z >= row)
+        .map(|(bounds, scenery)| Piece::new(*bounds, scenery))
+        .collect();
+    xs.map(|x| {
+        let columns = pieces
+            .iter()
+            .filter_map(|p| Some((p.column(x as f32, row)?, p.ground)));
+        Some(ground(columns, f32::NEG_INFINITY).0).filter(|top| top.is_finite())
+    })
+    .collect()
 }
 
 /// Sommet de ce qui se dresse sans interruption depuis le sol, et s'il est de terre nue.

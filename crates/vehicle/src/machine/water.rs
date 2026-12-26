@@ -735,7 +735,7 @@ pub struct Waves {
 }
 
 impl Waves {
-    /// Lit `level` autour de (x, z) `centre`, dans l'axe `ahead`, sur les demi-dimensions
+    /// Lit `levels` autour de (x, z) `centre`, dans l'axe `ahead`, sur les demi-dimensions
     /// `half` (largeur, longueur). `None` si l'eau est plate à `calm`.
     #[must_use]
     pub fn read(
@@ -743,19 +743,20 @@ impl Waves {
         ahead: Vec2,
         half: Vec2,
         calm: f32,
-        level: impl Fn(Vec2) -> Option<f32>,
+        levels: impl FnOnce(&[Vec2], &mut [Option<f32>]),
     ) -> Option<Self> {
         let side = Vec2::new(-ahead.y, ahead.x);
+        let points: [Vec2; 15] = std::array::from_fn(|n| {
+            let (i, j) = (n / 5, n % 5);
+            centre + side * (half.x * (i as f32 - 1.0)) + ahead * (half.y * (j as f32 * 0.5 - 1.0))
+        });
+        let mut found = [None; 15];
+        levels(&points, &mut found);
         let mut heights = [[0.0; 5]; 3];
         let mut rough = 0.0f32;
-        for (i, row) in heights.iter_mut().enumerate() {
-            for (j, h) in row.iter_mut().enumerate() {
-                let p = centre
-                    + side * (half.x * (i as f32 - 1.0))
-                    + ahead * (half.y * (j as f32 * 0.5 - 1.0));
-                *h = level(p).filter(|v| v.is_finite()).unwrap_or(calm) - calm;
-                rough = rough.max(h.abs());
-            }
+        for (h, level) in heights.iter_mut().flatten().zip(found) {
+            *h = level.filter(|v| v.is_finite()).unwrap_or(calm) - calm;
+            rough = rough.max(h.abs());
         }
         (rough > 1e-4).then_some(Self {
             centre,

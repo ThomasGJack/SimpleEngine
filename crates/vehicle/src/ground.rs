@@ -55,6 +55,14 @@ pub trait Ground: Send + Sync {
     /// profonde de `niveau - height(x, z)` (rien si négatif).
     fn water_level(&self, x: f32, z: f32) -> Option<f32>;
 
+    /// Le même niveau sous plusieurs points (x, z) proches de `centre`, comme ceux d'une coque.
+    fn water_levels(&self, centre: Vec2, points: &[Vec2], out: &mut [Option<f32>]) {
+        let _ = centre;
+        for (p, out) in points.iter().zip(out) {
+            *out = self.water_level(p.x, p.y);
+        }
+    }
+
     /// Murs (phase 65) : centre corrigé d'un disque de `radius` m posé en `center` (x, z),
     /// repoussé hors des obstacles verticaux. Par défaut : aucun obstacle. Comme la hauteur,
     /// une fonction pure, rejouée par la prédiction du conducteur.

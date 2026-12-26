@@ -291,6 +291,8 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::HerdMember>("HerdMember");
         let _ = registry.register::<crate::IceCover>("IceCover");
         let _ = registry.register::<crate::Water>("Water");
+        let _ = registry.register::<crate::Sea>("Sea");
+        let _ = registry.register::<crate::SeaState>("SeaState");
         // Phase 158 : vent.
         let _ = registry.register::<crate::WindSource>("WindSource");
         let _ = registry.register::<crate::WindCloth>("WindCloth");
