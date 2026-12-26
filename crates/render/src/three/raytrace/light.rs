@@ -191,6 +191,18 @@ pub(crate) struct PathLight {
     reservoirs_known: bool,
 }
 
+/// Texture lue aussi entre ses pixels.
+fn smooth(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        ..tex(binding)
+    }
+}
+
 fn guide_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         ty: wgpu::BindingType::Texture {
@@ -234,6 +246,8 @@ pub(crate) fn light_filters_source() -> String {
 #[derive(Clone)]
 pub(crate) struct LightFilters {
     layout: wgpu::BindGroupLayout,
+    /// Lecture entre les pixels, moyenne de quatre voisins.
+    between: wgpu::Sampler,
     plan: ComputePipeline,
     temporal: ComputePipeline,
     variance: ComputePipeline,
@@ -253,8 +267,8 @@ impl LightFilters {
             entries: &[
                 uniform(0, true),
                 guide_entry(1),
-                tex(2),
-                tex(3),
+                smooth(2),
+                smooth(3),
                 tex(4),
                 guide_entry(5),
                 tex(6),
@@ -266,6 +280,12 @@ impl LightFilters {
                 storage(12, LIGHT_FORMAT),
                 storage(13, LIGHT_FORMAT),
                 storage(14, LIGHT_FORMAT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 15,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let fragment = |entry| wgpu::BindGroupLayoutEntry {
@@ -339,6 +359,12 @@ impl LightFilters {
             temporal: compute("se_render.light_temporal", "cs_temporal"),
             variance: compute("se_render.light_variance", "cs_variance"),
             atrous: compute("se_render.light_atrous", "cs_atrous"),
+            between: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("se_render.light_between"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
             layout,
             compose_layout,
             compose,
@@ -519,6 +545,10 @@ impl PathLight {
                 view_entry(12, pass.output[0]),
                 view_entry(13, pass.output[1]),
                 view_entry(14, pass.output[2]),
+                wgpu::BindGroupEntry {
+                    binding: 15,
+                    resource: wgpu::BindingResource::Sampler(&self.filters.get().between),
+                },
             ],
         });
         let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

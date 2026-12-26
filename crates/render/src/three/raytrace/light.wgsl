@@ -53,6 +53,7 @@ struct Params {
 @group(0) @binding(12) var diffuse_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var specular_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(14) var state_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(15) var between: sampler;
 
 struct Guide {
     known: bool,
@@ -370,13 +371,13 @@ fn recent(p: vec2<i32>, g: Guide, world: vec3<f32>) -> Recent {
     var m2 = vec2<f32>(0.0);
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
-            let q = neighbour(p, vec2<i32>(x, y), g, world);
-            if q.same <= 0.5 {
+            // Pixel laissé de côté par `cs_plan`, le plus souvent : écarté avant tout calcul.
+            let d = textureLoad(diffuse_tex, p + vec2<i32>(x, y), 0);
+            if d.a < 0.0 {
                 continue;
             }
-            let d = textureLoad(diffuse_tex, q.p, 0);
-            // Pixel laissé de côté par `cs_plan`.
-            if d.a < 0.0 {
+            let q = neighbour(p, vec2<i32>(x, y), g, world);
+            if q.same <= 0.5 {
                 continue;
             }
             let l = vec2<f32>(luminance(d.rgb), luminance(textureLoad(specular_tex, q.p, 0).rgb));
@@ -858,32 +859,29 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(specular_out, p, specular);
         return;
     }
-    let state = textureLoad(state_tex, p, 0);
-    let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
-    // Variance lissée sur 3×3 : la mesure est elle-même bruitée.
+    // Variance lissée sur 3×3 : la mesure est elle-même bruitée. Quatre lectures aux coins du pixel,
+    // chacune moyenne de quatre voisins, donnent les poids 4, 2 et 1.
     var v = vec2<f32>(0.0);
-    var vw = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let q = clamp(p + vec2<i32>(x, y), vec2<i32>(0), vec2<i32>(params.size.xy) - 1);
-            let k = f32(4 >> u32(abs(x) + abs(y)));
-            v += k * vec2<f32>(textureLoad(diffuse_tex, q, 0).a, textureLoad(specular_tex, q, 0).a);
-            vw += k;
-        }
+    let pixel = 1.0 / vec2<f32>(params.size.xy);
+    for (var i = 0u; i < 4u; i++) {
+        let corner = vec2<f32>(id.xy + vec2<u32>(i & 1u, i >> 1u)) * pixel;
+        v += vec2<f32>(textureSampleLevel(diffuse_tex, between, corner, 0.0).a, textureSampleLevel(specular_tex, between, corner, 0.0).a);
     }
-    let grain = sqrt(v / vw);
+    let grain = sqrt(v * 0.25);
     let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
     // Grain invisible : la moyenne des voisins n'enlèverait que du détail.
     let step = i32(params.size.z);
     if all(grain <= FINE_GRAIN * l + vec2<f32>(1e-4)) {
         var kept = specular;
         if step == 1 {
-            kept = soften_reflected_edge(p, g, state.z, specular, specular);
+            kept = soften_reflected_edge(p, g, textureLoad(state_tex, p, 0).z, specular, specular);
         }
         textureStore(diffuse_out, p, diffuse);
         textureStore(specular_out, p, kept);
         return;
     }
+    let state = textureLoad(state_tex, p, 0);
+    let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
     // 25 voisins au premier passage, puis 9 : les suivants ne lissent que le grain large.
     let wide = step <= 3;
     let reach = select(1, 2, wide);
@@ -905,7 +903,8 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     var plain = diffuse.a * own;
     for (var y = -reach; y <= reach; y++) {
         for (var x = -reach; x <= reach; x++) {
-            if x == 0 && y == 0 {
+            // Les quatre coins du carré large ne pèsent ensemble que 1,6 %.
+            if (x == 0 && y == 0) || abs(x * y) == 4 {
                 continue;
             }
             let q = neighbour(p, vec2<i32>(x, y) * step, g, world);

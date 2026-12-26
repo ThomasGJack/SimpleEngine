@@ -414,6 +414,8 @@ fn main() -> Result<()> {
                     merge(&mut all, patch);
                     frame.post = serde_json::from_value::<PostSettings>(all).map_err(wrong)?;
                 }
+                // Le programme taillé pour la scène se mesure compilé, comme en jeu une fois prêt.
+                r.renderer_3d()?.fit_light_now = true;
                 measure(r, &frame, &args, name)
             },
         )?;
