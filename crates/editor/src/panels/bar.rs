@@ -4,6 +4,7 @@ use egui::{Id, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 
 use super::{DiscardAction, EditorUi, ProjectAction, scene2d, tutorial};
 use crate::fx::{self, Toast, ToastKind};
+use crate::game_mouse::FREE_KEY;
 use crate::icons::{self, Icon};
 use crate::palette::{GizmoTool, PaletteAction, TABS};
 use crate::prefs::{Look, Prefs, ZOOM};
@@ -616,11 +617,12 @@ impl EditorUi {
             };
             ui.label(RichText::new(mode).size(12.0).color(ink));
             if self.game_focus && state.mode() == PlayMode::Playing {
-                ui.label(
-                    RichText::new("· le clavier va au jeu")
-                        .color(color::accent())
-                        .size(12.0),
-                );
+                let text = if self.game_mouse.captured() {
+                    format!("· la souris est au jeu, {FREE_KEY} la reprend")
+                } else {
+                    "· le clavier va au jeu".to_owned()
+                };
+                ui.label(RichText::new(text).color(color::accent()).size(12.0));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(info(format!("{:.0} images/s", self.fps)));

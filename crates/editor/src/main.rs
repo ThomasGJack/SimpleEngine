@@ -34,8 +34,9 @@ use editor::state::{EditorState, PlayMode};
 use editor::viewport::Viewport;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 struct Options {
@@ -226,6 +227,10 @@ struct App {
     gfx: Option<Gfx>,
     viewport: Option<Viewport>,
     detached: Vec<Detached>,
+    /// Fenêtre où la souris est cachée et gardée pour le jeu.
+    mouse_window: Option<WindowId>,
+    /// Majuscule enfoncée.
+    shift: bool,
     last: Instant,
     started: Instant,
     /// Première image affichée : l'accueil peut se fermer.
@@ -418,8 +423,26 @@ impl App {
     /// Clavier : va au jeu pendant la lecture quand la souris est sur le viewport.
     fn key_event(&mut self, key: &winit::event::KeyEvent, wants_keyboard: bool) {
         let pressed = key.state == ElementState::Pressed;
-        let to_game =
-            self.state.mode() == PlayMode::Playing && self.ui.game_focus && !wants_keyboard;
+        let playing = self.state.mode() == PlayMode::Playing;
+        let captured = self.ui.game_mouse.captured();
+        let typing = wants_keyboard && !captured;
+        if playing && pressed && !typing {
+            let free = self.shift && key.physical_key == PhysicalKey::Code(KeyCode::Backquote);
+            // Échap rend aussi la souris, comme dans le jeu exporté, si le jeu ne s'en sert pas.
+            let escape = captured
+                && key.physical_key == PhysicalKey::Code(KeyCode::Escape)
+                && !self.state.game_io.uses_key(key);
+            if free || escape {
+                if !key.repeat {
+                    self.ui.game_mouse.toggle();
+                    self.ui.game_focus = false;
+                    self.release_game();
+                    self.update_mouse();
+                }
+                return;
+            }
+        }
+        let to_game = playing && self.ui.game_focus && !typing;
         if to_game || !pressed {
             self.state.game_io.handle_key_event(key);
             if let Some(ui) = &mut self.state.game.ui {
@@ -437,6 +460,14 @@ impl App {
                 if to_game || *state == ElementState::Released =>
             {
                 self.state.game_io.handle_mouse_button(*button, *state);
+                if *state == ElementState::Pressed {
+                    match button {
+                        MouseButton::Left => self.ui.game_mouse.press("left"),
+                        MouseButton::Right => self.ui.game_mouse.press("right"),
+                        MouseButton::Middle => self.ui.game_mouse.press("middle"),
+                        _ => {}
+                    }
+                }
             }
             WindowEvent::MouseWheel { delta, .. } if to_game => {
                 self.state.game_io.handle_scroll(*delta);
@@ -445,8 +476,96 @@ impl App {
         }
     }
 
+    /// Pendant que le jeu tient la souris, l'interface de l'éditeur ne voit ni ses mouvements ni
+    /// les touches : un tir n'appuie pas sur un bouton caché derrière. F5 arrête toujours, et ce
+    /// qui se relâche passe toujours. `true` : événement traité ici.
+    fn for_game_only(&mut self, event: &WindowEvent) -> bool {
+        if !self.ui.game_mouse.captured() {
+            return false;
+        }
+        match event {
+            // F5 gardée enfoncée depuis le lancement n'arrête pas l'essai.
+            WindowEvent::KeyboardInput { event: key, .. }
+                if key.state == ElementState::Pressed
+                    && (key.repeat || key.physical_key != PhysicalKey::Code(KeyCode::F5)) =>
+            {
+                let key = key.clone();
+                self.key_event(&key, false);
+                true
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            }
+            | WindowEvent::MouseWheel { .. } => {
+                self.mouse_event(event);
+                true
+            }
+            WindowEvent::CursorMoved { .. }
+            | WindowEvent::CursorEntered { .. }
+            | WindowEvent::CursorLeft { .. }
+            | WindowEvent::Ime(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Relâche toutes les touches et tous les boutons tenus dans le jeu.
+    fn release_game(&mut self) {
+        client::keys::release_all(&mut self.state.engine.world);
+        self.state.game_io.release_all(&mut self.state.engine.world);
+        if let Some(ui) = &mut self.state.game.ui {
+            ui.release_all();
+        }
+    }
+
+    /// Donne la souris au jeu qui vise avec elle, ou la rend à l'éditeur.
+    fn update_mouse(&mut self) {
+        let Some(gfx) = &mut self.gfx else { return };
+        let detached = self.detached.iter().position(|d| d.tab == Tab::Viewport);
+        let host = detached.map_or(&gfx.main, |i| &self.detached[i].gfx);
+        let wanted = self.state.game_wants_mouse();
+        let mouse = &mut self.ui.game_mouse;
+        if mouse.take_window_call() && detached.is_some() {
+            host.window.focus_window();
+        }
+        let running = self.state.mode() != PlayMode::Edit;
+        mouse.update(running, wanted, host.window.has_focus());
+        let target = mouse.captured().then(|| host.window.id());
+        if target == self.mouse_window {
+            return;
+        }
+        let mut result = Ok(());
+        if self.mouse_window.is_some() {
+            for window in std::iter::once(&gfx.main).chain(self.detached.iter().map(|d| &d.gfx)) {
+                result = result.and(client::app::grab_mouse(&window.window, false));
+            }
+        }
+        if target.is_some() {
+            // Au milieu du jeu : un clic n'y touche ni la barre de titre ni une autre fenêtre.
+            let center = self.ui.viewport_rect.center();
+            let at = center * host.egui.pixels_per_point();
+            // Refusé par certains systèmes : sans conséquence, la souris est gardée juste après.
+            let _ = host
+                .window
+                .set_cursor_position(PhysicalPosition::new(f64::from(at.x), f64::from(at.y)));
+            result = result.and(client::app::grab_mouse(&host.window, true));
+            // L'interface l'y croit aussi : quand un menu du jeu s'ouvre, elle est sur la vue.
+            let host = detached.map_or(&mut gfx.main, |i| &mut self.detached[i].gfx);
+            let events = &mut host.egui_state.egui_input_mut().events;
+            events.push(egui::Event::PointerMoved(center));
+        }
+        self.mouse_window = target;
+        if let Err(e) = result {
+            let text = format!("souris : {e}");
+            self.state.say(editor::state::Severity::Warn, text);
+        }
+    }
+
     /// Événement d'une fenêtre de panneau détaché.
     fn detached_event(&mut self, index: usize, event: &WindowEvent) {
+        if self.for_game_only(event) {
+            return;
+        }
         let Some(gfx) = &self.gfx else { return };
         let d = &mut self.detached[index];
         let response = d.gfx.egui_state.on_window_event(&d.gfx.window, event);
@@ -465,6 +584,11 @@ impl App {
             WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
                 self.mouse_event(event);
             }
+            WindowEvent::Focused(false) if d.tab == Tab::Viewport => {
+                self.ui.game_mouse.window_left();
+                self.release_game();
+            }
+            WindowEvent::ModifiersChanged(m) => self.shift = m.state().shift_key(),
             _ => {}
         }
         if response.repaint
@@ -543,6 +667,7 @@ impl App {
             main.paint(&gfx.gpu, output);
             self.sync_windows(event_loop);
             self.draw_detached();
+            self.update_mouse();
             self.handle_window_requests();
         }
         profiler.end_frame();
@@ -655,6 +780,10 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let known = self.gfx.as_ref().is_some_and(|g| g.main.window.id() == id);
+        if known && self.for_game_only(&event) {
+            return;
+        }
         let Some(gfx) = &mut self.gfx else { return };
         if id != gfx.main.window.id() {
             if let Some(index) = self.detached.iter().position(|d| d.gfx.window.id() == id) {
@@ -684,12 +813,12 @@ impl ApplicationHandler for App {
                 self.mouse_event(&event);
             }
             WindowEvent::Focused(false) => {
-                client::keys::release_all(&mut self.state.engine.world);
-                self.state.game_io.release_all(&mut self.state.engine.world);
-                if let Some(ui) = &mut self.state.game.ui {
-                    ui.release_all();
+                if !self.ui.os_windows.contains(&Tab::Viewport) {
+                    self.ui.game_mouse.window_left();
                 }
+                self.release_game();
             }
+            WindowEvent::ModifiersChanged(m) => self.shift = m.state().shift_key(),
             _ => {}
         }
         if repaint && let Some(gfx) = &self.gfx {
@@ -816,6 +945,8 @@ fn run(options: Options) -> Result<()> {
         gfx: None,
         viewport: None,
         detached: Vec::new(),
+        mouse_window: None,
+        shift: false,
         last: now,
         started: now,
         shown: false,
