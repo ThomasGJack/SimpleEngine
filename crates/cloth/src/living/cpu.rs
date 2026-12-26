@@ -608,11 +608,14 @@ fn follow(
     rings: &super::Links,
     corners: impl Fn(u32) -> [Vec3; 3],
 ) -> (u32, Vec3, Vec3) {
-    if around {
-        return walk(p, face, rings, corners);
+    if !around {
+        let (close, bary) = nearest(p, corners(face));
+        // Sur une arête, le voisin est peut-être plus près.
+        if bary.min_element() > 0.0 {
+            return (face, close, bary);
+        }
     }
-    let (close, bary) = nearest(p, corners(face));
-    (face, close, bary)
+    walk(p, face, rings, corners)
 }
 
 /// Points rangés par cases.

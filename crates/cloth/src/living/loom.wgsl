@@ -573,7 +573,8 @@ fn walk_skin(p: vec3<f32>, face: u32, body: u32, t: f32, around: bool) -> Close 
         let c = nearest(
             p, skin_at(body, data[at], t), skin_at(body, data[at + 1u], t), skin_at(body, data[at + 2u], t),
         );
-        return Close(face, c.at, c.bary);
+        // Sur une arête, le voisin est peut-être plus près.
+        if min(min(c.bary.x, c.bary.y), c.bary.z) > 0.0 { return Close(face, c.at, c.bary); }
     }
     for (var k = data[starts]; k < data[starts + 1u]; k++) {
         let f = data[recs[body + B_RINGS] + k];
@@ -605,7 +606,8 @@ fn walk_cloth(p: vec3<f32>, face: u32, mesh: u32, base: u32, around: bool) -> Cl
     if !around {
         let ids = panel_ids(mesh, face);
         let c = nearest(p, state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
-        return Close(face, c.at, c.bary);
+        // Sur une arête, le voisin est peut-être plus près.
+        if min(min(c.bary.x, c.bary.y), c.bary.z) > 0.0 { return Close(face, c.at, c.bary); }
     }
     for (var k = data[starts]; k < data[starts + 1u]; k++) {
         let f = data[data[mesh + M_RINGS] + k];
