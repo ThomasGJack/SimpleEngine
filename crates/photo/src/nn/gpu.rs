@@ -28,7 +28,7 @@ const OPS: [&str; 13] = [
 /// Nombres qu'un groupe garde pour lui : lignes d'attention et pixels vus.
 const SCORES: usize = 3584;
 /// Plus grand tampon demandé par nos réseaux (octets).
-const NEEDED: u64 = 256 << 20;
+const NEEDED: u64 = 128 << 20;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Default)]
@@ -325,7 +325,14 @@ impl Gpu {
         const ROW: usize = 65_535;
         let groups = n.div_ceil(64);
         let wide = if groups < ROW { groups } else { ROW };
-        self.run(op, params, inputs, index, shape, [wide, groups.div_ceil(ROW), 1])
+        self.run(
+            op,
+            params,
+            inputs,
+            index,
+            shape,
+            [wide, groups.div_ceil(ROW), 1],
+        )
     }
 }
 
@@ -479,7 +486,13 @@ impl Compute for Gpu {
             a: dims([0, m.len(), 0, 0]),
             ..Default::default()
         };
-        self.each("mask", params, [Some(x), Some(m), None, None], None, &x.shape)
+        self.each(
+            "mask",
+            params,
+            [Some(x), Some(m), None, None],
+            None,
+            &x.shape,
+        )
     }
 
     fn affine(&self, x: &Slab, scale: &Slab, bias: &Slab) -> Slab {
@@ -551,7 +564,11 @@ impl Compute for Gpu {
             b: dims([k, pad, usize::from(b.is_some()), 0]),
             ..Default::default()
         };
-        let op = if c * k * k <= SCORES { "conv" } else { "conv_big" };
+        let op = if c * k * k <= SCORES {
+            "conv"
+        } else {
+            "conv_big"
+        };
         self.run(
             op,
             params,
@@ -562,14 +579,7 @@ impl Compute for Gpu {
         )
     }
 
-    fn deform_conv(
-        &self,
-        x: &Slab,
-        offsets: &Slab,
-        weights: &Slab,
-        w: &Slab,
-        pad: usize,
-    ) -> Slab {
+    fn deform_conv(&self, x: &Slab, offsets: &Slab, weights: &Slab, w: &Slab, pad: usize) -> Slab {
         let [c, h, wide] = x.image();
         let (o, k) = (w.shape[0], w.shape[2]);
         debug_assert!(c * k * k <= SCORES);

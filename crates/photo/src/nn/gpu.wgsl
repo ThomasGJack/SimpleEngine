@@ -125,12 +125,12 @@ fn attention(
     let c = p.a.z;
     let d = c / p.a.w;
     let q = ((wg.z * n + wg.x) * c + wg.y * d) / 4u;
-    let from = (wg.z * m * c + wg.y * d) / 4u;
+    let keys = (wg.z * m * c + wg.y * d) / 4u;
     var top = -1e30;
     for (var j = i; j < m; j += 64u) {
         var s = 0.0;
         for (var k = 0u; k < d / 4u; k++) {
-            s += dot(x4[q + k], y4[from + j * (c / 4u) + k]);
+            s += dot(x4[q + k], y4[keys + j * (c / 4u) + k]);
         }
         s *= p.f.x;
         if p.b.x == 1u {
@@ -161,7 +161,7 @@ fn attention(
     if i < d / 4u {
         var v = vec4<f32>(0.0);
         for (var j = 0u; j < m; j++) {
-            v += score[j] * z4[from + j * (c / 4u) + i];
+            v += score[j] * z4[keys + j * (c / 4u) + i];
         }
         v /= sum;
         for (var k = 0u; k < 4u; k++) {

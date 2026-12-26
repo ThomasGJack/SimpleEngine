@@ -189,7 +189,11 @@ impl<'w> Guesser<'w> {
                     bias: None,
                 };
                 let y = c.attention(&q, &k, &v, heads);
-                let y = x.linear(&y, &format!("{at}.{attn}.to_out.0"), self.has(&format!("{at}.{attn}.to_out.0.bias")))?;
+                let y = x.linear(
+                    &y,
+                    &format!("{at}.{attn}.to_out.0"),
+                    self.has(&format!("{at}.{attn}.to_out.0.bias")),
+                )?;
                 h = c.add(&h, &y);
             }
             let y = x.norm(&h, &format!("{at}.norm3"), 1e-5)?;
@@ -221,7 +225,10 @@ impl<'w> Guesser<'w> {
             .enumerate()
             .map(|(i, v)| (v - mean[i / (SIZE * SIZE)]) / std[i / (SIZE * SIZE)])
             .collect();
-        let cells = c.upload(&[GRID * GRID, 3 * PATCH * PATCH], patches(&image, SIZE, PATCH))?;
+        let cells = c.upload(
+            &[GRID * GRID, 3 * PATCH * PATCH],
+            patches(&image, SIZE, PATCH),
+        )?;
         let proj = format!("{AT}.embeddings.patch_embeddings.projection");
         let w = c.weight(self.weights, &format!("{proj}.weight"))?;
         let w = c.reshape(w, &[dim, 3 * PATCH * PATCH]);
@@ -249,7 +256,10 @@ impl<'w> Guesser<'w> {
                 bias: None,
             };
             let y = c.attention(&q, &k, &v, heads);
-            h = c.add(&h, &x.linear(&y, &format!("{at}.attention.output.dense"), true)?);
+            h = c.add(
+                &h,
+                &x.linear(&y, &format!("{at}.attention.output.dense"), true)?,
+            );
             let y = x.norm(&h, &format!("{at}.layernorm_after"), 1e-12)?;
             let y = x.linear(&y, &format!("{at}.intermediate.dense"), true)?;
             let y = c.act(&y, Act::Gelu);
@@ -283,8 +293,12 @@ impl<'w> Guesser<'w> {
             });
         let layers = (0..10)
             .map(|i| {
-                let (ws, w) = self.weights.read(&format!("decoder.layers.{}.weight", 2 * i))?;
-                let (bs, b) = self.weights.read(&format!("decoder.layers.{}.bias", 2 * i))?;
+                let (ws, w) = self
+                    .weights
+                    .read(&format!("decoder.layers.{}.weight", 2 * i))?;
+                let (bs, b) = self
+                    .weights
+                    .read(&format!("decoder.layers.{}.bias", 2 * i))?;
                 Ok((Array::new(&ws, w), Array::new(&bs, b)))
             })
             .collect::<Result<_, PhotoError>>()?;

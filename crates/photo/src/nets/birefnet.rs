@@ -10,6 +10,8 @@ use crate::nn::{Act, Compute, Heads, Weights};
 
 /// Côté de l'image lue par le réseau.
 pub(crate) const SIZE: usize = 1024;
+/// Lignes calculées ensemble à pleine définition.
+const BAND: usize = 256;
 const WINDOW: usize = 7;
 const DEPTHS: [usize; 4] = [2, 2, 6, 2];
 const HEADS: [usize; 4] = [3, 6, 12, 24];
@@ -106,7 +108,11 @@ impl<C: Compute> Ctx<'_, C> {
         let read = |n: &str| self.w.read(&format!("{name}.{n}")).map(|(_, d)| d);
         let (g, b) = (read("weight")?, read("bias")?);
         let (mean, var) = (read("running_mean")?, read("running_var")?);
-        let scale: Vec<f32> = g.iter().zip(&var).map(|(g, v)| g / (v + 1e-5).sqrt()).collect();
+        let scale: Vec<f32> = g
+            .iter()
+            .zip(&var)
+            .map(|(g, v)| g / (v + 1e-5).sqrt())
+            .collect();
         let shift: Vec<f32> = (scale.iter().zip(&mean).zip(&b))
             .map(|((s, m), b)| b - s * m)
             .collect();
@@ -186,7 +192,9 @@ impl<C: Compute> Ctx<'_, C> {
             let y = self.norm(&x, &format!("{at}.norm2"))?;
             let y = self.linear(&y, &format!("{at}.mlp.fc1"), true)?;
             let y = self.c.act(&y, Act::Gelu);
-            x = self.c.add(&x, &self.linear(&y, &format!("{at}.mlp.fc2"), true)?);
+            x = self
+                .c
+                .add(&x, &self.linear(&y, &format!("{at}.mlp.fc2"), true)?);
         }
         Ok(x)
     }
@@ -240,7 +248,9 @@ impl<C: Compute> Ctx<'_, C> {
         let gain = self.conv(x, &format!("{at}.modulator_conv"))?;
         let gain = self.c.act(&gain, Act::Sigmoid);
         let gain = self.c.add(&gain, &gain);
-        let w = self.c.weight(self.w, &format!("{at}.regular_conv.weight"))?;
+        let w = self
+            .c
+            .weight(self.w, &format!("{at}.regular_conv.weight"))?;
         let pad = self.c.shape(&w)[2] / 2;
         let y = self.c.deform_conv(x, &offsets, &gain, &w, pad);
         let y = self.batch_norm(&y, &format!("{name}.bn"))?;
@@ -270,8 +280,24 @@ impl<C: Compute> Ctx<'_, C> {
         let mean = self.batch_norm(&mean, &format!("{at}.global_avg_pool.2"))?;
         let mean = self.c.act(&mean, Act::Relu);
         parts.push(self.c.resize(&mean, h, w));
-        let x = self.c.concat(&parts.iter().collect::<Vec<_>>());
-        let x = self.conv(&x, &format!("{at}.conv1"))?;
+        // Convolution 1 × 1 des cinq résultats mis bout à bout : la somme de cinq convolutions
+        // donne la même chose sans jamais ranger plus de 128 Mo d'un bloc.
+        let (shape, mix) = self.w.read(&format!("{at}.conv1.weight"))?;
+        let (o, each) = (shape[0], shape[1] / parts.len());
+        let mut sum: Option<C::T> = None;
+        for (i, part) in parts.iter().enumerate() {
+            let w = (0..o)
+                .flat_map(|r| &mix[(r * parts.len() + i) * each..][..each])
+                .copied()
+                .collect();
+            let w = self.c.upload(&[o, each, 1, 1], w)?;
+            let y = self.c.conv(part, &w, None, 0);
+            sum = Some(match sum {
+                Some(s) => self.c.add(&s, &y),
+                None => y,
+            });
+        }
+        let x = sum.ok_or_else(|| PhotoError::Request("décodeur vide".to_owned()))?;
         let x = self.batch_norm(&x, &format!("{at}.bn1"))?;
         let x = self.c.act(&x, Act::Relu);
         let x = self.conv(&x, &format!("{name}.conv_out"))?;
@@ -373,7 +399,23 @@ impl<'w> Cutout<'w> {
         let e = c.upload(&[1, w.len() - deep, 1, 1], w[deep..].to_vec())?;
         let b = c.upload(&[1], b)?;
         let wide = c.resize(&c.conv(&p, &a, None, 0), SIZE, SIZE);
-        let fine = c.conv(&x.fold(&image, 1, "decoder.ipt_blk1")?, &e, Some(&b), 0);
+        // Pleine définition par bandes, avec deux lignes de marge (deux convolutions de 3 × 3).
+        let mut bands = Vec::new();
+        for y0 in (0..SIZE).step_by(BAND) {
+            let (from, to) = (y0.saturating_sub(2), (y0 + BAND + 2).min(SIZE));
+            let data = (0..3)
+                .flat_map(|c| &image[(c * SIZE + from) * SIZE..(c * SIZE + to) * SIZE])
+                .copied()
+                .collect();
+            let y = c.upload(&[3, to - from, SIZE], data)?;
+            let y = x.conv(&y, "decoder.ipt_blk1.conv1")?;
+            let y = x.conv(&y, "decoder.ipt_blk1.conv_out")?;
+            let y = c.reshape(c.conv(&y, &e, Some(&b), 0), &[to - from, SIZE]);
+            let keep: Vec<u32> = (0..BAND).map(|i| (y0 - from + i) as u32).collect();
+            bands.push(c.rows(&y, &keep));
+        }
+        let fine = c.concat(&bands.iter().collect::<Vec<_>>());
+        let fine = c.reshape(fine, &[1, SIZE, SIZE]);
         let out = c.download(&c.act(&c.add(&wide, &fine), Act::Sigmoid))?;
         c.check()?;
         Ok(out)

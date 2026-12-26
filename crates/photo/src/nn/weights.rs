@@ -73,7 +73,9 @@ impl Weights {
             if bytes.is_none_or(|end| end > len) {
                 return Err(PhotoError::weights(
                     path,
-                    format!("le tenseur « {name} » dépasse la fin du fichier : téléchargement incomplet ?"),
+                    format!(
+                        "le tenseur « {name} » dépasse la fin du fichier : téléchargement incomplet ?"
+                    ),
                 ));
             }
         }
@@ -104,7 +106,10 @@ impl Weights {
             let near: Vec<&str> = self.names().take(5).collect();
             PhotoError::weights(
                 &self.path,
-                format!("tenseur « {name} » absent ; exemples présents : {}", near.join(", ")),
+                format!(
+                    "tenseur « {name} » absent ; exemples présents : {}",
+                    near.join(", ")
+                ),
             )
         })?;
         let n: usize = e.shape.iter().product();
@@ -217,9 +222,8 @@ fn stored_files(file: &mut File, len: u64) -> Result<BTreeMap<String, (u64, u64)
             .map(|b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
             .ok_or("archive tronquée")
     };
-    let u64_at = |b: &[u8], i: usize| -> Result<u64, &str> {
-        Ok(u32_at(b, i)? | (u32_at(b, i + 4)? << 32))
-    };
+    let u64_at =
+        |b: &[u8], i: usize| -> Result<u64, &str> { Ok(u32_at(b, i)? | (u32_at(b, i + 4)? << 32)) };
     let tail_len = len.min(66_000);
     file.seek(SeekFrom::Start(len - tail_len)).map_err(text)?;
     let mut tail = vec![0u8; tail_len as usize];
@@ -278,7 +282,9 @@ fn stored_files(file: &mut File, len: u64) -> Result<BTreeMap<String, (u64, u64)
             x += 4 + n;
         }
         if method != 0 {
-            return Err(format!("« {name} » est compressé dans l'archive, ce qui n'est pas prévu"));
+            return Err(format!(
+                "« {name} » est compressé dans l'archive, ce qui n'est pas prévu"
+            ));
         }
         let mut local = [0u8; 30];
         file.seek(SeekFrom::Start(offset)).map_err(text)?;
@@ -300,8 +306,17 @@ enum Value {
     Global(String),
     List(Vec<Value>),
     Dict(Vec<(Value, Value)>),
-    Storage { kind: Kind, key: String },
-    Tensor { kind: Kind, key: String, offset: usize, shape: Vec<usize>, plain: bool },
+    Storage {
+        kind: Kind,
+        key: String,
+    },
+    Tensor {
+        kind: Kind,
+        key: String,
+        offset: usize,
+        shape: Vec<usize>,
+        plain: bool,
+    },
     Opaque,
 }
 
@@ -511,7 +526,9 @@ fn read_pickle(b: &[u8]) -> Result<Value, String> {
             }
             b'.' => return stack.pop().ok_or_else(|| SHORT.to_owned()),
             other => {
-                return Err(format!("instruction 0x{other:02x} refusée dans l'index du fichier"));
+                return Err(format!(
+                    "instruction 0x{other:02x} refusée dans l'index du fichier"
+                ));
             }
         }
         if stack.len() > 1_000_000 {
@@ -549,7 +566,9 @@ fn reduce(f: &Value, args: Value) -> Result<Value, String> {
     };
     match f.as_str() {
         "collections.OrderedDict" => Ok(Value::Dict(Vec::new())),
-        "torch._utils._rebuild_parameter" => args.into_iter().next().ok_or("index incohérent".into()),
+        "torch._utils._rebuild_parameter" => {
+            args.into_iter().next().ok_or("index incohérent".into())
+        }
         "torch._utils._rebuild_tensor_v2" => {
             let [
                 Value::Storage { kind, key },

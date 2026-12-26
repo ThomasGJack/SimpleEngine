@@ -57,7 +57,10 @@ impl<'w> Looker<'w> {
             &[grid * grid, 3 * PATCH * PATCH],
             patches(&image, SIGLIP_SIZE, PATCH),
         )?;
-        let w = c.weight(self.weights, "vision_model.embeddings.patch_embedding.weight")?;
+        let w = c.weight(
+            self.weights,
+            "vision_model.embeddings.patch_embedding.weight",
+        )?;
         let w = c.reshape(w, &[DIM, 3 * PATCH * PATCH]);
         let b = c.weight(self.weights, "vision_model.embeddings.patch_embedding.bias")?;
         let pos = c.weight(
@@ -77,9 +80,15 @@ impl<'w> Looker<'w> {
             let k = self.linear(c, &y, &format!("{at}.self_attn.k_proj"))?;
             let v = self.linear(c, &y, &format!("{at}.self_attn.v_proj"))?;
             let y = c.attention(&q, &k, &v, heads);
-            h = c.add(&h, &self.linear(c, &y, &format!("{at}.self_attn.out_proj"))?);
+            h = c.add(
+                &h,
+                &self.linear(c, &y, &format!("{at}.self_attn.out_proj"))?,
+            );
             let y = self.norm(c, &h, &format!("{at}.layer_norm2"))?;
-            let y = c.act(&self.linear(c, &y, &format!("{at}.mlp.fc1"))?, Act::GeluTanh);
+            let y = c.act(
+                &self.linear(c, &y, &format!("{at}.mlp.fc1"))?,
+                Act::GeluTanh,
+            );
             h = c.add(&h, &self.linear(c, &y, &format!("{at}.mlp.fc2"))?);
         }
         let h = self.norm(c, &h, "post_layernorm")?;

@@ -88,20 +88,10 @@ fn product(out: &mut [f32], t: bool, [m, k, n]: [usize; 3], a: View<'_>, b: View
         }
         return;
     }
-    let a = DMatrixView::from_slice_with_strides_generic(
-        a.data,
-        Dyn(m),
-        Dyn(k),
-        Dyn(a.rs),
-        Dyn(a.cs),
-    );
-    let b = DMatrixView::from_slice_with_strides_generic(
-        b.data,
-        Dyn(k),
-        Dyn(n),
-        Dyn(b.rs),
-        Dyn(b.cs),
-    );
+    let a =
+        DMatrixView::from_slice_with_strides_generic(a.data, Dyn(m), Dyn(k), Dyn(a.rs), Dyn(a.cs));
+    let b =
+        DMatrixView::from_slice_with_strides_generic(b.data, Dyn(k), Dyn(n), Dyn(b.rs), Dyn(b.cs));
     DMatrixViewMut::from_slice_with_strides_generic(out, Dyn(m), Dyn(n), Dyn(rs), Dyn(cs))
         .gemm(1.0, &a, &b, beta);
 }
@@ -111,7 +101,8 @@ fn erf(x: f32) -> f32 {
     let a = x.abs();
     let t = 1.0 / (1.0 + 0.327_591_1 * a);
     let p = t
-        * (0.254_829_6 + t * (-0.284_496_72 + t * (1.421_413_8 + t * (-1.453_152 + t * 1.061_405_4))));
+        * (0.254_829_6
+            + t * (-0.284_496_72 + t * (1.421_413_8 + t * (-1.453_152 + t * 1.061_405_4))));
     (1.0 - p * (-a * a).exp()).copysign(x)
 }
 
@@ -128,9 +119,7 @@ impl Act {
         match self {
             Self::Relu => x.max(0.0),
             Self::Gelu => gelu(x),
-            Self::GeluTanh => {
-                0.5 * x * (1.0 + (0.797_884_6 * (x + 0.044_715 * x * x * x)).tanh())
-            }
+            Self::GeluTanh => 0.5 * x * (1.0 + (0.797_884_6 * (x + 0.044_715 * x * x * x)).tanh()),
             Self::Silu => x * sigmoid(x),
             Self::Sigmoid => sigmoid(x),
         }
@@ -242,7 +231,14 @@ impl Compute for Cpu {
             .for_each(|(out, x)| {
                 let n = x.len() / c;
                 // Vu par colonnes : sortie [o, n] = w [o, c] · x [c, n].
-                product(out, true, [o, c, n], by_rows(&w.data, c), by_cols(x, c), 0.0);
+                product(
+                    out,
+                    true,
+                    [o, c, n],
+                    by_rows(&w.data, c),
+                    by_cols(x, c),
+                    0.0,
+                );
                 if let Some(b) = b {
                     for row in out.chunks_exact_mut(o) {
                         for (v, b) in row.iter_mut().zip(b.data.iter()) {
