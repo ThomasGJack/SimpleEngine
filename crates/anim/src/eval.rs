@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::world::{EntityRef, World};
-use se_ecs::{Animator, Model3d, SeatStyle, Sitting, Transform3d};
+use se_ecs::{Animator, CreatureTrail, Model3d, SeatStyle, ShownTick, Sitting, Transform3d};
 
 use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::allure::Allure;
@@ -86,6 +86,7 @@ pub fn has_told_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<Ragdoll>()
         || entity.contains::<Interaction>()
         || entity.contains::<ActiveRagdoll>()
+        || entity.contains::<CreatureTrail>()
         || entity.contains::<BodyState>()
         || entity.contains::<Sitting>()
         || entity
@@ -117,7 +118,7 @@ pub fn advanced_anim_entities(
             With<FootIk>,
             With<Ragdoll>,
             With<Interaction>,
-            With<ActiveRagdoll>,
+            Or<(With<ActiveRagdoll>, With<CreatureTrail>)>,
             With<BodyState>,
             With<Sitting>,
         )>>()
@@ -246,6 +247,31 @@ pub(crate) fn base_pose(
     pose
 }
 
+/// Pose d'une créature portée par la physique (phase 177), à l'instant montré.
+fn creature_pose(
+    world: &World,
+    trail: &CreatureTrail,
+    skeleton: &Skeleton,
+    alpha: Option<f32>,
+) -> LocalPose {
+    let tick = world.get_resource::<ShownTick>().map_or_else(
+        || {
+            let last = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+            last as f64 - 1.0 + f64::from(alpha.unwrap_or(1.0))
+        },
+        |t| t.0,
+    );
+    let mut pose = LocalPose::rest(skeleton);
+    let bones = skeleton.skins.first().map(|s| s.joints.as_slice());
+    // Le premier os est le tronc : `Transform3d` le place.
+    for (bone, turn) in bones.into_iter().flatten().skip(1).zip(trail.at(tick)) {
+        if let Some(node) = pose.nodes.get_mut(*bone) {
+            node.rotation = turn;
+        }
+    }
+    pose
+}
+
 /// Pose finale de `entity`. `extra` : avance en secondes depuis le dernier tick ; `root` :
 /// place affichée du modèle (défaut : son `Transform3d`).
 #[must_use]
@@ -292,6 +318,15 @@ pub fn evaluate_entity(
             origin,
             root,
             globals: bring(globals, rag.origin, origin),
+        });
+    }
+    if let Some(trail) = entity.get::<CreatureTrail>() {
+        let globals = creature_pose(world, trail, &skeleton, alpha).globals(&skeleton, root);
+        return Some(PoseResult {
+            skeleton,
+            origin,
+            root,
+            globals,
         });
     }
     // Un client avance la foulée à chaque image : elle est déjà à l'instant affiché.

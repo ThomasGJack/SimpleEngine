@@ -20,6 +20,7 @@ pub const SHOWN: &[&str] = &[
     "AdvancedRendering",
     "AimTarget",
     "Billboard",
+    "CreaturePose",
     "CrowdLook",
     "CrowdOutfit",
     "Decal3d",

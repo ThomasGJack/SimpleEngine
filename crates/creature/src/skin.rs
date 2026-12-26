@@ -100,12 +100,22 @@ fn flesh(plan: &CreaturePlan) -> Vec<Lump> {
         let r = 0.5 * plan.head;
         let head = plan.head_place();
         let neck = Vec3::new(0.0, 0.1 * half.y, -half.z + 0.6 * round.min(half.z));
-        out.push(Lump::new(0, neck, head, [0.62 * round.min(1.6 * r), 0.72 * r]));
+        out.push(Lump::new(
+            0,
+            neck,
+            head,
+            [0.62 * round.min(1.6 * r), 0.72 * r],
+        ));
         let mut skull = Lump::new(0, head, head + Vec3::Z * 0.2 * r, [r, 0.9 * r]);
         skull.stretch = Vec3::new(0.88, 0.92, 1.0);
         out.push(skull);
         let snout = head + Vec3::new(0.0, -0.28 * r, -1.25 * r);
-        out.push(Lump::new(0, head + Vec3::Y * -0.15 * r, snout, [0.7 * r, 0.42 * r]));
+        out.push(Lump::new(
+            0,
+            head + Vec3::Y * -0.15 * r,
+            snout,
+            [0.7 * r, 0.42 * r],
+        ));
     }
     if plan.tail > 0.0 {
         let base = Vec3::new(0.0, 0.35 * half.y, half.z - 0.3 * round.min(half.z));
@@ -225,9 +235,18 @@ fn carve(lumps: &[Lump], thin: f32) -> Mesh {
             for i in 1..nx - 1 {
                 let here = values[index(i, j, k)] < 0.0;
                 let quads = [
-                    (index(i + 1, j, k), [[i, j, k], [i, j - 1, k], [i, j - 1, k - 1], [i, j, k - 1]]),
-                    (index(i, j + 1, k), [[i, j, k], [i, j, k - 1], [i - 1, j, k - 1], [i - 1, j, k]]),
-                    (index(i, j, k + 1), [[i, j, k], [i - 1, j, k], [i - 1, j - 1, k], [i, j - 1, k]]),
+                    (
+                        index(i + 1, j, k),
+                        [[i, j, k], [i, j - 1, k], [i, j - 1, k - 1], [i, j, k - 1]],
+                    ),
+                    (
+                        index(i, j + 1, k),
+                        [[i, j, k], [i, j, k - 1], [i - 1, j, k - 1], [i - 1, j, k]],
+                    ),
+                    (
+                        index(i, j, k + 1),
+                        [[i, j, k], [i - 1, j, k], [i - 1, j - 1, k], [i, j - 1, k]],
+                    ),
                 ];
                 for (next, around) in quads {
                     if here == (values[next] < 0.0) {
@@ -237,7 +256,11 @@ fn carve(lumps: &[Lump], thin: f32) -> Mesh {
                     if [a, b, c, d].contains(&u32::MAX) {
                         continue;
                     }
-                    let faces = if here { [a, b, c, a, c, d] } else { [a, d, c, a, c, b] };
+                    let faces = if here {
+                        [a, b, c, a, c, d]
+                    } else {
+                        [a, d, c, a, c, b]
+                    };
                     mesh.indices.extend(faces);
                 }
             }
@@ -313,13 +336,18 @@ pub fn model(plan: &CreaturePlan) -> Model {
         let r = 0.5 * plan.head;
         let mut eyes = Mesh::default();
         for side in [-1.0, 1.0] {
-            let look = Quat::from_rotation_y(-side * 0.85) * Quat::from_rotation_x(0.35) * Vec3::NEG_Z;
+            let look =
+                Quat::from_rotation_y(-side * 0.85) * Quat::from_rotation_x(0.35) * Vec3::NEG_Z;
             let at = plan.head_place() + look * r * Vec3::new(0.86, 0.9, 0.98);
             eyes.append(&shapes::sphere(0.15 * r, 10, 14).placed(at.to_array(), [1.0; 3], 0.0));
         }
         eyes.uvs.clear();
         let hold = vec![([0; 4], [1.0, 0.0, 0.0, 0.0]); eyes.positions.len()];
-        parts.push((eyes, hold, material("yeux", None, [0.012, 0.010, 0.010], 0.08)));
+        parts.push((
+            eyes,
+            hold,
+            material("yeux", None, [0.012, 0.010, 0.010], 0.08),
+        ));
     }
     let names = bone_names(plan);
     let joints = bones(plan);
@@ -381,7 +409,11 @@ mod tests {
 
     #[test]
     fn a_body_gets_a_closed_skin() {
-        for text in ["un chien", "une araignée à six pattes, lourde devant", "un dinosaure"] {
+        for text in [
+            "un chien",
+            "une araignée à six pattes, lourde devant",
+            "un dinosaure",
+        ] {
             let plan = describe(text).unwrap().plan;
             let model = model(&plan);
             let skin = &model.parts[0].mesh;
@@ -395,7 +427,10 @@ mod tests {
                     *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
                 }
             }
-            assert!(volume > 0.2 * plan.body.element_product(), "{text} : {volume} m³");
+            assert!(
+                volume > 0.2 * plan.body.element_product(),
+                "{text} : {volume} m³"
+            );
             assert!(edges.values().all(|n| n % 2 == 0), "{text} : peau trouée");
             // Le bout des pattes est au sol.
             let low = model.bounds().unwrap().0[1];

@@ -82,7 +82,8 @@ impl Limb {
 
 /// Angle à la hanche et flexion du genou d'une patte dont le bout est à `far` de la hanche.
 fn triangle(upper: f32, lower: f32, far: f32) -> (f32, f32) {
-    let corner = |a: f32, b: f32, c: f32| ((a * a + b * b - c * c) / (2.0 * a * b)).clamp(-1.0, 1.0);
+    let corner =
+        |a: f32, b: f32, c: f32| ((a * a + b * b - c * c) / (2.0 * a * b)).clamp(-1.0, 1.0);
     let hip = corner(upper, far.max(1e-4), lower).acos();
     let knee = corner(upper, lower, far).acos();
     (hip, std::f32::consts::PI - knee)
@@ -98,6 +99,8 @@ struct LegRig {
     hip: rp::ImpulseJointHandle,
     knee: rp::ImpulseJointHandle,
     ankle: Option<rp::ImpulseJointHandle>,
+    /// Couple maximal de la hanche, du genou et de la cheville (N·m).
+    force: [f32; 3],
     /// Ce qui touche le sol.
     tip: rp::ColliderHandle,
 }
@@ -186,7 +189,7 @@ impl Rig {
         };
         let scale = plan.leg_length();
         let half = plan.body * 0.5;
-        let border = 0.6 * half.min_element();
+        let border = 0.9 * half.min_element();
         let core = (half - Vec3::splat(border)).max(Vec3::splat(1e-3));
         let trunk_mass = plan.trunk_mass();
         let (trunk, hull) = world.insert(
@@ -231,18 +234,27 @@ impl Rig {
                 let mass = plan.leg_mass();
                 let (upper, _) = world.insert(
                     body(leg.hip).build(),
-                    skin(capsule(Vec3::ZERO, thigh, leg.radius)).mass_properties(flesh(0.62 * mass, thigh, leg.radius)),
+                    skin(capsule(Vec3::ZERO, thigh, leg.radius)).mass_properties(flesh(
+                        0.62 * mass,
+                        thigh,
+                        leg.radius,
+                    )),
                 );
                 let shin_mass = if leg.sole > 0.0 { 0.26 } else { 0.38 };
                 let (lower, shin_skin) = world.insert(
                     body(knee_at).build(),
-                    skin(capsule(Vec3::ZERO, shin, leg.radius)).mass_properties(flesh(shin_mass * mass, shin, leg.radius)),
+                    skin(capsule(Vec3::ZERO, shin, leg.radius)).mass_properties(flesh(
+                        shin_mass * mass,
+                        shin,
+                        leg.radius,
+                    )),
                 );
                 let hip = {
-                    let mut joint = rp::GenericJointBuilder::new(rp::JointAxesMask::LOCKED_SPHERICAL_AXES)
-                        .local_anchor1(v(leg.hip))
-                        .local_anchor2(rp::Vector::ZERO)
-                        .contacts_enabled(false);
+                    let mut joint =
+                        rp::GenericJointBuilder::new(rp::JointAxesMask::LOCKED_SPHERICAL_AXES)
+                            .local_anchor1(v(leg.hip))
+                            .local_anchor2(rp::Vector::ZERO)
+                            .contacts_enabled(false);
                     for axis in ANGLES {
                         joint = joint.limits(axis, [-HIP_RANGE, HIP_RANGE]);
                     }
@@ -278,10 +290,11 @@ impl Rig {
                         .translation(v(Vec3::Z * ((0.5 - TOES) * leg.sole)))
                         .mass((0.12 * mass).into()),
                     );
-                    let mut joint = rp::GenericJointBuilder::new(rp::JointAxesMask::LOCKED_SPHERICAL_AXES)
-                        .local_anchor1(v(shin))
-                        .local_anchor2(rp::Vector::ZERO)
-                        .contacts_enabled(false);
+                    let mut joint =
+                        rp::GenericJointBuilder::new(rp::JointAxesMask::LOCKED_SPHERICAL_AXES)
+                            .local_anchor1(v(shin))
+                            .local_anchor2(rp::Vector::ZERO)
+                            .contacts_enabled(false);
                     for axis in ANGLES {
                         joint = joint.limits(axis, [-ANKLE_RANGE, ANKLE_RANGE]);
                     }
@@ -298,6 +311,7 @@ impl Rig {
                     hip,
                     knee,
                     ankle,
+                    force: [HIP_TORQUE, KNEE_TORQUE, ANKLE_TORQUE].map(|t| t * effort),
                     tip,
                 }
             })
@@ -328,11 +342,72 @@ impl Rig {
     }
 
     /// Place et orientation de chaque os, dans l'ordre de [`Self::bodies`].
-    pub fn poses<'w>(&'w self, world: &'w rp::PhysicsWorld) -> impl Iterator<Item = (DVec3, Quat)> + 'w {
+    pub fn poses<'w>(
+        &'w self,
+        world: &'w rp::PhysicsWorld,
+    ) -> impl Iterator<Item = (DVec3, Quat)> + 'w {
         self.bodies().filter_map(|h| {
             let pose = world.bodies.get(h)?.position();
             Some((from_exact(pose.translation), from_q(pose.rotation)))
         })
+    }
+
+    /// Rotation de chaque os par rapport à celui qui le porte, sans le tronc, dans l'ordre de
+    /// [`Self::bodies`].
+    #[must_use]
+    pub fn joints(&self, world: &rp::PhysicsWorld) -> Vec<Quat> {
+        let turn = |h: rp::RigidBodyHandle| {
+            world.bodies.get(h).map_or(Quat::IDENTITY, |b| {
+                from_q(b.position().rotation).normalize()
+            })
+        };
+        let trunk = turn(self.trunk);
+        let mut out = Vec::with_capacity(3 * self.legs.len());
+        for leg in &self.legs {
+            let mut above = trunk;
+            for bone in [Some(leg.upper), Some(leg.lower), leg.sole]
+                .into_iter()
+                .flatten()
+            {
+                let own = turn(bone);
+                out.push(above.inverse() * own);
+                above = own;
+            }
+        }
+        out
+    }
+
+    /// Remet le corps dans une pose lue par [`Self::joints`], tronc en place. Sans effet si elle
+    /// vient d'un autre corps.
+    pub fn restore(&self, world: &mut rp::PhysicsWorld, joints: &[Quat]) {
+        if joints.len() + 1 != self.bodies().count() {
+            return;
+        }
+        let Some(trunk) = world.bodies.get(self.trunk) else {
+            return;
+        };
+        let (at, base) = (
+            from_exact(trunk.position().translation),
+            from_q(trunk.position().rotation),
+        );
+        let mut joints = joints.iter();
+        for leg in &self.legs {
+            let [thigh, shin] = leg.limb.bones();
+            let (mut place, mut turn) = (leg.limb.leg.hip, Quat::IDENTITY);
+            for (bone, next) in [
+                (Some(leg.upper), thigh),
+                (Some(leg.lower), shin),
+                (leg.sole, Vec3::ZERO),
+            ] {
+                let Some(bone) = bone else { continue };
+                turn *= joints.next().copied().unwrap_or_default();
+                if let Some(b) = world.bodies.get_mut(bone) {
+                    let world_turn = (base * turn).normalize();
+                    b.set_position(pose_at(at + (base * place).as_dvec3(), world_turn), true);
+                }
+                place += turn * next;
+            }
+        }
     }
 
     /// Ajoute `kick` (m/s) à la vitesse de tout le corps.
@@ -378,28 +453,41 @@ impl Rig {
     }
 
     /// Règle les muscles de la patte `leg` pour amener son bout à `target` (repère du corps) et
-    /// orienter sa plante.
-    pub(crate) fn aim(&self, world: &mut rp::PhysicsWorld, leg: usize, target: Vec3, sole: Quat) {
+    /// orienter sa plante. `effort` : part de leur force qu'ils peuvent donner.
+    pub(crate) fn aim(
+        &self,
+        world: &mut rp::PhysicsWorld,
+        leg: usize,
+        target: Vec3,
+        sole: Quat,
+        effort: f32,
+    ) {
         let Some(l) = self.legs.get(leg) else {
             return;
         };
         let (thigh, knee) = l.limb.reach(target - l.limb.leg.hip);
-        set_ball(world, l.hip, thigh);
+        set_ball(world, l.hip, thigh, effort * l.force[0]);
         if let Some(j) = world.impulse_joints.get_mut(l.knee, true)
             && let Some(motor) = j.data.motor(rp::JointAxis::AngX).copied()
         {
+            j.data.set_motor_position(
+                rp::JointAxis::AngX,
+                knee.into(),
+                motor.stiffness,
+                motor.damping,
+            );
             j.data
-                .set_motor_position(rp::JointAxis::AngX, knee.into(), motor.stiffness, motor.damping);
+                .set_motor_max_force(rp::JointAxis::AngX, (effort * l.force[1]).into());
         }
         if let Some(ankle) = l.ankle {
             let shin = thigh * Quat::from_axis_angle(l.limb.hinge, knee);
-            set_ball(world, ankle, shin.inverse() * sole);
+            set_ball(world, ankle, shin.inverse() * sole, effort * l.force[2]);
         }
     }
 }
 
 /// Vise la rotation `q` dans une articulation à trois axes.
-fn set_ball(world: &mut rp::PhysicsWorld, joint: rp::ImpulseJointHandle, q: Quat) {
+fn set_ball(world: &mut rp::PhysicsWorld, joint: rp::ImpulseJointHandle, q: Quat, torque: f32) {
     let q = if q.w < 0.0 { -q } else { q };
     if let Some(j) = world.impulse_joints.get_mut(joint, true) {
         for (axis, part) in ANGLES.into_iter().zip([q.x, q.y, q.z]) {
@@ -408,6 +496,7 @@ fn set_ball(world: &mut rp::PhysicsWorld, joint: rp::ImpulseJointHandle, q: Quat
             if let Some(motor) = j.data.motor(axis).copied() {
                 j.data
                     .set_motor_position(axis, to.into(), motor.stiffness, motor.damping);
+                j.data.set_motor_max_force(axis, torque.into());
             }
         }
     }

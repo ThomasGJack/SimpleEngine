@@ -155,9 +155,14 @@ impl CreaturePlan {
             ));
         }
         if !(0.05..=20_000.0).contains(&self.mass) {
-            return bad(format!("masse de {} kg (attendu : 0,05 à 20 000)", self.mass));
+            return bad(format!(
+                "masse de {} kg (attendu : 0,05 à 20 000)",
+                self.mass
+            ));
         }
-        if !(self.body.is_finite() && self.body.min_element() >= 0.01 && self.body.max_element() <= 20.0)
+        if !(self.body.is_finite()
+            && self.body.min_element() >= 0.01
+            && self.body.max_element() <= 20.0)
         {
             return bad(format!(
                 "tronc de {} m (attendu : 0,01 à 20 par côté)",
@@ -238,7 +243,11 @@ impl CreaturePlan {
     /// Centre de masse du tronc (m, repère du corps).
     #[must_use]
     pub fn trunk_centre(&self) -> Vec3 {
-        Vec3::new(0.0, -0.1 * self.body.y, -0.3 * self.front_weight * self.body.z)
+        Vec3::new(
+            0.0,
+            -0.1 * self.body.y,
+            -0.3 * self.front_weight * self.body.z,
+        )
     }
 
     /// Centre de masse du corps entier, au repos (m, repère du corps).

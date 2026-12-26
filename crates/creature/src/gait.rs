@@ -16,7 +16,7 @@ use se_brain::{
 use serde::{Deserialize, Serialize};
 
 use crate::CreatureError;
-use crate::plan::CreaturePlan;
+use crate::plan::{CreaturePlan, Leg};
 use crate::rig::{Felt, Rig};
 
 /// Ce que perçoit une patte, dans l'ordre des entrées du réseau.
@@ -59,15 +59,24 @@ const ACTIONS: [(&str, f32, f32); 7] = [
     ("bascule", -0.4, 0.4),
 ];
 
-/// Les mêmes décisions pendant un relevé : une patte peut aller partout où sa hanche le permet.
+/// Nombre de décisions.
+pub(crate) const ACTION_COUNT: usize = ACTIONS.len();
+
+/// Les mêmes sorties pendant un relevé : gestes plus amples, puis le style du relevé. Les quatre
+/// dernières sont communes à toutes les pattes.
 const RISING: [(f32, f32); 7] = [
-    (-1.1, 1.1),
-    (-1.1, 1.1),
-    (-0.3, 1.5),
-    (-0.8, 0.8),
-    (0.3, 1.7),
-    (-0.9, 0.9),
-    (-0.9, 0.9),
+    // Avance, écarte, pousse (longueurs de patte).
+    (-0.6, 0.6),
+    (-0.6, 0.6),
+    (-0.5, 0.5),
+    // Force des muscles : trop fort, elle bondit au lieu de se dresser.
+    (0.4, 1.2),
+    // Vivacité : longueurs de patte par temps propre, en puissance de 2.
+    (-1.4, 2.6),
+    // Redressement à partir duquel les pattes se glissent sous le corps.
+    (0.5, 1.0),
+    // Hâte à se dresser, par temps propre, en puissance de 2.
+    (0.0, 10.0),
 ];
 
 /// Fréquence des décisions (Hz) et des sous-pas de la physique.
@@ -168,6 +177,11 @@ pub struct Mind {
     held: f32,
     /// Côté par lequel elle se relève.
     roll: f32,
+    /// Redressement atteint, −1 sur le dos à 1 debout : monte moins vite que le corps, qui a le
+    /// temps de se poser à chaque étape.
+    raised: f32,
+    /// Temps passé immobile sans être debout (temps propres).
+    blocked: f32,
     /// Cycle de marche, 0 à 1.
     pub phase: f32,
     /// Décalage de chaque patte dans le cycle.
@@ -175,6 +189,8 @@ pub struct Mind {
     instinct: Instinct,
     /// Où chaque patte s'est posée pour rattraper un écart de vitesse (m, repère du cap).
     catches: Vec<Vec3>,
+    /// Où chaque patte est menée pendant un relevé (m, repère du corps).
+    aims: Vec<Vec3>,
     inputs: Vec<f32>,
     outputs: Vec<f32>,
     memory: Vec<f32>,
@@ -192,7 +208,9 @@ fn footfalls(plan: &CreaturePlan) -> Vec<f32> {
     let count = plan.legs.len();
     let mut out = vec![0.0; count];
     let rows = [-1.0, 1.0].map(|side| {
-        let mut row: Vec<usize> = (0..count).filter(|i| plan.legs[*i].side() == side).collect();
+        let mut row: Vec<usize> = (0..count)
+            .filter(|i| plan.legs[*i].side() == side)
+            .collect();
         row.sort_by(|a, b| plan.legs[*b].hip.z.total_cmp(&plan.legs[*a].hip.z));
         row
     });
@@ -281,11 +299,28 @@ impl Mind {
                 Stance::Down
             }
             Stance::Down => {
+                self.raised = up.y;
+                self.aims.clear();
+                self.aims.extend(self.felt.legs.iter().map(|l| l.foot));
                 self.roll = if up.x < 0.0 { -1.0 } else { 1.0 };
                 Stance::Rising
             }
             Stance::Rising => Stance::Up,
         };
+    }
+
+    /// Suit un relevé en cours, monté au plus de `haste` par temps propre. Bloquée sur le dos,
+    /// elle change de côté : elle se balance.
+    fn balance(&mut self, length: f32, haste: f32, dt: f32) {
+        let time = (length / 9.81).sqrt();
+        let up = self.felt.rotation.inverse() * Vec3::Y;
+        self.raised = up.y.min(self.raised + haste * dt / time);
+        let stuck = up.y < 0.6 && self.felt.spin.length() * time < 0.1;
+        self.blocked = if stuck { self.blocked + dt / time } else { 0.0 };
+        if self.blocked > 1.0 {
+            self.blocked = 0.0;
+            self.roll = -self.roll;
+        }
     }
 
     /// Une décision : sent, réfléchit, règle les muscles pour les `dt` secondes qui viennent.
@@ -311,7 +346,9 @@ impl Mind {
         let pace = length / time;
         let back = felt.rotation.inverse();
         let up = back * Vec3::Y;
-        let ahead = (felt.rotation * Vec3::NEG_Z).with_y(0.0).normalize_or(Vec3::NEG_Z);
+        let ahead = (felt.rotation * Vec3::NEG_Z)
+            .with_y(0.0)
+            .normalize_or(Vec3::NEG_Z);
         let right = ahead.cross(Vec3::Y);
         let velocity = Vec3::new(
             felt.velocity.dot(ahead),
@@ -364,9 +401,20 @@ impl Mind {
             let ranges = ACTIONS.iter().zip(RISING);
             for (o, ((_, min, max), wide)) in out.iter().zip(ranges) {
                 let (min, max) = if rising { wide } else { (*min, *max) };
-                self.outputs.push(min + (max - min) * se_brain::math::sigmoid(*o));
+                self.outputs
+                    .push(min + (max - min) * se_brain::math::sigmoid(*o));
             }
             rhythm += self.outputs[i * ACTIONS.len() + 4];
+        }
+        // Le style d'un relevé : la moyenne de ce que décident les pattes.
+        let mut style = [0.0; 4];
+        if rising {
+            for o in self.outputs.chunks_exact(ACTIONS.len()) {
+                for (s, x) in style.iter_mut().zip(&o[3..]) {
+                    *s += x / count;
+                }
+            }
+            rhythm = count;
         }
         // Écart de vitesse, et inclinaison du corps par rapport à son cap : une patte levée vise le
         // sol sous un corps droit, une patte d'appui garde sa place et redresse le corps.
@@ -377,14 +425,22 @@ impl Mind {
         let instinct = self.instinct;
         let still = command.speed.abs() + command.aside.abs() < 0.02 * pace && turn.abs() < 0.02;
         // À l'arrêt, une créature qui tient debout garde ses pattes au sol.
-        let calm = self.stance == Stance::Down || !rising && still && up.y > 0.98 && felt.velocity.length() < 0.15 * pace;
+        let calm = self.stance == Stance::Down
+            || !rising && still && up.y > 0.98 && felt.velocity.length() < 0.15 * pace;
+        if rising {
+            self.balance(length, style[3].exp2(), dt);
+        }
         let rate = if calm {
             0.0
         } else {
             instinct.cadence * rhythm / count / time
         };
         self.phase = (self.phase + rate * dt).fract();
-        let stance = if rate > 0.0 { instinct.duty / rate } else { 0.0 };
+        let stance = if rate > 0.0 {
+            instinct.duty / rate
+        } else {
+            0.0
+        };
         for (i, leg) in plan.legs.iter().enumerate() {
             let side = leg.side();
             let o = &self.outputs[i * ACTIONS.len()..(i + 1) * ACTIONS.len()];
@@ -396,7 +452,7 @@ impl Mind {
             let (along, lift) = if rate == 0.0 {
                 (0.0, 0.0)
             } else if rising {
-                (0.0, (2.0 * PI * local).sin())
+                (0.0, 0.0)
             } else if local < instinct.duty {
                 (1.0 - 2.0 * local / instinct.duty, 0.0)
             } else {
@@ -408,21 +464,86 @@ impl Mind {
             let shift = Vec3::new(o[1] * side, o[2] + lift * o[3], -o[0]) * (length * limp);
             let lifted = rate > 0.0 && local >= instinct.duty;
             let flat = leg.foot + half * along + shift;
-            let target = if self.stance == Stance::Up {
+            let target = if rising {
+                let to = get_up(leg, up, (self.roll, self.raised, style[2]), length) + shift;
+                // Un geste posé : trop vif, le corps sauterait au lieu de se dresser.
+                let step = style[1].exp2() * length * dt / time;
+                match self.aims.get_mut(i) {
+                    Some(a) => {
+                        *a += (to - *a).clamp_length_max(step);
+                        *a
+                    }
+                    None => to,
+                }
+            } else if self.stance == Stance::Up {
                 if lifted && let Some(c) = self.catches.get_mut(i) {
                     let s = smooth((local - instinct.duty) / (1.0 - instinct.duty));
-                    let to = Vec3::new(off.y * instinct.catch.y, 0.0, -off.x * instinct.catch.x) * length;
+                    let to = Vec3::new(off.y * instinct.catch.y, 0.0, -off.x * instinct.catch.x)
+                        * length;
                     *c = c.lerp(to.clamp_length_max(0.6 * length), s);
                 }
-                part(f32::from(u8::from(lifted))) * (flat + self.catches.get(i).copied().unwrap_or_default())
+                part(f32::from(u8::from(lifted)))
+                    * (flat + self.catches.get(i).copied().unwrap_or_default())
             } else {
                 flat
             };
+            let tilt = if rising {
+                Quat::IDENTITY
+            } else {
+                Quat::from_rotation_x(o[5]) * Quat::from_rotation_z(-o[6] * side)
+            };
             // La plante suit le corps, corrigée par le cerveau.
-            let sole = part(if lifted { 1.0 } else { -ANKLE }) * Quat::from_rotation_x(o[5]) * Quat::from_rotation_z(-o[6] * side);
-            rig.aim(world, i, target, sole);
+            let lean = match (rising, lifted) {
+                (true, _) if up.y < 0.6 => 0.0,
+                (false, true) => 1.0,
+                _ => -ANKLE,
+            };
+            let sole = part(lean) * tilt;
+            let effort = if rising { style[0].min(1.0) } else { 1.0 };
+            rig.aim(world, i, target, sole, effort);
         }
     }
+}
+
+/// Le relevé inné : où va le bout d'une patte d'un corps qui penche (`up` : le haut du monde, vu
+/// du corps).
+///
+/// Sur le dos, les pattes poussent du côté opposé à `roll`. Sur le flanc, celles du dessous se
+/// replient et celles du dessus se tendent devant le ventre : leur poids fait basculer le tronc
+/// sur le ventre. Puis toutes se glissent sous le corps et le soulèvent.
+fn get_up(leg: &Leg, up: Vec3, (roll, raised, fold): (f32, f32, f32), length: f32) -> Vec3 {
+    let under = if up.x.abs() > 0.3 {
+        -up.x.signum()
+    } else {
+        -roll
+    };
+    let below = leg.side() == under;
+    let out = Vec3::X * leg.side();
+    // Vers le côté du ventre, à l'horizontale du monde.
+    let flat = up.with_z(0.0).normalize_or(Vec3::Y);
+    let ahead = if flat.y < 0.0 && flat.x.abs() < 0.3 {
+        Vec3::X * under
+    } else {
+        (Vec3::NEG_Y + flat * flat.y).normalize_or(Vec3::X * under)
+    };
+    let reach = leg.hip + ahead * 0.5 * (leg.upper + leg.lower) + flat * 0.2 * length;
+    // Sur le dos, celles du côté opposé poussent sur leurs genoux.
+    let on_back = 1.0 - smooth(((raised + 0.7) * 2.0).clamp(0.0, 1.0));
+    let reach = if below {
+        reach
+    } else {
+        reach.lerp(leg.hip, on_back)
+    };
+    let tucked = leg.hip - out * 0.1 * length;
+    let ease = |from: f32, to: f32| smooth(((raised - from) / (to - from)).clamp(0.0, 1.0));
+    let low = if below {
+        reach.lerp(tucked, ease(-0.7, -0.2))
+    } else {
+        reach
+    };
+    let folded = leg.foot.with_y(leg.hip.y - 0.35 * length);
+    let belly = low.lerp(folded, ease(fold - 0.05, fold + 0.05));
+    belly.lerp(leg.foot, ease(fold + 0.05, (fold + 0.17).min(0.99)))
 }
 
 /// Vérifie qu'un cerveau est fait pour une créature.

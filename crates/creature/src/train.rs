@@ -1,63 +1,23 @@
 //! Le terrain d'entraînement : la physique du jeu, un sol bosselé tiré au sort, des bousculades.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use glam::{DVec3, Quat, Vec3};
-use rapier3d::prelude as rp;
 use se_brain::math::BrainRng;
 use se_brain::{Environment, Episode, Network};
 use se_core::FixedStep;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_physics::{
-    CollisionLayer, Physics3d, Physics3dConfig, PhysicsDriver, StaticCollider3d, StaticShape3d,
-    physics3d_step,
+    CollisionLayer, Physics3d, Physics3dConfig, StaticCollider3d, StaticShape3d, physics3d_step,
 };
 
-use crate::gait::{BRAIN_RATE, Brains, Command, Mind, SUBSTEP_RATE, Stance};
+use crate::gait::{Brains, Command, Mind, Stance};
+use crate::pilot::Shared;
 use crate::plan::CreaturePlan;
 use crate::rig::Rig;
 
 const TICK: f32 = 0.05;
-
-/// Ce que la créature et son pilote se partagent.
-pub(crate) struct Shared {
-    pub rig: Rig,
-    pub mind: Mind,
-    pub command: Command,
-    /// Temps passé à réfléchir (s) depuis la dernière lecture.
-    pub thought: f64,
-}
-
-/// Fait réfléchir la créature entre deux sous-pas de la physique.
-pub(crate) struct Pilot {
-    pub plan: Arc<CreaturePlan>,
-    pub brains: Brains,
-    pub shared: Arc<Mutex<Shared>>,
-    pub wait: f32,
-}
-
-impl PhysicsDriver for Pilot {
-    fn rate(&self) -> f32 {
-        SUBSTEP_RATE
-    }
-
-    fn before_substep(&mut self, world: &mut rp::PhysicsWorld, h: f32) {
-        self.wait -= h;
-        if self.wait > 1e-4 {
-            return;
-        }
-        let period = 1.0 / BRAIN_RATE;
-        self.wait += period;
-        let start = web_time::Instant::now();
-        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
-        let Shared {
-            rig, mind, command, ..
-        } = &mut *shared;
-        mind.think(&self.brains, &self.plan, rig, world, *command, period);
-        shared.thought += start.elapsed().as_secs_f64();
-    }
-}
 
 /// Sol d'essai : bosses et pente, plat au départ.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -138,6 +98,25 @@ pub struct Trial {
     pub shove_from: f32,
     /// Distance qui termine l'essai (m), 0 pour aller au bout du temps.
     pub distance: f32,
+    /// Une chute ne termine pas l'essai : elle peut se relever.
+    pub again: bool,
+}
+
+impl Trial {
+    /// Marcher droit sur `distance` mètres, avec le temps d'y arriver.
+    #[must_use]
+    pub fn course(plan: &CreaturePlan, distance: f32) -> Self {
+        Self {
+            seconds: 3.0 * distance / plan.cruise_speed(),
+            pace: 1.0,
+            turn: 0.0,
+            shove: 0.0,
+            shove_at: 0.0,
+            shove_from: 0.0,
+            distance,
+            again: false,
+        }
+    }
 }
 
 /// Résultat d'un essai.
@@ -145,8 +124,10 @@ pub struct Trial {
 pub struct Outcome {
     /// Note, 0 à 1.
     pub score: f32,
-    /// Tombée.
+    /// Tombée : à la fin de l'essai si elle avait le droit de se relever.
     pub fell: bool,
+    /// Tombée au moins une fois.
+    pub tumbled: bool,
     /// Distance parcourue vers l'avant (m).
     pub distance: f32,
     /// Écart sur le côté (m).
@@ -193,22 +174,11 @@ impl Yard {
     }
 
     /// Pose la créature et branche son cerveau.
-    fn enter(&mut self, brains: &Brains, at: DVec3, turn: Quat) -> Arc<Mutex<Shared>> {
+    fn enter(&mut self, brains: &Brains, at: DVec3, turn: Quat) -> Shared {
         let mut physics = self.world.resource_mut::<Physics3d>();
         let rig = Rig::insert(physics.rapier_mut(), self.creature, &self.plan, at, turn);
-        let shared = Arc::new(Mutex::new(Shared {
-            rig,
-            mind: Mind::new(&self.plan),
-            command: Command::default(),
-            thought: 0.0,
-        }));
-        let pilot = Pilot {
-            plan: Arc::clone(&self.plan),
-            brains: brains.clone(),
-            shared: Arc::clone(&shared),
-            wait: 0.0,
-        };
-        physics.set_driver(self.creature, Box::new(pilot));
+        let shared = Shared::new(rig, Mind::new(&self.plan));
+        physics.set_driver(self.creature, shared.pilot(&self.plan, brains.clone()));
         shared
     }
 
@@ -233,7 +203,7 @@ impl Yard {
         let reach = plan.stand_height().max(0.5 * plan.body.max_element());
         let start = DVec3::Y * f64::from(self.ground.height(0.0, 0.0) + 1.1 * reach);
         let shared = self.enter(brains, start, turn);
-        let lock = || shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let lock = || shared.lock();
         let rig = lock().rig.clone();
         let mut out = Outcome {
             fell: true,
@@ -290,7 +260,7 @@ impl Yard {
             0.0,
         );
         let shared = self.enter(brains, start, Quat::IDENTITY);
-        let lock = || shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let lock = || shared.lock();
         let rig = lock().rig.clone();
         let mut out = Outcome::default();
         let ticks = (trial.seconds / TICK).round().max(1.0) as u32;
@@ -324,14 +294,27 @@ impl Yard {
             let s = lock();
             let felt = &s.mind.felt;
             let up = felt.rotation * Vec3::Y;
-            if felt.belly || up.y < 0.4 || !felt.at.is_finite() {
+            if !felt.at.is_finite() {
+                out.fell = true;
+                break;
+            }
+            if trial.again {
+                // Seul compte d'être debout à la fin.
+                out.tumbled |= s.mind.falls > 0;
+                out.fell = s.mind.stance != Stance::Up || up.y < 0.8;
+                out.distance = -felt.at.z as f32;
+                continue;
+            }
+            if felt.belly || up.y < 0.4 {
                 out.fell = true;
                 break;
             }
             let ahead = if trial.turn == 0.0 {
                 Vec3::NEG_Z
             } else {
-                (felt.rotation * Vec3::NEG_Z).with_y(0.0).normalize_or(Vec3::NEG_Z)
+                (felt.rotation * Vec3::NEG_Z)
+                    .with_y(0.0)
+                    .normalize_or(Vec3::NEG_Z)
             };
             let velocity = felt.velocity / pace;
             let want = s.command.speed / pace;
@@ -426,6 +409,7 @@ impl Environment for Yard {
             shove_at: seconds * (0.3 + 0.5 * part()),
             shove_from: std::f32::consts::TAU * part(),
             distance: 0.0,
+            again: false,
         };
         let brains = Brains {
             walk: Arc::new(net.clone()),

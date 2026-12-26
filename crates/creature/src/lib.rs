@@ -7,15 +7,22 @@
 
 pub mod describe;
 mod gait;
+mod pilot;
 mod plan;
 mod rig;
+pub mod school;
 pub mod skin;
+mod system;
 pub mod train;
 
 pub use describe::{Described, describe};
 pub use gait::{BRAIN_RATE, Brains, Command, Mind, Stance, brain_spec, check_brain, newborn};
 pub use plan::{Bend, CreaturePlan, Leg, MAX_LEGS, PLAN_VERSION};
 pub use rig::{Felt, LegFelt, Rig};
+pub use system::{
+    Creature, CreatureLife, CreatureWalk, Creatures, innate, install_creatures,
+    register_creature_components,
+};
 
 /// Ce qui empêche une créature d'exister.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
