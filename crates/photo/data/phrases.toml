@@ -1,0 +1,339 @@
+# Ce que SigLIP 2 sait reconnaître sur une photo. `texts` : phrases anglaises comparées à l'image ;
+# leurs nombres sont dans phrases.bin (tools/photo/phrases.py, à relancer après un changement).
+version = 1
+
+# --- Matières : `id` est celui de la bibliothèque se_matter. -------------------------------------
+[[material]]
+id = "wood_english_oak"
+name = "bois, chêne"
+texts = ["an object made of oak wood", "light brown oak wood with visible grain"]
+[[material]]
+id = "wood_scots_pine"
+name = "bois, pin"
+texts = ["an object made of pale pine wood", "raw light pine wood with knots"]
+[[material]]
+id = "wood_european_beech"
+name = "bois peint ou lisse, hêtre"
+texts = ["a painted wooden toy", "a smooth painted wood object"]
+[[material]]
+id = "wood_english_walnut"
+name = "bois sombre, noyer"
+texts = ["an object made of dark walnut wood", "dark varnished wood furniture"]
+[[material]]
+id = "mdf"
+name = "panneau de bois peint"
+texts = ["furniture made of painted fibreboard", "white laminated furniture panel"]
+[[material]]
+id = "bamboo"
+name = "bambou, osier"
+texts = ["an object made of bamboo", "a woven wicker basket"]
+[[material]]
+id = "cork"
+name = "liège"
+texts = ["an object made of cork"]
+[[material]]
+id = "stainless_steel_304"
+name = "métal, acier inoxydable"
+texts = ["an object made of shiny stainless steel", "a polished chrome metal object"]
+[[material]]
+id = "steel"
+name = "métal peint, acier"
+texts = ["an object made of painted metal", "a metal tin box", "a steel tool"]
+[[material]]
+id = "cast_iron"
+name = "métal noir, fonte"
+texts = ["an object made of black cast iron"]
+[[material]]
+id = "aluminium_alloy"
+name = "métal, aluminium"
+texts = ["an object made of brushed aluminium", "an enamelled aluminium kitchen tool"]
+[[material]]
+id = "brass"
+name = "métal jaune, laiton"
+texts = ["an object made of brass", "a golden metal object"]
+[[material]]
+id = "copper"
+name = "cuivre"
+texts = ["an object made of copper"]
+[[material]]
+id = "glass"
+name = "verre"
+texts = ["a transparent glass object", "a glass bottle"]
+[[material]]
+id = "ceramic_tile"
+name = "céramique émaillée"
+texts = ["an object made of glazed ceramic", "a white porcelain object", "a glossy ceramic pot"]
+[[material]]
+id = "clay_tile"
+name = "terre cuite"
+texts = ["an object made of terracotta clay", "an unglazed brown clay pot"]
+[[material]]
+id = "polypropylene"
+name = "plastique"
+texts = ["an object made of plastic", "a colorful plastic toy", "a plastic container"]
+[[material]]
+id = "abs"
+name = "plastique dur"
+texts = ["a hard plastic electronic device", "a plastic game console"]
+[[material]]
+id = "rubber"
+name = "caoutchouc"
+texts = ["an object made of rubber", "a rubber tire"]
+[[material]]
+id = "paperboard"
+name = "carton"
+texts = ["a printed cardboard box", "a product packaging box made of paperboard", "a board game box"]
+[[material]]
+id = "paper"
+name = "papier"
+texts = ["a book", "a stack of paper"]
+[[material]]
+id = "leather"
+name = "cuir"
+texts = ["an object made of leather", "a leather shoe", "a leather bag"]
+[[material]]
+id = "cotton_curtain"
+name = "tissu"
+texts = ["an object made of fabric", "a cloth towel", "a canvas bag", "a textile sneaker"]
+[[material]]
+id = "felt"
+name = "peluche, feutre"
+texts = ["a plush stuffed toy", "an object made of felt"]
+[[material]]
+id = "granite"
+name = "pierre"
+texts = ["an object made of stone", "a rock"]
+[[material]]
+id = "marble"
+name = "marbre"
+texts = ["an object made of white marble"]
+[[material]]
+id = "concrete"
+name = "béton"
+texts = ["an object made of concrete"]
+[[material]]
+id = "plaster"
+name = "plâtre"
+texts = ["an object made of white plaster"]
+
+# --- Genres d'objets. `hollow` : récipient ouvert. `fill` : part du volume visible qui est de la
+# matière (une boîte est presque vide). `size` : taille courante du plus grand côté, en mètres,
+# proposée quand aucune mesure n'est donnée.
+[[kind]]
+id = "chaise"
+texts = ["a photo of a chair", "a photo of an armchair"]
+fill = 1.0
+size = 0.9
+[[kind]]
+id = "canapé"
+texts = ["a photo of a sofa"]
+fill = 0.25
+size = 2.0
+[[kind]]
+id = "table"
+texts = ["a photo of a table", "a photo of a desk"]
+fill = 1.0
+size = 1.4
+[[kind]]
+id = "tabouret"
+texts = ["a photo of a stool"]
+fill = 1.0
+size = 0.5
+[[kind]]
+id = "lit"
+texts = ["a photo of a bed"]
+fill = 0.3
+size = 2.0
+[[kind]]
+id = "meuble de rangement"
+texts = ["a photo of a cabinet with doors", "a photo of a chest of drawers", "a photo of a bookshelf"]
+fill = 0.25
+size = 1.2
+doors = true
+[[kind]]
+id = "lampe"
+texts = ["a photo of a lamp"]
+fill = 0.2
+size = 0.45
+[[kind]]
+id = "tasse"
+texts = ["a photo of a mug", "a photo of a cup"]
+fill = 1.0
+size = 0.11
+hollow = true
+[[kind]]
+id = "bol"
+texts = ["a photo of a bowl"]
+fill = 1.0
+size = 0.16
+hollow = true
+[[kind]]
+id = "assiette"
+texts = ["a photo of a plate"]
+fill = 1.0
+size = 0.26
+[[kind]]
+id = "pot de fleurs"
+texts = ["a photo of an empty flower pot", "a photo of a planter"]
+fill = 1.0
+size = 0.2
+hollow = true
+[[kind]]
+id = "vase"
+texts = ["a photo of a vase"]
+fill = 1.0
+size = 0.25
+hollow = true
+[[kind]]
+id = "panier"
+texts = ["a photo of an empty basket", "a photo of a bucket"]
+fill = 1.0
+size = 0.35
+hollow = true
+[[kind]]
+id = "casserole"
+texts = ["a photo of a cooking pot", "a photo of a frying pan"]
+fill = 1.0
+size = 0.35
+hollow = true
+[[kind]]
+id = "théière"
+texts = ["a photo of a teapot", "a photo of a kettle"]
+fill = 0.3
+size = 0.24
+[[kind]]
+id = "bouteille"
+texts = ["a photo of a bottle", "a photo of a jar"]
+fill = 0.9
+size = 0.28
+[[kind]]
+id = "boîte"
+texts = ["a photo of a cardboard box", "a photo of a product box", "a photo of a board game box"]
+fill = 0.3
+size = 0.3
+[[kind]]
+id = "caisse"
+texts = ["a photo of a wooden crate", "a photo of a chest"]
+fill = 0.25
+size = 0.5
+doors = true
+[[kind]]
+id = "livre"
+texts = ["a photo of a book"]
+fill = 1.0
+size = 0.24
+[[kind]]
+id = "chaussure"
+texts = ["a photo of a shoe", "a photo of a sneaker", "a photo of a boot", "a photo of a sandal"]
+fill = 0.45
+size = 0.29
+hollow = true
+[[kind]]
+id = "chapeau"
+texts = ["a photo of a hat"]
+fill = 1.0
+size = 0.3
+hollow = true
+[[kind]]
+id = "vêtement"
+texts = ["a photo of folded clothes", "a photo of a glove", "a photo of a towel"]
+fill = 0.4
+size = 0.35
+[[kind]]
+id = "sac"
+texts = ["a photo of a bag", "a photo of a backpack", "a photo of a lunch bag"]
+fill = 0.15
+size = 0.4
+[[kind]]
+id = "peluche"
+texts = ["a photo of a plush toy", "a photo of a teddy bear"]
+fill = 0.3
+size = 0.3
+[[kind]]
+id = "figurine"
+texts = ["a photo of a figurine", "a photo of a toy dinosaur", "a photo of an action figure"]
+fill = 0.8
+size = 0.15
+[[kind]]
+id = "jouet"
+texts = ["a photo of a toy", "a photo of a toy car", "a photo of a wooden toy"]
+fill = 0.7
+size = 0.2
+[[kind]]
+id = "ballon"
+texts = ["a photo of a ball"]
+fill = 0.08
+size = 0.22
+[[kind]]
+id = "outil"
+texts = ["a photo of a hand tool", "a photo of a hammer", "a photo of a kitchen utensil"]
+fill = 0.9
+size = 0.25
+[[kind]]
+id = "arme blanche"
+texts = ["a photo of a sword", "a photo of a knife"]
+fill = 1.0
+size = 0.5
+[[kind]]
+id = "appareil"
+texts = ["a photo of an electronic device", "a photo of a game console", "a photo of a computer keyboard", "a photo of a circuit board"]
+fill = 0.5
+size = 0.3
+[[kind]]
+id = "instrument de musique"
+texts = ["a photo of a musical instrument", "a photo of a guitar"]
+fill = 0.2
+size = 0.9
+[[kind]]
+id = "véhicule"
+texts = ["a photo of a real car", "a photo of a bicycle", "a photo of a motorcycle"]
+fill = 0.15
+size = 3.0
+[[kind]]
+id = "plante"
+texts = ["a photo of a potted plant"]
+fill = 0.5
+size = 0.5
+[[kind]]
+id = "fruit ou légume"
+texts = ["a photo of a fruit", "a photo of a vegetable"]
+fill = 1.0
+size = 0.1
+[[kind]]
+id = "nourriture"
+texts = ["a photo of food", "a photo of bread"]
+fill = 0.8
+size = 0.2
+[[kind]]
+id = "pierre"
+texts = ["a photo of a rock"]
+fill = 1.0
+size = 0.3
+[[kind]]
+id = "statue"
+texts = ["a photo of a statue"]
+fill = 0.9
+size = 0.4
+[[kind]]
+id = "cartouche"
+texts = ["a photo of an ink cartridge box", "a photo of a coffee capsule box"]
+fill = 0.4
+size = 0.15
+
+# --- Ce qui mérite un avertissement, comparé aux phrases neutres. ---------------------------------
+[[warning]]
+id = "personne"
+say = "la photo montre une personne : il faut son accord pour utiliser son image dans un jeu"
+texts = ["a photo of a person", "a portrait of a human face", "a photo of a child", "a selfie", "a photo of people"]
+[[warning]]
+id = "marque"
+say = "une marque ou un logo semble visible : retirez-le ou demandez l'accord avant de vendre le jeu"
+texts = ["a product with a brand logo", "commercial product packaging with a brand name", "a sneaker with a brand logo"]
+[[warning]]
+id = "œuvre"
+say = "l'objet ressemble à une œuvre ou à un personnage connu : son auteur a des droits, demandez l'accord avant de vendre le jeu"
+texts = ["a painting by an artist", "a sculpture in a museum", "a famous cartoon character", "a movie character figurine"]
+[[warning]]
+id = ""
+say = ""
+texts = ["a plain object without any text", "an ordinary household object", "a piece of furniture", "a simple unbranded object on a table", "an empty clay pot", "a plain wooden object", "a tool", "a fruit"]

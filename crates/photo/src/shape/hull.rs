@@ -2,6 +2,7 @@
 
 use glam::Vec3;
 
+use super::cavity::distance;
 use super::grid::Grid;
 use super::view::{View, sample};
 
@@ -93,56 +94,89 @@ pub fn thin(g: &Grid, reach: usize) -> Vec<bool> {
 /// Ne garde que le plus gros morceau ; ce qui le frôle à moins d'un pas en fait partie.
 #[must_use]
 pub fn biggest(g: Grid) -> Grid {
-    pieces(g).0
+    keep(g, None)
 }
 
-/// Comme [`biggest`], avec la part de matière du plus gros morceau perdu.
+/// Comme [`biggest`], mais un morceau détaché qui remplit bien l'enveloppe autour de lui (la boule
+/// au bout d'une tige) reste, et l'enveloppe refait sa tige.
 #[must_use]
-pub fn pieces(mut g: Grid) -> (Grid, f64) {
+pub fn mend(g: Grid, shell: &Grid) -> Grid {
+    keep(g, Some(shell))
+}
+
+fn keep(mut g: Grid, shell: Option<&Grid>) -> Grid {
+    let (of, count) = label(&g);
+    let Some(best) = (0..count.len()).max_by_key(|i| (count[*i], std::cmp::Reverse(*i))) else {
+        return g;
+    };
+    if let Some(shell) = shell {
+        let real: Vec<bool> = (0..count.len())
+            .map(|c| {
+                if c == best || count[c] * 1000 < count[best] {
+                    return false;
+                }
+                let me = distance(g.n, |i| of[i] == c as u32 + 1 && g.v[i] < 0.0);
+                let (mut kept, mut cut) = (0usize, 0usize);
+                for (i, d) in me.iter().enumerate() {
+                    if *d < 4.0 && shell.v[i] < 0.0 {
+                        if g.v[i] < 0.0 { kept += 1 } else { cut += 1 }
+                    }
+                }
+                cut * 2 < kept
+            })
+            .collect();
+        if real.contains(&true) {
+            let near = distance(g.n, |i| of[i] > 0 && real[of[i] as usize - 1] && g.v[i] < 0.0);
+            for (i, v) in g.v.iter_mut().enumerate() {
+                if near[i] < 12.0 {
+                    *v = v.min(shell.v[i]);
+                }
+            }
+            return keep(g, None);
+        }
+    }
+    let step = g.step;
+    for (v, of) in g.v.iter_mut().zip(&of) {
+        if *v < 0.0 && *of != best as u32 + 1 {
+            *v = step;
+        }
+    }
+    g
+}
+
+/// Morceau de chaque nœud (0 : dehors), et matière de chacun.
+fn label(g: &Grid) -> (Vec<u32>, Vec<usize>) {
     let [nx, ny, nz] = g.n;
-    let mut of = vec![0u32; g.v.len()];
     let slack = 0.6 * g.step;
-    let mut best = (0usize, 0u32);
-    let mut second = 0;
-    let mut id = 0;
+    let mut of = vec![0u32; g.v.len()];
+    let mut size = Vec::new();
     let mut stack = Vec::new();
     for s in 0..g.v.len() {
         if g.v[s] >= slack || of[s] != 0 {
             continue;
         }
-        id += 1;
+        let id = size.len() as u32 + 1;
         of[s] = id;
         stack.push(s);
         let mut count = 0;
         while let Some(i) = stack.pop() {
             count += usize::from(g.v[i] < 0.0);
             let (x, y, z) = (i % nx, i / nx % ny, i / (nx * ny));
-            let near = [
-                (x > 0).then(|| i - 1),
-                (x + 1 < nx).then(|| i + 1),
-                (y > 0).then(|| i - nx),
-                (y + 1 < ny).then(|| i + nx),
-                (z > 0).then(|| i - nx * ny),
-                (z + 1 < nz).then(|| i + nx * ny),
-            ];
-            for j in near.into_iter().flatten() {
-                if g.v[j] < slack && of[j] == 0 {
+            for (ok, j) in [
+                (x > 0, i.wrapping_sub(1)),
+                (x + 1 < nx, i + 1),
+                (y > 0, i.wrapping_sub(nx)),
+                (y + 1 < ny, i + nx),
+                (z > 0, i.wrapping_sub(nx * ny)),
+                (z + 1 < nz, i + nx * ny),
+            ] {
+                if ok && g.v[j] < slack && of[j] == 0 {
                     of[j] = id;
                     stack.push(j);
                 }
             }
         }
-        if count > best.0 {
-            (second, best) = (best.0, (count, id));
-        } else {
-            second = second.max(count);
-        }
+        size.push(count);
     }
-    let step = g.step;
-    for (v, of) in g.v.iter_mut().zip(&of) {
-        if *v < 0.0 && *of != best.1 {
-            *v = step;
-        }
-    }
-    (g, second as f64 / best.0.max(1) as f64)
+    (of, size)
 }

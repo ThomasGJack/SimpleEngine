@@ -144,6 +144,7 @@ pub fn build(
     let (lo, hi) = shell.inside().unwrap_or((Vec3::ZERO, Vec3::ONE));
     let aim = (lo + hi) * 0.5;
     let reach = (hi - lo).length();
+    let thin = hull::thin(&shell, 5);
     let mut shape = shell.surface();
     let mut out = (shell.clone(), vec![0f32; shell.v.len()]);
     let small: Vec<View> = views.iter().map(View::half).collect();
@@ -182,16 +183,9 @@ pub fn build(
             wide = std::mem::take(&mut depths);
         }
         layers.push((&small, &wide));
-        // Un morceau se détache : sa tige est trop fine pour les carreaux, on protège davantage.
-        for reach in [5, 3, 2, 1] {
-            out = fuse(&layers, &shell, &hull::thin(&shell, reach));
-            calm(&mut out.0, &out.1, BAND * shell.step, 6);
-            let lost;
-            (out.0, lost) = hull::pieces(out.0);
-            if lost < 0.001 {
-                break;
-            }
-        }
+        out = fuse(&layers, &shell, &thin);
+        calm(&mut out.0, &out.1, BAND * shell.step, 6);
+        out.0 = hull::mend(out.0, &shell);
         shape = out.0.surface();
     }
     let wall = if hollow {

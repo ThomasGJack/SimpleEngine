@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use super::grid::Grid;
 
 /// Distance, en pas, de chaque nœud au plus proche nœud où `on` est vrai.
-fn distance(n: [usize; 3], on: impl Fn(usize) -> bool + Sync) -> Vec<f32> {
+pub(crate) fn distance(n: [usize; 3], on: impl Fn(usize) -> bool + Sync) -> Vec<f32> {
     let far = (n[0] + n[1] + n[2]).pow(2) as f32;
     let [nx, ny, nz] = n;
     let mut d: Vec<f32> =
@@ -82,13 +82,29 @@ pub fn hollow(solid: &mut Grid, shell: &Grid, weight: &[f32]) -> Option<f32> {
     let deep = 0.07 * size;
     let to_solid = distance(solid.n, |i| solid.v[i] < 0.0);
     let skin = |i: usize| shell.v[i] < 0.0 && shell.v[i] > -1.2 * step;
-    // Le couvercle : là où l'enveloppe est loin au-dessus de toute matière.
-    let lid = (0..shell.v.len()).into_par_iter().filter(|&i| skin(i) && to_solid[i] > deep).count();
+    // Le couvercle : là où l'enveloppe est loin au-dessus de toute matière, et tout ce qui, à
+    // côté, regarde vers le haut comme lui (des restes jamais mesurés y montent parfois).
+    let open_top = |i: usize| skin(i) && to_solid[i] > 0.5 * deep;
+    let sure = (0..shell.v.len()).into_par_iter().filter(|&i| open_top(i)).count();
     let all = (0..shell.v.len()).into_par_iter().filter(|&i| skin(i)).count();
-    if lid * 25 < all {
+    if sure * 25 < all {
         return None;
     }
-    let wall = distance(solid.n, |i| skin(i) && to_solid[i] <= deep);
+    let to_lid = distance(solid.n, open_top);
+    let up = |i: usize| {
+        let (x, y) = (i % nx, i / nx % ny);
+        let n = nx * ny;
+        if x == 0 || y == 0 || x + 1 == nx || y + 1 == ny || i < n || i + n >= shell.v.len() {
+            return 0.0;
+        }
+        let d = |a: usize, b: usize| shell.v[a] - shell.v[b];
+        glam::Vec3::new(d(i + 1, i - 1), d(i + nx, i - nx), d(i + n, i - n))
+            .normalize_or_zero()
+            .z
+    };
+    let wall = distance(solid.n, |i| {
+        skin(i) && to_lid[i] > 0.0 && !(to_lid[i] < 3.0 * deep && up(i) > 0.55)
+    });
     // Peau de la forme mesurée du côté extérieur.
     let near = |i: usize, f: &dyn Fn(usize) -> bool| {
         let (x, y, z) = (i % nx, i / nx % ny, i / (nx * ny));

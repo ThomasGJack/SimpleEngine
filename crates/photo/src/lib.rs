@@ -4,6 +4,7 @@ pub mod cut;
 mod error;
 pub mod geom;
 pub mod guess;
+pub mod know;
 pub mod nets;
 pub mod nn;
 mod picture;
