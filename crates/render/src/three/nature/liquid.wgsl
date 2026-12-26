@@ -403,6 +403,9 @@ struct LiquidOut {
 
 // --- Étendues -----------------------------------------------------------------------------
 
+// Couleur d'un limon de rivière mouillé (réflectance diffuse).
+const SILT: vec3<f32> = vec3<f32>(0.27, 0.19, 0.11);
+
 struct WaterOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
@@ -410,6 +413,8 @@ struct WaterOut {
     @location(2) crest: f32,
     // xy : courant ; z : épaisseur ; w : écume.
     @location(3) stream: vec4<f32>,
+    // Lumière arrêtée par les grains en suspension (1/m).
+    @location(4) murk: f32,
 };
 
 // Somme de 4 vagues de Gerstner orientées autour du vent ; renvoie le déplacement (xyz) et
@@ -558,6 +563,7 @@ fn vs_water(@builtin(vertex_index) vi: u32) -> WaterOut {
     out.normal = normal;
     out.crest = crest;
     out.stream = vec4<f32>(liquid.flow.xy, liquid.size.y, 0.0);
+    out.murk = 0.0;
     return out;
 }
 
@@ -565,8 +571,8 @@ struct FlowIn {
     @location(0) position: vec3<f32>,
     @location(1) slope: vec2<f32>,
     @location(2) flow: vec2<f32>,
-    // Épaisseur, vitesse de montée, écume.
-    @location(3) state: vec3<f32>,
+    // Épaisseur, vitesse de montée, écume, trouble.
+    @location(3) state: vec4<f32>,
 };
 
 @vertex
@@ -585,6 +591,7 @@ fn vs_flow(in: FlowIn) -> WaterOut {
         bead.normal = normalize(n);
         // Temps depuis que ce liquide est sorti (s) ; négatif dans un filet encore en l'air.
         bead.crest = in.state.z;
+        bead.murk = 0.0;
         bead.stream = vec4<f32>(0.0, 0.0, in.state.x, 0.0);
         return bead;
     }
@@ -596,6 +603,7 @@ fn vs_flow(in: FlowIn) -> WaterOut {
     out.world = p;
     out.normal = normalize(vec3<f32>(-in.slope.x, 1.0, -in.slope.y));
     out.crest = 0.0;
+    out.murk = in.state.w;
     out.stream = vec4<f32>(in.flow, in.state.x, in.state.z * liquid.count.z);
     return out;
 }
@@ -850,6 +858,9 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             body = bed * soaking(in.world, bed, light) * transmission(layer, path)
                 + glow(layer, thick) * light;
         }
+        // Les grains de limon renvoient la lumière bien avant le fond : aller et retour dans l'eau.
+        let veil = 1.0 - exp(-in.murk * thick * (1.0 + 1.0 / max(-down.y, 0.3)));
+        body = mix(body, SILT * light, veil);
         color += body * (1.0 - f);
         // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de
         // quelques centimètres n'a pas de moutons.

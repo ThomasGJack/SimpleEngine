@@ -36,7 +36,7 @@ const FLOW_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout 
     array_stride: std::mem::size_of::<FlowVertex>() as u64,
     step_mode: wgpu::VertexStepMode::Vertex,
     attributes: &wgpu::vertex_attr_array![
-        0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3
+        0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x4
     ],
 };
 

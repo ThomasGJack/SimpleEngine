@@ -66,6 +66,7 @@ pub use flow::stream;
 pub use flow::{
     Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,
     MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying,
+    murk_share,
 };
 pub use flow_authoring::{
     EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest, describe_cost,

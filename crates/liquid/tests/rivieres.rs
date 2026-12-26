@@ -140,7 +140,10 @@ fn a_river_settles_then_floods_then_settles_again() {
     let near = main.line[from + 12];
     let depth = |engine: &Engine| {
         let field = engine.world.get::<FlowField>(flow).unwrap();
-        field.sample(Vec3::new(near.x, 0.0, near.y)).unwrap().depth()
+        field
+            .sample(Vec3::new(near.x, 0.0, near.y))
+            .unwrap()
+            .depth()
     };
     let quiet = depth(&engine);
     let start = std::time::Instant::now();
@@ -157,9 +160,29 @@ fn a_river_settles_then_floods_then_settles_again() {
     run(&mut engine, 80.0);
     println!("crue : {:?} par tick", start.elapsed() / 1600);
     let high = depth(&engine);
-    println!("profondeur {quiet} puis {high}, {:?} {:?} lit {}", engine.world.get::<LiquidSurge>(source), engine.world.get::<LiquidSource>(source), engine.world.get::<FlowField>(flow).unwrap().is_steady());
-    for k in from..from + 40 { let p = main.line[k]; print!("{:.2} ", engine.world.get::<FlowField>(flow).unwrap().sample(Vec3::new(p.x, 0.0, p.y)).unwrap().depth()); }
-    assert!(high > quiet * 1.5 && !wet(&engine).2, "{high} contre {quiet}");
+    println!(
+        "profondeur {quiet} puis {high}, {:?} {:?} lit {}",
+        engine.world.get::<LiquidSurge>(source),
+        engine.world.get::<LiquidSource>(source),
+        engine.world.get::<FlowField>(flow).unwrap().is_steady()
+    );
+    for k in from..from + 40 {
+        let p = main.line[k];
+        print!(
+            "{:.2} ",
+            engine
+                .world
+                .get::<FlowField>(flow)
+                .unwrap()
+                .sample(Vec3::new(p.x, 0.0, p.y))
+                .unwrap()
+                .depth()
+        );
+    }
+    assert!(
+        high > quiet * 1.5 && !wet(&engine).2,
+        "{high} contre {quiet}"
+    );
     let wear = engine
         .world
         .get::<TerrainWear>(land)
@@ -206,7 +229,14 @@ fn diag() {
         }
         worst.sort_by(|a, b| b.0.total_cmp(&a.0));
         let count = |m: f32| worst.iter().filter(|w| w.0 > m).count();
-        println!("{w}x{h} vol {} >1mm {} >4mm {} >2cm {} {:?}", g.volume(), count(0.001), count(0.004), count(0.02), &worst[..6]);
+        println!(
+            "{w}x{h} vol {} >1mm {} >4mm {} >2cm {} {:?}",
+            g.volume(),
+            count(0.001),
+            count(0.004),
+            count(0.02),
+            &worst[..6]
+        );
         println!("silt {:?}", field.silt());
         old = g.clone();
     }
@@ -215,7 +245,83 @@ fn diag() {
         let s = field.sample(Vec3::new(p.x, 0.0, p.y));
         let d = s.map(|s| s.depth());
         if main.levels[k] < 14.0 && d.is_none_or(|d| d <= 0.1) {
-            println!("sec {k}/{} {p:?} niveau {} {d:?}", main.line.len(), main.levels[k]);
+            println!(
+                "sec {k}/{} {p:?} niveau {} {d:?}",
+                main.line.len(),
+                main.levels[k]
+            );
         }
     }
+}
+
+/// Dans un virage, l'eau creuse l'extérieur et bâtit un banc à l'intérieur : on part d'un fond
+/// plat, et la pente en travers se fait toute seule.
+#[test]
+fn a_bend_digs_outside_and_builds_a_bar_inside() {
+    use std::f32::consts::TAU;
+    let dir = Folder::new("virage");
+    let (long, swing) = (120.0, 16.0);
+    let middle = move |x: f32| swing * (TAU * x / long).cos();
+    // Distance au milieu du lit, en travers.
+    let aside = move |p: Vec2| {
+        let lean = -swing * TAU / long * (TAU * p.x / long).sin();
+        (p.y - middle(p.x)) / lean.hypot(1.0)
+    };
+    let mut terrain = Terrain::flat("virage", Vec2::new(260.0, 90.0), 1.0, 0.0).unwrap();
+    for j in 0..terrain.heights.rows() {
+        for i in 0..terrain.heights.cols() {
+            let at = terrain.heights.sample_pos(i, j);
+            let bank = ((aside(at).abs() - 6.0) * 0.5).clamp(0.0, 2.5);
+            terrain.heights.set(i, j, -0.0015 * at.x + bank);
+        }
+    }
+    let (mut engine, land) = world(&dir, &terrain);
+    let mut flow = LiquidFlow::new([240.0, 80.0], 1.0);
+    flow.soil = Some("sand".to_owned());
+    flow.erosion = 20.0;
+    // La source est tout près du bord d'amont : l'eau ne doit pas repartir par là.
+    flow.edges = [
+        FlowEdge::Wall,
+        FlowEdge::Open,
+        FlowEdge::Wall,
+        FlowEdge::Wall,
+    ];
+    flow.river = true;
+    let flow = engine.world.spawn((flow, Transform3d::default())).id();
+    let mut source = LiquidSource::new(14.0);
+    source.radius = 5.0;
+    let at = Vec3::new(-112.0, 0.0, middle(-112.0));
+    engine.world.spawn((source, Transform3d::at(at.into())));
+    run(&mut engine, 420.0);
+    let wear = engine.world.get::<TerrainWear>(land).unwrap();
+    // Aux deux virages du milieu, de part et d'autre du sommet et un peu en aval.
+    let (mut inside, mut outside, mut count) = (0.0, 0.0, 0.0);
+    for (top, side) in [(-60.0, -1.0), (0.0, 1.0), (60.0, -1.0)] {
+        for dx in -15..=25 {
+            let x = top + dx as f32;
+            for off in 2..=5 {
+                let shift = side * off as f32;
+                outside += wear.at(x, middle(x) + shift);
+                inside += wear.at(x, middle(x) - shift);
+                count += 1.0;
+            }
+        }
+    }
+    let field = engine.world.get::<FlowField>(flow).unwrap();
+    let here = field.sample(Vec3::new(0.0, 0.0, middle(0.0))).unwrap();
+    println!(
+        "extérieur {:.3} m, intérieur {:.3} m, eau {:.2} m, {:?} m/s",
+        outside / count,
+        inside / count,
+        here.depth(),
+        here.velocity
+    );
+    for z in -8..=8 {
+        print!("{:.2} ", wear.at(5.0, middle(5.0) + z as f32));
+    }
+    println!();
+    assert!(outside < inside - 0.1 * count, "{outside} {inside}");
+    let silt = field.silt();
+    let lost = (wear.balance() + silt.afloat + silt.settling + silt.gone) / wear.dug();
+    assert!(lost.abs() < 0.01, "{lost}");
 }

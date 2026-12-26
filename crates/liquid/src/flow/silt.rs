@@ -186,18 +186,18 @@ const MURK_SPAN: usize = TILE / MURK_SIDE;
 /// Part de grains à peine visible.
 const CLEAREST: f32 = 2e-6;
 
-/// Part de grains → 1 à 255 : échelle logarithmique, seize pas par doublement.
+/// Part de grains → 1 (claire) à 255 : échelle logarithmique, seize pas par doublement.
 fn murk_code(share: f32) -> u8 {
     if share <= CLEAREST {
-        return 0;
+        return 1;
     }
-    ((share / CLEAREST).log2() * 16.0).clamp(0.0, 255.0) as u8
+    ((share / CLEAREST).log2() * 16.0).clamp(1.0, 255.0) as u8
 }
 
 /// Part de grains dans le volume d'eau d'un code de trouble.
 #[must_use]
 pub fn murk_share(code: u8) -> f32 {
-    if code == 0 {
+    if code <= 1 {
         0.0
     } else {
         CLEAREST * (f32::from(code) / 16.0).exp2()
@@ -278,8 +278,8 @@ struct Flood {
 }
 
 impl Silt {
-    /// Trouble de l'eau vu de loin : la part de grains de chaque quart de quart de carreau, de 0
-    /// (claire) à 255. Un pas double tous les seize : un voile se voit, une boue aussi.
+    /// Trouble de l'eau vu de loin : la part de grains de chaque quart de quart de carreau, de 1
+    /// (claire) à 255 ; 0 au sec. Un pas double tous les seize : un voile se voit, une boue aussi.
     pub fn murk(&self, grid: &FlowGrid, tile: usize) -> [u8; MURK] {
         let mut out = [0; MURK];
         let Some(known) = self.tiles.get(tile).and_then(|t| t.as_deref()) else {
@@ -292,7 +292,7 @@ impl Silt {
             water[block] += grid.depth[tile][c] as f32 / UNITS;
         }
         for (out, (held, water)) in out.iter_mut().zip(held.iter().zip(water)) {
-            if water > 0.0 && *held > 0.0 {
+            if water > 0.0 {
                 *out = murk_code(held / water);
             }
         }
