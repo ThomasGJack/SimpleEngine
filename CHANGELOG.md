@@ -158,6 +158,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un joueur glissé parmi des PNJ arrêtés n'arrête plus le jeu.** Quand un passant coincé leur demandait de s'écarter, le jeu pouvait se fermer.
 - **T-shirt et pull : plus de trou aux épaules.** Le torse et les manches sont reliés.
 - **Photos au flou d'objectif : bords propres.** Devant un fond flou, le contour d'un personnage ne montre plus de marches d'escalier, et les mèches de cheveux plus de petits carrés.
 - **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
