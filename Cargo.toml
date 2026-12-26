@@ -90,6 +90,7 @@ members = [
     "crates/native_mods",
     "crates/native_mods/fixture",
     "crates/portal",
+    "crates/team",
     "crates/living_city",
     "crates/starter",
     "crates/walk",
@@ -182,6 +183,7 @@ se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
 se_creator = { path = "crates/creator" }
 se_portal = { path = "crates/portal" }
+se_team = { path = "crates/team" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
