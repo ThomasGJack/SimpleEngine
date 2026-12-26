@@ -85,7 +85,14 @@ fn vs_particle(@builtin(vertex_index) vi: u32) -> ParticleOut {
     // Apparition douce sur les premiers 10 % de la vie.
     let fade_in = smoothstep(0.0, 0.1, t);
     let color = mix(draw_emitter.color_start, draw_emitter.color_end, t);
-    out.color = vec4<f32>(color.rgb * draw_emitter.shape.w, color.a * fade_in * dim);
+    // Une bouffée qui enveloppe l'œil n'est plus un disque devant lui : elle s'efface à mesure
+    // qu'il y entre, au lieu de remplir l'image puis de disparaître d'un coup.
+    var entered = 1.0;
+    if draw_emitter.look.z > 0.0 {
+        let ahead = -dot(p.pos_age.xyz - camera.eye.xyz, cross(camera.right.xyz, camera.up.xyz));
+        entered = smoothstep(0.0, 1.0, ahead / max(size, 1e-4));
+    }
+    out.color = vec4<f32>(color.rgb * draw_emitter.shape.w, color.a * fade_in * dim * entered);
     if draw_emitter.look.x > 0.5 {
         var received = vec3<f32>(0.0);
         out.toward = particle_light(p.pos_age.xyz, &received);

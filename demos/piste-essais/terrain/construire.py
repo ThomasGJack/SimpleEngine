@@ -53,6 +53,14 @@ def _enrobe_essai(n, r):
     return (moyenne + (c - moyenne) * .55) * np.array([.80, .80, .81]), h, rugosite
 
 
+@matiere("enrobe_rouge", 4.0, taille=1024)
+def _enrobe_rouge(n, r):
+    """Enrobé teinté dans la masse des ralentisseurs : liant ocre rouge, gravillons gris."""
+    c, h, rugosite = _enrobe_essai(n, r)
+    gris = c.mean(-1, keepdims=True)
+    return np.clip(gris / gris.mean() * np.array([.36, .165, .125]), 0, 1), h, rugosite
+
+
 @matiere("chemin", 3.0, taille=1024)
 def _chemin(n, r):
     """Terre battue sèche : poussière claire, mottes et petits cailloux."""
@@ -78,6 +86,7 @@ def _boue(n, r):
 
 M = {
     "enrobe": Matiere("enrobe", cartes=cartes("enrobe_essai", 1024)),
+    "rouge": Matiere("enrobe_rouge", cartes=cartes("enrobe_rouge", 1024)),
     "terre": Matiere("terre", cartes=cartes("chemin", 1024)),
     "boue": Matiere("boue", cartes=cartes("boue", 1024)),
     "beton": Matiere("beton", cartes=cartes("beton", 512)),
@@ -320,10 +329,6 @@ for voie, z1, z0, px, pz, m, h in R.ZONES:
     v, t = grille(xs, zs, g)
     uv = np.stack([(v[:, 0] - x0) / 4.0, v[:, 2] / 4.2], 1) * 4.0 if m == "paves" else None
     couleurs = None
-    if h is R.ville:                                           # coussins et ralentisseurs rouges
-        z = v[:, 2]
-        rouge = (v[:, 1] > .004) & ((np.abs(z - 38) < 2) | (np.abs(z - 22) < 2) | (np.abs(z - 2) < 2.4))
-        couleurs = np.where(rouge[:, None], [.95, .30, .20], [1, 1, 1])
     if h is R.alternees:                                       # chaque bosse peinte en jaune
         couleurs = np.where((v[:, 1] > .012)[:, None], [1., .66, .16], [1, 1, 1])
     if h is R.terre:                                           # ornières tassées
@@ -335,7 +340,12 @@ for voie, z1, z0, px, pz, m, h in R.ZONES:
             k = k * (.70 + .30 * R.lisse(58, 50, z) * R.lisse(14, 22, z))
         couleurs = k[:, None] * np.ones(3)
     n = normales(v, t)
-    poser("obstacles", m, v, t, uv, couleurs, n)
+    if h is R.ville:                                           # les ralentisseurs, en enrobé rouge
+        haut = (v[t, 1] > .003).any(1)
+        poser("obstacles", "rouge", v, t[haut], uv, couleurs, n)
+        poser("obstacles", m, v, t[~haut], uv, couleurs, n)
+    else:
+        poser("obstacles", m, v, t, uv, couleurs, n)
     # Collision des pavés deux fois moins fine : un pneu ne sent pas mieux.
     fin = grille(pas(x0 - demi, x0 + demi, .20), utile(pas(z0, z1, .15), xs_de(x0, demi), g), g) if px <= .1 else (v, t)
     if h is R.terre:
