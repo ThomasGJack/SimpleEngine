@@ -543,7 +543,8 @@ def tooth(kind, size, up):
         rings.append(np.stack([x, np.full_like(x, v) * tip * height, z], 1))
     points = np.concatenate(rings)
     top = rings[-1].mean(0) - [0, 0 if front else height * 0.10, 0]
-    points = np.r_[points, top[None]]
+    # Fermée aussi du côté de la racine : le moteur ne simplifie pas un bord ouvert.
+    points = np.r_[points, top[None], rings[0].mean(0)[None]]
     n, m = len(ring), len(rings)
     faces = []
     for r in range(m - 1):
@@ -551,6 +552,7 @@ def tooth(kind, size, up):
             a, b = r * n + i, r * n + (i + 1) % n
             faces += [(a, b, b + n), (a, b + n, a + n)]
     faces += [((m - 1) * n + i, (m - 1) * n + (i + 1) % n, m * n) for i in range(n)]
+    faces += [((i + 1) % n, i, m * n + 1) for i in range(n)]
     points[:, 1] *= up
     faces = np.array(faces)
     return points, faces if up < 0 else faces[:, ::-1]
@@ -585,11 +587,11 @@ def dentition(src, points, morphs):
             neck_y.append(level - up * height)
         p, f, d = np.concatenate(found), np.concatenate(faces), np.concatenate(depth)
         # Vers l'extérieur : le sens des triangles se vérifie sur la première dent.
-        if (normals_of(p, f)[:12] * (p[:12] - p[:73].mean(0))).sum() < 0:
+        if (normals_of(p, f)[:12] * (p[:12] - p[:74].mean(0))).sum() < 0:
             f = f[:, ::-1]
         teeth.append(solid(p, f, np.c_[d, np.zeros((len(p), 3))], carried(src, points, morphs, group, p)))
         # Gencive : elle monte entre deux dents et découvre chaque couronne en arc.
-        steps = np.linspace(0, s, 85)
+        steps = np.linspace(0, s, 43)
         kind = np.clip(np.searchsorted(neck_at, steps, side="right") - 1, 0, len(sizes) - 1)
         inside = (steps - np.array(neck_at)[kind]) / np.diff(neck_at)[kind]
         arc = np.abs(2 * inside - 1) ** 2.5 * 0.0028
@@ -597,7 +599,8 @@ def dentition(src, points, morphs):
         neck = np.interp(steps, (np.array(neck_at)[1:] + neck_at[:-1]) / 2, neck_y)
         place, _, out = at(steps)
         profile = [(1.0, 0.0011, -0.0012), (1.0, 0.0002, 0.0), (1.0, -0.0004, 0.0022), (1.0, -0.0014, 0.0080),
-                   (0.5, 0.0, 0.0095), (0.0, 0.0012, 0.0070), (0.0, 0.0008, 0.0010), (0.0, -0.0010, -0.0010)]
+                   (0.5, 0.0, 0.0095), (0.0, 0.0012, 0.0070), (0.0, 0.0008, 0.0010), (0.0, -0.0010, -0.0010),
+                   (0.5, 0.0, 0.0030)]
         band = []
         for k, (outer, shift, away) in enumerate(profile):
             shift = -0.0011 if k == 0 else shift
@@ -607,9 +610,13 @@ def dentition(src, points, morphs):
             band.append(q)
         band = np.stack(band, 1)
         whole = np.concatenate([(band * [-1, 1, 1])[:0:-1], band])
+        # Boudin fermé, bouts compris : il se simplifie avec la peau.
+        for end in (0, -1):
+            whole[end] = whole[end].mean(0)
         n, m = whole.shape[:2]
-        a = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
-        f = np.concatenate([np.stack([a, a + 1, a + m + 1], 1), np.stack([a, a + m + 1, a + m], 1)])
+        a = np.arange(n - 1)[:, None] * m
+        i, j = (a + np.arange(m)).ravel(), (a + (np.arange(m) + 1) % m).ravel()
+        f = np.concatenate([np.stack([i, j, j + m], 1), np.stack([i, j + m, i + m], 1)])
         p = whole.reshape(-1, 3)
         middle = (n // 2) * m + 2
         if normals_of(p, f)[middle, 2] < 0:

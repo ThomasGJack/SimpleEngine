@@ -198,7 +198,7 @@ fn an_npc_that_receives_a_line_says_it_with_its_face() {
         json!({ "entity": player, "dialogue": "ancien", "npc": elder }),
     )
     .unwrap();
-    let mut said = |ia: &mut Session| {
+    let said = |ia: &mut Session| {
         let world = &mut ia.engine.world;
         let mut all = world.query::<(&se_character::LipSync, &se_character::Expression)>();
         let (lip, face) = all.single(world).unwrap();

@@ -19,8 +19,10 @@ fn main() -> Result<(), String> {
         .map_err(|e| format!("fréquence « {rate} » : {e}"))?;
     let raw = std::fs::read(path).map_err(|e| format!("{path} : {e}"))?;
     let samples: Vec<f32> = raw
-        .chunks_exact(2)
-        .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
         .collect();
     let found = align(&read_aloud(text, language, 1.0).said, &samples, rate)?;
     println!("confiance {:.2}", found.confidence);
