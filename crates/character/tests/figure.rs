@@ -251,3 +251,18 @@ fn lod_meches_et_peau() {
     assert!(m.chunks(4).any(|p| p[2] > 0), "taches de rousseur");
     assert!(m.chunks(4).any(|p| p[1] > 100), "rides");
 }
+
+#[test]
+fn dark_skin_comes_with_dark_hair_and_eyes_unless_told() {
+    let catalog = catalog();
+    let green = |hex: &str| u8::from_str_radix(&hex[3..5], 16).unwrap();
+    for seed in 0..40 {
+        let (f, _) = Figure::from_description("femme noire de 30 ans", seed, &catalog);
+        assert!(green(&f.hair.couleur) < 60, "{f:?}");
+        assert!(green(&f.eyes.iris) < 75, "{f:?}");
+    }
+    let told = "femme noire de 30 ans, cheveux blonds, yeux verts";
+    let (f, _) = Figure::from_description(told, 1, &catalog);
+    assert!(green(&f.hair.couleur) > 120, "{}", f.hair.couleur);
+    assert!(green(&f.eyes.iris) > 90, "{}", f.eyes.iris);
+}

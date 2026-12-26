@@ -342,15 +342,18 @@ fn living_free_path(alpha: vec3<f32>) -> vec3<f32> {
 // Ce qu'une peau courbée rend de plus qu'une peau plate (`bend` : 1/m, positif sur une bosse) :
 // la lumière y ressort plus vite. Ajusté sur des marches au hasard dans des boules et autour d'elles.
 fn living_bent(bend: f32, spread: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
-    let x = clamp(bend * spread, vec3<f32>(-0.3), vec3<f32>(0.3));
-    return 1.0 + 1.35 * (1.0 - albedo) * x * (1.0 + x);
+    let x = clamp(bend * spread, vec3<f32>(-0.3), vec3<f32>(0.36));
+    let hollow = 1.35 * (1.0 - albedo) * (1.0 + x);
+    // Une peau foncée absorbe ce qui voyage : ressortir plus tôt lui profite bien plus.
+    let bump = 1.453 * (1.0 - albedo) + x * (0.56 / max(albedo, vec3<f32>(0.04)) - 1.0);
+    return 1.0 + x * select(bump, hollow, x < vec3<f32>(0.0));
 }
 
 // Part de la lumière reçue au dos d'une lame d'épaisseur `depth` (m) qui ressort devant.
 fn living_through(depth: f32, spread: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
     let q = living_free_path(living_single_albedo(albedo));
     let t = min(depth / spread, vec3<f32>(30.0));
-    return sinh(1.3333333 * q) / sinh(t + 1.4208 * q);
+    return sinh(1.3333333 * q) / sinh(t + 1.4208 * q) * exp(-0.36 * t * exp(-albedo / 0.095));
 }
 
 // --- Cheveu ----------------------------------------------------------------------------------
@@ -395,7 +398,8 @@ struct Fiber {
     around: f32,
 };
 
-fn living_fiber() -> Fiber {
+// `dark` : 0 pour les cheveux, 0,5 pour les sourcils, 1 pour les cils, chargés de plus de pigment.
+fn living_fiber(dark: f32) -> Fiber {
     let a = living_row(10u);
     let b = living_row(11u);
     let r = b.y;
@@ -403,7 +407,7 @@ fn living_fiber() -> Fiber {
     let r4 = r2 * r2;
     let r8 = r4 * r4;
     let r22 = r8 * r8 * r4 * r2;
-    return Fiber(a.rgb, a.w, b.x, 0.62665707 * (0.265 * r + 1.194 * r2 + 5.372 * r22));
+    return Fiber(a.rgb * (1.0 + 3.0 * dark), a.w, b.x, 0.62665707 * (0.265 * r + 1.194 * r2 + 5.372 * r22));
 }
 
 // Part de chaque chemin (R, TT, TRT, suite) pour une fibre touchée à `h` de son axe.

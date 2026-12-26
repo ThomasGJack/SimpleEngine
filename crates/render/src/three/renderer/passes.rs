@@ -831,7 +831,7 @@ impl Renderer3d {
                 && mesh.skin.is_none()
                 && mesh.morph.is_none()
         };
-        let (Some(targets), Some([pipeline, cut])) = (
+        let (Some(targets), Some(pipelines)) = (
             self.post.targets.as_ref(),
             for_samples(&self.depth_pipelines, msaa),
         ) else {
@@ -852,11 +852,13 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(pipeline);
+        let [plain, ..] = pipelines;
+        pass.set_pipeline(plain);
         pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
-        let mut cutting = false;
+        // Pipeline en place : 0 plein, 1 découpé, 2 mèches.
+        let mut current = 0;
         for (index, g) in groups.iter().enumerate() {
             // Un shader de matériau peut jeter des pixels.
             if g.transparent || !g.opaque || g.shader.is_some() {
@@ -872,19 +874,36 @@ impl Renderer3d {
                     && !g.layers_and_style
                     && mesh.skin.is_none()
                     && mesh.morph.is_none();
-                let holed = mesh
+                // Peau ou mèches portées par des os, sans expression : même sommet que la scène.
+                let bones = mesh
+                    .skin
+                    .as_ref()
+                    .filter(|_| mesh.living && !g.layers_and_style && mesh.morph.is_none());
+                let kind = if holes {
+                    1
+                } else if bones.is_some() {
+                    2
+                } else {
+                    0
+                };
+                let own = mesh
                     .detail
                     .as_ref()
-                    .filter(|_| holes)
+                    .filter(|_| kind > 0)
                     .zip(model.materials.get(mesh.material));
-                if holed.is_some() || hides(g, mesh) {
-                    if cutting != holed.is_some() {
-                        cutting = holed.is_some();
-                        pass.set_pipeline(if cutting { cut } else { pipeline });
+                if own.is_some() || (kind == 0 && hides(g, mesh)) {
+                    if current != kind {
+                        current = kind;
+                        if let Some(pipeline) = pipelines.get(kind) {
+                            pass.set_pipeline(pipeline);
+                        }
                     }
-                    if let Some((detail, material)) = holed {
+                    if let Some((detail, material)) = own {
                         pass.set_bind_group(1, material, &[]);
                         pass.set_vertex_buffer(3, detail.slice(..));
+                    }
+                    if let Some(skin) = bones {
+                        pass.set_vertex_buffer(2, skin.slice(..));
                     }
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);

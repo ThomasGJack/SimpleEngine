@@ -336,6 +336,8 @@ struct Point {
     // Fibre : direction, place en travers (−1 à 1).
     fiber: vec3<f32>,
     across: f32,
+    // Pigment en plus d'un sourcil ou d'un cil (`living_fiber`).
+    dark: f32,
     position: vec3<f32>,
     // Normale géométrique et normale lissée, du côté du rayon.
     geometric: vec3<f32>,

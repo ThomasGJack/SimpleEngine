@@ -69,7 +69,7 @@ fn a_sentence_becomes_a_portrait_compared_with_the_reference() {
         )
         .unwrap();
     let id = table(&made)["id"].clone();
-    let width = asked("SE_PORTRAIT_SIZE", 96);
+    let width = asked("SE_PORTRAIT_SIZE", 160);
     let shot = ia.call(
         "character_portrait",
         json!({

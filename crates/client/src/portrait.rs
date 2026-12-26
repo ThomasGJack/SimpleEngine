@@ -10,7 +10,8 @@ use glam::{Mat4, Vec3};
 use se_character::{Character, Figure, Portrait, PortraitAsk, PortraitZone};
 use se_render::{
     Camera3d, CompareSettings, Frame3d, HairModel, HdrImage, ImageData, LivingLook, ModelData,
-    ModelInstance, Nature, OffscreenRenderer, PathTraceSettings, PointLight, Tonemap,
+    ModelInstance, Nature, OffscreenRenderer, PathTraceSettings, PointLight, PostSettings, Quality,
+    Tonemap,
 };
 
 use crate::character_view::{CharacterSlot, push_character, resolve_characters};
@@ -18,8 +19,8 @@ use crate::people_view::pupil;
 
 /// Images du temps réel rassemblées avant de garder la dernière.
 const SETTLE: u32 = 12;
-/// Côté des carreaux comparés (pixels).
-const BLOCK: u32 = 8;
+/// Carreaux comparés dans la hauteur de l'image : 9 mm de visage chacun, quelle que soit la taille.
+const BLOCKS: u32 = 30;
 
 /// Zones nommées : place sur la tête du catalogue (m), œil droit du personnage en −x.
 const ZONES: [(&str, [f32; 3]); 8] = [
@@ -225,7 +226,10 @@ impl PortraitStudio {
             look.pupil = pupil(seen, sitter.age, sitter.pupil) * 0.5;
         }
         frame.living = &sitter.looks;
-        frame.post.anti_aliasing = se_render::AntiAliasing::Taa;
+        // Un portrait se juge en haute qualité : la moyenne simplifie la lumière à l'ombre.
+        frame.post = PostSettings::preset(Quality::High);
+        // Tête entière, comme dans la référence : une image fixe n'a pas à s'alléger.
+        frame.post.culling.lod_error_px = 0.0;
         if ask.samples == 0 {
             let shown = settled(&mut renderer, &mut frame)?;
             return Ok(Portrait {
@@ -325,6 +329,11 @@ struct View {
 type Pixel<'a> = &'a dyn Fn(u32, u32) -> [f32; 3];
 
 impl View {
+    /// Côté des carreaux comparés (pixels).
+    fn block(&self) -> u32 {
+        (self.size.1 / BLOCKS).max(4)
+    }
+
     /// Pixel où se voit une peau en `at` tournée vers `normal` ; `None` : cachée ou hors champ.
     fn pixel(&self, at: Vec3, normal: Vec3) -> Option<(u32, u32)> {
         if (self.eye - at)
@@ -369,6 +378,17 @@ impl View {
         before * 20 > side * side
     }
 
+    /// Le bord de la silhouette passe dans ce carré : dix à quarante fois plus clair que la peau à
+    /// contre-jour, le fond y compterait plus qu'elle. Le fond uni est celui du coin de l'image.
+    fn touches_sky(&self, truth: Pixel<'_>, x: u32, y: u32) -> bool {
+        let sky = truth(0, 0);
+        let same = |p: [f32; 3]| (0..3).all(|c| (p[c] - sky[c]).abs() <= 0.005 * sky[c]);
+        let half = self.block() / 2 + 1;
+        (y.saturating_sub(half)..(y + half).min(self.size.1)).any(|j| {
+            (x.saturating_sub(half)..(x + half).min(self.size.0)).any(|i| same(truth(i, j)))
+        })
+    }
+
     /// Lumière moyenne d'un carré de côté `side` autour de (`x`, `y`).
     fn mean(&self, of: Pixel<'_>, x: u32, y: u32, side: u32) -> [f32; 3] {
         let half = side / 2;
@@ -392,6 +412,7 @@ impl View {
     ) -> (Vec<PortraitZone>, Option<f32>) {
         let sum = |c: [f32; 3]| c[0] + c[1] + c[2];
         let side = (self.size.1 / 25).max(4);
+        let block = self.block();
         let zones = (ZONES.iter())
             .filter_map(|(name, place)| {
                 let far = |p: &Vec3| p.distance_squared(Vec3::from(*place));
@@ -419,16 +440,19 @@ impl View {
         let mut blocks: Vec<(u32, u32)> = face
             .filter_map(|(_, at, normal)| {
                 let pixel = self.pixel(*at, *normal)?;
-                (!self.covered(hair, *at, pixel, BLOCK)).then_some(pixel)
+                (!self.covered(hair, *at, pixel, block)).then_some(pixel)
             })
-            .map(|(x, y)| (x / BLOCK, y / BLOCK))
+            .map(|(x, y)| (x / block, y / block))
             .collect();
         blocks.sort_unstable();
         blocks.dedup();
         let (mut off, mut all) = (0.0, 0.0);
         for (x, y) in blocks {
-            let (x, y) = (x * BLOCK + BLOCK / 2, y * BLOCK + BLOCK / 2);
-            let (a, b) = (self.mean(real, x, y, BLOCK), self.mean(truth, x, y, BLOCK));
+            let (x, y) = (x * block + block / 2, y * block + block / 2);
+            if self.touches_sky(truth, x, y) {
+                continue;
+            }
+            let (a, b) = (self.mean(real, x, y, block), self.mean(truth, x, y, block));
             off += (sum(a) - sum(b)).abs();
             all += sum(b);
         }

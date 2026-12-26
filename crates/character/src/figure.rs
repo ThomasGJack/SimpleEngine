@@ -120,13 +120,15 @@ const SKIN_TONES: [&str; 10] = [
     "#f7dccb", "#efc8ae", "#e0b08f", "#d09a74", "#bb8158", "#a06a45", "#855434", "#6a4029",
     "#4f2e1d", "#3a2115",
 ];
+/// Clarté moyenne (0 à 255) sous laquelle une peau est foncée.
+const DARK_SKIN: f32 = 125.0;
 const HAIR_COLORS: [(&str, &str); 9] = [
     ("noir", "#17110d"),
     ("brun", "#3d2617"),
     ("chatain", "#6b4529"),
     ("blond", "#c9a35f"),
     ("platine", "#e6d8b0"),
-    ("roux", "#9a3d1d"),
+    ("roux", "#a4552f"),
     ("gris", "#8f8c88"),
     ("blanc", "#e4e1dc"),
     ("bleu", "#3a55a8"),
@@ -278,6 +280,25 @@ fn subject_of(w: &str) -> Option<&'static str> {
         return Some("cheveux");
     }
     SUBJECTS.into_iter().find(|s| *s == w)
+}
+
+/// Mot qui désigne une personne.
+fn is_person(w: &str) -> bool {
+    matches!(
+        w,
+        "homme"
+            | "femme"
+            | "garcon"
+            | "fille"
+            | "monsieur"
+            | "madame"
+            | "dame"
+            | "enfant"
+            | "ado"
+            | "adolescent"
+            | "adulte"
+            | "personne"
+    )
 }
 
 fn no_beard() -> String {
@@ -683,6 +704,7 @@ impl Figure {
         }
         let mut rng = Rng::new(seed ^ 0xde5c);
         let drawn_tone = fig.skin.teinte.clone();
+        let drawn_colors = (fig.hair.couleur.clone(), fig.eyes.iris.clone());
         let mut red = false;
         let mut ctx: &'static str = "";
         let mut i = 0;
@@ -712,6 +734,17 @@ impl Figure {
             {
                 ctx = subject;
             }
+            // « femme noire », « homme blanc » : la couleur dite d'une personne est celle de sa peau.
+            let person = i > 0 && is_person(&base(&words[i - 1]));
+            if person && matches!(b.as_str(), "noir" | "blanc") {
+                let mut skin = "peau";
+                let word = if b == "blanc" { "clair" } else { "noir" };
+                if let Some(effect) = fig.apply_word(word, &next, &mut skin, &mut rng, catalog) {
+                    report.understood.push(format!("{w} : {effect}"));
+                }
+                i += 1;
+                continue;
+            }
             red |= matches!(b.as_str(), "roux" | "rousseur");
             if let Some(effect) = fig.apply_word(&b, &next, &mut ctx, &mut rng, catalog) {
                 report.understood.push(format!("{w} : {effect}"));
@@ -723,6 +756,18 @@ impl Figure {
         // Cheveux roux et taches de rousseur vont avec une peau claire, sauf si la phrase dit la peau.
         if red && fig.skin.teinte == drawn_tone {
             fig.skin.teinte = shade(SKIN_TONES[rng_index(&mut rng, 0, 2)], &mut rng, 0.03);
+        }
+        // Une peau foncée ou des traits d'Asie vont avec des cheveux et des yeux sombres, sauf si la
+        // phrase les dit autrement. Passé soixante ans, les cheveux gris du tirage restent.
+        let dark = tone_luma(&fig.skin.teinte) < DARK_SKIN;
+        if dark || fig.face.origines.contains_key("asiatique") {
+            if fig.hair.couleur == drawn_colors.0 && fig.age <= 60 {
+                fig.hair.couleur = shade(HAIR_COLORS[rng_index(&mut rng, 0, 2)].1, &mut rng, 0.08);
+            }
+            if fig.eyes.iris == drawn_colors.1 {
+                let (_, brown) = EYE_COLORS[[0, 5][rng_index(&mut rng, 0, 2)]];
+                fig.eyes.iris = shade(brown, &mut rng, 0.08);
+            }
         }
         (fig, report)
     }
@@ -1693,4 +1738,13 @@ fn capitalize(w: &str) -> String {
     c.next()
         .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
         .unwrap_or_default()
+}
+
+/// Clarté moyenne d'une couleur `#rrggbb` (0 à 255).
+fn tone_luma(hex: &str) -> f32 {
+    let part = |i: usize| {
+        let digits = hex.get(i..i + 2).unwrap_or("80");
+        f32::from(u8::from_str_radix(digits, 16).unwrap_or(128))
+    };
+    0.3 * part(1) + 0.59 * part(3) + 0.11 * part(5)
 }

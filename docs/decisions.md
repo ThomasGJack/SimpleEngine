@@ -3270,9 +3270,15 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Finesse des mèches | Trois niveaux, à 3 et 10 m ; au loin, les chevelures semblables sont partagées | Le volume et la couleur restent les mêmes : le passage ne se voit pas |
 | Pendant que les mèches poussent | La pièce « cheveux » du catalogue reste à l'écran | Personne n'attend et personne n'apparaît chauve |
 | Pupille | Watson et Yellott, sur la lumière que reçoit le visage, sans attendre la carte graphique ; mise à jour à moins de 10 m | Au loin, elle ne se voit pas |
+| Points des mèches | Courbe lisse par les points tracés, réduite aux endroits où la mèche tourne | Des segments égaux cassaient les boucles et gaspillaient des triangles sur les parties droites |
+| Profondeur des mèches d'abord | Dessinées une première fois sans lumière, puis éclairées là où elles se voient | Même image ; des dizaines de mèches se recouvrent dans chaque pixel |
+| Longueur près de la mâchoire | La forme simplifiée de la tête est corrigée à la racine de chaque mèche | Une barbe de 6 mm était étirée jusqu'à 3 cm |
+| Sourcils et cils | Même teinte que les cheveux, avec plus de pigment | Des cils blonds comme les cheveux donnaient un regard sans contour |
+| Qualité du portrait comparé | Haute, tête entière, carreaux d'un trentième de la hauteur ; ceux que touche le fond uni sont écartés | La qualité moyenne simplifie la lumière à l'ombre ; à contre-jour, un bord de ciel pèse plus que la peau |
+| « Femme noire », « homme blanc » | La couleur dite juste après une personne est celle de sa peau ; cheveux et yeux non dits suivent une peau foncée | La phrase donnait une peau tirée au sort |
 | « Sans chapeau », « sans barbe » | Retirés après le tirage au sort | La phrase a toujours le dernier mot |
 | Réseau | Protocole 34 (31 : phase 183, 32 : phase 189, 33 : phase 176) | Un client d'avant n'a pas les nouvelles pièces |
 
 **Mesuré.** Écart moyen entre le jeu et l'image de référence, par blocs de 10 pixels, sur un visage clair, moyen et foncé : soleil 2,5, 2,5 et 3,5 % ; ombre 3,1, 3,2 et 3,9 % ; lampe 4,2, 3,9 et 4,9 % ; contre-jour 3,4, 3,7 et 4,9 %. Toutes les lignes sont dans `88_visage.seref`.
 
-**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.
+**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant, et des vêtements laissent voir la peau aux épaules.

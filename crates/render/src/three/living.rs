@@ -1,5 +1,8 @@
 //! Phase 193 : aspect d'une peau, d'un œil ou d'une chevelure, tel que `living.wgsl` le lit.
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
 use super::material::OverrideGpu;
 
 /// Matière d'un être vivant : `extras.se_nature` de la matière glTF.
@@ -142,22 +145,46 @@ impl Default for LivingLook {
 /// Lignes lues par `living_row`.
 pub(crate) const LIVING_ROWS: usize = 12;
 /// Entrées du tampon des matériaux d'instance : l'annonce, puis les lignes.
+/// Rapports de teinte : tache de rousseur, afflux de sang.
+type Pigments = ([f32; 3], [f32; 3]);
+
 const ENTRIES: usize = 3;
 const _: () = assert!((ENTRIES - 1) * std::mem::size_of::<OverrideGpu>() >= LIVING_ROWS * 16);
+
+/// Ce que devient la teinte `tint` sous une tache de rousseur, et quand le sang afflue.
+///
+/// Retrouver la mélanine et le sang d'une teinte essaie des centaines de mélanges (2,6 ms) : le
+/// résultat est gardé, sinon chaque personnage le paierait à chaque image.
+fn pigments(tint: [f32; 3]) -> Pigments {
+    use se_living::skin::{composition, tone};
+    static KNOWN: Mutex<BTreeMap<[u32; 3], Pigments>> = Mutex::new(BTreeMap::new());
+    let key = tint.map(f32::to_bits);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(found) = known.get(&key) {
+        return *found;
+    }
+    let (melanin, blood) = composition(tint);
+    let own = tone(melanin, blood);
+    let ratio =
+        |other: [f32; 3]| std::array::from_fn(|c| (other[c] / own[c].max(1e-4)).clamp(0.02, 1.0));
+    let found = (
+        ratio(tone((melanin * 2.2 + 0.05).min(0.5), blood)),
+        ratio(tone(melanin, (blood * 2.0 + 0.02).min(0.12))),
+    );
+    // Une teinte qui change sans cesse (curseur, coup de soleil) ne remplit pas la mémoire.
+    if known.len() >= 4096 {
+        known.clear();
+    }
+    known.insert(key, found);
+    found
+}
 
 impl LivingLook {
     /// Peau de teinte `tint` : les taches de rousseur et la rougeur prennent les couleurs qu'auraient
     /// plus de mélanine et plus de sang dans cette peau.
     #[must_use]
     pub fn with_skin(mut self, tint: [f32; 3]) -> Self {
-        use se_living::skin::{composition, tone};
-        let (melanin, blood) = composition(tint);
-        let own = tone(melanin, blood);
-        let ratio = |other: [f32; 3]| {
-            std::array::from_fn(|c| (other[c] / own[c].max(1e-4)).clamp(0.02, 1.0))
-        };
-        self.freckle = ratio(tone((melanin * 2.2 + 0.05).min(0.5), blood));
-        self.flush = ratio(tone(melanin, (blood * 2.0 + 0.02).min(0.12)));
+        (self.freckle, self.flush) = pigments(tint);
         self
     }
 

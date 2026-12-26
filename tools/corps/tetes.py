@@ -13,7 +13,8 @@ Ce que lit le rendu (`living.wgsl`) :
 - peau : TEXCOORD_0 = (lèvres, sang), TEXCOORD_1 = (paupières, racines des cheveux ou de la barbe
   si négatif) ;
 - œil : TEXCOORD_0 = position sur l'œil, en rayons, vue de face ; TEXCOORD_1 = (1 à gauche, part du ciel vue entre les paupières) ;
-- poils : TEXCOORD_0 = (place en travers de −1 à 1, place le long de 0 à 1), tangente = la fibre.
+- poils : TEXCOORD_0 = (place en travers de −1 à 1, place le long de 0 à 1), tangente = la fibre,
+  TEXCOORD_1 = (hasard, plus foncé que les cheveux : 0,5 aux sourcils, 1 aux cils).
 
 Dépendance : numpy.
 """
@@ -305,12 +306,18 @@ def head(src, shape):
     # Racines : crâne, sans le visage, les oreilles ni la nuque.
     x, y, z = center[:, 0], center[:, 1], front
     line = 0.062 - 0.35 * np.maximum(np.abs(x) - 0.045, 0)
-    line = line * (1 - smooth(-z, 0.04, 0.07)) - 0.062 * smooth(-z, 0.115, 0.15)
+    line = line * (1 - smooth(-z, 0.022, 0.062)) - 0.062 * smooth(-z, 0.115, 0.15)
     scalp = smooth(y - line, 0.0, 0.012) * smooth(np.hypot((points[:, 1] - 1.641) / 0.036, (points[:, 2] + 0.012) / 0.024), 1.0, 1.25)
     chin = EYE + np.array([0, -0.115, 0])
-    beard = smooth(-(y + 0.055 + 0.42 * np.maximum(0.07 - np.abs(x), 0) * (np.abs(x) > 0.03)), 0.0, 0.012)
-    beard *= smooth(points[:, 1], chin[1] - 0.035, chin[1] - 0.01) * (z > -0.085)
-    beard *= (1 - np.clip(lips, 0, 1)) * (1 - np.clip(ears * 2, 0, 1))
+    # Barbe : moustache sous le nez, joue dégagée, puis montée devant l'oreille jusqu'aux tempes.
+    cheek = -0.050 - 0.022 * smooth(np.abs(x), 0.024, 0.044) + 0.095 * smooth(-z, 0.026, 0.070)
+    beard = smooth(cheek - y, 0.0, 0.014) * (z > -0.092)
+    # En bas, elle suit la mâchoire.
+    jaw = chin[1] - 0.030 + 0.055 * smooth(-z, 0.030, 0.090)
+    beard *= smooth(points[:, 1], jaw, jaw + 0.022)
+    beard *= 1 - np.clip(lips, 0, 1)
+    # Devant l'oreille et sous le lobe, jamais dessus.
+    beard *= smooth(points[:, 2], 0.028, 0.035) + (1 - smooth(points[:, 1], 1.606, 1.612))
     roots = np.where(scalp > 0.01, scalp, -np.clip(beard, 0, 1))
     masks = np.stack([lips, blood, lids, roots], 1)
     # Les yeux gardent leur hauteur : grandir ou vieillir ne déplace pas la tête.
@@ -354,8 +361,9 @@ def merge(a, b):
     return out
 
 
-def ribbons(roots, follow, skin, steps, width):
-    """Poils en rubans : `steps` = points de chaque poil (n, k, 3), `follow` = sommet suivi."""
+def ribbons(roots, follow, skin, steps, width, dark):
+    """Poils en rubans : `steps` = points de chaque poil (n, k, 3), `follow` = sommet suivi,
+    `dark` = plus foncés que les cheveux (0,5 : sourcils, 1 : cils)."""
     n, k, _ = steps.shape
     along = np.gradient(steps, axis=1)
     along /= np.maximum(np.linalg.norm(along, axis=2, keepdims=True), 1e-12)
@@ -368,7 +376,7 @@ def ribbons(roots, follow, skin, steps, width):
     points = np.stack([steps - across * half, steps + across * half], 2).reshape(-1, 3)
     double = lambda a: np.repeat(a[:, :, None], 2, 2).reshape(-1, a.shape[-1])  # noqa: E731
     uv0 = np.stack([np.tile([-1.0, 1.0], n * k), np.repeat(np.tile(v.ravel(), n), 2)], 1)
-    uv1 = np.stack([np.repeat(roots["random"], 2 * k), np.zeros(2 * n * k)], 1)
+    uv1 = np.stack([np.repeat(roots["random"], 2 * k), np.full(2 * n * k, dark)], 1)
     a = (np.arange(n)[:, None] * k + np.arange(k - 1)).ravel() * 2
     faces = np.concatenate([np.stack([a, a + 1, a + 3], 1), np.stack([a, a + 3, a + 2], 1)])
     each = np.repeat(follow, 2 * k)
@@ -392,11 +400,11 @@ def brows_and_lashes(src, skin, points, eyes, rng):
     for eye, side in zip(eyes, "lr"):
         sign = 1 if eye[0] > 0 else -1
         # Sourcil : bande au-dessus de l'œil, plus dense près du nez.
-        n = 260
-        t = rng.random(n) ** 1.15
+        n = 420
+        t = rng.random(n) ** 1.1
         x = sign * (np.abs(eye[0]) - 0.0235 + 0.052 * t)
         y = eye[1] + 0.0215 + 0.0075 * np.sin(np.pi * np.minimum(t * 0.8 + 0.05, 1)) - 0.004 * t
-        y = y + (rng.random(n) - 0.5) * 0.0085 * (1 - 0.65 * t)
+        y = y + (rng.random(n) - 0.5) * 0.0075 * (1 - 0.7 * t)
         target = np.stack([x, y], 1)
         ahead = np.nonzero((normal[:, 2] > 0.05) & (p[:, 2] > 0.04))[0]
         d = np.linalg.norm(p[ahead][None, :, :2] - target[:, None], axis=2)
@@ -406,15 +414,15 @@ def brows_and_lashes(src, skin, points, eyes, rng):
         root = np.concatenate([target, (p[ahead[close], 2] * w).sum(1)[:, None]], 1)
         out = (normal[ahead[close]] * w[..., None]).sum(1)
         out /= np.linalg.norm(out, axis=1, keepdims=True)
-        up = 1.0 - 1.15 * t + (rng.random(n) - 0.5) * 0.5
+        up = 0.75 - 1.0 * t + (rng.random(n) - 0.5) * 0.3
         way = np.stack([sign * np.ones(n), up, np.zeros(n)], 1)
         way -= out * (way * out).sum(1, keepdims=True)
         way /= np.linalg.norm(way, axis=1, keepdims=True)
-        length = (0.0085 + 0.003 * rng.random(n))[:, None, None]
+        length = (0.0062 + 0.0028 * rng.random(n))[:, None, None]
         v = np.linspace(0, 1, 4)[None, :, None]
-        steps = root[:, None] + way[:, None] * length * v + out[:, None] * length * (0.05 + 0.32 * v - 0.3 * v**2)
+        steps = root[:, None] + way[:, None] * length * v + out[:, None] * length * (0.03 + 0.24 * v - 0.23 * v**2)
         roots = {"out": out, "random": rng.random(n)}
-        parts.append(ribbons(roots, ahead[close[:, 0]], skin, steps, 0.00035))
+        parts.append(ribbons(roots, ahead[close[:, 0]], skin, steps, 0.00026, 0.5))
         # Cils : le long des bandes de la source.
         for row, (count, long, lift) in {"1": (70, 0.0062, -0.35), "2": (120, 0.0095, 0.75)}.items():
             ids = np.array(sorted({c[0] for f in src.groups[f"helper-{side}-eyelashes-{row}"] for c in f}))
@@ -434,7 +442,7 @@ def brows_and_lashes(src, skin, points, eyes, rng):
                 out[:, None] * v * 0.85 + up[None, None] * abs(lift) * v**2)
             follow = np.argmin(np.linalg.norm(p[None] - root[:, None], axis=2), axis=1)
             across = np.tile([0.0, np.sign(lift), 0.35], (count, 1))
-            parts.append(ribbons({"out": across, "random": rng.random(count)}, follow, skin, steps, 0.00022))
+            parts.append(ribbons({"out": across, "random": rng.random(count)}, follow, skin, steps, 0.00022, 1.0))
     return join(parts)
 
 

@@ -14,13 +14,12 @@ use super::maps::{DetailVertex, MaterialMaps};
 use super::model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 use super::simplify::LodLevel;
 
-/// Niveaux suivants : une mèche gardée sur tant, largeur multipliée, points gardés.
-const LEVELS: [(usize, f32, f32); 4] = [
-    (3, 2.3, 0.7),
-    (10, 6.0, 0.5),
-    (36, 17.0, 0.35),
-    (110, 40.0, 0.25),
-];
+/// Niveaux suivants : une mèche gardée sur tant, largeur multipliée.
+const LEVELS: [(usize, f32); 4] = [(3, 2.3), (10, 6.0), (36, 17.0), (110, 40.0)];
+/// Écart entre un ruban et sa courbe, en largeur de ruban : invisible à la distance où il sert.
+const BEND: f32 = 0.8;
+/// Morceaux de courbe entre deux points d'une mèche.
+const SMOOTH: usize = 4;
 /// Un niveau sert dès que ses rubans font moins de tant de pixels, au seuil ordinaire : plus
 /// fins qu'un pixel, ils scintilleraient.
 const THIN: f32 = 1.7;
@@ -55,18 +54,17 @@ impl HairModel {
         }
         let mut levels: Vec<LodLevel> = LEVELS[usize::from(tier.clamp(1, 2)) - 1..]
             .iter()
-            .map(|(every, wide, points)| LodLevel {
+            .map(|(every, wide)| LodLevel {
                 meshes: vec![ribbons(
                     &strands[..strands.len().div_ceil(*every)],
                     STRAND_WIDTH * wide,
-                    *points,
                     soft,
                 )],
                 error: STRAND_WIDTH * wide / THIN,
             })
             .collect();
         let first = if tier == 0 {
-            ribbons(strands, STRAND_WIDTH, 1.0, soft)
+            ribbons(strands, STRAND_WIDTH, soft)
         } else {
             levels.remove(0).meshes.pop()?
         };
@@ -151,28 +149,76 @@ fn loose(root: Vec3, p: Vec3) -> f32 {
     free * low
 }
 
-fn ribbons(strands: &[Strand], width: f32, part: f32, soft: bool) -> MeshData {
-    let full = strands.first().map_or(2, |s| s.points.len());
-    let count = ((full as f32 * part).round() as usize).clamp(3.min(full), full);
+/// Courbe lisse qui passe par les points d'une mèche, réduite aux points où elle tourne : `out`
+/// reçoit chaque point gardé et son rang (0 à 1).
+fn curve(points: &[Vec3], tolerance: f32, fine: &mut Vec<Vec3>, out: &mut Vec<(Vec3, f32)>) {
+    fine.clear();
+    out.clear();
+    let last = points.len() - 1;
+    for k in 0..last {
+        let (a, b) = (points[k], points[k + 1]);
+        let before = if k > 0 { points[k - 1] } else { a * 2.0 - b };
+        let after = points.get(k + 2).copied().unwrap_or(b * 2.0 - a);
+        // Catmull-Rom centripète : pas de boucle quand les points sont inégalement serrés.
+        let gap = |p: Vec3, q: Vec3| p.distance(q).sqrt().max(1e-4);
+        let (d0, d1, d2) = (gap(before, a), gap(a, b), gap(b, after));
+        let m1 = b - a + ((a - before) / d0 - (b - before) / (d0 + d1)) * d1;
+        let m2 = b - a + ((after - b) / d2 - (after - a) / (d1 + d2)) * d1;
+        for i in 0..SMOOTH {
+            let t = i as f32 / SMOOTH as f32;
+            let (t2, t3) = (t * t, t * t * t);
+            fine.push(
+                a * (2.0 * t3 - 3.0 * t2 + 1.0)
+                    + m1 * (t3 - 2.0 * t2 + t)
+                    + b * (3.0 * t2 - 2.0 * t3)
+                    + m2 * (t3 - t2),
+            );
+        }
+    }
+    fine.push(points[last]);
+    let count = fine.len() - 1;
+    let rank = |i: usize| i as f32 / count as f32;
+    out.push((fine[0], 0.0));
+    let mut from = 0;
+    while from < count {
+        // Le segment le plus long dont tous les points sautés restent à moins de `tolerance`.
+        let mut to = from + 1;
+        while to < count {
+            let (a, b) = (fine[from], fine[to + 1]);
+            let along = (b - a).normalize_or_zero();
+            let far = fine[from + 1..=to].iter().any(|p| {
+                let d = *p - a;
+                (d - along * d.dot(along)).length_squared() > tolerance * tolerance
+            });
+            if far {
+                break;
+            }
+            to += 1;
+        }
+        out.push((fine[to], rank(to)));
+        from = to;
+    }
+}
+
+fn ribbons(strands: &[Strand], width: f32, soft: bool) -> MeshData {
     let mut mesh = MeshData {
         name: "mèches".to_owned(),
-        vertices: Vec::with_capacity(strands.len() * count * 2),
-        indices: Vec::with_capacity(strands.len() * (count - 1) * 6),
+        vertices: Vec::new(),
+        indices: Vec::new(),
         material: 0,
         skin: Vec::new(),
         morph_targets: Vec::new(),
-        detail: Vec::with_capacity(strands.len() * count * 2),
+        detail: Vec::new(),
     };
-    for strand in strands {
-        let last = strand.points.len() - 1;
-        let at = |k: usize| strand.points[k * last / (count - 1)];
+    let (mut fine, mut path) = (Vec::new(), Vec::new());
+    for strand in strands.iter().filter(|s| s.points.len() > 1) {
+        curve(&strand.points, width * BEND, &mut fine, &mut path);
         // Chaque mèche tourne un peu sur elle-même : vue de côté, elle garde une largeur.
         let twist = (strand.random - 0.5) * 1.6;
         let first = mesh.vertices.len() as u32;
-        for k in 0..count {
-            let p = at(k);
-            let along =
-                (at((k + 1).min(count - 1)) - at(k.saturating_sub(1))).normalize_or(Vec3::Y);
+        for (k, (p, rank)) in path.iter().copied().enumerate() {
+            let next = path.get(k + 1).map_or(p, |n| n.0);
+            let along = (next - path[k.saturating_sub(1)].0).normalize_or(Vec3::Y);
             let away = (p - se_living::strands::CENTER).normalize_or(strand.outward);
             let side = along
                 .cross(away)
@@ -180,7 +226,7 @@ fn ribbons(strands: &[Strand], width: f32, part: f32, soft: bool) -> MeshData {
             let up = side.cross(along);
             let side = side * twist.cos() + up * twist.sin();
             let normal = side.cross(along).normalize_or(away);
-            let t = spread((k * last / (count - 1)) as f32 / last as f32);
+            let t = spread(rank);
             let half = 0.5 * width * (1.0 - 0.7 * t * t);
             for across in [-1.0f32, 1.0] {
                 mesh.vertices.push(Vertex3d {

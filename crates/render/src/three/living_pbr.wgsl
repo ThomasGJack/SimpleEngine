@@ -251,20 +251,20 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
 // --- Cheveux ------------------------------------------------------------------------------------
 
 // Couleur d'une chevelure vue dans son ensemble : les reflets blancs de chaque cheveu la pâlissent.
-fn hair_pale() -> vec3<f32> {
-    let color = living_row(6u).rgb;
+// La couleur baisse comme la racine de l'absorption (`living_fiber`).
+fn hair_pale(dark: f32) -> vec3<f32> {
+    let color = pow(max(living_row(6u).rgb, vec3<f32>(1e-4)), vec3<f32>(sqrt(1.0 + 3.0 * dark)));
     return mix(color, vec3<f32>(dot(color, LUMA)), 0.3);
 }
 
 // Lumière d'une direction `l` sur la mèche, à travers les `depth` mètres de chevelure devant elle.
-fn hair_from(f: Fiber, x: vec3<f32>, y: vec3<f32>, z: vec3<f32>, h: f32, v: vec3<f32>, l: vec3<f32>, depth: f32) -> vec3<f32> {
-    let color = hair_pale();
+// `lobes` : `fiber_eval` pour `l`, le même à toutes les profondeurs.
+fn hair_from(f: Fiber, color: vec3<f32>, lobes: vec3<f32>, x: vec3<f32>, l: vec3<f32>, depth: f32) -> vec3<f32> {
     // Les mèches traversées : la lumière qui les passe prend leur couleur et s'étale.
     let crossed = max(depth, 0.0) * living_row(11u).z;
     let kept = exp(-crossed);
     let one = 0.05 + 0.92 * exp(-1.57 * f.absorption);
     let forward = max(exp(-crossed * (1.0 - one)) - kept, vec3<f32>(0.0));
-    let lobes = fiber_eval(f, x, y, z, h, v, l);
     // Lumière renvoyée de cheveu en cheveu : plus elle vient de cheveux clairs, plus elle compte.
     let sin_l = dot(l, x);
     let around = sqrt(max(1.0 - sin_l * sin_l, 0.0)) / (LIVING_PI * LIVING_PI);
@@ -280,7 +280,8 @@ fn hair_past_head(n: vec3<f32>, l: vec3<f32>, depth: f32) -> f32 {
 }
 
 fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> FragmentOut {
-    let f = living_fiber();
+    let dark = clamp(in.uv1.y, 0.0, 1.0);
+    let f = living_fiber(dark);
     let x = normalize(in.tangent.xyz);
     let h = clamp(in.uv.x, -0.98, 0.98);
     // Repère en travers : la place sur le ruban donne la place sur le cheveu, vue de l'œil.
@@ -288,14 +289,16 @@ fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Fragm
     y = normalize(select(n, y, dot(y, y) > 1e-6));
     let z = cross(x, y);
     var sum = vec3<f32>(0.0);
+    let color = hair_pale(dark);
+    let sun_lobes = fiber_eval(f, x, y, z, h, v, l);
     let t = sun_depths(in.world_pos, 0.002, in.clip.xy);
     let clouds = cloud_shadow(in.world_pos);
     if t.x >= 0.0 {
         for (var k = 0; k < 4; k++) {
-            sum += hair_from(f, x, y, z, h, v, l, t[k] - 0.0015) * 0.25 * hair_past_head(n, l, t[k]);
+            sum += hair_from(f, color, sun_lobes, x, l, t[k] - 0.0015) * 0.25 * hair_past_head(n, l, t[k]);
         }
     } else {
-        sum = hair_from(f, x, y, z, h, v, l, 0.0) * sun_shadow_over(in.world_pos, n, 0.5, in.clip.xy, mat2x3<f32>());
+        sum = hair_from(f, color, sun_lobes, x, l, 0.0) * sun_shadow_over(in.world_pos, n, 0.5, in.clip.xy, mat2x3<f32>());
     }
     let sunlight = sum * scene.light_color.rgb * clouds;
     sum = sunlight;
@@ -311,10 +314,9 @@ fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Fragm
             depth = lamp_depth(i, in.world_pos) - 0.0015;
         }
         let toward = to / sqrt(max(d2, 1e-8));
-        sum += hair_from(f, x, y, z, h, v, toward, depth) * hair_past_head(n, toward, depth) * light.color_shadow.rgb * light_falloff(d2, light.pos_range.w);
+        sum += hair_from(f, color, fiber_eval(f, x, y, z, h, v, toward), x, toward, depth) * hair_past_head(n, toward, depth) * light.color_shadow.rgb * light_falloff(d2, light.pos_range.w);
     }
     // Lumière de partout : la chevelure renvoie sa couleur, par une normale entre la tête et l'œil.
-    let color = hair_pale();
     let turned = normalize(n + y);
     let m = living_view(color, 0.046, 0.45, max(dot(turned, v), 1e-3));
     var indirect = indirect_light(in.world_pos, turned, v, m, color, 0.0, 0.45);

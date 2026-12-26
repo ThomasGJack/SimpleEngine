@@ -116,7 +116,7 @@ pub fn slab_transmission(thickness: f32, spread: f32, albedo: f32) -> f32 {
     // Tout en distances de diffusion : q est le libre parcours. 4/3 : lumière entrante en cosinus.
     let q = free_path(single_albedo(albedo));
     let t = thickness.max(0.0) / spread.max(1e-9);
-    (4.0 / 3.0 * q).sinh() / (t + 1.4208 * q).sinh()
+    (4.0 / 3.0 * q).sinh() / (t + 1.4208 * q).sinh() * (-0.36 * t * (-albedo / 0.095).exp()).exp()
 }
 
 /// Ce que devient la lumière entrée dans une lame, tiré au hasard collision par collision : part
@@ -275,8 +275,14 @@ pub fn tone(melanin: f32, blood: f32) -> [f32; 3] {
 /// un creux, elle repart dans la chair. Même loi que `living_bent` (`living.wgsl`).
 #[must_use]
 pub fn bent_gain(bend: f32, spread: f32, albedo: f32) -> f32 {
-    let x = (bend * spread).clamp(-0.3, 0.3);
-    1.0 + 1.35 * (1.0 - albedo) * x * (1.0 + x)
+    let x = (bend * spread).clamp(-0.3, 0.36);
+    let dark = 1.0 / albedo.max(0.04);
+    if x < 0.0 {
+        1.0 + 1.35 * (1.0 - albedo) * x * (1.0 + x)
+    } else {
+        // Une peau foncée absorbe ce qui voyage : ressortir plus tôt lui profite bien plus.
+        1.0 + x * (1.453 * (1.0 - albedo) + x * (0.56 * dark - 1.0))
+    }
 }
 
 /// Teinte de peau `color` (RVB linéaire) ramenée à ce qu'une vraie peau renvoie : une couleur choisie
@@ -367,12 +373,13 @@ mod tests {
 
     #[test]
     fn une_bosse_rend_plus_de_lumiere_qu_une_joue_plate() {
-        for albedo in [0.1, 0.3, 0.6] {
-            for radius in [8.0, 16.0] {
+        for albedo in [0.05, 0.1, 0.2, 0.4, 0.6] {
+            // En distances de diffusion : 3 est le bout d'un nez, 16 une joue.
+            for radius in [3.0, 4.0, 8.0, 16.0] {
                 let real = ball(albedo, radius, 400_000) / albedo;
                 let law = bent_gain(1.0 / radius, 1.0, albedo);
                 assert!(
-                    (law / real - 1.0).abs() < 0.05,
+                    (law / real - 1.0).abs() < 0.03,
                     "albédo {albedo}, rayon {radius} : {law} au lieu de {real}"
                 );
             }
@@ -434,7 +441,7 @@ mod tests {
 
     #[test]
     fn une_oreille_laisse_passer_ce_que_la_marche_laisse_passer() {
-        for albedo in [0.25, 0.5, 0.7] {
+        for albedo in [0.05, 0.1, 0.25, 0.5, 0.7] {
             for thickness in [1.0, 2.0, 4.0] {
                 let [_, through, _] = walk_slab(albedo, 1.0, thickness, 200_000, 11);
                 let law = slab_transmission(thickness, 1.0, albedo);

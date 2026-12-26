@@ -46,6 +46,7 @@ fn living_surface(p: ptr<function, Point>, index: u32, triangle: u32, bary: vec2
     var s: Living;
     switch (*p).nature {
         case LIVING_HAIR: {
+            (*p).dark = clamp(uv1.y, 0.0, 1.0);
             (*p).base = living_row(6u).rgb;
             (*p).roughness = 0.45;
             (*p).fiber = normalize(tangent);
@@ -209,7 +210,7 @@ fn skin_exit(s: ptr<function, Point>, hit: RayHit, dir: vec3<f32>) -> bool {
 
 fn enter_fiber(s: Point, v: vec3<f32>) {
     on_fiber = true;
-    fiber = living_fiber();
+    fiber = living_fiber(s.dark);
     fiber_x = s.fiber;
     fiber_h = s.across;
     let y = v - s.fiber * dot(v, s.fiber);

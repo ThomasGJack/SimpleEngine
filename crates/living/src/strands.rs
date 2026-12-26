@@ -60,11 +60,13 @@ impl Style {
         let full = match self.cut {
             Cut::Short => 60.0 + 1200.0 * l.min(0.05),
             Cut::Long => 30.0 + 2150.0 * l,
+            Cut::Curly if self.falls() => 58.0 + 1080.0 * l,
             Cut::Curly => 58.0 + 500.0 * l,
             Cut::Afro => 45.0,
             Cut::Spiky => 47.0 + 150.0 * l,
             Cut::Bun | Cut::Ponytail => 60.0 + 4000.0 * l,
-            Cut::Beard | Cut::Moustache | Cut::Goatee => 40.0 + 1000.0 * l,
+            Cut::Moustache | Cut::Goatee => 40.0 + 1000.0 * l,
+            Cut::Beard => 62.0 + 1650.0 * l,
         };
         full * (0.7 + 0.5 * self.density.clamp(0.0, 1.0))
     }
@@ -108,6 +110,8 @@ pub const CENTER: Vec3 = Vec3::new(0.0, 1.685, 0.0);
 /// Au-dessus de cette hauteur (m), un chapeau couvre les cheveux.
 pub const HAT_LINE: f32 = 1.722;
 
+/// Rayon du cou (m).
+const NECK: f32 = 0.062;
 const COLUMNS: usize = 72;
 const ROWS: usize = 40;
 
@@ -220,17 +224,37 @@ impl Skull {
     /// `p` remis à `margin` mètres au moins hors de la tête, du cou et des épaules.
     #[must_use]
     pub fn outside(&self, p: Vec3, margin: f32) -> Vec3 {
+        self.clear(p, margin, [0.0; 2])
+    }
+
+    /// De combien la forme simplifiée de la tête et du cou dépasse la vraie peau en `root`.
+    fn slack(&self, root: Vec3) -> [f32; 2] {
+        let from = root - CENTER;
+        [
+            (self.reach(from) - from.length()).max(0.0),
+            (NECK - Vec3::new(root.x, 0.0, root.z + 0.018).length()).max(0.0),
+        ]
+    }
+
+    /// [`Skull::outside`] pour une mèche née en `root` : sous la mâchoire ou près de l'oreille, la
+    /// forme simplifiée déborde de la peau et l'étirerait de plusieurs centimètres.
+    fn outside_from(&self, p: Vec3, margin: f32, root: Vec3, slack: [f32; 2]) -> Vec3 {
+        let near = 1.0 - smooth(p.distance(root), 0.015, 0.06);
+        self.clear(p, margin, slack.map(|s| s * near))
+    }
+
+    fn clear(&self, p: Vec3, margin: f32, slack: [f32; 2]) -> Vec3 {
         let mut p = p;
         let from = p - CENTER;
         let distance = from.length().max(1e-5);
-        let least = self.reach(from) + margin;
+        let least = self.reach(from) - slack[0] + margin;
         // Loin sous le menton, la tête ne compte plus : le cou est un tube.
         if distance < least && from.y > -0.16 {
             p = CENTER + from * (least / distance);
         }
         let neck = Vec3::new(p.x, 0.0, p.z + 0.018);
         if p.y < 1.60 && p.y > 1.42 {
-            let r = 0.062 + margin;
+            let r = NECK - slack[1] + margin;
             let d = neck.length().max(1e-5);
             if d < r {
                 p += neck * (r / d - 1.0);
@@ -321,10 +345,10 @@ impl Style {
             Cut::Long => (0.8, 16),
             Cut::Ponytail | Cut::Bun => (0.8, 16),
             Cut::Curly => (0.6, 22),
-            Cut::Afro => (0.75, 16),
-            Cut::Beard => (0.42, 6),
+            Cut::Afro => (0.95, 30),
+            Cut::Beard => (0.7, 6),
             Cut::Moustache => (0.09, 6),
-            Cut::Goatee => (0.14, 6),
+            Cut::Goatee => (0.2, 6),
         };
         let density = 0.55 + 0.45 * self.density.clamp(0.0, 1.0);
         ((MAX_STRANDS as f32 * count * density) as usize, points)
@@ -353,14 +377,14 @@ impl Style {
         let side = if root.x >= part { 1.0 } else { -1.0 };
         let crown = Vec3::new(0.012, CENTER.y + 0.1, -0.045);
         match self.cut {
-            Cut::Short | Cut::Curly => {
+            Cut::Short | Cut::Curly if !self.falls() => {
                 // Épi au sommet : tout s'en éloigne ; la mèche du front part de côté.
                 let away = (p - crown).normalize_or(Vec3::Z);
                 let front = smooth(root.z, 0.03, 0.085) * smooth(root.y, 1.70, 1.74);
                 let swept = Vec3::new(0.75, 0.25, 0.1);
                 (away.lerp(swept, front * 0.8), 0.5)
             }
-            Cut::Long => {
+            Cut::Long | Cut::Short | Cut::Curly => {
                 let front = smooth(p.z, -0.01, 0.06);
                 let above = smooth(p.y, 1.69, 1.765);
                 // Les tempes passent derrière l'oreille.
@@ -383,6 +407,11 @@ impl Style {
         }
     }
 
+    /// Les longueurs tombent de chaque côté d'une raie et dégagent le visage.
+    fn falls(&self) -> bool {
+        self.cut == Cut::Long || (self.cut == Cut::Curly && self.length > 0.09)
+    }
+
     /// Où les cheveux sont attachés.
     fn tie(&self) -> Vec3 {
         match self.cut {
@@ -403,13 +432,14 @@ pub fn grow(skull: &Skull, style: &Style) -> Vec<Strand> {
         -0.022
     };
     let mut roots = skull.pick(count, style, &mut dice);
-    if style.cut == Cut::Long {
+    if style.falls() {
         // Au bord de la raie, rien ne vient d'à côté couvrir le crâne : les racines y sont plus
         // serrées, sinon la raie serait large de deux doigts.
+        let near = if style.cut == Cut::Long { 0.014 } else { 0.024 };
         let close: Vec<_> = skull
             .pick(count, style, &mut dice)
             .into_iter()
-            .filter(|(root, _)| (root.x - part).abs() < 0.014 && root.y > 1.70)
+            .filter(|(root, _)| (root.x - part).abs() < near && root.y > 1.70)
             .collect();
         // Mêlées aux autres : une chevelure allégée de loin les garde en proportion.
         let every = (count / close.len().max(1)).max(2);
@@ -421,6 +451,13 @@ pub fn grow(skull: &Skull, style: &Style) -> Vec<Strand> {
         .iter()
         .map(|(root, normal)| {
             let random = dice.next();
+            // Des boucles n'ont pas de raie nette : elles partent des deux côtés, mêlées, sauf au-dessus du
+            // front, où elles dégagent le visage.
+            let part = if style.cut == Cut::Curly {
+                part + dice.range(-0.035, 0.035) * (1.0 - 0.8 * smooth(root.z, 0.03, 0.07))
+            } else {
+                part
+            };
             Strand {
                 points: lay(skull, style, (*root, *normal, part), points, &mut dice),
                 outward: *normal,
@@ -454,6 +491,7 @@ fn lay(
     let depth = dice.next();
     let (lift, weight, thick) = match style.cut {
         Cut::Short => (0.72, 0.10, 0.016),
+        Cut::Curly if style.falls() => (0.5, 0.36, 0.024),
         Cut::Curly => (0.7, 0.24, 0.026),
         Cut::Long => (0.45, 0.42, 0.013),
         Cut::Ponytail | Cut::Bun => (0.12, 0.0, 0.005),
@@ -472,6 +510,7 @@ fn lay(
     let tied = matches!(style.cut, Cut::Ponytail | Cut::Bun);
     let tie = style.tie();
     let mut held = false;
+    let slack = skull.slack(root);
     let offset = dice.vector();
     let turn = dice.next() * TAU;
     for k in 1..points {
@@ -503,7 +542,7 @@ fn lay(
                         ball + Vec3::new(ring.x, ring.y, ring.z * 0.8) * (0.034 + 0.004 * depth)
                     }
                 };
-                p = skull.outside(p, 0.002);
+                p = skull.outside_from(p, 0.002, root, slack);
                 out.push(p);
                 continue;
             }
@@ -518,9 +557,10 @@ fn lay(
         };
         dir = (dir * (1.0 - comb) + target * comb).normalize_or(dir);
         let heavy = weight * (0.35 + t) * (step / 0.012).min(2.5);
-        dir = (dir - Vec3::Y * heavy + dice.vector() * 0.045).normalize_or(dir);
+        let stray = if style.cut == Cut::Afro { 0.30 } else { 0.045 };
+        dir = (dir - Vec3::Y * heavy + dice.vector() * stray).normalize_or(dir);
         // Les cheveux longs dégagent le visage.
-        if style.cut == Cut::Long && p.z > 0.012 && p.y < 1.735 {
+        if style.falls() && p.z > 0.012 && p.y < 1.735 {
             let side = if root.x >= part { 1.0 } else { -1.0 };
             let clear = smooth(0.088 - p.x * side, 0.0, 0.03);
             dir = (dir + Vec3::new(side * 0.9, 0.0, -0.9) * clear).normalize_or(dir);
@@ -538,7 +578,7 @@ fn lay(
         } else {
             layer
         };
-        p = skull.outside(p, layer);
+        p = skull.outside_from(p, layer, root, slack);
         out.push(p);
     }
     out
@@ -550,7 +590,7 @@ fn gather(skull: &Skull, style: &Style, strands: &mut [Strand], dice: &mut Dice)
         Cut::Short => (420, 0.5),
         Cut::Curly => (300, 0.93),
         Cut::Long => (300, 0.55),
-        Cut::Afro => (1500, 0.85),
+        Cut::Afro => (1500, 0.12),
         Cut::Spiky => (260, 0.8),
         Cut::Ponytail | Cut::Bun => (260, 0.3),
         Cut::Beard => (260, 0.35),
@@ -560,14 +600,19 @@ fn gather(skull: &Skull, style: &Style, strands: &mut [Strand], dice: &mut Dice)
     if guides == 0 {
         return;
     }
+    // Dans une boule crépue, chaque cheveu boucle pour lui-même : rien ne s'aligne.
+    let loose = if style.cut == Cut::Afro { TAU } else { 0.5 };
     let leaders: Vec<(Vec<Vec3>, f32)> = strands[..guides]
         .iter()
         .map(|s| (s.points.clone(), dice.next() * TAU))
         .collect();
     let curl = style.curl.clamp(0.0, 1.0);
     // Pas et rayon de l'hélice : larges vagues, puis boucles serrées.
-    let pitch = 0.080 - 0.050 * curl * curl.sqrt();
-    let radius = 0.0015 + 0.0085 * curl;
+    let (pitch, radius) = if style.cut == Cut::Afro {
+        (0.030 - 0.012 * curl, 0.0012 + 0.0026 * curl)
+    } else {
+        (0.080 - 0.050 * curl * curl.sqrt(), 0.0015 + 0.0085 * curl)
+    };
     for (k, strand) in strands.iter_mut().enumerate() {
         let root = strand.points[0];
         let near = leaders
@@ -583,23 +628,28 @@ fn gather(skull: &Skull, style: &Style, strands: &mut [Strand], dice: &mut Dice)
         // Quelques cheveux s'échappent.
         let free = if strand.random > 0.95 { 0.25 } else { 1.0 };
         let last = (own.len() - 1).max(1) as f32;
+        // Une mèche ne rejoint sa voisine que dans la mesure de sa longueur : sinon une barbe d'un
+        // demi-centimètre s'étirerait jusqu'à la touffe d'à côté.
+        let length: f32 = own.windows(2).map(|w| w[0].distance(w[1])).sum();
+        let close = (0.45 * length / leader[0].distance(root).max(1e-4)).min(1.0);
+        let slack = skull.slack(root);
         let mut along = 0.0;
         for i in 1..own.len() {
             along += own[i].distance(own[i - 1]);
             let t = spread(i as f32 / last);
             let mut p = own[i];
             if k >= guides {
-                p = p.lerp(leader[i], pull * free * t.powf(1.3));
+                p = p.lerp(leader[i], pull * free * close * t.powf(1.3));
             }
             if curl > 0.02 {
                 let axis = (own[i] - own[i - 1]).normalize_or(Vec3::Y);
                 let across = axis.any_orthonormal_vector();
                 let other = axis.cross(across);
-                let turn = along / pitch * TAU + phase + (strand.random - 0.5) * 0.5;
+                let turn = along / pitch * TAU + phase + (strand.random - 0.5) * loose;
                 let r = radius * smooth(along, 0.0, 0.02);
                 p += (across * turn.cos() + other * turn.sin()) * r;
             }
-            strand.points[i] = skull.outside(p, 0.0008);
+            strand.points[i] = skull.outside_from(p, 0.0008, root, slack);
         }
     }
 }
@@ -701,6 +751,22 @@ mod tests {
                 strands
                     .iter()
                     .all(|s| s.points.iter().all(|p| p.is_finite()))
+            );
+        }
+    }
+
+    #[test]
+    fn les_longueurs_degagent_le_visage() {
+        let skull = ball();
+        for (cut, length, curl) in [(Cut::Long, 0.35, 0.0), (Cut::Curly, 0.2, 0.8)] {
+            let strands = grow(&skull, &style(cut, length, curl));
+            let points: Vec<_> = strands.iter().flat_map(|s| &s.points).collect();
+            let face = |p: &&&Vec3| p.x.abs() < 0.035 && p.y < 1.69 && p.z > 0.06;
+            let over = points.iter().filter(face).count();
+            assert!(
+                over * 200 < points.len(),
+                "{cut:?} : {over} / {}",
+                points.len()
             );
         }
     }
