@@ -1019,7 +1019,7 @@ pub(super) const PART: f32 = 0.3;
 
 /// Un sommet cherche s'il a changé de triangle voisin tous les tant de pas (3,3 ms) ; entre deux,
 /// il glisse d'une fraction de triangle seulement.
-pub(super) const SEARCH: u32 = 3;
+pub(super) const SEARCH: u32 = 1;
 
 /// Même chose pour deux couches.
 pub(super) const SPREAD: f32 = 0.1;
