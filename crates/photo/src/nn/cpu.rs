@@ -46,13 +46,13 @@ impl Array {
 
 /// Matrice vue dans un tableau : pas entre lignes, pas entre colonnes.
 #[derive(Clone, Copy)]
-struct View<'a> {
+pub(crate) struct View<'a> {
     data: &'a [f32],
     rs: usize,
     cs: usize,
 }
 
-const fn by_rows(data: &[f32], cols: usize) -> View<'_> {
+pub(crate) const fn by_rows(data: &[f32], cols: usize) -> View<'_> {
     View {
         data,
         rs: cols,
@@ -60,7 +60,7 @@ const fn by_rows(data: &[f32], cols: usize) -> View<'_> {
     }
 }
 
-const fn by_cols(data: &[f32], rows: usize) -> View<'_> {
+pub(crate) const fn by_cols(data: &[f32], rows: usize) -> View<'_> {
     View {
         data,
         rs: 1,
@@ -69,7 +69,7 @@ const fn by_cols(data: &[f32], rows: usize) -> View<'_> {
 }
 
 /// `out = beta·out + a·b`, avec `out [m, n]` rangé par lignes (ou par colonnes si `t`).
-fn product(out: &mut [f32], t: bool, [m, k, n]: [usize; 3], a: View<'_>, b: View<'_>, beta: f32) {
+pub(crate) fn product(out: &mut [f32], t: bool, [m, k, n]: [usize; 3], a: View<'_>, b: View<'_>, beta: f32) {
     if m == 0 || n == 0 {
         return;
     }

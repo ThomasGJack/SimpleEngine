@@ -226,7 +226,8 @@ impl<'a> Shoot<'a> {
     }
 }
 
-/// `n` appareils tenus à la main autour d'un objet, sur deux hauteurs.
+/// `n` appareils tenus à la main autour d'un objet : deux tours, et une photo sur cinq prise de
+/// haut, comme le conseille le guide.
 #[must_use]
 pub fn orbit(surface: &Surface, n: usize, size: [u32; 2], focal: f64, seed: u32) -> Vec<Camera> {
     let Some((lo, hi)) = surface.bounds() else {
@@ -240,7 +241,7 @@ pub fn orbit(surface: &Surface, n: usize, size: [u32; 2], focal: f64, seed: u32)
         .map(|i| {
             let j = |k: u32| f64::from(noise(Vec2::new(i as f32 + 0.5, 0.5), seed * 16 + k)) - 0.5;
             let turn = (i as f64 + 0.5 * j(0)) / n as f64 * std::f64::consts::TAU;
-            let up = if i % 2 == 0 { 0.38 } else { 0.85 } + 0.12 * j(1);
+            let up = [0.38, 0.85, 0.38, 0.85, 1.25][i % 5] + 0.12 * j(1);
             let far = far * (1.0 + 0.12 * j(2));
             let eye =
                 target + DVec3::new(turn.cos() * up.cos(), turn.sin() * up.cos(), up.sin()) * far;

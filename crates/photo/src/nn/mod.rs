@@ -2,7 +2,7 @@
 //! référence) et sur la carte graphique ([`Gpu`], le chemin rapide). Les réseaux de
 //! [`crate::nets`] sont écrits une seule fois, par-dessus [`Compute`].
 
-mod cpu;
+pub(crate) mod cpu;
 mod gpu;
 mod weights;
 
