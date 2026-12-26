@@ -35,8 +35,7 @@ struct Params {
     prev_view_proj: mat4x4<f32>,
     prev_camera: vec4<f32>,
     // x : 1 si des objets bougent (`tlas_moving` n'est pas vide) ; y : 1 si `cs_surface` s'occupe des
-    // pixels qui ne sont pas éclairés à cette image ; z : 1 pour un seul rayon d'ombre par rebond
-    // (`direct_single`).
+    // pixels qui ne sont pas éclairés à cette image.
     rays: vec4<u32>,
     brdf_table: array<vec4<u32>, 264>,
 };
@@ -740,59 +739,28 @@ fn split_light(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>, light: vec3<f3
 
 // --- Sources ------------------------------------------------------------------------------
 
-// Lumière qu'une source enverrait sans l'ombre, déjà pondérée par son tirage.
-struct Offer {
-    light: vec3<f32>,
-    // Du point d'où part le rayon d'ombre vers la source.
-    dir: vec3<f32>,
-    dist: f32,
-    // Du point éclairé vers la source.
-    facing: vec3<f32>,
-};
-
-// Direction dans le disque du soleil.
-fn sun_offer(s: Point, v: vec3<f32>, m: BrdfView) -> Offer {
-    var out: Offer;
+// Lumière directe du soleil et d'une lampe ponctuelle tirée au sort. Ces sources n'ont pas de
+// surface dans la scène : elles ne sont jamais touchées par un rayon.
+fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    let origin = leave(s.position, s.geometric);
     if params.sun_color.w > 0.5 {
+        // Direction dans le disque du soleil.
         let axis = -params.sun_dir.xyz;
         let u = spread2(DRAW_SUN, 0u);
         let cos_t = 1.0 - u.x * (1.0 - params.sun_dir.w);
         let sin_t = sqrt(max(1.0 - cos_t * cos_t, 0.0));
         let phi = 2.0 * PI * u.y;
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
-        out.light = material_eval(m, s, v, l) * params.sun_color.rgb;
-        out.dir = l;
-        out.dist = FAR;
-        out.facing = l;
+        let f = material_eval(m, s, v, l) * params.sun_color.rgb;
+        if max(f.r, max(f.g, f.b)) > 0.0 {
+            let open = transmittance(origin, l, FAR);
+            let light = f * open;
+            sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
+            split_light(m, s, v, l, light, FAR * 0.5);
+            sum += light;
+        }
     }
-    return out;
-}
-
-// Lumière directe du soleil et d'une lampe ponctuelle tirée au sort. Ces sources n'ont pas de
-// surface dans la scène : elles ne sont jamais touchées par un rayon.
-fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
-    var sum = vec3<f32>(0.0);
-    let origin = leave(s.position, s.geometric);
-    let sun = sun_offer(s, v, m);
-    if max(sun.light.r, max(sun.light.g, sun.light.b)) > 0.0 {
-        let open = transmittance(origin, sun.dir, FAR);
-        let light = sun.light * open;
-        sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
-        split_light(m, s, v, sun.dir, light, FAR * 0.5);
-        sum += light;
-    }
-    let lamp = lamp_offer(s, origin, v, m);
-    if max(lamp.light.r, max(lamp.light.g, lamp.light.b)) > 0.0 {
-        let light = lamp.light * lamp_transmittance(origin, lamp.dir, lamp.dist);
-        split_light(m, s, v, lamp.facing, light, lamp.dist);
-        sum += light;
-    }
-    return sum;
-}
-
-// Une lampe ponctuelle, tirée selon ce qu'elle apporte.
-fn lamp_offer(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView) -> Offer {
-    var out: Offer;
     let count = params.scene.y;
     if count > 0u {
         // Réservoir : lampe tirée selon sa contribution sans ombre. Toutes les lampes sont
@@ -851,13 +819,13 @@ fn lamp_offer(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView) -> Offer {
         }
         if chosen_w > 0.0 {
             let to = s.position + chosen_to - origin;
-            out.dist = length(to);
-            out.dir = to / out.dist;
-            out.facing = normalize(chosen_to);
-            out.light = chosen * (total / chosen_w) * (f32(count) / f32(tries));
+            let dist = length(to);
+            let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * lamp_transmittance(origin, to / dist, dist);
+            split_light(m, s, v, normalize(chosen_to), light, dist);
+            sum += light;
         }
     }
-    return out;
+    return sum;
 }
 
 // Arbre des sources (`tree.rs`) : tirage selon la puissance et la distance.
@@ -1022,25 +990,11 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
 // qu'il apporte (Talbot 2005), un seul rayon d'ombre. La pondération avec le tirage du matériau
 // est appliquée à chaque candidat : le résultat reste exact en moyenne.
 fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
-    let origin = leave(s.position, s.geometric);
-    let kept = emitter_offer(s, origin, v, m);
-    if all(kept.light <= vec3<f32>(0.0)) || emitter_hidden(origin, kept) {
-        return vec3<f32>(0.0);
-    }
-    split_light(m, s, v, kept.dir, kept.light, kept.dist);
-    return kept.light;
-}
-
-fn emitter_hidden(origin: vec3<f32>, o: Offer) -> bool {
-    return blocked(origin, o.dir, o.dist * (1.0 - 1e-4) - 2e-4, MASK_ALL);
-}
-
-fn emitter_offer(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView) -> Offer {
-    var out: Offer;
     let count = params.scene.z;
     if count == 0u {
-        return out;
+        return vec3<f32>(0.0);
     }
+    let origin = leave(s.position, s.geometric);
     // L'arbre propose déjà les bonnes sources : moins de candidats suffisent.
     let candidates = select(EMITTER_CANDIDATES, TREE_CANDIDATES, params.cache.z > 0.0);
     var kept: EmitterSample;
@@ -1055,40 +1009,12 @@ fn emitter_offer(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView) -> Offe
             kept = c;
         }
     }
-    if kept.weight > 0.0 {
-        out.light = kept.light * (total / (kept.weight * f32(candidates)));
-        out.dir = kept.dir;
-        out.dist = kept.dist;
-        out.facing = kept.dir;
-    }
-    return out;
-}
-
-// Phase 173 — lumière directe d'un rebond avec un seul rayon d'ombre : soleil, lampe et objet
-// lumineux sont comparés sans l'ombre, un seul est gardé, au hasard selon ce qu'il apporterait, et
-// compté à l'inverse de sa probabilité (Talbot 2005). La moyenne ne change pas. Réservé aux rebonds :
-// leur grain se perd dans celui du chemin, alors que celui de la première surface se verrait.
-fn direct_single(s: Point, v: vec3<f32>, ideal: BrdfView, m: BrdfView) -> vec3<f32> {
-    let origin = leave(s.position, s.geometric);
-    let sun = sun_offer(s, v, ideal);
-    let lamp = lamp_offer(s, origin, v, ideal);
-    let glow = emitter_offer(s, origin, v, m);
-    let w = vec3<f32>(luminance(sun.light), luminance(lamp.light), luminance(glow.light));
-    let total = w.x + w.y + w.z;
-    if !(total > 0.0) {
+    if kept.weight <= 0.0 || blocked(origin, kept.dir, kept.dist * (1.0 - 1e-4) - 2e-4, MASK_ALL) {
         return vec3<f32>(0.0);
     }
-    let pick = rand() * total;
-    if pick < w.x {
-        return sun.light * (total / w.x) * transmittance(origin, sun.dir, FAR);
-    }
-    if pick < w.x + w.y {
-        return lamp.light * (total / w.y) * lamp_transmittance(origin, lamp.dir, lamp.dist);
-    }
-    if w.z <= 0.0 || emitter_hidden(origin, glow) {
-        return vec3<f32>(0.0);
-    }
-    return glow.light * (total / w.z);
+    let light = kept.light * (total / (kept.weight * f32(candidates)));
+    split_light(m, s, v, kept.dir, light, kept.dist);
+    return light;
 }
 
 // --- Cache de lumière ---------------------------------------------------------------------
@@ -1487,11 +1413,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             let mirrored = through_mirror;
             through_mirror = is_first && m.roughness < 0.15;
             splitting = split_here;
-            if params.rays.z == 1u && bounce > 0u {
-                radiance += through * direct_single(s, v, ideal, m);
-            } else {
-                radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
-            }
+            radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
             splitting = false;
             if cached && mirrored && s.shading != 4u && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
                 // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien

@@ -70,8 +70,6 @@ pub(crate) struct LightRequest {
     pub reuse: bool,
     /// Sources tirées selon leur puissance et leur distance (`reference::tree`).
     pub guided: bool,
-    /// Un seul rayon d'ombre par rebond.
-    pub single_shadow: bool,
     /// Image isolée : les tirages couvrent tout le pixel.
     pub still: bool,
     /// Vue sans la gigue de l'anticrénelage (repère d'une caméra immobile).
@@ -593,7 +591,6 @@ impl PathLight {
                 cached,
                 reuse,
                 guided: req.guided,
-                single_shadow: req.single_shadow,
             },
             req.still,
             &LightTargets {
