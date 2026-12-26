@@ -13,6 +13,11 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use commun::{Lab, post, put};
+use editor::headless::HeadlessEditor;
+use editor::state::EditorState;
+use editor::team::Entry;
+use egui::PointerButton;
+use egui::accesskit::Role;
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient};
 use se_team::client::TeamClient;
 use se_team::sync::{Options, Shared};
@@ -25,7 +30,11 @@ struct Dir(PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        if self.0.is_file() {
+            let _ = std::fs::remove_file(&self.0);
+        } else {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 }
 
@@ -193,8 +202,15 @@ fn a_game_is_launched_joined_restarted_and_stopped() {
     lab.team().advance_clock(60);
     let t = wait(&thomas, "loup", n, 15, phase("over"));
     assert_eq!(t["why"], "arrêté tout seul après 2 heures sans joueur");
-    let journal = thomas.get("/projects/loup/journal").unwrap().to_string();
-    assert!(journal.contains("2 heures sans joueur"), "{journal}");
+    let written = || {
+        let journal = thomas.get("/projects/loup/journal").unwrap().to_string();
+        journal.contains("2 heures sans joueur")
+    };
+    let asked = Instant::now();
+    while !written() {
+        assert!(asked.elapsed() < Duration::from_secs(5), "journal");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     // Rien de la partie n'est revenu dans le projet.
     assert_eq!(thomas.get("/projects/loup/state").unwrap()["version"], 2);
 }
@@ -220,7 +236,7 @@ fn a_mad_script_disturbs_neither_the_team_nor_the_other_servers() {
         (
             "monde",
             Some(
-                "function on_tick(dt: number)\n    for i = 1, 3 do\n        world.spawn({ Name = \
+                "function on_tick(dt: number)\n    for i = 1, 3 do\n        entity.create({ Name = \
                  \"x\", Data = { text = string.rep(\"x\", 1000000) } })\n    end\nend\n",
             ),
         ),
@@ -316,4 +332,199 @@ fn only_an_allowed_account_launches_a_server() {
     project(&thomas, "solo", &solo);
     let e = post(&thomas, "/projects/solo/trials", json!({})).unwrap_err();
     assert!(e.to_string().contains("make_multiplayer"), "{e}");
+}
+
+/// L'éditeur de `name`, sur la copie `game`, connecté au serveur d'équipe.
+fn editor_of(lab: &Lab, home: &Dir, game: &Path, name: &str) -> HeadlessEditor {
+    let mut state = EditorState::new(home.0.join("assets"), home.0.join("mcp.toml")).unwrap();
+    state.recent_file = home.0.join("projets.json");
+    let mut e = HeadlessEditor::new(state, (1280, 800)).unwrap();
+    e.state.open_project(game).unwrap();
+    e.state.team.enter(
+        lab.address(),
+        lab.server().fingerprint().to_owned(),
+        Entry::Account(name.into(), commun::PASSWORD.into(), String::new()),
+    );
+    until(&mut e, "connexion", |e| e.state.team.view().is_some());
+    e
+}
+
+fn until(e: &mut HeadlessEditor, what: &str, done: impl Fn(&HeadlessEditor) -> bool) {
+    let start = Instant::now();
+    while !done(e) {
+        assert!(
+            start.elapsed() < Duration::from_secs(40),
+            "délai dépassé : {what} ({:?}, {:?})\n{:?}",
+            e.state.team.error,
+            e.state.team.trials.error,
+            e.state.console,
+        );
+        e.frame().unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    e.frames(3).unwrap();
+}
+
+/// Une IA branchée sur l'éditeur, par le même chemin qu'un vrai client MCP.
+fn ai(e: &mut HeadlessEditor, name: &str, args: Value) -> Result<String, String> {
+    let (request, mut reply) = se_mcp::McpRequest::new("claude", name, args);
+    e.state.ask_tool(request);
+    let start = Instant::now();
+    loop {
+        if let Ok(out) = reply.try_recv() {
+            return out.map(|out| match out.first() {
+                Some(se_mcp::ToolContent::Text(t)) => t.clone(),
+                _ => String::new(),
+            });
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "{name} : muet");
+        e.frame().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn click(e: &mut HeadlessEditor, label: &str) {
+    let found = e
+        .widgets()
+        .iter()
+        .rfind(|w| w.label == label && w.role == Role::Button)
+        .map(|w| w.rect.center());
+    let pos = found.unwrap_or_else(|| {
+        let seen: Vec<_> = e.widgets().iter().map(|w| w.label.as_str()).collect();
+        panic!("« {label} » absent : {seen:?}")
+    });
+    e.click_at(pos, PointerButton::Primary, 1).unwrap();
+    e.frames(3).unwrap();
+}
+
+/// `SE_CAPTURES=dossier` garde les images de la fenêtre.
+fn capture(e: &mut HeadlessEditor, name: &str) {
+    if let Some(dir) = std::env::var_os("SE_CAPTURES") {
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        e.save_screenshot(&dir.join(format!("{name}.png"))).unwrap();
+    }
+}
+
+fn first(e: &HeadlessEditor, key: &str) -> Value {
+    let board = e.state.team.trials.board.as_ref();
+    board.map_or(Value::Null, |b| b["servers"][0][key].clone())
+}
+
+/// Faux jeu à côté de l'éditeur : il note comment on l'a lancé.
+fn fake_game(notes: &Path) -> Dir {
+    use std::os::unix::fs::PermissionsExt as _;
+    let place = std::env::current_exe().unwrap().with_file_name("client");
+    let text = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\necho bonjour\nexec sleep 60\n",
+        notes.display()
+    );
+    std::fs::write(&place, text).unwrap();
+    std::fs::set_permissions(&place, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Dir(place)
+}
+
+/// Le même geste par le bouton et par une IA : déployer, rejoindre, redémarrer, arrêter ; et le
+/// même refus sans le droit.
+#[test]
+fn the_editor_and_its_ai_launch_and_join_a_server() {
+    let (lab, thomas) = Lab::with_game("editeur", SERVER);
+    let game = wolf_game();
+    let seproj = game.0.join("loup.seproj");
+    let text = std::fs::read_to_string(&seproj).unwrap();
+    let now = format!("engine = \"{}\"", env!("CARGO_PKG_VERSION"));
+    std::fs::write(&seproj, text.replace("engine = \"0.1.0\"", &now)).unwrap();
+    project(&thomas, "loup", &game);
+    lab.person(&thomas, "Lea");
+    let member = json!({ "role": "developpeur", "extra": [] });
+    put(&thomas, "/projects/loup/members/lea", member).unwrap();
+    let notes = lab.root.join("lancement.txt");
+    let fake = fake_game(&notes);
+
+    let (home, other) = (Dir(commun::folder("pc")), Dir(commun::folder("pc")));
+    let mut e = editor_of(&lab, &home, &game.0, "Thomas");
+    ai(&mut e, "create_entity", json!({ "name": "Phare" })).unwrap();
+    e.ui.team.trials.open = true;
+    until(&mut e, "liste", |e| e.state.team.trials.board.is_some());
+    capture(&mut e, "editeur-11-aucun-serveur");
+    click(&mut e, "Déployer un serveur de test");
+    until(&mut e, "serveur ouvert", |e| first(e, "phase") == "open");
+    capture(&mut e, "editeur-12-serveur-ouvert");
+    // Le travail à l'écran est parti avec.
+    let version = first(&e, "version").as_u64().unwrap();
+    assert!(version > 1);
+
+    click(&mut e, "Rejoindre");
+    until(&mut e, "jeu lancé", |_| notes.exists());
+    let args = std::fs::read_to_string(&notes).unwrap();
+    let args: Vec<&str> = args.lines().collect();
+    let after = |flag: &str| {
+        let i = args.iter().position(|a| *a == flag).unwrap();
+        args[i + 1].to_owned()
+    };
+    assert_eq!(after("--connect"), first(&e, "address"));
+    assert_eq!(after("--password"), first(&e, "password"));
+    assert_eq!(after("--name"), "Thomas");
+    let assets = PathBuf::from(after("--assets"));
+    assert!(assets.ends_with(format!(".simpleengine/essais/{version}/assets")));
+    let scene = std::fs::read_to_string(assets.join("scenes/cour.sescene")).unwrap();
+    assert!(scene.contains("Phare"));
+    until(&mut e, "message du jeu", |e| {
+        e.state.console.iter().any(|l| l.text.contains("bonjour"))
+    });
+
+    // La même chose par une IA.
+    let list: Value =
+        serde_json::from_str(&ai(&mut e, "team_test_servers", json!({})).unwrap()).unwrap();
+    let n = list["servers"][0]["id"].as_u64().unwrap();
+    ai(&mut e, "team_test_restart", json!({ "id": n })).unwrap();
+    wait(&thomas, "loup", n, 30, phase("open"));
+    std::fs::remove_file(&notes).unwrap();
+    ai(&mut e, "team_test_join", json!({ "id": n })).unwrap();
+    until(&mut e, "jeu relancé", |_| notes.exists());
+    let made = ai(&mut e, "team_test_start", json!({ "version": 1 })).unwrap();
+    let made: Value = serde_json::from_str(&made).unwrap();
+    let second = made["id"].as_u64().unwrap();
+    let t = wait(&thomas, "loup", second, 30, phase("open"));
+    assert_eq!((&t["version"], &t["ai"]), (&json!(1), &json!(true)));
+    let refused = ai(&mut e, "team_test_start", json!({})).unwrap_err();
+    assert!(refused.contains("limite atteinte"), "{refused}");
+    let refused = ai(&mut e, "team_test_join", json!({ "id": 99 })).unwrap_err();
+    assert!(refused.contains("99"), "{refused}");
+    until(&mut e, "deux serveurs", |e| first(e, "id") == second);
+    capture(&mut e, "editeur-13-deux-serveurs");
+
+    // Léa joue, mais ne lance rien : ni par la fenêtre, ni par son IA.
+    let copy = Dir(commun::folder("lea"));
+    let lea = lab.sign_in("Lea");
+    Shared::receive(&copy.0, &lea, "loup", "loup").unwrap();
+    share(&lea, "loup", &copy);
+    let mut l = editor_of(&lab, &other, &copy.0, "Lea");
+    l.ui.team.trials.open = true;
+    until(&mut l, "liste de Léa", |e| {
+        e.state.team.trials.board.is_some()
+    });
+    let has = |e: &HeadlessEditor, label: &str| e.widgets().iter().any(|w| w.label == label);
+    assert!(has(&l, "Rejoindre"));
+    assert!(!has(&l, "Déployer un serveur de test") && !has(&l, "Redémarrer"));
+    capture(&mut l, "editeur-14-sans-le-droit");
+    for (tool, args) in [
+        ("team_test_start", json!({})),
+        ("team_test_stop", json!({ "id": n })),
+        ("team_test_restart", json!({ "id": n })),
+    ] {
+        let refused = ai(&mut l, tool, args).unwrap_err();
+        assert!(refused.contains("lancer un serveur de test"), "{refused}");
+    }
+
+    ai(&mut e, "team_test_stop", json!({ "id": n })).unwrap();
+    wait(&thomas, "loup", n, 15, phase("over"));
+    // Le second, par la fenêtre, une fois l'arrêt du premier affiché.
+    until(&mut e, "premier arrêté", |e| {
+        let board = e.state.team.trials.board.as_ref();
+        board.is_some_and(|b| b["servers"][1]["phase"] == "over")
+    });
+    click(&mut e, "Arrêter");
+    until(&mut e, "arrêté", |e| first(e, "phase") == "over");
+    drop(fake);
 }

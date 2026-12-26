@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 
 use se_team::client::{SavedConnection, ServerAddress, TeamClient};
 use se_team::{Team, TeamConfig, TeamError, TeamServer};
@@ -61,11 +61,14 @@ impl Lab {
     }
 
     pub fn start(&mut self) {
+        static LABS: AtomicU16 = AtomicU16::new(0);
+        let ports = 29_100 + 10 * (LABS.fetch_add(1, Ordering::Relaxed) % 50);
         let config = TeamConfig {
             address: "127.0.0.1".into(),
             bind: [127, 0, 0, 1].into(),
             port: 0,
-            trial_ports: (29_100, 29_149),
+            // À chaque serveur d'équipe ses ports : les essais tournent ensemble.
+            trial_ports: (ports, ports + 9),
             game_server: self.game_server.clone(),
             ..TeamConfig::default()
         };

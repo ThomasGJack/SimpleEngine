@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::multiplayer::{command, forward, sibling};
 use crate::project::OpenProject;
-use crate::state::{EditorState, Severity};
+use crate::state::{EditorState, PlayMode, Severity};
 use crate::team_files::{Done, ENGINE, Reply, Work, answer, shared_reply, team_call};
 
 /// Outils MCP de cette phase.
@@ -29,8 +29,13 @@ const EVERY: Duration = Duration::from_secs(2);
 /// Copies du jeu gardées, une par version essayée.
 const KEEP_COPIES: usize = 2;
 
+/// Un collègue enregistre la scène en direct pour tous : au-delà, il ne répond plus.
+const SAVE_WAIT: Duration = Duration::from_secs(20);
+
 /// Lancement qui attend que les derniers changements soient partis.
 struct Launch {
+    /// Depuis quand la scène en direct s'enregistre ; `None` : l'échange est demandé.
+    saving: Option<Instant>,
     reply: Option<Reply>,
     ai: bool,
 }
@@ -163,21 +168,66 @@ impl EditorState {
         if self.team.trials.launch.is_some() {
             return Err("un serveur de test est déjà en train de partir".to_owned());
         }
-        if self.has_unsaved_changes() {
+        let live = !self.live_saved();
+        if self.has_unsaved_changes() || live {
+            if self.mode() != PlayMode::Edit {
+                return Err(
+                    "arrêter la partie en cours d'abord : la scène a des changements pas \
+                            encore enregistrés"
+                        .to_owned(),
+                );
+            }
             self.save_scene();
-            if self.has_unsaved_changes() {
+            if self.has_unsaved_changes() && !live {
                 return Err("la scène n'a pas pu être enregistrée".to_owned());
             }
         }
-        self.team_sync("", true, ai, None)?;
+        if !live {
+            self.team_sync("", true, ai, None)?;
+        }
         self.team.trials.error = None;
-        self.team.trials.launch = Some(Launch { reply, ai });
+        let saving = live.then(Instant::now);
+        self.team.trials.launch = Some(Launch { saving, reply, ai });
         Ok(())
+    }
+
+    /// Tout ce qui s'est fait dans la scène en direct est dans le projet.
+    fn live_saved(&self) -> bool {
+        let settled = self.collab.as_ref().is_none_or(|c| c.settled());
+        self.team.live.scene().is_none() || (self.team.live.all_saved() && settled)
+    }
+
+    /// La scène en direct est-elle enregistrée ? L'échange peut alors partir.
+    fn trial_saving(&mut self) {
+        let Some(launch) = &self.team.trials.launch else {
+            return;
+        };
+        let (Some(since), ai) = (launch.saving, launch.ai) else {
+            return;
+        };
+        let started = if self.live_saved() {
+            self.team_sync("", true, ai, None)
+        } else if since.elapsed() > SAVE_WAIT {
+            Err(
+                "la scène en direct n'a pas pu être enregistrée pour l'équipe : réessayer une \
+                 fois la connexion revenue"
+                    .to_owned(),
+            )
+        } else {
+            return;
+        };
+        if let Some(launch) = &mut self.team.trials.launch {
+            launch.saving = None;
+        }
+        if let Err(e) = started {
+            self.trial_synced(Some(e));
+        }
     }
 
     /// L'échange demandé par [`Self::trial_launch`] est fini.
     pub(crate) fn trial_synced(&mut self, problem: Option<String>) {
-        let Some(launch) = self.team.trials.launch.take() else {
+        let ready = |l: &mut Launch| l.saving.is_none();
+        let Some(launch) = self.team.trials.launch.take_if(ready) else {
             return;
         };
         if let Some(e) = problem {
@@ -321,6 +371,7 @@ impl EditorState {
 
     /// Reçoit les réponses et les messages des parties. À appeler à chaque image.
     pub(crate) fn trials_tick(&mut self) {
+        self.trial_saving();
         let trials = &mut self.team.trials;
         match trials.call.as_ref().map(Receiver::try_recv) {
             Some(Ok(result)) => {
