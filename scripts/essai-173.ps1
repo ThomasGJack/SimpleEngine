@@ -11,6 +11,8 @@ $on = '{\"ray_tracing\":{\"path_single_shadow\":true}}'
 $tries = @(
     @("depart", "", $off), @("sans-lumiere", "nolight", $off), @("ombre-unique", "", $on),
     @("lampe-avant", "case", $off), @("trajet-libre", "clear", $off), @("reflet-vitre", "mirror", $off),
+    @("sans-cache", "", '{\"ray_tracing\":{\"path_cache\":false}}'),
+    @("sans-cache-tout", "case,clear,mirror", '{\"ray_tracing\":{\"path_cache\":false,\"path_single_shadow\":true}}'),
     @("tout", "case,clear,mirror", $on), @("depart-2", "", $off)
 )
 foreach ($t in $tries) {
