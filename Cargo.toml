@@ -66,6 +66,7 @@ members = [
     "crates/cloth",
     "crates/shader",
     "crates/rope",
+    "crates/creature",
     "crates/seasons",
     "crates/sky",
     "crates/brain",
@@ -173,6 +174,7 @@ se_xr = { path = "crates/xr" }
 se_openxr = { path = "crates/openxr" }
 se_shader = { path = "crates/shader" }
 se_rope = { path = "crates/rope" }
+se_creature = { path = "crates/creature" }
 se_seasons = { path = "crates/seasons" }
 se_sky = { path = "crates/sky" }
 se_vcs = { path = "crates/vcs" }
@@ -398,6 +400,10 @@ opt-level = 2
 # Phase 205 : les cordes se calculent à chaque sous-pas ; sans optimisation, leurs tests durent
 # des minutes.
 [profile.dev.package.se_rope]
+opt-level = 2
+
+# Phase 177 : une créature s'entraîne sur des heures de physique simulée.
+[profile.dev.package.se_creature]
 opt-level = 2
 
 [profile.dev.package.se_terrain]

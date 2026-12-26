@@ -271,7 +271,11 @@ pub fn auto_rig_humanoid(model: &mut Model) {
                 .collect()
         })
         .collect();
-    model.skeleton = Some(Skeleton { bones, joints });
+    model.skeleton = Some(Skeleton {
+        bones,
+        joints,
+        blends: Vec::new(),
+    });
 }
 
 #[cfg(test)]

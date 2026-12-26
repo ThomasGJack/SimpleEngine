@@ -6052,6 +6052,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_creature"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "image 0.25.9",
+ "rapier3d-f64",
+ "se_brain",
+ "se_core",
+ "se_ecs",
+ "se_gen",
+ "se_physics",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "web-time",
+]
+
+[[package]]
 name = "se_debug"
 version = "0.2.3"
 dependencies = [

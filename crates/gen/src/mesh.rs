@@ -58,13 +58,16 @@ pub struct Bone {
     pub tail: [f32; 3],
 }
 
-/// Squelette et poids de peau (un os par sommet, poids 1 : peau rigide).
+/// Squelette et poids de peau : un os par sommet (peau rigide), ou quatre au plus (peau souple).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Skeleton {
     /// Os, parents avant enfants.
     pub bones: Vec<Bone>,
     /// Pour chaque partie, l'os de chaque sommet.
     pub joints: Vec<Vec<u16>>,
+    /// Pour chaque partie, les quatre os de chaque sommet et leurs poids (somme 1). Vide : peau
+    /// rigide, donnée par `joints`.
+    pub blends: Vec<Vec<([u16; 4], [f32; 4])>>,
 }
 
 /// Modèle complet.
