@@ -1,0 +1,848 @@
+{
+ "version": 1,
+ "name": "poteau_lateral",
+ "hud": true,
+ "overlay": true,
+ "root": {
+  "type": "panel",
+  "children": [
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "left": 36,
+    "top": 30,
+    "padding": [
+     10,
+     18,
+     12,
+     18
+    ],
+    "gap": 4,
+    "children": [
+     {
+      "type": "text",
+      "text": "[b]Poteau latéral à 32 km/h[/b]",
+      "size": 36,
+      "color": "#101416",
+      "rich": true
+     },
+     {
+      "type": "text",
+      "text": "Ralenti ×20, contre la portière, à 75°",
+      "size": 21,
+      "color": "#3a4043"
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "right": 36,
+    "top": 30,
+    "padding": [
+     12,
+     14,
+     12,
+     16
+    ],
+    "gap": 8,
+    "children": [
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Vitesse du choc",
+        "size": 20,
+        "color": "#3a4043",
+        "width": 168
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 28,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.choc_vitesse"
+         },
+         {
+          "type": "text",
+          "text": "km/h",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Décélération",
+        "size": 20,
+        "color": "#3a4043",
+        "width": 168
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 28,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.choc_pic"
+         },
+         {
+          "type": "text",
+          "text": "g",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "atteinte après",
+        "size": 20,
+        "color": "#3a4043",
+        "width": 168
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 28,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.choc_instant"
+         },
+         {
+          "type": "text",
+          "text": "ms",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Durée du choc",
+        "size": 20,
+        "color": "#3a4043",
+        "width": 168
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 28,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.choc_duree"
+         },
+         {
+          "type": "text",
+          "text": "ms",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Tôle enfoncée",
+        "size": 20,
+        "color": "#3a4043",
+        "width": 168
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 28,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.choc_creux"
+         },
+         {
+          "type": "text",
+          "text": "cm",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Rebond",
+        "size": 20,
+        "color": "#3a4043",
+        "width": 168
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 28,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.choc_rebond"
+         },
+         {
+          "type": "text",
+          "text": "%",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "right": 36,
+    "bottom": 28,
+    "padding": [
+     10,
+     14,
+     12,
+     14
+    ],
+    "gap": 8,
+    "children": [
+     {
+      "type": "text",
+      "text": "Décélération : 50 g en haut, 120 ms de gauche à droite",
+      "size": 18,
+      "color": "#3a4043"
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "gap": 1,
+      "children": [
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_0",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_1",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_2",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_3",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_4",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_5",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_6",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_7",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_8",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_9",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_10",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_11",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_12",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_13",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_14",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_15",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_16",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_17",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_18",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_19",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_20",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_21",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_22",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_23",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_24",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_25",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_26",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_27",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_28",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_29",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_30",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_31",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_32",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_33",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_34",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_35",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_36",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_37",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_38",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_39",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_40",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_41",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_42",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_43",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_44",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_45",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_46",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_47",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_48",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_49",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_50",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_51",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_52",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_53",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_54",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_55",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_56",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_57",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_58",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       },
+       {
+        "type": "bar",
+        "bind": "Jeu.Data.g_59",
+        "max": 50,
+        "width": 5,
+        "height": 150,
+        "color": "#d9430d"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "left": 36,
+    "bottom": 28,
+    "padding": [
+     10,
+     18,
+     10,
+     18
+    ],
+    "children": [
+     {
+      "type": "text",
+      "text": "{}",
+      "size": 23,
+      "color": "#101416",
+      "bind": "Jeu.Data.phrase"
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "left": 36,
+    "bottom": 84,
+    "padding": [
+     8,
+     18,
+     8,
+     18
+    ],
+    "visible_if": "Jeu.Data.aide",
+    "children": [
+     {
+      "type": "text",
+      "text": "1 à 8 : essais   R : recommencer   V : ralenti   Z Q S D : prendre le volant   Tab : cacher",
+      "size": 14,
+      "color": "#3a4043"
+     }
+    ]
+   }
+  ]
+ }
+}

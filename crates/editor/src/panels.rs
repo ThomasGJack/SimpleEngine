@@ -29,6 +29,7 @@ mod brain;
 mod cine;
 mod code;
 mod collab;
+mod crash;
 mod deploy;
 mod destruction;
 mod detail;
@@ -86,6 +87,7 @@ mod assets;
 mod bar;
 mod compat;
 mod fields;
+mod photo;
 mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
@@ -2038,6 +2040,7 @@ impl Viewer<'_> {
         }
 
         ui.add_space(6.0);
+        self.photo_ui(ui, id, entity);
         self.body_ui(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);

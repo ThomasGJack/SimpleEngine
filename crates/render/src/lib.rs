@@ -36,6 +36,7 @@ mod hdr;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
+pub mod optics;
 mod perf_overlay;
 mod prepared;
 mod screenshot;
@@ -97,7 +98,7 @@ pub use three::{
     Nature, NatureRenderer, NodeData, NprStyle, OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP,
     PAGE_SIZE, ParticleParams, ParticleSystem, PlanetBelow, PlanetPoint, PointLight, PostSettings,
     ProbeGrid, Quality, ROPE_LAY, RayTracingSettings, RayTracingStats, ReflectionProbe,
-    Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
+    Reflections, Relief, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
     ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky,
     SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings, SurfaceImages, SurfaceLayer,
     SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, SurfacePlacement, TankLayer, TankSurface,
@@ -117,9 +118,9 @@ pub use three::{
     far_update_period, half_image, image_pyramid,
 };
 pub use three::{
-    CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProbe, LightProfile,
-    LightProfileId, LightScale, MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS, ProbeLight,
-    REAL_DAYLIGHT,
+    CANDELA_PER_UNIT, CameraReading, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProbe,
+    LightProfile, LightProfileId, LightScale, MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
+    PhysicalCamera, ProbeLight, REAL_DAYLIGHT, ThinLens, blur_diameter, exact_aperture,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,

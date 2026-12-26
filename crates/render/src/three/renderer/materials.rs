@@ -73,6 +73,8 @@ pub(super) struct PbrVariant {
     pub(super) detail: bool,
     /// Peau, yeux et cheveux (phase 193) ; demande `detail`.
     pub(super) living: bool,
+    /// Relief creusé par une carte de hauteur ; seulement avec `detail`.
+    pub(super) relief: bool,
 }
 
 /// Tampons de sommets d'un pipeline : os et cartes seulement s'il les lit.
@@ -203,6 +205,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
         &lueur::pbr_block(),
         1,
     );
+    let composed = composed.replacen("//#relief", include_str!("../hollow.wgsl"), 1);
     let sky = [
         data_source(0, CLOUD_BINDINGS),
         cover::source(0, COVER_BINDINGS),
@@ -266,6 +269,7 @@ pub(super) fn add_pbr_set(
         layers_and_style,
         detail,
         living,
+        relief,
     } = variant;
     let make = |label: &'static str, vs: &'static str, skinned: bool, transparent: bool| {
         let vs = match vs {
@@ -294,6 +298,7 @@ pub(super) fn add_pbr_set(
                 ("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style))),
                 ("DETAIL", f64::from(u8::from(detail))),
                 ("LIVING", f64::from(u8::from(living))),
+                ("RELIEF", f64::from(u8::from(relief))),
             ];
             let compilation_options = wgpu::PipelineCompilationOptions {
                 constants: &constants,

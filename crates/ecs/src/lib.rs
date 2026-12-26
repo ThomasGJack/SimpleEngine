@@ -65,6 +65,7 @@ mod maille;
 mod material;
 mod material_text;
 mod patine;
+mod photo_camera;
 mod player_camera;
 mod player_view;
 mod real_material;
@@ -148,6 +149,10 @@ pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use patine::{
     PATINE_EXTENSION, Patine, PatinePlacement, PatineSheet, is_patine_file, patine_folder,
 };
+pub use photo_camera::{
+    CameraAdaptation, CameraLens, CameraSensor, PhotoCamera, PhotoPreset, PhotoReading,
+    PhotoRequest, PhotoResult,
+};
 pub use player_camera::{CameraBlur, DriveView, FootView, PlayerCamera};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
@@ -157,10 +162,10 @@ pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
     LightScaleMode, LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride,
-    ProjectRender, RENDER_FILE, RayTracingOverride, ReflectionsOverride, RenderInfo, RenderQuality,
-    RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SkyVaultOverride,
-    SsaoOverride, SsrOverride, StreamingOverride, TonemapMode, TransparencyModeOption,
-    TransparencyOverride, VignetteOverride,
+    ProjectRender, RENDER_FILE, RayTracingOverride, ReflectionsOverride, ReliefOverride,
+    RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode, ShadowsOverride,
+    SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride, StreamingOverride,
+    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride, real_light,
 };
 pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;

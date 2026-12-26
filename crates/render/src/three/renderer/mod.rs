@@ -160,6 +160,10 @@ pub struct Renderer3d {
     detail_used: bool,
     /// Un modèle chargé a de la peau, des yeux ou des cheveux (phase 193).
     living_used: bool,
+    /// Un modèle chargé a un relief creusé.
+    relief_used: bool,
+    /// Les réglages de l'image montrent ce relief.
+    relief_on: bool,
     map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
@@ -329,7 +333,7 @@ pub struct Renderer3d {
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
     /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
-    prepared_kinds: (bool, usize),
+    prepared_kinds: (bool, bool, usize),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
@@ -345,7 +349,12 @@ pub struct Renderer3d {
     /// pas : la nuit, sans ombre du soleil ni d'une lampe, elles s'en passent.
     drawn_rays: bool,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
-    drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
+    drawn_source: Option<(
+        readiness::Source,
+        crate::RayTracingSettings,
+        crate::Relief,
+        u32,
+    )>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
     /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.
@@ -513,6 +522,13 @@ impl Renderer3d {
         self.panels
             .get_or_insert_with(|| crate::three::PanelRenderer::new(&gpu.device, format))
             .update(gpu, renderer, id, size, content)
+    }
+
+    /// Phase 210 : ouverture, pose, sensibilité et mise au point de la dernière image, si elle a
+    /// été prise par un appareil réel ([`PostSettings::camera`]). Attend la carte graphique.
+    #[must_use]
+    pub fn camera_reading(&self, gpu: &GpuContext) -> Option<crate::CameraReading> {
+        self.post.camera_reading(gpu)
     }
 
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage

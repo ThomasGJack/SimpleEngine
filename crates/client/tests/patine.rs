@@ -383,3 +383,106 @@ fn a_value_changed_by_the_game_shows_up_without_stopping() {
     });
     assert!(follows, "fichier modifié ignoré");
 }
+
+#[test]
+fn hollows_come_with_the_sentence_and_are_set_in_metres() {
+    let Some(mut s) = Session::new("creux") else {
+        return;
+    };
+    // Coupé en qualité basse, celle d'une machine sans vraie carte graphique.
+    s.create(json!({ "RenderSettings": { "quality": "high" } }));
+    s.create(json!({
+        "DirectionalLight": { "direction": [-0.7, -0.5, -0.35], "intensity": 3.5 }
+    }));
+    let floor = s.model("@cube", [0.0, -0.1, 0.0], [6.0, 0.2, 6.0]);
+    let made = info(
+        &s.call(
+            "patine_from_text",
+            json!({ "text": "pavés", "ids": [floor], "resolution": 512 }),
+        )
+        .unwrap(),
+    );
+    assert!((made["depth"].as_f64().unwrap() - 0.03).abs() < 1e-6);
+    assert_eq!(made["warnings"], json!([]));
+    let view = ([0.2, 0.55, 2.6], [0.0, 0.0, 1.5]);
+    let hollow = s.shot("creux-1-paves", view.0, view.1);
+
+    // Coupé dans les effets, puis à zéro dans la matière : la même image plate.
+    let effect = |on: bool| json!({ "effect": "relief", "settings": { "enabled": on } });
+    s.call("set_render_effect", effect(false)).unwrap();
+    let flat = s.shot("creux-2-coupe", view.0, view.1);
+    assert!(difference(&hollow, &flat) > 1.0, "creux invisible");
+    s.call("set_render_effect", effect(true)).unwrap();
+    let file = made["file"].as_str().unwrap();
+    let depth = |d: f64| json!({ "file": file, "actions": [{ "do": "settings", "depth": d }] });
+    s.call("patine_edit", depth(0.0)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let zero = s.shot("creux-3-zero", view.0, view.1);
+    assert!(difference(&flat, &zero) < 0.5, "creux nul mais visible");
+
+    // Plus profond : seule la fiche change, l'image suit.
+    s.call("patine_edit", depth(0.03)).unwrap();
+    let folder = s.root.join("matieres/paves.patine");
+    let color = std::fs::metadata(folder.join("color.png")).unwrap().len();
+    s.call("patine_edit", depth(0.08)).unwrap();
+    assert_eq!(
+        std::fs::metadata(folder.join("color.png")).unwrap().len(),
+        color
+    );
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let deep = s.shot("creux-4-profond", view.0, view.1);
+    assert!(difference(&hollow, &deep) > 1.0, "profondeur sans effet");
+    let read = info(&s.call("patine_read", json!({ "file": file })).unwrap());
+    assert!((read["depth"].as_f64().unwrap() - 0.08).abs() < 1e-6);
+
+    let error = s.call("patine_edit", depth(3.0)).unwrap_err();
+    assert!(error.contains("0.4"), "{error}");
+}
+
+#[test]
+fn a_model_gets_hollows_from_its_own_normal_map() {
+    let Some(mut s) = Session::new("modele") else {
+        return;
+    };
+    let car = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../render/tests/matieres/voiture.glb"
+    );
+    std::fs::copy(car, s.root.join("voiture.glb")).unwrap();
+    // Coupé en qualité basse, celle d'une machine sans vraie carte graphique.
+    s.create(json!({ "RenderSettings": { "quality": "high" } }));
+    s.create(json!({
+        "DirectionalLight": { "direction": [-0.7, -0.5, -0.35], "intensity": 3.5 }
+    }));
+    s.model("voiture.glb", [0.0; 3], [1.0; 3]);
+    let view = ([2.6, 0.45, 2.9], [1.6, 0.0, 1.6]);
+    let flat = s.shot("modele-1-plat", view.0, view.1);
+    let carve = |depth: f64| json!({ "path": "voiture.glb", "material": "Sol", "depth": depth, "confirm": true });
+    let error = s
+        .call(
+            "model_relief",
+            json!({ "path": "voiture.glb", "material": "Sol", "depth": 0.05 }),
+        )
+        .unwrap_err();
+    assert!(error.contains("confirm"), "{error}");
+    let reply = s.call("model_relief", carve(0.05)).unwrap();
+    png(&reply);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let hollow = s.shot("modele-2-creux", view.0, view.1);
+    assert!(difference(&flat, &hollow) > 0.5, "creux invisible");
+    let info = info(
+        &s.call("inspect_model", json!({ "path": "voiture.glb" }))
+            .unwrap(),
+    );
+    let ground = (info["material_details"].as_array().unwrap().iter())
+        .find(|m| m["name"] == "Sol")
+        .unwrap();
+    assert!(ground["hollow"].as_f64().unwrap() > 0.0, "{ground}");
+    s.call("undo", json!({})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let back = s.shot("modele-3-annule", view.0, view.1);
+    assert!(
+        difference(&flat, &back) < 0.5,
+        "annuler ne remet pas le sol"
+    );
+}

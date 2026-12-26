@@ -37,6 +37,10 @@ const USUAL: &[(&str, &str)] = &[
     ),
     ("Material3d", "Couleur et matière d'un Model3d."),
     ("Camera3d", "Vue 3D ; target = point regardé."),
+    (
+        "PhotoCamera",
+        "Appareil photo réel d'une Camera3d : objectif, ouverture, pose, sensibilité, mise au point (plus simple : photo_camera).",
+    ),
     ("DirectionalLight", "Soleil."),
     ("PointLight", "Lampe."),
     ("Environment", "Ciel, brouillard et lumière d'ambiance."),
@@ -91,7 +95,8 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 56] = [
+pub const ENGINE_COMPONENTS: [&str; 57] = [
+    "BlackBox",
     "Bolt",
     "Cable",
     "CameraFollow",

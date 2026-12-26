@@ -6,6 +6,7 @@
 //! modifié durablement que par `replay_play` (lot de commandes annulable). Aperçus et
 //! exports remettent le monde exactement dans son état d'origine.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use se_cine::{
@@ -15,6 +16,7 @@ use se_cine::{
 };
 use se_command::Command;
 use se_core::{Engine, snapshot_previous_transforms};
+use se_ecs::PhotoResult;
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
@@ -42,6 +44,14 @@ fn merged(mut base: Value, extra: Value) -> Value {
 
 fn cine_path() -> Value {
     json!({ "type": "string", "description": "Chemin du .secine relatif au dossier assets, ex. cine/survol.secine" })
+}
+
+/// Filtres, appareil photo et heure des deux outils de photo.
+fn photo_props() -> Value {
+    merged(
+        merged(filter_props(), crate::photo::lens_props()),
+        crate::photo::hour_props(),
+    )
 }
 
 fn camera_props() -> Value {
@@ -152,7 +162,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "photo_capture",
-            description: "Mode photo : capture PNG avec caméra libre (3D `eye`/`look_at`, 2D `center`/`view_height`), résolution au choix (`width`×`height`, défaut 1920×1080) et filtres (exposition, contraste, saturation, vignette, grain, noir et blanc). Ne modifie rien.",
+            description: "Mode photo : capture PNG avec caméra libre (3D `eye`/`look_at`, 2D `center`/`view_height`), résolution au choix (`width`×`height`, défaut 1920×1080) et filtres (exposition, contraste, saturation, vignette, grain, noir et blanc). En 3D, règle un vrai appareil photo pour cette image : `look` (portrait, landscape, cinema) ou focale, ouverture, pose, sensibilité ; `subject` place l'appareil devant un objet et le garde net ; `hour` choisit l'heure (« sunset »). Exemple : {\"look\": \"portrait\", \"focal\": 85, \"aperture\": \"f/1.8\", \"subject\": \"Alice\", \"hour\": \"sunset\"}. Renvoie l'image et les réglages utilisés. Ne modifie rien.",
             schema: object(
                 merged(
                     merged(
@@ -162,7 +172,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                         }),
                         camera_props(),
                     ),
-                    filter_props(),
+                    photo_props(),
                 ),
                 &[],
             ),
@@ -183,13 +193,14 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                         }),
                         camera_props(),
                     ),
-                    filter_props(),
+                    photo_props(),
                 ),
                 &["output"],
             ),
             permission: Scenes,
             hints: ToolHints::OVERWRITE,
         },
+        crate::photo::def(),
         ToolDef {
             name: "replay_record",
             description: "Enregistre un replay .sereplay (état du monde à chaque tick). Avec `ticks` : exécute la simulation pendant ce nombre de ticks en enregistrant, puis écrit le fichier. Sans `ticks` : démarre un enregistrement continu (pendant la lecture normale du jeu) terminé par replay_stop. Écraser demande `confirm: true`.",
@@ -631,7 +642,7 @@ impl ToolContext<'_> {
         ))
     }
 
-    fn photo(&mut self, args: &Map<String, Value>) -> Result<(Vec<u8>, String), String> {
+    fn photo(&mut self, args: &Map<String, Value>) -> Result<(Vec<u8>, String, Value), String> {
         let (w, h) = (dim(args, "width", 1920)?, dim(args, "height", 1080)?);
         let pose = CameraPose {
             center: floats::<2>(args, "center")?,
@@ -643,22 +654,28 @@ impl ToolContext<'_> {
             look_at: floats::<3>(args, "look_at")?,
         };
         let filters = filters(args)?;
-        let png = filtered_png(self.capture_pose(&pose, w, h)?, &filters)?;
-        Ok((png, format!("photo {w}×{h}")))
+        let prepared = self.prepare_photo(args)?;
+        let captured = self.capture_pose(&pose, w, h);
+        let used = self.finish_photo(prepared);
+        let png = filtered_png(captured?, &filters)?;
+        let mut summary = format!("photo {w}×{h}");
+        let mut value = Value::Null;
+        if let Some(PhotoResult(reading)) = used {
+            let _ = write!(summary, " : {}", reading.sentence());
+            value = serde_json::to_value(reading).map_err(|e| e.to_string())?;
+        }
+        Ok((png, summary, value))
     }
 
     fn photo_capture(&mut self, args: &Map<String, Value>) -> Out {
-        let (png, summary) = self.photo(args)?;
-        Ok((
-            vec![ToolContent::Png(png), ToolContent::Text(summary.clone())],
-            summary,
-        ))
+        let (png, summary, used) = self.photo(args)?;
+        Ok((photo_answer(png, &summary, &used), summary))
     }
 
     fn photo_save(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let output = arg_str(args, "output")?.to_owned();
         safe_path(self.assets_root, &output, "png")?;
-        let (png, summary) = self.photo(args)?;
+        let (png, summary, used) = self.photo(args)?;
         self.write_file(
             client,
             "photo_save",
@@ -667,11 +684,8 @@ impl ToolContext<'_> {
             png.clone(),
             confirmed(args),
         )?;
-        let summary = format!("{summary} enregistrée dans « {output} »");
-        Ok((
-            vec![ToolContent::Png(png), ToolContent::Text(summary.clone())],
-            summary,
-        ))
+        let summary = format!("{summary}, enregistrée dans « {output} »");
+        Ok((photo_answer(png, &summary, &used), summary))
     }
 
     fn replay_record(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -820,12 +834,23 @@ impl ToolContext<'_> {
             "cine_export_video" => self.cine_export_video(client, args),
             "photo_capture" => self.photo_capture(args),
             "photo_save" => self.photo_save(client, args),
+            "photo_camera" => self.photo_camera(client, args),
             "replay_record" => self.replay_record(client, args),
             "replay_stop" => self.replay_stop(client),
             "replay_play" => self.replay_play(client, args),
             _ => return None,
         })
     }
+}
+
+/// Image, réglages de l'appareil s'il y en a un, et résumé.
+fn photo_answer(png: Vec<u8>, summary: &str, used: &Value) -> Vec<ToolContent> {
+    let mut content = vec![ToolContent::Png(png)];
+    if !used.is_null() {
+        content.push(json_text(used));
+    }
+    content.push(ToolContent::Text(summary.to_owned()));
+    content
 }
 
 fn stem(rel: &str) -> String {

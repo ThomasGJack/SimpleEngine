@@ -4,6 +4,7 @@ use std::sync::{Mutex, PoisonError, Weak};
 
 use super::*;
 use crate::texture::{ImageKey, MapRole};
+use crate::three::floors::Floors;
 use crate::three::{
     AverageMaterial, MaterialData, MaterialMaps, MaterialOverride, MeshData, ShadingModel,
     TextureMap,
@@ -56,7 +57,7 @@ impl MaterialUniform {
         let textured = f32::from(u8::from(m.base_color_texture.is_some()));
         Self {
             base_color: m.base_color,
-            emissive: [r, g, b, 0.0],
+            emissive: [r, g, b, maps.hollow()],
             params: [
                 average.metallic,
                 average.roughness,
@@ -164,6 +165,8 @@ pub(super) struct GpuMesh {
     pub(super) living: bool,
     /// Peau, où la lumière s'étale.
     pub(super) skin_deep: bool,
+    /// Matière au relief creusé ([`MaterialMaps::hollow`]).
+    pub(super) relief: bool,
     /// Dessiné avec les transparents (verre ou matière mélangée du modèle).
     pub(super) see_through: bool,
     /// Matière découpée par l'alpha de sa texture.
@@ -217,6 +220,8 @@ pub(super) struct GpuModel {
     pub(super) morph_names: Vec<String>,
     pub(super) materials: Vec<wgpu::BindGroup>,
     pub(super) bounds: (Vec3, Vec3),
+    /// Sols du modèle, pour ne pas poser la sonde de réflexion dessous.
+    pub(super) floors: Option<Floors>,
     /// Sommets écrits à chaque image par un calcul (tissu simulé).
     pub(super) live: bool,
     /// Le modèle remplit sa boîte (voir [`ModelData::fills_its_box`]).
@@ -301,6 +306,8 @@ pub struct ModelPrep {
     lods: Vec<LodLevel>,
     /// Phase 70 : champ de distance (scène simplifiée de Lueur).
     field: Option<MeshField>,
+    /// Sols du modèle (place de la sonde de réflexion).
+    floors: Option<Floors>,
 }
 
 impl ModelPrep {
@@ -310,6 +317,7 @@ impl ModelPrep {
         Self {
             lods: build_lods(model, LodBuild::default()),
             field: MeshField::from_model(model),
+            floors: Floors::new(model),
         }
     }
 }
@@ -795,6 +803,7 @@ impl RaySurfaces {
             detail: detail_buffer(device, mesh),
             living: maps.nature != Nature::None,
             skin_deep: maps.nature == Nature::Skin,
+            relief: maps.hollow() > 0.0,
             see_through,
             cut,
             open: mesh.is_open(),
@@ -1163,6 +1172,7 @@ impl Renderer3d {
             .materials
             .iter()
             .any(|m| m.maps.nature != Nature::None);
+        self.relief_used |= model.materials.iter().any(|m| m.maps.hollow() > 0.0);
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
             return Err(RenderError::Model {
@@ -1222,23 +1232,36 @@ impl Renderer3d {
         };
         if let Some(rt) = self.rt.as_mut() {
             // Maillages statiques seulement : squelette et blend shapes gardent la carte d'ombre.
+            // Les opaques ensemble ; un verre a son propre masque.
+            let mut groups = vec![Vec::new()];
             for (index, mesh) in model.meshes.iter().enumerate() {
                 if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
                 {
-                    rt.tracer.add_mesh(
-                        &gpu.device,
-                        (id.0, index),
-                        mesh.vertices.len() as u32,
-                        mesh.indices.len() as u32,
-                    );
+                    let (vertices, indices) = (mesh.vertices.len(), mesh.indices.len());
+                    let part = (index, vertices as u32, indices as u32);
+                    if meshes.get(index).is_some_and(|m| m.glass.is_some()) {
+                        groups.push(vec![part]);
+                    } else {
+                        groups[0].push(part);
+                    }
                 }
             }
+            rt.tracer.set_meshes(id.0, &groups);
         }
-        if normal {
-            let ModelPrep { lods, field } = prep.unwrap_or_else(|| ModelPrep::new(model));
+        let floors = if normal {
+            let ModelPrep {
+                lods,
+                field,
+                floors,
+            } = prep.unwrap_or_else(|| ModelPrep::new(model));
             self.lueur.add_model(id.0, model, field);
             levels = lods;
-        }
+            floors
+        } else if merged.is_none() {
+            Floors::new(model)
+        } else {
+            None
+        };
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
@@ -1311,6 +1334,7 @@ impl Renderer3d {
             morph_names,
             materials,
             bounds,
+            floors,
             see_through: model.meshes.iter().any(|m| maps_of(model, m).see_through()),
             solid: normal && !model.is_skinned() && model.fills_its_box(),
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
@@ -1373,6 +1397,7 @@ impl Renderer3d {
         model.live = true;
         model.lods.clear();
         model.hlod_source = None;
+        model.floors = None;
         // Rayons et champ de Lueur aussi : la carte d'ombre prend le relais, comme pour un
         // personnage.
         self.lueur.forget_model(id.0);

@@ -1,6 +1,7 @@
 //! Lumières d'une image : cascades, ombres réutilisées, sondes et Myriade.
 
 use super::*;
+use crate::three::floors::Above;
 use crate::three::pipelines::RenderPipeline;
 use glam::Vec3Swizzles;
 
@@ -249,18 +250,32 @@ pub(super) struct LightingPlan {
 
 /// Distance (m) laissée entre la sonde de réflexion et la boîte d'un objet.
 const PROBE_MARGIN: f32 = 0.3;
+/// Hauteur (m) de la sonde de réflexion posée d'office au-dessus du sol.
+const PROBE_HEIGHT: f32 = 1.5;
+
+/// Ce qui entoure un point de la scène.
+#[derive(Default)]
+struct Around {
+    /// Objets dont la boîte le contient.
+    boxes: u32,
+    /// Première surface d'un sol ou d'un plafond au-dessus de lui.
+    above: Option<Above>,
+}
 
 impl Renderer3d {
-    /// Nombre d'objets dont la boîte contient `p`.
-    fn boxes_around(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
+    /// Ce qui entoure `p` : objets dont la boîte le contient, première surface au-dessus.
+    fn around(&self, instances: &[ModelInstance], p: Vec3) -> Around {
         // Les grandes villes ont des dizaines de milliers d'objets : un bloc par fil.
-        par_chunks(instances, |part, _| self.boxes_in(part, p))
+        par_chunks(instances, |part, _| self.around_in(part, p))
             .into_iter()
-            .sum()
+            .fold(Around::default(), |sum, part| Around {
+                boxes: sum.boxes + part.boxes,
+                above: Above::lowest(sum.above, part.above),
+            })
     }
 
-    fn boxes_in(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
-        let mut count = 0;
+    fn around_in(&self, instances: &[ModelInstance], p: Vec3) -> Around {
+        let mut around = Around::default();
         for i in instances {
             let Some(model) = self.models.get(i.model.0 as usize) else {
                 continue;
@@ -274,6 +289,14 @@ impl Renderer3d {
             let (lo, hi) = model.bounds;
             let middle = i.transform.transform_point3((lo + hi) * 0.5);
             let far = model.radius * largest * 1.001 + PROBE_MARGIN;
+            // Un sol peut passer bien au-dessus du point : seul l'écart à plat compte.
+            if (middle - p).xz().length_squared() > far * far {
+                continue;
+            }
+            if let Some(floors) = &model.floors {
+                let above = floors.above_in_world(i.transform, p);
+                around.above = Above::lowest(around.above, above);
+            }
             if middle.distance_squared(p) > far * far {
                 continue;
             }
@@ -284,32 +307,47 @@ impl Renderer3d {
             let local = i.transform.inverse().transform_point3(p);
             let margin = Vec3::splat(PROBE_MARGIN) / scale.abs().max(Vec3::splat(1e-4));
             if local.cmpge(lo - margin).all() && local.cmple(hi + margin).all() {
-                count += 1;
+                around.boxes += 1;
             }
         }
-        count
+        around
     }
 
-    /// Point libre le plus proche de `wanted` : celui que le moins de boîtes d'objets contiennent
-    /// (une pièce d'un seul maillage contient tous les points, elle ne change rien au choix).
+    /// Remonte `p` au-dessus des sols qui le recouvrent, et compte les boîtes autour de lui.
+    fn unburied(&self, instances: &[ModelInstance], mut p: Vec3) -> (Vec3, u32) {
+        let mut around = self.around(instances, p);
+        // Un terrain peut en cacher un autre ; quelques étages suffisent.
+        for _ in 0..4 {
+            let Some(Above::Ground(ground)) = around.above else {
+                break;
+            };
+            p.y = ground + PROBE_HEIGHT;
+            around = self.around(instances, p);
+        }
+        (p, around.boxes)
+    }
+
+    /// Point libre le plus proche de `wanted` : jamais sous un sol, et celui que le moins de
+    /// boîtes d'objets contiennent (une pièce d'un seul maillage contient tous les points, elle
+    /// ne change rien au choix).
     fn free_point(&self, instances: &[ModelInstance], wanted: Vec3) -> (Vec3, u32) {
-        let mut best = (wanted, self.boxes_around(instances, wanted));
+        let mut best = self.unburied(instances, wanted);
+        let start = best.0;
         for ring in [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0] {
             if best.1 == 0 {
                 break;
             }
             for k in 0..8 {
                 let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-                let p = wanted + Vec3::new(cos * ring, 0.0, sin * ring);
-                let boxes = self.boxes_around(instances, p);
-                if boxes < best.1 {
-                    best = (p, boxes);
+                let side = start + Vec3::new(cos * ring, 0.0, sin * ring);
+                let tried = self.unburied(instances, side);
+                if tried.1 < best.1 {
+                    best = tried;
                 }
             }
-            let up = wanted + Vec3::Y * ring;
-            let boxes = self.boxes_around(instances, up);
-            if boxes < best.1 {
-                best = (up, boxes);
+            let tried = self.unburied(instances, start + Vec3::Y * ring);
+            if tried.1 < best.1 {
+                best = tried;
             }
         }
         best
@@ -663,15 +701,20 @@ impl Renderer3d {
             }
             let wanted = frame
                 .reflection_probe
-                .map_or(Vec3::new(center.x, min.y + 1.5, center.z), |p| p.position);
-            // Phase 121 : une sonde placée d'office sort des objets ; elle ne bouge que si la
-            // scène change de place ou si un objet vient sur elle.
+                .map_or(Vec3::new(center.x, min.y + PROBE_HEIGHT, center.z), |p| {
+                    p.position
+                });
+            // Phase 121 : une sonde placée d'office sort des objets et du sol ; elle ne bouge que
+            // si la scène change de place ou si un objet ou le terrain vient sur elle.
             let kept = self
                 .env_position
                 .filter(|_| self.env_wanted.distance(wanted) <= 0.25)
                 .filter(|p| {
-                    frame.reflection_probe.is_some()
-                        || self.boxes_around(frame.instances, *p) <= self.env_boxes
+                    frame.reflection_probe.is_some() || {
+                        let around = self.around(frame.instances, *p);
+                        let buried = matches!(around.above, Some(Above::Ground(_)));
+                        around.boxes <= self.env_boxes && !buried
+                    }
                 });
             let moved = kept.is_none();
             if moved {
@@ -724,7 +767,7 @@ impl Renderer3d {
         let uniform = LightsUniform {
             sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
             sun_color: (light.color * light.intensity.max(0.0))
-                .extend(1.0)
+                .extend(settings.relief.for_shader())
                 .to_array(),
             ambient: light
                 .ambient

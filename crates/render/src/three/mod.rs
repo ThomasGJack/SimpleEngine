@@ -36,6 +36,7 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod floors;
 mod frozen;
 mod furniture;
 mod gltf_material;
@@ -151,10 +152,11 @@ pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use pipelines::ShaderCount;
 pub use post::{
-    AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
-    EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode, MotionBlur, Myriade,
-    PostSettings, Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect,
-    SkyVault, Ssao, Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    AntiAliasing, Bloom, Cadence, CameraReading, ColorGrading, ContactShadows, Culling,
+    DepthOfField, EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode,
+    MotionBlur, Myriade, PhysicalCamera, PostSettings, Quality, RayTracingSettings, Reflections,
+    Relief, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao, Ssr, Streaming, ThinLens, Tonemap,
+    Transparency, TransparencyMode, Vignette, blur_diameter, exact_aperture,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use rain::{MAX_WET_WHEELS, WetWheel};

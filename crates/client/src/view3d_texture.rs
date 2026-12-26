@@ -221,7 +221,7 @@ pub fn render_texture(
     scene.dress_people(world, gpu, three, false);
     scene.simulate_cloth(world, gpu, three, false);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-    let camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
+    let mut camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
     scene.map_wind(world, camera.position);
     let mut post = prepare_post(
         world,
@@ -230,6 +230,13 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    // Phase 210 : la caméra libre de l'éditeur reste nette ; celle du jeu a son appareil photo.
+    if scene.camera == Some(camera)
+        && let Some(photo) = crate::photo_camera::chosen(world, &scene, true)
+    {
+        let lens = (&mut camera, aspect);
+        crate::photo_camera::apply(world, three, &scene, &photo, lens, &mut post);
+    }
     crate::detail_budget::follow(world, &mut post, three.profile());
     sprites.color_matrix = crate::accessibility::color_matrix(world);
     crate::world_panels::sync(world, registry, &models.asset_root);

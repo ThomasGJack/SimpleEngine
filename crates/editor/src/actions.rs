@@ -720,6 +720,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["debris_clear"]),
     },
     EditorAction {
+        label: "Jeu, Portrait, Paysage et Cinéma",
+        place: "Inspecteur (Appareil photo)",
+        mcp: tools(&["photo_camera"]),
+    },
+    EditorAction {
+        label: "Revenir à la caméra ordinaire",
+        place: "Inspecteur (Appareil photo)",
+        mcp: tools(&["remove_component"]),
+    },
+    EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
         place: "Inspecteur (Vent)",
         mcp: tools(&["set_wind", "wind_source", "wind_state"]),
@@ -1446,6 +1456,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Réparer tout",
         place: "Atelier",
         mcp: tools(&["vehicle_repair"]),
+    },
+    EditorAction {
+        label: "Cabosser la voiture",
+        place: "Atelier",
+        mcp: tools(&["vehicle_crash"]),
     },
     EditorAction {
         label: "Enregistrer le véhicule",

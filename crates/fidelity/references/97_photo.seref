@@ -1,0 +1,108 @@
+# Appareil photo réel (phase 210).
+version = 1
+id = "photo"
+title = "Appareil photo"
+order = 97
+
+[[line]]
+id = "ev-soleil"
+title = "Exposition automatique en plein soleil"
+unit = "EV"
+expected = 15.0
+tolerance = "0.5"
+probe = "photo"
+measure = "ev/soleil"
+source = "Indice de lumination à 100 ISO des scènes types : https://en.wikipedia.org/wiki/Exposure_value"
+
+[[line]]
+id = "ev-couvert"
+title = "Exposition automatique sous un ciel très couvert"
+unit = "EV"
+expected = 12.0
+tolerance = "0.5"
+probe = "photo"
+measure = "ev/couvert"
+source = "Indice de lumination à 100 ISO des scènes types : https://en.wikipedia.org/wiki/Exposure_value"
+
+[[line]]
+id = "ev-piece"
+title = "Exposition automatique dans la pièce de référence, la nuit"
+unit = "EV"
+expected = 7.14
+tolerance = "0.25"
+probe = "photo"
+measure = "ev/piece"
+source = "Moyenne des 576 zones du calcul indépendant (11_zones_32x18.csv), pondérée comme la cellule"
+
+[[line]]
+id = "ev-maison"
+title = "Exposition automatique dans une maison, le soir (ampoule de 806 lm)"
+unit = "EV"
+accept = [5.0, 7.0]
+probe = "photo"
+measure = "ev/maison"
+source = "Indice de lumination à 100 ISO des scènes types : https://en.wikipedia.org/wiki/Exposure_value"
+
+[[line]]
+id = "flou-1-7"
+title = "Flou d'un point à 1,7 m (85 mm, f/1,8, net à 3 m)"
+unit = "px"
+tolerance = "5 %"
+probe = "photo"
+measure = "point/1.7"
+source = "Lentilles minces : c = f² / N × |d − s| / (d (s − f))"
+
+[[line]]
+id = "flou-6"
+title = "Flou d'un point à 6 m (85 mm, f/1,8, net à 3 m)"
+unit = "px"
+tolerance = "5 %"
+probe = "photo"
+measure = "point/6"
+source = "Lentilles minces : c = f² / N × |d − s| / (d (s − f))"
+
+[[line]]
+id = "flou-25"
+title = "Flou d'un point à 25 m (85 mm, f/1,8, net à 3 m)"
+unit = "px"
+tolerance = "5 %"
+probe = "photo"
+measure = "point/25"
+source = "Lentilles minces : c = f² / N × |d − s| / (d (s − f))"
+
+[[line]]
+id = "mouvement-1"
+title = "Longueur du flou de mouvement : 6 m/s, pose de 1/60 s"
+unit = "px"
+tolerance = "3 %"
+probe = "photo"
+measure = "motion/1"
+source = "Vitesse × temps de pose"
+
+[[line]]
+id = "mouvement-2"
+title = "Longueur du flou de mouvement : 12 m/s, pose de 1/60 s"
+unit = "px"
+tolerance = "3 %"
+probe = "photo"
+measure = "motion/2"
+source = "Vitesse × temps de pose"
+
+[[line]]
+id = "mouvement-3"
+title = "Longueur du flou de mouvement : 12 m/s, pose de 1/125 s"
+unit = "px"
+tolerance = "3 %"
+probe = "photo"
+measure = "motion/3"
+source = "Vitesse × temps de pose"
+
+[[line]]
+id = "flou-reference"
+title = "Flou temps réel : écart à l'image calculée rayon par rayon"
+unit = "%"
+expected = 0.0
+tolerance = "5"
+probe = "photo"
+measure = "traced"
+source = "Tracé de chemins du moteur à travers le même objectif (85 mm, f/1,4)"

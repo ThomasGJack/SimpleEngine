@@ -126,7 +126,21 @@ fn fair_combat(frozen: Duration) -> Option<Duration> {
         longest: Duration::ZERO,
     };
 
-    // Le tireur s'éloigne de 10 m vers la gauche ; la cible reste au point d'apparition.
+    // Le tireur s'éloigne de 10 m vers la gauche ; la cible reste au point d'apparition. Il
+    // attend d'être connecté : une connexion lente lui mangerait sa marche, et un tireur resté sur
+    // la course de la cible la touche même en visant à côté.
+    let patience = Instant::now() + Duration::from_secs(30);
+    while arena.shooter.state() != &ClientState::Connected
+        || arena.target.state() != &ClientState::Connected
+    {
+        assert!(
+            Instant::now() < patience,
+            "connexion impossible en 30 s : tireur {:?}, cible {:?}",
+            arena.shooter.state(),
+            arena.target.state()
+        );
+        arena.run(0.1, still, |_, _| {});
+    }
     arena.run(
         2.5,
         |t| {

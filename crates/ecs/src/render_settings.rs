@@ -7,7 +7,7 @@
 //! Les valeurs concrètes des préréglages vivent dans `se_render` (`PostSettings::preset`) :
 //! ce crate reste sans dépendance graphique pour le serveur.
 
-use crate::prelude::{Component, Resource};
+use crate::prelude::{Component, Resource, World};
 use serde::{Deserialize, Serialize};
 
 /// Préréglage de qualité ; `auto` choisit selon le GPU détecté.
@@ -101,6 +101,37 @@ impl ProjectRender {
         }
         Ok(read)
     }
+
+    /// Lit une seule fois le [`RENDER_FILE`] du projet, à `path`, et le garde dans le monde.
+    /// Absent ou illisible : l'échelle d'origine (l'erreur va dans la console).
+    pub fn load(world: &mut World, path: &std::path::Path) -> Self {
+        if let Some(known) = world.get_resource::<Self>() {
+            return *known;
+        }
+        let read = std::fs::read_to_string(path)
+            .map_or_else(|_| Ok(Self::default()), |text| Self::from_toml(&text));
+        let read = read.unwrap_or_else(|e| {
+            eprintln!("[rendu] {e}");
+            Self::default()
+        });
+        world.insert_resource(read);
+        read
+    }
+}
+
+/// La scène ouverte suit-elle la vraie échelle de lumière ? Son réglage passe avant celui du
+/// projet. Une lampe neuve se donne alors en lumens.
+#[must_use]
+pub fn real_light(world: &World) -> bool {
+    let scene = world
+        .iter_entities()
+        .find_map(|e| e.get::<RenderSettings>().map(|s| s.light_scale));
+    let project = || {
+        world
+            .get_resource::<ProjectRender>()
+            .and_then(|p| p.light_scale)
+    };
+    scene.flatten().or_else(project) == Some(LightScaleMode::Real)
 }
 
 /// Courbe de tone mapping.
@@ -549,6 +580,18 @@ overrides!(
 );
 
 overrides!(
+    /// Relief creusé des matières à carte de hauteur.
+    ReliefOverride {
+        /// Actif (sinon le relief n'est que dans la lumière).
+        enabled: bool,
+        /// Au plus tant de pas par pixel (4 à 128).
+        steps: u32,
+        /// Ombre du soleil dans le creux.
+        shadows: bool,
+    }
+);
+
+overrides!(
     /// Tamis (phase 97) : travail du GPU réparti dans le temps.
     CadenceOverride {
         /// Lueur et la TLAS soumis au GPU avant le tri des vues (calcul asynchrone portable).
@@ -623,6 +666,8 @@ overrides!(
         cadence: CadenceOverride,
         /// Ciel et nuages repris d'une image à l'autre (phase 106).
         sky: SkyVaultOverride,
+        /// Relief creusé des matières à carte de hauteur.
+        relief: ReliefOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
         /// SSAO et SSR en demi-résolution (phase 96).

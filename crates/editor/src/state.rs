@@ -575,7 +575,7 @@ impl EditorState {
             ObjectKind::Light => json!({
                 "Name": "lumière",
                 "Transform3d": place,
-                "PointLight": {},
+                "PointLight": self.new_bulb(json!({})),
             }),
         };
         let serde_json::Value::Object(map) = components else {
@@ -587,6 +587,16 @@ impl EditorState {
             scene_order: None,
         }) {
             self.selected = out.entity;
+        }
+    }
+
+    /// Ampoule neuve : de vrais lumens (une ampoule de salon) dans une scène à la vraie échelle,
+    /// `classic` ailleurs.
+    pub(crate) fn new_bulb(&self, classic: serde_json::Value) -> serde_json::Value {
+        if se_ecs::real_light(&self.engine.world) {
+            serde_json::json!({ "lumens": 800 })
+        } else {
+            classic
         }
     }
 

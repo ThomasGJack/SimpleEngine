@@ -35,6 +35,7 @@ pub fn patine_images(
         emission_strength: sheet.emission,
         normal_strength: sheet.normal,
         transparent: sheet.transparent,
+        relief: sheet.relief(),
     })
 }
 

@@ -219,6 +219,14 @@ impl ModelData {
                 .and_then(|j| j.pointer(&format!("/materials/{index}/extras/se_nature")))
                 .and_then(serde_json::Value::as_str)
                 .map_or(Nature::None, Nature::from_name);
+            read.maps.relief = json.as_ref().map_or(0.0, |j| relief_depth(j, index));
+            if read.maps.relief > 0.0 && read.maps.hollow() == 0.0 {
+                notes.push(format!(
+                    "matière « {} » : « se_relief » ignoré, il demande une image de rugosité (la \
+                     hauteur dans son alpha) et une matière opaque",
+                    read.name
+                ));
+            }
             materials.push(read);
         }
         // Image, dans l'ordre du fichier, posée de la même façon partout : le maillage la suit.
@@ -670,6 +678,13 @@ fn ground_strength(json: &serde_json::Value, index: usize, name: &str) -> f32 {
         "chaussee" if ours => 0.35,
         _ => 0.0,
     }
+}
+
+/// Creux d'une matière : `extras.se_relief`, en part du côté de l'image.
+fn relief_depth(json: &serde_json::Value, index: usize) -> f32 {
+    json.pointer(&format!("/materials/{index}/extras/se_relief"))
+        .and_then(serde_json::Value::as_f64)
+        .map_or(0.0, |v| (v as f32).clamp(0.0, MaterialMaps::DEEPEST))
 }
 
 /// Noms des blend shapes par maillage (`meshes[i].extras.targetNames`).

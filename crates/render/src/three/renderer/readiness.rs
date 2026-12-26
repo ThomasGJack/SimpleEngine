@@ -15,7 +15,7 @@ use super::*;
 use crate::three::pipelines::Job;
 
 /// Variantes d'un maillage : un bit par combinaison de [`mesh_kind`].
-pub(super) type Kinds = u32;
+pub(super) type Kinds = u64;
 
 /// Maillage simple et opaque : le sol, les murs. Sans son pipeline, rien ne se dessine.
 const PLAIN: Kinds = 1;
@@ -23,14 +23,31 @@ const PLAIN: Kinds = 1;
 /// Maillage simple et transparent : n'importe quel objet peut le devenir en jeu.
 const GLASS: Kinds = 1 << 8;
 
-/// Combinaison cartes, squelette, blend shapes, transparent, vivant, en numéro de 0 à 31.
-fn mesh_kind((detail, living): (bool, bool), skinned: bool, morph: bool, glass: bool) -> u32 {
+/// Place du relief dans une combinaison : les mêmes, avec cartes, 16 plus loin.
+const RELIEF: u32 = 16;
+/// Place des matières vivantes : les mêmes, avec cartes, 32 plus loin.
+const LIVING: u32 = 32;
+/// Nombre de combinaisons.
+const KINDS: u32 = 48;
+
+/// Combinaison cartes, squelette, blend shapes, transparent, en numéro de 0 à 15.
+fn mesh_kind(detail: bool, skinned: bool, morph: bool, glass: bool) -> u32 {
     u32::from(detail)
-        | u32::from(living) << 4
         | u32::from(skinned) << 1
         // Le verre ignore les blend shapes.
         | u32::from(morph && !glass) << 2
         | u32::from(glass) << 3
+}
+
+/// Pipelines de la variante `kind` dans [`Renderer3d::family_sets`].
+fn set_index(kind: u32) -> usize {
+    if kind & LIVING != 0 {
+        3
+    } else if kind & RELIEF != 0 {
+        2
+    } else {
+        (kind & 1) as usize
+    }
 }
 
 /// Variantes que demandent `meshes`, pour un objet opaque et pour un objet transparent.
@@ -39,12 +56,18 @@ pub(super) fn mesh_kinds<'a>(meshes: impl Iterator<Item = &'a GpuMesh>) -> [Kind
     for mesh in meshes {
         for (kinds, transparent) in kinds.iter_mut().zip([false, true]) {
             *kinds |= 1
-                << mesh_kind(
-                    (mesh.detail.is_some(), mesh.living),
+                << (mesh_kind(
+                    mesh.detail.is_some(),
                     mesh.skin.is_some(),
                     mesh.morph.is_some(),
                     transparent || mesh.see_through,
-                );
+                ) + if mesh.living && mesh.detail.is_some() {
+                    LIVING
+                } else if mesh.relief && mesh.detail.is_some() && !transparent {
+                    RELIEF
+                } else {
+                    0
+                });
         }
     }
     kinds
@@ -58,7 +81,21 @@ type Family = (Option<ShaderId>, bool);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Source {
     rays: bool,
+    /// Relief creusé montré.
+    relief: bool,
     msaa: u32,
+}
+
+impl Source {
+    /// Variantes à dessiner : relief coupé, un relief creusé redevient une matière à cartes.
+    fn kinds(self, kinds: Kinds) -> Kinds {
+        if self.relief {
+            kinds
+        } else {
+            let hollow = ((1 << RELIEF) - 1) << RELIEF;
+            kinds & !hollow | (kinds & hollow) >> RELIEF
+        }
+    }
 }
 
 /// Objets montrés par une image dont tous les pipelines ne sont pas prêts.
@@ -80,6 +117,7 @@ impl Renderer3d {
             rays: self.rt.is_some()
                 && self.drawn_rays
                 && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows()),
+            relief: settings.relief.enabled,
             msaa: if lit_by_rays {
                 1
             } else {
@@ -88,8 +126,8 @@ impl Renderer3d {
         }
     }
 
-    /// Pipelines d'une famille : matières simples, à cartes, vivantes.
-    fn family_sets(&self, source: Source, (shader, layers): Family) -> [Option<&PbrSet>; 3] {
+    /// Pipelines d'une famille : sans cartes, avec, avec un relief creusé, puis vivants.
+    fn family_sets(&self, source: Source, (shader, layers): Family) -> [Option<&PbrSet>; 4] {
         let traced = self
             .rt
             .as_ref()
@@ -99,32 +137,30 @@ impl Renderer3d {
         let sets = traced
             .or(custom.map(|c| &c.pipelines))
             .unwrap_or(&self.base);
-        [(false, false), (true, false), (true, true)].map(|(detail, living)| {
+        let kinds = [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (true, false, true),
+        ];
+        kinds.map(|(detail, relief, living)| {
             let variant = PbrVariant {
                 samples: source.msaa,
                 layers_and_style: layers,
                 detail,
                 living,
+                relief,
             };
             for_variant(sets, variant)
         })
     }
 
-    /// Pipelines de [`Self::family_sets`] que demande une variante.
-    fn set_of(kind: u32) -> usize {
-        if kind & 16 != 0 {
-            2
-        } else {
-            (kind & 1) as usize
-        }
-    }
-
     /// Variantes d'une famille prêtes à dessiner.
     fn ready_kinds(&self, source: Source, family: Family) -> Kinds {
         let sets = self.family_sets(source, family);
-        (0..32)
+        (0..KINDS)
             .filter(|kind| {
-                sets[Self::set_of(*kind)].is_some_and(|set| {
+                sets[set_index(*kind)].is_some_and(|set| {
                     set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                         .ready()
                 })
@@ -135,8 +171,8 @@ impl Renderer3d {
     /// Ajoute à `jobs` les variantes `kinds` d'une famille.
     fn plan_kinds(&self, source: Source, family: Family, kinds: Kinds, jobs: &mut Vec<Job>) {
         let sets = self.family_sets(source, family);
-        for kind in (0..32).filter(|kind| kinds >> kind & 1 == 1) {
-            if let Some(set) = sets[Self::set_of(kind)] {
+        for kind in (0..KINDS).filter(|kind| kinds >> kind & 1 == 1) {
+            if let Some(set) = sets[set_index(kind)] {
                 set.slot(kind & 8 != 0, kind & 2 != 0, kind & 4 != 0)
                     .plan(jobs);
             }
@@ -148,18 +184,20 @@ impl Renderer3d {
         ((shader, layers), transparent)
     }
 
-    fn instance_kinds(&self, i: &ModelInstance, transparent: bool) -> Kinds {
-        self.models
+    fn instance_kinds(&self, source: Source, i: &ModelInstance, transparent: bool) -> Kinds {
+        let kinds = self
+            .models
             .get(i.model.0 as usize)
-            .map_or(0, |model| model.kinds[usize::from(transparent)])
+            .map_or(0, |model| model.kinds[usize::from(transparent)]);
+        source.kinds(kinds)
     }
 
     /// Variantes des matières que montre `frame`, le décor simple toujours compris.
-    fn frame_kinds(&self, frame: &Frame3d<'_>) -> HashMap<Family, Kinds> {
+    fn frame_kinds(&self, source: Source, frame: &Frame3d<'_>) -> HashMap<Family, Kinds> {
         let mut wanted: HashMap<Family, Kinds> = HashMap::from([((None, false), PLAIN)]);
         for i in frame.instances {
             let (family, transparent) = Self::family(i);
-            *wanted.entry(family).or_default() |= self.instance_kinds(i, transparent);
+            *wanted.entry(family).or_default() |= self.instance_kinds(source, i, transparent);
         }
         wanted
     }
@@ -173,6 +211,7 @@ impl Renderer3d {
                 layers_and_style,
                 detail,
                 living,
+                relief: false,
             };
             if (!detail || self.detail_used) && (!living || self.living_used) {
                 self.ensure_pbr(&gpu.device, variant);
@@ -185,7 +224,7 @@ impl Renderer3d {
         let settings = frame.post.sanitized();
         let source = self.source(frame, &settings);
         self.ensure_source(gpu, source);
-        let wanted = self.frame_kinds(frame);
+        let wanted = self.frame_kinds(source, frame);
         let mut jobs = Vec::new();
         for (family, kinds) in wanted {
             self.plan_kinds(source, family, kinds, &mut jobs);
@@ -202,7 +241,7 @@ impl Renderer3d {
         {
             return true;
         }
-        let wanted = self.frame_kinds(frame);
+        let wanted = self.frame_kinds(source, frame);
         let mut jobs = Vec::new();
         let mut ready = true;
         for (family, kinds) in wanted {
@@ -230,7 +269,8 @@ impl Renderer3d {
                 let ready = shader
                     .and_then(|id| custom.iter().find(|(known, _)| *known == id))
                     .map_or(&engine, |(_, ready)| ready);
-                self.instance_kinds(i.borrow(), transparent) & !ready[usize::from(layers)] == 0
+                self.instance_kinds(source, i.borrow(), transparent) & !ready[usize::from(layers)]
+                    == 0
             })
         })
         .into_iter()
@@ -246,7 +286,8 @@ impl Renderer3d {
             self.spare_sources.clear();
             self.spare_liquids.clear();
         }
-        let loaded = (self.models.iter()).fold(PLAIN | GLASS, |all, m| all | m.kinds[0]);
+        let loaded =
+            (self.models.iter()).fold(PLAIN | GLASS, |all, m| all | source.kinds(m.kinds[0]));
         let mut jobs = Vec::new();
         if !self.spare_sources.contains(&(source, loaded)) {
             self.spare_sources.retain(|(known, _)| *known != source);
@@ -302,6 +343,7 @@ impl Renderer3d {
         }
         let source = Source {
             rays: false,
+            relief: frame.post.relief.enabled,
             msaa: 1,
         };
         self.source_ready(gpu, frame, source)
@@ -311,6 +353,7 @@ impl Renderer3d {
     pub(super) fn common_material_jobs(&self, settings: &PostSettings) -> Vec<Job> {
         let source = Source {
             rays: self.rt.is_some() && settings.ray_tracing.wants_shadows(),
+            relief: settings.relief.enabled,
             msaa: self.post.msaa_for(settings.msaa),
         };
         let mut jobs = Vec::new();
@@ -421,7 +464,7 @@ impl Renderer3d {
     ) {
         self.without_unready_light(frame, settings);
         let wanted = self.source(frame, settings);
-        if let Some((before, ray_tracing, msaa)) = self.drawn_source
+        if let Some((before, ray_tracing, relief, msaa)) = self.drawn_source
             && before != wanted
             && !self.loading_frame
             && !self.patient
@@ -436,10 +479,11 @@ impl Renderer3d {
             }
             self.spare.first(jobs);
             settings.ray_tracing = ray_tracing;
+            settings.relief = relief;
             settings.msaa = msaa;
         }
         let drawn = self.source(frame, settings);
-        self.drawn_source = Some((drawn, settings.ray_tracing, settings.msaa));
+        self.drawn_source = Some((drawn, settings.ray_tracing, settings.relief, settings.msaa));
         self.without_unready_traces(settings);
     }
 
@@ -474,7 +518,7 @@ impl Renderer3d {
         };
         for i in all {
             let (family, transparent) = Self::family(i);
-            let kinds = self.instance_kinds(i, transparent);
+            let kinds = self.instance_kinds(source, i, transparent);
             let mut lacks = |family: Family| {
                 kinds
                     & !*ready
@@ -586,7 +630,7 @@ mod tests {
         let family = (None, false);
         let ready = three.ready_kinds(used, family);
         assert_ne!(ready & GLASS, 0);
-        let animated = 1 << mesh_kind((false, false), true, false, false);
+        let animated = 1 << mesh_kind(false, true, false, false);
         assert_eq!(ready & animated, 0, "aucun modèle animé");
         let other = Source { msaa: 1, ..used };
         // Le verre sert à tous les MSAA.

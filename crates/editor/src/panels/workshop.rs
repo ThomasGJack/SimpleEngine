@@ -46,6 +46,8 @@ pub struct WorkshopPanel {
     pub trial: Option<Trial>,
     /// Derniers essais de la vidéo de référence.
     pub reference: Option<super::wheels::ReferenceBench>,
+    /// Dernier choc d'essai.
+    pub crash: Option<super::crash::CrashBench>,
     /// Le clavier conduit le véhicule affiché.
     pub driving: bool,
     /// Dernière erreur, en clair.
@@ -69,6 +71,7 @@ impl Default for WorkshopPanel {
             part: 0,
             trial: None,
             reference: None,
+            crash: None,
             driving: false,
             message: String::new(),
             echo: None,
@@ -93,7 +96,12 @@ impl WorkshopPanel {
         (held == name).then_some(*value)
     }
 
-    fn tool(&mut self, state: &mut EditorState, tool: &str, args: Value) -> Option<Value> {
+    pub(super) fn tool(
+        &mut self,
+        state: &mut EditorState,
+        tool: &str,
+        args: Value,
+    ) -> Option<Value> {
         match state.run_tool(tool, args) {
             Ok(content) => {
                 self.message.clear();
@@ -543,6 +551,7 @@ impl Viewer<'_> {
             return;
         };
         super::wheels::wheels_ui(ui, &mut panel.reference, &mut panel.message, state, id);
+        super::crash::crash_ui(ui, panel, state, id);
         let Some(mut design) = panel.design.clone() else {
             ui.label("Ancien véhicule, sans pièces.");
             if ui.button("Traduire en pièces").clicked() {

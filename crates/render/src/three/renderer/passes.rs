@@ -892,6 +892,7 @@ impl Renderer3d {
                 layers_and_style: g.layers_and_style,
                 detail: false,
                 living: false,
+                relief: false,
             };
             let sets = |variant: PbrVariant| {
                 let rt = match (rt_group, &self.rt, g.shader) {
@@ -919,8 +920,16 @@ impl Renderer3d {
             let living = sets(PbrVariant {
                 detail: true,
                 living: true,
+                relief: false,
                 ..variant
             });
+            let hollowed = sets(PbrVariant {
+                detail: true,
+                living: false,
+                relief: true,
+                ..variant
+            })
+            .filter(|_| self.relief_on);
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
                 // Verre du modèle : avec les transparents, même si l'objet est opaque.
                 if !g.transparent && mesh.see_through != transparent {
@@ -928,7 +937,9 @@ impl Renderer3d {
                 }
                 let detail = mesh.detail.as_ref().filter(|_| detailed.is_some());
                 let alive = living.filter(|_| mesh.living);
-                let Some((rt, set)) = detail.and(alive.or(detailed)).or(plain) else {
+                // Le verre ne se creuse pas : il n'a pas ces pipelines.
+                let relief = hollowed.filter(|_| mesh.relief && !transparent);
+                let Some((rt, set)) = detail.and(alive.or(relief).or(detailed)).or(plain) else {
                     continue;
                 };
                 if let Some(detail) = detail {

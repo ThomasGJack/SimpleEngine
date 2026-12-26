@@ -91,6 +91,20 @@ pub enum Tonemap {
     Agx,
 }
 
+impl Tonemap {
+    /// Lumière d'entrée que la courbe rend à 18 % (sRGB 118) : le gris moyen d'une photo bien
+    /// exposée (sensibilité de sortie standard, ISO 12232).
+    #[must_use]
+    pub fn middle_gray(self) -> f32 {
+        match self {
+            Self::None => 0.18,
+            Self::Reinhard => 0.215_957,
+            Self::Aces => 0.130_171,
+            Self::Agx => 0.147_739,
+        }
+    }
+}
+
 /// Exposition (manuelle ou automatique, façon œil humain).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -725,6 +739,40 @@ impl Default for SkyVault {
     }
 }
 
+/// Relief creusé des matières qui ont une carte de hauteur : le regard entre dans les joints, et
+/// le soleil y fait de l'ombre. Le travail suit la taille du creux à l'écran : rien au loin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Relief {
+    /// Actif (sinon le relief n'est que dans la lumière, comme avec une carte de normales seule).
+    pub enabled: bool,
+    /// Au plus tant de pas par pixel pour trouver le fond (4 à 128).
+    pub steps: u32,
+    /// Ombre du soleil dans le creux.
+    pub shadows: bool,
+}
+
+impl Relief {
+    /// Nombre de pas, négatif sans ombre, 0 coupé.
+    pub(crate) fn for_shader(self) -> f32 {
+        match (self.enabled, self.shadows) {
+            (false, _) => 0.0,
+            (true, true) => self.steps as f32,
+            (true, false) => -(self.steps as f32),
+        }
+    }
+}
+
+impl Default for Relief {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            steps: 32,
+            shadows: true,
+        }
+    }
+}
+
 /// Phase 97 — Tamis : travail du GPU réparti dans le temps.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -973,6 +1021,8 @@ pub struct PostSettings {
     pub cadence: Cadence,
     /// Ciel et nuages repris d'une image à l'autre (phase 106).
     pub sky: SkyVault,
+    /// Relief creusé des matières à carte de hauteur.
+    pub relief: Relief,
     /// Milliers de lumières ombrées Myriade (phase 71).
     pub myriade: Myriade,
     /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
@@ -982,6 +1032,10 @@ pub struct PostSettings {
     /// l'image finale. Réglage de la personne qui joue, jamais écrit dans une scène.
     #[serde(skip, default = "no_filter")]
     pub color_matrix: se_color::ColorMatrix,
+    /// Phase 210 : appareil photo réel. Vient de la caméra de la scène (composant `PhotoCamera`),
+    /// pas des réglages de rendu.
+    #[serde(skip)]
+    pub camera: Option<super::PhysicalCamera>,
 }
 
 fn no_filter() -> se_color::ColorMatrix {
@@ -995,7 +1049,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 20] = [
+pub const EFFECT_NAMES: [&str; 21] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -1016,6 +1070,7 @@ pub const EFFECT_NAMES: [&str; 20] = [
     "ray_tracing",
     "myriade",
     "sky",
+    "relief",
 ];
 
 impl PostSettings {
@@ -1055,13 +1110,19 @@ impl PostSettings {
             streaming: Streaming::default(),
             budget: FrameBudget::default(),
             color_matrix: no_filter(),
+            camera: None,
             cadence: Cadence::default(),
             sky: SkyVault::default(),
+            relief: Relief::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
+                relief: Relief {
+                    enabled: false,
+                    ..base.relief
+                },
                 // La carte la plus modeste : une couche quatre fois plus petite.
                 sky: SkyVault {
                     resolution: 2,
@@ -1098,6 +1159,10 @@ impl PostSettings {
                 ..base
             },
             Quality::Medium => Self {
+                relief: Relief {
+                    steps: 16,
+                    ..base.relief
+                },
                 myriade: Myriade {
                     shadow_rays: 2,
                     shadow_maps: 8,
@@ -1202,6 +1267,10 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                relief: Relief {
+                    steps: 64,
+                    ..base.relief
+                },
                 sky: SkyVault {
                     refresh: 4,
                     bounces: 32,
@@ -1348,6 +1417,10 @@ impl PostSettings {
         s.depth_of_field.enabled = false;
         s.motion_blur.enabled = false;
         s.sharpen = 0.0;
+        s.camera = s.camera.map(|c| super::PhysicalCamera {
+            shadow_lift: 0.0,
+            ..c.clean()
+        });
         s
     }
 
@@ -1367,6 +1440,7 @@ impl PostSettings {
         s.grain.enabled = false;
         s.chromatic_aberration.enabled = false;
         s.vignette.enabled = false;
+        s.camera = s.camera.map(|c| c.clean());
         s.ssr.enabled = false;
         s.culling.occlusion = false;
         s.ray_tracing.enabled = false;
@@ -1383,6 +1457,7 @@ impl PostSettings {
         } else {
             self.without_display_effects()
         };
+        s.camera = s.camera.map(|c| c.sanitized());
         s.render_scale = finite_or(s.render_scale, 1.0).clamp(0.25, 2.0);
         s.msaa = match s.msaa {
             0 | 1 => 1,
@@ -1443,6 +1518,7 @@ impl PostSettings {
             _ => 16,
         };
         s.sky.bounces = s.sky.bounces.min(SkyVault::MOST_BOUNCES);
+        s.relief.steps = s.relief.steps.clamp(4, 128);
         s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
         s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
         s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);

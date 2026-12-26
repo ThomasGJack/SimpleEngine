@@ -119,6 +119,10 @@ pub struct MaterialMaps {
     pub ground: f32,
     /// Peau, œil, poils ou dents (phase 193). Fichier glTF : `extras.se_nature` de la matière.
     pub nature: Nature,
+    /// Vrai creux : profondeur du point le plus bas, en part du côté de l'image `surface`, dont
+    /// l'alpha donne la hauteur (blanc : au ras du maillage). 0 : aucun. Fichier glTF : nombre
+    /// `se_relief` dans les `extras` de la matière.
+    pub relief: f32,
 }
 
 impl Default for MaterialMaps {
@@ -139,6 +143,7 @@ impl Default for MaterialMaps {
             unlit: false,
             ground: 0.0,
             nature: Nature::None,
+            relief: 0.0,
         }
     }
 }
@@ -160,6 +165,21 @@ impl MaterialMaps {
     pub fn see_through(&self) -> bool {
         self.transmission > 0.0 || self.alpha == AlphaMode::Blend
     }
+
+    /// Profondeur du creux affichable, en part du côté de l'image. Une matière découpée, mélangée
+    /// ou transparente n'en a pas : ses bords et son ombre suivent le maillage.
+    #[must_use]
+    pub fn hollow(&self) -> f32 {
+        let solid = self.alpha == AlphaMode::Plain && self.transmission <= 0.0 && !self.unlit;
+        if solid && self.surface.is_some() && self.relief.is_finite() {
+            self.relief.clamp(0.0, Self::DEEPEST)
+        } else {
+            0.0
+        }
+    }
+
+    /// Plus grande valeur utile de `relief`.
+    pub const DEEPEST: f32 = 0.2;
 
     /// Seuil de découpe de l'ombre ; `None` : ombre pleine.
     pub(crate) fn shadow_cut(&self) -> Option<f32> {

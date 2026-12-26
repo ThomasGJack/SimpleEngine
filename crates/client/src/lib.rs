@@ -60,6 +60,7 @@ pub mod light_meter;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+mod photo_camera;
 pub mod plants_view;
 mod study_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
