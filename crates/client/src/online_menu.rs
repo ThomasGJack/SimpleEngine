@@ -511,6 +511,12 @@ impl OnlineMenu {
             );
             return;
         };
+        // Un jeu publié n'a pas de réseau dans sa page (phase 214).
+        if cfg!(target_arch = "wasm32") {
+            let line = "Dans une page, ce jeu se joue seul. La partie en ligne est dans la version à télécharger.";
+            status(world, line);
+            return;
+        }
         let request = Request {
             host,
             name: text(world, NAME_KEY),
