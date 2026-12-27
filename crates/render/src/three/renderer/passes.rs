@@ -619,6 +619,9 @@ impl Renderer3d {
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
+        if let Some(swarm) = &self.swarm {
+            swarm.draw(&mut pass, &self.groups.scene, msaa);
+        }
         if !empty {
             self.draw_groups(
                 &mut pass,

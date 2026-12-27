@@ -3648,8 +3648,22 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 | Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
 | Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
 | En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
-| Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
-| Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, 8 cœurs) :
+
+| Corps | Leçon | 20 m de bosses sans tomber | Choc de côté | Promenade | Relevé |
+|---|---|---|---|---|---|
+| Autruche, 2 pattes | 5 min 14 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 0 sur 10 |
+| Chien à trois pattes | 38 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Chien, 4 pattes | 1 s, déjà reçu | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Insecte, 6 pattes | 1 min 23 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 5 sur 10 |
+| Araignée, 8 pattes | 45 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 8 sur 10 |
+
+- 50 créatures : 0,19 ms de cerveau par tick sur un fil, pour une limite de 1 ms. Le tick entier prend 7,5 ms, soit 0,15 ms par créature : presque tout est dans la physique de leurs articulations.
+- Les leçons partent des cerveaux de famille. Avant la leçon, les cinq corps finissaient déjà les 20 m ; elle apprend surtout la promenade à l'autruche et le relevé aux autres.
+- Sans cerveau de famille, en partant du seul réflexe de marche, les cinq corps sont reçus aussi : autruche en 5 min 14 s, chien à trois pattes en 3 min, insecte en 1 min 24 s, araignée en 48 s, chien en 40 s.
+- Le même parcours fait par une IA, avec une phrase par créature et les outils `creature_create` et `creature_train`, a tourné dans un conteneur sans optimisation, plus lent que le PC fixe : les cinq créatures sont prêtes en moins de 4 min 40 s chacune, avec 10 traversées sur 10, et au moins 9 chocs sur 10 encaissés (`crates/mcp/tests/creature_tools.rs`, essai à lancer à la main).
+- **Limite :** se relever n'est pas acquis pour tous. L'insecte réussit ses contrôles pendant la leçon, puis une fois sur deux sur les terrains neufs de l'examen.
 
 ## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
 
@@ -3666,7 +3680,10 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 | Hauteur du dos | Elle suit les appuis à venir, pas seulement ceux du moment : une patte prépare son lever et sa pose | Sans cela le dos sautait d'un cran à chaque pas (jusqu'à 12 % de la hauteur des pattes au galop). Il reste au plus 3,5 % entre deux images, 5 % pour un lapin |
 | Première image | Une bête découverte en pleine course rejoue deux secondes de pas avant d'être montrée | Sinon elle apparaissait debout au repos, en jeu comme sur une capture demandée par une IA |
 | Oiseau plus petit qu'un pixel ou deux | Toujours dessiné, à l'inverse des autres objets | C'est le nombre qui se voit : en qualité basse, une nuée entière disparaissait à 150 m |
-| Oiseaux et poissons | Huit poses toutes faites par espèce, dessinées par lots | Aucun os à calculer pour cinq mille ailes |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, que la carte graphique mélange selon le battement de chacun | Aucun os à calculer pour cinq mille ailes |
+| Dessin d'une nuée | Un seul dessin par nuée, 32 octets par individu (`three::swarm`), à côté des objets de la scène | Cinq mille objets ordinaires coûtaient 2 ms de processeur par image en « haut » et 7 ms en « ultra », surtout pour les trier, les cacher et les donner aux rayons. Un essai compare un oiseau au modèle ordinaire, pixel par pixel |
+| Ombre et reflet d'une nuée | Aucun | Le soleil fait un disque d'un demi-degré : l'ombre d'un oiseau de 20 cm se dissout au-delà d'une vingtaine de mètres de haut. **Limite :** un oiseau ou un poisson tout près d'un sol ou d'un mur n'y fait pas d'ombre, et un miroir ne montre pas la nuée |
+| Animal au loin | Deux modèles plus simples par espèce, choisis quand leur écart passe sous un pixel | Un cerf à 26 m avait des facettes plus petites qu'un pixel, que la carte graphique calcule plusieurs fois chacune |
 | Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
 | Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
 

@@ -37,7 +37,7 @@ use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
 use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
-use crate::three::cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
+use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
@@ -68,6 +68,7 @@ use crate::three::material::{
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 use crate::three::rubble::{RubbleFrame, RubblePool, RubbleRenderer, RubbleRoom, RubbleView};
 use crate::three::simplify::{LodBuild, LodLevel, build_lods};
+use crate::three::swarm::SwarmRenderer;
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
@@ -269,6 +270,8 @@ pub struct Renderer3d {
     models: Vec<GpuModel>,
     /// Chemin foule (phase 33), créé au premier modèle de foule.
     crowd: Option<CrowdRenderer>,
+    /// Nuées et bancs (phase 199).
+    swarm: Option<SwarmRenderer>,
     /// Phase 176 : grains de sable, de neige et de boue près du joueur.
     grains: Option<GrainRenderer>,
     /// Phase 174 : gravats calculés par la carte graphique.

@@ -525,6 +525,7 @@ impl Renderer3d {
     /// rayons laisserait à la scène tramée ou qui en lirait la lumière (fumée, eau, particules).
     pub(super) fn only_known_surfaces(&self, frame: &Frame3d<'_>) -> bool {
         frame.crowd.is_empty()
+            && frame.swarms.is_empty()
             && frame.grass.is_empty()
             && frame.water.is_empty()
             && frame.tanks.is_empty()

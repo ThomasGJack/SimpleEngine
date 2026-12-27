@@ -1,5 +1,6 @@
 //! Ce que des animaux ajoutent à une image entière, calcul et dessin (phase 199) : la même
 //! prairie vide, avec cent cerfs proches, avec cinq mille étourneaux, avec cinq mille sardines.
+//! Les nuées sont comparées à la même vue du ciel sans elles.
 //!
 //! `cargo run --release -p client --example banc_animaux_image -- [qualité] [images] [passages]
 //! [dossier]` : `high`, 300 et 3 par défaut, en 1920x1080 ; `dossier` reçoit une image de chaque
@@ -24,7 +25,12 @@ const SIZE: (u32, u32) = (1920, 1080);
 const WARMUP: u32 = 90;
 /// Images par tick du jeu (60 images par seconde).
 const PER_TICK: u32 = 3;
-const KINDS: [&str; 4] = ["vide", "cerfs", "etourneaux", "sardines"];
+const KINDS: [&str; 5] = ["vide", "ciel", "cerfs", "etourneaux", "sardines"];
+
+/// Les nuées volent haut : la même vue sans elles sert de référence.
+fn looks_up(kind: &str) -> bool {
+    !matches!(kind, "vide" | "cerfs")
+}
 
 /// Temps moyens (ms).
 #[derive(Default)]
@@ -95,11 +101,7 @@ fn measure(
     if kind == "cerfs" {
         println!("  {animals} cerfs");
     }
-    let up = if kind == "cerfs" || kind == "vide" {
-        -6.0
-    } else {
-        20.0
-    };
+    let up = if looks_up(kind) { 20.0 } else { -6.0 };
     let mut place = Transform3d::from_xyz(0.0, 3.0, 0.0);
     place.rotation = Vec3::new(up, 0.0, 0.0);
     world.spawn((Camera3d::default(), place));
@@ -174,8 +176,8 @@ fn main() -> Result<()> {
             );
             spent.insert(kind, s);
         }
-        let empty = &spent["vide"];
-        for kind in &KINDS[1..] {
+        for kind in &KINDS[2..] {
+            let empty = &spent[if looks_up(kind) { "ciel" } else { "vide" }];
             let s = &spent[kind];
             let gap = (s.gpu - empty.gpu, s.cpu - empty.cpu);
             gaps.entry(kind).or_default().push(gap);
