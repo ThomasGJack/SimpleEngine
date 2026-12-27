@@ -31,7 +31,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::sync::oneshot;
 
 use crate::client::VersionInfo;
-use crate::engine::{PAGE_FILES, RUN_FILES};
+use crate::engine::{LIGHTER, PAGE_FILES, RUN_FILES};
 use crate::error::{read, write};
 use crate::page::{PAK_FILE, Page, escape};
 use crate::sheet::{MAX_IMAGE, image_kind};
@@ -1206,6 +1206,19 @@ async fn add_slash(UrlPath((kind, key)): UrlPath<(String, String)>) -> Response 
     axum::response::Redirect::permanent(&format!("/{kind}/{key}/")).into_response()
 }
 
+/// Le navigateur dit qu'il décompresse le brotli.
+fn reads_brotli(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|one| {
+            let mut parts = one.split(';').map(str::trim);
+            parts.next() == Some("br") && !parts.any(|q| matches!(q, "q=0" | "q=0.0"))
+        })
+}
+
 async fn engine_file(
     State(s): State<Shared>,
     UrlPath((id, name)): UrlPath<(String, String)>,
@@ -1216,8 +1229,21 @@ async fn engine_file(
     match dir.filter(|_| known) {
         // Un moteur est nommé par son contenu : il ne change jamais.
         Some(dir) => {
-            let content = Content::File(content_type(&name), dir.join(&name));
-            send(content, &headers, "public, max-age=31536000, immutable").await
+            let light = dir.join(LIGHTER.1);
+            let two = name == LIGHTER.0 && light.is_file();
+            let brotli = two && reads_brotli(&headers);
+            let path = if brotli { light } else { dir.join(&name) };
+            let content = Content::File(content_type(&name), path);
+            let mut answer = send(content, &headers, "public, max-age=31536000, immutable").await;
+            if two {
+                let vary = HeaderValue::from_static("accept-encoding");
+                answer.headers_mut().insert(header::VARY, vary);
+            }
+            if brotli {
+                let kind = HeaderValue::from_static("br");
+                answer.headers_mut().insert(header::CONTENT_ENCODING, kind);
+            }
+            answer
         }
         None => notice(StatusCode::NOT_FOUND, "Fichier introuvable."),
     }

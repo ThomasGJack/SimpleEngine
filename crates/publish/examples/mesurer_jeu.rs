@@ -148,15 +148,18 @@ fn answer(mut stream: TcpStream, page: &Path, line: &Line, heard: &Sender<String
     reader.read_line(&mut first)?;
     let target = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
     let mut length = 0;
+    let mut brotli = false;
     loop {
         let mut header = String::new();
         if reader.read_line(&mut header)? == 0 || header.trim().is_empty() {
             break;
         }
-        if let Some((name, value)) = header.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse::<u64>()?.min(10_000);
+        if let Some((name, value)) = header.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse::<u64>()?.min(10_000);
+            }
+            brotli |= name.eq_ignore_ascii_case("accept-encoding")
+                && value.split(',').any(|kind| kind.trim() == "br");
         }
     }
     let path = target
@@ -172,6 +175,9 @@ fn answer(mut stream: TcpStream, page: &Path, line: &Line, heard: &Sender<String
         return Ok(());
     }
     let file = page.join(if path.is_empty() { "index.html" } else { path });
+    // Comme le service : la version la plus légère que le navigateur sait lire.
+    let light = file.with_extension("br");
+    let light = (brotli && path.ends_with(".gz") && light.is_file()).then_some(light);
     let body = match path {
         "" => {
             let html = std::fs::read_to_string(&file)?;
@@ -180,7 +186,7 @@ fn answer(mut stream: TcpStream, page: &Path, line: &Line, heard: &Sender<String
         }
         "mesure.js" => Some(PROBE.as_bytes().to_vec()),
         _ if path.contains("..") => None,
-        _ => std::fs::read(&file).ok(),
+        _ => std::fs::read(light.as_ref().unwrap_or(&file)).ok(),
     };
     let status = if body.is_some() {
         "200 OK"
@@ -195,8 +201,13 @@ fn answer(mut stream: TcpStream, page: &Path, line: &Line, heard: &Sender<String
         "public, max-age=3600"
     };
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {keep}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {}\r\n{}Content-Length: {}\r\nCache-Control: {keep}\r\nConnection: close\r\n\r\n",
         mime(&file),
+        if light.is_some() {
+            "Content-Encoding: br\r\n"
+        } else {
+            ""
+        },
         body.len()
     );
     stream.write_all(head.as_bytes())?;
@@ -315,9 +326,15 @@ fn measure(
     let lines: Vec<_> = lines.try_iter().collect();
     // Durée de la préparation 3D, et tout ce que la carte graphique a refusé.
     for (at, line) in &lines {
-        if ["ouverture 3D", "carte graphique", "GPU process", "Error"]
-            .iter()
-            .any(|word| line.contains(word))
+        if [
+            "ouverture 3D",
+            "programmes de dessin",
+            "carte graphique",
+            "GPU process",
+            "Error",
+        ]
+        .iter()
+        .any(|word| line.contains(word))
         {
             println!("  {at:6.1} s  {line}");
         }
