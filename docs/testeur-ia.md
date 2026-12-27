@@ -18,7 +18,7 @@ Les parties tournent sans image, côte à côte, sur tous les cœurs sauf un. Ra
 - Il ne dit pas si le jeu est amusant. Le rapport le rappelle.
 - Le temps d'affichage n'est pas mesuré, puisqu'il joue sans image. « Ralentissement » parle des scripts, de la physique et des règles du jeu.
 - Un défaut qui demande une longue suite d'actions précises peut lui échapper.
-- Il teste la scène de départ et celles où le jeu l'emmène, à un seul joueur.
+- Il teste la scène de départ, à un seul joueur, et la retrouve quand le jeu la recommence (`scene.restart()`). Dans un autre niveau ouvert par le jeu, il relève encore les erreurs de scripts, mais ne reconnaît plus son héros : ouvrir ce niveau dans l'éditeur et relancer le test.
 - Les vingt défauts de l'essai ont été choisis par l'auteur du testeur. Une liste secrète, faite par quelqu'un d'autre, dirait mieux ce qu'il vaut.
 
 ## Mesurer

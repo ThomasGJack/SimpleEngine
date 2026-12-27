@@ -239,6 +239,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Deux foules qui se croisent : plus personne n'abandonne.** Un piéton pris entre ceux qui arrivent et ceux qui repartent attend son tour, et laisse passer s'il est seul face à plusieurs.
 - **Plus personne ne reste planté sous son but, à un autre étage.** Dans une foule, quelqu'un poussé hors d'une volée d'escalier suivait son chemin à l'étage du dessous. Il en recalcule un. Les gens qui sortent ensemble d'un ascenseur s'écartent aussi sans bond.
 - **L'exemple « Survie » recommence vraiment.** La touche R remet aussi les arbres coupés et les buissons cueillis. Défaut trouvé par le testeur.
+- **Le testeur suit un jeu qui recommence sa scène (phase 217).** Après `scene.restart()`, il perdait le héros de vue et le croyait coincé. Nager au large ne compte plus comme sortir du monde, et un même reproche à cinquante endroits tient en trois exemples.
 - **Qualité élevée : plus de traînée légère au bord de l'image.** Quand la caméra bougeait, l'ombre douce, les rebonds et les reflets du bord s'étiraient vers l'intérieur ; le sol tout juste entré était 1 % trop sombre.
 - **Un joueur glissé parmi des PNJ arrêtés n'arrête plus le jeu.** Quand un passant coincé leur demandait de s'écarter, le jeu pouvait se fermer.
 - **Qualité élevée : plus de traînée légère au bord de l'image.** Quand la caméra bougeait, l'ombre douce, les rebonds et les reflets du bord s'étiraient vers l'intérieur ; le sol tout juste entré était 1 % trop sombre.

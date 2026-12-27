@@ -261,7 +261,7 @@ impl<'a> Explorer<'a> {
 
     fn aim(&self, pilot: &mut Pilot, id: u64) {
         let world = &self.game.engine.world;
-        let point = se_ecs::peek_entity(world, se_ecs::EntityId(id))
+        let point = crate::game::entity(world, id)
             .and_then(|e| crate::game::place(world, e))
             .or_else(|| self.lens.scenery.thing(id).map(|t| t.place));
         if let Some(point) = point {
