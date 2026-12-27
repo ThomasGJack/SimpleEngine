@@ -2791,7 +2791,7 @@ Programme : `se_team --donnees D servir | code | reinitialiser NOM | sauvegarder
 | `engine` | `crates/publish/src/engine.rs` | `Engine` (`open`, `find`, `id`) | Moteur pour navigateur déjà compilé (`bin/runtime/navigateur` ou `target/moteur-navigateur`) |
 | `client` | `crates/publish/src/client.rs` | `Service`, `Upload`, `Published`, `VersionInfo` | Accès à un service de publication |
 | `desk` (feature `server`) | `crates/publish/src/desk.rs` | `Desk` (`prepare`, `confirm`, `cancel`, `state`, `published`, `unpublish`, `ask_in_window`), `Plan`, `State`, `LOCAL_SERVICE` | Demande, « oui » de la personne, envoi ; service d'essai de ce PC |
-| `server` (feature `server`) | `crates/publish/src/server.rs` | `PublishServer`, `install`, `new_moderator`, `Limits` | Pages, versions, limites, signalement et retrait |
+| `server` (feature `server`) | `crates/publish/src/server.rs` | `PublishServer`, `install`, `new_moderator`, `Limits` | Pages, versions, limites, signalement et retrait. Accueil, règles et relecture : `crates/publish/pages/`. Installation sur un serveur : `site/deploy/jeux/` |
 | `se_page` | `crates/page/src/lib.rs` | `boot`, `start` | Entrée du jeu dans la page ; suite dans `crates/client/src/page.rs` (`run_page`, `PageEvent`) |
 | page | `crates/page/web/` | `index.html`, `jeu.js`, `jeu.css`, `cadre.html`, `cadre.js`, `wasi.js` | Fiche, téléchargement, cadre isolé, parties gardées, système de fichiers |
 

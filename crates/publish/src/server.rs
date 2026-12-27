@@ -58,6 +58,8 @@ pub struct Limits {
     pub hourly_accounts: u32,
     /// Signalements de personnes différentes qui cachent un jeu jusqu'à sa relecture.
     pub reports_to_hide: usize,
+    /// Octets de tous les jeux du service : un compte ne coûte rien à ouvrir, le disque si.
+    pub total_bytes: u64,
 }
 
 impl Default for Limits {
@@ -70,6 +72,7 @@ impl Default for Limits {
             daily_uploads: 50,
             hourly_accounts: 60,
             reports_to_hide: 3,
+            total_bytes: 20 * 1024 * 1024 * 1024,
         }
     }
 }
@@ -84,6 +87,8 @@ const MAX_REPORTS_MINUTE: u32 = 60;
 const REASONS: [&str; 4] = ["contenu", "copie", "tromperie", "autre"];
 /// Un fichier envoyé mais jamais publié est effacé après ce délai (s).
 const ORPHAN_SECONDS: u64 = 24 * 3600;
+/// Durée d'un lien d'essai donné à la relecture (s).
+const PREVIEW_SECONDS: u64 = 3600;
 /// Systèmes pour lesquels une version à télécharger est proposée, et leur dossier.
 const PROGRAMS: [(DistPlatform, &str, &str); 2] = [
     (DistPlatform::Windows, "windows", ".exe"),
@@ -192,6 +197,10 @@ struct Data {
     reporters: (u64, String, BTreeSet<String>),
     /// Compteurs : (heure, comptes ouverts), (minute, signalements).
     recent: ((u64, u32), (u64, u32)),
+    /// Liens d'essai de la relecture : jeu et heure de fin. Jamais écrits.
+    previews: HashMap<String, (String, u64)>,
+    /// Octets en cours d'envoi : ils comptent avant d'être rangés.
+    arriving: u64,
 }
 
 type Shared = Arc<Mutex<Data>>;
@@ -269,6 +278,8 @@ impl Data {
             moderator: read(&root.join("moderation.json"))?,
             reporters: (0, String::new(), BTreeSet::new()),
             recent: ((0, 0), (0, 0)),
+            previews: HashMap::new(),
+            arriving: 0,
         };
         data.find_engines();
         data.sweep();
@@ -581,6 +592,19 @@ impl Data {
 
     /// Jeu servi à l'adresse `kind`/`key`.
     fn served(&self, kind: &str, key: &str) -> Result<(&Game, &Version), Failure> {
+        // Lien d'essai de la relecture : le jeu s'ouvre avant d'être accepté.
+        if kind == "r" {
+            let open = self.previews.get(key).filter(|(_, end)| *end > now_unix());
+            let found = open
+                .and_then(|(id, _)| self.games.get(id))
+                .and_then(|g| g.live().map(|v| (g, v)));
+            return found.ok_or_else(|| {
+                no(
+                    StatusCode::NOT_FOUND,
+                    "Ce lien d'essai est fini. Le rouvrir depuis la page de relecture.",
+                )
+            });
+        }
         let game = self
             .games
             .values()
@@ -609,6 +633,26 @@ impl Data {
         }
         let version = game.live().ok_or_else(|| broken("version perdue"))?;
         Ok((game, version))
+    }
+
+    /// Lien d'essai du jeu `id`, valable une heure.
+    fn preview(&mut self, id: &str) -> Result<String, Failure> {
+        let now = now_unix();
+        self.previews.retain(|_, (_, end)| *end > now);
+        let token = random_id(16).map_err(broken)?;
+        let link = format!("{}/r/{token}/", self.address);
+        self.previews
+            .insert(token, (id.to_owned(), now + PREVIEW_SECONDS));
+        Ok(link)
+    }
+
+    /// Place prise par les jeux et par les envois commencés.
+    fn stored(&self) -> u64 {
+        files_of(&self.root.join("objets"))
+            .iter()
+            .filter_map(|path| std::fs::metadata(path).ok())
+            .map(|m| m.len())
+            .sum()
     }
 
     fn has_program(&self) -> bool {
@@ -753,19 +797,42 @@ async fn put_object(
         }
         d.save_accounts()?;
         let part = format!("{hash}.{}.part", random_id(4).map_err(broken)?);
-        let limit = d.limits.game_bytes.max(MAX_IMAGE as u64);
-        Ok((d.object(&part), d.object(&hash), limit))
+        let most = d.limits.game_bytes.max(MAX_IMAGE as u64);
+        // La taille annoncée borne l'envoi : la place est gardée dès le début.
+        let limit = headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok()?.parse().ok())
+            .map_or(most, |size: u64| size.min(most));
+        if d.stored() + d.arriving + limit > d.limits.total_bytes {
+            return Err(no(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "le service est plein pour le moment : réessayer plus tard, ou exporter la page \
+                 chez un autre hébergeur",
+            ));
+        }
+        d.arriving += limit;
+        let place = Arriving(s.clone(), limit);
+        Ok((d.object(&part), d.object(&hash), place))
     });
-    let (part, path, limit) = match ready {
+    let (part, path, place) = match ready {
         Ok(ready) => ready,
         Err(failure) => return reply(Err(failure)),
     };
-    let received = receive(body, &part, &hash, limit).await;
+    let received = receive(body, &part, &hash, place.1).await;
     let result = received.and_then(|()| std::fs::rename(&part, &path).map_err(broken));
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     reply(result.map(|()| json!({ "stored": hash })))
+}
+
+/// Place gardée pour un envoi, rendue à la fin, même si l'auteur coupe.
+struct Arriving(Shared, u64);
+
+impl Drop for Arriving {
+    fn drop(&mut self) {
+        with(&self.0, |d| d.arriving = d.arriving.saturating_sub(self.1));
+    }
 }
 
 /// Écrit un envoi au fil de l'eau : sa taille et son empreinte sont vérifiées en route.
@@ -922,16 +989,24 @@ async fn delete(
 async fn moderation(State(s): State<Shared>, headers: HeaderMap) -> Response {
     reply(with(&s, |d| {
         d.check_moderator(&headers)?;
-        let waiting = d
+        let waiting: Vec<String> = d
             .games
             .values()
             .filter(|g| g.hidden || g.state() == "review" || !g.reports.is_empty())
-            .map(|g| {
-                let mut value = d.describe(g);
-                value["reports"] = json!(g.reports);
-                value
-            });
-        Ok(json!({ "games": waiting.collect::<Vec<_>>() }))
+            .map(|g| g.id.clone())
+            .collect();
+        let mut games = Vec::new();
+        for id in waiting {
+            let preview = d.preview(&id)?;
+            if let Some(game) = d.games.get(&id) {
+                let mut value = d.describe(game);
+                value["reports"] = json!(game.reports);
+                value["description"] = json!(game.live().map(|v| &v.sheet.description));
+                value["preview"] = json!(preview);
+                games.push(value);
+            }
+        }
+        Ok(json!({ "games": games }))
     }))
 }
 
@@ -946,15 +1021,26 @@ async fn moderate(
         action: String,
         #[serde(default)]
         reason: String,
+        /// Version essayée : une autre, envoyée entre-temps, n'est pas acceptée à sa place.
+        version: Option<u32>,
     }
     reply(with(&s, |d| {
         d.check_moderator(&headers)?;
         let decision: Decision = serde_json::from_slice(&body).map_err(|e| bad(e.to_string()))?;
+        // Le numéro du jeu, ou la fin de son lien.
         let game = d
             .games
-            .get_mut(&id)
+            .values_mut()
+            .find(|g| g.id == id || g.key == id)
             .ok_or_else(|| no(StatusCode::NOT_FOUND, format!("jeu « {id} » introuvable")))?;
+        let id = game.id.clone();
         match decision.action.as_str() {
+            "approve" if decision.version.is_some_and(|v| v != game.live) => {
+                return Err(no(
+                    StatusCode::CONFLICT,
+                    "l'auteur a changé de version depuis : recharger la page et l'essayer",
+                ));
+            }
             "approve" => {
                 game.approved = true;
                 game.hidden = false;
@@ -1089,7 +1175,7 @@ fn page_file(d: &Data, kind: &str, key: &str, name: &str) -> Result<Content, Fai
         image: version.image.as_ref().map(|(_, ext)| ext.as_str()),
         engine_url: &engine_url,
         address: Some(&address),
-        report: Some("./signaler"),
+        report: (kind != "r").then_some("./signaler"),
         download: (version.sheet.download && d.has_program()).then_some("./telecharger"),
     };
     let text = |text: Result<String, PublishError>| {
@@ -1405,8 +1491,58 @@ async fn list(State(s): State<Shared>) -> Response {
     }))
 }
 
+/// Page du service, sans rien d'un autre site ; ses scripts et styles sont dans la page.
+fn own_page(html: String) -> Response {
+    let mut response = typed(StatusCode::OK, "text/html; charset=utf-8", html);
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+             img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; \
+             frame-ancestors 'none'",
+        ),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
+}
+
+/// Jeux publics relus, pour une personne.
+async fn home(State(s): State<Shared>) -> Response {
+    let games = with(&s, |d| {
+        d.games
+            .values()
+            .filter(|g| g.visibility == Visibility::Public && g.state() == "online")
+            .filter_map(|g| g.live().map(|v| (g, v)))
+            .map(|(g, v)| {
+                format!(
+                    "<article><h2><a href=\"/{}/\">{}</a></h2><p>{}</p></article>",
+                    escape(&g.path()),
+                    escape(&v.sheet.title),
+                    escape(&v.sheet.description)
+                )
+            })
+            .collect::<String>()
+    });
+    let games = if games.is_empty() {
+        "<p class=\"doux\">Aucun jeu public pour l'instant.</p>".to_owned()
+    } else {
+        games
+    };
+    own_page(include_str!("../pages/accueil.html").replace("{{JEUX}}", &games))
+}
+
 fn routes(data: Shared) -> Router {
     Router::new()
+        .route("/", get(home))
+        .route(
+            "/regles",
+            get(|| async { own_page(include_str!("../pages/regles.html").to_owned()) }),
+        )
+        .route(
+            "/relecture",
+            get(|| async { own_page(include_str!("../pages/relecture.html").to_owned()) }),
+        )
         .route("/v1/comptes", post(open_account).delete(close_account))
         .route(
             "/v1/objets/{hash}",
