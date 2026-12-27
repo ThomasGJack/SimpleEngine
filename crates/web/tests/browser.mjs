@@ -374,6 +374,9 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
       const start = Date.now();
       while (Date.now() - start < 8000 * patience) {
         await sleep(300);
+        // Une touche tenue se répète, comme sur un vrai clavier : le premier appui peut tomber
+        // pendant l'écran de chargement, qui le garde pour lui.
+        if (walk) await page.keyboard.down("ArrowRight");
         after = await status(page);
         moved = Math.hypot(pos(after)[0] - before[0], pos(after)[1] - before[1]);
         advanced = after.entities.find((e) => e.own).position[0] - ownBefore[0];
