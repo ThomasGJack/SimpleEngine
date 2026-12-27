@@ -18,13 +18,13 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         description: "Fabrique un avertisseur sonore (klaxon, trompe à air, sirène de navire, corne de brume) calculé pièce par pièce pendant le jeu, sans aucun fichier, et le pose sur l'entité `id` : un véhicule (il remplace celui d'usine, que chaque véhicule a déjà) ou n'importe quel objet (port, chantier, porte). `describe` : une phrase suffit, ex. « klaxon de camion très grave », « sirène de paquebot », « klaxon de voiture batterie faible », « corne à air trois notes 220 Hz » ; ou `preset`. `settings` change ensuite les pièces une à une : kind (escargot, disque, air, dents), notes [{hz, length (pavillon, m), mouth (rayon de la bouche, m)}] (1 à 6), voltage (V : faible, la note baisse), disc_hz, disc_ring, air {pressure (bar), mass (membrane, kg), membrane (rayon, m), throat (gorge, m), seat, cavity (m³), inlet (m²), rise (s)}, mounted (rebond sur la carrosserie et le sol), tail (traîne dehors, s), volume (0 à 2). `sounding` : true le fait sonner, false l'arrête ; au volant, touche H, ou vehicle_equip `horn`. `auto: true` rend l'avertisseur d'usine (ou retire celui de l'objet). Renvoie les réglages et les mesures : hauteur demandée et trouvée de chaque note, niveau à deux mètres, distance où il se perd, harmoniques (le timbre). Sans `id` : fabrique et mesure sans toucher à la scène. `preview` : fichier .wav (dans les assets, ex. captures/klaxon.wav) de deux coups brefs et un long. Annulable.",
         schema: object(
             json!({
-                "id": { "type": "integer", "minimum": 1 },
-                "describe": { "type": "string" },
+                "id": { "type": "integer", "minimum": 1, "description": "Véhicule ou objet qui le porte (sans lui : rien ne change dans la scène)" },
+                "describe": { "type": "string", "description": "Phrase, ex. « klaxon de camion très grave »" },
                 "preset": { "type": "string", "enum": HORN_PRESETS.map(|p| p.0) },
-                "settings": { "type": "object" },
-                "sounding": { "type": "boolean" },
-                "auto": { "type": "boolean" },
-                "preview": { "type": "string" }
+                "settings": { "type": "object", "description": "Pièces à changer : kind, notes, voltage, disc_hz, disc_ring, air, mounted, tail, volume" },
+                "sounding": { "type": "boolean", "description": "true : le fait sonner jusqu'à false (par défaut : inchangé)" },
+                "auto": { "type": "boolean", "description": "true : rend l'avertisseur d'usine, ou retire celui d'un objet (par défaut : false)" },
+                "preview": { "type": "string", "description": "Fichier .wav à écrire dans les assets, ex. captures/klaxon.wav" }
             }),
             &[],
         ),
