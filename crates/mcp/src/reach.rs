@@ -164,6 +164,10 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("director_", "difficulty, pacing"),
     ("save_", "save game, progress, slot"),
     // Véhicules.
+    (
+        "horn_sound",
+        "car horn, truck air horn, ship siren, foghorn, honk",
+    ),
     ("vehicle_spawn", "car, truck, drive, add vehicle"),
     (
         "vehicle_design",
