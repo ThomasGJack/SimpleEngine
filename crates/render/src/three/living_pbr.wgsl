@@ -431,7 +431,7 @@ fn fs_strands_light(@builtin(position) at: vec4<f32>) -> StrandsLit {
     let clip = vec4<f32>(at.xy, 0.0, 1.0 / ahead);
     let in = DetailOut(
         clip, world, vec3<f32>(0.0), place.xy, vec4<f32>(1.0), vec3<f32>(0.0), index,
-        vec4<f32>(octa_unpack(ways.xy), 1.0), vec4<f32>(1.0), vec2<f32>(0.0, f32(high % 4u) * 0.5),
+        vec4<f32>(octa_unpack(ways.xy), 1.0), vec4<f32>(1.0), vec2<f32>(0.0, f32(high % 4u) * 0.5), 1u,
     );
     let lit = living_hair(in, octa_unpack(ways.zw), v, normalize(-scene.light_dir.xyz));
     // Un rien plus près que la mèche rangée : l'arrondi ne la fait pas passer derrière elle-même.

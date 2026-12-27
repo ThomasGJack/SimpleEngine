@@ -60,6 +60,9 @@ struct Params {
 @group(0) @binding(16) var<uniform> lights: Lights;
 @group(0) @binding(17) var shadow_map: texture_depth_2d_array;
 @group(0) @binding(18) var shadow_sampler: sampler_comparison;
+// Scène tramée, alpha : dernier bit à 1 si les rayons connaissent la surface (`seen_by_rays`,
+// pbr.wgsl).
+@group(0) @binding(19) var drawn_tex: texture_2d<f32>;
 
 fn brdf_table(i: u32) -> u32 {
     return lights.brdf_table[i / 4u][i % 4u];
@@ -611,7 +614,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     // Image isolée : un pixel dont seul le bord touche un objet est calculé aussi.
     let edge = drawn >= NOTHING && (params.size.w >> 1u) > 1u;
     let agreed = g.t < drawn + slack && (g.glass || edge || g.t > drawn - slack);
-    let used = !g.approximate && (agreed || shared_edge(p, g.t, drawn));
+    // Un corps animé ou un brin d'herbe près du sol : à cette distance, il passerait pour lui.
+    let stranger = !g.glass && drawn < NOTHING && (u32(textureLoad(drawn_tex, p, 0).a * 255.0 + 0.5) & 1u) == 0u;
+    let used = !g.approximate && !stranger && (agreed || shared_edge(p, g.t, drawn));
 
     // Alpha : moyenne des carrés de la luminance.
     var diffuse = textureLoad(diffuse_tex, p, 0);
