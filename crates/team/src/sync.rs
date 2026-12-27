@@ -947,6 +947,62 @@ impl Shared {
         Ok(copy)
     }
 
+    /// Pose dans `to` une copie exacte de la version `n`, sans toucher au projet : les fichiers
+    /// déjà sur ce PC servent, les autres viennent du serveur. `to` ne contient que cette copie ;
+    /// rappelée avec une autre version, elle ne change que ce qui diffère.
+    ///
+    /// # Errors
+    /// Serveur injoignable, version inconnue, disque plein.
+    pub fn copy_version(
+        &self,
+        client: &TeamClient,
+        n: u64,
+        to: &Path,
+        options: &Options<'_>,
+    ) -> Res<()> {
+        let list = retry(options.stop, || {
+            client.call("GET", &self.api(&format!("files?version={n}")), None)
+        })?;
+        let files: Files = serde_json::from_value(list["files"].clone())
+            .map_err(|e| TeamError::Network(format!("réponse du serveur illisible : {e}")))?;
+        fs::create_dir_all(to).map_err(|e| TeamError::file(to, e))?;
+        let there = scan(to, &BTreeMap::new(), options.stop, &|_| {})?;
+        let missing: Vec<(String, Option<FileRef>)> = files
+            .iter()
+            .filter(|(path, f)| there.files.get(*path) != Some(f))
+            .map(|(path, f)| (path.clone(), Some(f.clone())))
+            .collect();
+        for (path, _) in &missing {
+            check_path(path).map_err(|e| TeamError::Invalid(format!("{path} : {e}")))?;
+        }
+        let here = scan(&self.root, &self.link.seen, options.stop, options.progress)?;
+        self.fetch(client, options, &missing, &here.files)?;
+        for path in there.files.keys().filter(|p| !files.contains_key(*p)) {
+            let old = to.join(path);
+            fs::remove_file(&old).map_err(|e| TeamError::file(&old, e))?;
+        }
+        let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
+        for f in missing.iter().filter_map(|(_, f)| f.as_ref()) {
+            *uses.entry(&f.hash).or_default() += 1;
+        }
+        for (path, f) in missing.iter().filter_map(|(p, f)| Some((p, f.as_ref()?))) {
+            let place = to.join(path);
+            let err = |e: std::io::Error| TeamError::file(&place, e);
+            if let Some(dir) = place.parent() {
+                fs::create_dir_all(dir).map_err(err)?;
+            }
+            let from = self.received(&f.hash);
+            let left = uses.entry(&f.hash).or_default();
+            *left = left.saturating_sub(1);
+            if *left > 0 {
+                fs::copy(&from, &place).map_err(err)?;
+            } else {
+                fs::rename(&from, &place).map_err(err)?;
+            }
+        }
+        Ok(())
+    }
+
     fn received(&self, hash: &str) -> PathBuf {
         self.root.join(PRIVATE_DIR).join(RECEIVED_DIR).join(hash)
     }

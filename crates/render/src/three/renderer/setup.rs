@@ -79,6 +79,7 @@ impl Renderer3d {
                 dynamic_entry(0, wgpu::ShaderStages::VERTEX, 64),
                 storage_entry(1),
                 storage_entry(2),
+                storage_entry(3),
             ],
         });
         let gi_project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -159,6 +160,26 @@ impl Renderer3d {
             None,
             (SHADOW_BIAS, true, None),
         );
+        let morph_shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.shadow_morph_layout"),
+            bind_group_layouts: &[Some(&shadow_layout), Some(&morph_layout)],
+            immediate_size: 0,
+        });
+        let morph_shadow_pipelines = [
+            ("vs_shadow_morph", false),
+            ("vs_shadow_morph_skinned", true),
+        ]
+        .map(|(entry, skinned)| {
+            make_pipeline(
+                device,
+                "se_render.shadow_morph",
+                &morph_shadow_layout,
+                (&shadow_shader, entry),
+                (skinned, 1),
+                None,
+                (SHADOW_BIAS, true, None),
+            )
+        });
         // Teinte du soleil : produit des faces traversées, profondeur de la plus proche du soleil.
         let sun_tint_target = [Some(wgpu::ColorTargetState {
             format: SUN_TINT_FORMAT,
@@ -276,6 +297,7 @@ impl Renderer3d {
             samples: 1,
             layers_and_style: false,
             detail: false,
+            living: false,
             relief: false,
         };
         let ray_traced = || {
@@ -501,6 +523,7 @@ impl Renderer3d {
         Ok(Self {
             cut_shadow: None,
             detail_used: false,
+            living_used: false,
             relief_used: false,
             relief_on: false,
             map_sampler,
@@ -521,6 +544,7 @@ impl Renderer3d {
             upscaler,
             shadow_pipeline,
             skinned_shadow_pipeline,
+            morph_shadow_pipelines,
             pbr_morph_layout: morph_pipeline_layout,
             pbr_glass_layout: glass_pipeline_layout,
             volumes,
@@ -618,6 +642,8 @@ impl Renderer3d {
             main_probes: [false; 2],
             view_histories: Vec::new(),
             velocity: None,
+            skin: None,
+            strands: None,
             origin: DVec3::ZERO,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
@@ -760,14 +786,15 @@ impl Renderer3d {
             }
         }
         // Ni quand apparaît le premier objet à couches ou à style.
-        for detail in [false, true] {
-            if !detail || self.detail_used {
+        for (detail, living) in [(false, false), (true, false), (true, true)] {
+            if (!detail || self.detail_used) && (!living || self.living_used) {
                 self.ensure_pbr(
                     &gpu.device,
                     PbrVariant {
                         samples: msaa,
                         layers_and_style: true,
                         detail,
+                        living,
                         relief: false,
                     },
                 );
@@ -914,9 +941,22 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: true,
+                living: false,
                 relief: false,
             },
         );
+        if self.living_used {
+            self.ensure_pbr(
+                device,
+                PbrVariant {
+                    samples,
+                    layers_and_style: false,
+                    detail: true,
+                    living: true,
+                    relief: false,
+                },
+            );
+        }
         if self.cut_shadow.is_none() {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.cut_shadow_layout"),
@@ -989,6 +1029,7 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: false,
+                living: false,
                 relief: false,
             },
         );
@@ -1026,7 +1067,26 @@ impl Renderer3d {
                 }),
                 (wgpu::DepthBiasState::default(), true, None),
             );
-            self.depth_pipelines.push((samples, [pipeline, cut]));
+            // Mèches et peau : des dizaines de mèches se recouvrent dans chaque pixel, et chaque
+            // point du visage caché par un autre était éclairé pour rien. Puis les vêtements.
+            let [strands, face, clothes] = [
+                ("vs_detail_skinned", &self.pbr_layout),
+                ("vs_detail_morph_skinned", &self.pbr_morph_layout),
+                ("vs_skinned", &layout),
+            ]
+            .map(|(vs, layout)| {
+                make_pipeline(
+                    device,
+                    "se_render.depth_first_bodies",
+                    layout,
+                    (&self.base_module, vs),
+                    (true, samples),
+                    None,
+                    (wgpu::DepthBiasState::default(), true, None),
+                )
+            });
+            self.depth_pipelines
+                .push((samples, [pipeline, cut, strands, face, clothes]));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache

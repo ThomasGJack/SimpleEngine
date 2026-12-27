@@ -17,11 +17,11 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 3 | 7 | 0 |
+| C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 2 | 4 |
-| Créer en équipe | 3 | 0 | 2 |
+| Créer en équipe | 4 | 0 | 1 |
 
 **En cours**
 
@@ -29,7 +29,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|---|
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
 | [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms. |
-| [193. Peau, yeux et cheveux de référence](#--phase-193--peau-yeux-et-cheveux-de-référence) | Alléger les visages, de près et dans une foule de cinquante. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
 **Codé, reste une mesure ou un essai**
@@ -978,7 +977,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix personnages habillés de deux vêtements vus de près prennent moins de 2 ms par image, cent moins de 4 ms, et un tissu au repos ne coûte rien ;
   - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
-- **État (2026-12-26) :** fait. Les 13 lignes « tissu » du tableau de fidélité sont dans leurs tolérances. Sur le PC fixe (RTX 5070 Ti, 1080p), carte graphique, deux passes : dix personnages en course 1,96 ms, cent 1,81 ms, dix ou cent au repos 0 ms. Restent, notés dans `docs/decisions.md` : la marge des dix est mince (les pires images montent à 2,5 ms) ; cent personnages mettent 48 s à se poser, quatre à la fois, pour environ 1,35 ms pendant ce temps ; sur trente-deux courses décalées, une ou deux gardent un sommet à 3 mm dans la peau ; la peau dépasse du short de plus de 2 mm sur 0,5 cm² par image en course, et sur 9 cm² une image sur trente et une, quand l'avant-bras entre dans la hanche ; quelques points du short percent encore le t-shirt en course.
+- **État (2026-12-26) :** fait. Les 13 lignes « tissu » du tableau de fidélité sont dans leurs tolérances. Sur le PC fixe (RTX 5070 Ti, 1080p), carte graphique, dix personnages en course 1,96 à 1,99 ms sur quatre passes, cent 1,84 ms, dix ou cent au repos 0 ms. Restent, notés dans `docs/decisions.md` : la marge des dix est mince (les pires images montent à 2,5 ms) ; cent personnages mettent 40 à 48 s à se poser, quatre à la fois, pour environ 1,35 ms pendant ce temps ; sur trente-deux courses décalées, une ou deux gardent un sommet à 3 mm dans la peau ; la peau dépasse du short de plus de 2 mm sur 0,2 cm² par image en course, 1,5 cm² au pire ; dans le vent, l'ourlet du t-shirt reste pris au poignet dans 2 courses sur 32, et le bas du t-shirt se chiffonne par moments près d'une main ; quelques points du short percent encore le t-shirt en course.
 
 ### [x] Phase 190 — Marcher et courir comme une personne
 - **Vague :** feuille de route 3 (après la phase 181)
@@ -1081,7 +1080,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **Ligne rouge :** la pièce à fenêtre, caméra immobile, dépasse sa tolérance de 0,28 % (0,0501 pour 0,05). Elle reste rouge jusqu'à ce que la lumière soit corrigée (phases 121 et 151).
   - **Pas encore branché :** 64 références, qui attendent leur phase (181 à 183, 187 à 189, 191…).
 
-### [ ] Phase 193 — Peau, yeux et cheveux de référence
+### [x] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)
 - **Pourquoi :** c'est sur un visage que l'œil voit le faux en premier. La peau du moteur reçoit une lumière adoucie par une formule simple, la même pour toute matière translucide.
 - **Référence :**
@@ -1112,6 +1111,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, en « haute » 1080p, un visage en gros plan coûte moins de 0,8 ms de plus qu'aujourd'hui, et cinquante personnages à plus de 10 m moins de 0,3 ms ;
   - **débutant :** un personnage créé d'une phrase a cette peau, ces yeux et ces cheveux sans rien régler, y compris les personnages déjà créés ;
   - par MCP, « fais son portrait à contre-jour et compare-le à la référence » rend la capture et le tableau.
+- **État (2026-12-26) :** fait. Les 28 lignes du sujet « visage » du tableau de fidélité sont dans leur tolérance ; l'écart avec l'image de référence va de 2,2 à 4,8 % selon le teint et la lumière, contre-jour compris (le plus serré : peau foncée à la lampe, 4,79 pour 5). RTX 5070 Ti, « haute » 1080p, médiane de trois passages : un visage en gros plan coûte 0,46 ms de plus qu'avant la phase, cinquante personnages à plus de 10 m 0,21 ms de moins. `character_portrait` (MCP) rend la capture et le tableau. Limites : les écarts sont mesurés sur des têtes sans cheveux ; sur l'essai le plus dur, des cheveux blancs à contre-jour sur une peau foncée, il atteint 23 %. La foule prend 0,9 ms de plus au processeur. Il reste des fentes claires au bord des cheveux longs, et ils traversent l'épaule.
 
 ### [ ] Phase 194 — Pluie, orages et surfaces mouillées de référence
 - **Vague :** feuille de route 3 (après les phases 184 et 192)
@@ -1934,7 +1934,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - une réservation oubliée se libère seule sans perdre de travail.
 - **Fait (26 décembre 2026) :** dix éditeurs, dont cinq pilotés par une IA, ont travaillé une heure sur le même projet, avec 156 528 gestes acceptés et 98 673 refusés par le serveur, et finissent avec la même scène. Une modification arrive chez les autres en 78 ms (médiane) et 104 ms au pire avec 50 ms de réseau. Essais : `crates/team/tests/direct.rs` et `crates/editor/tests/equipe.rs`. Dix éditeurs sans fenêtre sur une même machine : reste à voir sur de vrais PC, par Internet.
 
-### [ ] Phase 224 — Serveurs de test de l'équipe
+### [x] Phase 224 — Serveurs de test de l'équipe
 - **Vague :** feuille de route 3, version 0.3 (après la phase 222)
 - **Pourquoi :** le bouton Déployer actuel demande les sources du moteur, et Docker ou SSH.
 - **Déjà là, à réutiliser :** `server`, vérification qu'un joueur peut entrer et suivi de `se_deploy` (40).
@@ -1947,6 +1947,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - du clic à la partie rejointe, il faut moins de 30 secondes pour un petit jeu déjà synchronisé ;
   - un script qui boucle sans fin ou remplit la mémoire ne gêne ni l'équipe ni les autres serveurs ;
   - un développeur sans ce droit est refusé, par le bouton comme par MCP.
+- **Fait (26 décembre 2026) :** « Le loup », déjà partagé, se rejoint moins d'une seconde après le clic (serveur et joueur sur la même machine). Trente secondes à côté d'une boucle sans fin, d'un tableau et d'un monde qui grossissent sans arrêt : la partie voisine continue, le serveur d'équipe répond en 2 ms, et le monde trop gros est arrêté à sa limite. Refus sans le droit, par la fenêtre et par MCP : `crates/server/tests/essais_equipe.rs`. Installation essayée sur un Ubuntu 24.04 neuf (conteneur) : chaque partie a son utilisateur jetable et ne voit ni les projets, ni les comptes. Pour rejoindre : un bouton dans l'éditeur, une adresse et un mot de passe à copier dans le panneau. Reste à voir : un vrai serveur sur Internet, et la limite de mémoire de l'ensemble (75 %), que le conteneur d'essai ne permettait pas de vérifier.
 
 ### [ ] Phase 225 — Aperçus, démos et retours
 - **Vague :** feuille de route 3, version 0.3 (après la phase 224)
