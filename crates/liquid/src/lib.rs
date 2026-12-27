@@ -371,8 +371,8 @@ impl Basins {
         still
             .filter(|b| !skip(b))
             .find(|b| b.holds(solid.center))
-            .map(|b| match b.waves {
-                Some(waves) => Cow::Owned(b.lifted(&waves, solid.center)),
+            .map(|b| match &b.waves {
+                Some(waves) => Cow::Owned(b.lifted(waves, solid.center.into())),
                 None => Cow::Borrowed(b),
             })
             .or_else(|| {
