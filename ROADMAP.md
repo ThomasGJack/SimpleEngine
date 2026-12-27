@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 6 | 0 | 9 |
+| D. Nature, gestes et machines | 7 | 0 | 8 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1337,7 +1337,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** tout objet du catalogue, et tout modèle importé avec sa matière, se prend en main sans placer de point d'attache ;
   - par MCP, « prends la tasse par l'anse et donne-la à l'autre personnage » se joue en entier, vérifié par captures ; en ligne, les deux joueurs voient l'objet changer de main au même moment.
 
-### [ ] Phase 202 — Grimper, nager, sauter, porter lourd
+### [x] Phase 202 — Grimper, nager, sauter, porter lourd
 - **Vague :** feuille de route 3 (après les phases 190 et 201)
 - **Pourquoi :** un personnage a déjà pied, nage et dérive, et un PNJ emprunte une échelle. Mais nager et grimper n'ont ni gestes vérifiés ni fatigue, le joueur ne s'agrippe pas à un rebord, et porter 40 kg ne change rien.
 - **Référence :** loi du saut (hauteur = vitesse² / 2g) ; [équation de Pandolf](https://en.wikipedia.org/wiki/Pandolf_equation) pour l'effort d'une marche chargée, avec ses limites connues (elle sous-estime les fortes charges) ; coefficients à relire dans l'article d'origine. Vitesses de nage et d'escalade, hauteurs de saut : à relever dans des études publiées au début de la phase, aucune n'étant confirmée à ce jour.
@@ -1360,6 +1360,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cinquante personnages en train de grimper, nager ou porter prennent moins de 1 ms par tick et 1 ms par image sur le PC fixe ;
   - **débutant :** dans un projet neuf, le personnage grimpe, nage et porte dès la première scène, sur n'importe quel décor, avec les touches de base ;
   - par MCP, « fais-lui traverser la rivière avec la caisse puis grimper sur le toit » se joue et se mesure ; à 150 ms de latence, aucune correction visible chez le joueur.
+- **Résultat :** les six lignes « gestes » du tableau de fidélité sont dans leur tolérance ; sur le PC fixe, cinquante personnages qui grimpent, nagent et portent coûtent 0,092 ms par tick et 0,2 ms par image. Détails dans `docs/decisions.md`.
 
 ### [x] Phase 203 — Foule en mouvement réel
 - **Vague :** feuille de route 3 (après les phases 190 et 192)

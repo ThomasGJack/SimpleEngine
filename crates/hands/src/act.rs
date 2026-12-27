@@ -108,6 +108,10 @@ pub fn install_hands(engine: &mut Engine, shapes: BuiltinShapes) -> Result<(), s
         world.insert_resource(Picks::default());
     });
     engine.add_fixed_systems(hands_step.before(se_physics::physics3d_step));
+    // Lire les matériaux prend une vingtaine de millisecondes : pas pendant la première saisie.
+    if !cfg!(target_arch = "wasm32") {
+        std::thread::spawn(|| se_matter::Library::builtin().is_ok());
+    }
     Ok(())
 }
 

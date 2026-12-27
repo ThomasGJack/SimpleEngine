@@ -3884,6 +3884,8 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Ce qu'un joueur prend | Va dans sa main s'il a un corps à doigts et si l'objet s'y prête (un côté de moins de 12 cm) ; sinon il est porté devant lui, comme avant | Les jeux existants gardent leurs caisses portées |
 | En ligne | Le serveur décide. Le client ne prédit pas la place d'un objet qui va dans la main | La place dépend de la prise, choisie par le serveur : une prédiction se corrigerait à l'image |
 | Personnage qui se tourne | Au-delà de 25°, sauf un joueur ou un personnage à `steady` | Un joueur dirige son corps lui-même |
+| Bibliothèque des matériaux | Lue dans un fil à part dès l'installation des mains | Sa lecture prenait 18 ms au milieu de la première saisie d'une partie |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, d352f9ba, cinq tours de `banc_mains` : 0,09 à 0,10 ms de plus par image pour vingt mains dont les objets sont connus, 0,16 à 0,19 ms pour des objets jamais vus ; 0,048 à 0,056 ms par tick pour cent objets tenus | Limites de la feuille de route : 0,5 et 0,1 ms. Un tick de la partie sert à trois images à 60 images par seconde |
 
 **Limites.** La surface du liquide est dessinée parallèle au fond du verre ; son balancement compte pour ce qui déborde, pas pour l'image. En réalité virtuelle, les mains gardent leur prise d'avant. Ranger un objet dans un inventaire ne montre pas de geste. Une étoffe ou une corde tenue garde la main ouverte.
 
@@ -3903,5 +3905,6 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Grimper chargé | Jusqu'à 25 kg, il passe la charge dans son dos ; au-delà, il doit la poser ou la mettre dans le dos lui-même | On ne tient pas une paroi avec les bras pris |
 | Prendre un objet lourd | `hand_take`, et la touche E d'un joueur, deviennent un port à deux mains au-delà de 25 kg ou de 30 cm d'épaisseur ; au-delà de 50 kg, il tire | Une seule demande pour le débutant, le corps choisit |
 | PNJ de navigation | Même geste à l'écran, trajectoire donnée par le chemin, sans calcul de physique | Une foule reste légère |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, d352f9ba, cinq tours de `banc_gestes` avec cinquante personnages : 0,092 ms par tick et 0,185 à 0,196 ms par image, sans le dessin par la carte graphique | Limites de la feuille de route : 1 ms chacune. Les mêmes personnages qui marchent coûtent 0,098 et 0,16 ms |
 
 **Limites.** Un joueur qui tire une charge ne peut pas encore garder le corps face à elle en reculant : elle pivote avec lui. La nage avec une caisse dans les bras va aussi vite que sans, au poids près. Les vitesses d'escalade viennent d'adultes entraînés.

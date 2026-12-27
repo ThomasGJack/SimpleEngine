@@ -1069,8 +1069,23 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Laisser la prise se choisir ; `grip` ne sert que pour un effet voulu.",
             "Donner la vraie matière : un verre mouillé glisse trois fois plus.",
         ],
-        cost: &[],
-        not_measured: "Le coût de cent objets tenus et de vingt mains qui saisissent sur le PC de référence.",
+        cost: &[
+            cost(
+                "Vingt mains qui saisissent",
+                "0,1 ms de plus par image, 0,2 ms pour des objets jamais vus",
+                FIXED_PC,
+                DECISIONS,
+                "0,09 à 0,10 ms de plus par image pour vingt mains",
+            ),
+            cost(
+                "Cent objets tenus",
+                "0,05 à 0,06 ms par tick",
+                FIXED_PC,
+                DECISIONS,
+                "0,048 à 0,056 ms par tick pour cent objets tenus",
+            ),
+        ],
+        not_measured: "Le coût sur un téléphone ou sur un petit processeur.",
         lighter: "Un objet tenu dort dans la main : il ne coûte presque rien. Un objet jamais vu est étudié une fois, hors du jeu.",
         avoid: &[
             "Ne pas attacher l'objet à un os avec Parent et une position à régler : les doigts resteraient ouverts.",
@@ -1146,8 +1161,14 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "stamina: 20 à 40 secondes pour que la fatigue compte ; 0 la coupe partout.",
             "Prises d'un mur d'escalade : 4 cm de saillie, tous les 30 à 40 cm.",
         ],
-        cost: &[],
-        not_measured: "Le coût de cinquante personnages qui grimpent, nagent et portent sur le PC de référence.",
+        cost: &[cost(
+            "Cinquante personnages qui grimpent, nagent et portent",
+            "0,1 ms par tick et 0,2 ms par image, hors dessin",
+            FIXED_PC,
+            DECISIONS,
+            "0,092 ms par tick et 0,185 à 0,196 ms par image",
+        )],
+        not_measured: "Le coût sur un téléphone ou sur un petit processeur.",
         lighter: "Pour une foule, des PNJ de navigation (NavAgent) avec nav_link_add « climb » ou « swim » : le même geste à l'écran, sans calcul de physique.",
         avoid: &[
             "Ne pas déplacer le personnage par Transform3d pour simuler une escalade : il traverserait le décor.",
