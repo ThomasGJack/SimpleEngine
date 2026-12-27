@@ -10,8 +10,8 @@ use se_render::{GpuContext, GpuTimer};
 
 use super::body::{JOINED, RIM};
 use super::cpu::{
-    APART, CELL, CREASE, DEEPEST, EDGE, FACING, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST,
-    SLACK, SLID, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
+    APART, CELL, CREASE, DEEPEST, EDGE, FACING, HALF_AIR, NONE, OVER, PART, PLATE, SEARCH,
+    SHORTEST, SLACK, SLID, SPREAD, WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -34,8 +34,9 @@ const SLOT: usize = 256;
 /// Images sur lesquelles se fait la place moyenne d'un tissu qui se pose.
 const SETTLING: u32 = 15;
 /// Images de repos après lesquelles les frottements internes de l'étoffe finissent de l'arrêter,
-/// durée (images) de cette montée et freinage atteint (1/s).
-const EASING: (f32, f32, f32) = (45.0, 60.0, 8.0);
+/// durée (images) de cette montée et freinage ajouté (1/s). La seconde ligne n'arrête que les rares
+/// plis serrés qui trembleraient sans fin : les autres dorment déjà.
+const EASING: [(f32, f32, f32); 2] = [(45.0, 60.0, 8.0), (120.0, 120.0, 60.0)];
 /// Place perdue (mots) avant de resserrer les données fixes.
 const WASTE: usize = 1 << 22;
 
@@ -556,6 +557,7 @@ fn constants(near: u32) -> String {
         ("STEP", STEP),
         ("CELL", CELL),
         ("SLID", SLID),
+        ("OVER", OVER),
         ("RIM", RIM),
         ("HALF_AIR", HALF_AIR),
         ("SHORTEST", SHORTEST),
@@ -1074,8 +1076,11 @@ impl GpuLoom {
                     0 => 0.0,
                     n => 1.0 / n.min(SETTLING) as f32,
                 };
-                let (after, rise, most) = EASING;
-                let slowing = ((drive.quiet as f32 - after) / rise).clamp(0.0, 1.0) * most;
+                let slowing: f32 = (EASING.iter())
+                    .map(|(after, rise, most)| {
+                        ((drive.quiet as f32 - after) / rise).clamp(0.0, 1.0) * most
+                    })
+                    .sum();
                 r.extend([weight.to_bits(), (1.0 - slowing * STEP).to_bits()]);
                 debug_assert_eq!(r.len(), RECORD);
                 records.extend(r);

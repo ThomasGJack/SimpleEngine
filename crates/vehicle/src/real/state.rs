@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::rubber::Rubber;
 use crate::mechanics::Health;
 
 /// Nombre de roues : avant gauche, avant droite, arrière gauche, arrière droite.
@@ -65,6 +66,9 @@ pub struct CarState {
     pub fill: f32,
     /// Pannes et pièces démontées, écrites par le serveur d'après [`crate::VehicleMechanics`].
     pub health: Health,
+    /// Chaleur et usure des pneus mesurés ([`super::RealCarParams::tyre_measured`]).
+    #[serde(skip_serializing_if = "Rubber::is_new")]
+    pub rubber: Rubber,
 }
 
 impl Default for CarState {
@@ -92,6 +96,7 @@ impl Default for CarState {
             tyre_hole: [0; WHEELS],
             fill: 0.0,
             health: Health::default(),
+            rubber: Rubber::default(),
         }
     }
 }
@@ -127,6 +132,7 @@ impl CarState {
             self.tyre_air[wheel] = 1.0;
             self.tyre_hole[wheel] = 0;
             self.tyre_wear[wheel] = 0.0;
+            self.rubber.renew(wheel);
         }
     }
 
@@ -152,7 +158,7 @@ impl CarState {
             .chain([self.fill])
     }
 
-    /// Ajoute l'encodage exact à `out`.
+    /// Ajoute l'encodage exact à `out`, sans [`Self::rubber`] : peu de voitures en ont l'usage.
     pub fn encode(&self, out: &mut Vec<u8>) {
         for f in self.floats() {
             out.extend_from_slice(&f.to_le_bytes());
@@ -199,6 +205,7 @@ impl CarState {
             tyre_hole: std::array::from_fn(|i| bytes[FLOATS * 4 + 2 + i]),
             asked: i8::from_le_bytes([bytes[FLOATS * 4 + 2 + WHEELS]]),
             health: Health::of_bytes(std::array::from_fn(|i| bytes[FLOATS * 4 + 3 + WHEELS + i])),
+            rubber: Rubber::default(),
         })
     }
 }
@@ -237,6 +244,7 @@ mod tests {
                 missing: 0b100,
                 chipped: -1,
             },
+            rubber: Rubber::default(),
         };
         let mut bytes = Vec::new();
         s.encode(&mut bytes);

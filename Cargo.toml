@@ -34,6 +34,7 @@ members = [
     "crates/audio",
     "crates/ui",
     "crates/i18n",
+    "crates/invite",
     "crates/net",
     "crates/server",
     "crates/assets",
@@ -64,6 +65,7 @@ members = [
     "crates/chat",
     "crates/voice",
     "crates/character",
+    "crates/living",
     "crates/cloth",
     "crates/shader",
     "crates/rope",
@@ -132,6 +134,7 @@ se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui", default-features = false }
 se_i18n = { path = "crates/i18n" }
+se_invite = { path = "crates/invite", default-features = false }
 se_net = { path = "crates/net" }
 se_resources = { path = "crates/resources" }
 se_assets = { path = "crates/assets" }
@@ -140,6 +143,7 @@ se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
 se_debug = { path = "crates/debug" }
 se_character = { path = "crates/character" }
+se_living = { path = "crates/living" }
 se_cloth = { path = "crates/cloth" }
 se_chat = { path = "crates/chat" }
 se_voice = { path = "crates/voice" }
@@ -249,6 +253,9 @@ toml = "1"
 
 # Phase 6 : éditeur
 egui = "0.38"
+# Phase 220 : heure de l'ordinateur dans le nom des captures d'écran (déjà là par rmcp).
+# Windows n'a pas la table des fuseaux : sans `tzdb-bundle-platform`, l'heure serait celle d'UTC.
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform"] }
 egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"

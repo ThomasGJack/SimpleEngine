@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::land::LandState;
 use crate::machine::hull::MAX_CELLS;
 use crate::real::CarState;
+use crate::real::rubber::{RUBBER_BYTES, Rubber};
 use crate::real::state::CAR_STATE_BYTES;
 
 /// Le véhicule touche le sol (ou l'eau pour un bateau).
@@ -159,6 +160,7 @@ const HAS_MACHINE: u32 = 2;
 const HAS_FLIGHT: u32 = 4;
 const HAS_FINE: u32 = 8;
 const HAS_LAND: u32 = 16;
+const HAS_RUBBER: u32 = 32;
 
 impl MachineState {
     fn is_new(&self) -> bool {
@@ -459,11 +461,13 @@ impl VehicleState {
         let (car, machine) = (!is_new(&self.car), !self.machine.parts_are_new());
         let flight = self.machine.flight != FlightState::default();
         let land = !self.land.is_new();
+        let rubber = !self.car.rubber.is_new();
         let follows = u32::from(car) * HAS_CAR
             + u32::from(machine) * HAS_MACHINE
             + u32::from(flight) * HAS_FLIGHT
             + u32::from(far) * HAS_FINE
-            + u32::from(land) * HAS_LAND;
+            + u32::from(land) * HAS_LAND
+            + u32::from(rubber) * HAS_RUBBER;
         for f in floats {
             out.extend_from_slice(&f.to_le_bytes());
         }
@@ -478,6 +482,9 @@ impl VehicleState {
         }
         if car {
             self.car.encode(&mut out);
+        }
+        if rubber {
+            self.car.rubber.encode(&mut out);
         }
         if machine {
             self.machine.encode(&mut out);
@@ -512,13 +519,18 @@ impl VehicleState {
             fine = Vec3::new(read(at, 0), read(at, 1), read(at, 2));
             rest = after;
         }
-        let car = if follows & HAS_CAR != 0 {
+        let mut car = if follows & HAS_CAR != 0 {
             let (car, after) = rest.split_at_checked(CAR_STATE_BYTES)?;
             rest = after;
             CarState::decode(car)?
         } else {
             CarState::default()
         };
+        if follows & HAS_RUBBER != 0 {
+            let (rubber, after) = rest.split_at_checked(RUBBER_BYTES)?;
+            rest = after;
+            car.rubber = Rubber::decode(rubber)?;
+        }
         let mut machine = if follows & HAS_MACHINE != 0 {
             let (machine, after) = MachineState::decode(rest)?;
             rest = after;
@@ -538,7 +550,7 @@ impl VehicleState {
         } else {
             LandState::default()
         };
-        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_FINE + HAS_LAND {
+        if !rest.is_empty() || follows >= 2 * HAS_RUBBER {
             return None;
         }
         let f = |i: usize| read(bytes, i);
@@ -618,7 +630,8 @@ mod tests {
             health: [7; MAX_PARTS],
             ..MachineState::default()
         };
-        // Et quatre remorques derrière la voiture.
+        // Des pneus mesurés, et quatre remorques derrière la voiture.
+        m.car.rubber.core = [50.0; 4];
         for t in &mut m.land.tows {
             t.turn = Vec3::ONE;
             t.spin = Vec3::ONE;
