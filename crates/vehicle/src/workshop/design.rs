@@ -271,7 +271,7 @@ impl Design {
         let mut next = self.clone();
         for p in &mut next.parts {
             p.position = p.position.map(|v| v * length);
-            p.size = p.size.map(|v| (v * length).clamp(0.001, 200.0));
+            p.size = p.size.map(|v| (v * length).clamp(0.001, 500.0));
             // Une masse calculée suit déjà le cube des longueurs.
             p.mass = p.mass.map(|m| m * mass);
             for (name, factor) in [
@@ -284,6 +284,10 @@ impl Design {
                 let Some(s) = p.kind.settings().iter().find(|s| s.name == name) else {
                     continue;
                 };
+                // Le `travel` d'une aile est un angle : une maquette braque comme l'original.
+                if name == "travel" && p.kind == PartKind::Wing {
+                    continue;
+                }
                 let value = (p.get(name) * factor).clamp(s.range.0, s.range.1);
                 p.settings.insert(name.to_owned(), value);
             }

@@ -17,6 +17,8 @@ chord = 3.450336
 # Masse (kg), inertie autour de x, y, z et produit xz (kg·m²).
 mass = 9298.6439
 inertia = [12874.847, 75673.623, 85552.113, 1331.4132]
+# Centre de gravité des essais et point où les efforts sont mesurés, en part de la corde moyenne.
+balance = [0.25, 0.35]
 alpha = [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0]
 elevator = [-24.0, -12.0, 0.0, 12.0, 24.0]
 # La seconde moitié (glissade négative) est l'opposée de la première.

@@ -58,7 +58,7 @@ impl Section {
     }
 
     /// Mesures, pour un profil essayé en soufflerie. Chaque valeur est ajustée sur les points de
-    /// [`Self::tunnel`] ; l'écart le plus fort est de 3 % en portance et de 9 % en traînée.
+    /// [`Self::tunnel`] ; l'écart le plus fort est de 3 % en portance et de 8 % en traînée.
     #[must_use]
     pub const fn data(self) -> Option<SectionData> {
         match self {
@@ -66,18 +66,18 @@ impl Section {
             Self::Naca0012 => Some(SectionData {
                 slope: 1.021,
                 camber: 0.0,
-                max_lift: 1.56,
+                max_lift: 1.54,
                 drag: (0.006_6, 0.0),
-                rise: 0.002_4,
-                late: (0.012, 12),
+                rise: 0.003_2,
+                late: (0.006, 20),
             }),
             Self::Naca2412 => Some(SectionData {
                 slope: 0.93,
                 camber: 0.22,
-                max_lift: 1.62,
-                drag: (0.006_1, 0.1),
-                rise: 0.003_9,
-                late: (0.007, 6),
+                max_lift: 1.6,
+                drag: (0.006_2, 0.1),
+                rise: 0.002_8,
+                late: (0.006, 4),
             }),
         }
     }
@@ -151,6 +151,7 @@ mod tests {
             let (points, stall) = section.tunnel();
             for [angle, lift, drag] in points {
                 let c = foil.coefficients(angle.to_radians(), &endless);
+                println!("{section:?} {angle} {lift} {drag} moteur {} {}", c.lift, c.drag);
                 assert!((c.lift / lift - 1.0).abs() < 0.05, "{section:?} {angle} {c:?}");
                 assert!((c.drag / drag - 1.0).abs() < 0.15, "{section:?} {angle} {c:?}");
             }

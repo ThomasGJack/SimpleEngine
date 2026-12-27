@@ -237,7 +237,7 @@ impl PartKind {
                     set(
                         "redline_rpm",
                         6500.0,
-                        (300.0, 25_000.0),
+                        (60.0, 25_000.0),
                         "régime maximal (tr/min)",
                     ),
                     set(

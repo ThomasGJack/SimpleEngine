@@ -13,6 +13,9 @@ use crate::state::FlightState;
 
 /// Pas des essais (s) : un navire bouge lentement, et l'essai dure un quart d'heure.
 const STEP: f32 = 0.05;
+/// Longueur (m) d'où ce pas suffit : sur une maquette, tout va plus vite, comme la racine de
+/// l'échelle.
+const LONG: f32 = 60.0;
 /// Vitesse de rotation d'un gouvernail (rad/s) : 2,32° par seconde, celle de la réglementation.
 const RUDDER_RATE: f32 = 0.040_5;
 
@@ -48,8 +51,11 @@ pub struct Basin<'a> {
     pub speed: f32,
     /// Gaz qui tiennent cette vitesse (0 à 1).
     pub gas: f32,
+    /// Vitesse de rotation du gouvernail (rad/s).
+    pub rate: f32,
     level: f32,
     travel: f32,
+    step: f32,
 }
 
 impl<'a> Basin<'a> {
@@ -78,8 +84,10 @@ impl<'a> Basin<'a> {
             ship,
             speed,
             gas: 1.0,
+            rate: RUDDER_RATE,
             level,
             travel,
+            step: STEP * (ship.size.x / LONG).min(1.0).sqrt(),
         };
         while basin.push(basin.speed, 1.0) < 0.0 && basin.speed > 0.5 {
             basin.speed *= 0.98;
@@ -145,7 +153,7 @@ impl<'a> Basin<'a> {
                 shaft: 0.0,
             };
             self.machine
-                .advance(body, &loads, self.machine.mass, STEP / PARTS as f32);
+                .advance(body, &loads, self.machine.mass, self.step / PARTS as f32);
         }
     }
 
@@ -169,9 +177,9 @@ impl<'a> Basin<'a> {
             path: vec![[0.0, 0.0]],
         };
         let (mut heading, mut before, mut held) = (0.0f32, 0.0f32, 0.0f32);
-        let most = (60.0 * length / self.speed / STEP) as u32;
+        let most = (60.0 * length / self.speed / self.step) as u32;
         for i in 0..most {
-            held += (rudder - held).clamp(-RUDDER_RATE * STEP, RUDDER_RATE * STEP);
+            held += (rudder - held).clamp(-self.rate * self.step, self.rate * self.step);
             self.advance(&mut body, held, self.gas);
             let (yaw, _, roll) = body.rotation.to_euler(EulerRot::YXZ);
             heading += crate::physics::wrap_angle(before - yaw);
@@ -207,15 +215,15 @@ impl<'a> Basin<'a> {
         let (mut order, mut held, mut most, mut heading) = (angle, 0.0f32, 0.0f32, 0.0f32);
         let mut turns = 0;
         let mut before = 0.0f32;
-        let last = (40.0 * self.ship.size.x / self.speed / STEP) as u32;
+        let last = (40.0 * self.ship.size.x / self.speed / self.step) as u32;
         for i in 0..last {
-            held += (order - held).clamp(-RUDDER_RATE * STEP, RUDDER_RATE * STEP);
+            held += (order - held).clamp(-self.rate * self.step, self.rate * self.step);
             self.advance(&mut body, held, self.gas);
             let (yaw, _, _) = body.rotation.to_euler(EulerRot::YXZ);
             heading += crate::physics::wrap_angle(before - yaw);
             before = yaw;
             if i % 100 == 0 {
-                out.heading.push([i as f32 * STEP, heading.to_degrees()]);
+                out.heading.push([i as f32 * self.step, heading.to_degrees()]);
             }
             // Après un changement de barre, le cap file encore du même bord, puis revient.
             if turns > 0 {
@@ -241,13 +249,13 @@ impl<'a> Basin<'a> {
     pub fn stopping(&self) -> f32 {
         let mut body = self.start();
         let mut way = 0.0;
-        for _ in 0..(3600.0 / STEP) as u32 {
+        for _ in 0..(3600.0 / self.step) as u32 {
             self.advance(&mut body, 0.0, -1.0);
             let ahead = -(body.rotation.inverse() * body.velocity).z;
             if ahead <= 0.0 {
                 break;
             }
-            way += body.velocity.length() * STEP;
+            way += body.velocity.length() * self.step;
         }
         way / self.ship.size.x
     }

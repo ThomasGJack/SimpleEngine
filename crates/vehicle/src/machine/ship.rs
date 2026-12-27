@@ -211,7 +211,14 @@ impl Ship {
             turn,
             speed,
             share,
-            wake: self.wake * (-4.0 * drift * drift).exp(),
+            wake: match self.law {
+                // Mesuré : 1 − w croît vers 1,35 fois sa valeur en route droite (moyenne des
+                // deux bords, 1,6 et 1,1).
+                Law::Measured(_) => {
+                    1.0 - (1.0 - self.wake) * (1.0 + 0.35 * (1.0 - (-2.0 * drift.abs()).exp()))
+                }
+                Law::Shape { .. } => self.wake * (-4.0 * drift * drift).exp(),
+            },
         }
     }
 

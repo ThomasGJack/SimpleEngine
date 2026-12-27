@@ -90,6 +90,8 @@ pub struct Airframe {
     pub mass: f32,
     /// Inertie autour des axes avant, droite et bas, et produit avant-bas (kg·m²).
     pub inertia: [f32; 4],
+    /// Centre de gravité de l'essai et point de mesure des efforts, en part de la corde.
+    pub balance: [f32; 2],
     alpha: Row,
     elevator: [f32; 5],
     slip: [f32; 7],

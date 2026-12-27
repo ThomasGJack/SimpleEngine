@@ -320,6 +320,37 @@ mod tests {
         }
     }
 
+    /// Vue de loin, l'aile garde les mêmes efforts en vol courant : virage, roulis, volets.
+    #[test]
+    fn a_far_wing_keeps_the_same_forces() {
+        let wing = Wing {
+            flap: 0.3,
+            ..half()
+        };
+        for (spin, control, flaps) in [
+            (Vec3::ZERO, 0.0, 0.0),
+            (Vec3::new(0.1, 0.2, 0.6), 0.0, 0.0),
+            (Vec3::new(0.05, 0.1, -0.3), 0.15, 0.3),
+        ] {
+            let near = WingAir {
+                spin,
+                control,
+                flaps,
+                ..flying(0.06)
+            };
+            let far = WingAir { far: true, ..near };
+            let (a, b) = (wing.load(RIGHT, &near), wing.load(RIGHT, &far));
+            assert!(
+                a.force.distance(b.force) < 0.005 * a.force.length(),
+                "{a:?} {b:?}"
+            );
+            assert!(
+                a.moment.distance(b.moment) < 0.01 * a.moment.length(),
+                "{a:?} {b:?}"
+            );
+        }
+    }
+
     #[test]
     fn level_flight_gives_the_lift_and_drag_of_the_formula() {
         let a = 0.05_f32;

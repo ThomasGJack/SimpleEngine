@@ -11,9 +11,10 @@ const DIAMETER: f32 = (3.25 + 3.10) / 2.0;
 
 #[test]
 fn the_kvlcc2_turns_like_its_model_in_the_tank() {
-    let tanker = example("petrolier").unwrap().assemble().unwrap();
-    // 15,5 nœuds.
-    let basin = Basin::new(&tanker, 7.97).unwrap();
+    let tanker = example("petrolier").unwrap().scaled(1.0 / (110.0 * 110.0 * 110.0)).assemble().unwrap();
+    // 15,5 nœuds à l'échelle de la maquette, qui tourne sa barre à 15,8° par seconde.
+    let mut basin = Basin::new(&tanker, 0.76).unwrap();
+    basin.rate = 15.8f32.to_radians();
     println!("vitesse {} gaz {}", basin.speed, basin.gas);
     let turn = basin.turning(35f32.to_radians());
     let zigzag = basin.zigzag(10f32.to_radians());

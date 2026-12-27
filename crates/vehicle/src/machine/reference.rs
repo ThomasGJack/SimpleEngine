@@ -103,6 +103,9 @@ const ABBOTT: &str = "soufflerie NACA, Abbott et autres, NACA Report 824 (1945)"
 const HIROSHIMA: &str = "bassin de Hiroshima, maquette du KVLCC2, moyenne des deux bords";
 const IMO: &str = "limite de l'Organisation maritime internationale, résolution MSC.137(76)";
 
+/// Échelle de la maquette de Hiroshima (2,91 m pour 320 m).
+const TANK_SCALE: f32 = 110.0;
+
 /// Giration du KVLCC2 mesurée en bassin, barre à 35° : avance et diamètre, en longueurs.
 pub const KVLCC2_TURN: [f32; 2] = [3.025, 3.175];
 
@@ -183,9 +186,12 @@ impl Subject {
                 }
             }
             Self::Tanker => {
-                let tanker = example("petrolier")?.assemble()?;
-                // 15,5 nœuds, la vitesse de l'essai.
-                let basin = Basin::new(&tanker, 7.97)?;
+                // La maquette du bassin, pas le navire : l'eau y frotte plus, l'hélice pousse
+                // davantage et son jet donne plus de force au gouvernail.
+                let tanker = example("petrolier")?.scaled(TANK_SCALE.powi(-3)).assemble()?;
+                // 15,5 nœuds à cette échelle.
+                let mut basin = Basin::new(&tanker, 0.76)?;
+                basin.rate = 15.8f32.to_radians();
                 let turn = basin.turning(35f32.to_radians());
                 let [advance, diameter] = KVLCC2_TURN;
                 out.line(

@@ -88,7 +88,7 @@ fn turn_between(a: f32, b: f32) -> f32 {
 }
 
 /// Corps libre : masse, inertie, et une seule pièce au centre de gravité.
-fn free(mass: f32, inertia: Vec3, yz: f32, element: Element) -> Machine {
+fn free(mass: f32, inertia: Vec3, yz: f32, at: Vec3, element: Element) -> Machine {
     Machine {
         mass,
         fuel: 0.0,
@@ -103,7 +103,7 @@ fn free(mass: f32, inertia: Vec3, yz: f32, element: Element) -> Machine {
         power: 0.0,
         engines: Vec::new(),
         endurance: 0.0,
-        elements: vec![(Vec3::ZERO, 0, element)],
+        elements: vec![(at, 0, element)],
         hydro: None,
         ship: None,
     }
@@ -115,6 +115,7 @@ fn ball(drag: f32) -> Machine {
         SLUG,
         Vec3::splat(4.88),
         0.0,
+        Vec3::ZERO,
         Element::Drag {
             area: Vec3::splat(drag),
             reach: 0.0,
@@ -125,12 +126,14 @@ fn ball(drag: f32) -> Machine {
 fn f16() -> Result<Machine, String> {
     let tables = Airframe::numbered(16.0)?;
     let [forward, right, down, cross] = tables.inertia;
+    let [centre, measured] = tables.balance;
     Ok(free(
         tables.mass,
         Vec3::new(right, down, forward),
         // Le véhicule a l'avant et le bas à l'opposé de Z et de Y : le produit garde son signe,
         // et la matrice d'inertie prend son opposé.
         -cross,
+        Vec3::Z * ((measured - centre) * tables.chord),
         Element::Airframe {
             tables,
             engine: true,
