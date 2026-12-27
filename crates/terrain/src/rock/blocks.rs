@@ -462,13 +462,14 @@ impl Quarry {
     }
 }
 
-/// Laisse tomber les blocs, puis garde ceux qui ont trouvé leur équilibre.
+/// Laisse tomber les blocs, puis garde ceux qui ont trouvé leur équilibre, `most` au plus.
 ///
 /// # Errors
 /// Sol refusé par la physique.
 pub fn drop_all(
     ground: &[(u64, StaticCollider3d)],
     blocks: &[Boulder],
+    most: usize,
 ) -> Result<Vec<Boulder>, String> {
     if blocks.is_empty() {
         return Ok(Vec::new());
@@ -487,6 +488,8 @@ pub fn drop_all(
             })
             .collect();
     }
+    // Le surplus part avant les vérifications : un bloc retiré après laisserait tomber son voisin.
+    left.truncate(most);
     // Reprise à zéro, comme si quelqu'un vérifiait : qui bouge s'en va. Son voisin perd peut-être
     // son appui : on revoit les alentours jusqu'à ce qu'ils tiennent, puis l'ensemble.
     for _ in 0..CHECKS {

@@ -127,7 +127,7 @@ fn main() -> Result<()> {
     s.play(20)?;
     s.shot("1-vallee", &valley)?;
     s.shot("2-virage-calme", &bend)?;
-    s.json("river_flood", json!({ "strength": 3, "minutes": 1 }))?;
+    s.json("river_flood", json!({ "strength": 6, "minutes": 1 }))?;
     for image in 0..images {
         s.play(1)?;
         s.shot(&format!("crue-{image:04}"), &bend)?;
@@ -138,7 +138,8 @@ fn main() -> Result<()> {
     s.shot("4-virage-apres", &bend)?;
     println!("{:#}", s.json("river_check", json!({}))?["in_game"]);
     s.json("river_age", json!({ "years": 1000 }))?;
-    s.play(5)?;
+    // La rivière remplit son nouveau lit.
+    s.play(60)?;
     s.shot("5-mille-ans", &valley)?;
     Ok(())
 }

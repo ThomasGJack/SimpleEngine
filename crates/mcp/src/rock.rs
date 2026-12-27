@@ -7,7 +7,7 @@ use std::path::Path;
 
 use glam::Vec2;
 use se_ecs::Environment;
-use se_terrain::rock::blocks::Quarry;
+use se_terrain::rock::blocks::{Boulder, Quarry};
 use se_terrain::rock::land::Landscape;
 use se_terrain::rock::surveys::{REAL_BASINS, SURVEYS, basins, measure};
 use se_terrain::{
@@ -98,14 +98,42 @@ fn views(terrain: &Terrain, sun: Vec2) -> Value {
         .find(|p| map.slope_at(p.x, p.y) < 42.0)
         .unwrap_or(at);
     let near = foot + down * 5.0;
+    let mut close = (
+        [near.x, height(near) + 1.7, near.y],
+        [
+            foot.x - down.x * 4.0,
+            height(foot) + 4.0,
+            foot.y - down.y * 4.0,
+        ],
+    );
+    // Un éboulis se reconnaît à ses blocs : la vue de près se met devant un gros, la paroi derrière.
+    let group = |b: &Boulder| {
+        let here = Vec2::new(b.at.x, b.at.z);
+        let around = (terrain.rocks.iter())
+            .filter(|o| here.distance_squared(Vec2::new(o.at.x, o.at.z)) < 144.0)
+            .map(|o| o.size)
+            .sum::<f32>();
+        around + b.size
+    };
+    let block = (terrain.rocks.iter())
+        .filter(|b| foot.distance(Vec2::new(b.at.x, b.at.z)) < 250.0)
+        .max_by(|a, b| group(a).total_cmp(&group(b)));
+    if let Some(b) = block {
+        let here = Vec2::new(b.at.x, b.at.z);
+        let stand = (here + downhill(here) * (b.size + 6.0)).clamp(from, from + size);
+        close = (
+            [stand.x, height(stand) + 1.7, stand.y],
+            [b.at.x, b.at.y + 1.0, b.at.z],
+        );
+    }
     let (low, high) = map.min_max();
     let wide = (size.max_element() * 1.1).min(5000.0);
     let off = at + (down + side * 0.35).normalize() * wide;
     json!([
         {
             "name": "5 m",
-            "eye": [near.x, height(near) + 1.7, near.y],
-            "look_at": [foot.x - down.x * 4.0, height(foot) + 4.0, foot.y - down.y * 4.0],
+            "eye": close.0,
+            "look_at": close.1,
         },
         { "name": "100 m", "eye": eye(100.0, 45.0, 14.0), "look_at": face(0.0) },
         {

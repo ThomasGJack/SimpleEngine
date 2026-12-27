@@ -820,8 +820,8 @@ impl TerrainRecipe {
             let wanted = (seed, self.water_level, most);
             let chosen = blocks::choose(&terrain.heights, land.subsoil, &scree, wanted);
             let ground = crate::terrain_colliders(&terrain);
-            terrain.rocks = blocks::drop_all(&ground, &chosen).map_err(TerrainError::Invalid)?;
-            terrain.rocks.truncate(most);
+            terrain.rocks =
+                blocks::drop_all(&ground, &chosen, most).map_err(TerrainError::Invalid)?;
             terrain.clear_roads();
         }
         Ok(terrain)

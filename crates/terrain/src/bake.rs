@@ -103,8 +103,9 @@ pub fn bake_color(
     let detail = detail_noise(terrain);
     let rock = (terrain.rock_paint()).zip(terrain.layers.index("rock").ok());
     let (w, h) = (w.max(1), h.max(1));
-    let mut img = ImageBuffer::new(w, h);
-    for py in 0..h {
+    let lines: Vec<u32> = (0..h).collect();
+    let lines = se_core::par_map(&lines, 64, |_, &py| {
+        let mut line = Vec::with_capacity(w as usize * 4);
         for px in 0..w {
             // Centre des texels du bord exactement sur le bord : pas de couture entre morceaux.
             let u = if w > 1 {
@@ -135,10 +136,11 @@ pub fn bake_color(
                 c *= 1.0 - depth * 0.55;
             }
             let to8 = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-            img.put_pixel(px, py, Rgba([to8(c.x), to8(c.y), to8(c.z), 255]));
+            line.extend([to8(c.x), to8(c.y), to8(c.z), 255]);
         }
-    }
-    img
+        line
+    });
+    ImageBuffer::from_raw(w, h, lines.concat()).unwrap_or_else(|| ImageBuffer::new(w, h))
 }
 
 /// Cuisson complète dans le dossier relatif `dir` (ex. `terrains/vallee_baked`).
@@ -177,49 +179,54 @@ pub fn bake(
         texture_png: Some(png),
     };
     let (nx, nz) = terrain.chunk_grid(options.chunk_size);
-    for cz in 0..nz {
-        for cx in 0..nx {
-            let coord = ChunkCoord { x: cx, z: cz };
-            let (min, max) = terrain.chunk_rect(coord, options.chunk_size);
-            let mut lods = Vec::new();
-            let mut triangles = 0;
-            for lod in 0..options.lods {
-                let mut mesh = chunk_mesh(terrain, coord, options.chunk_size, lod);
-                for p in &mut mesh.positions {
-                    p[0] += min.x;
-                    p[2] += min.y;
-                }
-                if lod == 0 {
-                    triangles = mesh.triangle_count();
-                }
-                if mesh.indices.is_empty() {
-                    continue;
-                }
-                let px = (options.texture_size >> lod).max(16);
-                let png = to_png(bake_color(terrain, min, max, px, px))?;
-                let name = format!("chunk_{cx}_{cz}");
-                let glb = write_glb(
-                    &[GlbPart {
-                        name,
-                        mesh: &mesh,
-                        material: 0,
-                    }],
-                    &[terrain_mat(png)],
-                )?;
-                let path = format!("{dir}/chunk_{cx}_{cz}_lod{lod}.glb");
-                out.files.push((path.clone(), glb));
-                lods.push(path);
+    let coords: Vec<ChunkCoord> = (0..nz)
+        .flat_map(|z| (0..nx).map(move |x| ChunkCoord { x, z }))
+        .collect();
+    // Un morceau ne dépend d'aucun autre : tous les fils s'y mettent, et l'ordre reste le même.
+    let pieces = se_core::par_map(&coords, 1, |_, &coord| -> Result<_, TerrainError> {
+        let ChunkCoord { x: cx, z: cz } = coord;
+        let (min, max) = terrain.chunk_rect(coord, options.chunk_size);
+        let mut files = Vec::new();
+        let mut triangles = 0;
+        for lod in 0..options.lods {
+            let mut mesh = chunk_mesh(terrain, coord, options.chunk_size, lod);
+            for p in &mut mesh.positions {
+                p[0] += min.x;
+                p[2] += min.y;
             }
-            if !lods.is_empty() {
-                out.chunks.push(BakedChunk {
-                    coord,
-                    origin: [0.0; 3],
-                    min: min.to_array(),
-                    max: max.to_array(),
-                    lods,
-                    triangles,
-                });
+            if lod == 0 {
+                triangles = mesh.triangle_count();
             }
+            if mesh.indices.is_empty() {
+                continue;
+            }
+            let px = (options.texture_size >> lod).max(16);
+            let png = to_png(bake_color(terrain, min, max, px, px))?;
+            let glb = write_glb(
+                &[GlbPart {
+                    name: format!("chunk_{cx}_{cz}"),
+                    mesh: &mesh,
+                    material: 0,
+                }],
+                &[terrain_mat(png)],
+            )?;
+            files.push((format!("{dir}/chunk_{cx}_{cz}_lod{lod}.glb"), glb));
+        }
+        let chunk = BakedChunk {
+            coord,
+            origin: [0.0; 3],
+            min: min.to_array(),
+            max: max.to_array(),
+            lods: files.iter().map(|(path, _)| path.clone()).collect(),
+            triangles,
+        };
+        Ok((chunk, files))
+    });
+    for piece in pieces {
+        let (chunk, files) = piece?;
+        if !files.is_empty() {
+            out.chunks.push(chunk);
+            out.files.extend(files);
         }
     }
     let water = water_mesh(terrain);
@@ -321,8 +328,20 @@ fn bake_rocks(terrain: &Terrain, dir: &str, out: &mut BakeOutput) -> Result<(), 
     let map = &terrain.heights;
     let step = skin::step_within(map, &paint, WALL_TRIANGLES);
     let cells = ((ROCK_SQUARE / map.spacing()) as usize).max(8);
-    for (cz, j) in (0..map.rows() - 1).step_by(cells).enumerate() {
-        for (cx, i) in (0..map.cols() - 1).step_by(cells).enumerate() {
+    let squares: Vec<_> = (0..map.rows() - 1)
+        .step_by(cells)
+        .enumerate()
+        .flat_map(|z| {
+            (0..map.cols() - 1)
+                .step_by(cells)
+                .enumerate()
+                .map(move |x| (x, z))
+        })
+        .collect();
+    let baked = se_core::par_map(
+        &squares,
+        1,
+        |_, &((cx, i), (cz, j))| -> Result<_, TerrainError> {
             let zone = ([i, j], [i + cells, j + cells]);
             let min = map.sample_pos(i, j);
             let max = min + Vec2::splat(cells as f32 * map.spacing());
@@ -347,9 +366,9 @@ fn bake_rocks(terrain: &Terrain, dir: &str, out: &mut BakeOutput) -> Result<(), 
                 })
                 .collect();
             if parts.is_empty() {
-                continue;
+                return Ok(None);
             }
-            out.rock_triangles += parts.iter().map(|p| p.mesh.triangle_count()).sum::<usize>();
+            let triangles = parts.iter().map(|p| p.mesh.triangle_count()).sum::<usize>();
             // Même nom de matière que le sol : le grain de près vient avec.
             let stone = GlbMaterial {
                 name: "terrain".into(),
@@ -359,9 +378,16 @@ fn bake_rocks(terrain: &Terrain, dir: &str, out: &mut BakeOutput) -> Result<(), 
                 texture_png: None,
             };
             let path = format!("{dir}/rocks_{cx}_{cz}.glb");
-            out.files.push((path.clone(), write_glb(&parts, &[stone])?));
-            out.rocks.push(path);
-        }
+            Ok(Some((path, write_glb(&parts, &[stone])?, triangles)))
+        },
+    );
+    for square in baked {
+        let Some((path, glb, triangles)) = square? else {
+            continue;
+        };
+        out.rock_triangles += triangles;
+        out.files.push((path.clone(), glb));
+        out.rocks.push(path);
     }
     Ok(())
 }

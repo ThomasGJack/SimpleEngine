@@ -209,6 +209,18 @@ fn blocks_lie_still() {
     let terrain = country("éboulis sous un sommet de granite", 1000, 2.0, 3);
     assert!(terrain.rocks.len() > 200, "{} blocs", terrain.rocks.len());
     at_rest(&terrain, 20.0);
+    // Un pays qui a plus de blocs que permis : le surplus ne laisse personne sans appui.
+    let text = "un canyon de grès dans le désert. Région de 1000 m x 1000 m. graine 1";
+    let mut crowded = recipe_from_text(text).recipe;
+    for feature in &mut crowded.features {
+        if let Feature::Rockland { blocks, .. } = feature {
+            *blocks = 300;
+        }
+    }
+    let crowded = crowded.generate().unwrap();
+    let count = crowded.rocks.len();
+    assert!((200..=300).contains(&count), "{count} blocs");
+    at_rest(&crowded, 20.0);
 }
 
 /// Critère complet de la phase, plus long : `cargo test --release -p se_terrain --test roches -- --ignored`.

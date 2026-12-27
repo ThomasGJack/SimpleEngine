@@ -226,11 +226,18 @@ fn rocks(mut b: Bench) -> Result<()> {
         }
         // La même vue sur un sol plat et nu : ce que coûte une image sans aucun relief.
         let world = &mut b.engine.world;
-        let pieces: Vec<Entity> = (world.query_filtered::<Entity, With<Model3d>>())
+        let pieces: Vec<(Entity, bool)> = (world.query::<(Entity, &Model3d)>())
             .iter(world)
+            .map(|(entity, model)| (entity, model.model.contains("/rocks_")))
             .collect();
-        for entity in pieces {
-            world.despawn(entity);
+        // D'abord sans les parois et les blocs, pour savoir d'où vient le prix.
+        for (entity, _) in pieces.iter().filter(|(_, rock)| *rock) {
+            world.despawn(*entity);
+        }
+        b.draw("de près, sans parois ni blocs", &views[0].1, false)?;
+        let world = &mut b.engine.world;
+        for (entity, _) in pieces.iter().filter(|(_, rock)| !rock) {
+            world.despawn(*entity);
         }
         for ((name, view), full) in views.iter().zip(full) {
             let height = view["look_at"][1].as_f64().unwrap_or(0.0) as f32;
