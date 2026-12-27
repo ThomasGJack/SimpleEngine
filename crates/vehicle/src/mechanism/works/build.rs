@@ -964,6 +964,11 @@ fn accessories(k: &mut Maker, e: &EnginePlan, length: f32) {
         ("water", Vec2::new(0.13, 0.0), 0.05, 0.03, Finish::Cast),
         ("ac", Vec2::new(-0.02, 0.2), 0.055, 0.12, Finish::Black),
     ];
+    let blower = e.blower.then(|| {
+        let at = plenum(e);
+        let nose = 0.1 * length + 0.05;
+        ("blower", flat(at) / s, 0.034, nose / s, Finish::Cast)
+    });
     let main = 0.072 * s;
     let mut loops = vec![(Vec2::ZERO, main)];
     let groove = |r: f32, hub: Finish| {
@@ -1004,7 +1009,7 @@ fn accessories(k: &mut Maker, e: &EnginePlan, length: f32) {
         groove(main, Finish::Black),
     );
     let mut bodies = Solid::default();
-    for (name, at, r, long, finish) in list {
+    for (name, at, r, long, finish) in list.into_iter().chain(blower) {
         let (at, r) = (at * s, r * s);
         loops.push((at, r));
         let center = Vec3::new(x, at.x, at.y);
@@ -1100,15 +1105,58 @@ fn accessories(k: &mut Maker, e: &EnginePlan, length: f32) {
     );
 }
 
-fn intake(k: &mut Maker, e: &EnginePlan, length: f32) {
+/// Boîte à air, ou compresseur qui la remplace : dans le creux du V, ou à côté du bloc.
+fn plenum(e: &EnginePlan) -> Vec3 {
     let b = e.bore;
-    let mut pipes = Solid::default();
     let vee = e.banks.len() > 1 && e.layout != EngineLayout::APlat;
-    let center = if e.banks.len() > 1 {
+    if e.banks.len() > 1 {
         Vec3::Y * (deck(e) * e.banks[1].cos() + if vee { 0.95 } else { 1.6 } * b)
     } else {
         Vec3::new(0.0, deck(e) + 0.05 * b, 2.35 * b)
+    }
+}
+
+/// Compresseur à deux rotors : un carter en huit, nervuré, que la courroie entraîne.
+fn supercharger(k: &mut Maker, e: &EnginePlan, length: f32) {
+    let r = 0.36 * e.bore;
+    let (x0, x1) = (0.1 * length, (length - 0.05).max(0.2 * length + 0.05));
+    let mut housing = Solid::default();
+    let barrel = |x: (f32, f32), r: f32, finish: Finish| {
+        let mut out = Solid::default();
+        for side in [-1.0, 1.0] {
+            let mut one = Solid::default();
+            one.drum(finish, x, r, SIDES);
+            one.place(Quat::IDENTITY, Vec3::Z * side * 0.72 * r);
+            out.join(one);
+        }
+        out
     };
+    housing.join(barrel((x0, x1), r, Finish::Cast));
+    // Nervures, puis brides aux deux bouts.
+    let ribs = ((x1 - x0) / 0.03).clamp(3.0, 14.0) as usize;
+    for i in 1..ribs {
+        let x = x0 + (x1 - x0) * i as f32 / ribs as f32;
+        housing.join(barrel((x - 0.003, x + 0.003), r * 1.08, Finish::Cast));
+    }
+    for x in [x0, x1] {
+        housing.join(barrel((x - 0.006, x + 0.006), r * 1.14, Finish::Steel));
+    }
+    // Bouche d'air, à l'arrière.
+    housing.drum(Finish::Black, (x1, x1 + 0.03), 0.6 * r, 20);
+    k.add(
+        Make {
+            apart: Vec3::Y * 0.85,
+            radius: r,
+            ..Make::new("engine.supercharger", Part::Block, Group::Engine, plenum(e))
+        },
+        housing,
+    );
+}
+
+fn intake(k: &mut Maker, e: &EnginePlan, length: f32) {
+    let b = e.bore;
+    let mut pipes = Solid::default();
+    let center = plenum(e);
     for (i, c) in e.cylinders.iter().enumerate() {
         let side = -exhaust_side(e, c.bank);
         let turn = lean(e.banks[c.bank]);
@@ -1122,11 +1170,15 @@ fn intake(k: &mut Maker, e: &EnginePlan, length: f32) {
         );
         pipes.tube(Finish::Black, &path, 0.23 * b, 14);
     }
-    let mut box_ = Solid::default();
-    box_.drum(Finish::Cast, (0.0, length - 0.05), 0.42 * b, SIDES);
-    box_.drum(Finish::Black, (-0.05, 0.0), 0.3 * b, 20);
-    box_.place(Quat::IDENTITY, center + Vec3::X * 0.02);
-    pipes.join(box_);
+    if e.blower {
+        supercharger(k, e, length);
+    } else {
+        let mut box_ = Solid::default();
+        box_.drum(Finish::Cast, (0.0, length - 0.05), 0.42 * b, SIDES);
+        box_.drum(Finish::Black, (-0.05, 0.0), 0.3 * b, 20);
+        box_.place(Quat::IDENTITY, center + Vec3::X * 0.02);
+        pipes.join(box_);
+    }
     k.add(
         Make {
             apart: if e.banks.len() > 1 {
@@ -2144,9 +2196,16 @@ fn bearings(k: &mut Maker, place: &Place) {
     }
 }
 
-/// Collecteurs, catalyseur, résonateur, silencieux. Les trajets servent aux bouffées de gaz.
+/// Silencieux ou catalyseur le plus gros qui tient sous la caisse (rayon, m).
+const WIDEST_CAN: f32 = 0.13;
+/// Place de chaque ligne quand il y en a deux (m, de part et d'autre du milieu).
+const TWIN: f32 = 0.3;
+
+/// Collecteurs, puis une ou deux lignes : catalyseur, résonateur, silencieux et sorties, à leurs
+/// vraies tailles. Les trajets servent aux bouffées de gaz.
 fn exhaust(k: &mut Maker, e: &EnginePlan, motor: Frame, length: f32, place: &Place) {
     let b = e.bore;
+    let parts = e.exhaust;
     let mut joints = Vec::new();
     let mut manifold = Solid::default();
     let mut paths = Vec::new();
@@ -2159,6 +2218,7 @@ fn exhaust(k: &mut Maker, e: &EnginePlan, motor: Frame, length: f32, place: &Pla
         };
         joints.push(motor.point(Vec3::new(length + 0.03, low * b, side * 1.75 * b)));
     }
+    let runner = (parts.header_mm * 5e-4).clamp(0.12 * b, 0.3 * b);
     for (i, c) in e.cylinders.iter().enumerate() {
         let side = exhaust_side(e, c.bank);
         let turn = lean(e.banks[c.bank]);
@@ -2179,10 +2239,9 @@ fn exhaust(k: &mut Maker, e: &EnginePlan, motor: Frame, length: f32, place: &Pla
             ],
             6,
         );
-        manifold.tube(Finish::Pipe, &path, 0.2 * b, 14);
+        manifold.tube(Finish::Pipe, &path, runner, 14);
         paths.push(path);
     }
-    let pipe = (0.32 * b * (e.cylinders.len() as f32 / 4.0).sqrt()).clamp(0.022, 0.05);
     k.add(
         Make {
             apart: motor.turn * Vec3::Z * exhaust_side(e, 0) * 0.3,
@@ -2190,61 +2249,134 @@ fn exhaust(k: &mut Maker, e: &EnginePlan, motor: Frame, length: f32, place: &Pla
         },
         manifold,
     );
-    // Ligne sous la caisse : à droite, au ras du plancher, jusqu'à l'arrière.
-    let joint = joints[0];
-    let x = if place.lengthwise {
-        0.3 * joint.x.signum()
+    let pipe = (parts.pipe_mm * 5e-4).clamp(0.012, 0.06);
+    let twin = parts.outlets == 2 && joints.len() == 2;
+    // Lignes sous la caisse, au ras du plancher, jusqu'à l'arrière.
+    let lines: Vec<Line> = if twin {
+        let outer = |j: Vec3, other: Vec3| if j.x >= other.x { TWIN } else { -TWIN };
+        vec![
+            Line::new(joints[0], outer(joints[0], joints[1]), pipe, place),
+            Line::new(joints[1], -outer(joints[0], joints[1]), pipe, place),
+        ]
     } else {
-        0.1
+        let x = if place.lengthwise {
+            TWIN * joints[0].x.signum()
+        } else {
+            0.1
+        };
+        vec![Line::new(joints[0], x, pipe, place)]
     };
-    let y = place.floor + 0.2 + pipe;
-    let rear = place.wheels[2].z;
-    let back = place.rear;
-    let start = joint.z + 0.18;
-    let line = [
-        joint,
-        joint.lerp(Vec3::new(x, y, start), 0.6) + Vec3::NEG_Y * 0.02,
-        Vec3::new(x, y, start + 0.05),
-        Vec3::new(x, y, start + (rear - start) * 0.5),
-        Vec3::new(x, y, rear - 0.38),
-        Vec3::new(x, y + 0.1, rear),
-        Vec3::new(x, y + 0.03, rear + 0.3),
-        Vec3::new(x, y + 0.02, back + 0.02),
-    ];
-    let main = smooth_path(&line, 8);
-    let mut tube = Solid::default();
-    tube.tube(Finish::Pipe, &main, pipe, 16);
-    if let Some(second) = joints.get(1) {
-        let entry = main[14];
-        let path = smooth_path(
-            &[*second, second.lerp(entry, 0.5) + Vec3::NEG_Y * 0.05, entry],
-            8,
+    for (i, line) in lines.iter().enumerate() {
+        let mut tube = Solid::default();
+        tube.tube(Finish::Pipe, &line.path, pipe, 16);
+        k.works.gas.mains.push(line.path.clone());
+        if !twin && let Some(second) = joints.get(1) {
+            let entry = line.path[14];
+            let path = smooth_path(
+                &[*second, second.lerp(entry, 0.5) + Vec3::NEG_Y * 0.05, entry],
+                8,
+            );
+            tube.tube(Finish::Pipe, &path, pipe * 0.9, 14);
+            let whole = path.iter().chain(&line.path[15..]).copied().collect();
+            k.works.gas.mains.push(whole);
+        }
+        // Une seule ligne et deux sorties : elle se partage au silencieux.
+        let split = parts.outlets == 2 && !twin;
+        line.tips(&mut tube, parts.outlet_mm * 5e-4, split);
+        let word = |name: &str| match i {
+            0 => format!("chassis.{name}"),
+            _ => format!("chassis.{name}_2"),
+        };
+        for (name, litres, long, at) in [
+            ("catalyst", parts.catalyst_l, 0.22, 0.14),
+            ("resonator", parts.resonator_l, 0.3, 0.48),
+        ] {
+            line.can(k, word(name), litres, long, line.start + at * line.total);
+        }
+        let long = parts.muffler_length.clamp(0.15, 0.6);
+        let behind = place.rear - 0.13 - 0.5 * long;
+        line.can(k, word("silencer"), parts.muffler_l, long, behind);
+        // Dessinée dans le repère de la voiture, ramenée autour de son pivot.
+        tube.place(Quat::IDENTITY, -line.path[0]);
+        k.add(
+            Make {
+                apart: Vec3::NEG_Y * 0.18,
+                ..Make::new(
+                    word("exhaust_line"),
+                    Part::Exhaust,
+                    Group::Exhaust,
+                    line.path[0],
+                )
+            },
+            tube,
         );
-        tube.tube(Finish::Pipe, &path, pipe * 0.9, 14);
-        let whole: Vec<Vec3> = path.iter().chain(&main[15..]).copied().collect();
-        k.works.gas.mains.push(whole);
     }
-    k.works.gas.mains.insert(0, main.clone());
     k.works.gas.ports = paths;
     k.works.gas.banks = e.cylinders.iter().map(|c| c.bank).collect();
     k.works.gas.pipe = pipe;
-    let total = place.rear - start;
-    let mut can = |name: &str, z: f32, half: f32, r: Vec2| {
-        let center = main
-            .iter()
+}
+
+/// Une ligne d'échappement, du collecteur à la sortie.
+struct Line {
+    path: Vec<Vec3>,
+    pipe: f32,
+    start: f32,
+    total: f32,
+}
+
+impl Line {
+    fn new(joint: Vec3, x: f32, pipe: f32, place: &Place) -> Self {
+        let y = place.floor + 0.2 + pipe;
+        let rear = place.wheels[2].z;
+        let start = joint.z + 0.18;
+        let path = smooth_path(
+            &[
+                joint,
+                joint.lerp(Vec3::new(x, y, start), 0.6) + Vec3::NEG_Y * 0.02,
+                Vec3::new(x, y, start + 0.05),
+                Vec3::new(x, y, start + (rear - start) * 0.5),
+                Vec3::new(x, y, rear - 0.38),
+                Vec3::new(x, y + 0.1, rear),
+                Vec3::new(x, y + 0.03, rear + 0.3),
+                Vec3::new(x, y + 0.02, place.rear + 0.02),
+            ],
+            8,
+        );
+        Self {
+            path,
+            pipe,
+            start,
+            total: place.rear - start,
+        }
+    }
+
+    /// Point de la ligne à la profondeur `z`.
+    fn at(&self, z: f32) -> Vec3 {
+        (self.path.iter())
             .min_by(|a, b| (a.z - z).abs().total_cmp(&(b.z - z).abs()))
             .copied()
-            .unwrap_or(joint);
+            .unwrap_or_default()
+    }
+
+    /// Pièce de `litres`, longue de `long`, autour du tuyau. Rien si elle n'est pas montée.
+    fn can(&self, k: &mut Maker, name: String, litres: f32, long: f32, z: f32) {
+        if litres <= 0.0 {
+            return;
+        }
+        let radius = (litres * 1e-3 / (PI * long)).sqrt();
+        let r = radius.clamp(self.pipe * 1.15, WIDEST_CAN);
+        // Trop grosse pour tenir sous la caisse : plus longue, au même volume.
+        let long = (long * (radius / r).powi(2)).clamp(0.12, 0.8);
+        let half = 0.5 * long;
         let mut s = Solid::default();
         s.turned(
             Finish::Pipe,
             &[
-                (-half - 0.05, pipe),
-                (-half, 1.0),
-                (half, 1.0),
-                (half + 0.05, pipe),
-            ]
-            .map(|(x, w)| (x, if w == 1.0 { r.x } else { w })),
+                (-half - 0.05, self.pipe),
+                (-half, r),
+                (half, r),
+                (half + 0.05, self.pipe),
+            ],
             28,
             None,
         );
@@ -2252,41 +2384,33 @@ fn exhaust(k: &mut Maker, e: &EnginePlan, motor: Frame, length: f32, place: &Pla
             Make {
                 axis: Vec3::NEG_Z,
                 reach: half,
-                radius: r.x,
+                radius: r,
                 rest: along(Vec3::Z),
-                apart: Vec3::NEG_Y * r.y,
-                ..Make::new(name, Part::Exhaust, Group::Exhaust, center)
+                apart: Vec3::NEG_Y * 0.18,
+                ..Make::new(name, Part::Exhaust, Group::Exhaust, self.at(z))
             },
             s,
         );
-    };
-    can(
-        "chassis.catalyst",
-        start + 0.14 * total,
-        0.11,
-        Vec2::new(pipe * 1.9, 0.18),
-    );
-    can(
-        "chassis.resonator",
-        start + 0.48 * total,
-        0.15,
-        Vec2::new(pipe * 1.8, 0.18),
-    );
-    can(
-        "chassis.silencer",
-        back - 0.3,
-        0.17,
-        Vec2::new(pipe * 2.8, 0.18),
-    );
-    k.add(
-        Make {
-            apart: Vec3::NEG_Y * 0.18,
-            ..Make::new("chassis.exhaust_line", Part::Exhaust, Group::Exhaust, joint)
-        },
-        {
-            // Dessinée dans le repère de la voiture, ramenée autour de son pivot.
-            tube.place(Quat::IDENTITY, -joint);
-            tube
-        },
-    );
+    }
+
+    /// Embouts : un, ou deux côte à côte quand la ligne se partage.
+    fn tips(&self, tube: &mut Solid, outlet: f32, split: bool) {
+        let Some(end) = self.path.last().copied() else {
+            return;
+        };
+        let r = outlet.clamp(0.01, 0.07);
+        let sides: &[f32] = if split { &[-1.0, 1.0] } else { &[0.0] };
+        for side in sides {
+            let aside = Vec3::X * *side * (r * 1.5).max(self.pipe * 1.2);
+            let from = end - Vec3::Z * 0.14;
+            if split {
+                let path = smooth_path(&[from - Vec3::Z * 0.06, from + aside, end + aside], 5);
+                tube.tube(Finish::Pipe, &path, self.pipe.min(r), 14);
+            }
+            let mut tip = Solid::default();
+            tip.ring(Finish::Steel, (-0.1, 0.0), (r, r * 1.22), SIDES, None);
+            tip.place(along(Vec3::Z), end + aside);
+            tube.join(tip);
+        }
+    }
 }

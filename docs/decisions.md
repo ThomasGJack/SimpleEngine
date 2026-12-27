@@ -3520,6 +3520,46 @@ Coût mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti), 2 000 personnes
 
 Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre et par seconde, pour 1,61, 1,90 et 1,97 mesurés. Salle de 1 000 personnes : 81 s par quatre sorties, 106 s par trois.
 
+## Blocs moteur (phase 219) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une seule description | `EngineSound` porte tout le moteur : cylindres, angle, ordre, pièces de l'échappement. La pièce 3D, la puissance et le poids en sont calculés | Deux descriptions finiraient par se contredire |
+| Phrase | Lue par des règles, sans modèle de langage ; `understood` rend ce qui a été compris | Même résultat partout, hors ligne, et vérifiable |
+| Puissance | Couple par litre selon le carburant, le régime, la suralimentation et le passage des gaz, calé sur les fourchettes de moteurs de série | Une simulation des cylindres demanderait des profils de cames que personne ne connaît. `power_kw` impose une valeur |
+| Poser un moteur | La démultiplication du pont suit le régime de puissance | Sinon un diesel de camion à la place d'un moteur de sport roulerait à 90 km/h en dernière |
+| Échappement | Guide d'ondes à une dimension : une section par pièce, pertes par l'écoulement | Les longueurs, diamètres et volumes agissent d'eux-mêmes, et se comparent à Munjal. Au-dessus de 1 500 Hz environ, une vraie ligne a des modes en travers qui n'y sont pas |
+| Niveau sonore | Jugé sur quatre régimes, puis à moitié ramené au niveau habituel | Un tuyau libre reste plus fort, sans saturer |
+| Moteur seul | Le chemin du modèle contient ses nombres (`@atelier/moteur-…`) | Chaque joueur le dessine lui-même : aucun fichier à envoyer |
+| Moteur dans une moto | Un objet attaché au cadre, remplacé à chaque changement | La mécanique mobile de la phase 183 ne connaît que les voitures |
+| Température | Pas de 5 °C, tenue par le serveur | Tous les joueurs entendent le même moteur, pour quelques octets par minute |
+| Enregistrements | Aucun dans le dépôt : seulement leurs niveaux par tiers d'octave (`crates/fidelity/references/timbres_reels.toml`) | Tout le son est simulé |
+| Bouffée d'échappement | Trois millisecondes pour un demi-litre au lieu de 1,9, plus vingt degrés de levée de soupape, et 60 % de plus sans charge | Au ralenti, une soupape s'ouvre lentement et les gaz n'ont plus de pression : la bouffée est douce. L'ancienne donnait trop de médium. Réglé sur le V8 seul (8,9 à 6,3 dB), vérifié sur les deux autres (16,3 à 11,6 dB, 22,4 à 18,1 dB) |
+| Coût | Dix blocs différents, échappement complet, entre trois et six mètres : 0,90 à 0,93 ms par image sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, commit edc455f4, cinq passages), dont moins de 0,01 ms sur le fil du jeu ; un seul moteur : 0,24 ms | Sous la limite de 1 ms, de 7 % seulement. Trois quarts du temps vont au calcul des cylindres et des tuyaux. Mesure : `crates/vehicle/tests/moteurs_proches.rs` |
+| Seuils de timbre | 7 dB pour le V8, 12,5 dB pour le camion, 19 dB pour l'Elantra | Fixés à la première mesure, comme le demande la phase : ils surveillent un recul, ils ne prouvent pas une ressemblance. L'enregistrement de l'Elantra, débruité par son auteur, n'est presque plus qu'une note |
+
+**Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Les trois enregistrements n'ont ni régime, ni distance, ni micro connus, et la cylindrée du camion est supposée : un moteur connu, enregistré à 1 m, jugerait mieux.
+
+## Machines : engrenages, grues, treuils et hydraulique (phase 209) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un train d'engrenages | Une seule rotation, tenue en double précision ; chaque pièce en est un multiple exact | Rien ne dérive : une horloge de vingt roues finit son heure à moins d'un millième de battement |
+| Dents | Dessinées, jamais heurtées par la physique | Le contact de vraies dents coûte cher et finit par sauter |
+| Pertes d'un moufle | Règle additive du guide de levage : poids × (1 + réas × perte) / brins | C'est l'abaque des grutiers (2,7 t pour dix tonnes) ; le produit exact des poulies donnerait 2,55 t |
+| Pertes des dents | Anderson et Loewenthal, NASA, 1981 ; elles changent de sens quand la charge entraîne la machine | Une vis sans fin tient sa charge moteur coupé, sans réglage |
+| Trop d'effort | La courroie patine ; les dents sautent, passent 30 % de leur limite, puis cassent au dixième saut | On voit et on entend le problème avant la casse |
+| Hydraulique | Débit de la pompe, soupape, fuite, huile qui chauffe et se fluidifie ; joints à 98,5 %, pompe à 92 % | Valeurs courantes des fiches de fabricants |
+| Descente d'un vérin chargé | Au débit de la pompe, comme avec une valve d'équilibrage | Une charge ne tombe pas quand on ouvre le distributeur |
+| Machines toutes faites | Une courroie avant l'outil ou le treuil | Si l'outil se bloque, elle patine et protège les dents |
+| Matière d'office | Chêne pour les roues de plus de 60 cm et les moulins, acier pour le reste | Ce qu'on voit dans un vrai moulin |
+| Modèles | Tirés des mesures de chaque pièce, sans fichier | Changer le nombre de dents change la roue tout de suite |
+| Réseau | Le serveur n'envoie que l'angle et la vitesse de chaque rotation, quand ils changent | Deux joueurs voient la même roue au même angle ; une machine lancée n'envoie presque rien |
+| Pièce lâchée à la souris | Elle se cale contre la denture la plus proche, à moins de 40 % de son rayon | Un débutant n'a pas de distance à calculer |
+| Navigateur | Les pièces de machine n'y sont pas encore dessinées, comme les cordes | Le client de la page ne tient pas de monde complet ; à faire avec les cordes |
+| `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
+| Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
+
 ## Pneus mesurés (phase 207) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |

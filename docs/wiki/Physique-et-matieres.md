@@ -165,6 +165,32 @@ entity.set(id, "Rope", corde)
 
 Le pont se creuse sous les charges et se balance sous les pas et le vent. Trop chargé, ses câbles lâchent et le tablier tombe. Essaie le projet `demos/pont-suspendu`.
 
+## Machines : engrenages, treuils, grues et vérins
+
+Demande simplement : « un moulin à eau qui fait tourner une scie », « une grue », puis « pourquoi elle ralentit ? ». Dans l'éditeur, **Autres > Machine** pose la même chose à la souris.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `machine_create` | Construit une machine entière d'après une phrase, avec les bons rapports |
+| `machine_part` | Ajoute une pièce ; donnée contre une autre (`to`), elle se pose à la bonne distance et se relie |
+| `machine_set` | Règle, remplace ou répare une pièce ; ses voisines s'écartent si elle grandit |
+| `machine_snap` | Recale les pièces mal posées |
+| `machine_state` | Donne vitesses, efforts, énergie, et la phrase qui dit ce qui freine la machine |
+
+Trente pièces : moteurs, manivelle, roue à eau, ailes de moulin, ressort, engrenages droits, coniques, à vis et planétaires, courroies, chaînes, bielles, cames, cliquets, freins, tambour de treuil, pompe, distributeur, vérin, scie, meule, ventilateur, dynamo.
+
+Une machine a des limites. Une courroie trop chargée patine, des dents trop chargées sautent puis cassent, un vérin s'arrête quand la soupape s'ouvre, une grue trop chargée bascule. Un montage impossible s'explique : « ces deux roues tournent dans le même sens et se bloquent ».
+
+Pour faire suivre une porte ou un bras, donne son numéro à `moves` : sa charnière ou sa glissière tourne avec la pièce. Pour lever une charge, un tambour enroule une vraie corde (`rope`). Depuis un script, tout passe par le composant `MachinePart` :
+
+```lua
+local moteur = entity.get(id, "MachinePart")
+moteur.part.motor.on = -1 -- marche arrière
+entity.set(id, "MachinePart", moteur)
+```
+
+Essaie le projet `demos/moulin-et-grue`.
+
 ## Gaz et pression
 
 `gas_volume` crée l'air d'une pièce (`room`), un réservoir (`tank`), un ballon d'hélium (`balloon`) ou une cabine (`cabin`). `gas_link` les relie par une vanne, `gas_piston` pousse un vérin.
