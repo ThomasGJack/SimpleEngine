@@ -3654,6 +3654,7 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Signalements | L'adresse du joueur sert à ne compter qu'une fois la même personne, hachée avec un sel du jour, jamais écrite | Rien à protéger ni à effacer |
 | Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
 | Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
+| Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
 | Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
 | Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
 | `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |

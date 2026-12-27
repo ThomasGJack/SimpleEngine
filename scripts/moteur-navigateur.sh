@@ -16,8 +16,8 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR_PAGE:-$root/target/page}"
 # Mêmes versions que le reste du moteur.
 cp Cargo.lock "$page/Cargo.lock"
 cargo fetch --locked --quiet
-registry="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/ | head -1)"
-version() { grep -A1 "^name = \"$1\"$" Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p' | head -1; }
+registry="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/ | sed -n 1p)"
+version() { grep -A1 "^name = \"$1\"$" Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p' | sed -n 1p; }
 stamp="$(for c in wasm-bindgen js-sys winit cpal renet2_netcode wgpu-hal; do version "$c"; done | tr '\n' ' ')4"
 if [ "$(cat "$page/patched/version" 2>/dev/null)" != "$stamp" ]; then
   rm -rf "$page/patched"
@@ -39,8 +39,8 @@ if [ "$(cat "$page/patched/version" 2>/dev/null)" != "$stamp" ]; then
   cd "$root"
 fi
 
-clangxx="$(command -v clang++ clang++-18 | head -1)"
-llvm="$(dirname "$(readlink -f "$(command -v wasm-ld wasm-ld-18 | head -1)")")/.."
+clangxx="$(command -v clang++ clang++-18 | sed -n 1p)"
+llvm="$(dirname "$(readlink -f "$(command -v wasm-ld wasm-ld-18 | sed -n 1p)")")/.."
 export CC_wasm32_wasip1="${clangxx/++/}" CXX_wasm32_wasip1="$clangxx"
 export AR_wasm32_wasip1="$llvm/bin/llvm-ar"
 export CXXSTDLIB=static=c++ LUAU_INCLUDE_DIRS="$page/luau"

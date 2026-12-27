@@ -93,6 +93,7 @@ winit = { workspace = true, features = ["android-native-activity"] }
 
 # Phase 214 : le jeu solo dans une page web, sans serveur. Ouvrir la carte graphique y est asynchrone.
 [target.'cfg(target_os = "wasi")'.dependencies]
+js-sys = "0.3"
 wasm-bindgen-futures = "0.4"
 
 [features]

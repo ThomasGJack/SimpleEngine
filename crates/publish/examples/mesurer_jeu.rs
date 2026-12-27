@@ -15,7 +15,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,9 @@ const wait = () => {
 };
 setTimeout(() => { document.getElementById("jouer").click(); wait(); }, 500);
 "#;
+
+/// Attente de la première image.
+const PATIENCE: Duration = Duration::from_secs(90);
 
 struct Options {
     page: PathBuf,
@@ -85,6 +88,16 @@ fn find_browser() -> Result<PathBuf> {
         if let Some(root) = std::env::var_os(key) {
             places.push(Path::new(&root).join("Google/Chrome/Application/chrome.exe"));
             places.push(Path::new(&root).join("Microsoft/Edge/Application/msedge.exe"));
+            // Edge tenu à jour par Windows : un dossier par version.
+            let core = Path::new(&root).join("Microsoft/EdgeCore");
+            let mut versions: Vec<PathBuf> = std::fs::read_dir(core)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path().join("msedge.exe"))
+                .collect();
+            versions.sort();
+            places.extend(versions.into_iter().rev());
         }
     }
     places.extend(["/usr/bin/google-chrome", "/usr/bin/chromium"].map(PathBuf::from));
@@ -191,28 +204,30 @@ fn answer(mut stream: TcpStream, page: &Path, line: &Line, heard: &Sender<String
     Ok(())
 }
 
-/// Vitesses écrites par le jeu dans la console de sa page (« 143.9 FPS — tick 41 »).
-fn speeds(browser: &mut Child) -> Receiver<f64> {
+/// Console du navigateur, avec le temps écoulé depuis l'ouverture.
+fn console(browser: &mut Child) -> Receiver<(f32, String)> {
     let (send, receive) = channel();
+    let opened = Instant::now();
     if let Some(log) = browser.stderr.take() {
         std::thread::spawn(move || {
             for line in BufReader::new(log)
-                .lines()
-                .map_while(std::result::Result::ok)
+                .split(b'\n')
+                .map_while(std::io::Result::ok)
             {
-                let found = line
-                    .split_once(" FPS")
-                    .and_then(|(before, _)| before.rsplit(['"', ' ']).next())
-                    .and_then(|n| n.parse().ok());
-                if let Some(speed) = found
-                    && send.send(speed).is_err()
-                {
+                let line = String::from_utf8_lossy(&line).trim().to_owned();
+                if send.send((opened.elapsed().as_secs_f32(), line)).is_err() {
                     return;
                 }
             }
         });
     }
     receive
+}
+
+/// Vitesse écrite par le jeu dans la console de sa page (« 143.9 FPS — tick 41 »).
+fn speed(line: &str) -> Option<f64> {
+    let (before, _) = line.split_once(" FPS")?;
+    before.rsplit(['"', ' ']).next()?.parse().ok()
 }
 
 fn main() -> Result<()> {
@@ -246,9 +261,9 @@ fn main() -> Result<()> {
     );
     let mut result = Ok(());
     for visit in ["première visite", "visite suivante"] {
-        result = measure(&o, &program, &profile, &address, &heard, visit);
-        if result.is_err() {
-            break;
+        if let Err(e) = measure(&o, &program, &profile, &address, &heard, visit) {
+            println!("{visit} : {e}");
+            result = Err("une visite n'a pas montré le jeu".into());
         }
     }
     // Le navigateur finit d'écrire son profil un instant après sa fermeture.
@@ -283,15 +298,31 @@ fn measure(
             .stderr(Stdio::piped())
             .spawn()?,
     );
-    let speeds = speeds(&mut browser.0);
-    let told = heard
-        .recv_timeout(Duration::from_secs(180))
-        .map_err(|_| "aucune image au bout de 3 minutes")?;
+    let lines = console(&mut browser.0);
+    let told = match heard.recv_timeout(PATIENCE) {
+        Ok(told) => told,
+        Err(RecvTimeoutError::Timeout) => format!("aucune image en {} s", PATIENCE.as_secs()),
+        Err(e) => return Err(e.into()),
+    };
     let Some(ms) = told.strip_prefix("image ") else {
+        let lines: Vec<_> = lines.try_iter().collect();
+        for (at, line) in &lines[lines.len().saturating_sub(40)..] {
+            println!("  {at:6.1} s  {line}");
+        }
         return Err(told.into());
     };
     std::thread::sleep(Duration::from_secs(o.seconds));
-    let mut seen: Vec<f64> = speeds.try_iter().collect();
+    let lines: Vec<_> = lines.try_iter().collect();
+    // Durée de la préparation 3D, et tout ce que la carte graphique a refusé.
+    for (at, line) in &lines {
+        if ["ouverture 3D", "carte graphique", "GPU process", "Error"]
+            .iter()
+            .any(|word| line.contains(word))
+        {
+            println!("  {at:6.1} s  {line}");
+        }
+    }
+    let mut seen: Vec<f64> = lines.iter().filter_map(|(_, line)| speed(line)).collect();
     // La première seconde prépare encore des images.
     seen.drain(..seen.len().min(1));
     seen.sort_by(f64::total_cmp);

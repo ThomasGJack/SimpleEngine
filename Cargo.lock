@@ -1031,6 +1031,7 @@ dependencies = [
  "bytemuck",
  "glam 0.34.3",
  "image 0.25.9",
+ "js-sys",
  "mlua",
  "rayon",
  "se_access",

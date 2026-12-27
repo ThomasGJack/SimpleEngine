@@ -214,7 +214,7 @@ impl Warmup {
                 self.count(models, loading);
                 Step::NeedsFrame(since)
             }
-            Step::Drawing(job, since) if job.is_finished() => {
+            Step::Drawing(job, since) if job.is_finished() && !page::is_busy() => {
                 let (three, compiling) = finish(job)?;
                 self.gpu_taken = GpuTaken::default();
                 renderer.set_3d(three);
@@ -304,6 +304,38 @@ impl Warmup {
     }
 }
 
+/// Dans une page (phase 214), le navigateur prépare ensemble les programmes d'une image entière au
+/// lieu d'un par un (`crates/page/web/cadre.js`).
+#[cfg(target_os = "wasi")]
+mod page {
+    use js_sys::wasm_bindgen::JsValue;
+
+    fn call(name: &str, args: &[JsValue]) -> Option<JsValue> {
+        let found = js_sys::Reflect::get(&js_sys::global(), &name.into()).ok()?;
+        let args: js_sys::Array = args.iter().collect();
+        js_sys::Reflect::apply(&found.into(), &JsValue::UNDEFINED, &args).ok()
+    }
+
+    /// Ouvre ou ferme la préparation : entre les deux, aucun programme n'arrête le navigateur.
+    pub(super) fn batch(on: bool) {
+        call("seGpuBatch", &[on.into()]);
+    }
+
+    /// Des programmes se préparent encore.
+    pub(super) fn is_busy() -> bool {
+        call("seGpuBusy", &[]).is_some_and(|busy| busy.is_truthy())
+    }
+}
+
+#[cfg(not(target_os = "wasi"))]
+mod page {
+    pub(super) fn batch(_on: bool) {}
+
+    pub(super) fn is_busy() -> bool {
+        false
+    }
+}
+
 /// Dessine `frame` hors écran sur un autre fil, avec le moteur 3D de `renderer`. Sur un téléphone,
 /// `gpu_taken` passe à `true` une fois les shaders prêts.
 fn hidden_frame(
@@ -316,13 +348,16 @@ fn hidden_frame(
     let size = renderer.size();
     let (gpu_taken, compiled) = (Arc::clone(gpu_taken), Arc::clone(compiled));
     let draw = move || {
-        let phone = like_a_phone();
+        // Dans une page aussi, rien d'autre ne se dessine pendant ce temps.
+        let phone = like_a_phone() || cfg!(target_os = "wasi");
         let ready = || {
             compiled.store(true, Ordering::Release);
             *gpu_taken.lock().unwrap_or_else(PoisonError::into_inner) = phone;
         };
-        let compiling = frame.warm_up(&gpu, &mut three, size, ready)?;
-        Ok((three, compiling))
+        page::batch(true);
+        let compiling = frame.warm_up(&gpu, &mut three, size, ready);
+        page::batch(false);
+        Ok((three, compiling?))
     };
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))
 }

@@ -2906,11 +2906,15 @@ impl ApplicationHandler for App {
         }
         let pause = self.frame_gap.wait_until(Instant::now());
         // En arrière-plan, rien à dessiner : ne pas user la batterie.
-        event_loop.set_control_flow(if self.background {
-            ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
-        } else {
-            pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
-        });
+        event_loop.set_control_flow(
+            if self.background || (cfg!(target_os = "wasi") && pause.is_none()) {
+                // Dans une page, le navigateur réveille le jeu à chaque image : tourner entre deux lui
+                // prendrait le temps de préparer la suivante.
+                ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
+            } else {
+                pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
+            },
+        );
         if let Some(window) = self
             .window
             .as_ref()
