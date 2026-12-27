@@ -111,7 +111,7 @@ Le but de la feuille de route en cours : le réalisme à la portée d'un débuta
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 13 | 0 | 2 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 3 | 2 | 2 |
+| Aides pour les débutants | 4 | 1 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 <!-- /avancement -->
 

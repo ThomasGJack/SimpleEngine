@@ -52,4 +52,16 @@ Dans un conteneur de 4 cœurs, sans optimisation :
 
 Sur l'exemple « Survie », le testeur a trouvé un vrai défaut : recommencer ne remettait ni les arbres ni les buissons. Il est corrigé.
 
-Mesures sur le PC fixe : à faire.
+Sur le PC fixe (Ryzen 7 9800X3D, 8 cœurs), en release, machine au repos, le 27 décembre 2026 :
+
+| Mesure | Résultat | Demandé |
+|---|---|---|
+| Défauts cachés retrouvés, 500 secondes par jeu | 18 sur 20 : plateforme 6 sur 7, île 6 sur 7, circuit 6 sur 6 | 16 |
+| Fausses alertes sur ces trois jeux | aucune | moins de 3 par jeu |
+| Zones visitées | 100 % dans les trois jeux (31, 676 et 2 352 zones), en 26 minutes au total | 90 % en une heure |
+| Vitesse | 124 à 299 fois la vitesse réelle | 10 fois |
+| Cinq jeux intacts, 300 secondes par jeu | aucun reproche sur plateforme, circuit et attrape-étoiles ; « Survie » et l'île après correction | moins de 3 par jeu |
+
+- Les deux défauts manqués sont des endroits fermés : un puits sans sortie et un cristal enfermé entre quatre murs. D'autres essais, plus courts, ont trouvé le cristal.
+- Au premier passage, « Survie » recevait 51 fois « Joueur coincé », et l'île une « Sortie du monde » pour un joueur qui nageait au large. Les deux causes sont corrigées, et ces deux jeux remesurés sans reproche.
+- Les vingt défauts et les zones ont été mesurés sur le PC juste avant ces corrections. Avec elles, les vingt défauts ont été rejoués dans le conteneur : 18 sur 20, aucune fausse alerte. Un essai plus court (une minute de recherche) a jugé à tort une pièce hors d'atteinte : laisser au testeur ses dix minutes sur une machine lente.
