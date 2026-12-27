@@ -89,18 +89,22 @@ fn water_raw(w: &WaterSurface) -> Option<WaterRaw> {
     })
 }
 
+/// Fond d'une cuve de verre (m) : il sépare le liquide de ce qui porte la cuve.
+const GLASS_BOTTOM: f32 = 0.003;
+
 /// Une cuve est prise pour un seul liquide, celui du dessus : la lumière du soleil y entre.
 fn tank_raw(t: &TankSurface) -> Option<WaterRaw> {
     let top = t.layers.last().filter(|l| l.look.is_clear())?;
     let height = top.top.min(t.size.y);
-    if height <= 1e-3 {
+    let deep = height - if t.glass { GLASS_BOTTOM } else { 0.0 };
+    if deep <= 1e-3 {
         return None;
     }
     Some(WaterRaw {
         center: (t.base + Vec3::Y * height)
             .extend(top.look.ior())
             .to_array(),
-        size: [t.size.x, height, t.size.z, 1.0],
+        size: [t.size.x, deep, t.size.z, 1.0],
         flow: [0.0; 4],
         sigma: sigma_row(top.look.absorption(height)),
     })
@@ -245,6 +249,12 @@ impl CausticPlan {
     /// Les rayons connaissent cette étendue d'eau (voir [`Self::rows`]).
     pub(crate) fn follows(&self, water: &WaterSurface) -> bool {
         water_raw(water)
+            .is_some_and(|w| (self.waters.iter()).any(|k| k.center == w.center && k.size == w.size))
+    }
+
+    /// Les rayons connaissent le liquide de cette cuve.
+    pub(crate) fn follows_tank(&self, tank: &TankSurface) -> bool {
+        tank_raw(tank)
             .is_some_and(|w| (self.waters.iter()).any(|k| k.center == w.center && k.size == w.size))
     }
 

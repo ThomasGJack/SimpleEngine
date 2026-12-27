@@ -110,6 +110,10 @@ fn box_faces(origin: vec3<f32>, dir: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) ->
     return vec2<f32>(max(near.x, max(near.y, near.z)), min(far.x, min(far.y, far.z)));
 }
 
+// Jeu au-dessous duquel une paroi touche le liquide d'une cuve (m) ; un rayon qui en sort repart de
+// deux fois plus loin.
+const CONTACT: f32 = 1e-3;
+
 // Première surface d'eau avant `reach`.
 fn water_meet(origin: vec3<f32>, dir: vec3<f32>, reach: f32) -> WaterMeet {
     var out: WaterMeet;
@@ -123,9 +127,12 @@ fn water_meet(origin: vec3<f32>, dir: vec3<f32>, reach: f32) -> WaterMeet {
             if t.x > t.y || t.y <= 1e-5 {
                 continue;
             }
-            let inside = t.x < 1e-5;
+            // Une paroi collée contre le liquide le touche : il n'y a pas d'air entre eux, donc ni reflet
+            // ni déviation. Sans cette marge, l'arrondi en déciderait point par point.
+            let touch = half + CONTACT;
+            let inside = t.x < 1e-5 || all(abs(origin - middle) <= touch);
             let at = select(t.x, t.y, inside);
-            if at >= out.t {
+            if at >= out.t || (inside && all(abs(origin + dir * reach - middle) <= touch)) {
                 continue;
             }
             let q = (origin + dir * at - middle) / half;
@@ -175,7 +182,8 @@ fn water_ior(i: u32) -> f32 {
 fn water_around(p: vec3<f32>) -> u32 {
     for (var i = 0u; i < caustics.counts.y; i++) {
         let w = caustics.waters[i];
-        if all(abs(p.xz - w.center.xz) <= w.size.xz * 0.5) && p.y > w.center.y - w.size.y - 0.02
+        let below = select(0.02, CONTACT, w.size.w > 0.5);
+        if all(abs(p.xz - w.center.xz) <= w.size.xz * 0.5) && p.y > w.center.y - w.size.y - below
             && p.y < water_face(w, p.xz).height {
             return i;
         }

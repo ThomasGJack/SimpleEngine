@@ -173,7 +173,8 @@ fn shot(
 
 /// Par MCP : chaque phrase donne un arbre dans les tailles publiées, visible à 3, 30 et 300 m, et
 /// aussi haut à l'image que sur le papier. `SE_ARBRES_CAPTURES=<dossier>` garde les images,
-/// `SE_ARBRES_COTE` leur côté en pixels.
+/// `SE_ARBRES_COTE` leur côté en pixels, `SE_ARBRES_QUALITE` la qualité du rendu,
+/// `SE_ARBRES_PHRASE` se limite à un arbre.
 #[test]
 fn every_species_is_right_at_three_distances() {
     if GpuContext::new_headless().is_err() {
@@ -186,6 +187,12 @@ fn every_species_is_right_at_three_distances() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(256);
     let mut bench = Bench::empty("especes");
+    if let Ok(quality) = std::env::var("SE_ARBRES_QUALITE") {
+        bench.tool(
+            "set_render_quality",
+            serde_json::json!({ "quality": quality }),
+        );
+    }
     let day = serde_json::json!({
         "city": "Paris", "date": "2026-06-21", "hour": 16.0, "day_length": 0
     });
@@ -200,7 +207,11 @@ fn every_species_is_right_at_three_distances() {
         "Model3d": { "model": "@plan", "tint": [0.16, 0.2, 0.08, 1.0] }
     }});
     bench.tool("create_entity", ground);
+    let only = std::env::var("SE_ARBRES_PHRASE").ok();
     for phrase in PHRASES {
+        if only.as_ref().is_some_and(|o| o != phrase) {
+            continue;
+        }
         let grown = bench.tool("trees_grow", serde_json::json!({ "phrase": phrase }));
         let text = grown
             .iter()
@@ -233,7 +244,11 @@ fn every_species_is_right_at_three_distances() {
                 let name = format!("{}-{distance}m.png", text["species"].as_str().unwrap());
                 std::fs::write(folder.join(name), png).unwrap();
             }
-            let (_, bare) = shot(&mut bench, distance, height, side);
+            let (bare_png, bare) = shot(&mut bench, distance, height, side);
+            if let Some(folder) = &folder {
+                let name = format!("{}-{distance}m-nu.png", text["species"].as_str().unwrap());
+                std::fs::write(folder.join(name), bare_png).unwrap();
+            }
             let differs = |i: usize| {
                 let (a, b) = (
                     &image.rgba()[i * 4..i * 4 + 3],

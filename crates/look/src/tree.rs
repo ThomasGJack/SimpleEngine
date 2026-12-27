@@ -10,7 +10,8 @@ use se_render::{
     NodeData, RenderError, Skeleton, SkinData, SkinVertex, TextureMap, Vertex3d,
 };
 use se_tree::{
-    Detail, EXTENSION, Part, Picture, Recipe, STEPS, Season, Shape, Sway, TreeError, TreeMesh,
+    DISTANT_STEPS, Detail, EXTENSION, Part, Picture, Recipe, STEPS, Season, Shape, Sway, TreeError,
+    TreeMesh,
 };
 
 /// Teinte la plus vive d'un sommet : au-dessus de 1, elle perdrait sa nuance ; la matière porte
@@ -126,6 +127,7 @@ pub fn tree_model(shape: &Shape, detail: Detail, origin: &str) -> Result<ModelDa
     let mesh = growth.mesh(detail);
     let sway: Arc<[Sway]> = mesh.sway.clone().into();
     let mut model = tree_mesh_model(mesh, origin)?;
+    let far = |level: Detail, least: f32| (level, (growth.height * level.far_error()).max(least));
     let levels: Vec<(Detail, f32)> = match detail {
         // Tout au loin, une feuille découpée tient dans moins d'un pixel et disparaîtrait : des
         // touffes pleines prennent la suite.
@@ -135,12 +137,19 @@ pub fn tree_model(shape: &Shape, detail: Detail, origin: &str) -> Result<ModelDa
                 .map(|step| (Detail::Step(step), growth.step_error(step)))
                 .chain([
                     (Detail::Mass, (growth.height * 0.012).max(last * 1.5)),
-                    (Detail::MassFar, (growth.height * 0.02).max(last * 2.5)),
+                    far(Detail::MassFar, last * 2.5),
                 ])
+                .chain(
+                    (1..=DISTANT_STEPS)
+                        .map(|n| far(Detail::Distant(n), last * (2.5 + 0.1 * f32::from(n)))),
+                )
                 .collect()
         }
-        Detail::Stand => vec![(Detail::StandFar, growth.height * 0.02)],
-        Detail::Mass => vec![(Detail::MassFar, growth.height * 0.02)],
+        Detail::Stand => vec![far(Detail::StandFar, 0.0)],
+        Detail::Mass => std::iter::once(Detail::MassFar)
+            .chain((1..=DISTANT_STEPS).map(Detail::Distant))
+            .map(|level| far(level, 0.0))
+            .collect(),
         _ => Vec::new(),
     };
     let bends = model.is_skinned();

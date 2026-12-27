@@ -1073,7 +1073,7 @@ impl Renderer3d {
         }
         let traced = lit_by_rays.is_some();
         if traced && let Some(liquid) = &self.liquid {
-            liquid.lit_by_rays(gpu, frame.water, |w| caustics.follows(w));
+            liquid.lit_by_rays(gpu, (frame.water, frame.tanks), &caustics);
         }
         let concentrated =
             tlas_built && !rt_path && !caustics.is_empty() && self.reference_error.is_none() && {

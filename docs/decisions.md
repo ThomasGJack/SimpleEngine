@@ -3611,6 +3611,7 @@ La cadence est tenue 10 fois sur 10 et la recherche dure 5 à 95 s. **Critère m
 | Repli | Dessin de l'eau, à moyenne inchangée | Joli sans ray tracing, et la scène ne change pas de luminosité d'une machine à l'autre |
 | Shaders | Prêts avant la partie, ou compilés à côté : la lumière traverse tout droit en attendant | La première piscine ne doit pas figer l'image |
 | Image de référence et luxmètre | Programmes taillés pour les scènes déjà calculées, sans programme complet. Une scène qui apporte une partie nouvelle fait compiler un programme qui garde aussi les anciennes | Avec les photons, le programme complet prenait 12,4 Go à un pilote logiciel. « Donne-moi les lux sur la feuille », sans cache de shaders : 180 s et 5,5 Go avant la phase 212, 64 s et 1,8 Go maintenant, mêmes valeurs. Garder les anciennes parties borne le nombre de compilations |
+| Cuve posée sur le sol | Moins de 1 mm entre le liquide et une paroi : ils se touchent, sans air entre eux. Une cuve de verre garde un fond de 3 mm, donc de l'air sous elle | Les deux surfaces étaient confondues : l'arrondi mettait un point sur deux hors de l'eau, dans le jeu comme dans la référence. Sol sous 15 cm d'eau, part du sol sec : 0,68, 0,74 et 0,75 en haute ; 0,64, 0,74 et 0,77 en référence ; 0,68, 0,77 et 0,79 par un calcul à part |
 
 Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 
@@ -3657,6 +3658,7 @@ Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudié
 | `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
 | Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
 | Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Tronc tout au loin | Cinq niveaux de plus (`Detail::Distant`), où le tronc ne descend jamais sous un pixel de large, dans l'écart que le niveau annonce déjà | Les palmes suivent la même règle. Le lissage entre images efface tout trait plus fin qu'un pixel : à 300 m, dans une image de 256 pixels, la couronne d'un pin flottait sans tronc. Limite : en qualité ultra, dont l'écart admis est d'un demi-pixel, un tronc très lointain peut encore s'effacer quand la caméra bouge |
 | Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
 | Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
 | Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |

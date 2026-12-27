@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 use super::sea::{SPOT_FORMAT, SeaEye, SeaRenderer};
 use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, source};
 use crate::GpuContext;
+use crate::three::caustics::CausticPlan;
 use crate::three::clouds::living_source;
 use crate::three::cull::{Frustum, Side};
 use crate::three::heat_glow;
@@ -768,20 +769,28 @@ impl LiquidRenderer {
             .collect()
     }
 
-    /// L'éclairage « ultra » a suivi la lumière dans les étendues que `follows` reconnaît : l'eau n'y
+    /// L'éclairage « ultra » a suivi la lumière dans les eaux et les cuves de `plan` : le liquide n'y
     /// teinte plus que le chemin jusqu'à l'œil. À appeler après [`Self::prepare`].
     pub(crate) fn lit_by_rays(
         &self,
         gpu: &GpuContext,
-        water: &[WaterSurface],
-        follows: impl Fn(&WaterSurface) -> bool,
+        (water, tanks): (&[WaterSurface], &[TankSurface]),
+        plan: &CausticPlan,
     ) {
         // `layers[1].w`.
         const PLACE: usize = std::mem::offset_of!(LiquidUniform, layers) + 28;
         for (w, (buffer, _)) in water.iter().zip(&self.items) {
-            if w.flowing.is_none() && follows(w) {
+            if w.flowing.is_none() && plan.follows(w) {
                 gpu.queue
                     .write_buffer(buffer, PLACE as u64, bytemuck::bytes_of(&1.0f32));
+            }
+        }
+        // `size.w`.
+        const TANK: usize = std::mem::offset_of!(LiquidUniform, size) + 12;
+        for (t, (buffer, _)) in tanks.iter().zip(self.items.iter().skip(water.len())) {
+            if plan.follows_tank(t) {
+                gpu.queue
+                    .write_buffer(buffer, TANK as u64, bytemuck::bytes_of(&1.0f32));
             }
         }
     }
@@ -800,14 +809,18 @@ impl LiquidRenderer {
     }
 
     fn upload_tables(&mut self, gpu: &GpuContext) {
-        let rows: Vec<Row> = self.looks.iter().flat_map(|l| *l.rows).collect();
+        let mut rows: Vec<Row> = self.looks.iter().flat_map(|l| *l.rows).collect();
+        if rows.is_empty() {
+            // Une cuve vide, seul liquide de la scène.
+            rows.push([[0.0; 4]; LUT_SIZE]);
+        }
         let texture = gpu.device.create_texture_with_data(
             &gpu.queue,
             &wgpu::TextureDescriptor {
                 label: Some("se_render.liquid_tables"),
                 size: wgpu::Extent3d {
                     width: LUT_SIZE as u32,
-                    height: rows.len().max(1) as u32,
+                    height: rows.len() as u32,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
