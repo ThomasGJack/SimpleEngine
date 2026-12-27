@@ -118,7 +118,10 @@ fn chains_in_a_heap_do_not_depend_on_threads() {
                     let found = query.iter(&engine.world).find(|(_, i)| i.0 == id);
                     let entity = found.unwrap().0;
                     let joint = Joint3d::new(JointKind::Ball, Some(EntityId(id - 1)));
-                    engine.world.entity_mut(entity).insert(Joints3d::from(joint));
+                    engine
+                        .world
+                        .entity_mut(entity)
+                        .insert(Joints3d::from(joint));
                 }
             }
         }
@@ -162,7 +165,10 @@ fn a_scene_picks_its_solver_and_may_change_it_while_running() {
         }
         engine.run_ticks(40);
         let (low, fast) = lowest_and_fastest(&mut engine);
-        assert!((low - 0.5).abs() < 0.01 && fast < 0.02, "{low} m, {fast} m/s");
+        assert!(
+            (low - 0.5).abs() < 0.01 && fast < 0.02,
+            "{low} m, {fast} m/s"
+        );
         engine.world.despawn(settings);
         no_fault(&engine);
         scene_to_string(&mut engine.world, &engine.registry).unwrap()
@@ -188,7 +194,13 @@ fn balls_roll_at_their_height_in_a_crowd() {
             angular_velocity: Vec3::NEG_Z * speed / radius,
             ..RigidBody3d::new(BodyKind::Dynamic)
         };
-        spawn(&mut engine, 10 + i, at, rolling, ColliderShape3d::Sphere { radius });
+        spawn(
+            &mut engine,
+            10 + i,
+            at,
+            rolling,
+            ColliderShape3d::Sphere { radius },
+        );
     }
     for _ in 0..60 {
         engine.tick();

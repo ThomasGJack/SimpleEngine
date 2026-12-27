@@ -71,7 +71,10 @@ impl LooseDebris {
         };
         if !(1..=Self::MOST).contains(&self.count) {
             let most = Self::MOST;
-            return Err(format!("« count » = {} : de 1 à {most} attendu", self.count));
+            return Err(format!(
+                "« count » = {} : de 1 à {most} attendu",
+                self.count
+            ));
         }
         for side in self.area {
             within("area", side, 0.1, 200.0)?;

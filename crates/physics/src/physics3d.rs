@@ -285,8 +285,8 @@ pub enum SolverKind {
     /// Celui de Rapier : contacts recherchés à chaque sous-pas, une couleur à la fois.
     #[default]
     Rapier,
-    /// Celui de SimpleEngine (`se_solver`) : contacts recherchés une fois par tick, un groupe
-    /// d'objets à la fois.
+    /// Celui de SimpleEngine (`se_solver`) : un groupe d'objets à la fois, articulations
+    /// et charges lourdes résolues d'un coup ; dans une foule, contacts recherchés une fois par tick.
     Simple,
 }
 

@@ -213,7 +213,7 @@ pub const COMPONENTS: &[Named] = &[
     n("LiquidSource", "Source de liquide", Icon::Drop, Nature),
     n("LiquidFlow", "Eau qui coule", Icon::Drop, Nature),
     n("SoilBench", "Banc de sol", Icon::Drop, Nature),
-    n("LooseDebris", "Gravats de décor", Icon::Mountain, Nature),
+    n("LooseDebris", "Gravats de décor", Icon::Cube, Nature),
     n("LooseGround", "Sable, neige ou boue", Icon::Drop, Nature),
     n("Heat", "Chaleur et feu", Icon::Flame, Nature),
     n("HeatSource", "Source de chaleur", Icon::Flame, Nature),

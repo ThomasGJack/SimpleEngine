@@ -343,7 +343,14 @@ impl RubblePool {
             run(&p.open, fine);
             run(&p.advance, wide);
             run(&p.rest, fine);
-            run(if step == steps { &p.finish } else { &p.turn_over }, wide);
+            run(
+                if step == steps {
+                    &p.finish
+                } else {
+                    &p.turn_over
+                },
+                wide,
+            );
         }
     }
 
@@ -510,14 +517,16 @@ fn raw_solid(s: &RubbleSolid) -> [f32; SOLID_WORDS] {
 fn sort_solids(solids: &[RubbleSolid], width: f32) -> (SolidGrid, Vec<u32>, Vec<u32>) {
     let around = |s: &RubbleSolid| {
         let m = glam::Mat3::from_quat(s.turn);
-        let size = m.x_axis.abs() * s.half.x + m.y_axis.abs() * s.half.y + m.z_axis.abs() * s.half.z;
+        let size =
+            m.x_axis.abs() * s.half.x + m.y_axis.abs() * s.half.y + m.z_axis.abs() * s.half.z;
         let size = size + Vec3::splat(width);
         (s.at - size, s.at + size)
     };
     let empty = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-    let (low, high) = solids.iter().map(around).fold(empty, |(low, high), (a, b)| {
-        (low.min(a), high.max(b))
-    });
+    let (low, high) = solids
+        .iter()
+        .map(around)
+        .fold(empty, |(low, high), (a, b)| (low.min(a), high.max(b)));
     if solids.is_empty() || !(high - low).is_finite() {
         return (SolidGrid::default(), Vec::new(), Vec::new());
     }
@@ -661,7 +670,10 @@ mod tests {
         for pieces in [1, 64, 5000, 50_000, MOST_PIECES] {
             let bits = grid_bits(pieces);
             let cells = 1u32 << bits.iter().sum::<u32>();
-            assert!(cells >= 4 * pieces && cells.is_multiple_of(BLOCK), "{bits:?}");
+            assert!(
+                cells >= 4 * pieces && cells.is_multiple_of(BLOCK),
+                "{bits:?}"
+            );
         }
     }
 }

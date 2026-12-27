@@ -6,8 +6,8 @@
 //! Sans liste de fils : 1, 2, 4… jusqu'au nombre de cœurs. Échoue si l'état final dépend du
 //! nombre de fils.
 
-use se_physics::{Physics3dConfig, SolverKind};
 use se_physics::load::{LoadScene, run};
+use se_physics::{Physics3dConfig, SolverKind};
 
 fn main() -> anyhow::Result<()> {
     let sounds = std::env::args().any(|a| a == "sons");

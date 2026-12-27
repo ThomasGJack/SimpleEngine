@@ -62,6 +62,7 @@ mod links;
 mod liquid;
 mod liquid_flow;
 mod living_sky;
+mod loose_debris;
 mod loose_ground;
 mod maille;
 mod material;
@@ -77,7 +78,6 @@ mod render_settings;
 mod rope;
 mod scatter;
 mod seasons;
-mod loose_debris;
 mod smoke_fire;
 mod smoke_fire_text;
 mod trial;
@@ -146,6 +146,7 @@ pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     evaporation, saturation_pressure, wind_aloft,
 };
+pub use loose_debris::LooseDebris;
 pub use loose_ground::{LooseGround, Mound, SoilBench, SoilKind, SoilTrial};
 pub use maille::Maille;
 pub use material::{
@@ -182,7 +183,6 @@ pub use seasons::{
     BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
     Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
-pub use loose_debris::LooseDebris;
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
 };

@@ -39,7 +39,6 @@ use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
 };
-use crate::three::rubble::{RubbleFrame, RubblePool, RubbleRenderer, RubbleRoom, RubbleView};
 use crate::three::grains::{
     GrainFrame, GrainMatter, GrainPool, GrainRenderer, GrainRoom, GrainView,
 };
@@ -63,6 +62,7 @@ use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
+use crate::three::rubble::{RubbleFrame, RubblePool, RubbleRenderer, RubbleRoom, RubbleView};
 use crate::three::simplify::{LodBuild, LodLevel, build_lods};
 use crate::three::volume::VolumeSystem;
 

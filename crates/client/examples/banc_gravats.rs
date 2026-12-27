@@ -87,11 +87,19 @@ fn main() -> Result<()> {
     }
     costs.sort_by(f64::total_cmp);
     let at = |share: f64| costs[((costs.len() - 1) as f64 * share) as usize];
-    println!("{count} débris : médiane {:.2} ms, 95 % sous {:.2}, au plus {:.2}", at(0.5), at(0.95), at(1.0));
+    println!(
+        "{count} débris : médiane {:.2} ms, 95 % sous {:.2}, au plus {:.2}",
+        at(0.5),
+        at(0.95),
+        at(1.0)
+    );
     let end = pool.read(&gpu).map_err(anyhow::Error::msg)?;
     let mut speeds: Vec<f32> = end.iter().map(|p| p.velocity.length()).collect();
     speeds.sort_by(f32::total_cmp);
-    let lost = end.iter().filter(|p| p.at.y < -0.05 || !p.at.is_finite()).count();
+    let lost = end
+        .iter()
+        .filter(|p| p.at.y < -0.05 || !p.at.is_finite())
+        .count();
     let top = end.iter().map(|p| p.at.y).fold(0.0, f32::max);
     println!(
         "à la fin : {} débris, {lost} perdus, sommet à {top:.2} m, vitesse médiane {:.3} m/s",

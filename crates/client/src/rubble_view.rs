@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use glam::{DVec3, Quat, Vec2, Vec3};
-use se_destruction::{Ruins, RubbleShards};
+use se_destruction::{RubbleShards, Ruins};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{LooseDebris, Material3d, Transform3d};
@@ -47,6 +47,8 @@ struct Heap {
     floor: Vec<f32>,
     /// Aucun sol trouvé : un sol plat le remplace, le temps que la physique en donne un.
     guessed: bool,
+    /// Restes d'un objet brisé : aucun morceau ne naît du hasard.
+    wreck: bool,
     /// Morceaux nés ; fraction du suivant.
     born: u32,
     due: f32,
@@ -70,7 +72,7 @@ pub struct RubbleHeaps {
     /// Modèle qui prête sa matière, par moteur et couleur.
     looks: HashMap<(usize, [u32; 3]), ModelId>,
     /// Derniers morceaux détachés de chaque objet brisé, à leur place.
-    shards: HashMap<Entity, HashMap<u16, (DVec3, Quat, Vec3, Vec3)>>,
+    shards: HashMap<Entity, HashMap<u16, Piece>>,
 }
 
 fn key(entity: Entity) -> u64 {
@@ -130,7 +132,14 @@ pub(crate) fn draw(
         renderer.drop_rubble(key(id.1));
     }
     for entity in alive {
-        if let Err(e) = view.show(world, gpu, renderer, (owner, entity), (instant, origin), all) {
+        if let Err(e) = view.show(
+            world,
+            gpu,
+            renderer,
+            (owner, entity),
+            (instant, origin),
+            all,
+        ) {
             eprintln!("[rendu] gravats : {e}");
         }
     }
@@ -165,24 +174,22 @@ impl RubbleHeaps {
             };
             let before = self.shards.remove(&entity).unwrap_or_default();
             let lost: Vec<Piece> = (shards.gone.iter())
-                .filter_map(|i| before.get(i))
-                .map(|(at, turn, half, velocity)| Piece {
-                    at: at.as_vec3(),
-                    turn: *turn,
-                    half: *half,
-                    velocity: *velocity,
-                    spin: Vec3::ZERO,
-                    density: 2000.0,
-                })
+                .filter_map(|i| before.get(i).copied())
                 .collect();
-            let origin = place.position();
+            // Les morceaux se mesurent depuis là, pas depuis leur objet.
+            let origin = se_ecs::local_origin(place.position());
             let now = (shards.loose.iter())
                 .filter_map(|s| {
                     let shard = pattern.shards.get(usize::from(s.shard))?;
-                    let half = Vec3::splat(0.5 * shard.volume.max(0.0).cbrt());
-                    let turn = Quat::from_array(s.rotation);
-                    let at = s.position.as_dvec3();
-                    Some((s.shard, (at, turn, half, s.velocity)))
+                    let piece = Piece {
+                        at: s.position,
+                        turn: Quat::from_array(s.rotation),
+                        half: Vec3::splat(0.5 * shard.volume.max(0.0).cbrt()),
+                        velocity: s.velocity,
+                        spin: s.spin,
+                        density: 2000.0,
+                    };
+                    Some((s.shard, piece))
                 })
                 .collect();
             self.shards.insert(entity, now);
@@ -194,7 +201,7 @@ impl RubbleHeaps {
                 continue;
             }
             alive.push(entity);
-            if !self.heaps.contains_key(&id) {
+            let heap = self.heaps.entry(id).or_insert_with(|| {
                 let color = world.get::<Material3d>(entity).map_or([0.45; 3], |m| {
                     let [r, g, b, _] = m.base_color;
                     [r, g, b]
@@ -211,19 +218,18 @@ impl RubbleHeaps {
                     rotation: Vec3::ZERO,
                     ..*place
                 };
-                let mut heap = Heap::new(world, entity, settings, &place);
-                // Ses morceaux ne naissent pas du hasard.
-                heap.born = WRECK;
-                self.heaps.insert(id, heap);
-            }
-            if let Some(heap) = self.heaps.get_mut(&id) {
-                let shift = (origin - heap.corner).as_vec3();
-                heap.waiting.extend(lost.into_iter().map(|p| Piece {
-                    at: p.at + shift,
-                    ..p
-                }));
-                heap.calm = 0.0;
-            }
+                Heap {
+                    wreck: true,
+                    ..Heap::new(world, entity, settings, &place)
+                }
+            });
+            let shift = (origin - heap.corner).as_vec3();
+            heap.born = (heap.born + lost.len() as u32).min(WRECK);
+            heap.waiting.extend(lost.into_iter().map(|p| Piece {
+                at: p.at + shift,
+                ..p
+            }));
+            heap.calm = 0.0;
         }
     }
 
@@ -342,6 +348,7 @@ impl Heap {
             room,
             floor: Vec::new(),
             guessed: false,
+            wreck: false,
             born: 0,
             due: 0.0,
             waiting: Vec::new(),
@@ -412,6 +419,9 @@ impl Heap {
 
     /// Fait naître les morceaux du moment.
     fn pour(&mut self, dt: f32) {
+        if self.wreck {
+            return;
+        }
         let left = self.settings.count.saturating_sub(self.born);
         let now = if self.settings.pour > 0.0 {
             self.due += self.settings.pour * dt;
@@ -424,25 +434,30 @@ impl Heap {
         let [small, large] = self.settings.size;
         // Des rangs assez espacés pour que rien ne naisse dans un autre.
         let gap = large * 3f32.sqrt() * 1.02;
-        let across = (Vec2::from(self.settings.area) / gap).floor().max(Vec2::ONE);
+        let across = (Vec2::from(self.settings.area) / gap)
+            .floor()
+            .max(Vec2::ONE);
         let row = across.x as u32;
         let layer = row * across.y as u32;
         let middle = (self.at - self.corner).as_vec3();
         for i in self.born..self.born + now {
             // Versés peu à peu, ils partent tous de la même hauteur.
-            let slot = if self.settings.pour > 0.0 { i % layer } else { i };
+            let slot = if self.settings.pour > 0.0 {
+                i % layer
+            } else {
+                i
+            };
             let flat = Vec2::new((slot % row) as f32, (slot % layer / row) as f32);
             let flat = (flat + 0.5 - across * 0.5) * gap;
             let high = ((slot / layer) as f32 + 0.6) * gap;
-            let [form, tilt, more] = [0u32, 1, 2]
-                .map(|k| luck(self.settings.seed ^ i.wrapping_mul(3).wrapping_add(k)));
+            let [form, tilt, more] =
+                [0u32, 1, 2].map(|k| luck(self.settings.seed ^ i.wrapping_mul(3).wrapping_add(k)));
             let side = small + (large - small) * more.x * more.x;
             let half = 0.5 * side * (Vec3::splat(0.6) + 0.4 * form);
             let turn = tilt * std::f32::consts::TAU;
             self.waiting.push(Piece {
                 at: middle + self.turn * Vec3::new(flat.x, high, flat.y),
-                turn: self.turn
-                    * Quat::from_euler(glam::EulerRot::YXZ, turn.x, turn.y, turn.z),
+                turn: self.turn * Quat::from_euler(glam::EulerRot::YXZ, turn.x, turn.y, turn.z),
                 half,
                 velocity: Vec3::ZERO,
                 spin: Vec3::ZERO,

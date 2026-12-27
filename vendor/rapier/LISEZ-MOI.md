@@ -108,6 +108,23 @@ une force constante, la parabole est exacte. Les particules des corps mous ne so
   chaque corps sans contact (`free_linvels`).
 - `src/dynamics/solver/staged_island_solver/worker.rs` : comparaison et avance de la position.
 
+## Solveur maison branché sur les contacts (phase 174)
+
+`IntegrationParameters::grouped_solver` choisit le solveur de `crates/solver` ; faux par défaut, et alors rien
+ne change. Seule la 3D est concernée, avec la feature `grouped-solver`.
+
+- `src/dynamics/solver/grouped_solver.rs` : réunit les îlots, les lit, les résout chacun sur un fil et
+  écrit le résultat.
+- `src/dynamics/solver/mod.rs`, `solver_contact_graph.rs`, `src/pipeline/physics_pipeline/solve.rs` :
+  aiguillage ; les îlots avec corps mous, articulations réduites ou cônes restent à Rapier.
+- `src/dynamics/rigid_body_components.rs` : axe des corps ronds, trouvé avec leur masse.
+
+Deux défauts de la version d'origine, corrigés pour les deux solveurs :
+
+- `src/dynamics/island_manager/manager.rs` : retirer beaucoup de corps avant le premier pas arrêtait
+  tout (indice hors du tableau), car les îlots venaient d'être renumérotés.
+- `src/pipeline/physics_world.rs` : `detect_collisions` gardait une liste de décors fixes périmée.
+
 ## Changer de version
 
 1. Remplacer `src/` par celui de la nouvelle version de `rapier3d-f64` sur crates.io (le même dans

@@ -49,7 +49,12 @@ struct Scene<'a> {
 }
 
 impl<'a> Scene<'a> {
-    fn new(gpu: &'a GpuContext, room: RubbleRoom, solids: &[RubbleSolid], births: &[Piece]) -> Self {
+    fn new(
+        gpu: &'a GpuContext,
+        room: RubbleRoom,
+        solids: &[RubbleSolid],
+        births: &[Piece],
+    ) -> Self {
         let mut pool = RubblePool::new(gpu, room).unwrap();
         let floor = vec![0.0; 33 * 33];
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -155,7 +160,10 @@ fn a_shock_keeps_the_momentum() {
     let end = scene.run(1.0);
     let after = end[0].velocity * mass(&a) + end[1].velocity * mass(&b);
     assert!(end[0].velocity.x < 5.0, "ils se sont touchés : {end:?}");
-    assert!((after - before).length() < 0.002 * before.length(), "{before} {after}");
+    assert!(
+        (after - before).length() < 0.002 * before.length(),
+        "{before} {after}"
+    );
 }
 
 #[test]
@@ -168,11 +176,27 @@ fn a_heap_comes_to_rest_without_sinking() {
     };
     let births: Vec<Piece> = (0..2000)
         .map(|i| {
-            let half = Vec3::new(0.05 + 0.1 * next(), 0.05 + 0.05 * next(), 0.05 + 0.1 * next());
+            let half = Vec3::new(
+                0.05 + 0.1 * next(),
+                0.05 + 0.05 * next(),
+                0.05 + 0.1 * next(),
+            );
             let (x, z, y) = (i % 10, i / 10 % 10, i / 100);
-            let at = Vec3::new(x as f32 * 0.4 - 2.0, 1.0 + y as f32 * 0.4, z as f32 * 0.4 - 2.0);
-            let turn = Quat::from_euler(glam::EulerRot::XYZ, 6.0 * next(), 6.0 * next(), 6.0 * next());
-            Piece { turn, ..piece(at, half) }
+            let at = Vec3::new(
+                x as f32 * 0.4 - 2.0,
+                1.0 + y as f32 * 0.4,
+                z as f32 * 0.4 - 2.0,
+            );
+            let turn = Quat::from_euler(
+                glam::EulerRot::XYZ,
+                6.0 * next(),
+                6.0 * next(),
+                6.0 * next(),
+            );
+            Piece {
+                turn,
+                ..piece(at, half)
+            }
         })
         .collect();
     let mut scene = Scene::new(&gpu, room(2000, 0.24), &[], &births);
@@ -181,7 +205,10 @@ fn a_heap_comes_to_rest_without_sinking() {
     let mut speeds: Vec<f32> = end.iter().map(|p| p.velocity.length()).collect();
     speeds.sort_by(f32::total_cmp);
     let high = end.iter().map(|p| p.at.y).fold(0.0, f32::max);
-    eprintln!("enfoncement {sunk}, vitesse médiane {}, 99 % {}, max {}, hauteur {high}", speeds[1000], speeds[1980], speeds[1999]);
+    eprintln!(
+        "enfoncement {sunk}, vitesse médiane {}, 99 % {}, max {}, hauteur {high}",
+        speeds[1000], speeds[1980], speeds[1999]
+    );
     assert!(end.iter().all(|p| p.at.is_finite()));
     assert!(sunk < 0.02, "{sunk}");
     assert!(speeds[1980] < 0.05, "{}", speeds[1980]);
@@ -199,7 +226,10 @@ fn a_heap_is_drawn_with_its_shadow() {
     let mut r = match se_render::OffscreenRenderer::new(width as u32, height as u32) {
         Ok(r) => r,
         Err(e) => {
-            assert!(!std::env::var("SE_REQUIRE_GPU").is_ok_and(|v| v == "1"), "{e}");
+            assert!(
+                !std::env::var("SE_REQUIRE_GPU").is_ok_and(|v| v == "1"),
+                "{e}"
+            );
             return;
         }
     };
@@ -262,7 +292,9 @@ fn a_heap_is_drawn_with_its_shadow() {
     };
     let (bare, heap) = (shot(false), shot(true));
     let count = |test: fn(i32) -> bool| {
-        (bare.iter().zip(&heap)).filter(|(a, b)| test(*b - *a)).count()
+        (bare.iter().zip(&heap))
+            .filter(|(a, b)| test(*b - *a))
+            .count()
     };
     let changed = count(|d| d.abs() > 8);
     assert!(changed > width * height / 40, "{changed} pixels changés");

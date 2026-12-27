@@ -30,7 +30,8 @@ impl Session {
     fn new(name: &str) -> Option<Self> {
         let mut engine = Engine::new(20.0).unwrap();
         se_physics::register_physics3d_components(&mut engine.registry).unwrap();
-        se_physics::install_physics3d(&mut engine, Physics3dConfig::default()).unwrap();
+        se_destruction::register_destruction_components(&mut engine.registry).unwrap();
+        se_destruction::install_physics_with_destruction(&mut engine, Physics3dConfig::default());
         let root = std::env::temp_dir().join(format!("se-gravats-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut session = Self {
@@ -94,8 +95,8 @@ impl Session {
 
 /// Part des pixels nettement plus rouges que gris : la brique du tas.
 fn bricks(image: &ImageData) -> f32 {
-    let red = |p: &&[u8]| i32::from(p[0]) > i32::from(p[2]) + 40;
-    let pixels = image.rgba().chunks_exact(4);
+    let red = |p: &&[u8; 4]| i32::from(p[0]) > i32::from(p[2]) + 40;
+    let pixels = image.rgba().as_chunks::<4>().0.iter();
     let all = pixels.len() as f32;
     pixels.filter(red).count() as f32 / all
 }
@@ -108,17 +109,48 @@ fn a_heap_is_poured_by_one_component_and_seen_at_rest() {
     ai.create(json!({ "Name": "Dalle",
         "Transform3d": { "translation": [0.0, -0.5, 0.0], "scale": [40.0, 1.0, 40.0] },
         "Model3d": { "model": "@cube", "tint": [0.32, 0.31, 0.3, 1.0] } }));
-    ai.create(json!({ "Name": "Dalle solide", "Transform3d": { "translation": [0.0, -0.5, 0.0] },
-        "Collider3d": { "shape": { "box": { "half_extents": [20.0, 0.5, 20.0] } } } }));
-    ai.create(json!({ "Name": "Soleil", "Transform3d": { "translation": [6.0, 9.0, 5.0] },
-        "Light3d": { "kind": "directional", "intensity": 3.0 } }));
+    ai.create(
+        json!({ "Name": "Dalle solide", "Transform3d": { "translation": [0.0, -0.5, 0.0] },
+        "Collider3d": { "shape": { "box": { "half_extents": [20.0, 0.5, 20.0] } } } }),
+    );
+    ai.create(json!({ "Name": "Soleil",
+        "DirectionalLight": { "direction": [-0.8, -0.6, -0.35], "intensity": 3.2 } }));
     ai.call("step", json!({ "n": 2 })).unwrap();
     let bare = bricks(&ai.shot("gravats_vide"));
     ai.create(json!({ "Name": "Gravats", "Transform3d": {},
         "LooseDebris": { "count": 1500, "area": [2.0, 2.0], "color": [0.45, 0.13, 0.07] } }));
     ai.call("step", json!({ "n": 1 })).unwrap();
     let heap = bricks(&ai.shot("gravats_tas"));
-    assert!(heap > bare + 0.03, "le tas ne se voit pas : {bare} puis {heap}");
+    assert!(
+        heap > bare + 0.03,
+        "le tas ne se voit pas : {bare} puis {heap}"
+    );
     let heaps = ai.engine.world.get_non_send::<RubbleHeaps>().unwrap();
     assert_eq!(heaps.pieces(), 1500);
+}
+
+/// Le serveur ne garde que quelques morceaux ; ceux qu'il retire restent chez le joueur.
+#[test]
+fn pieces_dropped_by_the_budget_stay_on_screen() {
+    let Some(mut ai) = Session::new("restes") else {
+        return;
+    };
+    ai.create(
+        json!({ "Name": "Dalle solide", "Transform3d": { "translation": [0.0, -0.5, 0.0] },
+        "Collider3d": { "shape": { "box": { "half_extents": [20.0, 0.5, 20.0] } } } }),
+    );
+    ai.create(json!({ "DestructionSettings": { "max_debris": 30 } }));
+    for x in [0.0, 3.0] {
+        ai.create(
+            json!({ "Name": "Mur", "Transform3d": { "translation": [x, 1.0, 0.0] },
+            "Collider3d": { "shape": { "box": { "half_extents": [1.0, 1.0, 0.1] } } },
+            "Breakable": { "pieces": 30, "strength": 0.0, "anchors": "none" } }),
+        );
+        for _ in 0..4 {
+            ai.call("step", json!({ "n": 3 })).unwrap();
+            ai.shot("gravats_restes");
+        }
+    }
+    let heaps = ai.engine.world.get_non_send::<RubbleHeaps>().unwrap();
+    assert!(heaps.pieces() >= 10, "{} morceaux", heaps.pieces());
 }
