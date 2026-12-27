@@ -143,7 +143,7 @@ fn a_film_with_sound_measures_the_lips() {
     };
     let ask = json!({
         "text": "Pardon, maman.", "emotion": "regrette", "save": "videos/essai.avi",
-        "width": 96, "height": 120, "fps": 12,
+        "width": 96, "height": 120, "fps": 25,
     });
     let shown = ia.call("face_film", ask.clone()).unwrap();
     let report = table(&shown);
@@ -160,9 +160,9 @@ fn a_film_with_sound_measures_the_lips() {
     assert_eq!(sync["holds"], true, "{sync}");
     let video = std::fs::read(dir.join("videos/essai.avi")).unwrap();
     let info = se_cine::inspect_avi(&video).unwrap();
-    assert_eq!((info.width, info.height, info.fps), (96, 120, 12));
+    assert_eq!((info.width, info.height, info.fps), (96, 120, 25));
     assert_eq!(info.sound_rate, 24_000);
-    assert!(f64::from(info.frames) / 12.0 > report["duration"].as_f64().unwrap());
+    assert!(f64::from(info.frames) / 25.0 > report["duration"].as_f64().unwrap());
     let error = ia.call("face_film", ask).unwrap_err();
     assert!(error.contains("confirm"), "{error}");
     let _ = std::fs::remove_dir_all(&dir);

@@ -15,6 +15,9 @@ pub const SOUND_LATE: f32 = 0.125;
 /// son en avance, et une image reste à l'écran après son instant.
 pub const LIPS_LEAD: f32 = 0.015;
 
+/// Part du niveau des voyelles voisines sous laquelle la voix se tait.
+const QUIET: f32 = 0.12;
+
 /// Écart mesuré sur un son à lèvres jointes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Offset {
@@ -74,11 +77,12 @@ fn lag(levels: &[f32], step: f32, lips: impl Fn(f32) -> bool) -> f32 {
         (shut.iter())
             .map(|k| {
                 let at = (*k as isize + by).max(0) as usize;
-                (levels.get(at).copied().unwrap_or(0.0) / loud).min(0.3)
+                // Le bourdon d'un « m » vaut un silence : sinon la pause d'à côté l'emporte.
+                (levels.get(at).copied().unwrap_or(0.0) / loud - QUIET).clamp(0.0, 0.3)
             })
             .sum::<f32>()
-            // À peu près autant de silences ailleurs : le plus petit décalage est le bon.
-            * (1.0 + 0.6 * by.unsigned_abs() as f32 / FAR as f32)
+            // Il y a des silences ailleurs aussi : à peu près égal, le plus petit décalage est le bon.
+            + shut.len() as f32 * 0.08 * by.unsigned_abs() as f32 / FAR as f32
     };
     let best = (-FAR..=FAR)
         .map(|by| (heard(by), by.abs(), by))
@@ -125,7 +129,7 @@ pub fn offsets(
         }
         best
     };
-    let shift = lag(&levels, STEP, lips);
+    let shift = lag(&levels, STEP, |t| closed(t) > 0.95);
     let sounds: Vec<_> = (speech.timed())
         .filter(|(said, ..)| matches!(said.phone, Phone::P | Phone::B | Phone::M))
         .collect();
@@ -138,7 +142,7 @@ pub fn offsets(
         );
         let (a, b) = ((from / STEP) as usize, (to / STEP) as usize);
         let loud = (a..b).map(level).fold(0.0f32, f32::max);
-        let quiet = |t: f32| level((t / STEP) as usize) < loud * 0.12;
+        let quiet = |t: f32| level((t / STEP) as usize) < loud * QUIET;
         let Some((seen, long)) = closure(from, to, near, REACH, &lips) else {
             continue;
         };

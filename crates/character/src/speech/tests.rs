@@ -185,3 +185,20 @@ fn a_late_voice_is_measured_late() {
     let gap = mean(&moved) - mean(&there);
     assert!((gap - 0.1).abs() < 0.03, "{gap}");
 }
+
+#[test]
+fn a_short_line_is_measured_even_at_twelve_images_a_second() {
+    let speech = Speech::of("Pardon, maman.", Some(Language::French), 1.0);
+    let voice = trial_voice(&speech, Voice::default(), 24_000);
+    let closed = |t: f32| speech.mouth_at(t + sync::LIPS_LEAD).0[Mouth::CLOSED];
+    for fps in [12.0, 25.0, 60.0] {
+        let found = sync::offsets(&speech, &voice, 24_000, fps, closed);
+        assert!(found.len() >= 2, "{fps} : {found:?}");
+        // Une image dure 83 ms à 12 par seconde : les lèvres ne peuvent pas être plus justes.
+        let most = sync::SOUND_AHEAD.max(1.0 / fps);
+        assert!(
+            found.iter().all(|o| o.sound_late().abs() < most),
+            "{fps} : {found:?}"
+        );
+    }
+}

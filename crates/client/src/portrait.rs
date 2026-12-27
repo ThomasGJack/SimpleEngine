@@ -140,7 +140,10 @@ impl PortraitStudio {
                     if nature != Some(Nature::Skin) {
                         continue;
                     }
-                    skin.extend(from.vertices.iter().zip(&to.vertices).map(|(a, b)| {
+                    // L'intérieur de la bouche (premier masque au-delà de 1) ne se voit pas du dehors.
+                    let shown = from.vertices.iter().zip(&to.vertices);
+                    let shown = shown.filter(|(a, _)| a.uv[0] <= 1.0);
+                    skin.extend(shown.map(|(a, b)| {
                         (
                             Vec3::from(a.position),
                             instance.transform.transform_point3(b.position.into()),
