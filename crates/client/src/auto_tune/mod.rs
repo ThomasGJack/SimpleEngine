@@ -259,7 +259,7 @@ struct Run {
 /// Répond aux demandes d'[`AutoTune`] avec son propre moteur de rendu, fermé dès la fin.
 pub struct AutoTuner {
     assets: PathBuf,
-    drawing: Option<(Box<OffscreenRenderer>, SceneModels)>,
+    drawing: Option<Box<(OffscreenRenderer, SceneModels)>>,
     run: Option<Run>,
     refresh: bool,
 }
@@ -429,7 +429,7 @@ impl AutoTuner {
 
     fn note_skipped(&self, world: &mut World) {
         let scene = scene_name(world);
-        let Some(gpu) = (self.drawing.as_ref()).map(|(r, _)| store::gpu_id(r.gpu())) else {
+        let Some(gpu) = (self.drawing.as_ref()).map(|d| store::gpu_id(d.0.gpu())) else {
             return;
         };
         if let Some(mut tuned) = world.get_resource_mut::<Tuned>() {
@@ -476,7 +476,7 @@ impl AutoTuner {
             return Ok(false);
         };
         if let Some(scene) = run.scene.as_mut() {
-            let Some((renderer, models)) = self.drawing.as_mut() else {
+            let Some((renderer, models)) = self.drawing.as_deref_mut() else {
                 return Err("rendu fermé pendant la mesure".to_owned());
             };
             if let Some(why) = renderer.gpu().health.lost() {
@@ -508,8 +508,8 @@ impl AutoTuner {
         self.drawing = None;
         let renderer = OffscreenRenderer::new(run.size.0, run.size.1)
             .map_err(|e| format!("mesure impossible : {e}"))?;
-        self.drawing = Some((Box::new(renderer), SceneModels::new(self.assets.clone())));
-        if let Some((renderer, models)) = self.drawing.as_mut() {
+        self.drawing = Some(Box::new((renderer, SceneModels::new(self.assets.clone()))));
+        if let Some((renderer, models)) = self.drawing.as_deref_mut() {
             let scene = SceneRun::open((renderer, models), engine, &self.assets, run, next)?;
             run.scene = Some(Box::new(scene));
         }
