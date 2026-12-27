@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use glam::{DVec2, DVec3, IVec2, Mat4, Vec2, Vec3};
+use glam::{DVec2, DVec3, IVec2, Mat4, Vec2, Vec3, Vec3Swizzles};
 use se_ecs::resource::Resource;
 use se_render::{EmitterKind, ParticleParams, ParticleSystem, WaterSurface};
 
@@ -11,8 +11,13 @@ use se_render::{EmitterKind, ParticleParams, ParticleSystem, WaterSurface};
 const CELL: f64 = 6.0;
 /// Cases cherchées de chaque côté de la caméra.
 const REACH: i32 = 9;
-/// Foyers vivants au plus.
-const MOST: usize = 20;
+/// Foyers vivants au plus, tous devant la caméra : la carte graphique calcule les gouttes de l'un
+/// après l'autre.
+const MOST: usize = 10;
+/// Distance (m) en deçà de laquelle un foyer compte même hors du cadre : ses gouttes y entrent.
+const CLOSE: f64 = 9.0;
+/// Écran le plus large prévu, en part de sa hauteur.
+const WIDEST: f32 = 2.4;
 /// Une image sur autant refait la recherche d'une case.
 const TURNS: i32 = 4;
 /// Durée de vie d'une goutte (s), au plus.
@@ -29,6 +34,36 @@ struct Splash {
     seen: f64,
 }
 
+/// Ce que montre l'image, pour ne chercher les embruns que là.
+#[derive(Clone, Copy)]
+pub(crate) struct Gaze {
+    /// Sens du regard à plat, et cosinus du plus grand écart encore à l'image.
+    ahead: DVec2,
+    least: f64,
+}
+
+impl Gaze {
+    /// Rien si la caméra regarde trop vers le haut ou le bas pour qu'un côté sorte de l'image.
+    pub(crate) fn new(forward: Vec3, fov_y: f32) -> Option<Self> {
+        let flat = Vec2::new(forward.x, forward.z);
+        if flat.length() < 0.8 * forward.length() {
+            return None;
+        }
+        let ahead = flat.as_dvec2().try_normalize()?;
+        let half = (WIDEST * (0.5 * fov_y).tan()).atan() + 0.2;
+        (half < std::f32::consts::PI).then(|| Self {
+            ahead,
+            least: f64::from(half.cos()),
+        })
+    }
+
+    /// `away` : place du foyer vue de l'œil (m).
+    fn shows(&self, away: DVec2) -> bool {
+        let far = away.length();
+        far < CLOSE || away.dot(self.ahead) > self.least * far
+    }
+}
+
 /// Foyers d'embruns autour de la caméra, gardés d'une image à l'autre : les gouttes déjà en
 /// l'air finissent de tomber.
 #[derive(Resource, Default)]
@@ -40,11 +75,11 @@ pub(crate) struct Spray {
 
 impl Spray {
     /// Ajoute les embruns des mers de l'image. `eye` et les surfaces sont dans le repère de
-    /// l'image, posé en `origin`.
+    /// l'image, posé en `origin`. `gaze` : rien quand plusieurs caméras regardent la mer.
     pub(crate) fn show(
         &mut self,
         waters: &[WaterSurface],
-        (eye, origin): (Vec3, DVec3),
+        (eye, origin, gaze): (Vec3, DVec3, Option<Gaze>),
         wind: impl Fn(Vec3) -> Vec3,
         seconds: f64,
         out: &mut Vec<ParticleSystem>,
@@ -56,10 +91,13 @@ impl Spray {
         }
         self.turn = (self.turn + 1) % TURNS;
         for water in waters {
-            self.search(water, (eye, origin), fresh, seconds);
+            self.search(water, (eye, origin, gaze), fresh, seconds);
         }
         self.last = seconds;
-        (self.splashes).retain(|_, s| seconds - s.seen < f64::from(LIFE));
+        let from = origin + eye.as_dvec3();
+        (self.splashes).retain(|_, s| {
+            seconds - s.seen < f64::from(LIFE) && gaze.is_none_or(|g| g.shows((s.at - from).xz()))
+        });
         for (&key, splash) in &self.splashes {
             let place = (splash.at - origin).as_vec3();
             let mut params = splash.params;
@@ -78,7 +116,7 @@ impl Spray {
     fn search(
         &mut self,
         water: &WaterSurface,
-        (eye, origin): (Vec3, DVec3),
+        (eye, origin, gaze): (Vec3, DVec3, Option<Gaze>),
         fresh: bool,
         seconds: f64,
     ) {
@@ -107,7 +145,8 @@ impl Spray {
                     continue;
                 }
                 let at = (cell.as_dvec2() + 0.5) * CELL;
-                if (at - middle).abs().cmpgt(half).any() {
+                if (at - middle).abs().cmpgt(half).any() || gaze.is_some_and(|g| !g.shows(at - eye))
+                {
                     continue;
                 }
                 let patch = sea.around(at);
@@ -178,5 +217,23 @@ fn thrown(rise: f32, strength: f32, forward: Vec3, seed: u32) -> ParticleParams 
         veil: true,
         seed,
         ..ParticleParams::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spray_is_only_sought_where_the_camera_looks() {
+        let fov = 60f32.to_radians();
+        let gaze = Gaze::new(Vec3::new(0.0, -0.2, -1.0), fov).unwrap();
+        assert!(gaze.shows(DVec2::new(0.0, -40.0)));
+        // Le bord d'un écran très large : 54 degrés.
+        assert!(gaze.shows(DVec2::from_angle((-90f64 + 54.0).to_radians()) * 40.0));
+        assert!(!gaze.shows(DVec2::new(0.0, 40.0)));
+        // Tout près, les gouttes entrent dans l'image de n'importe où.
+        assert!(gaze.shows(DVec2::new(0.0, 5.0)));
+        assert!(Gaze::new(Vec3::NEG_Y, fov).is_none());
     }
 }

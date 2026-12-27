@@ -62,10 +62,7 @@ fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, sheet: SeaSheet) -> Be
     out.k = w.wave.xy;
     out.a = w.wave.z;
     out.steep = w.more.w;
-    out.phase = dot(w.wave.xy, p) + w.wave.w;
-    if sheet.clock.x > 0.0 {
-        out.phase += sqrt(SEA_GRAVITY * out.steep) * sheet.clock.x;
-    }
+    out.phase = dot(w.wave.xy, p) + w.wave.w + sqrt(SEA_GRAVITY * out.steep) * sheet.clock.x;
     if coast {
         let layer = i32(w.more.x);
         let b = textureSampleLevel(bends, smooth_, uv, layer, 0.0);
@@ -76,9 +73,6 @@ fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, sheet: SeaSheet) -> Be
         out.steep = max(length(out.k), 1e-5);
     }
     // Une vague plus courte que quatre pas ne tient pas dans la nappe.
-    if !coast && f32(i) < sheet.clock.y {
-        return out;
-    }
     out.a *= sea_step(2.2, 4.5, 2.0 * PI / (out.steep * sheet.place.z));
     return out;
 }

@@ -21,8 +21,7 @@ struct SeaSheet {
     // type de la cambrure gardée ; w : part de la cambrure entière.
     lost: vec4<f32>,
     // x : âge de la nappe (s). Une nappe lointaine sert plusieurs images : ses vagues sont
-    // calculées à l'instant où elle a été faite. y : premières vagues qui y tiennent en entier,
-    // au large.
+    // calculées à l'instant où elle a été faite.
     clock: vec4<f32>,
 };
 

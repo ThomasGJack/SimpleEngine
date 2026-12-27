@@ -814,7 +814,6 @@ impl SeaRenderer {
                 .iter()
                 .rposition(|r| kept(r) > 0.0)
                 .map_or(0, |i| i + 1);
-            let whole = rows.iter().take_while(|r| kept(r) >= 1.0).count();
             [
                 [corner.x as f32, corner.y as f32, cell, count as f32],
                 [
@@ -823,7 +822,7 @@ impl SeaRenderer {
                     curled.sqrt(),
                     (curled / (carried + fine[0]).max(1e-12)).sqrt(),
                 ],
-                [0.0, whole as f32, 0.0, 0.0],
+                [0.0; 4],
             ]
         });
         let ripples = self.ripple_rows(sea.wind, fine, shortest, eye.time);
@@ -1049,7 +1048,7 @@ fn keep_sheets(
             let same = old.rows[0][2] == cell && (old.height - state[1]).abs() < 0.01 * state[1];
             // Une nappe est lue jusqu'à 84 % de sa demi-largeur : la caméra peut s'écarter un peu.
             if same && age >= 0.0 && age <= life && moved < 0.08 * f64::from(half) {
-                *sheet = [old.rows[0], old.rows[1], [age, sheet[2][1], 0.0, 0.0]];
+                *sheet = [old.rows[0], old.rows[1], [age, 0.0, 0.0, 0.0]];
                 let corner = (old.corner - origin).as_vec2();
                 sheet[0][0] = corner.x;
                 sheet[0][1] = corner.y;

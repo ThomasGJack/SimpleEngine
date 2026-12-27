@@ -124,9 +124,14 @@ fn heat_glow(kelvin: f32) -> vec3<f32> {
 // Lumière diffusée par une surface blanche horizontale en `at`, comme pour les objets de la
 // scène.
 fn illumination(at: vec3<f32>) -> vec3<f32> {
+    return illumination_under(at, cloud_shadow(at));
+}
+
+// `clouds` : ce que les nuages laissent passer du soleil en `at`.
+fn illumination_under(at: vec3<f32>, clouds: f32) -> vec3<f32> {
     let sun = max(nature.sun.y, 0.0);
     return nature.sun_color.rgb * nature.sun_color.w * sun * (1.0 - fresnel(1.0, 1.333, sun)) / PI
-        * cloud_shadow(at) * (1.0 - sun_hidden(at))
+        * clouds * (1.0 - sun_hidden(at))
         + nature.ambient.rgb;
 }
 
@@ -842,7 +847,8 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
     var n = skin.n;
     let to_camera = nature.camera.xyz - in.world;
     let v = normalize(to_camera);
-    let light = illumination(in.world);
+    let clouds = cloud_shadow(in.world);
+    let light = illumination_under(in.world, clouds);
     var out: LiquidOut;
     out.normal = vec4<f32>(n, 2.0);
     var color: vec3<f32>;
@@ -910,7 +916,7 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
     } else {
         color = seen_in(in.world, r, skin.steps_up) * f;
     }
-    color += glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
+    color += glitter(layer, n, v, calm) * gloss * gloss * clouds;
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
@@ -1048,7 +1054,7 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
         // Même blanc que la neige du sol, à peine creusé par le vent ; rien ne se reflète
         // avant de l'éclairer, contrairement à l'eau.
         let sun = max(nature.sun.y, 0.0);
-        let direct = nature.sun_color.rgb * nature.sun_color.w * sun / PI * cloud_shadow(in.world);
+        let direct = nature.sun_color.rgb * nature.sun_color.w * sun / PI * clouds;
         let drift = 0.9 + 0.2 * fbm(at * vec3<f32>(0.35, 1.0, 0.9));
         let white = vec3<f32>(0.92, 0.94, 0.97) * (direct * drift + nature.ambient.rgb);
         sheet = mix(sheet, white, snow * smoothstep(0.02, 0.06, ice));

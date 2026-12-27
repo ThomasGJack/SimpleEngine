@@ -83,11 +83,14 @@ fn vs_sea(@builtin(vertex_index) vi: u32) -> SeaOut {
     let step_ = sea.mesh.z * max(distance(p, nature.camera.xz), sea.fan.z);
     let level = sheet_level(p, step_);
     let here = sheet_at(p, level);
-    let low = i32(floor(level));
-    let a = textureSampleLevel(lips, sheet_edge, sheet_uv(p, low), low, 0.0);
-    let b = textureSampleLevel(lips, sheet_edge, sheet_uv(p, low + 1), low + 1, 0.0);
-    // Un rouleau ne se dessine que là où l'éventail est assez serré pour lui.
-    let lip = mix(a, b, level - f32(low)) * (1.0 - smoothstep(0.35, 0.8, step_));
+    // Un rouleau ne se dessine que là où l'éventail est assez serré pour lui, et près d'une côte.
+    var lip = vec4<f32>(0.0);
+    if sea.grids.x >= 1.0 && step_ < 0.8 {
+        let low = i32(floor(level));
+        let a = textureSampleLevel(lips, sheet_edge, sheet_uv(p, low), low, 0.0);
+        let b = textureSampleLevel(lips, sheet_edge, sheet_uv(p, low + 1), low + 1, 0.0);
+        lip = mix(a, b, level - f32(low)) * (1.0 - smoothstep(0.35, 0.8, step_));
+    }
     let ground = bed_at(p);
     var height = here.x + lip.z;
     var out: SeaOut;
