@@ -24,6 +24,9 @@ pub struct Matter {
     /// Épaisseur courante, en mètres, quand un objet creux est fait de cette matière.
     #[serde(default)]
     pub wall: Option<f64>,
+    /// Masse volumique estimée (kg/m³), quand la bibliothèque n'en a pas.
+    #[serde(default)]
+    pub density: Option<f64>,
     texts: Vec<String>,
 }
 
@@ -204,7 +207,10 @@ mod tests {
         let k = Knowledge::builtin().unwrap();
         let library = se_matter::Library::builtin().unwrap();
         for m in k.matters() {
-            library.material(&m.id).unwrap();
+            // Sans masse volumique, l'objet n'aurait pas de poids.
+            let real = library.material(&m.id).unwrap();
+            let known = real.value(se_matter::Property::Density).or(m.density);
+            assert!(known.is_some_and(|d| d > 0.0), "{}", m.id);
         }
         for (kind, m) in k
             .book

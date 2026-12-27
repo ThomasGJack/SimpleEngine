@@ -79,8 +79,13 @@ fn torn(views: &[View], (lo, hi): (Vec3, Vec3), step: f32, size: f32) -> Vec<boo
                 };
                 let r = 0.6 * step * v.focal / z + 1.0;
                 let (a, b) = ((px - r).max(glam::Vec2::ZERO), px + r);
+                let (left, right) = (a.x as usize, (b.x.max(0.0) as usize).min(v.w));
+                // Entièrement hors de l'image, à droite comme à gauche.
+                if left >= right {
+                    continue;
+                }
                 for y in a.y as usize..(b.y.max(0.0) as usize).min(v.h) {
-                    for m in &mut map[y * v.w..][a.x as usize..(b.x.max(0.0) as usize).min(v.w)] {
+                    for m in &mut map[y * v.w..][left..right] {
                         *m = if *who == usize::MAX {
                             1
                         } else if *m == 0 {
