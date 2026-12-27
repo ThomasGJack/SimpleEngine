@@ -4,8 +4,11 @@
 //! ```text
 //! cargo run --release -p client --example banc_mer -- [--quality high] [--size 1920x1080]
 //!     [--frames 300] [--rounds 3] [--warmup 90] [--wind 15] [--place large|plage]
-//!     [--png dossier]
+//!     [--png dossier] [--view 390]
 //! ```
+//!
+//! `--view N` ne mesure rien : il dessine la mer telle qu'elle est à l'image N, dans le dossier de
+//! `--png`.
 //!
 //! Les deux versions alternent, pour qu'une carte qui chauffe ou change de fréquence ne fausse pas
 //! l'écart. Critères de la phase, en « haute » 1080p sur le PC fixe : moins de 1 ms pour le large,
@@ -39,6 +42,8 @@ struct Options {
     /// Un seul des deux lieux : la plage (vrai) ou le large (faux).
     only: Option<bool>,
     png: Option<PathBuf>,
+    /// Image à montrer, sans mesure.
+    view: Option<u32>,
 }
 
 fn parse() -> Result<Options> {
@@ -51,6 +56,7 @@ fn parse() -> Result<Options> {
         wind: 15.0,
         only: None,
         png: None,
+        view: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -80,8 +86,9 @@ fn parse() -> Result<Options> {
                 }
             }
             "--png" => o.png = Some(value.into()),
+            "--view" => o.view = Some(value.parse()?),
             other => bail!(
-                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --warmup, --wind, --place, --png"
+                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --warmup, --wind, --place, --png, --view"
             ),
         }
     }
@@ -194,7 +201,11 @@ fn measure(
         passes: BTreeMap::new(),
     };
     let mut ticks = 0u32;
-    for frame in 0..o.warmup + o.frames {
+    let last = o.view.unwrap_or(o.warmup + o.frames).max(1);
+    // Une vue seule n'a besoin que des images dont la sienne garde quelque chose.
+    let first = o.view.map_or(0, |_| last.saturating_sub(o.warmup.max(1)));
+    game.engine.run_ticks(u64::from(first.div_ceil(PER_TICK)));
+    for frame in first..last {
         let counts = frame >= o.warmup;
         if frame % PER_TICK == 0 {
             let start = std::time::Instant::now();
@@ -204,7 +215,7 @@ fn measure(
                 ticks += 1;
             }
         }
-        let shot = o.png.as_ref().filter(|_| frame + 1 == o.warmup + o.frames);
+        let shot = o.png.as_ref().filter(|_| frame + 1 == last);
         let time = frame as f32 / 60.0;
         let image =
             with_offscreen_frame(renderer, o.size, &mut game.engine, &mut models, |r, f| {
@@ -262,7 +273,12 @@ fn main() -> Result<()> {
         o.frames
     );
     for (beach, limit) in [(false, 1.0), (true, 2.0)] {
-        if o.only.is_none_or(|only| only == beach) {
+        if o.only.is_some_and(|only| only != beach) {
+            continue;
+        }
+        if o.view.is_some() {
+            measure(&o, &mut renderer, (beach, true), 0)?;
+        } else {
             compare(&o, &mut renderer, beach, limit)?;
         }
     }

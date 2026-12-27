@@ -869,7 +869,9 @@ impl Renderer3d {
                 );
             self.hurry_liquids(frame, msaa);
             if let Some(liquid) = &self.liquid {
+                self.timer.mark(encoder, "préparation (massif et nature)");
                 liquid.draw_seas(encoder, self.patient || self.loading_frame);
+                self.timer.mark(encoder, "mer (nappes)");
             }
         }
         self.effects.set_far_update(settings.budget.far_update_m);

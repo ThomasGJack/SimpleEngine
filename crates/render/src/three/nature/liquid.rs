@@ -282,7 +282,7 @@ struct Background {
     size: (u32, u32),
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
-    /// Ses niveaux : la profondeur la plus proche de carrés de plus en plus grands.
+    /// Un de ses niveaux sur deux : la profondeur la plus proche de carrés de plus en plus grands.
     levels: Vec<wgpu::TextureView>,
     /// Par niveau : de quoi calculer le suivant.
     finer: Vec<wgpu::BindGroup>,
@@ -794,6 +794,7 @@ impl LiquidRenderer {
             steps,
         );
         let levels: Vec<_> = (0..steps)
+            .step_by(2)
             .map(|level| {
                 depth.create_view(&wgpu::TextureViewDescriptor {
                     base_mip_level: level,

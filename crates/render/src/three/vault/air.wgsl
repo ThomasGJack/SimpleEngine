@@ -6,6 +6,7 @@ struct Vault {
     before_view_proj: mat4x4<f32>,
     before_eye: vec4<f32>,
     // xyz : chemin de la caméra depuis l'image précédente, vu d'un nuage que le vent pousse.
+    // w : rangées d'une autre couche rangées au-dessus de ses rayons.
     travel: vec4<f32>,
     // xy : taille de la couche ; zw : taille de l'image des rayons (pixels).
     sizes: vec4<f32>,

@@ -159,7 +159,9 @@ fn trace(at: vec2<f32>) -> Ray {
 
 @fragment
 fn fs_rays(in: Full) -> Ray {
-    return trace(floor(in.clip.xy) * vault.block.z + vault.block.xy);
+    // Les rayons d'un reflet peuvent être rangés sous ceux du ciel.
+    let at = floor(in.clip.xy) - vec2<f32>(0.0, vault.travel.w);
+    return trace(at * vault.block.z + vault.block.xy);
 }
 
 // Toute la couche d'un coup : première image, changement brusque. Reprise à l'image suivante, elle
@@ -200,7 +202,14 @@ fn fs_lit(in: Full) -> @location(0) vec4<f32> {
 // par pixel. a : part des astres qui passe.
 @fragment
 fn fs_mirrored(in: Full) -> @location(0) vec4<f32> {
-    let c = textureLoad(layer, vec2<i32>(in.clip.xy), 0);
+    // Un pan de ciel de quelques degrés, moins que ce que les pentes mélangent : une facette tirée
+    // au hasard ne tombe plus sur un bord de nuage net, qui ferait du grain.
+    let size = vec2<f32>(textureDimensions(layer));
+    var c = vec4<f32>(0.0);
+    for (var k = 0; k < 9; k++) {
+        let off = 2.0 * vec2<f32>(f32(k % 3) - 1.0, f32(k / 3) - 1.0);
+        c += textureSampleLevel(layer, smooth_edge, (in.clip.xy + off) / size, 0.0) / 9.0;
+    }
     let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
     // Un reflet ne descend jamais : sous l'horizon, le bord de la couche garde l'horizon.
     let aimed = view_ray(vec2<f32>(in.ndc.x, in.ndc.y));

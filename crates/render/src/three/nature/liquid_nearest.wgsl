@@ -12,9 +12,9 @@ fn vs_nearest(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs_nearest(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(finer));
-    let from_ = 2 * vec2<i32>(at.xy);
-    // Une taille impaire laisse une rangée de plus au dernier carré.
-    let to = select(from_ + 1, size - 1, from_ + 3 >= size);
+    // Un niveau sur deux : quatre points par côté, et ce qui reste de l'image au dernier carré.
+    let from_ = 4 * vec2<i32>(at.xy);
+    let to = select(from_ + 3, size - 1, from_ + 8 > size);
     var depth = 1.0;
     for (var y = from_.y; y <= to.y; y++) {
         for (var x = from_.x; x <= to.x; x++) {

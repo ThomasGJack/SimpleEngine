@@ -282,9 +282,10 @@ fn nothing_near(a: vec2<f32>, b: vec2<f32>, reach: f32) -> bool {
     let high = clamp(max(a, b) * size + 1.0, vec2<f32>(0.0), size - 1.0);
     let wide = high - low;
     // Des carrés assez grands pour que quatre suffisent.
-    let level = min(
-        i32(ceil(log2(max(max(wide.x, wide.y), 1.0)))),
-        i32(textureNumLevels(background_depth)) - 1,
+    // Seul un niveau sur deux est calculé.
+    let level = 2 * min(
+        i32(ceil(0.5 * log2(max(max(wide.x, wide.y), 1.0)))),
+        (i32(textureNumLevels(background_depth)) - 1) / 2,
     );
     let last = vec2<i32>(textureDimensions(background_depth, level)) - 1;
     let from_ = min(vec2<i32>(low) >> vec2<u32>(u32(level)), last);
@@ -437,8 +438,11 @@ fn rough_sky(layer: vec4<f32>, n: vec3<f32>, v: vec3<f32>, variance: f32, noise:
     var sum = vec4<f32>(0.0);
     var seen = 0.0;
     for (var i = 0; i < SLOPES; i++) {
-        let far = sqrt(-2.0 * log(1.0 - (f32(i) + 0.05 + 0.9 * noise) / f32(SLOPES))) * spread;
-        let angle = 2.399963 * f32(i) + 2.0 * PI * noise;
+        // Deux par deux, de part et d'autre de la normale : ce que l'une voit de trop clair, l'autre
+        // le voit de trop sombre, et le tirage ne fait presque plus de grain.
+        let ring = f32(i / 2);
+        let far = sqrt(-2.0 * log(1.0 - (ring + 0.05 + 0.9 * noise) / f32(SLOPES / 2))) * spread;
+        let angle = 2.399963 * ring + PI * f32(i % 2) + 2.0 * PI * noise;
         let facet = normalize(n + vec3<f32>(cos(angle), 0.0, sin(angle)) * far * n.y);
         let facing = max(dot(facet, v), 0.0);
         // Un rayon renvoyé vers le bas retrouve l'eau, qui le renvoie à son tour vers le haut.
