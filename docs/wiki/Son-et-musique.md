@@ -12,6 +12,8 @@ audio.music("audio/theme.ogg")            -- en boucle
 audio.stop_music()
 ```
 
+Un son se tait quand on arrête la partie, et s'éteint en douceur quand le jeu passe à une autre scène (retour au menu, par exemple). Les sons du bus `ui` finissent, et la musique continue jusqu'à `audio.stop_music()` ou à une autre musique. Dans l'éditeur, « Pause » fige tous les sons, qui reprennent ensuite au même endroit.
+
 Le premier mot est le **bus**, un canal avec son propre volume. Il y en a six : `music`, `effects`, `ui`, `voice`, `ambience` et `radio`.
 
 Pas encore de sons ? L'IA fabrique des bruitages simples (`generate_sound` : pas, coup, pièce, porte, eau…) et des boucles d'ambiance (`generate_music`). Ils dépannent pour un prototype.

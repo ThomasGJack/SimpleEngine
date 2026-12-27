@@ -226,6 +226,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Plus de son qui continue après l'essai.** Quitter la partie dans l'éditeur coupe tous les sons, « Pause » les fige, et passer à une autre scène (retour au menu) éteint ceux de la scène quittée. Un son lancé par `audio.play` allait jusqu'au bout quoi qu'il arrive.
 - **Un buste droit à la marche.** Avec la foulée automatique, les corps dont le buste porte la tête et les deux bras marchaient penchés de côté : les mouvements humains suivent maintenant la tête et la ligne des épaules.
 - **Deux foules qui se croisent : plus personne n'abandonne.** Un piéton pris entre ceux qui arrivent et ceux qui repartent attend son tour, et laisse passer s'il est seul face à plusieurs.
 - **Plus personne ne reste planté sous son but, à un autre étage.** Dans une foule, quelqu'un poussé hors d'une volée d'escalier suivait son chemin à l'étage du dessous. Il en recalcule un. Les gens qui sortent ensemble d'un ascenseur s'écartent aussi sans bond.
