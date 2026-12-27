@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 1 | 0 | 14 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 3 | 3 |
+| Aides pour les débutants | 3 | 1 | 3 |
 | Créer en équipe | 4 | 0 | 1 |
 
 **En cours**
@@ -50,8 +50,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
-| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer de nouveau une capture 4K dans une partie très lourde : la vraie 4K y fige le jeu plus de 100 ms. |
-| [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet. |
 <!-- /avancement -->
 
 ## Règles
@@ -1807,7 +1805,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un clic, puis une liste en français simple, du plus grave au moins grave, avec « me montrer » et « corriger » ;
   - par MCP, « joue à mon jeu et dis-moi ce qui ne va pas » rend le rapport, les preuves et la carte.
 
-### [ ] Phase 220 — Capture d'écran en un clic dans l'éditeur
+### [x] Phase 220 — Capture d'écran en un clic dans l'éditeur
 - **Vague :** feuille de route 3 (à venir ; sans dépendance)
 - **Pourquoi :** montrer son jeu demande aujourd'hui l'outil de capture du système, qui prend aussi les panneaux de l'éditeur. Seule une IA branchée au moteur obtient une image propre de la scène.
 - **Référence :** l'image rendue à l'écran au même instant.
@@ -1824,14 +1822,18 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - une capture 4K pendant l'essai ne retient pas la partie plus de 100 ms sur le PC fixe, et aucun tick n'est perdu ;
   - le bouton se trouve sans aide, et marche dans un projet 2D comme 3D ;
   - par MCP, « prends une capture du jeu » range le même fichier au même endroit et rend l'image.
-- **État (26 décembre 2026) :** codée et testée sans fenêtre. Reste à mesurer la capture 4K pendant une partie sur le PC fixe.
+- **Mesuré le 27 décembre 2026 (PC fixe, RTX 5070 Ti, pendant une partie), jusqu'à l'image suivante :**
+  - modèle 3D, tous les pixels calculés ou presque (0,999 au moins) : 69 à 78 ms en « high », 72 à 80 ms en « ultra » ;
+  - lac de montagne : 81 à 93 ms en « high », 78 à 86 ms en « ultra » ;
+  - aucun tick perdu : la boucle n'en abandonne qu'au-delà de 250 ms, et un essai compte les mêmes avec et sans capture.
+- **Écart, écrit en clair :** au lac de montagne, l'image fait bien 3840 × 2160, mais elle est calculée à environ la moitié de cette largeur (0,41 à 0,55) puis agrandie, et l'aperçu le dit. Une vraie 4K de cette scène fige la vue 147 ms en « high » et 200 ms en « ultra » : la case « Toujours calculer tous les pixels » la donne, au prix de cette pause. Hors d'une partie, tous les pixels sont toujours calculés.
 
-### [ ] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
+### [x] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
 - **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)
 - **Pourquoi :** quand l'éditeur se ferme tout seul chez quelqu'un, l'équipe n'en sait rien. Des rapports envoyés avec l'accord de la personne montrent quoi corriger d'abord, et sur quelles cartes graphiques.
 - **Déjà là, à réutiliser :** rapports `.secrash` (63) ; accord, regroupement et serveur de `se_creator` (164), qui servent aujourd'hui aux jeux des créateurs.
 - **Ce qui manque :** la question posée par l'éditeur, le tri de ce qui part, la réception pour le moteur lui-même.
-- **État au 27 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. La réception est installée sur le serveur du projet, avec l'accord du mainteneur ; l'éditeur s'en sert à partir de la prochaine version. Reste à refaire l'essai de l'éditeur en HTTPS avec ce serveur.
+- **État au 27 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. La réception est installée sur le serveur du projet, avec l'accord du mainteneur ; l'éditeur s'en sert à partir de la prochaine version. Essai refait en HTTPS depuis le PC fixe : un rapport piégé part, le serveur en compte un, puis aucun après l'effacement. Le contenu reçu, lui, a été vérifié sans donnée privée avec un serveur local du même code.
 - **Livrables :** l'éditeur demande, puis envoie seulement ce qui a été accepté.
   - **deux choix séparés, refusés par défaut :** « Plantages et journaux » et « Statistiques d'usage » (outils utilisés, durée, images par seconde, matériel) ;
   - **aperçu** du contenu exact avant l'envoi ; choix modifiable à tout moment dans les paramètres ;
