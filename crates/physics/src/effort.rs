@@ -58,6 +58,31 @@ pub fn loaded_pace(mass: f32, load: f32, speed: f32) -> f32 {
     (left.max(0.0) / (1.5 * all)).sqrt() / v
 }
 
+/// Charge (kg) qui ralentit autant un marcheur de `mass` kg que tirer avec `force` newtons : la
+/// puissance de traction s'ajoute à celle de la marche, et il y met un effort soutenu.
+#[must_use]
+pub fn towing(mass: f32, force: f32) -> f32 {
+    let mass = mass.max(1.0);
+    if force <= 0.0 {
+        return 0.0;
+    }
+    // 1,5·m·v² + F·v/rendement = effort soutenu ; jamais plus vite que son pas de confort.
+    let v = 1.34f32;
+    let half = force / CLIMB_YIELD / (3.0 * mass);
+    let most = (STEADY - STANDING) / 1.5;
+    let pace = (((half * half + most).sqrt() - half) / v).min(1.0);
+    let (mut low, mut high) = (0.0f32, 3.0 * mass);
+    for _ in 0..20 {
+        let load = 0.5 * (low + high);
+        if loaded_pace(mass, load, v) > pace {
+            low = load;
+        } else {
+            high = load;
+        }
+    }
+    0.5 * (low + high)
+}
+
 /// Puissance (W) d'un nageur à `speed` m/s dans l'eau, dont les membres poussent en plus de
 /// `lift` newtons vers le haut.
 #[must_use]

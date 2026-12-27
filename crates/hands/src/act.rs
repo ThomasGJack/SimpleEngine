@@ -19,8 +19,8 @@ use se_ecs::{
     Parent, Reach, RealMaterial, Transform3d, WetFilm, find_entity,
 };
 use se_physics::{
-    BodyKind, Collider3d, ExternalForce3d, FitKind, Physics3d, Physics3dConfig, QueryFilter3d,
-    RayQuery3d, RigidBody3d, fit_shape,
+    BodyKind, Burden, Collider3d, ExternalForce3d, FitKind, Physics3d, Physics3dConfig,
+    QueryFilter3d, RayQuery3d, RigidBody3d, fit_shape,
 };
 
 use crate::choice::Need;
@@ -59,7 +59,7 @@ const THROW_ARM: f32 = 0.5;
 /// Angle d'une poignée de main avant de reprendre l'objet qui tourne (degrés).
 const TWIST: f32 = 80.0;
 /// Épaisseur d'une paume posée à plat : du creux de la main à la surface (m).
-const PALM: f32 = 0.02;
+pub(crate) const PALM: f32 = 0.02;
 /// Angle au-delà duquel le personnage se tourne vers ce qu'il prend ou donne (degrés), et
 /// vitesse à laquelle il le fait (degrés par seconde).
 const FACING: f32 = 25.0;
@@ -211,22 +211,22 @@ fn sleeps(world: &World, entity: Entity, id: EntityId, hands: &Hands) -> bool {
 
 /// Pose d'une main pour ce tick.
 #[derive(Default)]
-struct Pose {
-    reach: Option<HandTarget>,
-    grasp: Option<HandGrip>,
+pub(crate) struct Pose {
+    pub(crate) reach: Option<HandTarget>,
+    pub(crate) grasp: Option<HandGrip>,
 }
 
-struct Actor<'w> {
-    world: &'w mut World,
-    entity: Entity,
-    id: u64,
-    dt: f32,
+pub(crate) struct Actor<'w> {
+    pub(crate) world: &'w mut World,
+    pub(crate) entity: Entity,
+    pub(crate) id: u64,
+    pub(crate) dt: f32,
     tick: u64,
     /// Ce qui reste à parcourir à une main qui va doucement (m).
     far: [f32; 2],
 }
 
-type Done<T> = Result<T, String>;
+pub(crate) type Done<T> = Result<T, String>;
 
 /// Forme d'un objet qui n'en avait pas, prise sur son modèle.
 fn collider(world: &World, item: Entity) -> Option<Collider3d> {
@@ -275,7 +275,28 @@ impl Actor<'_> {
             self.keep(hands, side);
             poses[side.index()] = pose;
         }
+        if let Some(both) = self.haul(hands) {
+            poses = both;
+        } else {
+            self.bear_held(hands);
+        }
         self.show(hands, poses);
+    }
+
+    /// Fait peser sur le corps ce que tiennent les doigts.
+    fn bear_held(&mut self, hands: &Hands) {
+        let mut all = Burden::default();
+        for hold in [&hands.right, &hands.left].into_iter().flatten() {
+            all = all.with(Burden {
+                mass: hold.mass,
+                volume: hold.mass,
+                ahead: if hold.mass > 6.0 { 0.0 } else { 0.3 },
+                ..Burden::default()
+            });
+        }
+        // Une tasse ne change rien à la marche.
+        let light = all.mass < 0.5;
+        self.bear(if light { Burden::default() } else { all });
     }
 
     /// Un objet détruit ou emporté par autre chose n'est plus tenu.
@@ -293,7 +314,15 @@ impl Actor<'_> {
 
     /// Distribue les ordres aux mains libres.
     fn start(&mut self, hands: &mut Hands) {
-        while let Some(order) = hands.orders.first() {
+        loop {
+            match self.order_haul(hands) {
+                Some(true) => continue,
+                Some(false) => return,
+                None => {}
+            }
+            let Some(order) = hands.orders.first() else {
+                return;
+            };
             let busy = |s: Side| hands.work[s.index()].is_some();
             let receives = matches!(order.act, Act::Receive { .. });
             let both = matches!(order.act, Act::Push { .. } | Act::Pass);
@@ -381,18 +410,18 @@ impl Actor<'_> {
 
     // --- Mesures -------------------------------------------------------------------------
 
-    fn find(&mut self, id: u64) -> Done<Entity> {
+    pub(crate) fn find(&mut self, id: u64) -> Done<Entity> {
         find_entity(self.world, EntityId(id)).ok_or_else(|| format!("entité {id} introuvable"))
     }
 
-    fn place(&self, entity: Entity) -> Done<Transform3d> {
+    pub(crate) fn place(&self, entity: Entity) -> Done<Transform3d> {
         self.world
             .get::<Transform3d>(entity)
             .copied()
             .ok_or_else(|| "objet sans Transform3d".to_owned())
     }
 
-    fn body(&self) -> Transform3d {
+    pub(crate) fn body(&self) -> Transform3d {
         self.world
             .get::<Transform3d>(self.entity)
             .copied()
@@ -400,17 +429,17 @@ impl Actor<'_> {
     }
 
     /// Point du monde dans le repère du personnage (m).
-    fn own(&self, at: DVec3) -> Vec3 {
+    pub(crate) fn own(&self, at: DVec3) -> Vec3 {
         let t = self.body();
         t.quat().inverse() * (at - t.position()).as_vec3()
     }
 
-    fn world_of(&self, own: Vec3) -> DVec3 {
+    pub(crate) fn world_of(&self, own: Vec3) -> DVec3 {
         let t = self.body();
         t.position() + (t.quat() * own).as_dvec3()
     }
 
-    fn hand(&self, side: Side) -> Done<HandPlace> {
+    pub(crate) fn hand(&self, side: Side) -> Done<HandPlace> {
         hand_place(self.world, self.entity, side == Side::Right)
             .ok_or_else(|| format!("personnage sans {} : modèle humain attendu", side.label()))
     }
@@ -439,7 +468,7 @@ impl Actor<'_> {
 
     /// Se tourne vers `at` s'il est trop de côté, sauf un personnage que la physique ou un
     /// joueur conduit. `true` : bien placé.
-    fn face(&mut self, hands: &Hands, at: DVec3) -> bool {
+    pub(crate) fn face(&mut self, hands: &Hands, at: DVec3) -> bool {
         if hands.steady {
             return true;
         }
@@ -466,7 +495,7 @@ impl Actor<'_> {
             .is_ok_and(|h| h.weight > 0.96 && h.off + self.far[side.index()] < within)
     }
 
-    fn mass(&self, item: Entity) -> f32 {
+    pub(crate) fn mass(&self, item: Entity) -> f32 {
         let weighed = self
             .world
             .get_resource::<Physics3d>()
@@ -712,10 +741,22 @@ impl Actor<'_> {
         let Some(item) = find_entity(self.world, EntityId(hold.item)) else {
             return Some(hold);
         };
+        let moving = velocity.or(hold.last.map(|l| l.1)).unwrap_or_default();
+        if falls {
+            self.set_free(item, moving);
+        } else {
+            se_ecs::detach(self.world, item);
+            self.world.entity_mut(item).remove::<BoneSocket>();
+            self.launch(item, moving);
+        }
+        Some(hold)
+    }
+
+    /// Détache un objet, qui devient un corps s'il n'en était pas un.
+    pub(crate) fn set_free(&mut self, item: Entity, velocity: Vec3) {
         se_ecs::detach(self.world, item);
         self.world.entity_mut(item).remove::<BoneSocket>();
-        let moving = velocity.or(hold.last.map(|l| l.1)).unwrap_or_default();
-        if self.world.get::<RigidBody3d>(item).is_none() && falls {
+        if self.world.get::<RigidBody3d>(item).is_none() {
             // Rien ne le faisait tomber : il devient un corps, à la forme de son modèle.
             if self.world.get::<Collider3d>(item).is_none()
                 && let Some(collider) = collider(self.world, item)
@@ -726,11 +767,14 @@ impl Actor<'_> {
                 .entity_mut(item)
                 .insert(RigidBody3d::new(BodyKind::Dynamic));
         }
+        self.launch(item, velocity);
+    }
+
+    fn launch(&mut self, item: Entity, velocity: Vec3) {
         if let Some(mut body) = self.world.get_mut::<RigidBody3d>(item) {
-            body.velocity = moving;
+            body.velocity = velocity;
             body.angular_velocity = Vec3::ZERO;
         }
-        Some(hold)
     }
 
     /// Main au repos : elle porte ce qu'elle tient, ou revient à l'animation.
@@ -952,6 +996,8 @@ impl Actor<'_> {
     /// Avance un geste. `true` : il n'est pas fini.
     fn advance(&mut self, hands: &mut Hands, side: Side, work: &mut Work) -> Done<(Pose, bool)> {
         match work.act.clone() {
+            // Porté de tout le corps : `haul` s'en charge.
+            Act::Lift { .. } => Ok((Pose::default(), false)),
             Act::Take { item, grip } => self.take(hands, side, work, item, grip),
             Act::Receive { item } => self.take(hands, side, work, item, None),
             Act::Turn {
@@ -1534,7 +1580,7 @@ impl Actor<'_> {
         }
     }
 
-    fn tell(&mut self, hand: Side, what: What, item: u64, detail: String) {
+    pub(crate) fn tell(&mut self, hand: Side, what: What, item: u64, detail: String) {
         let event = HandEvent {
             tick: self.tick,
             who: self.id,
@@ -1557,6 +1603,7 @@ fn item_of(act: &Act) -> Option<u64> {
         Act::Take { item, .. }
         | Act::Push { item, .. }
         | Act::Turn { item, .. }
+        | Act::Lift { item, .. }
         | Act::Receive { item } => Some(*item),
         _ => None,
     }
@@ -1610,11 +1657,11 @@ pub(crate) fn unique(mut names: Vec<String>) -> Vec<String> {
     names
 }
 
-fn safe(scale: Vec3) -> Vec3 {
+pub(crate) fn safe(scale: Vec3) -> Vec3 {
     scale.map(|s| if s.abs() < 1e-6 { 1.0 } else { s })
 }
 
-fn euler(q: Quat) -> Vec3 {
+pub(crate) fn euler(q: Quat) -> Vec3 {
     let (y, x, z) = q.normalize().to_euler(EulerRot::YXZ);
     Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
 }

@@ -178,6 +178,7 @@ impl Stage {
                     mass: 40.0,
                     volume: 40.0,
                     ahead: -0.2,
+                    ..Burden::default()
                 });
                 s.script = vec![(0.0, press(ahead * 1.4, false, false))];
                 s

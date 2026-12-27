@@ -7,6 +7,7 @@ use se_ecs::{Grip, HandGrip};
 use serde::{Deserialize, Serialize};
 
 use crate::force::Squeeze;
+use crate::haul::{Haul, Stage, Way};
 use crate::plan::Touch;
 
 /// Nom de [`Hands`] dans les scènes, scripts et outils.
@@ -121,6 +122,17 @@ pub enum Act {
         /// Durée (s).
         seconds: f32,
     },
+    /// Porte un objet lourd de tout le corps.
+    Lift {
+        /// Objet.
+        item: u64,
+        /// Dans les bras, sur l'épaule, dans le dos, ou tiré au sol.
+        #[serde(default)]
+        way: Way,
+        /// Personnage qui aide, placé à l'autre bout.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        with: Option<u64>,
+    },
     /// Reçoit l'objet qu'une autre main tend (interne).
     Receive {
         /// Objet.
@@ -131,7 +143,7 @@ pub enum Act {
 impl Act {
     /// Ce geste prend `item`.
     fn takes(&self, item: u64) -> bool {
-        matches!(self, Self::Take { item: i, .. } | Self::Receive { item: i } if *i == item)
+        matches!(self, Self::Take { item: i, .. } | Self::Lift { item: i, .. } | Self::Receive { item: i } if *i == item)
     }
 }
 
@@ -294,6 +306,9 @@ pub struct Hands {
     /// Objet tenu par la main gauche.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left: Option<Box<Hold>>,
+    /// Objet lourd porté de tout le corps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub haul: Option<Haul>,
     /// Gestes en cours, main droite puis gauche.
     #[serde(skip_serializing_if = "idle")]
     pub work: [Option<Work>; 2],
@@ -320,6 +335,7 @@ impl Default for Hands {
             orders: Vec::new(),
             right: None,
             left: None,
+            haul: None,
             work: [None, None],
             steady: false,
             posed: [false; 2],
@@ -347,28 +363,44 @@ impl Hands {
     /// Main qui tient `item`.
     #[must_use]
     pub fn side_of(&self, item: u64) -> Option<Side> {
+        // Porté de tout le corps : la main droite répond pour les deux.
+        if self.hauls() == Some(item) {
+            return Some(Side::Right);
+        }
         Side::BOTH
             .into_iter()
             .find(|s| self.held(*s).is_some_and(|h| h.item == item))
     }
 
+    /// Objet lourd porté en ce moment, déjà soulevé.
+    #[must_use]
+    pub fn hauls(&self) -> Option<u64> {
+        self.haul
+            .filter(|h| h.stage != Stage::Reach)
+            .map(|h| h.item)
+    }
+
     /// Main libre, sans objet ni geste.
     #[must_use]
     pub fn free(&self, side: Side) -> bool {
-        self.held(side).is_none() && self.work[side.index()].is_none()
+        self.held(side).is_none() && self.work[side.index()].is_none() && self.haul.is_none()
     }
 
     /// `true` si un geste en cours ou à venir vise `item`.
     #[must_use]
     pub fn wants(&self, item: u64) -> bool {
         let aims = |act: &Act| act.takes(item);
-        self.orders.iter().any(|o| aims(&o.act)) || self.work.iter().flatten().any(|w| aims(&w.act))
+        self.haul.is_some_and(|h| h.item == item)
+            || self.orders.iter().any(|o| aims(&o.act))
+            || self.work.iter().flatten().any(|w| aims(&w.act))
     }
 
     /// Renonce à prendre `item`.
     pub fn give_up(&mut self, item: u64) {
         let aims = |act: &Act| act.takes(item);
         self.orders.retain(|o| !aims(&o.act));
+        self.haul
+            .take_if(|h| h.item == item && h.stage == Stage::Reach);
         for work in &mut self.work {
             work.take_if(|w| aims(&w.act));
         }
@@ -377,7 +409,11 @@ impl Hands {
     /// Rien à faire ni à tenir.
     #[must_use]
     pub fn at_rest(&self) -> bool {
-        self.orders.is_empty() && idle(&self.work) && self.right.is_none() && self.left.is_none()
+        self.orders.is_empty()
+            && idle(&self.work)
+            && self.right.is_none()
+            && self.left.is_none()
+            && self.haul.is_none()
     }
 }
 

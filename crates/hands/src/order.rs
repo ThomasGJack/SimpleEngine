@@ -53,6 +53,15 @@ pub fn request(world: &mut World, who: EntityId, order: Order) -> Result<Value, 
         Act::Take { item, .. } => {
             object(world, *item)?;
         }
+        Act::Lift { item, with, .. } => {
+            object(world, *item)?;
+            if let Some(with) = with {
+                let other = object(world, *with)?;
+                if se_anim::hand_place(world, other, true).is_none() {
+                    return Err(format!("l'entité {with} n'a pas de mains pour aider"));
+                }
+            }
+        }
         Act::Push {
             item,
             force,
@@ -150,8 +159,12 @@ pub fn state(world: &mut World, who: EntityId) -> Result<Value, String> {
         .and_then(|e| e.list.iter().rev().find(|e| e.who == who.0))
         .filter(|e| e.what == What::Failed)
         .map(|e| e.detail.clone());
+    let carried = hands.haul.map(|h| {
+        json!({ "item": h.item, "way": h.way, "stage": h.stage, "mass": round(h.mass), "with": h.with })
+    });
     Ok(json!({
         "id": who.0,
+        "carries": carried,
         "right": one(Side::Right),
         "left": one(Side::Left),
         "waiting": hands.orders.len(),

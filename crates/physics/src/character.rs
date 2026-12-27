@@ -333,7 +333,7 @@ impl CharacterConfig {
         }
         if self.motion == CharacterMotion::Realistic {
             let speed = s.moving.length();
-            let heading = input.facing.unwrap_or_else(|| {
+            let heading = input.facing.filter(|_| !input.strafes).unwrap_or_else(|| {
                 let up = if self.view == CharacterView::TopDown
                     && target.z == 0.0
                     && s.moving.z == 0.0
@@ -514,6 +514,10 @@ pub struct CharacterInput {
     /// Direction du corps pendant ce pas (réaliste) ; absente, celle de sa vitesse.
     #[serde(skip)]
     pub facing: Option<Vec3>,
+    /// Garde `facing` en marchant, de côté ou à reculons : il porte quelque chose à deux, ou il
+    /// tire.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub strafes: bool,
     /// Vitesse de l'air autour de lui (m/s), écrite par le moteur à chaque pas.
     #[serde(skip)]
     pub air: Vec3,

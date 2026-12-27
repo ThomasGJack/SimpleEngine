@@ -155,7 +155,8 @@ impl ServerWalker for ServerCharacters {
             let around = (&physics, &zones, world.get_resource::<WindField>());
             for walk in moves.iter_mut() {
                 if let Some(burden) = world.get::<Burden>(walk.avatar) {
-                    walk.state.load = [burden.mass.max(0.0), burden.volume.max(0.0)];
+                    let all = burden.total();
+                    walk.state.load = [all.mass.max(0.0), all.volume.max(0.0)];
                 }
             }
             let walked =

@@ -60,6 +60,7 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
                 burden.weigh(&mut c.state);
             }
             if c.state.climb.is_none()
+                && c.input.facing.is_none()
                 && c.config.motion == CharacterMotion::Realistic
                 && c.input.wish != Vec3::ZERO
             {

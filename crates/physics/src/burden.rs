@@ -26,6 +26,13 @@ pub struct Burden {
     pub volume: f32,
     /// Distance devant la colonne vertébrale (m) ; négative : dans le dos ou sur l'épaule.
     pub ahead: f32,
+    /// Ce que tiennent ses mains, écrit par le moteur : masse, volume, distance devant.
+    #[serde(skip_serializing_if = "unheld")]
+    pub held: [f32; 3],
+}
+
+fn unheld(held: &[f32; 3]) -> bool {
+    *held == [0.0; 3]
 }
 
 impl Burden {
@@ -36,8 +43,9 @@ impl Burden {
     /// gravité d'un corps de `mass` kg et `height` m : le moment du buste équilibre la charge.
     #[must_use]
     pub fn lean(&self, mass: f32, height: f32) -> f32 {
-        let arm = -self.ahead * self.mass;
-        let trunk = (TRUNK.0 * mass + self.mass) * TRUNK.1 * height;
+        let all = self.total();
+        let arm = -all.ahead * all.mass;
+        let trunk = (TRUNK.0 * mass + all.mass) * TRUNK.1 * height;
         (arm / trunk.max(1e-3))
             .clamp(-1.0, 1.0)
             .asin()
@@ -47,8 +55,25 @@ impl Burden {
 
     /// Fait peser la charge sur un personnage.
     pub fn weigh(&self, state: &mut CharacterState) {
-        state.load = self.mass.max(0.0);
-        state.load_volume = self.volume.max(0.0);
+        let all = self.total();
+        state.load = all.mass.max(0.0);
+        state.load_volume = all.volume.max(0.0);
+    }
+
+    /// Ce qu'il porte sur lui et ce que tiennent ses mains, en une seule charge.
+    #[must_use]
+    pub fn total(&self) -> Self {
+        let [mass, volume, ahead] = self.held;
+        let own = Self {
+            held: [0.0; 3],
+            ..*self
+        };
+        own.with(Self {
+            mass,
+            volume,
+            ahead,
+            held: [0.0; 3],
+        })
     }
 
     /// Ajoute une autre charge.
@@ -63,6 +88,7 @@ impl Burden {
             } else {
                 0.0
             },
+            held: self.held,
         }
     }
 }
@@ -99,6 +125,7 @@ mod tests {
             mass: 20.0,
             volume: 40.0,
             ahead: -0.2,
+            ..Burden::default()
         };
         let held = Burden {
             ahead: 0.35,
