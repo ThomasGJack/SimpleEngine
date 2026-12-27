@@ -22,6 +22,7 @@ mod data_services;
 mod dialogue;
 mod economy;
 mod error;
+mod evacuation;
 mod events;
 mod inventory;
 mod life;
@@ -50,6 +51,7 @@ pub use economy::{
     exchange, holders, note_created, note_destroyed, reward_coins,
 };
 pub use error::{GameResult, GameplayError};
+pub use evacuation::CROWD_MODEL;
 pub use events::{EVENT_CAPACITY, GameEvent, GameEvents};
 pub use inventory::{INVENTORY_HINT, Inventory, ItemStack, give, take, transfer};
 pub use life::{

@@ -54,7 +54,14 @@ impl MaterialUniform {
         let [n0, n1] = place(maps.normal);
         let [s0, s1] = place(maps.surface);
         let [e0, e1] = place(maps.emissive);
-        let textured = f32::from(u8::from(m.base_color_texture.is_some()));
+        // Vitre, pneu, cuir : ni rouille ni peinture qui lâche, seulement de la saleté. Le shader
+        // lit alors −1 (sans image) ou 2 (avec) au lieu de 0 ou 1.
+        let textured = match (m.base_color_texture.is_some(), only_soils(m)) {
+            (false, false) => 0.0,
+            (true, false) => 1.0,
+            (false, true) => -1.0,
+            (true, true) => 2.0,
+        };
         Self {
             base_color: m.base_color,
             emissive: [
@@ -99,6 +106,39 @@ impl MaterialUniform {
             places: [c0, c1, n0, n1, s0, s1, e0, e1],
         }
     }
+}
+
+/// Matières qui se salissent sans s'user comme la tôle ou le bois d'un objet, reconnues à leur
+/// transparence ou à leur nom dans le modèle.
+fn only_soils(m: &MaterialData) -> bool {
+    const WORDS: [&str; 22] = [
+        "vitre",
+        "verre",
+        "glass",
+        "pare-brise",
+        "window",
+        "phare",
+        "headlight",
+        "lampe",
+        "pneu",
+        "tyre",
+        "tire",
+        "rubber",
+        "caoutchouc",
+        "gomme",
+        "plasti",
+        "cuir",
+        "leather",
+        "tissu",
+        "fabric",
+        "moquette",
+        "interior",
+        "interieur",
+    ];
+    let name = m.name.to_lowercase();
+    m.maps.transmission > 0.0
+        || matches!(m.maps.alpha, AlphaMode::Blend)
+        || WORDS.iter().any(|w| name.contains(w))
 }
 
 #[repr(C)]
@@ -218,6 +258,9 @@ pub(super) struct GpuModel {
     pub(super) living: bool,
     /// Carré de décor lointain fusionné (HLOD).
     pub(super) merged: bool,
+    /// Oiseau ou poisson d'une nuée (phase 199) : dessiné même plus petit qu'un pixel ou deux,
+    /// car c'est l'ensemble qui se voit.
+    pub(super) swarm: bool,
     pub(super) origin: String,
     /// Change quand la géométrie change sous le même numéro (phase 119) : les ombres gardées
     /// en cache sont alors redessinées.
@@ -841,6 +884,7 @@ impl RaySurfaces {
                 roughness: average.map_or(m.roughness, |a| a.roughness),
                 emissive: average.map_or(m.emissive, |a| a.emissive),
                 nature: maps.nature,
+                only_soils: only_soils(m),
                 texture: m
                     .base_color_texture
                     .map(|i| self.uses.slot(i, MapRole::Color)),
@@ -1360,6 +1404,7 @@ impl Renderer3d {
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
             merged: merged.is_some(),
+            swarm: crate::three::flocking::is_swarm(&model.origin),
             origin: if normal {
                 model.origin.clone()
             } else {

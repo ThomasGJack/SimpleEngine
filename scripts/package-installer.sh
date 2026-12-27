@@ -34,6 +34,13 @@ if [ -d target/android-runtime ]; then
 else
   echo "attention : target/android-runtime absent, installeur sans build Android" >&2
 fi
+# Moteur pour navigateur (phase 214), fabriqué avant par « scripts/moteur-navigateur.sh ». Sans lui,
+# l'éditeur installé ne publie pas de jeu.
+if [ -d target/moteur-navigateur ]; then
+  cp -r target/moteur-navigateur "$stage/bin/runtime/navigateur"
+else
+  echo "attention : target/moteur-navigateur absent, installeur sans le bouton « Publier »" >&2
+fi
 cp -r assets examples "$stage/"
 cp -r tools/blender "$stage/tools/blender"
 cp LICENSE EXCEPTION-JEUX.md TRADEMARK.md README.md CHANGELOG.md demo.seproj "$stage/"

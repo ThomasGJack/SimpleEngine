@@ -34,6 +34,8 @@
 //! [`resource`], [`schedule`], [`system`], [`world`]… et les dérivations (`Component`,
 //! `Resource`…) viennent d'ici, jamais du crate d'origine (`src/door.rs`).
 //!
+//! Phase 206 : usure ([`Wear`], [`WearSettings`]).
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 // Les dérivations écrivent `::se_ecs::…`, y compris dans ce crate.
@@ -47,6 +49,7 @@ mod color_text;
 mod components;
 mod components2d;
 mod components3d;
+mod creature;
 mod crowd;
 mod door;
 mod ecs_error;
@@ -87,6 +90,7 @@ mod trial;
 mod ui_label;
 mod ui_world;
 mod unknown;
+mod wear;
 mod wind;
 
 pub use aim_target::AimTarget;
@@ -109,6 +113,7 @@ pub use components3d::{
     Animator, Camera3d, DirectionalLight, FINE_FROM, LOCAL_STEP, Model3d, MoveLock, Transform3d,
     join_position, local_origin, look_rotation, split_position,
 };
+pub use creature::{CreaturePose, CreatureTrail, ShownTick, follow_creature_poses};
 pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
@@ -187,8 +192,8 @@ pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;
 pub use sea::{Sea, SeaMoment, SeaState, SeaTrain};
 pub use seasons::{
-    BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
-    Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
+    Breed, BurningCell, Climate, Cohort, Flock, Herd, HerdMember, IceCover, PlantLife, PlantView,
+    PlantZone, Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
@@ -197,4 +202,8 @@ pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use trial::PhysicsTrial;
 pub use ui_label::{LabelAnchor, UiLabel};
 pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};
+pub use wear::{
+    MAX_SCRATCHES, Scratch, Tarnish, WEAR_CELLS, WEAR_FACE, WEAR_SIDE, Wear, WearMap, WearPlace,
+    WearSettings,
+};
 pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

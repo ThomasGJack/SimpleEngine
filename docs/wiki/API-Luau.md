@@ -16,6 +16,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (10)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
+- [creature](#creature) : Créatures qui marchent : ordres, bousculades, état (3)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
@@ -62,11 +63,12 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [police](#police) : Police (4)
 - [medic](#medic) : Médecins (2)
 - [life](#life) : Simulation de vie (10)
-- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
+- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (15)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
-- [animals](#animals) : Troupeaux et animaux sauvages (4)
+- [animals](#animals) : Troupeaux et animaux sauvages (6)
+- [face](#face) : Visages : émotions, paroles et muscles (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
 - [dungeon](#dungeon) : Donjons (3)
@@ -1116,6 +1118,40 @@ function on_tick(self: EntityId, dt: number)
         log.info("force au sol", m.ground_force, "N")
     end
 end
+```
+
+## creature
+
+Créatures qui marchent : ordres, bousculades, état.
+
+### creature.walk
+
+`creature.walk(args: {entity: EntityId, speed: number?, aside: number?, turn: number?, goal: {number}?, follow: EntityId?, stop: number?}): boolean`
+
+Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.walk({ entity = id, goal = { 10, 0, -5 } }) end
+```
+
+### creature.push
+
+`creature.push(args: {entity: EntityId, velocity: {number}}): boolean`
+
+Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.push({ entity = id, velocity = { 0.8, 0, 0 } }) end
+```
+
+### creature.state
+
+`creature.state(entity: EntityId): {stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?}`
+
+État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.
+
+```lua
+for _, id in world.query("CreatureBody") do log.info(creature.state(id).stance) end
 ```
 
 ## gas
@@ -4845,6 +4881,76 @@ Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument :
 crowd.style({ keep_side = -1 }) -- on se croise par la gauche
 ```
 
+### crowd.venue
+
+`crowd.venue(args: {kind: string?, x: number?, z: number?, width: number?, depth: number?, rows: number?, exits: number?, exit_width: number?}?): {kind: string, exits: {EntityId}, blocks: number, min: {number}, max: {number}}`
+
+Construit un lieu à remplir : une salle fermée (`room`) ou un stade avec ses gradins (`stadium`), sol, murs et sorties compris. Ensuite : crowd.fill, puis crowd.alarm. Arguments : kind = « room » (défaut) ou « stadium » ; x = centre X ; z = centre Z ; width = largeur de la salle, ou du terrain du stade (m, défaut 25 ou 40) ; depth = profondeur (m, défaut 25 ou 24) ; rows = rangées de gradins (stade, défaut 10) ; exits = sorties, réparties sur les côtés (défaut 4) ; exit_width = largeur d'une sortie (m, défaut 1,2).
+
+```lua
+local salle = crowd.venue({ kind = "room", width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm()
+```
+
+### crowd.exit
+
+`crowd.exit(args: {exit: EntityId?, x: number?, y: number?, z: number?, yaw: number?, width: number?, state: string?, main: boolean?, rally: {any}?}?): {exit: EntityId, width: number, state: string, main: boolean}`
+
+Pose une sortie au milieu d'une ouverture, ou change une sortie : largeur, ouverte, fermée (tout le monde le sait) ou bloquée (on le découvre en arrivant devant). Arguments : exit = ID d'une sortie à changer ; x = position X du milieu de l'ouverture ; y = hauteur du sol ; z = position Z ; yaw = degrés ; 0 : le passage s'étend le long de X ; width = largeur du passage (m) ; state = « open », « closed » ou « blocked » ; main = connue de tous (l'entrée principale) ; rally = [x, y, z] où vont les gens une fois dehors.
+
+```lua
+local porte = crowd.exit({ x = 6, z = 0, yaw = 90, width = 1.6 }).exit
+crowd.exit({ exit = porte, state = "blocked" }) -- on le découvre en arrivant devant
+```
+
+### crowd.fill
+
+`crowd.fill(args: {count: number?, min: {any}?, max: {any}?, guides: number?, seed: number?}?): {people: number, asked: number, guides: number, tiers: boolean, first: EntityId?, last: EntityId?}`
+
+Remplit un lieu de gens qui prennent de la place, se touchent et se poussent. Sans zone : entre les sorties, les gradins d'abord. Chacun connaît une sortie, le plus souvent la plus proche. Arguments : count = nombre de personnes (défaut 500, au plus 5000) ; min = [x, z] un coin de la zone ; max = [x, z] l'autre coin ; guides = guides en orange : ils montrent la bonne sortie (défaut 0) ; seed = tirage (défaut 1).
+
+```lua
+crowd.venue({ width = 12, depth = 12, exits = 2 })
+local foule = crowd.fill({ count = 40, guides = 1 })
+log.info("installés", foule.people)
+```
+
+### crowd.alarm
+
+`crowd.alarm(args: {active: boolean?, hurry: number?, reaction: number?}?): {alarm: EntityId, active: boolean, people: number}`
+
+Déclenche l'alarme : chacun réagit, choisit une sortie et y va. Rien d'autre à régler. `active = false` l'arrête. Arguments : active = défaut vrai ; hurry = empressement : 0 calme, 0,3 pressé (défaut), 1 panique ; reaction = temps de réaction moyen (s, défaut 4).
+
+```lua
+crowd.venue({ width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm({ hurry = 0.3 }) -- 0 calme, 1 panique
+```
+
+### crowd.evacuation
+
+`crowd.evacuation(args: {[string]: any}?): {active: boolean, elapsed_s: number, people: number, inside: number, out: number, half_s: number?, most_s: number?, total_s: number?, falls: number, hurt: number, exits: {{exit: EntityId, width: number, state: string, out: number}}, densest: {[string]: any}?, hardest: {[string]: any}?, dense_m2: number, risky_m2: number, harmful_m2: number, note: string}`
+
+Où en est l'évacuation : temps écoulé, gens dehors, temps de sortie de la moitié, de 95 % et de tous, débit de chaque sortie, chutes, blessés, endroit le plus serré. Repère de jeu, pas une étude de sécurité.
+
+```lua
+local bilan = crowd.evacuation()
+if bilan.total_s then log.info("tout le monde est dehors en", bilan.total_s, "secondes") end
+```
+
+### crowd.map
+
+`crowd.map(args: {level: string?, limit: number?}?): {cells: {{position: Vec3, density: number, pressure: number, peak_density: number, peak_pressure: number, level: string}}, total: number, note: string}`
+
+Carte de la foule, mètre carré par mètre carré : densité et pression, maintenant et au pire, des plus dangereux aux moins serrés. Arguments : level = niveau minimal : « dense » (défaut), « risky », « harmful » ou « free » ; limit = cases au plus (défaut 100).
+
+```lua
+for _, case in crowd.map({ level = "risky", limit = 10 }).cells do
+    log.info("dangereux", case.position[1], case.position[3], case.peak_density)
+end
+```
+
 ## lives
 
 Vies des habitants : logement, travail, souvenirs, rumeurs, alertes.
@@ -5237,9 +5343,9 @@ animals.add({ species = "deer", count = 12 })
 
 ### animals.state
 
-`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
+`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
 
-État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
 
 ```lua
 animals.add({ species = "sheep", count = 20 })
@@ -5269,6 +5375,73 @@ Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
 for _, espece in animals.species().species do
     log.info(espece.name, espece.label)
 end
+```
+
+### animals.scene
+
+`animals.scene(args: {phrase: string, x: number?, y: number?, z: number?, hunted: boolean?, seed: number?}): {groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}}`
+
+Crée des animaux depuis une phrase : espèces, nombres, humeur (craintifs, apprivoisés), lieu (à l'orée du bois, au bord de l'eau), espèce inventée par sa taille, sa masse, ses pattes et sa couleur. Ex. « un troupeau de cerfs à l'orée du bois », « une nuée de 2000 étourneaux », « des gloutons rouges de 2 m et 300 kg à six pattes ». Un troupeau broute, écoute et s'enfuit sans autre réglage. Rend aussi les mesures. Arguments : phrase = les animaux voulus, en français ou en anglais ; x = centre X ; y = hauteur (défaut : le sol, le ciel ou l'eau selon l'espèce) ; z = centre Z ; hunted = un rapace ou un gros poisson attaque les nuées et les bancs (défaut non) ; seed = graine.
+
+```lua
+local scene = animals.scene({ phrase = "douze moutons au bord de l'eau" })
+log.info(scene.groups[1].label, scene.groups[1].count)
+```
+
+### animals.check
+
+`animals.check(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number}`
+
+Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiées : Froude du passage au trot et au galop, glissement des pieds posés ; pour une nuée, voisins suivis, distance au plus proche, vitesse, collisions. Prend une ou deux secondes. Arguments : entity = ID d'un groupe ou d'une nuée (défaut : tous).
+
+```lua
+local cerfs = animals.add({ species = "deer", count = 12 })
+local essai = animals.check({ entity = cerfs.entity })
+log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
+```
+
+## face
+
+Visages : émotions, paroles et muscles.
+
+### face.say
+
+`face.say(id: EntityId, text: string, emotion: string?, lang: string?): number`
+
+Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+
+```lua
+local seconds = face.say(self, "Je n'aurais jamais dû partir.", "avec colère puis regrette")
+```
+
+### face.feel
+
+`face.feel(id: EntityId, emotions: string, seconds: number?)`
+
+Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+
+```lua
+face.feel(self, "surprise puis joie", 5)
+```
+
+### face.calm
+
+`face.calm(id: EntityId)`
+
+Laisse retomber toutes les émotions d'un personnage.
+
+```lua
+face.calm(self)
+```
+
+### face.set
+
+`face.set(id: EntityId, muscles: {[string]: number})`
+
+Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+
+```lua
+face.set(self, { sourire_g = 0.6 })
 ```
 
 ## mmo
@@ -5609,9 +5782,9 @@ log.info(demande.prompt)
 
 ### npc.say
 
-`npc.say(args: {npc: EntityId, text: string}): {npc: EntityId, said: string}`
+`npc.say(args: {npc: EntityId, text: string, emotion: string?}): {npc: EntityId, said: string, seconds: number?}`
 
-Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique.
+Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
 
 ```lua
 npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })

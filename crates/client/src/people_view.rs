@@ -434,7 +434,8 @@ impl PeopleSystem {
                 let send = jobs.send.clone();
                 let (heads, hairdo, style) = (self.heads.clone(), hairdo.clone(), *style);
                 let job = id.clone();
-                std::thread::spawn(move || {
+                // Sans fil libre, la coiffure reste « en pousse » : la finesse déjà prête est montrée.
+                let _ = se_core::beside::spawn("coiffure", move || {
                     let hair = grow(&heads, &hairdo, &style, tier);
                     let _ = send.send((job, hair));
                 });

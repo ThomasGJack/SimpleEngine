@@ -14,7 +14,7 @@
 mod memory;
 mod services;
 mod system;
-mod town;
+pub(crate) mod town;
 
 pub use memory::{
     Fact, Happening, Known, LifeMemory, Reported, Sighting, Via, conversation, recollections,

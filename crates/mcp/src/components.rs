@@ -69,6 +69,14 @@ const USUAL: &[(&str, &str)] = &[
         "Volume invisible : on_enter et on_exit dans le script.",
     ),
     ("Health", "Points de vie."),
+    (
+        "Wear",
+        "Rouille, poussière, boue et rayures de l'objet ; pour le vieillir, le rayer ou le nettoyer : wear_age, wear_scratch, wear_clean.",
+    ),
+    (
+        "WearSettings",
+        "Usure de toute la scène : active ou non, vitesse, air du lieu, effets sur le jeu.",
+    ),
     ("UiLabel", "Texte affiché à l'écran."),
     (
         "CinePlayback",
@@ -199,6 +207,18 @@ pub fn starting_value(name: &str) -> Value {
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
         "Creature" => json!({"kind": "loup", "health": 50}),
+        "CreatureBody" => json!({"plan": {
+        "version": 1, "name": "chien", "mass": 28, "body": [0.24, 0.3, 0.75],
+        "legs": [
+            {"hip": [-0.1, -0.05, -0.28], "foot": [-0.1, -0.47, -0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03, "bend": "back"},
+            {"hip": [0.1, -0.05, -0.28], "foot": [0.1, -0.47, -0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03, "bend": "back"},
+            {"hip": [-0.1, -0.05, 0.28], "foot": [-0.1, -0.47, 0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03},
+            {"hip": [0.1, -0.05, 0.28], "foot": [0.1, -0.47, 0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03}
+        ]}}),
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Electric" => json!({"device": {"lamp": {"volts": 230, "watts": 10}}}),
@@ -213,6 +233,7 @@ pub fn starting_value(name: &str) -> Value {
         "Planting" => {
             json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
         }
+        "Flock" => json!({"species": "starling", "count": 1200, "radius": 90}),
         "Herd" => json!({"species": "deer", "ages": [2, 3, 3, 2, 1], "home": [0, 0]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),

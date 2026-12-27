@@ -314,6 +314,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::WildfireView>("WildfireView");
         let _ = registry.register::<crate::Herd>("Herd");
         let _ = registry.register::<crate::HerdMember>("HerdMember");
+        let _ = registry.register::<crate::Flock>("Flock");
         let _ = registry.register::<crate::IceCover>("IceCover");
         let _ = registry.register::<crate::Water>("Water");
         let _ = registry.register::<crate::Sea>("Sea");
@@ -352,6 +353,11 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Power>("Power");
         let _ = registry.register::<crate::Shock>("Shock");
         let _ = registry.register::<crate::Bolt>("Bolt");
+        // Phase 206 : usure.
+        let _ = registry.register::<crate::Wear>("Wear");
+        let _ = registry.register::<crate::WearSettings>("WearSettings");
+        // Phase 177 : pose des créatures qui marchent.
+        let _ = registry.register::<crate::CreaturePose>("CreaturePose");
         // Phase 209 : engrenages, treuils, vérins et moteurs.
         let _ = registry.register::<crate::MachinePart>("MachinePart");
         registry.link_entities("MachinePart", machine_links);

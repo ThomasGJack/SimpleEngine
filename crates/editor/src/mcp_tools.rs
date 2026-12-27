@@ -924,6 +924,7 @@ fn folder(args: &Map<String, Value>, default: &Path) -> Result<PathBuf, String> 
 fn plays_to_measure(request: &McpRequest) -> bool {
     match request.tool.as_str() {
         "audio_record" | "brain_record_demo" | "check_flashes" => true,
+        "crowd_evacuate" => request.args.get("seconds").and_then(Value::as_u64) != Some(0),
         "perf_baseline" | "perf_check" | "replay_record" | "session_record" => {
             request.args.get("ticks").is_some_and(|t| !t.is_null())
         }
@@ -1615,6 +1616,29 @@ impl EditorState {
             "run" | "step" | "press_action" | "touch_play" | "record_video" | "race_control"
         ) {
             self.remember_scene();
+        }
+        let mut request = request;
+        if self.mode() == PlayMode::Edit
+            && request.tool == "crowd_evacuate"
+            && request
+                .args
+                .get("seconds")
+                .is_none_or(|s| s.is_null() || s.as_u64().is_some_and(|s| (1..=900).contains(&s)))
+        {
+            // Le lieu et les gens posés restent (et s'annulent) ; seul l'essai est défait.
+            let mut stage = request.args.clone();
+            stage.insert("seconds".to_owned(), json!(0));
+            let (stage, mut placed) = McpRequest::new(
+                request.client.clone(),
+                "crowd_evacuate",
+                Value::Object(stage),
+            );
+            self.dispatch_tool(stage);
+            if let Ok(Err(why)) = placed.try_recv() {
+                let _ = request.reply.send(Err(why));
+                return None;
+            }
+            request.args.remove("refill");
         }
         if self.mode() == PlayMode::Edit && plays_to_measure(&request) {
             // Une mesure fait avancer le jeu : la scène éditée revient juste après.

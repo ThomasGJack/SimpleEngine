@@ -10,7 +10,6 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -21,6 +20,8 @@ use se_ecs::world::World;
 use se_script_api::creator::{PlayerData, load_save, write_save};
 use se_ui::{FlowEvent, ScreenDoc, UiFlow, UiValue};
 use serde_json::{Value, json};
+
+use se_core::beside;
 
 /// Écran de l'accord.
 pub const CONSENT_SCREEN: &str = "creator.consent";
@@ -62,7 +63,7 @@ pub struct PlayerScreens {
     typing: Option<String>,
     /// Partie à effacer, en attente de confirmation.
     deleting: Option<String>,
-    job: Option<JoinHandle<Result<Done, String>>>,
+    job: Option<beside::Job<Result<Done, String>>>,
     /// La question du premier lancement a été posée (sans fenêtre).
     asked: bool,
 }
@@ -227,7 +228,7 @@ impl PlayerScreens {
         events: &[FlowEvent],
     ) -> Vec<String> {
         let mut out = Vec::new();
-        if self.job.as_ref().is_some_and(JoinHandle::is_finished)
+        if self.job.as_ref().is_some_and(beside::Job::is_finished)
             && let Some(job) = self.job.take()
         {
             self.finish_job(job);
@@ -519,15 +520,13 @@ impl PlayerScreens {
         let store = saves(world)?;
         let api = self.api.clone();
         self.status = "En cours…".to_owned();
-        self.job = Some(
-            std::thread::Builder::new()
-                .name("parties en ligne".into())
-                .spawn(move || work(&store, api.as_ref()).map_err(|e| e.to_string()))?,
-        );
+        self.job = Some(beside::spawn("parties en ligne", move || {
+            work(&store, api.as_ref()).map_err(|e| e.to_string())
+        })?);
         Ok(())
     }
 
-    fn finish_job(&mut self, job: JoinHandle<Result<Done, String>>) {
+    fn finish_job(&mut self, job: beside::Job<Result<Done, String>>) {
         match job.join() {
             Ok(Ok(done)) => {
                 self.status = done.status;

@@ -7,7 +7,6 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::Instant;
 
 use glam::Vec3;
@@ -307,7 +306,7 @@ impl Extent {
 
 enum State {
     Idle(Box<Bulk>),
-    Busy(JoinHandle<Done>),
+    Busy(se_core::beside::Job<Done>),
 }
 
 struct Work {
@@ -851,10 +850,7 @@ fn launch(
         };
         Done { bulk, result }
     };
-    match std::thread::Builder::new()
-        .name("liquide".to_owned())
-        .spawn(job)
-    {
+    match se_core::beside::spawn("liquide", job) {
         Ok(handle) => Some(State::Busy(handle)),
         Err(e) => {
             tracing::error!("aucun fil pour l'écoulement ({e}) : il attend");
