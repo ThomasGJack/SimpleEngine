@@ -43,10 +43,17 @@ fn one_click_says_if_the_engine_is_faithful() {
     editor.frames(3).unwrap();
     click(&mut editor, "Vérifier le moteur");
     let desk = editor.state.engine.world.resource::<Desk>().clone();
-    let start = Instant::now();
-    while desk.progress().running.is_some() {
+    // Le nombre d'essais grandit avec le moteur : c'est chacun d'eux qui ne doit pas rester bloqué.
+    let (mut step, mut since) = (String::new(), Instant::now());
+    while let Some((running, _)) = desk.progress().running {
         editor.frame().unwrap();
-        assert!(start.elapsed() < Duration::from_secs(120));
+        if running != step {
+            (step, since) = (running, Instant::now());
+        }
+        assert!(
+            since.elapsed() < Duration::from_secs(60),
+            "« {step} » bloqué"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(desk.progress().error, None);

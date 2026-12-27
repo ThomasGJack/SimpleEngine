@@ -378,7 +378,7 @@
               },
               {
                 "type": "text",
-                "text": "Essaie chaque réglage sur ce PC et garde la plus belle image qui tient la limite d'images choisie. Environ une minute et demie.",
+                "text": "Essaie chaque réglage sur ce PC et garde le plus beau qui tient la limite d'images (1 min 30).",
                 "size": 14,
                 "color": "text_muted",
                 "wrap": true,

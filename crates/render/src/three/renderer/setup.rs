@@ -611,6 +611,7 @@ impl Renderer3d {
             reference_hold: false,
             reference_error: None,
             path_covers: false,
+            unseen: None,
             early_submitted: false,
             massive,
             maille,

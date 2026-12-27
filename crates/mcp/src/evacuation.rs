@@ -413,7 +413,7 @@ impl ToolContext<'_> {
         self.service(client, "crowd_alarm", Value::Object(alarm))?;
         let mut film: Vec<RgbaImage> = Vec::new();
         let (mut every, mut ticks) = (10u64, 0u64);
-        let started = std::time::Instant::now();
+        let mut started = std::time::Instant::now();
         let mut cut = false;
         while ticks <= seconds * 20 {
             if started.elapsed().as_secs() >= MAX_COMPUTE_S {
@@ -432,6 +432,11 @@ impl ToolContext<'_> {
                 }
                 if ticks.is_multiple_of(every) {
                     film.push(self.crowd_frame(area, real)?);
+                    if ticks == 0 {
+                        // La première image en 3D attend la carte graphique, qui prépare ses
+                        // programmes : jusqu'à une minute la première fois sur un ordinateur.
+                        started = std::time::Instant::now();
+                    }
                 }
             }
             self.engine.run_ticks(1);

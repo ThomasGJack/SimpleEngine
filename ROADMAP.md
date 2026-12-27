@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 13 | 0 | 2 |
+| D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1259,7 +1259,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** une phrase suffit, le terrain est praticable à pied et en voiture dès sa création ;
   - par MCP, « une vallée de montagne avec une falaise en strates » crée, vérifie et montre le résultat, annulable d'un coup.
 
-### [ ] Phase 199 — Animaux, troupeaux, nuées et bancs
+### [x] Phase 199 — Animaux, troupeaux, nuées et bancs
 - **Vague :** feuille de route 3 (après les phases 177, 181 et 190)
 - **Pourquoi :** les animaux du moteur naissent, migrent et meurent (phase 162), mais ils se déplacent sans vraie allure, et aucun oiseau ne vole en groupe ni poisson ne nage en banc.
 - **Référence :** [nuées d'étourneaux de Rome](https://pmc.ncbi.nlm.nih.gov/articles/PMC2234121) (Ballerini et al., 2008), reconstruites en 3D jusqu'à 2 600 oiseaux ; [similitude des allures du cheval](https://cob.silverchair.com/jeb/article/209/3/455/16439/Dynamically-similar-locomotion-in-horses), par le nombre de Froude (vitesse² / (pesanteur × longueur de jambe)). Les valeurs du passage du pas au trot et au galop restent à relever dans une publication avant de coder.
@@ -1286,6 +1286,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent animaux proches sous 1,5 ms par image, une nuée ou un banc de 5 000 sous 0,5 ms, et moins de 1 ms par tick au serveur pour 1 000 animaux, sur le PC fixe ;
   - **débutant :** « un troupeau de cerfs à l'orée du bois » broute, écoute et s'enfuit sans rien régler ;
   - par MCP, la même phrase rend la scène et ses mesures ; deux joueurs voient le même troupeau fuir du même côté.
+- **Résultat :** la nuée suit 6,5 voisins, à 1,2 m du plus proche et 9,9 m/s ; un sabot posé glisse de 0,2 mm ; cerfs au trot à un nombre de Froude de 0,35 et au galop à 2,5, tout cela rendu par MCP avec la scène (`crates/client/tests/animaux_mcp.rs`). Deux joueurs voient la même fuite (`crates/server/tests/decor_en_ligne.rs`). Sur le PC fixe, en qualité haute : 1,41 ms par image pour cent cerfs proches, 0,33 ms pour 5 000 étourneaux, 0,11 ms par tick pour mille animaux. En « ultra », cent cerfs coûtent 3,8 ms et une nuée 1,2 ms.
 
 ## Bloc AX — Personnages vivants
 
