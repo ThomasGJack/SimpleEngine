@@ -232,7 +232,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
-            hints: ToolHints::OVERWRITE,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "sea_check",

@@ -1228,6 +1228,12 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Profileur",
         mcp: tools(&["export_profile"]),
     },
+    // Atelier : avions et navires (phase 208)
+    EditorAction {
+        label: "Face aux essais réels",
+        place: "Atelier des véhicules",
+        mcp: tools(&["vehicle_compare"]),
+    },
     // Panneau Testeur (phase 217)
     EditorAction {
         label: "Tester mon jeu",
