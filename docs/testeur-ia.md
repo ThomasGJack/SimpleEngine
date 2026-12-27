@@ -34,11 +34,22 @@ cargo test --release -p editor --test testeur neuf_zones_sur_dix -- --ignored --
 | Essai | Ce qu'il vérifie | Durée au plus |
 |---|---|---|
 | `vingt_defauts` | 16 défauts sur 20 dans trois jeux, moins de trois fausses alertes par jeu, défauts reproduits, au moins 10 fois la vitesse réelle | 10 min par jeu |
-| `jeux_intacts` | Moins de trois fausses alertes sur les exemples du moteur, sans défaut caché | 10 min par jeu |
+| `jeux_intacts` | Moins de trois fausses alertes sur cinq jeux du moteur, sans défaut caché | 10 min par jeu |
 | `neuf_zones_sur_dix` | 90 % des zones qu'un joueur peut atteindre, calculées à part | selon `SE_SECONDES` |
 
-`SE_SECONDES` change la durée de recherche par jeu (600 par défaut). Les essais courts font partie de la suite habituelle : `cargo test -p editor --test testeur`.
+`SE_SECONDES` change la durée de recherche par jeu (600 par défaut), `SE_JEU` garde un seul jeu (`circuit`, `collecte-3d`…) pour les deux derniers essais. Les essais courts font partie de la suite habituelle : `cargo test -p editor --test testeur`.
 
 ## Résultats
 
-Dans un conteneur de 4 cœurs, sans optimisation, trois jeux à la fois : 19 défauts sur 20 en 75 à 150 secondes par jeu, aucune fausse alerte, 28 à 37 fois la vitesse réelle. Mesures sur le PC fixe : à faire.
+Dans un conteneur de 4 cœurs, sans optimisation :
+
+| Mesure | Résultat |
+|---|---|
+| Défauts cachés retrouvés | 18 ou 19 sur 20 selon les essais, en 75 à 150 secondes par jeu |
+| Fausses alertes | aucune sur les jeux piégés, aucune sur les cinq jeux intacts (1 à 4 minutes chacun) |
+| Zones visitées en moins de 4 minutes | jeu de plateforme 100 %, jeu 3D 98 %, circuit 76 % |
+| Vitesse | 12 à 47 fois la vitesse réelle, selon ce qui tourne à côté |
+
+Sur l'exemple « Survie », le testeur a trouvé un vrai défaut : recommencer ne remettait ni les arbres ni les buissons. Il est corrigé.
+
+Mesures sur le PC fixe : à faire.

@@ -60,6 +60,9 @@ pub fn shows(
         Kind::TooHard => died,
         // Vérifié en se débattant, après l'enregistrement.
         Kind::Stuck => {
+            if lens.bearings.restart.is_some() && Progress::read(game).lost() {
+                return Ok(false);
+            }
             record
                 || !free(game, lens, |game, held| {
                     game.play(held, None);

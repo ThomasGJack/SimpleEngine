@@ -336,20 +336,37 @@ fn vingt_defauts() {
 #[test]
 #[ignore = "dix minutes par jeu, en release : voir docs/testeur-ia.md"]
 fn jeux_intacts() {
-    for mut bench in [
-        Bench::new("plateforme-2d"),
-        Bench::new("collecte-3d"),
-        Bench::example("circuit"),
-        Bench::example("attrape-etoiles"),
-        Bench::example("survie"),
+    let mut unfair = Vec::new();
+    for id in [
+        "plateforme-2d",
+        "collecte-3d",
+        "circuit",
+        "attrape-etoiles",
+        "survie",
     ] {
-        let report = tested(&mut bench, search_time());
-        println!("{}", report.text());
-        assert!(
-            report.defects.len() < 3,
-            "{} reproches",
-            report.defects.len()
-        );
+        if !chosen(id) {
+            continue;
+        }
+        let report = tested(&mut open(id), search_time());
+        println!("{id}\n{}", report.text());
+        if report.defects.len() >= 3 {
+            unfair.push(format!("{id} : {} reproches", report.defects.len()));
+        }
+    }
+    assert!(unfair.is_empty(), "{unfair:?}");
+}
+
+/// `SE_JEU` limite un essai à un jeu.
+fn chosen(id: &str) -> bool {
+    std::env::var("SE_JEU").map_or(true, |only| only == id)
+}
+
+/// Un modèle de l'éditeur ou un exemple du moteur.
+fn open(id: &str) -> Bench {
+    if matches!(id, "plateforme-2d" | "collecte-3d") {
+        Bench::new(id)
+    } else {
+        Bench::example(id)
     }
 }
 
@@ -395,12 +412,12 @@ fn reachable(id: &str, size: f32) -> BTreeSet<[i32; 3]> {
 #[test]
 #[ignore = "jusqu'à une heure par jeu, en release : voir docs/testeur-ia.md"]
 fn neuf_zones_sur_dix() {
+    let mut missed = Vec::new();
     for id in ["plateforme-2d", "collecte-3d", "circuit"] {
-        let mut bench = if id == "circuit" {
-            Bench::example(id)
-        } else {
-            Bench::new(id)
-        };
+        if !chosen(id) {
+            continue;
+        }
+        let mut bench = open(id);
         let options = Options {
             budget: Duration::from_secs(search_time()),
             stop_when_quiet: false,
@@ -429,8 +446,11 @@ fn neuf_zones_sur_dix() {
             report.zone_size,
             report.speed()
         );
-        assert!(share >= 0.9, "{id} : {:.0} % des zones", share * 100.0);
+        if share < 0.9 {
+            missed.push(format!("{id} : {:.0} % des zones", share * 100.0));
+        }
     }
+    assert!(missed.is_empty(), "{missed:?}");
 }
 
 fn wait(bench: &mut Bench) -> Value {

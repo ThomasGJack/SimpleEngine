@@ -350,6 +350,10 @@ impl<'a> Explorer<'a> {
             return true;
         }
         let restart = self.lens.bearings.restart;
+        if restart.is_some() && progress.lost() {
+            // Perdu : seul le bouton « recommencer » répond, et c'est voulu.
+            return true;
+        }
         // La partie s'est arrêtée sur un changement d'état (« perdu, R pour recommencer »).
         let ended = restart.is_some() && since as f32 * self.lens.bearings.step < STALLED * 3.0;
         if ended {

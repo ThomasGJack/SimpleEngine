@@ -19,6 +19,8 @@ use crate::watch::Lens;
 
 /// Essais visant un objet avant de le dire hors d'atteinte.
 pub const TRIES: u32 = 40;
+/// Écart (m) en dessous duquel un objet a été presque atteint.
+const ALMOST: f32 = 0.5;
 
 fn suspect(
     kind: Kind,
@@ -111,6 +113,11 @@ pub fn impossible(lens: &Lens, notes: &Notes) -> Vec<Suspect> {
                 continue;
             };
             let nearest = tried.nearest.unwrap_or(f32::MAX);
+            // Presque touché : c'est peut-être seulement difficile, il faut plus d'essais.
+            let close = nearest > touch + 0.1 && nearest <= touch + ALMOST;
+            if close && tried.times < TRIES * 3 {
+                continue;
+            }
             let (what, cause) = if nearest <= touch + 0.1 {
                 (
                     format!(
@@ -149,7 +156,7 @@ pub fn impossible(lens: &Lens, notes: &Notes) -> Vec<Suspect> {
     out
 }
 
-/// Tout a servi, mais le compte n'y est pas ou la victoire ne vient jamais.
+/// Tout a servi, mais il manque des objets pour finir le compte, ou la victoire ne vient jamais.
 fn unfinished(notes: &Notes) -> Option<Suspect> {
     let full = notes.tallies.values().all(|b| b.done >= b.wanted);
     if !full {
@@ -159,7 +166,9 @@ fn unfinished(notes: &Notes) -> Option<Suspect> {
             .iter()
             .find(|(_, b)| b.done < b.wanted && b.done > 0)?;
         let solved = notes.things.values().filter(|t| t.changed).count();
-        if (solved as i64) < best.done.max(2) {
+        // Assez d'objets ont servi, même si ce n'est jamais dans la même partie : le compte est
+        // faisable, il est seulement long.
+        if (solved as i64) < best.done.max(2) || solved as i64 >= best.wanted {
             return None;
         }
         let mut found = suspect(

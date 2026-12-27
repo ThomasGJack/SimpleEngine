@@ -123,12 +123,16 @@ pub fn draw(report: &Report, scenery: &Scenery) -> Result<Vec<u8>, String> {
             continue;
         };
         let (hx, hy) = (half.x, if flat { half.y } else { half.z });
-        // Le ciel ou le grand sol cacherait tout le reste.
-        if thing.solid.is_none() && thing.script.is_none() || hx * hy * 4.0 > area * 0.5 {
+        if thing.solid.is_none() && thing.script.is_none() {
             continue;
         }
         let (x, y) = plane(thing.place.to_array());
         let (from, to) = (sheet.at(x - hx, y - hy), sheet.at(x + hx, y + hy));
+        if hx * hy * 4.0 > area * 0.5 {
+            // Le grand sol, en léger : on voit ce qui n'a pas été visité.
+            sheet.fill(from, to, DECOR, 0.3);
+            continue;
+        }
         sheet.fill(
             from,
             (to.0.max(from.0 + 2), to.1.max(from.1 + 2)),

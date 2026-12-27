@@ -148,6 +148,21 @@ impl Progress {
             .collect()
     }
 
+    /// Le jeu dit-il que la partie est perdue ?
+    #[must_use]
+    pub fn lost(&self) -> bool {
+        const WORDS: [&str; 8] = [
+            "over", "gameover", "lost", "dead", "defeat", "perdu", "mort", "vaincu",
+        ];
+        self.facts.iter().any(|((_, field), fact)| {
+            *fact == Fact::Flag(true)
+                && field
+                    .to_lowercase()
+                    .split('_')
+                    .any(|word| WORDS.contains(&word))
+        })
+    }
+
     /// Numéro du niveau, de la vague ou du tour en cours : (objet, champ), valeur.
     #[must_use]
     pub fn stages(&self) -> Vec<(&(u64, String), i64)> {
@@ -238,6 +253,18 @@ mod tests {
         tallies(2, "Vies : -1/3 et/ou 2", &mut out);
         let read: Vec<_> = out.iter().map(|t| (t.label, t.done, t.wanted)).collect();
         assert_eq!(read, [(1, 3, 8), (2, -1, 3)]);
+    }
+
+    #[test]
+    fn a_lost_game_says_so() {
+        let with = |field: &str, on: bool| Progress {
+            facts: BTreeMap::from([((1, field.to_owned()), Fact::Flag(on))]),
+            tallies: Vec::new(),
+        };
+        assert!(with("over", true).lost());
+        assert!(with("is_dead", true).lost());
+        assert!(!with("over", false).lost());
+        assert!(!with("hovered", true).lost());
     }
 
     #[test]

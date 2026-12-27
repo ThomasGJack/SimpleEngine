@@ -19,6 +19,8 @@ use crate::progress::Progress;
 const PROBE: u32 = 20;
 /// Mouvement qui ne doit rien au hasard (m).
 const MOVED: f32 = 0.05;
+/// Premier frémissement, en mètres : il dit quel objet a répondu d'abord.
+const STIRRED: f32 = 0.001;
 
 /// Façon de se diriger.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -243,7 +245,8 @@ pub fn find(game: &mut Game<'_>) -> Result<Bearings, TesterError> {
     for i in 0..count {
         trials.push(probe(game, settle, &[bit(i)])?);
     }
-    // Celui qui répond au plus de boutons ; à égalité, celui qui bouge le plus.
+    // Celui qui répond au plus de boutons ; à égalité, celui qui répond le plus tôt (une étoile
+    // attrapée par le panier ne bouge qu'après lui), puis celui qui bouge le plus.
     let ids: BTreeSet<u64> = still[0].keys().copied().collect();
     let score = |id: u64| {
         let reach: Vec<f32> = trials
@@ -256,13 +259,22 @@ pub fn find(game: &mut Game<'_>) -> Result<Bearings, TesterError> {
             })
             .collect();
         let answers = reach.iter().filter(|r| **r > MOVED).count();
-        (answers, reach.iter().sum::<f32>())
+        let delay: usize = trials
+            .iter()
+            .filter_map(|t| {
+                drift(t, &still, id)
+                    .iter()
+                    .position(|gap| gap.length() > STIRRED)
+            })
+            .min()
+            .unwrap_or(usize::MAX);
+        (answers, delay, reach.iter().sum::<f32>())
     };
     let hero = ids
         .iter()
         .map(|id| (*id, score(*id)))
-        .filter(|(_, (answers, _))| *answers > 0)
-        .max_by(|(_, a), (_, b)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .filter(|(_, (answers, _, _))| *answers > 0)
+        .max_by(|(_, a), (_, b)| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.total_cmp(&b.2)))
         .map(|(id, _)| id);
     found.hero = hero;
     let Some(hero) = hero else {
