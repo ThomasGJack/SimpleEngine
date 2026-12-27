@@ -289,6 +289,56 @@ fn goal_on_same_spot_but_other_floor_is_not_reached_from_below() {
     assert!((state[0].1.y - tower.floor_y(2)).abs() < 0.05);
 }
 
+/// Une foule peut pousser quelqu'un hors de sa volée d'escalier. Un tour d'escalier monte de
+/// deux étages : la même volée, deux étages plus bas, n'est plus sur son chemin.
+#[test]
+fn pushed_to_another_floor_finds_the_way_again() {
+    let (mut engine, tower) = tower_world(
+        TowerParams {
+            elevator: false,
+            ..TowerParams::default()
+        },
+        &[],
+    );
+    let goal = tower.room(5);
+    let id = agent(
+        &mut engine,
+        tower.room(1),
+        &NavAgent {
+            destination: Some(goal),
+            ..NavAgent::default()
+        },
+    );
+    let mut pushed = false;
+    for _ in 0..4000 {
+        engine.tick();
+        let mut q = engine
+            .world
+            .query::<(&EntityId, &mut Transform3d, &NavAgent)>();
+        let (_, mut at, a) = q
+            .iter_mut(&mut engine.world)
+            .find(|(i, _, _)| i.0 == id)
+            .unwrap();
+        if a.arrivals > 0 {
+            break;
+        }
+        let off = at.translation - goal;
+        assert!(
+            !pushed || off.y.abs() < 1.2 || Vec2::new(off.x, off.z).length() > 1.0,
+            "arrêté au mauvais étage, sous son but : {}",
+            at.translation
+        );
+        if !pushed && at.translation.y > tower.floor_y(3) + 1.0 {
+            at.translation.y -= tower.floor_y(2) - tower.floor_y(0);
+            pushed = true;
+        }
+    }
+    assert!(pushed, "jamais monté au-dessus du 3e étage");
+    let (_, at, a) = &agents(&mut engine)[0];
+    assert_eq!(a.arrivals, 1, "{at} {a:?}");
+    assert!((at.y - goal.y).abs() < 0.1, "{at} / {goal}");
+}
+
 #[test]
 fn a_crowd_taking_stairs_and_elevator_replays_identically() {
     let (mut engine, tower) = tower_world(TowerParams::default(), &[]);
