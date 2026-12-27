@@ -3539,6 +3539,18 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
 | Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
 
+**Mesures du 2026-12-27**, RTX 5070 Ti, pilote 621.40, commit `e5b4e0e95`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), et écart en moins par rapport au meilleur préréglage qui tient.
+
+| Scène | 60 i/s en 4K | 144 i/s en 1440p |
+|---|---|---|
+| monde3d | 5,65 ms, 0 (l'ultra tient) | 2,46 ms, 0 (l'ultra tient) |
+| forêt | 9,01 ms, 0,015, −47 % | 6,87 ms, 0,013, −51 % |
+| rue mouillée de nuit | 14,73 ms, 0,081, −69 % | 5,07 ms, 0,085, −67 % |
+| marché de nuit | 14,19 ms, 0,056, −21 % | 5,79 ms, 0,061, −47 % |
+| pièce à fenêtre | 14,77 ms, 0,047, −74 % | 4,69 ms, 0,043, −74 % |
+
+La cadence est tenue 10 fois sur 10 et la recherche dure 5 à 95 s. **Critère manqué :** deux recherches de suite donnent des temps à 5 % près dans 5 cas sur 10 seulement ; les autres s'écartent de 6 à 49 %, pour une image presque aussi fidèle. **Non vérifié :** la Radeon 780M. Les caustiques (phase 212) ont rejoint les réglages essayés après ces mesures.
+
 **Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.
 
 ## Rivières et érosion vérifiées (phase 197) — 2026-12-26
