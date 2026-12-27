@@ -4,11 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glam::{DVec3, Mat3, Mat4, Vec3};
+use glam::{DVec3, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{Flock, Transform3d};
-use se_render::{FLOCK_POSES, ModelId, ModelInstance};
+use se_render::{SwarmBody, SwarmKind};
 use se_seasons::flock::{hunter, wander};
 use se_seasons::{FlockSim, flock_kind};
 
@@ -35,23 +35,15 @@ pub(crate) fn any(world: &mut World) -> bool {
     query.iter(world).next().is_some()
 }
 
-/// Repère d'un corps qui avance vers `velocity`, tête vers −Z.
-fn facing(velocity: Vec3) -> Mat3 {
-    let back = -velocity.normalize_or(Vec3::NEG_Z);
-    let right = Vec3::Y.cross(back).normalize_or(Vec3::X);
-    Mat3::from_cols(right, back.cross(right), back)
-}
-
 impl FlockViews {
     /// Avance les nuées jusqu'à `now` (s) et ajoute leurs individus à `out`.
-    pub fn draw<E>(
+    pub fn draw(
         &mut self,
         world: &mut World,
         (eye, origin): (Vec3, DVec3),
         now: f64,
-        load: &mut impl FnMut(&str) -> Result<ModelId, E>,
-        out: &mut Vec<ModelInstance>,
-    ) -> Result<(), E> {
+        out: &mut Vec<SwarmBody>,
+    ) {
         let mut query = world.query::<(Entity, &Flock, Option<&Transform3d>)>();
         let mut seen = HashSet::new();
         for (entity, flock, place) in query.iter(world) {
@@ -93,20 +85,20 @@ impl FlockViews {
                 kept.at += STEP;
             }
             let part = (1.0 - (kept.at - now) / STEP).clamp(0.0, 1.0) as f32;
-            let mut poses = Vec::with_capacity(FLOCK_POSES);
-            for k in 0..FLOCK_POSES {
-                poses.push(load(&format!("{}{k}", kind.model))?);
-            }
+            let Some(look) = SwarmKind::named(kind.model) else {
+                continue;
+            };
             out.reserve(kept.sim.count() + 1);
             for i in 0..kept.sim.count() {
                 let (at, velocity) = kept.sim.shown(i, part);
                 // Chacun bat à son rythme ; en montant, il bat plus vite.
                 let own = i as f64 * 0.618_034;
                 let beats = now * f64::from(kind.beat) * (1.0 + 0.08 * (own.fract() - 0.5)) + own;
-                let pose = (beats.fract() * FLOCK_POSES as f64) as usize % FLOCK_POSES;
-                out.push(ModelInstance::new(
-                    poses[pose],
-                    Mat4::from_mat3_translation(facing(velocity), home + at),
+                out.push(SwarmBody::new(
+                    look,
+                    home + at,
+                    velocity,
+                    beats.fract() as f32,
                 ));
             }
             if flock.hunted
@@ -114,15 +106,12 @@ impl FlockViews {
             {
                 let ahead = hunter(kind, flock.seed, radius, now + 0.05).unwrap_or(at) - at;
                 let model = if kind.swims { "@thon" } else { "@faucon" };
-                let pose = ((now * 5.0).fract() * FLOCK_POSES as f64) as usize % FLOCK_POSES;
-                let id = load(&format!("{model}{pose}"))?;
-                out.push(ModelInstance::new(
-                    id,
-                    Mat4::from_mat3_translation(facing(ahead), home + at),
-                ));
+                if let Some(look) = SwarmKind::named(model) {
+                    let beat = (now * 5.0).fract() as f32;
+                    out.push(SwarmBody::new(look, home + at, ahead, beat));
+                }
             }
         }
         self.kept.retain(|e, _| seen.contains(e));
-        Ok(())
     }
 }

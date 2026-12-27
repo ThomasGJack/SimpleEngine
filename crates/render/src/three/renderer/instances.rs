@@ -127,28 +127,6 @@ impl Renderer3d {
         let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
         let mut lists: Vec<(Vec<u32>, ViewCounts)> =
             self.cull_grid.query_many(spheres, &queries, cull);
-        // Phase 199 : une nuée lointaine se voit par le nombre, chaque oiseau fût-il minuscule.
-        if cull && self.models.iter().any(|m| m.swarm) {
-            for ((list, counts), v) in lists.iter_mut().zip(views) {
-                if v.kind != ViewKind::Main {
-                    continue;
-                }
-                let before = list.len();
-                list.extend((0..order.len() as u32).filter(|&i| {
-                    let s = &spheres[i as usize];
-                    (self.models.get(order[i as usize].model.0 as usize)).is_some_and(|m| m.swarm)
-                        && s.radius >= 0.0
-                        && !v.size.keeps(s)
-                        && v.frustum.sphere(s.center, s.radius) != Side::Outside
-                }));
-                let added = (list.len() - before) as u32;
-                counts.kept += added;
-                counts.small -= added.min(counts.small);
-                if added > 0 {
-                    list.sort_unstable();
-                }
-            }
-        }
         if let Some(k) = views
             .iter()
             .position(|v| v.slot == COVER_SLOT && v.kind == ViewKind::Shadow)

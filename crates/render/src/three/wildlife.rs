@@ -8,6 +8,7 @@ use glam::{Quat, Vec3};
 use se_anim::beast::{BeastBones, BeastPart, BeastShape};
 
 use super::maille::{TreeSettings, tree_mesh};
+use super::simplify::LodLevel;
 use super::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 
 /// Nom, libellé et rangement des plantes et des animaux.
@@ -591,7 +592,11 @@ fn bush() -> ModelData {
 /// Volume lisse le long d'un chemin du plan YZ : à chaque point, demi-largeur (X) et
 /// demi-hauteur (en travers du chemin).
 fn loft(m: &mut MeshData, path: &[(Vec3, f32, f32)], sides: u32) {
-    const STEPS: usize = 4;
+    loft_with(m, path, sides, 4);
+}
+
+/// [`loft`], avec `steps` anneaux entre deux points de `path`.
+fn loft_with(m: &mut MeshData, path: &[(Vec3, f32, f32)], sides: u32, steps: usize) {
     let point = |i: usize| path[i.min(path.len() - 1)];
     // Courbe passant par les points (Catmull-Rom).
     let mut rings = Vec::new();
@@ -602,8 +607,8 @@ fn loft(m: &mut MeshData, path: &[(Vec3, f32, f32)], sides: u32) {
             point(i + 1),
             point(i + 2),
         );
-        for k in 0..STEPS {
-            let t = k as f32 / STEPS as f32;
+        for k in 0..steps {
+            let t = k as f32 / steps as f32;
             let (t2, t3) = (t * t, t * t * t);
             let w = [
                 -0.5 * t3 + t2 - 0.5 * t,
@@ -666,7 +671,45 @@ fn attach(mesh: &mut MeshData, bones: &BeastBones, part: BeastPart) {
     }
 }
 
+/// Écart de chaque niveau simplifié d'un animal, en part de l'épaisseur de son corps (le test
+/// `simpler_beasts_stay_within_their_error` le mesure).
+const BEAST_LODS: [f32; 2] = [0.05, 0.13];
+
+/// Un animal et ses niveaux simplifiés : au loin, des facettes plus petites qu'un pixel coûtent
+/// cher sans rien montrer.
 fn beast(name: &str, shape: BeastShape) -> ModelData {
+    let mut made = beast_with(name, shape, 0);
+    made.lods = (1..)
+        .zip(BEAST_LODS)
+        .map(|(level, gap)| LodLevel {
+            meshes: beast_with(name, shape, level).meshes,
+            error: gap * shape.girth,
+        })
+        .collect();
+    made
+}
+
+/// L'animal au niveau `level` : 0 en entier, puis de moins en moins de facettes.
+fn beast_with(name: &str, shape: BeastShape, level: u32) -> ModelData {
+    let fewer = |sides: u32| (sides / (level + 1)).max(if level == 0 { 3 } else { 4 });
+    // Un tour à peu de côtés garde la même section que le tour complet.
+    let fuller = |sides: u32| {
+        let turn = TAU / fewer(sides) as f32;
+        if level == 0 {
+            1.0
+        } else {
+            (turn / turn.sin()).sqrt()
+        }
+    };
+    let loft = |m: &mut MeshData, path: &[(Vec3, f32, f32)], sides: u32| {
+        let k = fuller(sides);
+        let path: Vec<_> = path.iter().map(|p| (p.0, p.1 * k, p.2 * k)).collect();
+        loft_with(m, &path, fewer(sides), 4 >> level);
+    };
+    let stem = |m: &mut MeshData, from: Vec3, to: Vec3, r0: f32, r1: f32, sides: u32| {
+        let k = fuller(sides);
+        stem(m, from, to, r0 * k, r1 * k, fewer(sides));
+    };
     let bones = BeastBones::new(shape);
     let b = &shape;
     let (mut coat, mut belly, mut dark) = (mesh("robe"), mesh("dessous"), mesh("sabots"));
@@ -749,7 +792,7 @@ fn beast(name: &str, shape: BeastShape) -> ModelData {
         dark.add_blob(
             head(0.14) + Vec3::new(s * b.head * 0.185, b.head * 0.09, 0.0),
             Vec3::splat(b.head * 0.045),
-            1,
+            u32::from(level == 0),
         );
         // Oreilles : dressées si le cou l'est, sur le côté sinon.
         let lean = 1.0 - b.neck.1;
@@ -937,4 +980,65 @@ fn goose() -> ModelData {
             (orange, "bec", [0.72, 0.27, 0.05]),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Distance de `p` au triangle `t`.
+    fn gap(p: Vec3, t: [Vec3; 3]) -> f32 {
+        let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        let edge = |a: Vec3, b: Vec3| {
+            let along = b - a;
+            let at = (p - a).dot(along) / along.length_squared().max(1e-12);
+            p.distance(a + along * at.clamp(0.0, 1.0))
+        };
+        let inside = (0..3).all(|i| {
+            let (a, b) = (t[i], t[(i + 1) % 3]);
+            (b - a).cross(p - a).dot(normal) >= 0.0
+        });
+        if inside && normal != Vec3::ZERO {
+            (p - t[0]).dot(normal).abs()
+        } else {
+            (0..3)
+                .map(|i| edge(t[i], t[(i + 1) % 3]))
+                .fold(f32::INFINITY, f32::min)
+        }
+    }
+
+    #[test]
+    fn simpler_beasts_stay_within_their_error() {
+        let mut worst = [0.0_f32; BEAST_LODS.len()];
+        for name in ["@cerf", "@mouton", "@vache", "@cheval", "@lapin", "@loup"] {
+            let model = wildlife(name).unwrap();
+            let shape = BeastShape::of(name).unwrap();
+            let mut triangles = model.triangle_count();
+            for (lod, worst) in model.lods.iter().zip(&mut worst) {
+                let count: usize = lod.meshes.iter().map(|m| m.indices.len() / 3).sum();
+                assert!(
+                    count * 5 < triangles * 3,
+                    "{name} : {count} sur {triangles}"
+                );
+                triangles = count;
+                for (full, less) in model.meshes.iter().zip(&lod.meshes) {
+                    assert_eq!(full.material, less.material);
+                    assert_eq!(less.skin.len(), less.vertices.len());
+                    let at = |i: u32| Vec3::from(less.vertices[i as usize].position);
+                    let tris: Vec<_> = (less.indices.as_chunks::<3>().0.iter())
+                        .map(|t| t.map(at))
+                        .collect();
+                    for v in &full.vertices {
+                        let near = (tris.iter())
+                            .map(|t| gap(Vec3::from(v.position), *t))
+                            .fold(f32::INFINITY, f32::min);
+                        *worst = worst.max(near / shape.girth);
+                    }
+                }
+            }
+        }
+        for (measured, said) in worst.iter().zip(BEAST_LODS) {
+            assert!(*measured <= said && *measured > said * 0.6, "{worst:?}");
+        }
+    }
 }

@@ -1304,6 +1304,8 @@ pub struct Scene3d {
     pub tanks: Vec<se_render::TankSurface>,
     /// Zones d'herbe.
     pub grass: Vec<GrassPatch>,
+    /// Oiseaux et poissons des nuées et des bancs (phase 199).
+    pub swarms: Vec<se_render::SwarmBody>,
     /// Temps de la scène en secondes (particules, shaders animés).
     pub time: f32,
     /// Shaders de matériaux à résoudre : (indice dans `instances`, chemin `.wgsl`).
@@ -2034,6 +2036,7 @@ impl Scene3d {
                         tanks: &self.tanks,
                         grass: &self.grass,
                         crowd: agents,
+                        swarms: &self.swarms,
                         movers,
                         point_lights: &self.point_lights,
                         reflection_probe: self.reflection_probe,
@@ -2193,6 +2196,7 @@ where
         water: Vec::new(),
         tanks: Vec::new(),
         grass: Vec::new(),
+        swarms: Vec::new(),
         time: 0.0,
         shader_requests: Vec::new(),
         profile_requests: Vec::new(),
@@ -2800,21 +2804,7 @@ where
             .resize(scene.instances.len(), Entity::PLACEHOLDER);
     }
     if crate::flock_view::any(world) {
-        // Sorties le temps du dessin : charger une pose emprunte aussi les modèles.
-        let mut flocks = std::mem::take(&mut models.flocks);
-        let mut piece = |name: &str| models.get_or_load(name, load);
-        let drawn = flocks.draw(
-            world,
-            (eye, scene.origin),
-            scene.instant,
-            &mut piece,
-            &mut scene.instances,
-        );
-        models.flocks = flocks;
-        drawn?;
-        scene
-            .entities
-            .resize(scene.instances.len(), Entity::PLACEHOLDER);
+        (models.flocks).draw(world, (eye, scene.origin), scene.instant, &mut scene.swarms);
     }
     if crate::machine_view::any(world) {
         let mut views = std::mem::take(&mut models.machines);

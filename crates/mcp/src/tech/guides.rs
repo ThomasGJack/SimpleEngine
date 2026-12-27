@@ -722,12 +722,12 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         ],
         cost: &[cost(
             "Cerveaux de 50 créatures",
-            "0,36 ms par tick",
-            "conteneur à quatre cœurs partagés",
+            "0,19 ms par tick, et 7,5 ms avec leur physique",
+            FIXED_CPU,
             DECISIONS,
-            "50 créatures : 0,36 ms de cerveau par tick sur un fil",
+            "50 créatures : 0,19 ms de cerveau par tick sur un fil, pour une limite de 1 ms. Le tick entier prend 7,5 ms",
         )],
-        not_measured: "La physique des créatures sur un PC de joueur ; elle coûte bien plus que leur cerveau.",
+        not_measured: "La physique des créatures sur un PC modeste ou un téléphone.",
         lighter: "Compter une dizaine de créatures actives. Une foule se fait avec tech_guide foule.",
         avoid: &[
             "Une créature à deux pattes tombée ne se relève pas encore.",

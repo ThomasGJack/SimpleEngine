@@ -10,7 +10,6 @@ use glam::{DVec3, Vec3};
 use se_anim::beast::step_beasts;
 use se_ecs::entity::Entity;
 use se_ecs::{Flock, HerdMember, Transform3d};
-use se_render::ModelId;
 use serde_json::json;
 
 /// Moyenne et pire moment (ms) de `rounds` appels.
@@ -106,15 +105,12 @@ fn main() -> anyhow::Result<()> {
             Transform3d::default(),
         ));
         let (mut views, mut out) = (FlockViews::default(), Vec::new());
-        let mut load = |_: &str| anyhow::Ok(ModelId(0));
         let eye = (Vec3::ZERO, DVec3::ZERO);
-        views.draw(&mut world, eye, 0.0, &mut load, &mut out)?;
+        views.draw(&mut world, eye, 0.0, &mut out);
         let cost = time(1200, |i| {
             out.clear();
             let now = f64::from(i) / 60.0;
-            if let Err(e) = views.draw(&mut world, eye, now, &mut load, &mut out) {
-                println!("{e}");
-            }
+            views.draw(&mut world, eye, now, &mut out);
         });
         line(&format!("cinq mille {species}, une image"), cost, 0.5);
     }

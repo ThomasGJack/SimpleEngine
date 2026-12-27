@@ -322,6 +322,15 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
+        if self.swarm.is_none() && !frame.swarms.is_empty() {
+            let mut swarm = SwarmRenderer::new(gpu, &self.scene_layout);
+            swarm.ensure_samples(&gpu.device, msaa);
+            self.swarm = Some(swarm);
+        }
+        if let Some(swarm) = self.swarm.as_mut() {
+            let camera = frame.camera.projection(aspect) * frame.camera.view();
+            swarm.prepare(gpu, frame.swarms, &Frustum::from_view_proj(camera));
+        }
         // Phase 73 : les modèles Maille comptent pour le volume des ombres.
         if let Some((lo, hi)) = self.maille.bounds() {
             bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));

@@ -589,10 +589,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** matière en grains calculée par la méthode des points matériels ([principes sur carte graphique](https://arxiv.org/pdf/2111.00699)) : le sable coule et s'entasse, la neige se tasse et se casse en blocs, la boue colle ; valeurs tirées des matériaux réels (phase 152) ; échange de forces avec les objets, roues et personnages ; loin du joueur, la matière au repos redevient du terrain creusé, sans perte de volume ; le serveur garde seulement la forme du sol, les grains sont dessinés chez chaque joueur. Outils MCP « mets une dune », « une pelle creuse un trou ».
 - **Validé si :** un tas de sable versé s'arrête à l'angle de talus mesuré pour ce sable, à 2° près ; la masse est conservée à 0,1 % près après 60 s ; une voiture laisse des ornières et s'enlise dans la neige profonde, avec le même sol chez deux joueurs ; 200 000 grains en moins de 4 ms par image sur le PC fixe.
 
-### [ ] Phase 177 — Créatures qui apprennent à marcher
+### [x] Phase 177 — Créatures qui apprennent à marcher
 - **Vague :** 5 (après la phase 174)
 - **Livrables :** un corps dessiné ou décrit (« une araignée à six pattes, lourde devant ») devient un squelette articulé avec masses et muscles plausibles ; un cerveau `se_brain` apprend, par la simulation physique, à se tenir debout, avancer, tourner et se relever ; une fois figé, il réagit aux bosses, aux chocs et aux pentes sans animation enregistrée ; départ sur des allures déjà apprises pour des corps proches. Création, entraînement et essai par MCP et dans l'éditeur.
 - **Validé si :** cinq corps différents (2, 4, 6 et 8 pattes, et un corps asymétrique), créés chacun d'une phrase par MCP, apprennent en moins de 10 minutes sur le PC fixe à parcourir 20 m de terrain bosselé sans tomber, dans au moins 9 essais sur 10 ; un choc latéral ne les fait pas tomber ou ils se relèvent ; 50 créatures figées coûtent moins de 1 ms de cerveau par tick, sur un fil.
+- **Résultat :** sur le PC fixe, autruche, chien, insecte, araignée et chien à trois pattes apprennent en 5 min 14 s au plus, traversent 10 fois sur 10 et encaissent 10 chocs sur 10 ; 50 cerveaux prennent 0,19 ms par tick sur un fil (`banc_creatures`). Les cinq refaits par MCP, d'une phrase chacun, sont reçus au même examen (`crates/mcp/tests/creature_tools.rs`). Une créature à deux pattes tombée ne se relève pas encore.
 
 # Feuille de route 3
 

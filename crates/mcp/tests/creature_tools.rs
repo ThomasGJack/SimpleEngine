@@ -296,3 +296,41 @@ fn undoing_a_creature_takes_its_brains_away_and_ends_its_lesson() {
     ai.call("undo", json!({}));
     assert_eq!(files(), born);
 }
+
+/// Critère de la phase 177, d'une phrase à l'examen, comme une IA. Une vingtaine de minutes au plus
+/// sur huit cœurs : `cargo test --release -p se_mcp --test creature_tools -- --ignored --nocapture`.
+#[test]
+#[ignore = "cinq leçons complètes"]
+fn five_sentences_make_five_creatures_that_pass_their_exam() {
+    let mut ai = Ai::new("examens");
+    for (text, legs) in [
+        ("une autruche", 2),
+        ("un chien à trois pattes", 3),
+        ("un chien", 4),
+        ("un insecte à six pattes", 6),
+        ("une araignée", 8),
+    ] {
+        let born = ai.call("creature_create", json!({"text": text, "minutes": 9}));
+        assert_eq!(born["legs"], legs, "{born}");
+        let id = born["id"].as_u64().unwrap();
+        let lesson = loop {
+            let lesson = ai.state(id)["lesson"].clone();
+            if ["finie", "échec"]
+                .iter()
+                .any(|step| lesson["step"] == *step)
+            {
+                break lesson;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        };
+        let report = &lesson["report"];
+        println!("{text} : {} s, {report}", lesson["elapsed_s"]);
+        for test in ["crossed", "recovered"] {
+            assert!(
+                report[test].as_u64().unwrap() >= 9,
+                "{text}, {test} : {lesson}"
+            );
+        }
+        assert!(lesson["elapsed_s"].as_f64().unwrap() < 600.0, "{lesson}");
+    }
+}
