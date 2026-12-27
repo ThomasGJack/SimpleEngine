@@ -58,7 +58,7 @@
       "version": "",
       "licence": "Unicode-3.0",
       "source": "https://www.unicode.org/charts/unihan.html",
-      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         7
       ]
@@ -2776,8 +2776,8 @@
       "source": "https://crates.io/crates/jiff-tzdb/1.0.0",
       "programs": "editeur-windows",
       "texts": [
-        70,
-        71
+        71,
+        72
       ]
     },
     {
@@ -2787,8 +2787,8 @@
       "source": "https://crates.io/crates/jiff-tzdb-platform/1.0.0",
       "programs": "editeur-windows",
       "texts": [
-        70,
-        71
+        71,
+        72
       ]
     },
     {
@@ -5837,7 +5837,7 @@
       "source": "https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1",
       "programs": "page",
       "texts": [
-        28
+        29
       ]
     },
     {
