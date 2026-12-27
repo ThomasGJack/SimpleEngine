@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 8 | 0 | 7 |
+| D. Nature, gestes et machines | 11 | 0 | 4 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1313,9 +1313,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix visages en gros plan prennent moins de 0,5 ms par image, cent personnages qui parlent moins de 1 ms ;
   - **débutant :** un PNJ qui reçoit une réplique la dit avec la bonne bouche et une émotion qui va avec le texte, sans rien animer ;
   - par MCP, « dis cette phrase avec colère puis regrette » rend une vidéo courte et les mesures de décalage.
-- **Résultat :** sur la RTX 5070 Ti du PC fixe, en 1080p, dix gros plans coûtent au plus 0,45 ms par image et cent personnages qui parlent 0,54 ms ; les 34 lignes « visage » du tableau de fidélité sont dans leur tolérance. Émotions : le mainteneur a demandé de faire l'essai à sa place. Deux lectures d'IA séparées, sans son ni légende, ont reconnu 8 émotions sur 8 sur chacun des deux visages. Elles connaissaient la liste des huit, et la peur est la moins sûre.
+- **Résultat :** sur la RTX 5070 Ti du PC fixe, en 1080p, dix gros plans coûtent au plus 0,48 ms par image et cent personnages qui parlent 0,53 ms ; les 34 lignes « visage » du tableau de fidélité sont dans leur tolérance. Émotions : le mainteneur a demandé de faire l'essai à sa place. Deux lectures d'IA séparées, sans son ni légende, ont reconnu 8 émotions sur 8 sur chacun des deux visages. Elles connaissaient la liste des huit, et la peur est la moins sûre.
 
-### [ ] Phase 201 — Mains qui saisissent vraiment
+### [x] Phase 201 — Mains qui saisissent vraiment
 - **Vague :** feuille de route 3 (après les phases 181 et 192)
 - **Pourquoi :** un personnage pose déjà la main sur une poignée et tient une épée, mais l'objet est collé à son os. Les doigts ne se ferment pas sur la forme, et rien ne glisse.
 - **Référence :** [taxonomie GRASP](https://www.eng.yale.edu/grablab/pubs/Feix_THMS2016.pdf) (Feix et al., 2016) : 33 prises, réunies en 17, avec leur fréquence relevée chez des employés de maison et des machinistes ; loi du frottement et couples de matières de la phase 152.
@@ -1336,8 +1336,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** vingt mains en train de saisir prennent moins de 0,5 ms par image sur le PC fixe, cent objets déjà tenus moins de 0,1 ms ;
   - **débutant :** tout objet du catalogue, et tout modèle importé avec sa matière, se prend en main sans placer de point d'attache ;
   - par MCP, « prends la tasse par l'anse et donne-la à l'autre personnage » se joue en entier, vérifié par captures ; en ligne, les deux joueurs voient l'objet changer de main au même moment.
+- **Résultat :** trente prises attendues sur trente, 1,6 mm de profondeur et 2,4 mm d'espace au pire ; sur le PC fixe, vingt mains qui saisissent ajoutent 0,1 ms par image (0,2 ms pour des objets jamais vus) et cent objets tenus 0,06 ms. Détails dans `docs/decisions.md`.
 
-### [ ] Phase 202 — Grimper, nager, sauter, porter lourd
+### [x] Phase 202 — Grimper, nager, sauter, porter lourd
 - **Vague :** feuille de route 3 (après les phases 190 et 201)
 - **Pourquoi :** un personnage a déjà pied, nage et dérive, et un PNJ emprunte une échelle. Mais nager et grimper n'ont ni gestes vérifiés ni fatigue, le joueur ne s'agrippe pas à un rebord, et porter 40 kg ne change rien.
 - **Référence :** loi du saut (hauteur = vitesse² / 2g) ; [équation de Pandolf](https://en.wikipedia.org/wiki/Pandolf_equation) pour l'effort d'une marche chargée, avec ses limites connues (elle sous-estime les fortes charges) ; coefficients à relire dans l'article d'origine. Vitesses de nage et d'escalade, hauteurs de saut : à relever dans des études publiées au début de la phase, aucune n'étant confirmée à ce jour.
@@ -1360,6 +1361,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cinquante personnages en train de grimper, nager ou porter prennent moins de 1 ms par tick et 1 ms par image sur le PC fixe ;
   - **débutant :** dans un projet neuf, le personnage grimpe, nage et porte dès la première scène, sur n'importe quel décor, avec les touches de base ;
   - par MCP, « fais-lui traverser la rivière avec la caisse puis grimper sur le toit » se joue et se mesure ; à 150 ms de latence, aucune correction visible chez le joueur.
+- **Résultat :** les six lignes « gestes » du tableau de fidélité sont dans leur tolérance ; sur le PC fixe, cinquante personnages qui grimpent, nagent et portent coûtent 0,092 ms par tick et 0,2 ms par image. Détails dans `docs/decisions.md`.
 
 ### [x] Phase 203 — Foule en mouvement réel
 - **Vague :** feuille de route 3 (après les phases 190 et 192)
@@ -1651,7 +1653,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** choisir une ville et une date suffit ; sans choix, le ciel reste celui d'une belle nuit d'été sous nos latitudes ;
   - par MCP, « le ciel de Lyon le 24 décembre 2026 à 22 h » rend la capture et la liste des astres visibles ; tous les joueurs voient le même ciel.
 
-### [ ] Phase 212 — Verre, eau et lumière au fond de la piscine
+### [x] Phase 212 — Verre, eau et lumière au fond de la piscine
 - **Vague :** feuille de route 3 (après les phases 186, 185 et 121)
 - **Pourquoi :** au fond d'une vraie piscine, la lumière danse. Dans le moteur, elle traverse le verre et l'eau en ligne droite : une boule de verre ne concentre rien. L'image de référence elle-même a cette limite, écrite dans `docs/lumiere.md`.
 - **Référence :** lois de Snell et de Fresnel, [angle limite de l'eau](https://en.wikipedia.org/wiki/Total_internal_reflection) ; [Specular Manifold Sampling](https://rgl.epfl.ch/publications/Zeltner2020Specular) (Zeltner et al., 2020) pour calculer ces chemins dans l'image de référence.
@@ -1674,7 +1676,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | Prisme, angle entre rouge et bleu | loi de Snell avec les indices mesurés du verre | 5 % |
 
   - en temps réel, l'écart à l'image de référence reste sous 10 % sur une piscine, un verre plein et une bague ;
+    - **mesuré le 27 décembre 2026 (RTX 5070 Ti, 1080p) :** piscine carrelée 8,9 % en haute et 5,7 % en ultra ; verre plein 1,8 et 2,1 %, bague 2,5 et 1,3 % en petite image ;
   - **coût :** une piscine et dix objets de verre prennent moins de 1 ms par image en « haute » 1080p sur le PC fixe, et rien quand aucun n'est visible ;
+    - **mesuré :** 0,65 ms, et 0 dos tourné ;
   - **débutant :** une piscine, un aquarium ou un verre du catalogue a ses reflets sans case à cocher ;
   - par MCP, « une piscine au soleil, vue du fond » rend la capture et l'écart à la référence.
 
@@ -1740,7 +1744,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** du clic au lien, moins de 3 minutes pour un petit jeu avec 10 Mbit/s d'envoi ; chez le joueur, première image en moins de 10 s à 50 Mbit/s ; aucun coût dans le jeu ;
   - **débutant :** une personne sans connaissance publie et envoie son lien sans aide ni compte technique à créer ;
   - par MCP, « publie mon jeu en lien privé » prépare tout, attend le « oui », puis rend le lien et la vérification.
-- **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s), le modèle 2D montre sa première image en 4,0 s, puis 0,8 s à la visite suivante ; la collecte 3D en 9,8 à 10,6 s, puis 7,5 s ; la voiture en 12,4 à 12,7 s, puis 8,7 s. Les trois tournent à 180 images par seconde, le plafond de l'écran. La limite de 10 s est donc dépassée à la première visite des jeux 3D. Corrigé depuis, à mesurer : modèles lus pendant la préparation des programmes de dessin, et moteur plus léger à télécharger. **Reste :** cette mesure, puis, une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
+- **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s simulés, deux passages), première image après le clic : 2D en 3,0 et 3,2 s, collecte 3D en 9,3 et 9,4 s, voiture en 9,6 et 9,8 s ; aux visites suivantes 0,9 s, 7,5 s et 7,2 s au plus. Les trois tournent à 180 images par seconde, le plafond de l'écran. La limite de 10 s est tenue, avec peu de marge en 3D : une carte plus lente à préparer les programmes de dessin peut la dépasser. **Reste :** une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
 
 ### [ ] Phase 215 — Jouer entre amis par un code
 - **Vague :** feuille de route 3 (peut avancer à part du réalisme ; utile avec la phase 214)

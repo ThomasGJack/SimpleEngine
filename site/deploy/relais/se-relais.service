@@ -1,0 +1,45 @@
+[Unit]
+Description=SimpleEngine : relais des parties entre amis
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=se-relais
+Group=se-relais
+StateDirectory=se-relais
+StateDirectoryMode=0700
+ExecStart=/opt/se-relais/serelais --port 4700 --key /var/lib/se-relais/serelais.key --name se.simplegames.fr --web wss://se.simplegames.fr/relais
+# Le programme s'arrête proprement sur SIGINT.
+KillSignal=SIGINT
+TimeoutStopSec=5
+Restart=always
+RestartSec=2
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=64
+LimitNOFILE=16384
+
+[Install]
+WantedBy=multi-user.target

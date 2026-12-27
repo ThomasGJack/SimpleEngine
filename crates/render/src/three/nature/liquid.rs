@@ -155,6 +155,31 @@ impl LiquidLook {
         self
     }
 
+    pub(crate) fn ior(&self) -> f32 {
+        self.ior
+    }
+
+    /// La lumière le traverse : ni métal, ni liquide qui luit.
+    pub(crate) fn is_clear(&self) -> bool {
+        !self.metal && self.radiance().is_none()
+    }
+
+    /// Absorption par mètre (Beer-Lambert) dans une étendue de `depth` mètres, commune à la lumière
+    /// qui entre dans l'eau et à celle qui revient vers un œil sous l'eau : ces chemins se
+    /// multiplient sans se connaître. Celle d'une vraie eau change un peu avec la distance, car
+    /// chaque longueur d'onde s'éteint à son rythme : elle est lue pour un aller et retour jusqu'au
+    /// fond, ou là où il ne reste que 5 % de la lumière.
+    pub(crate) fn absorption(&self, depth: f32) -> [f32; 3] {
+        const LEFT: f32 = 3.0;
+        let entry = (2.0 * (2.0 * depth.max(1e-3) / 1e-5).log2()).round() as usize;
+        let entry = entry.min(LUT_SIZE - 1);
+        std::array::from_fn(|c| {
+            let i = (1..=entry).rev().find(|&i| self.rows[0][i][c] <= LEFT);
+            let i = i.unwrap_or(0);
+            self.rows[0][i][c] / (1e-5 * (i as f32 * 0.5).exp2())
+        })
+    }
+
     /// Lumière moyenne qu'il émet par sa surface (RVB linéaire, unités du moteur) ; `None` s'il
     /// ne luit pas.
     #[must_use]
@@ -248,6 +273,8 @@ pub(crate) struct LiquidTargets<'a> {
     pub attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>; 4],
     /// Échantillons.
     pub msaa: u32,
+    /// Image précédente complète, si la vue la continue.
+    pub before: Option<&'a wgpu::TextureView>,
 }
 
 struct Pipelines {
@@ -298,6 +325,8 @@ pub(crate) struct LiquidRenderer {
     wakes: wgpu::TextureView,
     /// Lue quand la sonde de réflexion n'a encore rien vu : aucun objet, tout est ciel.
     nothing_around: wgpu::TextureView,
+    /// Lue quand il n'y a pas d'image précédente : noire.
+    nothing_before: wgpu::TextureView,
     wake_table: Option<WakeTable>,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Ce qu'il faut dessiner pour chaque étendue.
@@ -421,6 +450,7 @@ impl LiquidRenderer {
                     },
                     ..texture_entry(10, true)
                 },
+                texture_entry(11, true),
             ],
         );
         let copy_layout = group_layout(
@@ -494,6 +524,18 @@ impl LiquidRenderer {
             tables: None,
             wakes: wake_texture(gpu, [1; 3], &[[0; 4]]),
             nothing_around: EnvCube::new(device, 1).cube_view,
+            nothing_before: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("se_render.liquid_nothing_before"),
+                    size: wgpu::Extent3d::default(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: HDR_FORMAT,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default()),
             wake_table: None,
             items: Vec::new(),
             waters: Vec::new(),
@@ -508,7 +550,7 @@ impl LiquidRenderer {
         (msaa, size): (u32, (u32, u32)),
         eye: &SeaEye,
         (water, tanks): (&[WaterSurface], &[TankSurface]),
-        glass: bool,
+        (glass, dances): (bool, bool),
     ) {
         self.ensure_pipelines(&gpu.device, msaa);
         self.ensure_background(&gpu.device, size, glass);
@@ -553,6 +595,7 @@ impl LiquidRenderer {
             };
             let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
             layers[0] = [w.center.y, w.look.ior, metal(&w.look), row];
+            layers[1][..3].copy_from_slice(&w.look.absorption(w.depth));
             let (count, extent, wakes) = wake_rows(w.wakes.as_ref(), eye.at);
             uniforms.push(LiquidUniform {
                 center: w.center.extend(kind).to_array(),
@@ -560,7 +603,7 @@ impl LiquidRenderer {
                 flow: [w.flow.x, w.flow.y, waves, w.ice.max(0.0)],
                 count: match &w.flowing {
                     Some(f) => [1.0, f.lag, f32::from(u8::from(f.foams && !f.drops)), 0.0],
-                    None => [1.0, count, extent.x, extent.y],
+                    None => [if dances { 1.0 } else { 2.0 }, count, extent.x, extent.y],
                 },
                 layers,
                 wakes,
@@ -673,6 +716,24 @@ impl LiquidRenderer {
                 key
             })
             .collect()
+    }
+
+    /// L'éclairage « ultra » a suivi la lumière dans les étendues que `follows` reconnaît : l'eau n'y
+    /// teinte plus que le chemin jusqu'à l'œil. À appeler après [`Self::prepare`].
+    pub(crate) fn lit_by_rays(
+        &self,
+        gpu: &GpuContext,
+        water: &[WaterSurface],
+        follows: impl Fn(&WaterSurface) -> bool,
+    ) {
+        // `layers[1].w`.
+        const PLACE: usize = std::mem::offset_of!(LiquidUniform, layers) + 28;
+        for (w, (buffer, _)) in water.iter().zip(&self.items) {
+            if w.flowing.is_none() && follows(w) {
+                gpu.queue
+                    .write_buffer(buffer, PLACE as u64, bytemuck::bytes_of(&1.0f32));
+            }
+        }
     }
 
     /// Première ligne de table d'un aspect, ajouté s'il est nouveau.
@@ -871,7 +932,7 @@ impl LiquidRenderer {
             inside: make(
                 "se_render.liquid_inside",
                 ("vs_screen", "fs_inside"),
-                SceneWrite::Veil,
+                SceneWrite::Filter,
                 (false, wgpu::CompareFunction::Always),
                 None,
                 &[],
@@ -1102,6 +1163,7 @@ impl LiquidRenderer {
                     resource: wgpu::BindingResource::Sampler(sky.sampler),
                 },
                 texture(10, around.unwrap_or(&self.nothing_around)),
+                texture(11, targets.before.unwrap_or(&self.nothing_before)),
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

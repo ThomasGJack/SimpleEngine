@@ -846,6 +846,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
     se_machine::install_machines(&mut engine);
     crate::machine_view::install(&mut engine);
+    // Phase 201 : mains qui saisissent, juste avant le pas de physique.
+    se_hands::install_hands(
+        &mut engine,
+        se_hands::BuiltinShapes(se_render::builtin_shape),
+    )?;
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
     engine

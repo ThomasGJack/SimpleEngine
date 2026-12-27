@@ -4,8 +4,9 @@ use glam::Vec3;
 use se_ecs::world::World;
 use se_net::{NetId, NetPose, ServerWalker, WalkMove, WalkState};
 use se_physics::{
-    CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView, Collider3d,
-    ColliderShape3d, CollisionLayer, Footing, GravityZones, Physics, Physics3d,
+    Burden, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView,
+    Collider3d, ColliderShape3d, CollisionLayer, Footing, GravityZones, Physics, Physics3d,
+    show_gesture,
 };
 use se_wind::WindField;
 
@@ -29,6 +30,9 @@ struct Walked {
     state: CharacterState,
     pushes: Vec<CharacterPush>,
     carried: Vec3,
+    /// Dernière entrée jouée et hauteur d'eau à la fin.
+    last: CharacterInput,
+    deep: f32,
 }
 
 impl ServerCharacters {
@@ -51,6 +55,8 @@ impl ServerCharacters {
             state: to_state(&walk.state),
             pushes: Vec::new(),
             carried: Vec3::ZERO,
+            last: CharacterInput::default(),
+            deep: 0.0,
         };
         for input in &walk.inputs[..walk.count] {
             let mut wanted = intent(*input, speed, true);
@@ -68,6 +74,8 @@ impl ServerCharacters {
             out.state = step.state;
             out.pushes.extend(step.pushes);
             out.carried += step.carried;
+            out.last = wanted;
+            out.deep = step.deep;
         }
         out
     }
@@ -78,6 +86,8 @@ impl ServerCharacters {
             state: to_state(&walk.state),
             pushes: Vec::new(),
             carried: Vec3::ZERO,
+            last: CharacterInput::default(),
+            deep: 0.0,
         };
         for input in &walk.inputs[..walk.count] {
             let step = physics.move_character(
@@ -143,6 +153,15 @@ impl ServerWalker for ServerCharacters {
                 .cloned()
                 .unwrap_or_default();
             let around = (&physics, &zones, world.get_resource::<WindField>());
+            for walk in moves.iter_mut() {
+                let burden = world
+                    .get::<Burden>(walk.avatar)
+                    .copied()
+                    .unwrap_or_default();
+                let all = burden.total();
+                walk.state.load = [all.mass.max(0.0), all.volume.max(0.0)];
+                walk.state.laden = burden.fills_hands();
+            }
             let walked =
                 se_core::par_map(moves, 16, |_, walk| self.walk_3d(around, walk, dt, speed));
             for (walk, walked) in moves.iter_mut().zip(&walked) {
@@ -160,6 +179,16 @@ impl ServerWalker for ServerCharacters {
                 }
                 if walk.state.crouched != crouched {
                     fit_capsule(world, walk, &self.config.character);
+                }
+                if walk.count > 0 {
+                    show_gesture(
+                        world,
+                        walk.avatar,
+                        &self.config.character,
+                        &walked.state,
+                        &walked.last,
+                        walked.deep,
+                    );
                 }
                 physics.push_bodies(&walked.pushes);
                 for push in &walked.pushes {

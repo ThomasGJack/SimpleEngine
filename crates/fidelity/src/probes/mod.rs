@@ -7,7 +7,9 @@ mod detail;
 mod engine;
 mod faces;
 mod gait;
+mod gestures;
 mod grains;
+mod hands;
 mod lab;
 mod liquid;
 mod machine;
@@ -34,7 +36,9 @@ pub use detail::SoftDetail;
 pub use engine::Engines;
 pub use faces::Faces;
 pub use gait::Gait;
+pub use gestures::BodyGestures;
 pub use grains::Grains;
+pub use hands::HandGrasps;
 pub use lab::Lab;
 pub use liquid::Liquids;
 pub use machine::Gears;
@@ -73,6 +77,8 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Grains),
         Box::new(Gears),
         Box::new(Ropes),
+        Box::new(BodyGestures),
+        Box::new(HandGrasps),
         Box::new(Cloths),
         Box::new(Sounds),
         Box::new(Rain),

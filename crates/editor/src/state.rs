@@ -367,6 +367,11 @@ pub(crate) fn game_engine(
     // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
     se_machine::install_machines(&mut engine);
     client::machine_view::install(&mut engine);
+    // Phase 201 : mains qui saisissent, juste avant le pas de physique.
+    se_hands::install_hands(
+        &mut engine,
+        se_hands::BuiltinShapes(se_render::builtin_shape),
+    )?;
     if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
         detail.set_target(1000.0 / 60.0);
     }

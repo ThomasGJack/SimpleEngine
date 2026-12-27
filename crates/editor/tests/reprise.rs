@@ -200,6 +200,10 @@ fn components_keep_pointing_at_the_same_entity() {
         ),
         ("LookAt", json!({ "target": "$" })),
         (
+            "Hands",
+            json!({ "orders": [{ "act": { "do": "lift", "item": "$", "way": "back", "with": "$" } }] }),
+        ),
+        (
             "LiquidTank",
             json!({ "size": [1, 1, 1], "outlet": { "diameter": 0.1, "length": 1, "into": "$" } }),
         ),
