@@ -12,6 +12,7 @@ description = "Composants visibles vers le moteur de rendu, communs au bureau et
 rubble = ["dep:se_destruction", "dep:se_physics"]
 
 [dependencies]
+serde_json.workspace = true
 se_astro.workspace = true
 se_destruction = { path = "../destruction", default-features = false, optional = true }
 se_physics = { workspace = true, optional = true }
@@ -20,6 +21,10 @@ se_core.workspace = true
 se_ecs.workspace = true
 se_render.workspace = true
 se_sky.workspace = true
+se_tree.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true

@@ -252,9 +252,11 @@ pub fn preview_png(world: &ProcWorld, side: u32) -> Vec<u8> {
     let tree_px = (2.2 * scale).clamp(1.0, 4.0);
     for p in &world.plants {
         let q = Vec2::new(p.position.x, p.position.z);
-        let col = if p.species.contains("sapin") {
+        let tree = crate::forest::tree_kind(&p.species).and_then(se_tree::tree);
+        let needles = tree.is_some_and(|k| k.habit == se_tree::Habit::Whorled);
+        let col = if needles || p.species.contains("sapin") {
             [18, 60, 30, 230]
-        } else if p.species.contains("arbre") {
+        } else if tree.is_some() || p.species.contains("arbre") {
             [34, 92, 30, 230]
         } else if p.species.contains("rocher") {
             [130, 130, 125, 230]

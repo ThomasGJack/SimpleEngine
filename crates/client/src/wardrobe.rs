@@ -219,6 +219,7 @@ fn look(wear: &Wear, garment: &Garment, (skeleton, sets): (&Skeleton, usize)) ->
             }],
             images: vec![weave(fabric)?],
             notes: Vec::new(),
+            lods: Vec::new(),
             skeleton: Skeleton {
                 nodes: skeleton.nodes.clone(),
                 skins,

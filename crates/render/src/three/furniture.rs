@@ -144,6 +144,7 @@ impl Kit {
         let (materials, meshes) = self.parts.into_iter().map(|(m, d)| (m.data(), d)).unzip();
         ModelData {
             notes: Vec::new(),
+            lods: Vec::new(),
             origin: name.to_owned(),
             meshes,
             materials,

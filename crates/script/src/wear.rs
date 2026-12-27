@@ -113,7 +113,7 @@ const STATE: ApiSpec = api(
     "wear",
     "state",
     &[("args", "{id: EntityId?}")],
-    "{objects: {any}, settings: {any}, time_runs: boolean}",
+    "{objects: {any}, settings: {[string]: any}, time_runs: boolean}",
     "Rouille, poussière, boue, rayures et résistance restante des objets usés.",
     "for _, objet in wear.state({}).objects do\n    log.info(objet.id, objet.wear.tarnished, objet.wear.strength)\nend",
 );

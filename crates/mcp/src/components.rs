@@ -103,7 +103,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 62] = [
+pub const ENGINE_COMPONENTS: [&str; 64] = [
     "BlackBox",
     "Bolt",
     "Cable",
@@ -116,10 +116,12 @@ pub const ENGINE_COMPONENTS: [&str; 62] = [
     "ElectricState",
     "Emote",
     "Fallen",
+    "FallingSnow",
     "Fissures",
     "FlowField",
     "GasPiston",
     "GroundBed",
+    "GrownTree",
     "Held",
     "Helm",
     "HelmKeys",
@@ -197,6 +199,7 @@ pub fn starting_value(name: &str) -> Value {
         "Vehicle" => json!({"params": {"car": {}}}),
         "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
+        "LooseDebris" => json!(se_ecs::LooseDebris::default()),
         "LooseGround" => json!({"soil": "sand", "size": [20, 20], "depth": 0.4}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
         "MachinePart" => {

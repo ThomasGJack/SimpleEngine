@@ -5,7 +5,7 @@ use crate::three::brdf::FLESH_WGSL;
 use crate::three::pipelines::both;
 
 /// Biais des cartes d'ombre.
-const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+pub(super) const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     constant: 2,
     slope_scale: 2.0,
     clamp: 0.0,
@@ -601,6 +601,7 @@ impl Renderer3d {
             models: Vec::new(),
             crowd: None,
             grains: None,
+            rubble: None,
             rt,
             rt_used: false,
             rt_stats: RayTracingStats::default(),
@@ -823,6 +824,9 @@ impl Renderer3d {
         }
         if let Some(grains) = &self.grains {
             grains.plan(&mut jobs);
+        }
+        if let Some(rubble) = &self.rubble {
+            rubble.plan(&mut jobs);
         }
         self.rain.plan(&mut jobs);
         self.background.run(jobs, hurry);
@@ -1112,6 +1116,7 @@ impl Renderer3d {
         let (effects, volumes) = (&mut self.effects, &mut self.volumes);
         let (massive, maille) = (&mut self.massive, &mut self.maille);
         let (crowd, grains) = (&mut self.crowd, &mut self.grains);
+        let rubble = &mut self.rubble;
         both(
             || {
                 both(
@@ -1131,6 +1136,9 @@ impl Renderer3d {
                                 }
                                 if let Some(grains) = grains {
                                     grains.ensure_samples(device, samples);
+                                }
+                                if let Some(rubble) = rubble {
+                                    rubble.ensure_samples(device, samples);
                                 }
                             },
                         )
