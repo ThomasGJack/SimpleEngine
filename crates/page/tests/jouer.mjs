@@ -91,7 +91,15 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 // Au fil de l'eau : un jeu 3D sans carte graphique met du temps à avancer.
 const lines = { push: (line) => console.log(line) };
-page.on("console", (m) => lines.push(`[${m.type()}] ${m.text()}`));
+// Un dessin refusé par la carte graphique laisse un écran vide, puis se répète à chaque image : le
+// premier suffit, et l'essai échoue.
+let refused = null;
+page.on("console", (m) => {
+  const bad = /erreur validation|\[Invalid |Error while parsing WGSL/.test(m.text());
+  if (bad && refused) return;
+  if (bad) refused = m.text().split("\n")[0];
+  lines.push(`[${m.type()}] ${m.text()}`);
+});
 page.on("requestfailed", (r) => lines.push(`[réseau] ${r.url()} : ${r.failure()?.errorText}`));
 page.on("response", (r) => r.ok() || lines.push(`[réseau] ${r.status()} ${r.url()}`));
 page.on("pageerror", (e) => lines.push(`[page] ${e.message}`));
@@ -140,6 +148,7 @@ try {
   }
   const end = await page.locator("#probleme").textContent();
   if (end) throw new Error(end);
+  if (refused) throw new Error(`dessin refusé par le navigateur : ${refused}`);
 } catch (error) {
   failed = error;
   await shot("probleme");
