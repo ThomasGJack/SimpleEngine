@@ -1,7 +1,5 @@
 //! Mains qui saisissent (`se_hands`) : trente objets sur la vraie peau, et la force qui les tient.
 
-use std::path::Path;
-
 use se_hands::force::skin_friction;
 use se_hands::trials::{grasp_all, thresholds};
 
