@@ -4062,7 +4062,7 @@
       "version": "1.8.0",
       "licence": "MIT",
       "source": "https://crates.io/crates/qrcodegen/1.8.0",
-      "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
+      "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         219
       ]
