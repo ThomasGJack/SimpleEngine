@@ -60,6 +60,7 @@ fn main() -> Result<(), String> {
         walk: format!("{}.marche.sebrain", plan.name),
         rise: format!("{}.releve.sebrain", plan.name),
     };
+    desk.write(&brains)?;
     let lesson = Lesson::start(plan, brains, minutes, desk)?;
     while !lesson.over() {
         std::thread::sleep(Duration::from_millis(200));

@@ -3517,6 +3517,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
 | Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
 | Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
 | Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
 | En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
 | Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |

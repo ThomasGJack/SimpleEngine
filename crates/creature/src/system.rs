@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use glam::{DVec3, EulerRot, Vec3};
 use se_brain::Network;
@@ -104,7 +105,8 @@ pub struct Creatures {
     root: PathBuf,
     known: BTreeMap<Entity, Known>,
     problems: BTreeMap<Entity, String>,
-    brains: HashMap<String, Loaded>,
+    /// Cerveaux lus, avec la date de leur fichier : un autre peut prendre le même nom.
+    brains: HashMap<String, (Option<SystemTime>, Loaded)>,
     /// Durée du dernier tick passée dans les cerveaux (ms), sur un seul fil.
     pub brain_ms: f32,
 }
@@ -152,11 +154,17 @@ impl Creatures {
     }
 
     fn brain(&mut self, path: &str) -> Loaded {
-        let root = &self.root;
-        self.brains
-            .entry(path.to_owned())
-            .or_insert_with(|| load(root, path))
-            .clone()
+        let date = std::fs::metadata(se_core::asset_path(&self.root, path))
+            .and_then(|m| m.modified())
+            .ok();
+        if let Some((known, brain)) = self.brains.get(path)
+            && *known == date
+        {
+            return brain.clone();
+        }
+        let brain = load(&self.root, path);
+        self.brains.insert(path.to_owned(), (date, brain.clone()));
+        brain
     }
 
     /// Cerveaux de `creature` : les siens, ou ceux de sa famille.
