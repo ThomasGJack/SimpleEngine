@@ -94,6 +94,7 @@ pub struct AccountProof {
 /// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
 /// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
 /// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
+/// 39 = phase 200 : visages (composants `Expression` et `LipSync`) ;
 /// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`) ;
 /// 43 = phase 201 : mains qui saisissent (composant `Grasp`, prises dans `Reach`).
 pub const PROTOCOL_VERSION: u32 = 43;

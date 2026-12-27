@@ -249,13 +249,25 @@ Il faut un corps humain avec un squelette. Chaque joueur calcule le tissu chez l
 
 - **Tissu des pièces du catalogue.** « Fais bouger sa cape » simule une pièce déjà modelée (`cloth_attach`, puis `cloth_set_params` pour le poids ou la raideur). C'est un effet visuel : chaque joueur le calcule chez lui.
 - **Vent.** Une cape et des cheveux longs se soulèvent avec le vent de la scène.
-- **Bouche.** `lipsync_say` fait articuler une phrase en français, ou suit un fichier son.
+- **Parole.** Donne une phrase à un personnage, il la dit : la bouche articule, l'émotion se lit dans les mots. Cela vaut pour un dialogue, `npc.say` et la voix maison, sans rien régler. Par MCP, `lipsync_say` accepte aussi une émotion (« avec colère puis regrette »), une langue parmi treize, et un fichier son sur lequel les lèvres se calent.
+- **Émotions.** `face_feel` dose joie, tristesse, peur, colère, surprise, dégoût, gêne et fatigue. Elles se mélangent et retombent toutes seules. `face_muscles` règle un muscle à la fois. Dans l'éditeur, c'est la section **Visage** de l'inspecteur.
+- **Regard.** Le personnage cligne, regarde qui parle et ce qui bouge. Il cligne moins s'il lit (`activity`).
+- **Film.** `face_film` filme la réplique en gros plan, avec le son, et mesure l'écart entre la voix et les lèvres.
 - **Visage.** Miroir transforme une vidéo de visage en animation, sur ta machine et sans rien envoyer : `mirror_from_video` attend un dossier d'images PNG numérotées, `mirror_from_voice` se contente d'un enregistrement. `mirror_apply` joue le résultat (`.seface`) sur un personnage.
+
+Dans un script :
+
+```lua
+face.say(self, "Tu es revenu ! J'ai eu si peur...")
+face.feel(self, "surprise puis joie", 5)
+```
 
 ## Limites
 
 - Les pièces fournies sont simples et peu nombreuses. Pour un style précis, importe tes propres modèles.
 - Un `.glb` exporté depuis Pantin garde les poses, pas les événements ni le déplacement du personnage : en jeu, joue plutôt le `.seclip`.
-- Les règles de la bouche sont écrites pour le français.
+- À partir de dix, un nombre écrit en chiffres est lu chiffre par chiffre : écris-le en lettres.
+- En japonais, un kanji peut être lu de travers : les kana donnent la bonne bouche.
+- Une barbe longue ne suit pas la mâchoire.
 
 Suite : [PNJ et foules](PNJ-et-foules) · [Systèmes de jeu](Systemes-de-jeu) · [Cinématiques et replays](Cinematiques-et-replays)

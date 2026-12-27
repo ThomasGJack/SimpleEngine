@@ -368,6 +368,18 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "testeur de jeu",
+        &[
+            "tester_play",
+            "tester_status",
+            "tester_stop",
+            "tester_report",
+            "tester_show",
+            "tester_fix",
+            "tester_check",
+        ],
+    ),
+    (
         "langues et accessibilité",
         &[
             "translation_coverage",
@@ -431,10 +443,10 @@ const GROUPS: &[(&str, &[&str])] = &[
             "character_portrait",
             "cloth_attach",
             "cloth_set_params",
-            "lipsync_say",
         ],
     ),
     ("personnages réalistes", crate::figure::TOOLS),
+    ("visage et parole", crate::face::TOOLS),
     ("capture faciale", crate::mirror::TOOLS),
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
