@@ -321,7 +321,11 @@ impl MaterialOverride {
     #[must_use]
     pub fn matches_reference(&self) -> bool {
         self.shader.is_none()
-            && !self.has_layers_or_style()
+            && self.npr == NprStyle::None
+            && self.heat.is_none()
+            && self.layers.iter().all(Option::is_none)
+            // Garder l'aspect du modèle est exact tant que sa lumière n'est pas changée.
+            && (!self.keep_model_color || self.glow == 1.0)
             && !self.toon
             && matches!(
                 self.shading,
@@ -440,6 +444,12 @@ fn layer_mask_code(mask: SurfaceLayerMask) -> f32 {
 }
 
 impl OverrideGpu {
+    /// Pour les rayons : place de la carte d'usure plus un, là où l'image tramée range ses
+    /// compléments.
+    pub(crate) fn set_wear(&mut self, slot: Option<u32>) {
+        self.outline[3] = slot.map_or(0.0, |s| (s + 1) as f32);
+    }
+
     /// Ajoute le matériau `m` à `out`, suivi de ses couches et de son style s'il en a.
     /// `extent` : bas et haut du modèle (masques « bas » et « haut » des couches), demandé
     /// seulement s'il y a des couches ou un style.

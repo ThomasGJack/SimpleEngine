@@ -881,6 +881,7 @@ impl RaySurfaces {
                 roughness: average.map_or(m.roughness, |a| a.roughness),
                 emissive: average.map_or(m.emissive, |a| a.emissive),
                 nature: maps.nature,
+                only_soils: only_soils(m),
                 texture: m
                     .base_color_texture
                     .map(|i| self.uses.slot(i, MapRole::Color)),

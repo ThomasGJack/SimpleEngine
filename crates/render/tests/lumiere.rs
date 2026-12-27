@@ -22,7 +22,8 @@ use glam::{Mat4, Vec3};
 use se_render::{
     AntiAliasing, Camera3d, CompareSettings, DirectionalLight, Frame3d, HdrImage, ImageData,
     MaterialOverride, ModelData, ModelInstance, OffscreenRenderer, PathTraceSettings, PointLight,
-    PostSettings, Quality, RenderError, ShadingModel, Tonemap, compare_images,
+    PostSettings, Quality, RenderError, ShadingModel, Tonemap, WEAR_CELLS, WearCell, WearScratch,
+    WearSkin, compare_images,
 };
 
 const SIZE: u32 = 96;
@@ -538,6 +539,131 @@ fn direct_light_is_identical_in_both_renderers() {
     );
     // La silhouette est lissée dans la référence et crénelée ici : les bords restent faux.
     assert!(c.mean < 0.03, "{}", c.mean);
+}
+
+/// Phase 206 : un cube rouillé, un autre peint, écaillé, poussiéreux et rayé, un troisième boueux
+/// ont le même dessin dans les deux rendus, et les rayons ne les remplacent plus par des neufs.
+#[test]
+fn worn_objects_look_the_same_in_both_renderers() {
+    let mut renderer = OffscreenRenderer::new(SIZE * 4, SIZE * 2).unwrap();
+    let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+    let skin = |painted, cell: WearCell, scratches| WearSkin {
+        low: Vec3::splat(-0.5),
+        size: Vec3::ONE,
+        scale: 1.0,
+        painted,
+        chalk: 0.4,
+        tarnish: [0.25, 0.08, 0.03],
+        under: [0.5; 3],
+        mud: [0.12, 0.08, 0.05],
+        runs: 1.0,
+        cells: [cell; WEAR_CELLS],
+        scratches,
+    };
+    let clean = WearCell::default();
+    let line = WearScratch {
+        from: Vec3::new(-0.4, -0.3, 0.5),
+        to: Vec3::new(0.4, 0.3, 0.5),
+        axis: 2,
+        width: 0.03,
+        through: true,
+        tarnish: 0.0,
+    };
+    let skins = [
+        skin(
+            false,
+            WearCell {
+                tarnish: 0.6,
+                ..clean
+            },
+            Vec::new(),
+        ),
+        skin(
+            true,
+            WearCell {
+                bare: 0.3,
+                tarnish: 0.5,
+                dust: 0.3,
+                ..clean
+            },
+            vec![line],
+        ),
+        skin(true, WearCell { mud: 0.5, ..clean }, Vec::new()),
+    ];
+    let shapes = |worn: bool| -> Vec<ModelInstance> {
+        (0..3u32)
+            .map(|k| ModelInstance {
+                material: Some(MaterialOverride {
+                    base_color: [0.1, 0.25, 0.6, 1.0],
+                    wear: worn.then_some(k),
+                    ..white(0.0, 0.7)
+                }),
+                ..ModelInstance::new(
+                    cube,
+                    Mat4::from_translation(Vec3::new(k as f32 * 1.3 - 1.3, 0.0, 0.0)),
+                )
+            })
+            .collect()
+    };
+    for (slot, skin) in (0..).zip(&skins) {
+        renderer.renderer_3d().unwrap().set_wear(slot, skin);
+    }
+    let camera = Camera3d {
+        fov_y: 0.42,
+        ..Camera3d::look_at(Vec3::new(0.3, 0.4, 5.0), Vec3::ZERO)
+    };
+    let worn = shapes(true);
+    let lit = |instances| Frame3d {
+        light: DirectionalLight {
+            direction: Vec3::new(-0.3, -0.4, -1.0).normalize(),
+            intensity: 1.0,
+            ambient: Vec3::ZERO,
+            ..DirectionalLight::default()
+        },
+        ..frame(instances, camera, 0.0)
+    };
+    let mut f = lit(&worn);
+    f.post.shadows.enabled = false;
+    let raster = renderer.render_3d(&f).unwrap();
+    save("usure_temps_reel", &raster);
+    let Some(traced) = reference(&mut renderer, &f, 64, 0) else {
+        return;
+    };
+    save("usure_reference", &traced.image);
+    assert_eq!(
+        renderer
+            .renderer_3d()
+            .unwrap()
+            .reference_stats()
+            .unwrap()
+            .simplified,
+        0
+    );
+    let compare =
+        |a: &ImageData, b: &ImageData| compare_images(a, b, CompareSettings::default()).unwrap();
+    let same = compare(&traced.image, &raster);
+    save("usure_ecart", &same.heatmap);
+    let new = shapes(false);
+    let f = Frame3d {
+        post: f.post.clone(),
+        ..lit(&new)
+    };
+    let fresh = compare(&traced.image, &renderer.render_3d(&f).unwrap());
+    println!(
+        "écart {:.4} (neuf : {:.4}), luminance {:.4}",
+        same.mean, fresh.mean, same.luminance_ratio
+    );
+    assert!(
+        (same.luminance_ratio - 1.0).abs() < 0.02,
+        "{}",
+        same.luminance_ratio
+    );
+    assert!(
+        same.mean < 0.03 && same.mean < 0.25 * fresh.mean,
+        "{} {}",
+        same.mean,
+        fresh.mean
+    );
 }
 
 /// Route la nuit, vue du siège, éclairée par les phares de la voiture : lumière renvoyée par un

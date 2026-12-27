@@ -3504,11 +3504,14 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Image | Une petite carte par objet, dans le tampon des matériaux d'instance ; taches, coulures et gouttes tirées de la position | Aucune texture de plus, et les taches gardent leur vraie taille sur un objet agrandi |
 | Vitres, pneus, cuir | Reconnus au nom de leur matière dans le modèle ou à leur transparence : ils se salissent sans rouiller | Un modèle de voiture est un seul objet ; sa carte d'usure est commune à toutes ses matières |
 | Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
+| Usure dans l'« ultra » | Un seul dessin (`wear.wgsl`) pour l'image tramée et pour les rayons, qui lisent la même carte sur la carte graphique | Avant, l'« ultra » gardait le rendu ordinaire de ces objets et payait les deux lumières : 6,2 ms de plus pour 500 objets sur la RTX 5070 Ti |
+| Usure vue de loin | Au-delà de 5 cm par pixel, et dans les rebonds de lumière, chaque endroit prend sa couleur moyenne | Les taches y sont plus petites qu'un pixel : les calculer scintille et ne se voit pas |
+| Banc de l'usure | L'usé est comparé à un neuf aussi mat | Un métal neuf brille et demande des rayons de reflet que la rouille ne demande plus : l'écart avec lui mesurait la brillance |
 | Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
 
 **Choix faits sans mesure publiée** : durée de vie d'une peinture selon le lieu (7 à 60 ans) et cadence où elle cloque, poids d'un jour de pluie, corrosion deux fois moindre sous un toit ouvert, seuils où la rouille se voit, cône de 20° d'une pointe, cinq aspérités sous un objet qui glisse, boue emportée par la pluie, lustre d'une main, air marin à moins de 1 000 m d'un océan. L'exposant de l'aluminium (0,728) et l'usure du bois (6 mm par siècle) viennent de la mémoire de l'auteur : la source n'a pas pu être relue.
 
-**Limites.** Les reflets par rayons et l'image de référence montrent l'objet neuf. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.
+**Limites.** En haute qualité, les reflets par rayons montrent l'objet neuf ; l'« ultra » et l'image de référence le montrent usé. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.
 
 ## Blocs moteur (phase 219) — 2026-12-26
 

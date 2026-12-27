@@ -4,6 +4,9 @@
 
 use glam::Vec3;
 
+/// Dessin de l'usure, commun à l'image tramée et aux rayons (WGSL).
+pub(crate) const WEAR_WGSL: &str = include_str!("wear.wgsl");
+
 /// Cases d'une face et de l'objet.
 const FACE: usize = 16;
 /// Cases d'un objet.
@@ -11,7 +14,7 @@ pub const WEAR_CELLS: usize = 6 * FACE;
 /// Rayures dessinées par objet.
 pub const WEAR_SCRATCHES: usize = 12;
 const HEAD: usize = 5;
-/// Vec4 d'un objet usé : onze entrées de sept (voir `apply_wear` dans pbr.wgsl).
+/// Vec4 d'un objet usé : onze entrées de sept (voir `apply_wear` dans wear.wgsl).
 pub(crate) const WEAR_ROWS: usize = HEAD + WEAR_CELLS / 2 + 2 * WEAR_SCRATCHES;
 /// Entrées du tampon des matériaux prises par un objet usé.
 pub(crate) const WEAR_ENTRIES: usize = 11;
@@ -123,6 +126,8 @@ pub(crate) struct WearArena {
     rows: Vec<[[f32; 4]; WEAR_ROWS]>,
     /// Places à renvoyer : de la première à la dernière, exclue.
     dirty: Option<(usize, usize)>,
+    /// Compte les places écrites.
+    pub(crate) revision: u64,
 }
 
 impl Default for WearArena {
@@ -132,6 +137,7 @@ impl Default for WearArena {
             id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             rows: Vec::new(),
             dirty: None,
+            revision: 0,
         }
     }
 }
@@ -146,6 +152,7 @@ impl WearArena {
             self.rows.resize(more, [[0.0; 4]; WEAR_ROWS]);
         }
         self.rows[slot] = skin.rows();
+        self.revision += 1;
         let (a, b) = self.dirty.unwrap_or((slot, slot + 1));
         self.dirty = Some((a.min(slot), b.max(slot + 1)));
     }

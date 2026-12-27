@@ -426,7 +426,7 @@ Composants : `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` (envoyé aux joueu
 | `request` | `crates/wear/src/request.rs` | `plan`, `outcome`, `describe`, `settings`, `trial`, `described` | Les mêmes gestes demandés en JSON, communs au MCP et à Luau |
 | `system` | `crates/wear/src/system.rs` | `install_wear`, `wear_system`, `Wearing`, `WearReport`, `place_of` | Pendant le jeu : contacts, chocs de voiture, pas, roues, jets, pluie et âge, après la physique |
 
-Composants : `Wear`, `WearSettings` (`crates/ecs/src/wear.rs`), envoyés aux joueurs. Image : `crates/client/src/wear_view.rs` (`WearAtlas`, `WornLook`), cartes `crates/render/src/three/wear.rs` (`WearSkin`, `Renderer3d::set_wear`), `apply_wear` dans `pbr.wgsl`. Tests : `crates/wear/tests/vie.rs`, `crates/client/tests/usure_mcp.rs` (par MCP, avec captures), `crates/server/tests/usure_net.rs` (deux joueurs). Tableau de fidélité : `94_usure.seref`, `crates/fidelity/src/probes/wear.rs`. Vitesse : `cargo run --release -p client --example banc_usure`.
+Composants : `Wear`, `WearSettings` (`crates/ecs/src/wear.rs`), envoyés aux joueurs. Image : `crates/client/src/wear_view.rs` (`WearAtlas`, `WornLook`), cartes `crates/render/src/three/wear.rs` (`WearSkin`, `Renderer3d::set_wear`), `apply_wear` dans `wear.wgsl` (commun à `pbr.wgsl` et `reference/trace.wgsl`). Tests : `crates/wear/tests/vie.rs`, `crates/client/tests/usure_mcp.rs` (par MCP, avec captures), `crates/server/tests/usure_net.rs` (deux joueurs). Tableau de fidélité : `94_usure.seref`, `crates/fidelity/src/probes/wear.rs`. Vitesse : `cargo run --release -p client --example banc_usure`.
 
 ### machine (`se_machine`)
 

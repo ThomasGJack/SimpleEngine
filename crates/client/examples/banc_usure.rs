@@ -6,8 +6,10 @@
 //!     [--frames 300] [--rounds 3] [--png dossier]
 //! ```
 //!
-//! Neuf et usé alternent, pour qu'une carte qui chauffe ou change de fréquence ne fausse pas
-//! l'écart. Critère de la phase, sur le PC fixe : moins de 0,3 ms par image et moins de 0,2 ms par
+//! Trois versions se relaient, pour qu'une carte qui chauffe ou change de fréquence ne fausse pas
+//! l'écart : objets neufs, objets neufs aussi mats que des objets usés, objets usés. Un métal neuf
+//! brille et coûte des rayons de reflet qu'un métal rouillé ne demande plus : seul l'écart entre
+//! « mat » et « usé » dit ce que coûte le dessin de l'usure. Critère de la phase, sur le PC fixe : moins de 0,3 ms par image et moins de 0,2 ms par
 //! tick.
 
 use std::collections::BTreeMap;
@@ -19,7 +21,7 @@ use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::prelude::Entity;
-use se_ecs::{Camera3d, Transform3d, Wear, YearClock};
+use se_ecs::{Camera3d, Material3d, Transform3d, Wear, YearClock};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
 use serde_json::{Value, json};
@@ -33,6 +35,27 @@ const CARS: usize = 20;
 const CRATES: usize = 450;
 /// Caisses d'acier lancées sur une tôle.
 const SLIDING: usize = 30;
+
+/// Version de la scène.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    New,
+    /// Neuf, mais sans éclat.
+    Matte,
+    Worn,
+}
+
+impl Kind {
+    const ALL: [Self; 3] = [Self::New, Self::Matte, Self::Worn];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::New => "neuf",
+            Self::Matte => "mat",
+            Self::Worn => "use",
+        }
+    }
+}
 
 struct Options {
     quality: Quality,
@@ -111,8 +134,9 @@ impl Game {
             .unwrap_or(Value::Null))
     }
 
-    /// Une cour pleine de caisses, de bidons et de voitures ; `worn` : usés et sales.
-    fn new(root: PathBuf, worn: bool) -> Result<Self> {
+    /// Une cour pleine de caisses, de bidons et de voitures .
+    fn new(root: PathBuf, kind: Kind) -> Result<Self> {
+        let worn = kind == Kind::Worn;
         let mut g = Self {
             engine: Engine::new(20.0)?,
             history: CommandHistory::default(),
@@ -197,6 +221,13 @@ impl Game {
             }
         }
         g.engine.run_ticks(5);
+        if kind == Kind::Matte {
+            let world = &mut g.engine.world;
+            for mut m in world.query::<&mut Material3d>().iter_mut(world) {
+                m.metallic = 0.0;
+                m.roughness = 0.9;
+            }
+        }
         Ok(g)
     }
 
@@ -228,11 +259,10 @@ struct Spent {
     passes: BTreeMap<String, f64>,
 }
 
-fn measure(o: &Options, renderer: &mut OffscreenRenderer, worn: bool) -> Result<Spent> {
-    let name = if worn { "use" } else { "neuf" };
+fn measure(o: &Options, renderer: &mut OffscreenRenderer, kind: Kind) -> Result<Spent> {
     let root = std::env::temp_dir().join("se-banc-usure");
     std::fs::create_dir_all(&root)?;
-    let mut game = Game::new(root.clone(), worn)?;
+    let mut game = Game::new(root.clone(), kind)?;
     let post = PostSettings::preset(o.quality);
     let world = &mut game.engine.world;
     let camera = world
@@ -284,7 +314,7 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, worn: bool) -> Result<
         renderer.gpu().wait_idle()?;
         if let (Some(image), Some(dir)) = (image, shot) {
             std::fs::create_dir_all(dir)?;
-            std::fs::write(dir.join(format!("{name}.png")), image.to_png()?)?;
+            std::fs::write(dir.join(format!("{}.png", kind.name())), image.to_png()?)?;
         }
         if counts {
             let profile = renderer.renderer_3d()?.profile();
@@ -324,44 +354,43 @@ fn main() -> Result<()> {
         o.frames
     );
     let mut gaps: Vec<f64> = Vec::new();
+    let mut shiny: Vec<f64> = Vec::new();
     let mut passes: BTreeMap<String, f64> = BTreeMap::new();
     for round in 0..o.rounds {
-        // Une fois sur deux dans l'autre ordre.
-        let worn_first = round % 2 == 1;
-        let first = measure(&o, &mut renderer, worn_first)?;
-        let second = measure(&o, &mut renderer, !worn_first)?;
-        let (new, worn) = if worn_first {
-            (second, first)
-        } else {
-            (first, second)
-        };
-        println!(
-            "passage {} : GPU {:.2} ms neuf, {:.2} ms usé ; CPU {:.2} et {:.2} ; tick {:.3} et {:.3}, dont usure {:.4} ; {} octets au plus, {} en moyenne",
-            round + 1,
-            new.gpu,
-            worn.gpu,
-            new.cpu,
-            worn.cpu,
-            new.tick,
-            worn.tick,
-            worn.wear,
-            worn.weight.0,
-            worn.weight.1
-        );
-        gaps.push(worn.gpu - new.gpu);
+        // Chacune passe la première à son tour.
+        let mut spent = BTreeMap::new();
+        for k in 0..Kind::ALL.len() {
+            let kind = Kind::ALL[(k + round as usize) % Kind::ALL.len()];
+            spent.insert(kind.name(), measure(&o, &mut renderer, kind)?);
+        }
+        println!("passage {}", round + 1);
+        for (name, s) in &spent {
+            println!(
+                "  {name:<5} GPU {:.2} ms, CPU {:.2} ms, tick {:.3} ms dont usure {:.4} ; {} octets au plus, {} en moyenne",
+                s.gpu, s.cpu, s.tick, s.wear, s.weight.0, s.weight.1
+            );
+        }
+        let [new, matte, worn] = Kind::ALL.map(|k| &spent[k.name()]);
+        gaps.push(worn.gpu - matte.gpu);
+        shiny.push(worn.gpu - new.gpu);
         for (name, ms) in &worn.passes {
-            let before = new.passes.get(name).copied().unwrap_or_default();
+            let before = matte.passes.get(name).copied().unwrap_or_default();
             *passes.entry(name.clone()).or_default() += (ms - before) / f64::from(o.rounds);
         }
     }
-    gaps.sort_unstable_by(f64::total_cmp);
-    println!(
-        "usure : {:+.3} ms par image (médiane de {} passages, de {:+.3} à {:+.3})",
-        gaps[gaps.len() / 2],
-        gaps.len(),
-        gaps[0],
-        gaps[gaps.len() - 1]
-    );
+    for (what, gaps) in [
+        ("usure, à éclat égal", &mut gaps),
+        ("face à des objets neufs et brillants", &mut shiny),
+    ] {
+        gaps.sort_unstable_by(f64::total_cmp);
+        println!(
+            "{what} : {:+.3} ms par image (médiane de {} passages, de {:+.3} à {:+.3})",
+            gaps[gaps.len() / 2],
+            gaps.len(),
+            gaps[0],
+            gaps[gaps.len() - 1]
+        );
+    }
     let mut passes: Vec<_> = passes.into_iter().collect();
     passes.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
     for (name, ms) in passes.iter().filter(|p| p.1.abs() > 0.005) {
