@@ -166,6 +166,56 @@ impl Layers {
             })
     }
 
+    /// Donne à une couche une part (0 à 1) par échantillon ; les autres se partagent le reste.
+    ///
+    /// # Errors
+    /// Couche inconnue.
+    pub fn set_share(
+        &mut self,
+        name: &str,
+        share: impl Fn(usize) -> f32,
+    ) -> Result<(), TerrainError> {
+        let (layer, n) = (self.index(name)?, self.n());
+        for at in 0..self.cols * self.rows {
+            let part = share(at).clamp(0.0, 1.0);
+            let own = &self.weights[at * n..(at + 1) * n];
+            let others: f32 = (own.iter().enumerate())
+                .filter(|(k, _)| *k != layer)
+                .map(|(_, w)| f32::from(*w))
+                .sum();
+            let w: Vec<f32> = (own.iter().enumerate())
+                .map(|(k, w)| match (k == layer, others > 0.0) {
+                    (true, _) => part,
+                    (false, true) => f32::from(*w) / others * (1.0 - part),
+                    (false, false) => (1.0 - part) / (n - 1).max(1) as f32,
+                })
+                .collect();
+            self.set_sample(at % self.cols, at / self.cols, &w);
+        }
+        Ok(())
+    }
+
+    /// Passe une part (0 à 1) d'une couche à une autre.
+    ///
+    /// # Errors
+    /// Couche inconnue.
+    pub fn swap_part(&mut self, from: &str, to: &str, part: f32) -> Result<(), TerrainError> {
+        let (from, to, n) = (self.index(from)?, self.index(to)?, self.n());
+        for w in self.weights.chunks_exact_mut(n) {
+            let moved = (f32::from(w[from]) * part.clamp(0.0, 1.0)) as u8;
+            w[from] -= moved;
+            w[to] += moved;
+        }
+        Ok(())
+    }
+
+    /// Change la couleur d'une couche existante.
+    pub fn set_color(&mut self, name: &str, color: [f32; 3]) {
+        if let Some(def) = self.defs.iter_mut().find(|d| d.name == name) {
+            def.color = color;
+        }
+    }
+
     /// Indice de la couche `name`, ajoutée avec sa couleur si elle manque.
     ///
     /// # Errors

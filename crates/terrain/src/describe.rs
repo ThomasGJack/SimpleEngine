@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::exact;
 use crate::noise::hash_unit;
 use crate::recipe::{Feature, Side, TerrainRecipe, route_around};
+use crate::rock::land::Landscape;
 
 /// Résultat de l'analyse : recette + explications.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -542,6 +543,79 @@ fn watershed(segments: &[Segment], tokens: &[String], size: f32) -> Option<(Feat
     Some((country, note))
 }
 
+/// Une phrase qui nomme une roche ou une forme de roche donne un pays taillé dans son sous-sol.
+fn rockland(
+    segments: &[Segment],
+    tokens: &[String],
+    recipe: &TerrainRecipe,
+) -> Option<(Vec<Feature>, String)> {
+    let mut wish = crate::rock::wish::read(tokens)?;
+    let river = segments.iter().any(|s| s.kind == Some(Kind::River));
+    // « Une rivière de la montagne à la mer » garde son pays à elle.
+    if river && watershed(segments, tokens, recipe.size[0]).is_some() {
+        return None;
+    }
+    // Une montagne posée au milieu d'autres reliefs garde l'ancienne recette, sauf si sa roche ou
+    // ses couches sont nommées.
+    let plain = wish.rock.is_none() && !wish.layered;
+    let others = segments.iter().any(|s| {
+        matches!(
+            s.kind,
+            Some(Kind::Lake | Kind::Island | Kind::River | Kind::Plain | Kind::Hill)
+        )
+    });
+    if plain && wish.landscape == Landscape::Peaks && others {
+        return None;
+    }
+    let size = recipe.size[0].min(recipe.size[1]);
+    let height = tokens.windows(2).enumerate().find_map(|(k, w)| {
+        let v = w[0].parse::<f32>().ok()?;
+        let near = &tokens[k.saturating_sub(5)..(k + 5).min(tokens.len())];
+        let tall = |t: &String| {
+            matches!(
+                t.as_str(),
+                "haut" | "haute" | "hauts" | "hautes" | "hauteur" | "high" | "tall" | "height"
+            ) || t.starts_with("falaise")
+                || t.starts_with("cliff")
+        };
+        let map = k > 0 && (tokens[k - 1] == "x" || (k > 1 && tokens[k - 2] == "region"));
+        (w[1] == "m" && !map && near.iter().any(tall)).then_some(v)
+    });
+    let scale = (segments.iter()).fold(1.0f32, |m, s| if s.scale == 1.0 { m } else { s.scale });
+    let relief = height.unwrap_or(wish.relief(size) * scale);
+    let snow = tokens.iter().any(|t| SNOW.contains(&t.as_str()));
+    if snow && wish.landscape == Landscape::Scarp {
+        wish.landscape = Landscape::Peaks;
+    }
+    let open = (0..tokens.len())
+        .find_map(|k| match place_at(tokens, k)?.0 {
+            Place::Dir(d) => Some(side_of(d)),
+            Place::Center => None,
+        })
+        .unwrap_or(Side::East); // éclairée le matin, sous tous les ciels du moteur
+    let subsoil = wish.subsoil(relief, recipe.water_level, recipe.seed);
+    let note = wish.note(&subsoil, relief, open);
+    let mut features = vec![Feature::Rockland {
+        landscape: wish.landscape,
+        subsoil,
+        relief,
+        open,
+        wet: wish.wet(),
+        snow,
+        blocks: 4000,
+    }];
+    let asked = segments.iter().any(|s| s.kind == Some(Kind::Cave));
+    for k in 0..if asked { 0 } else { wish.caves() } {
+        features.push(Feature::Cave {
+            points: Vec::new(),
+            near: Some([(k as f32 - 0.5) * size * 0.4, 0.0]),
+            radius: 4.0,
+            length: 70.0,
+        });
+    }
+    Some((features, note))
+}
+
 /// Analyse un texte libre et produit une recette.
 #[must_use]
 #[allow(clippy::too_many_lines)]
@@ -626,6 +700,13 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
             }
             segments.push(analyse_segment(&tokens, kw, start, end));
         }
+    }
+
+    // Une roche, une falaise, un canyon, des dunes : le sous-sol fait le relief.
+    let stone = rockland(&segments, &all_tokens, &recipe);
+    if let Some((_, note)) = &stone {
+        notes.push(note.clone());
+        segments.retain(|s| matches!(s.kind, Some(Kind::Lake | Kind::Road | Kind::Cave)));
     }
 
     // Une rivière qui va de la montagne à la mer : le pays entier naît de l'eau.
@@ -968,12 +1049,17 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
             fmt_pos(near)
         ));
     }
-    if features.is_empty() && source.is_none() {
+    if features.is_empty() && source.is_none() && stone.is_none() {
         notes.push("aucun relief reconnu : terrain doux de base (mots compris : montagne, colline, plateau, vallée, lac, île, côte, plaine, rivière, route, grotte ; positions : nord, sud, est, ouest, centre)".into());
     }
     if let Some((country, _)) = source {
         features.insert(0, country);
         // Sa plaine porte la rivière : le relief de fond n'a pas à s'y ajouter.
+        recipe.base_height = 0.0;
+        recipe.roughness = 0.0;
+    }
+    if let Some((land, _)) = stone {
+        features.splice(0..0, land);
         recipe.base_height = 0.0;
         recipe.roughness = 0.0;
     }

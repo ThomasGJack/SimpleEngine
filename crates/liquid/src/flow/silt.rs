@@ -77,6 +77,7 @@ pub const SOILS: [Soil; 5] = [
 ];
 const DIRT: u8 = 0;
 const SAND: usize = 1;
+const GRAVEL: u8 = 2;
 const GRASS: u8 = 4;
 /// Sol que l'eau ne creuse pas, mais où elle dépose.
 pub(super) const ROCK: u8 = 254;
@@ -112,6 +113,8 @@ pub fn soil_name(name: &str) -> Result<&'static str, String> {
 pub(super) fn soil_of(layer: &str) -> u8 {
     match layer {
         "rock" | "road" | "snow" | "stone" | "concrete" => ROCK,
+        // Un éboulis est fait de cailloux.
+        "scree" => GRAVEL,
         _ => (SOILS.iter().position(|s| s.name == layer)).map_or(DIRT, |i| i as u8),
     }
 }

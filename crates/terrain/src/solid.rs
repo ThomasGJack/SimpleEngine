@@ -25,6 +25,7 @@ use se_physics::{
 
 use crate::mesh::TerrainMesh;
 use crate::relief::RELIEF_EXTENSION;
+use crate::rock::blocks;
 use crate::wear::WearKey;
 use crate::{
     Relief, Terrain, TerrainComponent, TerrainError, TerrainFile, TerrainWear, relief_column_mesh,
@@ -518,6 +519,7 @@ pub fn terrain_colliders(terrain: &Terrain) -> Vec<(u64, StaticCollider3d)> {
             out.push((CAVE_KEY + k as u64, collider));
         }
     }
+    out.extend(blocks::colliders(&terrain.rocks));
     out
 }
 

@@ -30,6 +30,7 @@ pub mod noise;
 pub mod recipe;
 pub mod relief;
 pub mod river;
+pub mod rock;
 pub mod solid;
 pub mod spline;
 pub mod stream;

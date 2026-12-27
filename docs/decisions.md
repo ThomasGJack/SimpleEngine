@@ -3466,3 +3466,21 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Calcul pareil partout | `libm` pour les puissances, sinus et exponentielles de `se_terrain` (déjà présente dans l'arbre, tout en Rust) | Celles du système changent au dernier chiffre d'une machine à l'autre : le même pays doit naître sur Windows et sur Linux |
 
 **Limites.** Les galets ne sont pas encore triés par taille : un sol garde une seule grosseur de grain (à reprendre avec les roches de la phase 198). Un ruisseau de moins de trois cases de large reste dessiné, sans être calculé. Une berge cède en s'éboulant à son angle, sans bloc qui bascule. Après mille ans, les cascades se sont usées : aucune couche de roche dure ne les retient encore.
+
+## Roches et terrains d'une phrase (phase 198) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Relevés de comparaison | SRTM de la NASA (domaine public) : Écrins, Grand Canyon, Namib ; du 5e au 95e centile des carrés de 4 km | Libre, mondial, et un paysage réel varie : une seule valeur ne voudrait rien dire |
+| Sous-sol | Couches, plis et failles décrits dans la recette ; la roche d'un point se calcule, elle n'est pas stockée | Quelques octets, et une paroi creusée montre la bonne couche partout |
+| Forme | Même calcul de l'eau que la phase 197 pour montagnes et canyons ; recul en strates, éboulis au talus propre à chaque roche (Wegner et al. 2021) | Ce qui résiste fait la falaise, ce qui cède fait la pente |
+| Bassins d'une haute montagne | Exposant de Hack de 0,46 en moyenne, pas 0,50 à 0,57 ; une montagne de 300 m donne 0,52 | Mesurés de la même façon, les carrés de 4 km des vraies Écrins donnent 0,385 à 0,464 : une montagne raide s'éboule et ses bassins sont ramassés. La forme réelle passe avant la moyenne des rivières |
+| Calcaire et grès | Jamais d'un seul bloc : de minces lits de marne les coupent | Une falaise sans bancs ne ressemble à aucune vraie |
+| Falaise d'une phrase | Tournée vers l'est quand la phrase ne dit rien | Le soleil du matin l'éclaire ; vers le sud, elle restait à l'ombre toute la journée dans le ciel ordinaire du moteur |
+| Paroi | Triangles posés sur les pentes de plus de 45° environ, par carrés de 512 m, avec le grain du sol ; le détail baisse avec la distance comme tout modèle | Une grille de hauteurs étire une paroi ; `Maille` n'a pas encore le grain du sol |
+| Orgues | Colonnes à six pans de 1,1 m (Goehring et Morris 2008) | Taille ordinaire des colonnes de coulées |
+| Blocs | Solides convexes tombés avec la physique du moteur ; ceux qui bougent encore sont retirés, et l'essai recommence à zéro jusqu'à ce que tous tiennent à 4 mm près | Aucun bloc ne flotte ni ne tremble, et rien n'est calculé en jeu |
+| Cailloux de moins de 0,5 m | Dessinés, pas solides | Un joueur les enjambe ; ils coûteraient plus que tout le reste |
+
+**Limites.** Un bloc posé est fixe : il ne roule pas si on le pousse. Un même sol garde une seule grosseur de grain : les galets d'une rivière ne sont pas triés par taille. Une paroi de `terrain_sculpt` se redessine à la cuisson suivante.
+

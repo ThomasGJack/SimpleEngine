@@ -3,13 +3,14 @@
 
 use std::io::Cursor;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
 use serde::Serialize;
 
 use crate::glb::{GlbMaterial, GlbPart, write_glb};
 use crate::mesh::{chunk_mesh, water_mesh};
 use crate::noise::Fbm;
+use crate::rock::{blocks, columns, skin};
 use crate::terrain::ChunkCoord;
 use crate::{Terrain, TerrainError};
 
@@ -64,6 +65,10 @@ pub struct BakeOutput {
     pub water: Option<String>,
     /// Maillages des grottes (coordonnées monde).
     pub caves: Vec<String>,
+    /// Parois, colonnes et blocs (coordonnées monde), par grand carré.
+    pub rocks: Vec<String>,
+    /// Triangles de ces roches.
+    pub rock_triangles: usize,
     /// Vue d'ensemble des couleurs cuites (PNG).
     pub overview: String,
 }
@@ -96,6 +101,7 @@ pub fn bake_color(
     h: u32,
 ) -> ImageBuffer<Rgba<u8>, Vec<u8>> {
     let detail = detail_noise(terrain);
+    let rock = (terrain.rock_paint()).zip(terrain.layers.index("rock").ok());
     let (w, h) = (w.max(1), h.max(1));
     let mut img = ImageBuffer::new(w, h);
     for py in 0..h {
@@ -114,6 +120,15 @@ pub fn bake_color(
             let p = min + (max - min) * Vec2::new(u, v);
             let mut c = terrain.layers.color_at(&terrain.heights, p.x, p.y, &detail);
             let ground = terrain.height_at(p.x, p.y);
+            if let Some((paint, slot)) = &rock {
+                // La roche nue montre ses couches, sa mousse et ses coulures.
+                let share = terrain.layers.weights_at(&terrain.heights, p.x, p.y)[*slot];
+                if share > 0.02 {
+                    let at = Vec3::new(p.x, ground, p.y);
+                    let real = paint.color(at, terrain.normal_at(p.x, p.y));
+                    c += (real - Vec3::from(terrain.layers.defs()[*slot].color)) * share;
+                }
+            }
             if ground < terrain.water_level {
                 // Fond de l'eau : plus sombre avec la profondeur.
                 let depth = (terrain.water_level - ground).min(20.0) / 20.0;
@@ -232,9 +247,17 @@ pub fn bake(
     }
     for (k, cave) in terrain.caves.iter().enumerate() {
         let tube = cave.tube_mesh(18);
+        // Une grotte montre la roche du pays, avec son grain.
+        let own = terrain
+            .rock_paint()
+            .zip(cave.points.first())
+            .map(|(paint, p)| {
+                let c = crate::rock::linear(paint.subsoil.rock_at(Vec3::from(*p)).color().into());
+                [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1.0]
+            });
         let mat = GlbMaterial {
-            name: "roche".into(),
-            base_color: [0.32, 0.28, 0.24, 1.0],
+            name: if own.is_some() { "terrain" } else { "roche" }.into(),
+            base_color: own.unwrap_or([0.32, 0.28, 0.24, 1.0]),
             metallic: 0.0,
             roughness: 1.0,
             texture_png: None,
@@ -253,6 +276,7 @@ pub fn bake(
         ));
         out.caves.push(path);
     }
+    bake_rocks(terrain, dir, &mut out)?;
     let o = terrain.heights.origin();
     let side = 1024u32;
     let aspect = size.y / size.x.max(1.0);
@@ -266,6 +290,68 @@ pub fn bake(
     out.overview = format!("{dir}/overview.png");
     out.files.push((out.overview.clone(), to_png(overview)?));
     Ok(out)
+}
+
+/// Côté (m) d'un carré de roches.
+const ROCK_SQUARE: f32 = 512.0;
+/// Triangles de paroi au plus sur tout le terrain : au-delà, la découpe s'élargit.
+const WALL_TRIANGLES: f32 = 1.6e6;
+
+/// Parois redécoupées, orgues et blocs.
+fn bake_rocks(terrain: &Terrain, dir: &str, out: &mut BakeOutput) -> Result<(), TerrainError> {
+    let Some(paint) = terrain.rock_paint() else {
+        return Ok(());
+    };
+    let map = &terrain.heights;
+    let whole = ([0, 0], [map.cols(), map.rows()]);
+    // Deux triangles par carré de `step` mètres.
+    let step = (skin::area(map, &paint, whole) * 2.0 / WALL_TRIANGLES)
+        .sqrt()
+        .max(0.8);
+    let cells = ((ROCK_SQUARE / map.spacing()) as usize).max(8);
+    for (cz, j) in (0..map.rows() - 1).step_by(cells).enumerate() {
+        for (cx, i) in (0..map.cols() - 1).step_by(cells).enumerate() {
+            let zone = ([i, j], [i + cells, j + cells]);
+            let min = map.sample_pos(i, j);
+            let max = min + Vec2::splat(cells as f32 * map.spacing());
+            let inside: Vec<_> = (terrain.rocks.iter())
+                .filter(|b| b.at.x >= min.x && b.at.x < max.x && b.at.z >= min.y && b.at.z < max.y)
+                .copied()
+                .collect();
+            let meshes = [
+                (
+                    "paroi",
+                    skin::mesh(map, &paint, zone, (step, &terrain.holes)),
+                ),
+                ("orgues", columns::mesh(map, &paint, min, max)),
+                ("blocs", blocks::mesh(&inside, &paint)),
+            ];
+            let parts: Vec<_> = (meshes.iter())
+                .filter(|(_, m)| !m.indices.is_empty())
+                .map(|(name, mesh)| GlbPart {
+                    name: (*name).to_owned(),
+                    mesh,
+                    material: 0,
+                })
+                .collect();
+            if parts.is_empty() {
+                continue;
+            }
+            out.rock_triangles += parts.iter().map(|p| p.mesh.triangle_count()).sum::<usize>();
+            // Même nom de matière que le sol : le grain de près vient avec.
+            let stone = GlbMaterial {
+                name: "terrain".into(),
+                base_color: [1.0; 4],
+                metallic: 0.0,
+                roughness: 0.92,
+                texture_png: None,
+            };
+            let path = format!("{dir}/rocks_{cx}_{cz}.glb");
+            out.files.push((path.clone(), write_glb(&parts, &[stone])?));
+            out.rocks.push(path);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

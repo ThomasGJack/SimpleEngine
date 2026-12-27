@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::layers::{LayerDef, PaintRules};
 use crate::river::net::LiveWater;
+use crate::rock::blocks::Boulder;
 use crate::{Cave, Heightmap, Layers, Terrain, TerrainError, TerrainRecipe, TerrainSpline};
 
 /// Version du format `.seterrain`.
@@ -57,6 +58,9 @@ pub struct TerrainFile {
     /// Grottes.
     #[serde(default)]
     pub caves: Vec<Cave>,
+    /// Blocs posés, une ligne chacun.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rocks: Vec<Boulder>,
     /// Recette d'origine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipe: Option<TerrainRecipe>,
@@ -169,6 +173,7 @@ impl Terrain {
             rules: self.rules,
             splines: self.splines.clone(),
             caves: self.caves.clone(),
+            rocks: self.rocks.clone(),
             recipe: self.recipe.clone(),
             live: self.live,
         };
@@ -274,6 +279,7 @@ impl Terrain {
             rules: file.rules,
             splines: file.splines,
             caves: file.caves,
+            rocks: file.rocks,
             recipe: file.recipe,
             live: file.live,
             revision: file.revision,

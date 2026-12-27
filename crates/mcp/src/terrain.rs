@@ -598,6 +598,8 @@ impl ToolContext<'_> {
             "chunks": out.chunks,
             "water": out.water,
             "caves": out.caves,
+            "rocks": out.rocks,
+            "rock_triangles": out.rock_triangles,
             "overview": out.overview,
             "files": out.files.len(),
             "bytes": bytes,
@@ -689,6 +691,9 @@ pub(crate) fn bake_commands(
     }
     for (k, cave) in out.caves.iter().enumerate() {
         commands.push(entity(format!("{prefix} / grotte {k}"), cave, [0.0; 3]));
+    }
+    for (k, rocks) in out.rocks.iter().enumerate() {
+        commands.push(entity(format!("{prefix} / roches {k}"), rocks, [0.0; 3]));
     }
     commands
 }

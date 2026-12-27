@@ -7,6 +7,9 @@ use serde::Serialize;
 use crate::brush::{Brush, Falloff};
 use crate::layers::PaintRules;
 use crate::river::net::{Ledger, LiveWater, RiverWish, Rivers, Role};
+use crate::rock::blocks::Boulder;
+use crate::rock::paint::Paint;
+use crate::rock::{Rock, SCREE, Subsoil};
 use crate::spline::{SplineKind, TerrainSpline, cumulative_lengths};
 use crate::{Cave, Heightmap, Layers, TerrainError, TerrainRecipe, TerrainWear};
 
@@ -59,6 +62,8 @@ pub struct Terrain {
     pub splines: Vec<TerrainSpline>,
     /// Grottes.
     pub caves: Vec<Cave>,
+    /// Blocs tombés des falaises, posés sur le sol.
+    pub rocks: Vec<Boulder>,
     /// Recette d'origine (si le terrain a été généré).
     pub recipe: Option<TerrainRecipe>,
     /// Eau calculée en jeu : elle n'est plus dans le maillage du terrain.
@@ -84,6 +89,7 @@ impl Terrain {
             rules: PaintRules::default(),
             splines: Vec::new(),
             caves: Vec::new(),
+            rocks: Vec::new(),
             recipe: None,
             live: None,
             revision: 0,
@@ -214,7 +220,10 @@ impl Terrain {
     /// # Errors
     /// Pinceau invalide.
     pub fn sculpt(&mut self, brush: &Brush, x: f32, z: f32) -> Result<usize, TerrainError> {
-        brush.apply(&mut self.heights, x, z)
+        let under = self.under_rocks();
+        let changed = brush.apply(&mut self.heights, x, z)?;
+        self.carry_rocks(&under);
+        Ok(changed)
     }
 
     /// Peint la couche `layer` dans un disque.
@@ -244,12 +253,93 @@ impl Terrain {
     /// rivières par-dessus.
     pub fn auto_paint(&mut self) {
         let seed = self.recipe.as_ref().map_or(1, |r| r.seed);
+        // Les éboulis viennent d'une chute, pas d'une règle : on les garde.
+        let (n, scree) = (self.layers.defs().len(), self.layers.index(SCREE).ok());
+        let kept: Option<Vec<u8>> = scree.map(|k| {
+            self.layers
+                .raw()
+                .iter()
+                .skip(k)
+                .step_by(n)
+                .copied()
+                .collect()
+        });
         self.layers
             .auto_paint(&self.heights, &self.rules, self.water_level, seed);
+        if let Some((subsoil, wet)) = self
+            .recipe
+            .as_ref()
+            .and_then(|r| Some((r.rockland()?.subsoil.clone(), r.rock_climate()?.0)))
+        {
+            self.dress(&subsoil, wet);
+        }
+        if let Some(kept) = kept {
+            let _ = (self.layers).set_share(SCREE, |at| f32::from(kept[at]) / 255.0);
+        }
         for s in &self.splines {
             // Les couches par défaut existent toujours après une génération ; sinon on ignore.
             let _ = s.paint(&self.heights, &mut self.layers);
         }
+    }
+
+    /// Couleurs et sol nu d'un pays de roche : la terre a la couleur de la pierre dont elle vient,
+    /// un pays sec n'a presque pas d'herbe.
+    fn dress(&mut self, subsoil: &Subsoil, wet: f32) {
+        let stone = Vec3::from(subsoil.main_rock().color());
+        let earth = Vec3::new(0.43, 0.33, 0.22);
+        self.layers.set_color("rock", stone.to_array());
+        self.layers.set_color(SCREE, (stone * 0.93).to_array());
+        self.layers
+            .set_color("dirt", earth.lerp(stone * 0.9, 1.0 - wet * 0.8).to_array());
+        let grass = Vec3::new(0.62, 0.55, 0.32).lerp(Vec3::new(0.30, 0.47, 0.17), wet);
+        self.layers.set_color("grass", grass.to_array());
+        let all_sand = subsoil.beds.iter().all(|b| b.rock == Rock::Sand);
+        if all_sand {
+            let sand = Rock::Sand.color();
+            self.layers.set_color("sand", sand);
+            let _ = self.layers.set_share("sand", |_| 1.0);
+        } else if wet < 0.45 {
+            // Herbe rase et rare : la terre se voit.
+            let _ = self.layers.swap_part("grass", "dirt", 1.0 - wet / 0.45);
+        }
+    }
+
+    /// Peintre de la roche, si le terrain vient d'un pays de roche.
+    #[must_use]
+    pub fn rock_paint(&self) -> Option<Paint<'_>> {
+        let recipe = self.recipe.as_ref()?;
+        let (wet, _) = recipe.rock_climate()?;
+        let subsoil = recipe.rockland()?.subsoil;
+        Some(Paint::new(
+            subsoil,
+            wet,
+            self.rules.snow_line,
+            self.water_level,
+            recipe.seed,
+        ))
+    }
+
+    /// Enlève les blocs tombés sur une route.
+    pub(crate) fn clear_roads(&mut self) {
+        let (map, layers) = (&self.heights, &self.layers);
+        self.rocks
+            .retain(|b| layers.dominant_at(map, b.at.x, b.at.z) != "road");
+    }
+
+    /// Après un changement du sol : chaque bloc suit le sol sous lui.
+    /// (`before` : [`Self::under_rocks`] d'avant le changement).
+    fn carry_rocks(&mut self, before: &[f32]) {
+        for (b, before) in self.rocks.iter_mut().zip(before) {
+            b.at.y += self.heights.height_at(b.at.x, b.at.z) - before;
+        }
+        self.clear_roads();
+    }
+
+    /// Hauteur du sol sous chaque bloc.
+    fn under_rocks(&self) -> Vec<f32> {
+        (self.rocks.iter())
+            .map(|b| self.heights.height_at(b.at.x, b.at.z))
+            .collect()
     }
 
     /// Ajoute une route ou une rivière (appliquée aussitôt au terrain).
@@ -257,7 +347,9 @@ impl Terrain {
     /// # Errors
     /// Spline invalide ou couche `road` / `sand` absente.
     pub fn add_spline(&mut self, mut spline: TerrainSpline) -> Result<usize, TerrainError> {
+        let under = self.under_rocks();
         let changed = spline.apply(&mut self.heights, Some(&mut self.layers), self.water_level)?;
+        self.carry_rocks(&under);
         self.splines.push(spline);
         Ok(changed)
     }

@@ -12,6 +12,8 @@ use crate::layers::{PaintRules, default_layers};
 use crate::noise::Fbm;
 use crate::river::net::RiverWish;
 use crate::river::valley::Country;
+use crate::rock::land::{Landscape, RockLand};
+use crate::rock::{SCREE, Subsoil, blocks};
 use crate::spline::{SplineKind, TerrainSpline, cumulative_lengths, sample_curve};
 use crate::{Cave, Heightmap, Layers, Terrain, TerrainError, exact};
 
@@ -180,6 +182,28 @@ pub enum Feature {
         #[serde(default)]
         snow: bool,
     },
+    /// Pays de roche : montagne, canyon, falaise, buttes, dômes ou dunes, taillés dans un
+    /// sous-sol en couches, avec leurs éboulis et leurs blocs. Remplace le relief de fond.
+    Rockland {
+        /// Forme.
+        landscape: Landscape,
+        /// Ce qu'il y a dessous.
+        subsoil: Subsoil,
+        /// Hauteur du relief (m).
+        relief: f32,
+        /// Côté de la mer, du bas de la falaise, ou de l'aval.
+        #[serde(default = "default_open")]
+        open: Side,
+        /// Humidité : 0 désert nu, 1 pays vert et moussu.
+        #[serde(default = "default_wet")]
+        wet: f32,
+        /// Sommets enneigés.
+        #[serde(default)]
+        snow: bool,
+        /// Blocs au plus au pied des pentes.
+        #[serde(default = "default_blocks")]
+        blocks: u32,
+    },
     /// Route (spline) : aplatit et peint.
     Road {
         /// Points (x, z).
@@ -220,12 +244,22 @@ impl Feature {
             Self::Plain { .. } => "plain",
             Self::River { .. } => "river",
             Self::Watershed { .. } => "watershed",
+            Self::Rockland { .. } => "rockland",
             Self::Road { .. } => "road",
             Self::Cave { .. } => "cave",
         }
     }
 }
 
+fn default_open() -> Side {
+    Side::South
+}
+fn default_wet() -> f32 {
+    0.6
+}
+fn default_blocks() -> u32 {
+    4000
+}
 fn default_age() -> f32 {
     RiverWish::default().age
 }
@@ -318,8 +352,7 @@ pub mod tagged_features {
     use super::Feature;
 
     /// Types de reliefs connus (pour les messages d'erreur).
-    pub const KINDS: &str =
-        "mountain, hill, plateau, valley, lake, island, coast, plain, river, watershed, road, cave";
+    pub const KINDS: &str = "mountain, hill, plateau, valley, lake, island, coast, plain, river, watershed, rockland, road, cave";
 
     /// Un relief → objet JSON avec champ `type`.
     ///
@@ -495,6 +528,29 @@ impl TerrainRecipe {
                         return Err(TerrainError::Invalid(what("falls : 12 cascades au plus")));
                     }
                 }
+                Feature::Rockland {
+                    subsoil,
+                    relief,
+                    wet,
+                    blocks: count,
+                    ..
+                } => {
+                    check_positive(&what("relief"), *relief)?;
+                    subsoil
+                        .validate()
+                        .map_err(|e| TerrainError::Invalid(what(&e)))?;
+                    if !(0.0..=1.0).contains(wet) {
+                        return Err(TerrainError::Invalid(what(&format!(
+                            "wet = {wet} (de 0 à 1)"
+                        ))));
+                    }
+                    if *count as usize > blocks::MOST {
+                        return Err(TerrainError::Invalid(what(&format!(
+                            "blocks = {count} ({} au plus)",
+                            blocks::MOST
+                        ))));
+                    }
+                }
                 Feature::Valley {
                     points,
                     width,
@@ -613,12 +669,22 @@ impl TerrainRecipe {
                 snow_heights.push(relief * 1.3);
             }
         }
+        let rockland = self.rockland();
+        let mut scree = Vec::new();
+        if let (Some(land), Some((_, true))) = (&rockland, self.rock_climate()) {
+            snow_heights.push(land.relief * 1.35);
+        }
+        if let Some(land) = &rockland {
+            let (shaped, fallen) = land.shape()?;
+            map = shaped;
+            scree = fallen.scree;
+        }
         for (k, f) in self.features.iter().enumerate() {
             let fseed = seed.wrapping_add(k as u32 * 7_777);
             self.apply_shape(&mut map, f, fseed, &mut snow_heights);
         }
         // La montagne d'une rivière est déjà creusée par ses ruisseaux.
-        if watershed.is_none() {
+        if watershed.is_none() && rockland.is_none() {
             erode(&mut map, &self.erosion, u64::from(seed));
         }
         let rivers = match watershed {
@@ -704,14 +770,18 @@ impl TerrainRecipe {
         let rules = PaintRules {
             snow_line,
             // La plaine d'une rivière est basse sans être une plage.
-            beach_height: if watershed.is_some() {
+            beach_height: if watershed.is_some() || rockland.is_some() {
                 0.7
             } else {
                 PaintRules::default().beach_height
             },
             ..PaintRules::default()
         };
-        let layers = Layers::new(default_layers(), cols, rows)?;
+        let mut layers = Layers::new(default_layers(), cols, rows)?;
+        if rockland.is_some() {
+            layers.ensure(SCREE, [0.5; 3])?;
+            layers.set_share(SCREE, |at| smoothstep(0.15, 0.8, scree[at]))?;
+        }
         let mut terrain = Terrain {
             name: self.name.clone(),
             heights: map,
@@ -721,6 +791,7 @@ impl TerrainRecipe {
             rules,
             splines: rivers,
             caves: Vec::new(),
+            rocks: Vec::new(),
             recipe: Some(self.clone()),
             live: None,
             revision: 0,
@@ -733,7 +804,54 @@ impl TerrainRecipe {
         for c in caves {
             terrain.add_cave(c)?;
         }
+        if let (Some(land), Some(most)) = (&rockland, self.most_blocks()) {
+            let wanted = (seed, self.water_level, most);
+            let chosen = blocks::choose(&terrain.heights, land.subsoil, &scree, wanted);
+            let ground = crate::terrain_colliders(&terrain);
+            terrain.rocks = blocks::drop_all(&ground, &chosen).map_err(TerrainError::Invalid)?;
+            terrain.clear_roads();
+        }
         Ok(terrain)
+    }
+
+    /// Pays de roche de la recette, s'il y en a un.
+    #[must_use]
+    pub fn rockland(&self) -> Option<RockLand<'_>> {
+        self.features.iter().find_map(|f| match f {
+            Feature::Rockland {
+                landscape,
+                subsoil,
+                relief,
+                open,
+                ..
+            } => Some(RockLand {
+                landscape: *landscape,
+                subsoil,
+                size: Vec2::from(self.size),
+                resolution: self.resolution,
+                open: *open,
+                level: self.water_level,
+                relief: *relief,
+                seed: self.seed,
+            }),
+            _ => None,
+        })
+    }
+
+    /// Humidité et neige du pays de roche.
+    #[must_use]
+    pub fn rock_climate(&self) -> Option<(f32, bool)> {
+        self.features.iter().find_map(|f| match f {
+            Feature::Rockland { wet, snow, .. } => Some((*wet, *snow)),
+            _ => None,
+        })
+    }
+
+    fn most_blocks(&self) -> Option<usize> {
+        self.features.iter().find_map(|f| match f {
+            Feature::Rockland { blocks, .. } => Some(*blocks as usize),
+            _ => None,
+        })
     }
 
     fn apply_shape(&self, map: &mut Heightmap, f: &Feature, fseed: u32, snow: &mut Vec<f32>) {
@@ -899,6 +1017,7 @@ impl TerrainRecipe {
             }
             Feature::River { .. }
             | Feature::Watershed { .. }
+            | Feature::Rockland { .. }
             | Feature::Road { .. }
             | Feature::Cave { .. } => {}
         }

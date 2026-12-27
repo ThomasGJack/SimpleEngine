@@ -260,7 +260,7 @@ impl ToolContext<'_> {
     }
 
     /// Écrit le terrain, le cuit et le pose dans la scène avec son eau : un seul lot.
-    fn lay_river(
+    pub(crate) fn lay_river(
         &mut self,
         client: &str,
         tool: &str,

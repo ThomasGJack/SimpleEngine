@@ -19,6 +19,8 @@ pub struct TerrainMesh {
     pub uvs: Vec<[f32; 2]>,
     /// Indices, trois par triangle.
     pub indices: Vec<u32>,
+    /// Couleurs linéaires des sommets ; vide : celle de la matière.
+    pub colors: Vec<[f32; 3]>,
 }
 
 impl TerrainMesh {
