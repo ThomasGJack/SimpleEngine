@@ -359,7 +359,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "capture_view",
-            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée) et l'image (réduite à 1920 pixels de large au plus).",
+            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée), `render_scale` (part de la largeur vraiment calculée : sous 1 pendant une partie trop lourde pour la carte graphique, le reste est agrandi) et l'image (réduite à 1920 pixels de large au plus).",
             schema: object(json!({
                 "size": { "type": "string", "enum": ["view", "1080p", "4k"] },
                 "with_editor": { "type": "boolean" }

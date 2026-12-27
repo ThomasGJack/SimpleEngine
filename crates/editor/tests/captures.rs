@@ -208,6 +208,23 @@ fn a_3d_shot_refines_while_the_view_waits() {
     let picture = read(&taken.path);
     let first = *picture.get_pixel(0, 0);
     assert!(picture.pixels().any(|p| *p != first), "image vide");
+    assert_eq!(taken.scale, 1.0, "hors d'une partie, tous les pixels");
+    // Pendant une partie, une carte lente calcule moins de pixels : la taille reste la même, et
+    // la vue suivante retrouve la sienne.
+    editor.state.play();
+    editor.frames(8).unwrap();
+    editor.state.take_shot(ShotSize::FullHd, false);
+    let taken = wait(&mut editor, 2);
+    assert_eq!(taken.size, (1920, 1080));
+    assert!((0.33..=1.0).contains(&taken.scale), "{}", taken.scale);
+    if let Some(dir) = std::env::var_os("SE_SHOT_DIR") {
+        std::fs::copy(&taken.path, Path::new(&dir).join("partie-1080p.png")).unwrap();
+        println!("échelle {}", taken.scale);
+    }
+    editor.frames(2).unwrap();
+    let shown = editor.view_image().unwrap();
+    editor.state.pause();
+    assert!(shown.width() < 1000, "{}", shown.width());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -361,15 +378,25 @@ fn a_4k_shot_holds_the_game_less_than_100_ms() {
             count += 1;
             let before = editor.state.engine.tick_count();
             editor.state.take_shot(ShotSize::UltraHd, false);
-            let longest = timed(&mut editor, 120);
+            // Jusqu'à l'image suivante de la vue, carte graphique comprise.
+            let start = Instant::now();
+            timed(&mut editor, 1);
+            while editor.state.shots.holds_view() {
+                timed(&mut editor, 1);
+            }
+            timed(&mut editor, 1);
+            let whole = start.elapsed();
+            let longest = timed(&mut editor, 110);
             let ticks = editor.state.engine.tick_count() - before;
             let taken = wait(&mut editor, count);
             println!(
-                "4K, qualité {quality} : vue figée {:?}, image la plus longue {longest:?} (d'habitude {usual:?}), {ticks} ticks en 120 images",
-                taken.held
+                "4K, qualité {quality} : vue figée {:?}, {whole:?} jusqu'à la vue suivante, échelle {}, puis {longest:?} au plus (d'habitude {usual:?}, GPU {:?} ms), {ticks} ticks",
+                taken.held,
+                taken.scale,
+                editor.viewport.image_cost_ms()
             );
             // Au-delà de 250 ms, la boucle de la fenêtre laisse tomber des ticks.
-            worst = worst.max(taken.held).max(longest);
+            worst = worst.max(taken.held).max(whole).max(longest);
             std::fs::remove_file(&taken.path).unwrap();
         }
         editor.state.stop();

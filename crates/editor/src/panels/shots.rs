@@ -338,6 +338,13 @@ impl EditorUi {
                         let (width, height) = card.taken.size;
                         let text = format!("{} · {width} × {height}", name.to_string_lossy());
                         ui.label(RichText::new(text).color(color::muted()).small());
+                        if card.taken.scale < 1.0 {
+                            let drawn = (width as f32 * card.taken.scale).round();
+                            let text = format!(
+                                "Calculée sur {drawn} pixels de large puis agrandie, pour ne pas bloquer la partie."
+                            );
+                            ui.label(RichText::new(text).color(color::muted()).small());
+                        }
                         ui.horizontal(|ui| {
                             if ui.button("Ouvrir le dossier").clicked()
                                 && let Some(folder) = card.taken.path.parent()
