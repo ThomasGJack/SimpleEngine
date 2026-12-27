@@ -1606,6 +1606,23 @@ impl EditorState {
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
     /// scène enregistrée ou non.
+    /// Phase 216 : écrit et pose l'objet tiré d'une photo dès qu'il est calculé.
+    pub(crate) fn finish_photo_object(&mut self) {
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.mcp_log,
+            assets_root: &self.assets_root,
+            screenshot: None,
+            asset_server: None,
+        };
+        // Un échec est gardé dans l'état du travail, que le panneau affiche.
+        if let Ok(Some(id)) = se_mcp::finish_photo_object(&mut ctx, "editeur") {
+            self.select([EntityId(id)]);
+        }
+    }
+
     pub(crate) fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
         let tool = request.tool.clone();
         let target = request
