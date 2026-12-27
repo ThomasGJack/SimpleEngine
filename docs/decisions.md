@@ -3470,6 +3470,15 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
 | Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |
 
+## Sons à la fin d'une partie — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Arrêt de l'essai | Tous les sons et la musique se taisent aussitôt | Un son long continuait sur la scène en cours d'édition |
+| Pause dans l'éditeur | Sons et musique figés, repris au même endroit | Comme le reste du jeu |
+| Changement de scène | Les sons lancés par `audio.play` s'éteignent en 0,3 s, sauf ceux du bus `ui` | Le bruit d'une scène quittée n'a plus de raison d'être, mais le clic du bouton « Retour » s'entend |
+| Musique au changement de scène | Continue, comme avant | Un jeu peut garder la même musique d'un niveau à l'autre |
+
 ## Serveur d'équipe (phase 221) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
