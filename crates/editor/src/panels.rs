@@ -99,6 +99,7 @@ mod ai_link;
 mod assets;
 mod bar;
 mod compat;
+mod engine_block;
 mod fields;
 mod mechanics;
 mod photo;

@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 2 | 0 | 13 |
+| D. Nature, gestes et machines | 3 | 0 | 12 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 1 | 3 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1561,8 +1561,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, la même phrase puis « pourquoi elle ralentit ? » rend la machine, les efforts et la cause ; deux joueurs voient la même position des roues.
 - **Fait (27 décembre 2026) :** tous les essais sont dans leur tolérance. Cent machines de vingt pièces : 0,045 ms par tick sur une Ryzen 7 9800X3D, 0,002 ms à l'arrêt. Les pièces ne sont pas encore dessinées dans le navigateur. Choix, sources et limites : `docs/decisions.md`, « Machines ».
 
-### [ ] Phase 219 — Blocs moteur complets, avec leur vrai son
+### [x] Phase 219 — Blocs moteur complets, avec leur vrai son
 - **Vague :** feuille de route 3 (à venir ; après les phases 183 et 195)
+- **État (2026-12-27) :** terminée. Timbre comparé aux trois enregistrements : écarts de 6,3, 11,6 et 18,1 dB, seuils fixés à cette première mesure. Coût sur le PC fixe (Ryzen 7 9800X3D) : dix moteurs proches, 0,933 ms par image au pire de cinq passages, pour une limite de 1 ms.
 - **Pourquoi :** le bruit d'un moteur se calcule déjà cylindre par cylindre, et le moteur se voit sous le capot. Mais la pièce 3D, la puissance et le son se règlent à part, et le pot d'échappement n'est qu'une longueur et un étouffement.
 - **Référence :** acoustique des tuyaux et des chambres (Munjal, *Acoustics of Ducts and Mufflers*) ; fréquence des explosions, exacte d'après le régime et le nombre de cylindres. Trois enregistrements libres (CC0) à écouter et à comparer, dont l'écoute reste à faire : Freesound 432508 (vieux V8 sans silencieux), 433866 (camion Dodge Dakota) et 865228 (Hyundai Elantra 2004). Leur régime n'est pas donné ; il se déduit de la fréquence des explosions si le nombre de cylindres est connu.
 - **Déjà là, à réutiliser :** moteur sonore calculé (`crates/audio/src/motor/`), mécanique visible (183), comparaison de sons (195), pannes et usure des pièces (183).

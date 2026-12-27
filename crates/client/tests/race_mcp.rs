@@ -200,6 +200,29 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
     let id = mine(&mut rig);
     let tyres = rig.ok("vehicle_tyres", json!({ "id": id, "auto": true }));
     assert_eq!(tyres["effects"]["smoke"], 1.0, "{tyres}");
+    // « Mets-lui un V8 6,2 L froid avec double sortie sport » : la course garde le moteur (phase 219).
+    let v8 = json!({ "id": id, "describe": "un V8 6,2 L froid avec double sortie sport" });
+    let fitted = rig.ok("vehicle_engine", v8);
+    assert_eq!(fitted["engine"], "V8 6,2 L", "{fitted}");
+    assert!(fitted["note"].is_string() && fitted["celsius"].as_i64() < Some(40));
+    // Dans une voiture réaliste, la puissance aussi.
+    rig.ok("race_cars", json!({ "car": 1, "handling": "realiste" }));
+    let world = &mut rig.engine.world;
+    let rival = world
+        .query::<(&se_command::EntityId, &se_race::RaceCar)>()
+        .iter(world)
+        .find(|(_, c)| c.slot == 1 && !c.traffic)
+        .map(|(id, _)| id.0)
+        .unwrap();
+    let fitted = rig.ok(
+        "vehicle_engine",
+        json!({ "id": rival, "describe": "un V8 6,2 L de 500 ch" }),
+    );
+    assert_eq!(fitted["power_ch"], 500.0, "{fitted}");
+    rig.ok("race_cars", json!({ "car": 1, "name": "Zoé" }));
+    let id = mine(&mut rig);
+    let kept = rig.ok("vehicle_engine", json!({ "id": id }));
+    assert_eq!(kept["engine"], "V8 6,2 L", "{kept}");
     // « Appelle-le Turbo Island. »
     rig.ok("race_rules", json!({ "title": "Turbo Island" }));
 

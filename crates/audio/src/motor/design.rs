@@ -3,6 +3,8 @@
 use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
+use super::exhaust::Exhaust;
+
 /// Cylindres au plus.
 pub const MAX_CYLINDERS: usize = 16;
 
@@ -61,6 +63,38 @@ pub struct EngineSound {
     pub gears: u32,
     /// Volume (0 à 2).
     pub volume: f32,
+    /// Angle entre les deux rangées d'un V (degrés) ; 0 : l'angle habituel. Un autre angle
+    /// rapproche les explosions deux à deux.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub bank_angle: f32,
+    /// Ordre d'allumage : numéros des cylindres à partir de 1, la première rangée d'abord ; vide :
+    /// l'ordre habituel.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub firing_order: Vec<u8>,
+    /// Compresseur entraîné par le moteur : son sifflement suit le régime (0 : aucun).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub supercharger: f32,
+    /// Usure (0 : neuf, 1 : à bout) : claquements, ralenti qui boite, collecteur qui fuit.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub wear: f32,
+    /// Échappement en pièces. Absent : celui que laissent deviner `exhaust_length` et `muffler`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exhaust: Option<Exhaust>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+/// Une explosion du cycle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fire {
+    /// Angle du vilebrequin (degrés, 0 à 720).
+    pub angle: f32,
+    /// Rangée.
+    pub bank: usize,
+    /// Cylindre choisi par `firing_order`, à partir de 0 ; `None` : ordre habituel.
+    pub cylinder: Option<usize>,
 }
 
 impl Default for EngineSound {
@@ -83,6 +117,11 @@ impl Default for EngineSound {
             diesel: 0.0,
             gears: 6,
             volume: 1.0,
+            bank_angle: 0.0,
+            firing_order: Vec::new(),
+            supercharger: 0.0,
+            wear: 0.0,
+            exhaust: None,
         }
     }
 }
@@ -371,33 +410,113 @@ impl EngineSound {
             diesel: share(self.diesel),
             gears: self.gears.clamp(1, 12),
             volume: within(self.volume, 0.0, 2.0, 1.0),
+            bank_angle: within(self.bank_angle, 0.0, 180.0, 0.0),
+            firing_order: if self.order_fits() {
+                self.firing_order.clone()
+            } else {
+                Vec::new()
+            },
+            supercharger: share(self.supercharger),
+            wear: share(self.wear),
+            exhaust: self.exhaust.map(|e| e.safe()),
         }
+    }
+
+    /// Rangées de cylindres.
+    #[must_use]
+    pub fn rows(&self) -> usize {
+        match self.layout {
+            EngineLayout::V | EngineLayout::APlat if self.cylinders > 1 => 2,
+            _ => 1,
+        }
+    }
+
+    /// Angle entre les rangées d'un V (degrés) : celui qui est réglé, sinon l'habituel.
+    #[must_use]
+    pub fn vee(&self) -> f32 {
+        if self.bank_angle > 0.0 {
+            return self.bank_angle;
+        }
+        match self.cylinders {
+            2 | 16 => 45.0,
+            6 | 12 => 60.0,
+            10 => 72.0,
+            _ => 90.0,
+        }
+    }
+
+    /// `firing_order` nomme chaque cylindre une fois.
+    #[must_use]
+    pub fn order_fits(&self) -> bool {
+        let n = self.cylinders.clamp(1, 16) as u8;
+        self.firing_order.is_empty()
+            || self.firing_order.len() == usize::from(n)
+                && (1..=n).all(|c| self.firing_order.contains(&c))
+    }
+
+    /// Ligne d'échappement : celle qui est réglée, sinon celle d'usine.
+    #[must_use]
+    pub fn exhaust_parts(&self) -> Exhaust {
+        self.exhaust.unwrap_or_else(|| Exhaust::suited(self))
+    }
+
+    /// Retard de la seconde rangée d'un V sur un rythme régulier (degrés). Les bielles d'une paire
+    /// partagent un maneton : la seconde rangée suit la première de l'angle du V.
+    fn bank_lag(&self) -> f32 {
+        let n = self.cylinders;
+        let angle = self.vee();
+        // Un V6 à 60° et un V très fermé ont un maneton par cylindre, qui rend le rythme régulier.
+        let own_pins = n == 6 && (angle - 60.0).abs() < 1.0 || angle <= 20.0;
+        if self.layout != EngineLayout::V || n < 4 || n % 2 == 1 || own_pins {
+            return 0.0;
+        }
+        let step = 720.0 / n as f32;
+        (angle.rem_euclid(2.0 * step) - step).clamp(-0.9 * step, 0.9 * step)
     }
 
     /// Explosions sur deux tours : angle du vilebrequin (degrés) et rangée de chaque cylindre.
     #[must_use]
     pub fn firing(&self) -> Vec<(f32, usize)> {
+        self.fires().iter().map(|f| (f.angle, f.bank)).collect()
+    }
+
+    /// Explosions sur deux tours, dans l'ordre.
+    #[must_use]
+    pub fn fires(&self) -> Vec<Fire> {
         let n = self.cylinders.clamp(1, 16) as usize;
         let step = 720.0 / n as f32;
-        let even = |bank: &dyn Fn(usize) -> usize| -> Vec<(f32, usize)> {
-            (0..n).map(|i| (i as f32 * step, bank(i))).collect()
-        };
-        match self.layout {
-            EngineLayout::Electrique => Vec::new(),
-            // Un bicylindre en ligne moderne, calé à 270°.
-            EngineLayout::EnLigne if n == 2 => vec![(0.0, 0), (270.0, 0)],
-            EngineLayout::EnLigne => even(&|_| 0),
-            // Un bicylindre en V à 45° : deux coups rapprochés, puis un silence.
-            EngineLayout::V if n == 2 => vec![(0.0, 0), (405.0, 1)],
-            // Ordre 1-8-4-3-6-5-7-2 : deux explosions de suite dans la même rangée.
-            EngineLayout::V if n == 8 && self.cross_plane => {
-                const BANKS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
-                even(&|i| BANKS[i])
-            }
+        let rows = self.rows();
+        let chosen = !self.firing_order.is_empty() && self.order_fits();
+        // Ordre 1-8-4-3-6-5-7-2 : deux explosions de suite dans la même rangée.
+        const CROSS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
+        let bank = |i: usize| match self.layout {
+            _ if rows == 1 => 0,
+            _ if chosen => usize::from(usize::from(self.firing_order[i]) > n.div_ceil(2)),
+            EngineLayout::V if n == 8 && self.cross_plane => CROSS[i],
             // Quatre cylindres à plat : les explosions vont par deux dans chaque rangée.
-            EngineLayout::APlat if n == 4 => even(&|i| i / 2),
-            EngineLayout::V | EngineLayout::APlat => even(&|i| i % 2),
-        }
+            EngineLayout::APlat if n == 4 => i / 2,
+            _ => i % 2,
+        };
+        let lag = self.bank_lag();
+        let mut out: Vec<Fire> = match self.layout {
+            EngineLayout::Electrique => return Vec::new(),
+            _ => (0..n)
+                .map(|i| Fire {
+                    angle: match self.layout {
+                        // Un bicylindre en ligne moderne, calé à 270°.
+                        EngineLayout::EnLigne if n == 2 => 270.0 * i as f32,
+                        // Un bicylindre en V à 45° : deux coups rapprochés, puis un silence.
+                        EngineLayout::V if n == 2 => (360.0 + self.vee()) * i as f32,
+                        _ => (i as f32 * step + if bank(i) == 1 { lag } else { 0.0 })
+                            .rem_euclid(720.0),
+                    },
+                    bank: bank(i),
+                    cylinder: chosen.then(|| usize::from(self.firing_order[i]) - 1),
+                })
+                .collect(),
+        };
+        out.sort_by(|a, b| a.angle.total_cmp(&b.angle));
+        out
     }
 
     /// Explosions par seconde au régime `rpm`.
@@ -425,6 +544,54 @@ mod tests {
         }
         let err = EngineSound::preset("tracteur").unwrap_err();
         assert!(err.contains("muscle"), "{err}");
+    }
+
+    #[test]
+    fn the_angle_of_the_vee_and_the_order_change_the_rhythm() {
+        let gaps = |cylinders, bank_angle| -> Vec<i32> {
+            let s = EngineSound {
+                cylinders,
+                bank_angle,
+                layout: EngineLayout::V,
+                ..EngineSound::default()
+            };
+            let mut at: Vec<f32> = s.firing().iter().map(|f| f.0).collect();
+            assert!(
+                at.windows(2).all(|w| w[0] < w[1]),
+                "{cylinders} {bank_angle}"
+            );
+            at.push(at[0] + 720.0);
+            let mut gaps: Vec<i32> = at
+                .windows(2)
+                .map(|w| (w[1] - w[0]).round() as i32)
+                .collect();
+            gaps.sort_unstable();
+            gaps.dedup();
+            gaps
+        };
+        // Rythmes connus : V8 à 90°, V10 à 72° et V12 à 60° réguliers ; V6 à 90° (90 puis 150),
+        // V10 à 90° (54 puis 90), bicylindre à 90° (270 puis 450).
+        assert_eq!(gaps(8, 0.0), [90]);
+        assert_eq!(gaps(10, 0.0), [72]);
+        assert_eq!(gaps(12, 60.0), [60]);
+        assert_eq!(gaps(6, 0.0), [120]);
+        assert_eq!(gaps(6, 120.0), [120]);
+        assert_eq!(gaps(6, 90.0), [90, 150]);
+        assert_eq!(gaps(10, 90.0), [54, 90]);
+        assert_eq!(gaps(2, 90.0), [270, 450]);
+        for n in [4, 6, 8, 10, 12, 14, 16] {
+            for angle in 1..=180_u8 {
+                gaps(n, f32::from(angle));
+            }
+        }
+        let mut s = EngineSound::preset("muscle").unwrap();
+        s.firing_order = vec![1, 5, 2, 6, 3, 7, 4, 8];
+        let banks: Vec<usize> = s.firing().iter().map(|f| f.1).collect();
+        assert_eq!(banks, [0, 1, 0, 1, 0, 1, 0, 1]);
+        assert_eq!(s.fires()[1].cylinder, Some(4));
+        // Un cylindre oublié : l'ordre habituel revient.
+        s.firing_order = vec![1, 5, 2, 6, 3, 7, 4, 4];
+        assert!(!s.order_fits() && s.safe().firing_order.is_empty());
     }
 
     #[test]

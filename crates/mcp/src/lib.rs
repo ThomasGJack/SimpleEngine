@@ -44,6 +44,7 @@ mod detail;
 mod dispatch;
 mod editing;
 mod electric;
+mod engine_block;
 mod engine_sound;
 mod environment;
 mod fidelity;

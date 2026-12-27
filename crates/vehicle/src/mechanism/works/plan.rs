@@ -1,16 +1,20 @@
 //! Plan d'une mécanique : cylindres, ordre d'allumage, nombres de dents, roulements. Rien n'est
 //! dessiné ici ; chaque valeur se déduit de la voiture réglée par le jeu.
 
-use se_audio::motor::{EngineLayout, EngineSound};
+use se_audio::motor::{EngineLayout, EngineSound, Exhaust};
 use serde::{Deserialize, Serialize};
 
 use crate::real::RealCarParams;
 use crate::real::engine::gears;
 
 /// Cylindres au plus d'un moteur visible.
-pub const MOST_CYLINDERS: u32 = 12;
+pub const MOST_CYLINDERS: u32 = 16;
+/// Cylindres au plus sur une seule rangée : au-delà, le moteur ne tient plus dans une voiture.
+pub const MOST_IN_LINE: u32 = 12;
 /// Bielle rapportée à la course, celle du moteur de référence (145,5 mm pour 86).
 const ROD: f32 = 145.5 / 86.0;
+/// Inclinaison la plus faible d'une rangée de V (degrés).
+const LEAST_LEAN: f32 = 15.0;
 /// Ouverture et fermeture des soupapes d'admission puis d'échappement, en degrés de vilebrequin
 /// après l'allumage (moteur de référence, fiche 17).
 pub const VALVES: [(f32, f32); 2] = [(350.0, 594.0), (128.0, 372.0)];
@@ -83,6 +87,10 @@ pub struct EnginePlan {
     pub rod: f32,
     /// Turbo visible.
     pub turbo: bool,
+    /// Compresseur mécanique visible.
+    pub blower: bool,
+    /// Pièces de la ligne d'échappement.
+    pub exhaust: Exhaust,
 }
 
 /// Ordre des allumages d'une rangée de `n` cylindres, par place : 1-3-4-2, 1-5-3-6-2-4…
@@ -104,11 +112,17 @@ impl EnginePlan {
         if sound.electric() {
             return None;
         }
-        let sound = EngineSound {
-            cylinders: sound.cylinders.clamp(1, MOST_CYLINDERS),
-            ..sound.safe()
+        let most = if sound.layout == EngineLayout::EnLigne {
+            MOST_IN_LINE
+        } else {
+            MOST_CYLINDERS
         };
-        let fires = sound.firing();
+        let sound = EngineSound {
+            cylinders: sound.cylinders.clamp(1, most),
+            ..sound.clone()
+        }
+        .safe();
+        let fires = sound.fires();
         let each = sound.displacement * 1e-3 / fires.len() as f32;
         // Un diesel a une longue course, un moteur qui monte haut une courte.
         let long = if sound.diesel > 0.3 {
@@ -120,17 +134,11 @@ impl EnginePlan {
         };
         let bore = (each * 4.0 / std::f32::consts::PI / long).cbrt();
         let stroke = bore * long;
-        let rows = if sound.layout == EngineLayout::EnLigne || fires.len() == 1 {
-            1
-        } else {
-            2
-        };
-        let lean = match (sound.layout, fires.len()) {
-            (EngineLayout::APlat, _) => 90.0_f32,
-            (_, 2) => 22.5,
-            (_, 6 | 12) => 30.0,
-            (_, 10) => 36.0,
-            _ => 45.0,
+        let rows = sound.rows();
+        let lean = match sound.layout {
+            EngineLayout::APlat => 90.0_f32,
+            // Plus fermé, les deux rangées se rentreraient dedans à l'image.
+            _ => (sound.vee() * 0.5).clamp(LEAST_LEAN, 90.0),
         }
         .to_radians();
         let banks = if rows == 1 {
@@ -140,13 +148,18 @@ impl EnginePlan {
         };
         let mut cylinders = Vec::with_capacity(fires.len());
         for bank in 0..rows {
-            let own: Vec<f32> = (fires.iter())
-                .filter(|f| rows == 1 || f.1 == bank)
-                .map(|f| f.0)
+            let own: Vec<_> = (fires.iter())
+                .filter(|f| rows == 1 || f.bank == bank)
                 .collect();
+            // Un ordre choisi par le jeu nomme ses cylindres : la première rangée, puis l'autre.
+            let first = bank * fires.len().div_ceil(2);
             let mut row: Vec<Cylinder> = (order(own.len()).into_iter())
                 .zip(own)
-                .map(|(slot, fire)| Cylinder { bank, slot, fire })
+                .map(|(slot, f)| Cylinder {
+                    bank,
+                    slot: f.cylinder.map_or(slot, |c| c.saturating_sub(first)),
+                    fire: f.angle,
+                })
                 .collect();
             row.sort_by_key(|c| c.slot);
             cylinders.extend(row);
@@ -159,6 +172,8 @@ impl EnginePlan {
             stroke,
             rod: stroke * ROD,
             turbo: sound.turbo > 0.05,
+            blower: sound.supercharger > 0.05,
+            exhaust: sound.exhaust_parts(),
         })
     }
 
@@ -399,11 +414,13 @@ pub fn ball_ratio() -> f64 {
 }
 
 /// Bruit du moteur visible choisi par le jeu : `cylinders` et `layout` remplacent ceux de la
-/// voiture, la cylindrée suit le couple.
+/// voiture, la cylindrée suit le couple. Un moteur complet, dont l'échappement est décrit, garde
+/// la sienne.
 #[must_use]
 pub fn sized(sound: &EngineSound, p: &RealCarParams) -> EngineSound {
     // Un moteur atmosphérique donne une centaine de newtons-mètres par litre.
-    let displacement = if sound.turbo > 0.05 || sound.diesel > 0.3 {
+    let known = sound.exhaust.is_some() || sound.turbo > 0.05 || sound.supercharger > 0.05;
+    let displacement = if known || sound.diesel > 0.3 {
         sound.displacement
     } else {
         (p.torque_nm / 102.0 * 10.0).round() / 10.0

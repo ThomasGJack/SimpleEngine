@@ -306,7 +306,7 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ),
             ],
             "",
-            "Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit \"all\" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.",
+            "Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 16) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit \"all\" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.show_mechanics(auto, { view = \"exploded\", gear = 3, slow_motion = 0.02 })\nvehicle.show_mechanics(auto, { faults = { dead_cylinders = { 3 } } })",
         ),
         show_mechanics,
@@ -321,6 +321,34 @@ pub(crate) const FUNCTIONS: Functions = &[
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlocal etat = vehicle.mechanics(auto, \"engine\")\nlog.info(etat.rpm.crankshaft, \"tr/min\")\nfor _, piece in etat.parts or {} do\n    if piece.state ~= \"ok\" then\n        log.info(piece.name, piece.state)\n    end\nend",
         ),
         mechanics,
+    ),
+    (
+        api(
+            "vehicle",
+            "set_engine",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "settings",
+                    "{describe: string?, block: string?, change: any?, power_kw: number?, celsius: number?}",
+                ),
+            ],
+            "",
+            "Pose un moteur complet dans une voiture, un camion ou une moto : pièce 3D, puissance, poids et bruit. describe : une phrase, ex. « un V8 6,2 L avec double sortie sport » ; block : un moteur tout prêt (v8-sport, six-a-plat, moto-v2, camion-six…) ; change : pièce par pièce (cylinders, bank_angle, firing_order, supercharger, wear, exhaust = { muffler_l, outlets… }), la puissance est recalculée ; power_kw l'impose ; celsius : température, il chauffe en tournant.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.set_engine(auto, { describe = \"un V8 6,2 L avec double sortie sport\" })\nvehicle.set_engine(auto, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })",
+        ),
+        set_engine,
+    ),
+    (
+        api(
+            "vehicle",
+            "engine",
+            &[("vehicle", "EntityId")],
+            "{engine: string, power_kw: number, power_ch: number, power_rpm: number, torque_nm: number, torque_rpm: number, engine_mass: number, firing_order: {number}?, bank_angle: number?, celsius: number, settings: any, sound: {{rpm: number, firing_hz: number, heard_hz: number, level_db: number}}, note: string?}",
+            "Moteur d'un véhicule : nom, puissance, couple, poids, ordre d'allumage, température, réglages et pièces de l'échappement. Mesure aussi son bruit, ce qui prend quelques dizaines de millisecondes : à appeler une fois, pas à chaque tick.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlocal moteur = vehicle.engine(auto)\nlog.info(moteur.engine, moteur.power_ch, \"ch\")",
+        ),
+        engine,
     ),
     (
         api(
@@ -388,6 +416,21 @@ fn show_mechanics(
 fn mechanics(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let parts = a.value("parts").and_then(Value::as_str);
     se_vehicle::mechanics::tools::mechanics_report(world, a.id("vehicle")?, parts)
+}
+
+fn set_engine(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let command =
+        se_vehicle::block::engine_command(world, a.id("vehicle")?, &table(a, "settings"))?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
+}
+
+fn engine(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    se_vehicle::block::engine_report(world, a.id("vehicle")?)
 }
 
 fn wheels(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
