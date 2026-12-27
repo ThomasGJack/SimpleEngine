@@ -252,7 +252,7 @@ pub fn bake(
             let out: Vec<bool> = (tube.positions.iter())
                 .map(|p| p[1] > terrain.height_at(p[0], p[2]) + 0.3)
                 .collect();
-            tube.indices = (tube.indices.chunks_exact(3))
+            tube.indices = (tube.indices.as_chunks::<3>().0.iter())
                 .filter(|t| !t.iter().all(|k| out[*k as usize]))
                 .flatten()
                 .copied()

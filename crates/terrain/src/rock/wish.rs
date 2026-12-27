@@ -1,7 +1,5 @@
 //! D'une phrase à un pays de roche : la forme, la roche, les couches et la hauteur.
 
-use glam::Vec2;
-
 use super::land::Landscape;
 use super::{Fault, Fold, Rock, Subsoil};
 use crate::Side;
@@ -240,7 +238,7 @@ impl RockWish {
                 true
             }
         });
-        let side = Vec2::from(open.dir());
+        let side = open.dir();
         format!(
             "pays de roche : {}, {} ({} couche(s)), relief de {relief:.0} m, ouvert vers ({:.0}, {:.0})",
             self.landscape.label(),
