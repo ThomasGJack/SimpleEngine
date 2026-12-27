@@ -69,7 +69,3 @@ reste = "Mesurer cent cordes actives et le pont de 200 m."
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
-
-[226]
-etat = "mesure"
-reste = "Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet."
