@@ -190,8 +190,8 @@ declare liquid: {
 declare body: {
     -- Monte le décor d'une chute de référence autour du personnage et le fait tomber une demi-seconde plus tard.
     fall: (id: EntityId, fall: "trip" | "push" | "faint" | "stairs" | "flat" | "jump_roll" | "slope", position: Vec3?) -> (),
-    -- Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.
-    set: (id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?}) -> (),
+    -- Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg, calcul de la chair (« exact » coupe le petit réseau). Ce qui n'est pas donné reste.
+    set: (id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?, calc: ("auto" | "exact" | "learned")?}) -> (),
     -- Montre la peau, les muscles, le squelette, la déformation de la chair ou l'intérieur du corps, et active body.measure.
     study: (id: EntityId, view: "skin" | "muscles" | "bones" | "strain" | "inside") -> (),
     -- Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.

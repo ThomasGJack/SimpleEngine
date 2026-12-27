@@ -1066,9 +1066,9 @@ body.fall(self, "stairs")
 
 ### body.set
 
-`body.set(id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?})`
+`body.set(id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?, calc: ("auto" | "exact" | "learned")?})`
 
-Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.
+Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg, calcul de la chair (« exact » coupe le petit réseau). Ce qui n'est pas donné reste.
 
 ```lua
 body.set(self, { corpulence = 1.4, tone = 0.8 })
