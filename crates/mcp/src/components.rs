@@ -219,6 +219,7 @@ pub fn starting_value(name: &str) -> Value {
         "Planting" => {
             json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
         }
+        "Flock" => json!({"species": "starling", "count": 1200, "radius": 90}),
         "Herd" => json!({"species": "deer", "ages": [2, 3, 3, 2, 1], "home": [0, 0]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),

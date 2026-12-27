@@ -6259,6 +6259,7 @@ name = "se_gameplay"
 version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
+ "se_anim",
  "se_brain",
  "se_command",
  "se_core",
@@ -6269,6 +6270,7 @@ dependencies = [
  "se_seasons",
  "se_senses",
  "se_sky",
+ "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

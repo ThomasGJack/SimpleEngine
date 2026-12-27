@@ -25,6 +25,7 @@ pub const SHOWN: &[&str] = &[
     "CrowdOutfit",
     "Decal3d",
     "DetailSettings",
+    "Flock",
     "GrassField",
     "LiquidTank",
     "LooseGround",
@@ -47,6 +48,7 @@ pub const SHOWN: &[&str] = &[
     "Character",
     "Cloth",
     "Clothes",
+    "BeastGait",
     "FootIk",
     "Stride",
     "Figure",
@@ -111,7 +113,7 @@ type Resized = (
             Changed<Everywhere>,
             Changed<se_ecs::GrassField>,
             Or<(Changed<se_ecs::LooseGround>, Changed<se_ecs::SoilBench>)>,
-            Changed<se_ecs::ScatterField>,
+            Or<(Changed<se_ecs::ScatterField>, Changed<se_ecs::Flock>)>,
             Changed<se_ecs::PointLight>,
             Changed<se_ecs::WindSource>,
             Changed<se_ecs::Tilemap>,
@@ -186,6 +188,9 @@ fn scale_of(entity: &EntityRef) -> f32 {
 
 /// Distance (m) à laquelle on voit un éclair tomber.
 const BOLT_REACH: f32 = 10_000.0;
+/// Distance (m) à laquelle on suit des yeux une nuée, et un animal d'un troupeau.
+const FLOCK_REACH: f32 = 1_500.0;
+const HERD_REACH: f32 = 120.0;
 
 /// Distance (m) entre le centre de l'entité et le point le plus éloigné qu'elle montre, touche,
 /// éclaire ou fait entendre. Infinie pour ce qui règle toute la scène.
@@ -255,6 +260,12 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
     }
     if let Some(p) = entity.get::<se_ecs::WorldPanel>() {
         add(p.range);
+    }
+    if let Some(f) = entity.get::<se_ecs::Flock>() {
+        add(f.radius + FLOCK_REACH);
+    }
+    if entity.contains::<se_ecs::HerdMember>() {
+        add(HERD_REACH);
     }
     if entity.contains::<se_ecs::Bolt>() {
         add(BOLT_REACH);

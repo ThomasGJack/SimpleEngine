@@ -702,7 +702,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         ],
         cost: &[cost(
             "Cerveaux de 50 créatures",
-            "0,45 ms par tick",
+            "0,36 ms par tick",
             "conteneur à quatre cœurs partagés",
             DECISIONS,
             "50 créatures : 0,36 ms de cerveau par tick sur un fil",
@@ -716,6 +716,53 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         check: "step de 200 ticks, creature_state (`arrived`, `falls`), puis screenshot.",
         also: &["creature_train", "creature_order", "creature_push"],
         page: "Creatures",
+    },
+    TechGuide {
+        topic: "animaux",
+        title: "Troupeaux, meutes, nuées d'oiseaux et bancs de poissons",
+        words: &[
+            "animaux", "animal", "animals", "troupeau", "herd", "cerf", "deer", "mouton", "vache",
+            "cheval", "loup", "lapin", "oiseau", "bird", "nuee", "flock", "poisson", "fish",
+            "faune", "wildlife",
+        ],
+        use_first: "animals_scene : une phrase place le troupeau, la nuée ou le banc. Ils broutent, écoutent, fuient et chassent tout seuls, avec leurs allures calculées. Pas de clip, pas de script.",
+        recipe: &[
+            step(
+                "animals_scene",
+                r#"{"phrase": "un troupeau de cerfs à l'orée du bois"}"#,
+                "Le troupeau, et le bois s'il n'y en a pas ; rend aussi les mesures.",
+            ),
+            step(
+                "animals_scene",
+                r#"{"phrase": "une nuée de 1500 étourneaux", "hunted": true}"#,
+                "Dans le ciel ; un faucon la traverse toutes les quarante secondes.",
+            ),
+            step(
+                "animals_state",
+                r#"{}"#,
+                "Nombre, santé et ce que fait chaque groupe (`doing`).",
+            ),
+        ],
+        realistic: &[
+            "Un troupeau de cerfs compte 8 à 20 bêtes, une meute 4 à 8 loups, une nuée 500 à 3 000 oiseaux.",
+            "« craintifs » pour une chasse à l'approche, « apprivoisés » pour une ferme.",
+        ],
+        cost: &[],
+        not_measured: "Cent animaux proches, une nuée de 5 000 et mille animaux au serveur sur un PC de joueur.",
+        lighter: "Moins de groupes à portée des joueurs : seuls ceux à moins de 220 m sont animés.",
+        avoid: &[
+            "Une bête qui doit se battre, tomber ou être poussée est une créature : creature_create.",
+            "Les oies au sol glissent encore : les demander en vol.",
+        ],
+        check: "step de 100 ticks, animals_check (`ok`), puis screenshot à hauteur d'homme.",
+        also: &[
+            "animals_check",
+            "animals_add",
+            "animals_hunt",
+            "season_set",
+            "plants_create",
+        ],
+        page: "Saisons-et-nature",
     },
     TechGuide {
         topic: "pnj",
@@ -915,8 +962,6 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "grotte",
             "cave",
             "relief",
-            "animaux",
-            "animal",
             "biome",
             "map",
             "procedural",

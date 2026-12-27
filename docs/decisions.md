@@ -3467,3 +3467,18 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
 | Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
 
+## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Animaux et créatures | Un animal (phase 199) est une pose calculée depuis son déplacement ; une créature (phase 177) est un corps physique avec ses muscles | Une créature coûte 0,3 ms par tick : un troupeau de soixante n'y tiendrait pas. Les deux se complètent |
+| Allures | Lois sans unités, par nombre de Froude : trot à 0,35 (Griffin et coll. 2004), galop à 2,5 (milieu de la plage de 2 à 3, Alexander et Jayes 1983), foulée 2,3·h·Fr^0,3 (Alexander 1976), appui 0,39·Fr^-0,27 | Une seule règle fait marcher un lapin, un cheval et une bête inventée |
+| Pas de clip | Chaque écran fait les pas d'après la place montrée ; un sabot posé garde sa place dans le monde | Le pied ne glisse pas, quelle que soit la vitesse, et le réseau n'envoie rien de plus que la position et ce que fait l'animal (`BeastGait`) |
+| Détail | Pieds qui cherchent le sol jusqu'à 40 hauteurs au garrot, allure seule jusqu'à 130, modèle fixe au-delà | À 130 hauteurs, une patte fait un pixel ou deux |
+| Troupeau | Décidé par le serveur, animal par animal, jusqu'à 60 visibles par groupe et 1 200 en tout | Tous les joueurs voient la même fuite |
+| Fuite | Une seule direction par groupe, à l'opposé de la peur, qui gagne de proche en proche à 20 m/s | Un troupeau qui fuit part ensemble, les plus proches d'abord |
+| Nuée | 6 ou 7 voisins suivis selon l'individu, choisis par rang et non par distance (Ballerini et coll. 2008) | C'est ce que montrent les photos de Rome : la nuée se referme après le passage d'un rapace |
+| Nuée en ligne | Le serveur n'envoie que `Flock` : espèce, nombre, rayon, graine. Chaque écran calcule les individus | 5 000 oiseaux envoyés coûteraient plus que tout le reste du jeu. La place de chaque oiseau peut différer d'un écran à l'autre, pas le chemin de la nuée |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, dessinées par lots | Aucun os à calculer pour cinq mille ailes |
+| Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
+| Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |

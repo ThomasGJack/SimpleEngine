@@ -247,6 +247,8 @@ pub const COMPONENTS: &[Named] = &[
     n("Tree", "Arbre", Icon::Tree, Nature),
     n("Vegetation", "Végétation", Icon::Tree, Nature),
     n("Planting", "Plantation", Icon::Tree, Nature),
+    n("Flock", "Nuée ou banc", Icon::Spark, Nature),
+    n("BeastGait", "Pas d'un animal", Icon::Person, Characters),
     n("ScatterField", "Objets semés", Icon::Particles, Nature),
     n("Player", "Joueur", Icon::Gamepad, Online),
     n("LivingCity", "Ville habitée en ligne", Icon::Home, Online),

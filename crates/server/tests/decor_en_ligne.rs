@@ -48,6 +48,11 @@ fn decor() -> Vec<(&'static str, Value)> {
             "ReverbZone",
             json!({"size": [8.0, 4.0, 8.0], "preset": "hall"}),
         ),
+        ("BeastGait", json!({})),
+        (
+            "Flock",
+            json!({"species": "starling", "count": 200, "radius": 90.0}),
+        ),
         ("SmokeFire", json!({"power": 100.0})),
         ("Stride", json!({})),
         ("SpriteAnimation", json!({"anim": "sprites/piece.seanim"})),
@@ -739,6 +744,64 @@ fn things_placed_during_the_game_are_seen_too() {
             "{name} jamais vu"
         );
     }
+}
+
+/// Deux joueurs voient le même troupeau, à la même place, fuir du même côté.
+#[test]
+fn two_players_see_the_same_herd_flee_the_same_way() {
+    let mut online = Online::start(
+        "troupeau",
+        &[at(
+            90.0,
+            json!({"Herd": {"species": "deer", "ages": [2, 3, 3], "home": [90.0, 0.0], "range": 20.0}}),
+        )],
+    );
+    let address = online.game.net.local_addr().unwrap().to_string();
+    let args = ["--connect".to_owned(), address, "--headless".to_owned()];
+    let mut options = NetOptions::parse(args.to_vec()).unwrap();
+    options.assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut other = NetSession::new(options).unwrap();
+    let mut last = Instant::now();
+    fn herd(world: &mut se_ecs::world::World) -> Vec<Vec3> {
+        let mut query = world.query::<(&se_anim::beast::BeastGait, &Transform3d)>();
+        query.iter(world).map(|(_, t)| t.translation).collect()
+    }
+    let middle = |all: &[Vec3]| all.iter().sum::<Vec3>() / all.len().max(1) as f32;
+    let ready = online.until(25, |o| {
+        other.advance(last.elapsed(), MoveInput::default());
+        last = Instant::now();
+        herd(&mut o.player.engine.world).len() == 8 && herd(&mut other.engine.world).len() == 8
+    });
+    assert!(ready, "le troupeau n'est pas arrivé chez les deux joueurs");
+    let start = middle(&herd(&mut online.game.engine.world));
+    // Un coup de feu à côté d'eux.
+    let from = start + Vec3::new(-14.0, 0.0, 5.0);
+    let noise = se_command::Noise {
+        position: from,
+        loudness: 130.0,
+        kind: "shot".into(),
+        source: None,
+        flat: false,
+    };
+    (online
+        .game
+        .engine
+        .world
+        .resource_mut::<se_command::Noises>())
+    .push(noise);
+    let fled = online.until(12, |o| {
+        other.advance(last.elapsed(), MoveInput::default());
+        last = Instant::now();
+        middle(&herd(&mut o.game.engine.world)).distance(start) > 14.0
+    });
+    assert!(fled, "ils ne se sont pas enfuis");
+    let (a, b) = (
+        middle(&herd(&mut online.player.engine.world)) - start,
+        middle(&herd(&mut other.engine.world)) - start,
+    );
+    assert!(a.normalize().dot(b.normalize()) > 0.99, "{a} et {b}");
+    assert!(a.distance(b) < 2.0, "{a} et {b}");
+    assert!(a.normalize().dot((start - from).normalize()) > 0.7, "{a}");
 }
 
 /// Un incendie de prairie est vu des joueurs, même loin, et disparaît quand il est éteint.

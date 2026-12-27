@@ -180,8 +180,8 @@ pub use render_settings::{
 pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;
 pub use seasons::{
-    BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
-    Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
+    Breed, BurningCell, Climate, Cohort, Flock, Herd, HerdMember, IceCover, PlantLife, PlantView,
+    PlantZone, Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,

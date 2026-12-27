@@ -12,6 +12,7 @@ use se_ecs::{Animator, CreatureTrail, Model3d, SeatStyle, ShownTick, Sitting, Tr
 use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::allure::Allure;
 use crate::assets::AnimAssets;
+use crate::beast::{BeastGait, Beasts};
 use crate::body::{BodyState, apply_body};
 use crate::emote::Emote;
 use crate::foot_ik::{self, FootIk};
@@ -87,6 +88,7 @@ pub fn has_told_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<Interaction>()
         || entity.contains::<ActiveRagdoll>()
         || entity.contains::<CreatureTrail>()
+        || entity.contains::<BeastGait>()
         || entity.contains::<BodyState>()
         || entity.contains::<Sitting>()
         || entity
@@ -118,7 +120,7 @@ pub fn advanced_anim_entities(
             With<FootIk>,
             With<Ragdoll>,
             With<Interaction>,
-            Or<(With<ActiveRagdoll>, With<CreatureTrail>)>,
+            Or<(With<ActiveRagdoll>, With<CreatureTrail>, With<BeastGait>)>,
             With<BodyState>,
             With<Sitting>,
         )>>()
@@ -327,6 +329,16 @@ pub fn evaluate_entity(
             origin,
             root,
             globals,
+        });
+    }
+    if entity.get::<BeastGait>().is_some_and(|g| g.enabled) {
+        // Trop loin pour qu'on voie ses pattes : son modèle glisse, sans pose.
+        let state = world.get_resource::<Beasts>()?.get(entity.id())?;
+        return Some(PoseResult {
+            skeleton,
+            origin,
+            root,
+            globals: state.pose(origin),
         });
     }
     // Un client avance la foulée à chaque image : elle est déjà à l'instant affiché.

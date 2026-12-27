@@ -39,6 +39,7 @@ pub mod effects3d;
 mod electric_view;
 pub mod flag_view;
 pub mod flesh_view;
+pub mod flock_view;
 mod flow_view;
 mod rope_view;
 // Le tableau de fidélité (phase 192) reste hors des jeux distribués.

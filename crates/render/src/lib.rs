@@ -88,7 +88,7 @@ pub use three::{
     AlphaMode, AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing,
     AverageMaterial, BUILTIN_MODELS, Bloom, CABLE_LAY, Camera3d, ColorGrading, ContactShadows,
     DecalInstance, DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES,
-    EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel,
+    EffectsRenderer, EmitterKind, Exposure, FLOCK_POSES, FURNITURE, FieldId, FieldLook, FieldModel,
     FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, FoliageParams,
     Frame3d, Gi, GrassMap, GrassPatch, HEAT_POINTS, HeatLook, Heavens, Interpolation, KTX2_MIME,
     LINK_PITCH, LiquidKinds, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES,

@@ -65,6 +65,7 @@ const WRITES: &[(ToolHints, &[&str])] = &[
         ToolHints::CHANGE,
         &[
             "animals_add",
+            "animals_scene",
             "auction_buy",
             "auction_list",
             "craft_start",
