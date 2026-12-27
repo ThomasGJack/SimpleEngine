@@ -8,15 +8,7 @@
 //! L'image lit la nappe par une surface lisse (B-spline quadratique) : [`FleshBody::displace`] est
 //! la copie sur le processeur de ce que fait `flesh.wgsl`.
 
-mod learned;
-
-pub use learned::{
-    Compared, FINE_CELLS, INPUTS, LEARNED_FROM, OUTPUTS, SkinPoint, WATCHED, compare, network,
-    refined, shader_constants, teach, watched,
-};
-
 use std::f32::consts::TAU;
-use std::sync::Arc;
 
 use glam::{Affine3A, Mat3A, Mat4, Quat, Vec3, Vec3A, Vec4};
 
@@ -25,7 +17,6 @@ use super::pads::Softness;
 use super::skin::{BodySkin, BoneSkin};
 use crate::anatomy::BodyPart;
 use crate::skeleton::Skeleton;
-use se_neural::Learned;
 use se_physics::{QueryFilter3d, RayQuery3d, ray_in, surface_in};
 
 /// Cellules autour et le long d'un membre, du plus grossier au plus fin.
@@ -154,18 +145,6 @@ struct Patch {
     touch: Vec<f32>,
     /// Plus grand écart (m).
     reach: f32,
-    /// Chair au dernier calcul.
-    feel: Feel,
-    /// Secondes pendant lesquelles le calcul exact garde la main : la situation est étrangère au
-    /// réseau.
-    foreign: f32,
-}
-
-/// Ce qui règle la chair d'un membre, à la dernière image calculée.
-#[derive(Debug, Clone, Copy, Default)]
-struct Feel {
-    /// Épaisseur qui s'écrase (m).
-    depth: f32,
 }
 
 /// Chair d'un personnage affiché.
@@ -183,8 +162,6 @@ pub struct FleshBody {
     balance: Option<[Vec3; 3]>,
     /// Temps depuis lequel les muscles ont la tension demandée (s).
     held: f32,
-    /// Réseau qui complète les nappes légères (phase 213) ; `None` : calcul exact.
-    learned: Option<Arc<Learned>>,
 }
 
 impl FleshBody {
@@ -226,8 +203,6 @@ impl FleshBody {
                 mark: Vec::new(),
                 touch: Vec::new(),
                 reach: 0.0,
-                feel: Feel::default(),
-                foreign: 0.0,
             };
             if let Some(bind) = skin.inverse_bind.get(joint) {
                 let rest = (bone.to_chart * Affine3A::from_mat4(*bind)).inverse();
@@ -275,7 +250,6 @@ impl FleshBody {
             drawn: [[0.0; MUSCLES.len()]; 2],
             balance: None,
             held: 0.0,
-            learned: None,
         })
     }
 
@@ -502,7 +476,7 @@ impl FleshBody {
     }
 
     /// Finesse de la nappe `i` choisie par le détail variable : 0 = peau au repos, sans calcul,
-    /// `n` = [`LEVELS`]`[n - 1]`. Avec un réseau, passer d'abord par [`Self::wanted`].
+    /// `n` = [`LEVELS`]`[n - 1]`.
     pub fn set_detail(&mut self, body: &BodySkin, i: usize, detail: usize) {
         let patch = &mut self.patches[i];
         if detail == 0 {
@@ -675,7 +649,6 @@ impl FleshBody {
             let build = self.build;
             let patch = &mut self.patches[i];
             patch.step(&body.bones[patch.skin], build, &root, &place, dt);
-            self.watch_out(body, i, dt);
         }
     }
 
@@ -760,11 +733,8 @@ impl FleshBody {
 
     /// Ajoute à `out` la chair au format du shader (`flesh.wgsl`) : deux matrices par os de la
     /// palette (relevé, puis surfaces du décor), et les cellules, quatre par matrice.
-    /// Suivent, pour chaque nappe que le réseau complète, deux matrices lues par
-    /// `flesh_learned.wgsl`. Renvoie leur nombre de nappes.
-    pub fn pack(&self, out: &mut Vec<Mat4>) -> usize {
+    pub fn pack(&self, out: &mut Vec<Mat4>) {
         let base = out.len();
-        let aided = self.aided();
         let mut end = 2 * self.joints.len();
         let starts: Vec<usize> = (self.patches.iter())
             .map(|p| {
@@ -795,37 +765,37 @@ impl FleshBody {
                 p.walls[0],
                 p.walls[1],
                 p.walls[2],
-                Vec3::from(p.wide).extend(aided[*k]),
+                Vec3::from(p.wide).extend(0.0),
             );
         }
         let mut free = cells.iter_mut();
         for p in self.patches.iter().filter(|p| p.shows()) {
             // `zip` prendrait une matrice de trop à la fin de chaque nappe.
-            let sets = p.shift.chunks(4).zip(p.swell.chunks(4));
-            for ((four, swell), normal) in sets.zip(p.sheet.normal.chunks(4)) {
-                let Some(slot) = free.next() else { break };
-                for (k, ((d, s), n)) in four.iter().zip(swell).zip(normal).enumerate() {
-                    *slot.col_mut(k) = Vec3::from(*d + *s).extend(s.dot(*n));
+            for (four, swell) in p.shift.chunks(4).zip(p.swell.chunks(4)) {
+                let Some(slot) = free.next() else { return };
+                for (k, (d, s)) in four.iter().zip(swell).enumerate() {
+                    *slot.col_mut(k) = Vec3::from(*d + *s).extend(0.0);
                 }
             }
         }
-        for (i, p) in self.patches.iter().enumerate() {
-            if aided[i] > 0.0 {
-                out.extend(p.help(starts[i], i));
-            }
-        }
-        aided.iter().filter(|a| **a > 0.0).count()
     }
 }
 
-impl Sheet {
-    /// Peau de `bone` au repos, à la finesse `level`.
-    fn of(bone: &BoneSkin, level: usize) -> Self {
+impl Patch {
+    fn length(&self) -> f32 {
+        // La dernière rangée est à une demi-cellule du bout.
+        let [_, lines] = LEVELS[self.level];
+        let last = self.sheet.at.last().map_or(0.0, |p| p.z);
+        last * lines as f32 / (lines as f32 - 0.5)
+    }
+
+    fn refine(&mut self, bone: &BoneSkin, level: usize) {
         let [columns, lines] = LEVELS[level];
         let count = columns * lines;
-        let mut sheet = Self {
+        let old = std::mem::take(&mut self.sheet);
+        let mut sheet = Sheet {
             at: Vec::with_capacity(count),
-            ..Self::default()
+            ..Sheet::default()
         };
         for line in 0..lines {
             let along = (line as f32 + 0.5) / lines as f32;
@@ -849,22 +819,6 @@ impl Sheet {
                 sheet.normal.push(n.normalize_or(Vec3A::X));
             }
         }
-        sheet
-    }
-}
-
-impl Patch {
-    fn length(&self) -> f32 {
-        // La dernière rangée est à une demi-cellule du bout.
-        let [_, lines] = LEVELS[self.level];
-        let last = self.sheet.at.last().map_or(0.0, |p| p.z);
-        last * lines as f32 / (lines as f32 - 0.5)
-    }
-
-    fn refine(&mut self, bone: &BoneSkin, level: usize) {
-        let count = LEVELS[level].iter().product();
-        let old = std::mem::take(&mut self.sheet);
-        let sheet = Sheet::of(bone, level);
         if old.at.is_empty() {
             self.shift = vec![Vec3A::ZERO; count];
             self.speed = vec![Vec3A::ZERO; count];
@@ -1040,7 +994,6 @@ impl Patch {
         for (v, p) in self.speed.iter_mut().zip(&self.sheet.at) {
             *v -= push + turn * *p;
         }
-        self.feel = Feel { depth };
         let sag = (back * GRAVITY - bone.down * (GRAVITY.length() / scale)) * h;
         let mut start = Vec::with_capacity(self.shift.len());
         let mut held = Vec::with_capacity(self.shift.len());

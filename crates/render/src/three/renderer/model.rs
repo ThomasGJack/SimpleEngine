@@ -1271,7 +1271,7 @@ impl Renderer3d {
             .get(id.0 as usize)
             .map_or(0, |old| old.revision.wrapping_add(1));
         if model.skeleton.body.is_some() {
-            (self.flesh).prepare(gpu, (id.0, revision), &model.skeleton);
+            self.flesh.prepare(gpu);
         }
         let every = meshes.iter().chain(lods.iter().flat_map(|l| &l.meshes));
         let gpu_model = GpuModel {

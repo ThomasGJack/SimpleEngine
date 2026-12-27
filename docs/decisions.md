@@ -3450,21 +3450,34 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
-## Petite IA à la place d'un calcul lourd (phase 213) — 2026-12-26
+## Petite IA à la place d'un calcul lourd (phase 213) — 2026-12-27
 
-| Sujet | Décision | Pourquoi |
+Trois essais, trois verdicts négatifs : aucun réseau n'entre dans le moteur, et le calcul exact reste partout.
+
+| Essai | Verdict | Pourquoi |
 |---|---|---|
-| Forme du réseau | Le calcul exact continue, sur une grille légère ; le réseau ne garde aucun état et rend, point par point, ce que la grille fine aurait ajouté | Rien ne dérive avec le temps, le calcul exact reprend en une image, et le même petit réseau sert à tous les corps. Un réseau qui remplace aussi le mouvement (Holden 2019) s'apprend pour un seul personnage |
-| Taille | 51 entrées, deux couches de 32 : 11 Ko | Un réseau convolutif et 119 entrées ne faisaient pas mieux sur un corps jamais vu |
-| « Est-ce connu ? » | Bornes de chaque entrée, lues avec le réseau : au-delà, sa part s'éteint en continu jusqu'au double de la borne. En plus, sept mesures par membre sur le processeur rendent la nappe au calcul exact pendant deux secondes | La carte graphique ne peut pas relancer le calcul exact elle-même ; le processeur le fait à l'image même. Le passage déplace la peau de moins d'un millimètre |
-| Données | Chutes de référence du moteur sur sept de ses personnages, remodelés au hasard ; jugement sur deux autres | Aucune donnée extérieure |
-| Choix du calcul | `Flesh::calc` : `auto` (défaut), `exact`, `learned`. En `auto`, le réseau sert à partir de `LEARNED_FROM` personnages en mouvement, et s'arrête à la moitié | Un seul corps coûte moins cher sans envoyer de travail à la carte graphique ; l'écart entre les deux seuils évite de changer d'avis à chaque image |
-| Visages animés, vues d'étude | Calcul exact | Leur dessin ne passe pas par la peau calculée une fois par image |
-| Plis des vêtements | Essai retiré : rien n'entre dans le moteur | Sur trois vêtements jamais appris, le réseau ramène l'écart moyen de 25 à 22 mm, pour un but de 5 mm. Le mouvement grossier s'éloigne du mouvement fin, et aucun ajout de petits plis ne le ramène |
-| Limite de 5 mm sur les plis | Hors d'atteinte pour toute méthode, point par point | Le calcul exact relancé avec un départ décalé de 0,1 mm s'écarte de lui-même de 8 mm (pantalon) à 68 mm (cape) en moyenne, sur les dix vêtements du catalogue. Un tissu qui court est chaotique : seul l'aspect des plis peut se comparer, pas leur place |
-| Nettoyage de la lumière | Essai retiré : le débruiteur classique reste | Un réseau de 11 entrées qui règle la tolérance du filtre compense bien des rayons en moins : sur huit scènes jamais apprises, l'écart moyen égale celui du filtre actuel avec tous ses rayons (4 % de plus dans la pièce à fenêtre, 1 % dans la rue mouillée). Mais ces rayons ôtés ne font presque rien gagner (tableau ci-dessous), avant même de compter le réseau |
+| Chair et muscles | Retiré | Le réseau est juste, mais dans une foule il n'a presque rien à accélérer (tableau « Chair ») |
+| Plis des vêtements | Retiré | Sur trois vêtements jamais appris, l'écart moyen passe de 25 à 22 mm, pour un but de 5 mm. Le mouvement grossier s'éloigne du mouvement fin, et aucun ajout de petits plis ne le ramène |
+| Nettoyage de la lumière | Retiré | Le réseau compense bien des rayons en moins, mais ces rayons ôtés ne font presque rien gagner (tableau « Lumière ») |
+| Outillage commun | Retiré aussi | Apprentissage sur la carte graphique, domaine connu et fichiers `.selearned` marchaient, mais plus rien ne s'en servirait. Le code est dans l'historique de la branche, au commit `2e56d512c` |
+| Autres calculs envisagés (fumée, nuages, personnages lointains) | Commencer par le gain, pas par le réseau | Deux essais sur trois sont tombés sur le temps, pas sur l'écart. Avant d'apprendre quoi que ce soit, mesurer sur le PC fixe ce que coûte le calcul allégé seul : si lui n'est pas assez rapide, aucun réseau ne le sera |
 
-Lumière « ultra » en 1080p, caméra en mouvement, RTX 5070 Ti, 27 décembre 2026, même séance, en ms (lumière entière, débruitage compris ; bruit d'un passage à l'autre : 0,03 ms). « Prudent » : un pixel en mouvement encore granuleux sur quatre, sauf les reflets nets ; « quart » : un pixel sur quatre partout.
+**Chair.** Une nappe de 48 cellules porte le mouvement, et un réseau de 11 Ko rend la forme de la nappe de 384 cellules. Entraîné sur 280 chutes (77 s sur RTX 5070 Ti), il laisse 1,64 mm d'écart sur 95 % de la peau et 3,61 mm sur 99 %, au pire de deux corps jamais appris. Mais le détail variable allège déjà le calcul exact, tant que l'écart reste sous un pixel. Cellules calculées par image en chute, 1080p :
+
+| Personnages | Calcul exact, tel qu'il tourne | Nappe la plus légère partout, le mieux qu'un réseau permette | Gain possible, réseau non compté |
+|---|---|---|---|
+| 2 | 5 004 | 1 440 | 3,5 fois |
+| 4 | 10 596 | 2 880 | 3,7 fois |
+| 8 | 18 468 | 5 760 | 3,2 fois |
+| 16 | 13 860 | 11 520 | 1,2 fois |
+| 32 | 23 700 | 23 040 | 1,03 fois |
+| 100 | 71 712 | 68 352 | 1,05 fois |
+
+Il fallait diviser par 2 pour 100 personnages. Sur la RTX 5070 Ti, l'essai était même plus lent : à 100 corps, 2,9 à 3,2 ms contre 0,8 à 0,9 ms. Le contrôle « est-ce connu ? » y rendait 43 % des membres à la nappe la plus fine ; le corriger ramène le travail au niveau du calcul exact, pas en dessous. Pour 8 corps ou moins, la chair exacte coûte 0,3 à 0,6 ms de processeur et le réseau ajoute environ 0,1 ms de carte graphique : le gain resterait de quelques dixièmes de milliseconde.
+
+**Plis.** Le calcul exact relancé avec un départ décalé de 0,1 mm s'écarte de lui-même de 8 mm (pantalon) à 68 mm (cape) en moyenne, sur les dix vêtements du catalogue. Un tissu qui court est chaotique : 5 mm point par point sont hors d'atteinte pour toute méthode, seul l'aspect des plis peut se comparer. Le temps, lui, aurait suivi : tissu grossier contre tissu fin, 0,98 contre 1,92 ms pour 10 corps et 3,29 contre 9,61 ms pour 71, le plus que la carte accepte dans ce banc.
+
+**Lumière.** Un réseau de 11 entrées règle la tolérance du filtre classique. Sur huit scènes jamais apprises, l'écart moyen égale celui du filtre actuel avec tous ses rayons (4 % de plus dans la pièce à fenêtre, 1 % dans la rue mouillée). Lumière « ultra » en 1080p, caméra en mouvement, RTX 5070 Ti, même séance, en ms (débruitage compris ; bruit d'un passage à l'autre : 0,03 ms). « Prudent » : un pixel en mouvement encore granuleux sur quatre, sauf les reflets nets ; « quart » : un pixel sur quatre partout.
 
 | Scène | Tous les rayons | Prudent | Quart | Débruitage seul |
 |---|---|---|---|---|

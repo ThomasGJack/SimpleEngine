@@ -11,7 +11,6 @@ se_core.workspace = true
 se_detail.workspace = true
 web-time.workspace = true
 se_ecs.workspace = true
-se_neural.workspace = true
 se_physics.workspace = true
 se_wind.workspace = true
 se_command.workspace = true
@@ -21,11 +20,6 @@ gltf.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-se_neural = { workspace = true, features = ["gpu"] }
-anyhow.workspace = true
-rayon.workspace = true
 
 [lints]
 workspace = true

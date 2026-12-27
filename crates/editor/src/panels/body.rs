@@ -3,7 +3,7 @@
 
 use egui::{RichText, Slider, Ui};
 use se_anim::falls::{FallOrder, ReferenceFall, stride_of};
-use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, FleshCalc, StudyView};
+use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, StudyView};
 use se_anim::{ActiveRagdoll, AnimAssets};
 use se_command::{Command, EntityId};
 use se_ecs::Model3d;
@@ -54,18 +54,6 @@ impl Viewer<'_> {
         ui.add(Slider::new(&mut next.firm, 0.3..=4.0).text("fermeté de la chair"));
         ui.add(Slider::new(&mut strength, 0.0..=2.0).text("tonus des muscles"));
         ui.checkbox(&mut next.shown, "La chair se déforme");
-        let mut exact = next.calc == FleshCalc::Exact;
-        let asked = ui.checkbox(&mut exact, "Calcul exact");
-        if asked
-            .on_hover_text("Coupe le petit réseau qui remplace une partie du calcul de la chair quand beaucoup de personnages bougent.")
-            .changed()
-        {
-            next.calc = if exact {
-                FleshCalc::Exact
-            } else {
-                FleshCalc::Auto
-            };
-        }
         if (next, strength) != (flesh, tone) && ui.input(|i| i.pointer.any_down()) {
             self.ui_state.body.pending = Some((id, next, strength));
         } else {

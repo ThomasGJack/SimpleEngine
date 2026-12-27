@@ -1,6 +1,6 @@
 // Chair d'un personnage (phase 181) : écart d'un sommet à sa place donnée par les os, et normale
 // de la peau déformée. Copie de `FleshBody::displace` (se_anim) ; rangement : `FleshBody::pack`.
-// Lit le tableau `joints` du shader qui l'inclut, et les fonctions de `flesh_cells.wgsl`.
+// Lit le tableau `joints` du shader qui l'inclut.
 
 struct Fleshed {
     position: vec3<f32>,
@@ -95,13 +95,10 @@ fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids_and_
         let rest = vec4<f32>(position, 1.0);
         let p = vec3<f32>(dot(row0, rest), dot(row1, rest), dot(row2, rest));
         along[b] = clamp(p.z * info.w, 0.0, 1.0);
-        // Nappe complétée par le réseau (phase 213) : elle se lit sur la grille la plus fine.
-        let fine = flesh_fine(joints[head + 1u][3].w);
-        let grid = select(info.yz, vec2<f32>(24.0, 16.0), fine != 0u);
-        let columns = i32(grid.x);
-        let lines = i32(grid.y);
-        let u = fract(atan2(p.y, p.x) / 6.28318531) * grid.x;
-        let v = clamp(p.z * info.w * grid.y - 0.5, 0.0, grid.y - 1.0);
+        let columns = i32(info.y);
+        let lines = i32(info.z);
+        let u = fract(atan2(p.y, p.x) / 6.28318531) * info.y;
+        let v = clamp(p.z * info.w * info.z - 0.5, 0.0, info.z - 1.0);
         let near = vec2<f32>(floor(u + 0.5), floor(v + 0.5));
         let across = flesh_weights(u - near.x);
         let down = flesh_weights(v - near.y);
@@ -112,7 +109,7 @@ fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids_and_
             let line = clamp(i32(near.y) + j - 1, 0, lines - 1) * columns;
             for (var i = 0; i < 3; i++) {
                 let cell = u32(line + (i32(near.x) + i - 1 + columns) % columns);
-                let c = flesh_cell(start + u32(info.x), fine, cell);
+                let c = joints[start + u32(info.x) + cell / 4u][cell % 4u].xyz;
                 d += c * (across[0][i] * down[0][j]);
                 du += c * (across[1][i] * down[0][j]);
                 dv += c * (across[0][i] * down[1][j]);
@@ -128,8 +125,8 @@ fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids_and_
         let n = normalize(vec3<f32>(dot(row0.xyz, normal), dot(row1.xyz, normal), dot(row2.xyz, normal)));
         let r = max(length(p.xy), 0.01);
         let around = vec3<f32>(-p.y, p.x, 0.0) / r;
-        let slope = around * (dot(du, n) * grid.x / (6.28318531 * r))
-            + vec3<f32>(0.0, 0.0, dot(dv, n) * info.w * grid.y);
+        let slope = around * (dot(du, n) * info.y / (6.28318531 * r))
+            + vec3<f32>(0.0, 0.0, dot(dv, n) * info.w * info.z);
         tilt += normalize(bone * (turn * (n - slope))) * weights[b];
     }
     let skin = skinned + shift;

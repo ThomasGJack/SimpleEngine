@@ -13,9 +13,9 @@ use glam::{DVec3, Mat4};
 use rayon::prelude::*;
 use se_anim::active_ragdoll::{ActiveRagdoll, RagdollSims};
 use se_anim::anatomy::BODY_MASS;
-use se_anim::flesh::field::{LEARNED_FROM, LEVELS, network};
+use se_anim::flesh::field::LEVELS;
 use se_anim::flesh::muscles::JointTorque;
-use se_anim::flesh::{BodyGauges, BodySkin, BodyStudy, Flesh, FleshBody, FleshCalc, StudyView};
+use se_anim::flesh::{BodyGauges, BodySkin, BodyStudy, Flesh, FleshBody, StudyView};
 use se_detail::{Detail, Eye, Law, Need, Pool, Spec, SystemId, ZoneId};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
@@ -103,8 +103,6 @@ struct Shown {
     pose: Vec<Mat4>,
     /// Chair au format du shader.
     cells: Vec<Mat4>,
-    /// Nappes que le réseau complète, voir [`FleshCells::refined`].
-    refined: u32,
     /// Voir [`FleshCells::key`].
     key: u64,
 }
@@ -121,11 +119,9 @@ impl Shown {
     fn update(&mut self, flesh: &FleshBody, pose: &[Mat4]) {
         let before = std::mem::take(&mut self.cells);
         self.cells.reserve(before.len());
-        self.refined = if flesh.shows() {
-            flesh.pack(&mut self.cells) as u32
-        } else {
-            0
-        };
+        if flesh.shows() {
+            flesh.pack(&mut self.cells);
+        }
         if self.key == 0 || !same_pose(&self.pose, pose) || before != self.cells {
             self.key = fresh_key();
             self.pose.clear();
@@ -189,8 +185,6 @@ struct Store {
     free: Vec<ModelId>,
     /// Points de vue pour lesquels la finesse des corps immobiles a été choisie.
     eyes: Vec<Eye>,
-    /// Assez de personnages bougent pour que le réseau soit le plus rapide (phase 213).
-    crowded: bool,
     /// Images sans partage du temps, et leur durée (s).
     waited: (u8, f32),
     /// Cellules des dernières images, la plus ancienne d'abord : reprises dès qu'aucune image en
@@ -461,27 +455,16 @@ fn prepare(
     if !seen_alike {
         store.eyes = eyes.to_vec();
     }
-    let bodies = store.bodies.values();
-    let moving = bodies.filter(|h| !h.still && h.unseen < FORGET).count();
-    // Sorti de la foule au-dessous de la moitié : le choix ne bat pas d'une image à l'autre.
-    let from = if store.crowded {
-        LEARNED_FROM / 2
-    } else {
-        LEARNED_FROM
-    };
-    store.crowded = moving >= from;
-    let crowded = store.crowded;
     for slot in slots {
         let instance = &scene.instances[slot.pieces[0]];
         let Some(skeleton) = renderer.skeleton(instance.model) else {
             continue;
         };
         let Some(skin) = &skeleton.body else { continue };
-        let flesh = world.get::<Flesh>(slot.entity).copied().unwrap_or_default();
-        let build = flesh.build();
+        let build = world.get::<Flesh>(slot.entity).copied().unwrap_or_default();
         let known = store.bodies.get(&slot.entity);
         if known.is_none_or(|h| h.model != instance.model || !Arc::ptr_eq(&h.skin, skin)) {
-            let Some(flesh) = FleshBody::new(skeleton, build) else {
+            let Some(flesh) = FleshBody::new(skeleton, build.build()) else {
                 continue;
             };
             let zones = detail.zones_mut(system);
@@ -510,7 +493,7 @@ fn prepare(
             continue;
         };
         held.unseen = 0.0;
-        held.flesh.set_build(build);
+        held.flesh.set_build(build.build());
         let away = instance.transform.w_axis.truncate() + (scene.origin - held.anchor).as_vec3();
         if away.with_y(0.0).length() > ANCHOR_REACH {
             held.anchor = scene.origin;
@@ -525,20 +508,6 @@ fn prepare(
             });
         if held.rest.is_some() && !held.still {
             held.flesh.doubt();
-        }
-        // Les vues d'étude et les visages animés gardent le dessin sans réseau.
-        let plain = (world.get::<BodyStudy>(slot.entity)).is_none_or(|s| s.view == StudyView::Skin)
-            && (slot.pieces.iter()).all(|i| scene.instances[*i].morph_weights.is_none());
-        let learned = plain
-            && match flesh.calc {
-                FleshCalc::Auto => crowded,
-                FleshCalc::Exact => false,
-                FleshCalc::Learned => true,
-            };
-        if learned != held.flesh.aide().is_some() {
-            held.flesh.aid(skin, network().filter(|_| learned));
-            let changed = learned == held.flesh.aide().is_some();
-            held.still &= !changed;
         }
         calm &= held.still;
         if held.still && seen_alike {
@@ -582,7 +551,7 @@ fn prepare(
     let zones = detail.zones(system);
     for held in store.bodies.values_mut().filter(|h| h.unseen == 0.0) {
         for (i, zone) in held.zones.iter().enumerate() {
-            let level = held.flesh.wanted(i, usize::from(zones.level(*zone)));
+            let level = usize::from(zones.level(*zone));
             if held.flesh.detail(i) != level {
                 held.flesh.set_detail(&held.skin, i, level);
                 held.still = false;
@@ -638,9 +607,7 @@ impl FleshFrame {
             .collect();
         let work = |(held, root, pose): &mut (&mut Held, Mat4, &[Mat4])| {
             if fresh && let Some(flesh) = held.gauged.take() {
-                let aide = held.flesh.aide().cloned();
                 held.flesh = flesh;
-                held.flesh.aid(&held.skin, aide);
             } else if fresh {
                 for _ in 0..SETTLE {
                     held.step(root, pose, 1.0 / 60.0);
@@ -704,7 +671,6 @@ impl FleshFrame {
                 FleshCells {
                     look: skin_look(held.view),
                     key: held.shown.key,
-                    refined: if studied { 0 } else { held.shown.refined },
                     ..FleshCells::new(start as u32, (end - start) as u32)
                 }
             });

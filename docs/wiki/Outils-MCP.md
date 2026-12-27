@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 821 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -55,7 +55,6 @@ Elle est produite à partir du moteur de la branche `main` : 821 outils, en 76 g
 
 | Outil | Permission | Rôle |
 |---|---|---|
-| `body_compare` | read | Compare la chair exacte et la chair apprise (petit réseau) d'un personnage, dans sa pose du moment |
 | `body_fall` | scenes | Fait tomber un personnage dans une des sept chutes de référence : trip (trébuche sur une poutre), push (poussée dans le dos), faint (malaise), stairs (escalier), flat (à plat, de 1,9 m), jump_roll (saut et roulade), slope (pente) |
 | `body_film` | run | Filme un personnage au ralenti sous une à quatre vues côte à côte (défaut : strain et inside), dans un GIF animé, et renvoie l'image du milieu |
 | `body_flesh` | scenes | Règle le corps d'un personnage : `corpulence` (épaisseur de la chair, 1 = moyenne, 0,3 à 2,5), `firmness` (fermeté, 1 = moyenne, 0,3 à 4 : plus haut, la chair s'écrase et ballotte moins), `tone` (tonus des muscles pendant une chute : 0 pantin, 1 normal, 2 très solide), `mass` (kg), `visible: false` (la peau ne se déforme plus) |

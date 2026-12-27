@@ -5744,16 +5744,13 @@ dependencies = [
 name = "se_anim"
 version = "0.2.3"
 dependencies = [
- "anyhow",
  "glam 0.34.3",
  "gltf",
  "rapier3d-f64",
- "rayon",
  "se_command",
  "se_core",
  "se_detail",
  "se_ecs",
- "se_neural",
  "se_physics",
  "se_wind",
  "serde",
@@ -5835,7 +5832,6 @@ dependencies = [
  "se_detail",
  "se_ecs",
  "se_nav",
- "se_neural",
  "se_populate",
  "se_script",
  "se_senses",
@@ -6604,20 +6600,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "se_neural"
-version = "0.2.3"
-dependencies = [
- "bytemuck",
- "pollster",
- "rayon",
- "serde",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "toml",
- "wgpu",
-]
-
-[[package]]
 name = "se_openxr"
 version = "0.2.3"
 dependencies = [
@@ -6792,7 +6774,6 @@ dependencies = [
  "se_astro",
  "se_color",
  "se_ecs",
- "se_neural",
  "se_physics",
  "se_shader",
  "se_sky",
