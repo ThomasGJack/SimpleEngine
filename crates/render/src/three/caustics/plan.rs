@@ -42,6 +42,8 @@ pub(crate) struct PlanInput<'a> {
     pub tanks: &'a [TankSurface],
     /// Éclairement du soleil (0 : couché, ou sans ombre par rayons).
     pub sun: f32,
+    /// Sens de sa lumière.
+    pub sun_dir: Vec3,
     pub lamps: Vec<&'a PointLight>,
     pub most_lamps: usize,
     pub eye: Vec3,
@@ -120,6 +122,22 @@ impl CausticPlan {
                 .as_ref()
                 .is_none_or(|f| f.sphere(center, radius) != Side::Outside)
         };
+        // La tache d'un objet se forme devant lui, dans le sens de la lumière, en s'élargissant : trois
+        // boules la contiennent. Tout ce qui renvoie la lumière ailleurs l'éparpille sans la concentrer.
+        let lands = |s: &Sphere| {
+            let throw = |dir: Vec3| {
+                [(0.0, 4.0), (0.35, 6.0), (0.8, 9.0)]
+                    .into_iter()
+                    .any(|(t, wide)| {
+                        shown(
+                            s.center + dir.normalize_or_zero() * (t * THROW * s.radius),
+                            wide * s.radius,
+                        )
+                    })
+            };
+            (sun > 0.0 && throw(input.sun_dir))
+                || lamps_cast && (input.lamps.iter()).any(|l| throw(s.center - l.position))
+        };
         let eye = input.eye;
         let far = |s: &Sphere| (eye.distance(s.center) - s.radius).max(0.1);
         let small = if input.view.is_some() { SMALLEST } else { 0.0 };
@@ -130,8 +148,16 @@ impl CausticPlan {
                 let half = Vec3::new(w.size[0], w.size[1], w.size[2]) * 0.5;
                 let center = Vec3::from_slice(&w.center[..3]) - Vec3::Y * half.y;
                 let near = eye.clamp(center - half, center + half).distance(eye);
-                let throw = if w.size[3] > 0.5 { THROW } else { 1.0 };
-                near < 60.0 && shown(center, half.length() * throw + 2.0)
+                let seen = if w.size[3] > 0.5 {
+                    lands(&Sphere {
+                        center,
+                        radius: half.length(),
+                    })
+                } else {
+                    let edge = Vec3::splat(0.5);
+                    (frustum.as_ref()).is_none_or(|f| f.aabb(center, half + edge) != Side::Outside)
+                };
+                near < 60.0 && (frustum.is_none() || seen)
             })
             .collect();
         let gap = |w: &WaterRaw| {
@@ -151,9 +177,7 @@ impl CausticPlan {
         let room = (MOST_JOBS / lights.max(1)).saturating_sub(waters.len());
         let mut surfaces: Vec<_> = (input.surfaces.iter())
             .filter(|(_, s)| {
-                s.radius > 0.0
-                    && s.radius / far(s) > small
-                    && shown(s.center, s.radius * (1.0 + THROW))
+                s.radius > 0.0 && s.radius / far(s) > small && (frustum.is_none() || lands(s))
             })
             .collect();
         surfaces.sort_by(|(a, x), (b, y)| {
@@ -326,6 +350,7 @@ mod tests {
             water: &[],
             tanks: &[],
             sun: 3.0,
+            sun_dir: Vec3::new(0.3, -0.9, 0.1),
             lamps: Vec::new(),
             most_lamps: REALTIME_LAMPS,
             eye: Vec3::new(0.0, 1.0, 3.0),
@@ -354,6 +379,8 @@ mod tests {
             ((0, 0), ball(0.0, 0.0, 0.2)),
             ((1, 0), ball(0.0, 40.0, 0.2)),
             ((2, 0), ball(0.0, -60.0, 0.05)),
+            // Un verre posé juste derrière la caméra, dont la tache reste derrière elle.
+            ((3, 0), ball(0.0, 4.0, 0.08)),
         ]));
         assert_eq!(plan.casters.len(), 1, "derrière la caméra ou trop petit");
         assert_eq!(plan.flags(0, 0), CASTS_SUN);

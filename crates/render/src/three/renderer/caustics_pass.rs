@@ -102,6 +102,7 @@ impl Renderer3d {
             water: frame.water,
             tanks: frame.tanks,
             sun,
+            sun_dir: frame.light.direction,
             lamps,
             most_lamps: if drawn {
                 REALTIME_LAMPS

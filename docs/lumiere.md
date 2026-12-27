@@ -139,6 +139,7 @@ Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité,
 - Lampes : 8 au plus en référence et en ultra, 2 en haute. Au-delà, aucune ne concentre.
 - Un verre posé dans l'eau, ou un liquide dans un verre, n'emboîte pas les deux indices ; dans une cuve, seul le liquide du dessus plie la lumière.
 - Les vagues sont une hauteur : une vague qui se brise ne concentre pas comme la vraie.
+- Une étendue d'eau hors de l'image n'envoie rien : le soleil qu'elle renvoie sur un mur disparaît quand on lui tourne le dos.
 - Lumière du ciel sous l'eau, en haute : calculée pour l'étendue la plus proche, rivières exclues.
 - Reflet sous la surface, en haute : ce qu'il montre hors de l'image n'a que l'éclairage des sondes ; le reste reprend celui de l'image précédente.
 - L'absorption est une seule valeur par couleur : dans plus de 5 m d'une eau pure, le rouge restant est un peu trop fort. Le voile bleu de l'eau n'est pas dans l'image de référence.
