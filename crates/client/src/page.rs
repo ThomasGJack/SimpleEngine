@@ -24,6 +24,18 @@ pub enum PageEvent {
     Stopped(Option<String>),
 }
 
+/// Lecture des modèles pendant que le navigateur prépare les programmes de dessin.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Reading {
+    /// Rien ne se prépare : les modèles se lisent à chaque image.
+    #[default]
+    Idle,
+    /// Un modèle au prochain tour.
+    Next,
+    /// Tous lus, ou plus de place : ils attendent leur envoi.
+    Done,
+}
+
 type Opened = Rc<RefCell<Option<Result<WindowRenderer, RenderError>>>>;
 
 /// Lien du jeu avec sa page.
@@ -32,6 +44,7 @@ pub(super) struct Page {
     /// Carte graphique en cours d'ouverture, et le canevas qui l'attend.
     opening: Option<(Arc<Window>, Opened)>,
     told: bool,
+    reading: Reading,
     tell: Option<Box<dyn Fn(PageEvent)>>,
 }
 
@@ -77,7 +90,22 @@ impl App {
             self.page.told = true;
             self.page.say(PageEvent::FirstImage);
         }
+        // Pendant qu'il prépare les programmes de dessin, un navigateur peut ne plus demander
+        // d'image : les modèles se lisent alors ici. Le premier tour les laisse d'abord partir.
+        let busy =
+            self.total_frames == 0 && self.renderer.is_some() && crate::warmup::page::is_busy();
+        self.page.reading = match self.page.reading {
+            _ if !busy => Reading::Idle,
+            Reading::Idle => Reading::Next,
+            Reading::Next if self.models.read_next(&mut self.engine.world) => Reading::Next,
+            Reading::Next | Reading::Done => Reading::Done,
+        };
         Ok(())
+    }
+
+    /// Un modèle reste à lire tout de suite, sans attendre l'image suivante.
+    pub(super) fn page_reads(&self) -> bool {
+        self.page.reading == Reading::Next
     }
 
     /// Le jeu s'arrête : la page garde ses parties et le dit au joueur.
