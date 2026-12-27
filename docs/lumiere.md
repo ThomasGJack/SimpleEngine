@@ -129,7 +129,7 @@ Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité,
 
 | Scène | Haute | Ultra |
 |---|---|---|
-| Piscine grise vue du fond | 0,071 | 0,071 |
+| Piscine grise vue du fond | 0,071 | 0,053 |
 | Verre plein | 0,018 | 0,021 |
 | Bague | 0,025 | 0,013 |
 | Prisme | 0,022 | 0,014 |
