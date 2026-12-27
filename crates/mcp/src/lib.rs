@@ -48,6 +48,7 @@ mod electric;
 mod engine_block;
 mod engine_sound;
 mod environment;
+mod evacuation;
 mod face;
 mod fidelity;
 mod figure;

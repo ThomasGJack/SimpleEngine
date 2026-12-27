@@ -6250,6 +6250,7 @@ dependencies = [
  "se_living",
  "se_machine",
  "se_matter",
+ "se_nav",
  "se_photo",
  "se_physics",
  "se_rope",

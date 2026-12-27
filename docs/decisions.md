@@ -3541,6 +3541,34 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
 | Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
 
+## Foule en mouvement réel (phase 203) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux façons de marcher | `NavAgent` garde l'évitement à distance ; `NavPress` active le contact | Les foules des jeux existants ne changent pas, et seul un lieu serré paie le contact |
+| Allure | Loi mesurée en file (Seyfried, 2005) : la place qu'il faut grandit avec la vitesse | Elle vient de mesures, et la porte retrouve les débits publiés sans réglage par largeur |
+| Contact | Un corps vu de dessus est une capsule (les épaules) ; dix sous-pas par tick, raideur de Helbing, Farkas et Vicsek (2000) | Une poussée se transmet de rang en rang ; un disque rond ne passerait pas une porte de profil |
+| Tomber | Le corps part avant les pieds ; il tombe à 35 cm d'avance si personne ne le retient | Une foule dense retient les gens debout, comme en vrai |
+| Se blesser | 1 600 N par mètre de tour de corps pendant une seconde | Seuil de Helbing, Farkas et Vicsek (2000) |
+| Couleurs du plan | Jaune dès 2,5 personnes par m², orange dès 5, rouge quand la pression blesse | Seuils usuels de l'encadrement des foules (Fruin, Still) |
+| Fumée | Visibilité = 3 / extinction. Marche ralentie sous 3 m de visibilité, jusqu'à 0,2 m/s | La visibilité est publiée. **La pente du ralentissement est estimée** : la courbe d'origine n'a pas pu être relue |
+| Valeurs estimées | Temps de réaction, part des gens qui aident, durée d'une chute et d'un relevé, écart gardé derrière soi | Aucune mesure sûre trouvée ; elles se lisent en haut de `crates/nav/src/press/` |
+| Foule lointaine | Loin des joueurs, au large et loin d'un mur, une personne suit le courant (loi de Weidmann, 1993) ; près d'une porte, le calcul reste complet | Une porte se joue au centimètre : c'est elle qui fait le temps de sortie |
+| Buts différents | Douze buts au plus, ou un but visé par huit personnes, ont une carte des distances. Les autres gens suivent chacun leur trajet | 1 700 personnes qui vont chacune ailleurs demandaient 1 700 cartes : 58 ms par tick, contre 4,5 ms maintenant sur la même machine |
+| Se croiser | Chacun s'écarte dès qu'il prévoit de passer à moins de 75 cm de quelqu'un qui vient vers lui, à droite s'ils sont nez à nez | Trois fois moins d'épaules qui se touchent, et le débit des portes ne change pas. **Limite :** une porte de 2 m prise des deux côtés à la fois se débouche plus lentement qu'en vrai |
+| Attendre n'est pas abandonner | Pour les `NavAgent` (phase 139) : derrière quelqu'un qui va du même côté, on attend son tour. Seul face à deux personnes coincées ou plus, on s'écarte. Un promeneur sans but, lui, change toujours d'idée au bout de 10 s | Un piéton sur 1 000 abandonnait dans l'essai par MCP. Plus aucun, et les 1 000 arrivent en 214 s au lieu de 230 |
+| Essai dans l'éditeur | `crowd_evacuate` pose d'abord le lieu et les gens (annulable), puis remet la scène à l'instant d'avant l'alarme | Un essai est une mesure : il ne doit ni déplacer les objets de la scène, ni changer celle d'un collègue. Pendant une partie, il se joue pour de bon |
+| Personne tombée | L'entité bascule d'un bloc vers l'avant | Le modèle de foule n'a que deux clips, marche et repos. Une vraie chute articulée reste possible pour un personnage proche, avec `body_fall` |
+| Sécurité | Chaque mesure rappelle que c'est un repère de jeu | Personne ne doit s'en servir pour un vrai bâtiment |
+
+Coût mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti), 2 000 personnes dont 515 au contact :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Calcul de la foule | 1,93 ms par tick en médiane, 2,78 ms au pire de cinq essais | 3 ms |
+| Image du stade en 1080p, plein moins presque vide | 2,45 ms par image | 3 ms |
+
+Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre et par seconde, pour 1,61, 1,90 et 1,97 mesurés. Salle de 1 000 personnes : 81 s par quatre sorties, 106 s par trois.
 
 ## Visages qui ressentent et parlent (phase 200) — 2026-12-26
 

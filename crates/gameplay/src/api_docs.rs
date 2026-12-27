@@ -1038,6 +1038,46 @@ crowd.leave({ entities = { self } })"#,
         r#"crowd.style({ keep_side = -1 }) -- on se croise par la gauche"#,
     ),
     (
+        "crowd_venue",
+        "{kind: string, exits: {EntityId}, blocks: number, min: {number}, max: {number}}",
+        r#"local salle = crowd.venue({ kind = "room", width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm()"#,
+    ),
+    (
+        "crowd_exit",
+        "{exit: EntityId, width: number, state: string, main: boolean}",
+        r#"local porte = crowd.exit({ x = 6, z = 0, yaw = 90, width = 1.6 }).exit
+crowd.exit({ exit = porte, state = "blocked" }) -- on le découvre en arrivant devant"#,
+    ),
+    (
+        "crowd_fill",
+        "{people: number, asked: number, guides: number, tiers: number, first: EntityId?, last: EntityId?}",
+        r#"crowd.venue({ width = 12, depth = 12, exits = 2 })
+local foule = crowd.fill({ count = 40, guides = 1 })
+log.info("installés", foule.people)"#,
+    ),
+    (
+        "crowd_alarm",
+        "{alarm: EntityId, active: boolean, people: number}",
+        r#"crowd.venue({ width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm({ hurry = 0.3 }) -- 0 calme, 1 panique"#,
+    ),
+    (
+        "crowd_evacuation",
+        "{active: boolean, elapsed_s: number, people: number, inside: number, out: number, half_s: number?, most_s: number?, total_s: number?, falls: number, hurt: number, exits: {{exit: EntityId, width: number, state: string, out: number}}, densest: {[string]: any}?, hardest: {[string]: any}?, dense_m2: number, risky_m2: number, harmful_m2: number, note: string}",
+        r#"local bilan = crowd.evacuation()
+if bilan.total_s then log.info("tout le monde est dehors en", bilan.total_s, "secondes") end"#,
+    ),
+    (
+        "crowd_map",
+        "{cells: {{position: Vec3, density: number, pressure: number, peak_density: number, peak_pressure: number, level: string}}, total: number, note: string}",
+        r#"for _, case in crowd.map({ level = "risky", limit = 10 }).cells do
+    log.info("dangereux", case.position[1], case.position[3], case.peak_density)
+end"#,
+    ),
+    (
         "lives_town",
         "{town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number}",
         r#"local ville = lives.town({ residents = 12, seed = 7, name = "Valbrume" })
