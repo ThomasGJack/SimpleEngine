@@ -420,6 +420,8 @@ pub(crate) struct ReferenceTracer {
     programs: TracePrograms,
     /// Phase 173 : éclairage taillé pour la scène.
     fitted: Fitted,
+    /// Image de référence et luxmètre, sans et avec photons.
+    exact: [ExactPrograms; 2],
     params: wgpu::Buffer,
     photons: PhotonBuffers,
     pool: Option<Pool>,
@@ -583,15 +585,10 @@ fn texel_copy(device: &wgpu::Device) -> Small {
 #[derive(Clone)]
 pub(crate) struct TracePrograms {
     layout: wgpu::BindGroupLayout,
-    trace: Later<ComputePipeline>,
-    /// Phase 186 : luxmètre, compilé à la première mesure.
-    meter: Later<ComputePipeline>,
-    /// Phase 212 : lancer des photons, et les deux tracés qui les lisent.
+    /// Phase 212 : lancer des photons, dans une image du jeu.
     scene_layout: wgpu::BindGroupLayout,
     photon_layout: wgpu::BindGroupLayout,
     pub(crate) photons: Later<ComputePipeline>,
-    trace_caustics: Later<ComputePipeline>,
-    meter_caustics: Later<ComputePipeline>,
     /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
     light_layout: wgpu::BindGroupLayout,
     /// Sans et avec le réemploi des tirages : ce qui ne sert pas n'est pas compilé.
@@ -687,12 +684,13 @@ impl TracePrograms {
                 layout_entry(2, texture_type()),
             ],
         });
-        let with_photons = |label: &'static str, layout: &wgpu::BindGroupLayout, entry| {
+        let photons = {
             let device = device.clone();
-            let (layout, photons) = (layout.clone(), photon_layout.clone());
+            let (layout, photons) = (scene_layout.clone(), photon_layout.clone());
             Later::new(move || {
-                let source = trace_source(false, Features::PHOTONS, entry == "cs_photons");
-                pipeline(&device, label, &[&layout, &photons], source, entry)
+                let source = trace_source(false, Features::PHOTONS, true);
+                let layouts = [&layout, &photons];
+                pipeline(&device, "se_render.photons", &layouts, source, "cs_photons")
             })
         };
         let small = |make: fn(&wgpu::Device) -> Small| {
@@ -702,26 +700,20 @@ impl TracePrograms {
         let later =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str, reuse| {
                 let (device, layout) = (device.clone(), layout.clone());
-                let light = entry == "cs_light" || entry == "cs_surface";
-                let features = if light { Features::GAME } else { Features::ALL };
                 Later::new(move || {
                     pipeline(
                         &device,
                         label,
                         &[&layout],
-                        trace_source(reuse, features, false),
+                        trace_source(reuse, Features::GAME, false),
                         entry,
                     )
                 })
             };
         Self {
-            photons: with_photons("se_render.photons", &scene_layout, "cs_photons"),
-            trace_caustics: with_photons("se_render.reference_trace_caustics", &layout, "cs_trace"),
-            meter_caustics: with_photons("se_render.reference_meter_caustics", &layout, "cs_meter"),
+            photons,
             scene_layout,
             photon_layout,
-            trace: later("se_render.reference_trace", &layout, "cs_trace", false),
-            meter: later("se_render.reference_meter", &layout, "cs_meter", false),
             light: [false, true].map(|reuse| {
                 later(
                     "se_render.reference_light",
@@ -777,6 +769,57 @@ impl TracePrograms {
     }
 }
 
+/// Programmes de l'image de référence et du luxmètre. Chacun n'est compilé qu'à sa première
+/// utilisation, et ne contient que les parties utiles aux scènes déjà calculées : le programme
+/// complet demande plusieurs minutes et plusieurs gigaoctets à un pilote logiciel.
+struct ExactPrograms {
+    features: Features,
+    trace: Later<ComputePipeline>,
+    meter: Later<ComputePipeline>,
+    /// Lancer des photons rangés dans le monde.
+    photons: Later<ComputePipeline>,
+}
+
+impl ExactPrograms {
+    fn new(device: &wgpu::Device, programs: &TracePrograms, features: Features) -> Self {
+        let caustics = features.has(Features::CAUSTICS);
+        let make = |label: &'static str, entry: &'static str| {
+            let throws = entry == "cs_photons";
+            let mut layouts = vec![if throws {
+                programs.scene_layout.clone()
+            } else {
+                programs.layout.clone()
+            }];
+            if caustics || throws {
+                layouts.push(programs.photon_layout.clone());
+            }
+            let mut features = features;
+            features.set(Features::METER, entry == "cs_meter");
+            features.note(Features::CAUSTICS, throws);
+            let device = device.clone();
+            Later::new(move || {
+                let layouts: Vec<_> = layouts.iter().collect();
+                let source = trace_source(false, features, throws);
+                pipeline(&device, label, &layouts, source, entry)
+            })
+        };
+        Self {
+            features,
+            trace: make("se_render.reference_trace", "cs_trace"),
+            meter: make("se_render.reference_meter", "cs_meter"),
+            photons: make("se_render.reference_photons", "cs_photons"),
+        }
+    }
+
+    /// Les programmes savent tout faire de `needed`. Ce qu'une scène précédente demandait est gardé :
+    /// passer d'une scène à l'autre ne recompile pas à chaque fois.
+    fn fit(&mut self, device: &wgpu::Device, programs: &TracePrograms, needed: Features) {
+        if !self.features.covers(needed) {
+            *self = Self::new(device, programs, self.features.with(needed));
+        }
+    }
+}
+
 impl ReferenceTracer {
     pub(crate) fn new(gpu: &GpuContext, programs: TracePrograms) -> Self {
         let device = &gpu.device;
@@ -796,6 +839,8 @@ impl ReferenceTracer {
             }))
         };
         Self {
+            exact: [Features::default(), Features::CAUSTICS]
+                .map(|features| ExactPrograms::new(device, &programs, features)),
             fitted,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.reference_params"),
@@ -815,6 +860,20 @@ impl ReferenceTracer {
     /// Empreinte de la scène préparée : l'accumulation repart de zéro quand elle change.
     pub(crate) fn scene_key(&self) -> u64 {
         self.scene.as_ref().map_or(0, |s| s.key)
+    }
+
+    /// Taille les programmes de l'image de référence et du luxmètre pour la scène préparée. À appeler
+    /// avant [`Self::dispatch`] et [`Self::dispatch_meter`].
+    pub(crate) fn fit_reference(&mut self, gpu: &GpuContext) {
+        let Some(scene) = &self.scene else {
+            return;
+        };
+        let caustics = light_in_world(scene);
+        let mut needed = scene.features;
+        // Un objet peut se mettre à bouger entre deux envois de la même image.
+        needed.note(Features::MOVING, true);
+        needed.note(Features::CAUSTICS, caustics);
+        self.exact[usize::from(caustics)].fit(&gpu.device, &self.programs, needed);
     }
 
     /// Range la scène dans les tampons du GPU. `revision` change quand un maillage déjà connu
@@ -1043,12 +1102,8 @@ impl ReferenceTracer {
     ) {
         let outputs = [bind_view(7, accum_in), bind_view(8, accum_out)];
         let photons = self.throw_to_world(gpu, encoder, tlas, request, (request.camera, true));
-        let program = if photons.is_some() {
-            &self.programs.trace_caustics
-        } else {
-            &self.programs.trace
-        };
-        let pass = (&self.programs.layout, program.get(), None);
+        let program = self.exact[usize::from(photons.is_some())].trace.get();
+        let pass = (&self.programs.layout, program, None);
         self.trace_scene(
             gpu,
             encoder,
@@ -1078,12 +1133,8 @@ impl ReferenceTracer {
             ..*request
         };
         let photons = self.throw_to_world(gpu, encoder, tlas, &request, (Vec3::ZERO, false));
-        let program = if photons.is_some() {
-            &self.programs.meter_caustics
-        } else {
-            &self.programs.meter
-        };
-        let pass = (&self.programs.layout, program.get(), None);
+        let program = self.exact[usize::from(photons.is_some())].meter.get();
+        let pass = (&self.programs.layout, program, None);
         self.trace_scene(
             gpu,
             encoder,
@@ -1310,7 +1361,7 @@ impl ReferenceTracer {
 
     /// La scène de référence a des surfaces qui concentrent la lumière.
     pub(crate) fn has_photons(&self) -> bool {
-        (self.scene.as_ref()).is_some_and(|s| s.caustics.as_ref().is_some_and(|c| c.world))
+        self.scene.as_ref().is_some_and(light_in_world)
     }
 
     /// Lumière à lancer dans l'image en temps réel.
@@ -1367,7 +1418,12 @@ impl ReferenceTracer {
             label: Some("se_render.photons"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(self.programs.photons.get());
+        let program = if light_in_world(scene) {
+            &self.exact[1].photons
+        } else {
+            &self.programs.photons
+        };
+        pass.set_pipeline(program.get());
         pass.set_bind_group(0, &group, &[]);
         pass.set_bind_group(1, &own, &[]);
         pass.dispatch_workgroups(caustics::groups(*count), 1, 1);
@@ -1593,6 +1649,11 @@ impl Scene {
         self.features.set(Features::CASTERS, !self.marks.is_empty());
         self.caustics = caustics;
     }
+}
+
+/// Les photons de cette scène sont rangés dans le monde (image de référence).
+fn light_in_world(scene: &Scene) -> bool {
+    scene.caustics.as_ref().is_some_and(|c| c.world)
 }
 
 /// Place des drapeaux de l'objet `k` dans le tampon des objets.
