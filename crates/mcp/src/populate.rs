@@ -247,7 +247,8 @@ fn plant_entity(instance: &Instance, species: &[Species], index: usize) -> Seria
         }),
     );
     if let Some(s) = s {
-        c.insert("Model3d".into(), json!({ "model": s.model }));
+        let model = crate::tree::in_family(&s.model, index);
+        c.insert("Model3d".into(), json!({ "model": model }));
         if let Some(r) = s.obstacle_radius {
             c.insert(
                 "NavObstacle".into(),

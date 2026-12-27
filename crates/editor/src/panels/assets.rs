@@ -54,7 +54,7 @@ impl Shown {
         let ext = extension(asset);
         match self {
             Self::All => true,
-            Self::Models => asset.starts_with('@') || matches!(ext, "glb" | "seprefab"),
+            Self::Models => asset.starts_with('@') || matches!(ext, "glb" | "seprefab" | "setree"),
             Self::Images => matches!(ext, "png" | "sesprite" | "ktx2"),
             Self::Sounds => matches!(ext, "ogg" | "wav" | "mp3" | "flac"),
             Self::Scripts => ext == "luau",
@@ -78,6 +78,7 @@ fn look(asset: &str) -> (Icon, egui::Color32, &'static str) {
         "png" | "ktx2" => (Icon::Image, color::ok(), "image"),
         "sesprite" => (Icon::Brush, color::ok(), "pixel art"),
         "glb" => (Icon::Cube, color::accent(), "modèle"),
+        "setree" => (Icon::Cube, color::ok(), "arbre"),
         "seprefab" => (Icon::Cube, color::info(), "objet prêt"),
         "ogg" | "wav" | "mp3" | "flac" => (Icon::Sound, color::warn(), "son"),
         "seui" => (Icon::Window, color::info(), "écran"),

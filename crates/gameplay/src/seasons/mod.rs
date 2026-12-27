@@ -204,7 +204,7 @@ fn between(a: &Args<'_>, name: &str, default: f32, low: f32, high: f32) -> GameR
 }
 
 /// Position demandée ; sans `y`, celle du sol.
-fn place(tx: &Tx<'_>, a: &Args<'_>) -> GameResult<Vec3> {
+pub(crate) fn place(tx: &Tx<'_>, a: &Args<'_>) -> GameResult<Vec3> {
     let (x, z) = (a.f64_or("x", 0.0)? as f32, a.f64_or("z", 0.0)? as f32);
     let y = match a.value("y") {
         Some(v) if !v.is_null() => a.f64_or("y", 0.0)? as f32,

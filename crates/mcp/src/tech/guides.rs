@@ -1047,7 +1047,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "map",
             "procedural",
         ],
-        use_first: "proc_graph_run (Semis) crée un monde entier d'une phrase, terrain_create un terrain seul ; Maille Sylve affiche de vraies forêts denses et season_set fait vivre plantes, neige et animaux. Pas de bruit de Perlin à coder.",
+        use_first: "proc_graph_run (Semis) crée un monde entier d'une phrase, terrain_create un terrain seul ; trees_grow fait pousser un arbre d'une phrase, qui se coupe et repousse, et trees_forest en sème des milliers ; season_set fait vivre plantes, neige et animaux. Pas de bruit de Perlin à coder.",
         recipe: &[
             step(
                 "terrain_create",
@@ -1063,6 +1063,11 @@ pub const TECH_GUIDES: &[TechGuide] = &[
                 "season_set",
                 r#"{"climate": "temperate", "month": 6, "day": 15}"#,
                 "Date, climat, pousse des plantes, neige en hiver.",
+            ),
+            step(
+                "trees_grow",
+                r#"{"phrase": "un vieux sapin enneigé", "x": 6, "z": -8}"#,
+                "Un arbre à sa vraie taille, qui bouge au vent, se coupe et repousse.",
             ),
             step(
                 "plants_create",
@@ -1095,7 +1100,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         not_measured: "Un monde complet (terrain, forêt, eau et saisons ensemble) sur une puce intégrée.",
         lighter: "Forêts détaillées (`maille`) réservées aux cartes dédiées ; sinon arbres simples. Monde de plusieurs kilomètres : world_partition charge les tuiles autour du joueur.",
         avoid: &[
-            "Ne pas poser les arbres un par un : vegetation_scatter, plants_create ou proc_forest.",
+            "Ne pas poser les arbres un par un : trees_forest, plants_create ou proc_forest.",
             "Après terrain_sculpt ou terrain_paint, refaire terrain_bake.",
         ],
         check: "terrain_info avec `preview: true`, puis screenshot à hauteur d'homme et de haut ; season_state pour les plantes.",

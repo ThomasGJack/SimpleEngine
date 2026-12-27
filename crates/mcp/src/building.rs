@@ -101,7 +101,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         def(
             "tree_spawn",
             ToolHints::CHANGE,
-            "Plante un arbre adulte (`species` : chene, pin, bouleau) en (x, z). Annulable.",
+            "Plante un arbre adulte (`species` : oak, beech, birch, maple, pine, spruce, fir, apple, palm) en (x, z). Annulable.",
             json!({ "species": { "type": "string" }, "x": { "type": "number" }, "z": { "type": "number" } }),
             &["species", "x", "z"],
         ),

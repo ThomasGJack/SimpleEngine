@@ -64,7 +64,7 @@ pub struct SceneModels {
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
-    fields: HashMap<Entity, (String, FieldId)>,
+    fields: HashMap<Entity, (String, Vec<FieldId>)>,
     /// Phase 72 : modèles découpés pour Maille, par chemin.
     maille_meshes: HashMap<String, std::sync::Arc<se_render::MailleMesh>>,
     /// Phase 72 : lots Maille envoyés au moteur 3D : (modèle, seuil, logiciel) → (lot,
@@ -108,6 +108,8 @@ pub struct SceneModels {
     rain: crate::rain_view::RainView,
     /// Phase 162 : plantations affichées.
     plants: crate::plants_view::PlantsView,
+    /// Phase 178 : arbres qui bougent au vent.
+    trees: crate::tree_view::TreeView,
     /// Phase 144 : images des écrans posés dans la scène.
     pub(crate) panels: crate::world_panels::PanelImages,
     /// Noms des pièces de mécanique (phase 183).
@@ -416,6 +418,34 @@ pub fn forest_maille_distance(field: &ScatterField) -> f32 {
     field.impostor_distance.unwrap_or(60.0)
 }
 
+/// Modèles d'un champ : un seul, ou les arbres différents d'une même famille (phase 178).
+fn field_models(path: &Path, variants: u32) -> Result<Vec<ModelData>, RenderError> {
+    let text = path.to_string_lossy();
+    match se_look::tree_shape(&text, || std::fs::read_to_string(path)) {
+        Some(shape) => {
+            let count = if variants == 0 {
+                se_look::TREE_VARIANTS
+            } else {
+                variants
+            };
+            se_look::tree_family(&shape?, count, false)
+        }
+        None => Ok(vec![load_model_data(path)?]),
+    }
+}
+
+/// Répartit des occurrences entre `count` modèles, sans motif visible.
+fn share_out(instances: Vec<ScatterInstance>, count: usize) -> Vec<Vec<ScatterInstance>> {
+    if count <= 1 {
+        return vec![instances];
+    }
+    let mut out = vec![Vec::with_capacity(instances.len() / count + 1); count];
+    for (i, instance) in instances.into_iter().enumerate() {
+        out[se_tree::pick(i as u64, count)].push(instance);
+    }
+    out
+}
+
 /// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
 /// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
 ///
@@ -445,7 +475,7 @@ pub fn sync_fields(
         .copied()
         .collect();
     for entity in gone {
-        if let Some((_, id)) = models.fields.remove(&entity) {
+        for id in models.fields.remove(&entity).map_or(Vec::new(), |f| f.1) {
             host.remove_field(id);
         }
     }
@@ -462,7 +492,7 @@ pub fn sync_fields(
         if models.fields.get(&entity).is_some_and(|(k, _)| *k == key) {
             continue;
         }
-        if let Some((_, old)) = models.fields.remove(&entity) {
+        for old in models.fields.remove(&entity).map_or(Vec::new(), |f| f.1) {
             host.remove_field(old);
         }
         field
@@ -473,7 +503,7 @@ pub fn sync_fields(
         } else {
             se_core::asset_path(&models.asset_root, &field.model)
         };
-        let model = load_model_data(&path).with_context(|| {
+        let family = field_models(&path, field.variants).with_context(|| {
             format!(
                 "ScatterField de l'entité {entity} : modèle « {} » (dossier d'assets : « {} »)",
                 field.model,
@@ -501,8 +531,26 @@ pub fn sync_fields(
             settings.impostor_distance = Some(cutoff);
             settings.near_cutoff = cutoff;
         }
-        let id = host.add_field(&model, instances, settings)?;
-        models.fields.insert(entity, (key, id));
+        if se_look::is_tree(&field.model)
+            && let Some(first) = family.first()
+        {
+            let top = (first.meshes.iter().flat_map(|m| &m.vertices))
+                .fold(0.0f32, |top, v| top.max(v.position[1]));
+            let (simple, picture, thinner) = se_look::tree_distances(top * field.scale[1]);
+            settings.lod1_distance = settings.lod1_distance.or(Some(simple));
+            if settings.impostor_distance.is_none() {
+                settings.impostor_distance = Some(picture);
+                settings.thin_distance = Some(thinner);
+            }
+        }
+        // Autant de champs que d'arbres différents, dans des cellules plus grandes : chacune garde
+        // assez d'occurrences pour remplir ses pages.
+        settings.cell_size *= (family.len() as f32).sqrt();
+        let mut ids = Vec::with_capacity(family.len());
+        for (model, instances) in family.iter().zip(share_out(instances, family.len())) {
+            ids.push(host.add_field(model, instances, settings)?);
+        }
+        models.fields.insert(entity, (key, ids));
     }
     Ok(models.fields.len())
 }
@@ -681,6 +729,7 @@ impl SceneModels {
             living: se_look::LivingView::default(),
             rain: crate::rain_view::RainView::default(),
             plants: crate::plants_view::PlantsView::default(),
+            trees: crate::tree_view::TreeView::default(),
             panels: crate::world_panels::PanelImages::default(),
             part_labels: crate::part_labels::LabelImages::default(),
         }
@@ -720,6 +769,12 @@ impl SceneModels {
         }
         let root = &self.asset_root;
         self.arrivals.as_mut().is_some_and(|arrivals| {
+            // Un arbre entaillé va tomber : sa souche et son houppier poussent d'avance.
+            for name in crate::tree_view::next_pieces(path) {
+                if !self.by_path.contains_key(&name) {
+                    arrivals.expect(&name, || PathBuf::from(&name));
+                }
+            }
             arrivals.expect(path, || {
                 if path.starts_with('@') {
                     PathBuf::from(path)
@@ -766,6 +821,7 @@ impl SceneModels {
                 // En échec, le chargement ordinaire réessaiera et dira pourquoi.
                 if let Ok(id) = three.load_prepared_model(gpu, &model, prep) {
                     self.dates.loaded(&arrival.name, &arrival.file);
+                    self.trees.loaded(&arrival.name, &arrival.file, id);
                     self.by_path.insert(arrival.name, id);
                 }
             }
@@ -808,6 +864,7 @@ impl SceneModels {
             }
             if let Some(id) = id {
                 self.dates.loaded(&name, &file);
+                self.trees.loaded(&name, &file, id);
                 self.by_path.insert(name, id);
             }
         }
@@ -983,6 +1040,7 @@ impl SceneModels {
             match model.ok().map(|m| upload(&m)) {
                 Some(Ok(id)) => {
                     self.dates.loaded(&path, full);
+                    self.trees.loaded(&path, full, id);
                     self.by_path.insert(path, id);
                     report.loaded += 1;
                 }
@@ -1174,6 +1232,7 @@ impl SceneModels {
                 drawn
             }
         };
+        self.trees.loaded(path, &full, id);
         self.by_path.insert(path.to_owned(), id);
         Ok(id)
     }
@@ -1281,7 +1340,7 @@ pub struct Scene3d {
 pub struct MovingSet(Vec<u64>);
 
 impl MovingSet {
-    fn insert(&mut self, entity: Entity) {
+    pub(crate) fn insert(&mut self, entity: Entity) {
         let index = entity.index_u32() as usize;
         if self.0.len() <= index / 64 {
             self.0.resize(index / 64 + 1, 0);
@@ -1361,6 +1420,10 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
     }
     if text.starts_with(crate::outfit_view::PREFIX) {
         return crate::outfit_view::load(&text);
+    }
+    if let Some(shape) = se_look::tree_shape(&text, || std::fs::read_to_string(path)) {
+        // Arbre de la phase 178 : il pousse ici, à partir de sa recette.
+        return se_look::tree_model(&shape?, se_tree::Detail::Near, &text);
     }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
@@ -2284,11 +2347,17 @@ where
                     Some(id) => *id,
                     None => {
                         if models.arriving(&model.model) {
-                            continue;
+                            // Un arbre entaillé garde son ancienne forme le temps que la
+                            // nouvelle pousse.
+                            let Some(id) = models.trees.meanwhile(entity) else {
+                                continue;
+                            };
+                            id
+                        } else {
+                            let id = models.get_or_load(&model.model, load)?;
+                            ids.insert(model.model.as_str(), id);
+                            id
                         }
-                        let id = models.get_or_load(&model.model, load)?;
-                        ids.insert(model.model.as_str(), id);
-                        id
                     }
                 },
             };
@@ -2408,6 +2477,7 @@ where
         // Un shader change l'image sans changer de composant.
         let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
         models.kept.remember(still, moving, reusable);
+        models.trees.refresh();
     }
     scene.revision = models.kept.revision();
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
@@ -2435,6 +2505,10 @@ where
             ..ModelInstance::new(id, seen_matrix(extra.transform, origin))
         });
         scene.entities.push(Entity::PLACEHOLDER);
+    }
+    if let Some(eye) = models.eye.or_else(|| scene_eye(world, alpha)) {
+        let eye = (eye - origin).as_vec3();
+        models.trees.animate(&mut scene, &mut models.kept, eye);
     }
     // Phase 155 : une lampe éclaire selon sa tension.
     for (entity, part) in crate::electric_view::lamps(world) {

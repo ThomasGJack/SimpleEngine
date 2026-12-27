@@ -76,6 +76,7 @@ members = [
     "crates/sea",
     "crates/machine",
     "crates/seasons",
+    "crates/tree",
     "crates/sky",
     "crates/brain",
     "crates/installer",
@@ -190,6 +191,7 @@ se_creature = { path = "crates/creature" }
 se_sea = { path = "crates/sea" }
 se_machine = { path = "crates/machine" }
 se_seasons = { path = "crates/seasons" }
+se_tree = { path = "crates/tree" }
 se_sky = { path = "crates/sky" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
@@ -227,6 +229,7 @@ xkbcommon-dl = { version = "0.4.2", features = ["x11"] }
 # Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
 accesskit = "0.25"
 accesskit_winit = "0.34"
+libm = "0.2"
 # Une page n'a qu'un fil : ses objets de la carte graphique peuvent se dire partageables, comme ailleurs.
 wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm"] }
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
@@ -441,6 +444,10 @@ opt-level = 2
 
 [profile.dev.package.se_terrain]
 opt-level = 2
+
+# Phase 178 : un arbre, c'est des milliers de branches et deux millions de pixels d'écorce.
+[profile.dev.package.se_tree]
+opt-level = 3
 
 # Phase 176 : des dizaines de milliers de grains, des centaines de pas par seconde simulée.
 [profile.dev.package.se_grains]

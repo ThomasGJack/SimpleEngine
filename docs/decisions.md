@@ -3538,6 +3538,38 @@ La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
 **Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
 
 Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
+
+## Créateur d'arbres (phase 178)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme | Colonisation de l'espace, écrite en Rust dans `se_tree` ; épaisseurs déduites de ce que chaque branche porte | Les branches se disputent la place comme dans la nature : la silhouette d'une espèce sort de quelques nombres, sans modèle à dessiner |
+| Tailles | Fourchettes publiées par espèce et par âge, avec leur source ; la graine place l'arbre dans la fourchette | Une taille juste sans réglage, et vérifiable par un test |
+| `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
+| Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
+| Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
+| Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
+| Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |
+| Branches fines | Sans collision sous 3,5 cm de rayon | Elles s'écrasent sous le tronc ; solides, elles le tenaient debout |
+| Souche pendant la chute | Traversable, puis solide 10 s plus tard | Le tronc et la souche se touchent à la coupe : leurs chocs feraient sauter l'arbre |
+| Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
+| Détail dans une forêt | Près : 8 000 gerbes de feuilles pointues ; à partir de 1,6 fois la hauteur de l'arbre : 1 600 ; à partir de 5 fois : son image ; la forêt s'éclaircit à partir de 26 fois. La couronne commence au-dessus du sol. Les niveaux se dessinent du plus proche au plus loin, tous champs confondus | Avec les distances des modèles simples (81 m au lieu de 52), un million d'arbres tournait à 71 % de la vitesse de la forêt d'avant (RTX 5070 Ti, 1080p) et le feuillage proche ressemblait à du papier découpé. Les branches basses touchant le sol donnaient aux images de loin un bas coupé droit ; sans distance propre pour l'éclaircie, la forêt perdait un tiers de ses arbres |
+| Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
+| Navigateur | Une version simplifiée, sans balancement | La page reste légère |
+
+**Mesuré** le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, Ryzen 7 9800X3D), 1920 × 1080 :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Arbre détaillé, de la phrase à la carte graphique | 0,39 s au pire (pommier), neuf espèces, trois séries | 2 s |
+| Forêt d'un million d'arbres, 4 espèces × 8 variantes | 264,6 images par seconde contre 260,2 pour la forêt d'avant, soit 101,7 % (médianes de cinq passages alternés) | 90 % |
+| Même graine, même fichier | Empreintes égales sous Windows et sous Linux | égales |
+
+Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l'image de loin : 190 arbres en 3D contre 1 350.
+
+**Limites.** De tout près, les sapins d'une forêt (`ScatterField`) ont encore des feuilles en lames, et le passage au niveau suivant se voit ; un arbre posé seul garde ses vraies aiguilles.
+
 ## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |

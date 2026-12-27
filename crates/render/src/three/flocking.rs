@@ -172,6 +172,7 @@ fn finish(name: &str, parts: Vec<(MeshData, &str, [f32; 3], f32)>) -> ModelData 
                 mesh
             })
             .collect(),
+        lods: Vec::new(),
         images: Vec::new(),
         skeleton: super::Skeleton::default(),
     }

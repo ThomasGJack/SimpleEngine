@@ -7,6 +7,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un arbre d'une phrase (phase 178).** « Un vieux sapin enneigé », « un jeune bouleau penché par le vent », en français ou en anglais : l'arbre pousse branche par branche, à la taille mesurée dans la nature pour son espèce et son âge. Neuf espèces : sapin, épicéa, pin, chêne, hêtre, bouleau, érable, pommier, palmier. Même phrase et même graine, même arbre partout.
+- **Des arbres qui vivent sans réglage** : les branches bougent selon leur épaisseur, la neige les fait plier puis tombe quand on les secoue. Un arbre s'entaille là où on le frappe, tombe de ce côté, se débite en bûches, et sa souche repousse. Le serveur décide de tout, y compris pour un arbre posé comme simple modèle.
+- **Panneau « Arbres » dans l'éditeur** : la phrase, les réglages, l'aperçu qui suit, puis poser, enregistrer la recette (`.setree`) ou exporter en `.glb` pour Blender. Outils MCP et fonctions Luau `trees_*` (`trees.grow`, `trees.strike`, `trees.forest`…), et `tree_export`.
+- **Des forêts d'arbres tous différents** : `trees_forest`, Semis (`trees`) et les forêts des saisons sèment huit arbres par espèce, simplifiés au loin.
 - **Un deuxième solveur de physique, au choix par scène (phase 174).** `PhysicsBudget {"solver": "simple"}` choisit celui de SimpleEngine à la place de Rapier : une tonne tient sur cinq caisses d'un kilo sans s'enfoncer, les articulations restent fermées, et le résultat est le même de 1 à 16 fils. 20 000 corps dont 5 000 actifs coûtent 4,7 ms par tick sur le PC fixe, contre 9,6 avec Rapier, qui reste le choix de départ.
 - **Des tas de gravats qui ne coûtent rien au serveur (phase 174).** Le composant `LooseDebris` verse jusqu'à 60 000 morceaux de décor, calculés par la carte graphique : ils tombent, s'empilent et roulent quand on les bouscule. Les morceaux d'un objet brisé que le serveur ne suit plus restent aussi à l'écran.
 - **« Compare les deux solveurs »** : `physics_reference`, `physics_trials` et `physics_load` acceptent `solver` : `rapier`, `simple` ou `both`.

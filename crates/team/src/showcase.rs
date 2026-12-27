@@ -46,7 +46,7 @@ const BUGS_PER_HOUR: u32 = 20;
 
 /// Fichiers du jeu qu'une page de démo peut demander. Les scripts et les réglages du serveur
 /// n'en font pas partie : ils restent dans l'équipe.
-const PAGE_FILES: [&str; 8] = se_core::WEB_ASSET_EXTENSIONS;
+const PAGE_FILES: [&str; 9] = se_core::WEB_ASSET_EXTENSIONS;
 /// Liste des écrans, que le navigateur lit d'abord (`se_ui::SCREEN_LIST_FILE`).
 const SCREEN_LIST: &str = "ui/ecrans.json";
 const SCREEN_THEME: &str = "ui/theme.toml";
