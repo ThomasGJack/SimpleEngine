@@ -6,7 +6,8 @@
 //! ```
 //!
 //! Pour la rivière, le même point de vue est dessiné avec puis sans son eau calculée : la
-//! différence est son prix par image.
+//! différence est son prix par image. Pour un pays de roche, la comparaison se fait avec un sol
+//! plat et nu, vu du même endroit : la lumière à l'écran coûte aussi quand il n'y a aucun relief.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -17,11 +18,13 @@ use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::prelude::{Entity, With};
-use se_ecs::{Camera3d, LiquidFlow, Transform3d};
+use se_ecs::{Camera3d, LiquidFlow, Model3d, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
 use serde_json::{Value, json};
 
+/// Cube d'un mètre : le sol plat de comparaison.
+const CUBE: &str = "models/building/cube.glb";
 /// Images avant la mesure.
 const WARMUP: u32 = 90;
 
@@ -38,6 +41,10 @@ struct Bench {
 impl Bench {
     fn new(root: &Path, size: (u32, u32), frames: u32) -> Result<Self> {
         std::fs::create_dir_all(root)?;
+        let cube = root.join(CUBE);
+        std::fs::create_dir_all(cube.parent().context("dossier du cube")?)?;
+        let ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        std::fs::copy(ours.join(CUBE), cube)?;
         let mut engine = Engine::new(20.0)?;
         se_physics::register_physics_components(&mut engine.registry)?;
         se_physics::register_physics3d_components(&mut engine.registry)?;
@@ -211,8 +218,32 @@ fn rocks(mut b: Bench) -> Result<()> {
             start.elapsed().as_secs_f64(),
             made["rock"]["blocks"]
         );
-        for (name, k) in [("de près", 0), ("à 100 m", 1), ("de loin", 2)] {
-            b.draw(name, &made["suggested_screenshots"][k], false)?;
+        let views = [("de près", 0), ("à 100 m", 1), ("de loin", 2)]
+            .map(|(name, k)| (name, made["suggested_screenshots"][k].clone()));
+        let mut full = Vec::new();
+        for (name, view) in &views {
+            full.push(b.draw(name, view, false)?);
+        }
+        // La même vue sur un sol plat et nu : ce que coûte une image sans aucun relief.
+        let world = &mut b.engine.world;
+        let pieces: Vec<Entity> = (world.query_filtered::<Entity, With<Model3d>>())
+            .iter(world)
+            .collect();
+        for entity in pieces {
+            world.despawn(entity);
+        }
+        for ((name, view), full) in views.iter().zip(full) {
+            let height = view["look_at"][1].as_f64().unwrap_or(0.0) as f32;
+            let world = &mut b.engine.world;
+            let ground = Transform3d {
+                translation: Vec3::Y * height,
+                scale: Vec3::new(8000.0, 0.1, 8000.0),
+                ..Transform3d::default()
+            };
+            let flat = world.spawn((ground, Model3d::new(CUBE))).id();
+            let bare = b.draw(&format!("{name}, sol plat"), view, false)?;
+            b.engine.world.despawn(flat);
+            println!("prix du pays {name} : {:.2} ms, visé 2", full - bare);
         }
     }
     Ok(())

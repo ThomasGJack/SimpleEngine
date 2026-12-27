@@ -633,7 +633,10 @@ impl TerrainRecipe {
             gain: 0.5,
         };
         let (cols, rows) = (map.cols(), map.rows());
-        for j in 0..rows {
+        // Une rivière ou un pays de roche apporte son propre relief.
+        let bare = self.rockland().is_none()
+            && !(self.features.iter()).any(|f| matches!(f, Feature::Watershed { .. }));
+        for j in 0..if bare { rows } else { 0 } {
             for i in 0..cols {
                 let p = map.sample_pos(i, j);
                 let w = detail.warp(p, 120.0);

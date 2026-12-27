@@ -164,13 +164,15 @@ impl RockLand<'_> {
         self.carve(&mut coarse);
         let mut fine = Heightmap::flat(self.size, self.resolution, -self.size * 0.5, 0.0)?;
         let grain = self.fbm(0x7e11, 5, cell * 5.0, 0.55);
-        for j in 0..fine.rows() {
-            for i in 0..fine.cols() {
-                let p = fine.sample_pos(i, j);
-                let rough = smooth(12.0, 40.0, coarse.slope_at(p.x, p.y)) * cell * 1.7;
-                fine.set(i, j, cubic(&coarse, p) + grain.sample(p) * rough);
-            }
-        }
+        let cols = fine.cols();
+        let shape = |at: usize| {
+            let p = fine.sample_pos(at % cols, at / cols);
+            let rough = smooth(12.0, 40.0, coarse.slope_at(p.x, p.y)) * cell * 1.7;
+            cubic(&coarse, p) + grain.sample(p) * rough
+        };
+        let mut heights = vec![0.0; cols * fine.rows()];
+        se_core::par_for_each_mut(&mut heights, cols, |at, h| *h = shape(at));
+        fine.data_mut().copy_from_slice(&heights);
         Ok(fine)
     }
 
@@ -369,7 +371,7 @@ impl RockLand<'_> {
         // Une grande dune fait dix fois sa hauteur de long.
         let row = |height: f32, turn: f32, salt: f32| {
             let long = height * 9.0;
-            let toward = wind.rotate(Vec2::from_angle(turn));
+            let toward = wind.rotate(Vec2::new(exact::cos(turn), exact::sin(turn)));
             let bend = wide.sample(p * (small_scale(long)) + Vec2::splat(salt)) * long * 0.9;
             let phase = ((p.dot(toward) + bend) / long).rem_euclid(1.0);
             let side = p.dot(across) / (long * 2.2);
@@ -406,7 +408,8 @@ impl RockLand<'_> {
             .map(|k| {
                 let share = 1.0 - 0.75 * k as f32 / count as f32;
                 let spot = Vec2::new(rng.next_f32() - 0.5, rng.next_f32() - 0.5);
-                let turn = Vec2::from_angle(rng.next_f32() * std::f32::consts::PI);
+                let turn = rng.next_f32() * std::f32::consts::PI;
+                let turn = Vec2::new(exact::cos(turn), exact::sin(turn));
                 match self.landscape {
                     Landscape::Coast => {
                         // Aiguilles laissées par la falaise qui recule.

@@ -176,13 +176,13 @@ fn the_same_sentence_gives_the_same_country_everywhere() {
     let expected = [
         (
             "éboulis sous un sommet de granite",
-            3_884_322_880_299_677_684,
+            16_097_141_459_414_972_504,
         ),
         (
             "un canyon de grès dans le désert",
-            3_734_753_726_227_030_456,
+            4_138_735_128_705_734_895,
         ),
-        ("falaise de calcaire sur la mer", 1_673_283_333_704_333_135),
+        ("falaise de calcaire sur la mer", 3_912_615_813_981_690_105),
         ("des dunes de sable", 1_122_900_114_152_199_837),
     ];
     let seen = expected.map(|(s, _)| (s, print_of(&country(s, 800, 4.0, 7))));

@@ -16,7 +16,7 @@ use se_physics::{CollisionLayer, Physics3d, RigidBody3d, Scenery3d};
 use se_terrain::TerrainSolids;
 
 use super::bed::{Bounds, read_bed, region_of};
-use super::erode;
+use super::erode::{self, Task};
 use super::grid::{Edge, FlowGrid, Flowing, Ints, Swell, UNITS};
 use super::silt::{Silt, SiltVolumes, wash_load};
 use super::wake;
@@ -79,6 +79,8 @@ pub struct FlowField {
     pub(super) silt: Silt,
     /// Une rivière devenue régulière.
     steady: Steady,
+    /// Où en est le tour d'une crue (voir [`Self::flood`]).
+    pub(super) flood_turn: u8,
 }
 
 /// Suit une rivière jusqu'à ce qu'elle ne change plus, puis la laisse couler sans la calculer.
@@ -316,6 +318,7 @@ impl FlowField {
             bare: vec![false; (w * h) as usize],
             silt: Silt::default(),
             steady: Steady::default(),
+            flood_turn: 0,
             view: FlowView {
                 grid: Arc::new(grid),
                 origin,
@@ -627,6 +630,33 @@ impl FlowField {
             }
         }
         faces
+    }
+
+    /// Un tick de crue. Toute la rivière bouge : le travail se partage entre quatre ticks. L'eau
+    /// avance un tick sur deux, de deux ticks (la grille raccourcit d'elle-même un pas trop
+    /// long) ; entre les deux, tantôt les grains la suivent, tantôt les berges changent.
+    fn flood(
+        &mut self,
+        world: &mut World,
+        flow: (&LiquidFlow, f32),
+        flowing: Flowing,
+        sky: f64,
+        dt: f32,
+    ) {
+        self.steady.settled = true;
+        let task = match self.flood_turn {
+            1 => Some(Task::Grains),
+            3 => Some(Task::Banks),
+            _ => None,
+        };
+        self.flood_turn = (self.flood_turn + 1) % 4;
+        match task {
+            None => self.step(flow.0, flowing, sky, 2.0 * dt),
+            Some(task) if flow.1 > 0.0 => {
+                erode::step(world, self, flow, &flowing, (task, 4.0 * dt));
+            }
+            Some(_) => {}
+        }
     }
 
     fn step(&mut self, flow: &LiquidFlow, flowing: Flowing, sky: f64, dt: f32) {
@@ -958,14 +988,16 @@ pub(crate) fn step_flows(
             }
         }
         // Un corps a pu réveiller une rivière figée.
-        if !(resting && field.is_resting(&fed)) {
+        if field.flood_turn > 0 || (flow.river && rush > 0.0) {
+            field.flood(world, (flow, flow.erosion.max(rush)), flowing, sky, dt);
+        } else if !(resting && field.is_resting(&fed)) {
             field.step(flow, flowing, sky, dt);
             let steady = &mut field.steady;
             steady.young = steady.young.saturating_add(1);
             steady.settled |= !flow.river || rush > 0.0 || steady.young > YOUTH;
             let wear = flow.erosion.max(rush);
             if wear > 0.0 && steady.settled {
-                erode::step(world, &mut field, (flow, wear), &flowing, dt);
+                erode::step(world, &mut field, (flow, wear), &flowing, (Task::All, dt));
             }
             let mut steady = std::mem::take(&mut field.steady);
             if flow.river && rush == 0.0 && steady.watch(field.grid(), || field.silt().afloat, &fed)

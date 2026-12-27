@@ -146,6 +146,8 @@ pub fn collapse(map: &mut Heightmap, subsoil: &Subsoil) -> Vec<f32> {
 
 /// Fournées d'éboulis : assez pour que le tas monte peu à peu, comme un vrai.
 const ROUNDS: usize = 16;
+/// Morceaux rangés en même temps.
+const SORTED: usize = 16;
 
 /// Entasse au pied des faces la roche tombée (`fallen`, en m), à la pente de repos de ses blocs.
 /// `part` : ce qui n'a pas encore été emporté par l'eau et le temps. `floor` : au-dessous, la mer
@@ -176,7 +178,7 @@ pub fn pile(
             subsoil.rock_at(Vec3::new(p.x, map.data()[at], p.y)).scree()
         })
         .collect();
-    let mut order: Vec<u32> = (0..count as u32).collect();
+    let mut order: Vec<u64> = vec![0; count];
     let mut load = vec![0.0f32; count];
     for _ in 0..ROUNDS {
         for (load, more) in load.iter_mut().zip(&each) {
@@ -184,9 +186,20 @@ pub fn pile(
         }
         let z = map.data_mut();
         // Du plus haut au plus bas ; à égalité, le rang départage.
-        order.sort_unstable_by_key(|at| (Reverse(rank(z[*at as usize])), *at));
-        for at in &order {
-            let at = *at as usize;
+        let heights = &*z;
+        let run = count.div_ceil(SORTED).max(1);
+        let mut runs: Vec<&mut [u64]> = order.chunks_mut(run).collect();
+        se_core::par_for_each_mut(&mut runs, 1, |k, run_of| {
+            for (n, key) in run_of.iter_mut().enumerate() {
+                let at = k * run + n;
+                *key = u64::from(!(rank(heights[at]) as u32 ^ 1 << 31)) << 32 | at as u64;
+            }
+            run_of.sort_unstable();
+        });
+        // Le tri de Rust reconnaît les morceaux déjà rangés : il ne fait plus que les réunir.
+        order.sort();
+        for key in &order {
+            let at = *key as u32 as usize;
             let here = load[at];
             if here <= 1e-5 {
                 continue;

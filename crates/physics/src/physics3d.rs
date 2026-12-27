@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use glam::{DVec3, EulerRot, Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
@@ -1015,8 +1015,7 @@ fn wake_with_neighbours(
 
 /// Quaternion → degrés (Euler Y, X, Z), convention de `Transform3d`.
 pub(crate) fn degrees(q: Quat) -> Vec3 {
-    let (y, x, z) = q.to_euler(EulerRot::YXZ);
-    Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
+    se_ecs::degrees_from_quat(q)
 }
 
 fn sort_key(entity: Entity, id: Option<&EntityId>) -> SortKey {

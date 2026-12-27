@@ -80,6 +80,7 @@ mod seasons;
 mod smoke_fire;
 mod smoke_fire_text;
 mod trial;
+mod turn;
 mod ui_label;
 mod ui_world;
 mod unknown;
@@ -188,6 +189,7 @@ pub use smoke_fire::{
 };
 pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use trial::PhysicsTrial;
+pub use turn::{degrees_from_quat, quat_from_degrees};
 pub use ui_label::{LabelAnchor, UiLabel};
 pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};
 pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

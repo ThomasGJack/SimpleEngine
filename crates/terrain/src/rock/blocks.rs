@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use glam::{Quat, Vec2, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
-use se_ecs::{ComponentRegistry, Transform3d};
+use se_ecs::{ComponentRegistry, Transform3d, degrees_from_quat};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, Physics3d, Physics3dConfig, RigidBody3d,
     StaticCollider3d, StaticShape3d,
@@ -221,11 +221,6 @@ impl Stone {
 }
 
 /// Rotation telle que `Transform3d` l'écrit.
-fn euler(turn: Quat) -> Vec3 {
-    let (y, x, z) = turn.to_euler(glam::EulerRot::YXZ);
-    Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
-}
-
 fn unit(rng: &mut Rng) -> Vec3 {
     let y = rng.next_f32() * 2.0 - 1.0;
     let a = rng.next_f32() * std::f32::consts::TAU;
@@ -368,7 +363,9 @@ pub fn choose(
         let sides = (seats.entry((rock, shape))).or_insert_with(|| stone(rock, shape).seats());
         let (under, low) = sides[(rng.next_f32() * sides.len() as f32) as usize % sides.len()];
         let slope = map.normal_at(p.x, p.y);
-        let spin = Quat::from_axis_angle(slope, rng.next_f32() * std::f32::consts::TAU);
+        let half = rng.next_f32() * std::f32::consts::PI;
+        let axis = slope * exact::sin(half);
+        let spin = Quat::from_xyzw(axis.x, axis.y, axis.z, exact::cos(half));
         out.push(Boulder {
             rock,
             shape,
@@ -431,7 +428,7 @@ impl Quarry {
             collider.density = 2600.0;
             let place = Transform3d {
                 translation: block.at,
-                rotation: euler(block.turn),
+                rotation: degrees_from_quat(block.turn),
                 ..Transform3d::default()
             };
             bodies.push(world.spawn((place, body, collider)).id());
@@ -491,23 +488,67 @@ pub fn drop_all(
             .collect();
     }
     // Reprise à zéro, comme si quelqu'un vérifiait : qui bouge s'en va. Son voisin perd peut-être
-    // son appui, on recommence donc jusqu'à ce que tous tiennent.
+    // son appui : on revoit les alentours jusqu'à ce qu'ils tiennent, puis l'ensemble.
     for _ in 0..CHECKS {
-        let mut quarry = Quarry::new(ground, &left)?;
-        quarry.run(8.0);
-        let count = left.len();
-        let mut k = 0..;
-        left.retain(|block| {
-            (k.next().and_then(|k| quarry.read(k)))
-                .is_some_and(|(at, ..)| at.distance(block.at) < 0.008)
-        });
-        if left.len() == count {
+        let mut gone = restless(ground, &mut left, |_| true)?;
+        if gone.is_empty() {
             break;
+        }
+        while !gone.is_empty() {
+            let (inside, outside) = near(&left, &gone);
+            if inside.is_empty() {
+                break;
+            }
+            // Ceux du bord ont perdu leurs voisins du dehors : on ne les juge pas.
+            let count = inside.len();
+            let mut around: Vec<Boulder> = [inside, outside].concat();
+            gone = restless(ground, &mut around, |k| k < count)?;
+            left.retain(|block| !gone.contains(&block.at));
         }
     }
     Ok(left)
 }
 
+/// Laisse les blocs à la physique et retire ceux qui bougent parmi ceux que `judged` désigne.
+/// Renvoie leurs places. Un bloc qui n'est pas endormi glisse encore, même d'un millimètre par
+/// seconde : en une minute, cela se voit.
+fn restless(
+    ground: &[(u64, StaticCollider3d)],
+    blocks: &mut Vec<Boulder>,
+    judged: impl Fn(usize) -> bool,
+) -> Result<Vec<Vec3>, String> {
+    let mut quarry = Quarry::new(ground, blocks)?;
+    quarry.run(8.0);
+    let mut gone = Vec::new();
+    let mut k = 0;
+    blocks.retain(|block| {
+        let still = (quarry.read(k))
+            .is_some_and(|(at, _, speed)| at.distance(block.at) < 0.008 && speed == 0.0);
+        k += 1;
+        if !still && judged(k - 1) {
+            gone.push(block.at);
+        }
+        still
+    });
+    Ok(gone)
+}
+
+/// Blocs que le départ de ceux qui étaient en `gone` peut faire bouger, puis ceux qui les calent.
+fn near(blocks: &[Boulder], gone: &[Vec3]) -> (Vec<Boulder>, Vec<Boulder>) {
+    let far = |b: &Boulder| {
+        (gone.iter().map(|at| at.distance_squared(b.at))).fold(f32::INFINITY, f32::min)
+    };
+    let within = |low: f32, high: f32| {
+        let kept = blocks
+            .iter()
+            .filter(|b| (low * low..high * high).contains(&far(b)));
+        kept.copied().collect()
+    };
+    (within(0.0, SHAKEN), within(SHAKEN, 2.0 * SHAKEN))
+}
+
+/// Distance (m) où le départ d'un bloc peut en faire bouger un autre.
+const SHAKEN: f32 = 15.0;
 /// Vérifications au plus.
 const CHECKS: usize = 12;
 

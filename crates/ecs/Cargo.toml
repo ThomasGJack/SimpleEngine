@@ -26,6 +26,8 @@ bevy_platform = { version = "0.20", default-features = false }
 # Réserve de fils des systèmes, déjà apportée par `bevy_ecs` : le banc de l'ECS en choisit la taille.
 bevy_tasks = { version = "0.20", default-features = false, optional = true }
 glam.workspace = true
+# Sinus et arcs tangentes identiques sous Windows, Linux et Android (`turn.rs`).
+libm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

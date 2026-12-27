@@ -63,10 +63,21 @@ impl Faces {
         }
     }
 
+    /// Remet tout à zéro.
+    pub fn clear(&mut self) {
+        for of in [&mut self.u, &mut self.v] {
+            of.fill(0.0);
+        }
+        for of in [&mut self.fx, &mut self.fz] {
+            of.fill(0);
+        }
+        (self.speed, self.calm) = (0.0, 0.0);
+    }
+
     /// Arrête tout. Ne coûte rien si le carreau l'est déjà.
     pub fn stop(&mut self) {
         if self.speed != 0.0 || self.calm != 0.0 {
-            *self = Self::still();
+            self.clear();
         }
     }
 }

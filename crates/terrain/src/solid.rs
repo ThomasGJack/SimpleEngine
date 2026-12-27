@@ -26,7 +26,7 @@ use se_physics::{
 use crate::mesh::TerrainMesh;
 use crate::relief::RELIEF_EXTENSION;
 use crate::rock::blocks;
-use crate::wear::WearKey;
+use crate::wear::{WEAR_SIDE, WearKey};
 use crate::{
     Relief, Terrain, TerrainComponent, TerrainError, TerrainFile, TerrainWear, relief_column_mesh,
 };
@@ -35,6 +35,8 @@ use crate::{
 const CELLS: usize = 64;
 /// Ticks entre deux vérifications de la date des fichiers (1 s à 20 Hz).
 const POLL_TICKS: u32 = 20;
+/// Ticks pour refaire à peu près la moitié des morceaux usés qui attendent.
+const REMAKE_TICKS: usize = 8;
 /// Jusqu'à ce nombre de colonnes, un relief est solide en entier.
 const WHOLE_RELIEF: u32 = 64;
 /// Rayon solide autour de chaque corps mobile dans un grand relief (m).
@@ -57,8 +59,10 @@ struct Loaded {
     source: Option<Source>,
     /// Colonnes de relief déjà traitées (certaines sont vides).
     columns: BTreeSet<u64>,
-    /// Usure déjà rendue solide.
+    /// Usure déjà rendue solide, ou en train de l'être.
     wear: TerrainWear,
+    /// Morceaux (ligne, colonne) à refaire avec cette usure.
+    worn: BTreeSet<(usize, usize)>,
 }
 
 impl Loaded {
@@ -69,6 +73,7 @@ impl Loaded {
             source: None,
             columns: BTreeSet::new(),
             wear: TerrainWear::default(),
+            worn: BTreeSet::new(),
         }
     }
 
@@ -413,8 +418,9 @@ impl TerrainSolids {
                 // Usure retirée : le sol redevient celui de l'auteur.
                 let none = TerrainWear::default();
                 let wear = world.get::<TerrainWear>(*entity).unwrap_or(&none);
-                rework(*entity, loaded, wear, physics, &mut self.errors);
+                rework(*entity, loaded, wear, physics);
             }
+            remake(*entity, loaded, physics, &mut self.errors);
             let Some(Source::Relief(relief)) = &loaded.source else {
                 continue;
             };
@@ -537,10 +543,22 @@ fn height_piece(
     let j1 = (j0 + CELLS).min(rows - 1);
     let mut heights = Vec::with_capacity((i1 - i0 + 1) * (j1 - j0 + 1));
     for j in j0..=j1 {
-        heights.extend((i0..=i1).map(|i| {
-            let worn = wear.map_or(0.0, |w| w.point(i as i32, j as i32));
-            h.get(i as isize, j as isize) + worn
-        }));
+        heights.extend((i0..=i1).map(|i| h.get(i as isize, j as isize)));
+    }
+    if let Some(wear) = wear {
+        let side = WEAR_SIDE;
+        let tiles = |from: usize, to: usize| from / side..=to / side;
+        for (kz, kx) in tiles(j0, j1).flat_map(|z| tiles(i0, i1).map(move |x| (z, x))) {
+            let Some(tile) = wear.tile([kx as i32, kz as i32]) else {
+                continue;
+            };
+            for j in (kz * side).max(j0)..=((kz + 1) * side - 1).min(j1) {
+                for i in (kx * side).max(i0)..=((kx + 1) * side - 1).min(i1) {
+                    let rise = tile.rise[(j - kz * side) * side + i - kx * side];
+                    heights[(j - j0) * (i1 - i0 + 1) + i - i0] += rise;
+                }
+            }
+        }
     }
     // Case percée seulement si ses quatre coins sont dans le trou, comme à l'affichage.
     let hole = |i: usize, j: usize| terrain.holes[j * cols + i];
@@ -565,14 +583,31 @@ fn height_piece(
     )
 }
 
-/// Refait les morceaux solides que l'usure a changés depuis la dernière fois.
-fn rework(
-    entity: Entity,
-    loaded: &mut Loaded,
-    wear: &TerrainWear,
-    physics: &mut Physics3d,
-    errors: &mut Vec<String>,
-) {
+/// Refait quelques morceaux usés : tous d'un coup, une rivière en crue ferait attendre un tick.
+fn remake(entity: Entity, loaded: &mut Loaded, physics: &mut Physics3d, errors: &mut Vec<String>) {
+    let Some(Source::Heights(terrain)) = &loaded.source else {
+        return;
+    };
+    for _ in 0..loaded.worn.len().div_ceil(REMAKE_TICKS) {
+        let Some((row, column)) = loaded.worn.pop_first() else {
+            return;
+        };
+        let piece = height_piece(terrain, Some(&loaded.wear), row, column);
+        let key = ((row as u64) << 20) | column as u64;
+        // Ceux qui relisent le décor le font une fois, quand tout est refait.
+        let done = if loaded.worn.is_empty() {
+            physics.insert_static(entity, key, &piece)
+        } else {
+            physics.reshape_static(entity, key, &piece)
+        };
+        if let Err(e) = done {
+            errors.push(format!("terrain « {} » : {e}", loaded.path));
+        }
+    }
+}
+
+/// Note les morceaux solides que l'usure a changés depuis la dernière fois.
+fn rework(entity: Entity, loaded: &mut Loaded, wear: &TerrainWear, physics: &mut Physics3d) {
     let same = (loaded.wear.is_empty() && wear.is_empty())
         || (loaded.wear.revision() == wear.revision() && !wear.is_empty());
     let Some(source) = loaded.source.clone().filter(|_| !same) else {
@@ -592,7 +627,6 @@ fn rework(
             let h = &terrain.heights;
             let side = CELLS as f32 * h.spacing();
             let count = [h.cols(), h.rows()].map(|n| n.saturating_sub(1).div_ceil(CELLS));
-            let mut pieces = BTreeSet::new();
             for (low, high) in changed {
                 let span = |from: f32, to: f32, start: f32, count: usize| {
                     let at = |v: f32| ((v - start) / side).floor().max(0.0) as usize;
@@ -601,14 +635,9 @@ fn rework(
                 };
                 let columns = span(low.x, high.x, h.origin().x, count[0]);
                 for row in span(low.y, high.y, h.origin().y, count[1]) {
-                    pieces.extend(columns.clone().map(|column| (row, column)));
-                }
-            }
-            for (row, column) in pieces {
-                let piece = height_piece(&terrain, Some(wear), row, column);
-                let key = ((row as u64) << 20) | column as u64;
-                if let Err(e) = physics.insert_static(entity, key, &piece) {
-                    errors.push(format!("terrain « {} » : {e}", loaded.path));
+                    loaded
+                        .worn
+                        .extend(columns.clone().map(|column| (row, column)));
                 }
             }
         }
