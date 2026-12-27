@@ -38,6 +38,8 @@ struct Params {
     // pixels qui ne sont pas éclairés à cette image ; z : lumière d'un blanc dessiné sans éclairage
     // (nombre à virgule) ; w : taille d'un pixel à un mètre (nombre à virgule).
     rays: vec4<u32>,
+    // Phase 212 — eau dont la lumière est lancée en photons (`caustics/shade.wgsl`).
+    water: array<vec4<f32>, 13>,
     // Phase 210 — objectif réel (`cs_trace`) : demi-largeur et demi-hauteur de l'ouverture dans le
     // monde (vers la droite et vers le bas de l'image), axe de visée. w : distance nette, lamelles,
     // 0. Ouverture nulle : sténopé.
@@ -60,8 +62,8 @@ struct Instance {
     params: vec4<f32>,
     // Premier mot des sommets, premier mot des indices, triangles, drapeaux
     // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard, 8 lampe : ne
-    // brille que du côté de ses normales, 64 feuille sans épaisseur, 128 vitre
-    // ou pneu, qui se salit sans s'user).
+    // brille que du côté de ses normales, 64 feuille sans épaisseur, 128 vitre ou pneu, qui se salit
+    // sans s'user, 256 et 512 : la lumière du soleil, celle des lampes, y est lancée en photons).
     mesh: vec4<u32>,
     // Premier texel, largeur, hauteur (0 = sans texture).
     texture: vec4<u32>,
@@ -125,6 +127,8 @@ const EMITTER_CANDIDATES: u32 = 8u;
 const TREE_CANDIDATES: u32 = 4u;
 // Traversées de verre ou d'alpha au plus par chemin et par rayon d'ombre.
 const MAX_CROSSINGS: u32 = 24u;
+// Phase 212 : un métal plus rugueux étale trop la lumière pour la concentrer.
+const MIRROR_ROUGHNESS: f32 = 0.25;
 
 fn brdf_table(i: u32) -> u32 {
     return params.brdf_table[i / 4u][i % 4u];
@@ -655,13 +659,116 @@ fn fresnel_dielectric(cos_i: f32, eta: f32) -> f32 {
     return 0.5 * (rs * rs + rp * rp);
 }
 
-// Part de lumière qui arrive de la source, à travers le verre et l'alpha (en ligne droite :
-// exact pour une vitre plane, sans les caustiques d'un verre courbe).
+// Phase 212 — lumière cherchée par un rayon d'ombre : 256 le soleil, 512 une lampe, 0 une autre. Une
+// surface qui porte ce drapeau (`Instance.mesh`) l'arrête : des photons apportent cette lumière.
+var<private> photon_bit: u32;
+
+fn water_row(i: u32) -> vec4<f32> {
+    return params.water[i];
+}
+
+//#shade
+
+struct WaterOut {
+    t: f32,
+    refracts: bool,
+    kept: f32,
+    dir: vec3<f32>,
+};
+
+// Ce que l'eau laisse d'une lumière qui fait `reach` mètres depuis `p`.
+fn water_fades(p: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
+    for (var i = 0u; i < u32(water_row(0u).w); i++) {
+        let center = water_row(1u + 2u * i);
+        let half = water_row(2u + 2u * i).xyz * 0.5;
+        let middle = center.xyz - vec3<f32>(0.0, half.y, 0.0);
+        if any(abs(p - middle) > half + vec3<f32>(0.01)) {
+            continue;
+        }
+        let slope = 1.0 / select(dir, vec3<f32>(1e-9), abs(dir) < vec3<f32>(1e-9));
+        let far = max((middle - half - p) * slope, (middle + half - p) * slope);
+        let wet = max(min(reach, min(far.x, min(far.y, far.z))), 0.0);
+        return exp(-water_row(9u + i).rgb * wet);
+    }
+    return vec3<f32>(1.0);
+}
+
+// Lumière directe renvoyée par une surface en `p`, comparée à l'air. Les rayons comptent la luminance
+// divisée par n², qui ne change pas en passant la surface : le ciel suivi depuis le fond y arrive déjà
+// resserré, le soleil et les lampes, comptés en éclairement, doivent l'être ici.
+fn water_dims(p: vec3<f32>) -> f32 {
+    if HAS_CAUSTICS {
+        return water_thins(p);
+    }
+    if HAS_WATER {
+        for (var i = 0u; i < u32(water_row(0u).w); i++) {
+            let center = water_row(1u + 2u * i);
+            let half = water_row(2u + 2u * i).xyz * 0.5;
+            let away = abs(p - (center.xyz - vec3<f32>(0.0, half.y, 0.0)));
+            if center.w < 0.5 && all(away <= half + vec3<f32>(0.0, 0.02, 0.0)) {
+                return 1.0 / (1.333 * 1.333);
+            }
+        }
+    }
+    return 1.0;
+}
+
+// Sortie d'un rayon par la surface d'une étendue d'eau, supposée plate.
+fn water_leaves(p: vec3<f32>, dir: vec3<f32>) -> WaterOut {
+    var out = WaterOut(-1.0, true, 1.0, dir);
+    if dir.y <= 1e-4 {
+        return out;
+    }
+    for (var i = 0u; i < u32(water_row(0u).w); i++) {
+        let center = water_row(1u + 2u * i);
+        let size = water_row(2u + 2u * i).xyz;
+        let t = (center.y - p.y) / dir.y;
+        if center.w > 0.5 || t <= 0.0 || p.y < center.y - size.y - 0.5
+            || any(abs(p.xz + dir.xz * t - center.xz) > size.xz * 0.5) {
+            continue;
+        }
+        let ior = 1.333;
+        out.t = t;
+        out.kept = 1.0 - fresnel_dielectric(dir.y, 1.0 / ior);
+        out.refracts = ior * ior * (1.0 - dir.y * dir.y) < 1.0;
+        if out.refracts {
+            out.dir = refract(dir, vec3<f32>(0.0, -1.0, 0.0), ior);
+        }
+        return out;
+    }
+    return out;
+}
+
+//#caustics
+
+fn casts_photons(instance: u32) -> bool {
+    return HAS_CASTERS && (instances[instance].mesh.w & 768u) != 0u;
+}
+
+// Métal poli courbe, dont les photons suivent le reflet.
+fn is_mirror(instance: u32, s: Point) -> bool {
+    return casts_photons(instance) && !is_glass(s) && s.metallic > 0.5 && s.roughness < MIRROR_ROUGHNESS;
+}
+
+// Part de lumière qui arrive de la source, à travers le verre et l'alpha (en ligne droite : exact pour
+// une vitre plane ; les verres courbes et l'eau dévient la lumière, voir `caustics/photons.wgsl`).
 fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     if blocked(origin, dir, t_max, MASK_OPAQUE) {
         return vec3<f32>(0.0);
     }
     var through = vec3<f32>(1.0);
+    if HAS_CAUSTICS {
+        through = water_straight(origin, dir, t_max);
+    } else if HAS_WATER {
+        // Après un rebond, la lumière est suivie tout droit jusqu'au fond : l'eau l'absorbe quand même.
+        through *= water_fades(origin, dir, t_max);
+        if photon_bit != 0u {
+            through *= water_lets(origin, dir, t_max);
+        }
+    }
+    if (HAS_CAUSTICS || HAS_WATER) && all(through <= vec3<f32>(0.0)) {
+        return through;
+    }
     if !HAS_CLEAR || params.scene.w == 0u {
         return through;
     }
@@ -671,6 +778,9 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
         let hit = trace_ray(o, dir, left, MASK_TRANSPARENT);
         if !hit.found {
             return through;
+        }
+        if HAS_CASTERS && (instances[hit.instance].mesh.w & photon_bit) != 0u {
+            return vec3<f32>(0.0);
         }
         let s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
         if is_glass(s) {
@@ -938,6 +1048,8 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
+            // Une image en temps réel ne connaît les photons que sur ce que voit la caméra.
+            photon_bit = select(0u, 256u, HAS_CAUSTICS || spread_bounce == 0u);
             let open = transmittance(fiber_leave(origin, s.position, l), l, FAR);
             let light = f * open;
             sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
@@ -1005,6 +1117,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             let start = fiber_leave(origin, s.position, normalize(chosen_to));
             let to = s.position + chosen_to - start;
             let dist = length(to);
+            photon_bit = select(0u, 512u, HAS_CAUSTICS || spread_bounce == 0u);
             let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * lamp_transmittance(start, to / dist, dist);
             split_light(m, s, v, normalize(chosen_to), light, dist);
             sum += light;
@@ -1435,6 +1548,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var crossings = 0u;
     // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
     var floor_roughness = 0.0;
+    // Longueur d'onde du chemin (µm), tirée au premier verre qui sépare les couleurs.
+    var wave = 0.0;
     let max_bounces = params.scene.x;
     // Lumière trouvée avant de quitter la première surface, et part diffuse de la suite.
     var before = vec3<f32>(0.0);
@@ -1462,10 +1577,66 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     loop {
         loop {
             let hit = trace_ray(origin, dir, FAR, select(sight, MASK_ALL, first.seen));
+            if HAS_CAUSTICS {
+                let reach = select(FAR, hit.t, hit.found);
+                let meet = water_meet(origin, dir, reach);
+                through *= water_kept(origin + dir * min(1e-3, meet.t * 0.5), min(meet.t, 1000.0));
+                if meet.found {
+                    let ior = water_ior(meet.water);
+                    let eta = select(ior, 1.0 / ior, meet.inside);
+                    let f = fresnel_dielectric(clamp(-dot(dir, meet.normal), 0.0, 1.0), eta);
+                    var w: Point;
+                    w.position = origin + dir * meet.t;
+                    w.normal = meet.normal;
+                    w.geometric = meet.normal;
+                    if !meet.inside && floor_roughness <= 0.0 {
+                        // Éclat du soleil et des lampes, que ne touche aucun rayon.
+                        var shine = brdf_view(vec3<f32>(0.0), 0.0, 0.05, -dot(dir, meet.normal));
+                        let r0 = (ior - 1.0) / (ior + 1.0);
+                        shine.f0 = vec3<f32>(r0 * r0);
+                        shine.multi = vec3<f32>(0.0);
+                        shine.diffuse = vec3<f32>(0.0);
+                        radiance += through * direct_ideal(w, -dir, shine);
+                    }
+                    crossings += 1u;
+                    if crossings > MAX_CROSSINGS {
+                        break;
+                    }
+                    if rand() < f {
+                        dir = reflect(dir, meet.normal);
+                        origin = w.position + meet.normal * 2e-3;
+                    } else {
+                        dir = normalize(refract(dir, meet.normal, 1.0 / eta));
+                        origin = w.position - meet.normal * 2e-3;
+                    }
+                    last_pdf = 0.0;
+                    aim_gain = 0.0;
+                    continue;
+                }
+            }
             if leaving {
                 first.reflected_t += select(FAR * 0.5, hit.t, hit.found);
                 // À travers une vitre, jusqu'au premier objet qui n'est pas en verre.
                 leaving = first.glass && hit.found;
+            }
+            // L'eau entre l'œil et ce qu'il voit est dessinée à part (`liquid.wgsl`).
+            if !HAS_CAUSTICS && HAS_WATER && bounce > 0u {
+                through *= water_fades(origin, dir, select(FAR, hit.t, hit.found));
+            }
+            if !HAS_CAUSTICS && HAS_WATER && bounce > 0u && !hit.found && crossings < MAX_CROSSINGS {
+                // Le ciel vu de sous l'eau : hors de son cercle, la surface est un miroir.
+                let out = water_leaves(origin, dir);
+                if out.t > 0.0 {
+                    crossings += 1u;
+                    if !out.refracts || rand() >= out.kept {
+                        origin += dir * out.t - vec3<f32>(0.0, 2e-3, 0.0);
+                        dir.y = -dir.y;
+                        last_pdf = 0.0;
+                        aim_gain = 0.0;
+                        continue;
+                    }
+                    dir = out.dir;
+                }
             }
             if !hit.found {
                 if HAS_AIMS && aim_gain > 0.0 {
@@ -1554,13 +1725,23 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, floor_roughness), dot(s.normal, v));
                 let alpha = s.roughness * s.roughness;
                 let h = visible_normal(s.normal, v, alpha, vec2<f32>(rand(), rand()));
-                let eta = select(1.0 / s.ior, s.ior, s.front);
+                var ior = s.ior;
+                if HAS_CAUSTICS && casts_photons(hit.instance) {
+                    if wave <= 0.0 {
+                        wave = wave_of(rand());
+                        through *= wave_color(wave);
+                    }
+                    ior = glass_ior(s.ior, wave);
+                }
+                let eta = select(1.0 / ior, ior, s.front);
                 let f = fresnel_dielectric(clamp(dot(v, h), 0.0, 1.0), eta);
                 // Soleil et lampes dans le reflet de la face avant (jamais touchés par un rayon).
                 if s.front && bounce <= max_bounces {
                     var g = m;
                     let r0 = (s.ior - 1.0) / (s.ior + 1.0);
-                    g.f0 = vec3<f32>(r0 * r0);
+                    // Après un rebond mat, ce reflet est une caustique : les photons la portent.
+                    let caustic = floor_roughness > 0.0 && (HAS_CAUSTICS || bounce == 1u) && casts_photons(hit.instance);
+                    g.f0 = vec3<f32>(select(r0 * r0, 0.0, caustic));
                     g.multi = vec3<f32>(0.0);
                     // La part opaque du verre reçoit aussi le soleil : quelques centièmes seulement,
                     // qui mouchetaient la vitre quand un chemin sur cinquante les trouvait.
@@ -1746,10 +1927,19 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 lobes[1] = lobe_find(s, 1u);
             }
             splitting = split_here;
-            var struck = direct_ideal(s, v, ideal);
+            let photons_seen = floor_roughness > 0.0 && (HAS_CAUSTICS || bounce == 1u);
+            var struck = vec3<f32>(0.0);
+            // Après un rebond mat, ce reflet est une caustique : les photons la portent.
+            if !(photons_seen && is_mirror(hit.instance, s)) {
+                struck = direct_ideal(s, v, ideal);
+            }
             if !on_fiber {
                 struck += direct_emitters(s, v, m);
             }
+            if HAS_CAUSTICS && !on_fiber {
+                struck += photon_light(s.position, s.geometric) * photon_albedo(m) / PI;
+            }
+            struck *= water_dims(s.position);
             radiance += through * struck;
             splitting = false;
             if split_here {
@@ -1941,6 +2131,9 @@ fn lens_point(blades: f32) -> vec2<f32> {
 
 @compute @workgroup_size(8, 8)
 fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !grid_is_bound() {
+        return;
+    }
     if id.x >= params.size.x || id.y >= params.size.y {
         return;
     }
@@ -1997,12 +2190,16 @@ fn light_received(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let m = brdf_view(vec3<f32>(1.0), 0.0, 1.0, 1.0);
     sensing = true;
     var sum = direct_ideal(s, n, m) + direct_emitters(s, n, m);
+    if HAS_CAUSTICS {
+        sum += photon_light(at, n) / PI;
+    }
     sensing = false;
     let l = cosine_direction(n, vec2<f32>(rand(), rand()));
     start_bounce = 1u;
     start_pdf = max(dot(n, l), 1e-6) / PI;
     start_normal = n;
-    sum += path(leave(at, n), l);
+    // L'appareil baigne dans l'eau : il reçoit tout l'éclairement (voir `water_dims`).
+    sum += path(leave(at, n), l) / water_dims(at);
     return sum;
 }
 
@@ -2019,6 +2216,9 @@ fn aimed(eye: vec3<f32>, toward: vec3<f32>, normal: bool) -> vec3<f32> {
 
 @compute @workgroup_size(8, 8)
 fn cs_meter(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !grid_is_bound() {
+        return;
+    }
     let tile = id.xy / METER_TILE;
     let index = tile.y * METER_ROW + tile.x;
     if index >= textureDimensions(accum_in).x || tile.x >= METER_ROW {

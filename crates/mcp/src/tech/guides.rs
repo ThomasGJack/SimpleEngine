@@ -247,6 +247,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Lac ou baie : `fetch_km` de sea_create, la largeur d'eau libre devant le vent.",
             "`cell`, la finesse du calcul, se choisit seule : 0,25 m pour 100 m de côté, 2 m pour 1 km.",
             "Laisser `erosion` à 0 sauf si l'eau doit creuser le terrain.",
+            "Piscine ou aquarium : un vrai sol sous l'eau, `depth` jusqu'à lui et `wave_height` 0,05 à 0,25 ; la lumière qui danse au fond vient toute seule, et compare_with_reference mesure son écart à l'image exacte.",
         ],
         cost: &[
             cost(
@@ -324,6 +325,12 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "illumination",
             "nuit",
             "night",
+            "caustique",
+            "caustic",
+            "prisme",
+            "prism",
+            "loupe",
+            "arc-en-ciel",
         ],
         use_first: "Des lampes réglées en lumens (light_add, lights_add) ; Lueur fait rebondir la lumière, Myriade ombre des centaines de lampes, Rayons trace ombres et reflets si la carte le permet. Rien à précalculer, pas de fausse lampe d'appoint.",
         recipe: &[
@@ -352,6 +359,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Lumens : ampoule de salon 800, phare de voiture 1500, dalle de bureau 3600, lampadaire 10 000.",
             "Lux attendus (light_measure) : salon le soir 50 à 200, bureau 300 à 500, plein soleil 100 000.",
             "Couleurs peu saturées pour l'éclairage courant : blanc chaud [1, 0.8, 0.6], lumière du jour proche de [1, 1, 1].",
+            "Verre (`shading: \"glass\"`, `opacity` 0, `roughness` 0, `ior` 1,52) et métal poli (`metallic` 1, `roughness` 0,05) concentrent la lumière du soleil et des lampes sur la table, sans réglage.",
             "Portée courte : une lampe qui porte loin coûte plus cher.",
         ],
         cost: &[

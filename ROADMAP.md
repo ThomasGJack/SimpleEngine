@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 8 | 0 | 7 |
+| D. Nature, gestes et machines | 9 | 0 | 6 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1651,7 +1651,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** choisir une ville et une date suffit ; sans choix, le ciel reste celui d'une belle nuit d'été sous nos latitudes ;
   - par MCP, « le ciel de Lyon le 24 décembre 2026 à 22 h » rend la capture et la liste des astres visibles ; tous les joueurs voient le même ciel.
 
-### [ ] Phase 212 — Verre, eau et lumière au fond de la piscine
+### [x] Phase 212 — Verre, eau et lumière au fond de la piscine
 - **Vague :** feuille de route 3 (après les phases 186, 185 et 121)
 - **Pourquoi :** au fond d'une vraie piscine, la lumière danse. Dans le moteur, elle traverse le verre et l'eau en ligne droite : une boule de verre ne concentre rien. L'image de référence elle-même a cette limite, écrite dans `docs/lumiere.md`.
 - **Référence :** lois de Snell et de Fresnel, [angle limite de l'eau](https://en.wikipedia.org/wiki/Total_internal_reflection) ; [Specular Manifold Sampling](https://rgl.epfl.ch/publications/Zeltner2020Specular) (Zeltner et al., 2020) pour calculer ces chemins dans l'image de référence.
@@ -1674,7 +1674,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | Prisme, angle entre rouge et bleu | loi de Snell avec les indices mesurés du verre | 5 % |
 
   - en temps réel, l'écart à l'image de référence reste sous 10 % sur une piscine, un verre plein et une bague ;
+    - **mesuré le 27 décembre 2026 (RTX 5070 Ti, 1080p) :** piscine carrelée 8,9 % en haute et 5,7 % en ultra ; verre plein 1,8 et 2,1 %, bague 2,5 et 1,3 % en petite image ;
   - **coût :** une piscine et dix objets de verre prennent moins de 1 ms par image en « haute » 1080p sur le PC fixe, et rien quand aucun n'est visible ;
+    - **mesuré :** 0,65 ms, et 0 dos tourné ;
   - **débutant :** une piscine, un aquarium ou un verre du catalogue a ses reflets sans case à cocher ;
   - par MCP, « une piscine au soleil, vue du fond » rend la capture et l'écart à la référence.
 

@@ -191,6 +191,8 @@ pub struct RayTracingStats {
     pub path_lighting: bool,
     /// Cet éclairage utilise un programme taillé pour la scène (`path_fitted`).
     pub path_fitted: bool,
+    /// Lumière concentrée par le verre, l'eau ou le métal poli ajoutée à cette image.
+    pub caustics: bool,
     /// Image entière en path tracing.
     pub path_tracing: bool,
     /// Débruitage actif.

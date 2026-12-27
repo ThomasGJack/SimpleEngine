@@ -886,6 +886,12 @@ pub struct RayTracingSettings {
     /// scène (sans verre s'il n'y en a pas, sans neige l'été…) : même image, rayons bien moins
     /// chers. Le programme général sert en attendant.
     pub path_fitted: bool,
+    /// Lumière concentrée par le verre courbe, l'eau et le métal poli (caustiques) : réseau
+    /// mouvant au fond d'une piscine, tache claire derrière un verre, arc-en-ciel d'un prisme.
+    /// Ne coûte rien tant qu'aucune de ces surfaces n'est visible.
+    pub caustics: bool,
+    /// Photons lancés à chaque image pour les caustiques (16384 à 4194304).
+    pub caustic_photons: u32,
     /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
     /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
     /// vérifications de lumière et les captures.
@@ -921,6 +927,8 @@ impl Default for RayTracingSettings {
             path_guided: true,
             path_aimed: false,
             path_fitted: true,
+            caustics: true,
+            caustic_photons: 1 << 18,
             path_tracing: false,
             path_bounces: 3,
             path_max_samples: 1024,
@@ -1294,6 +1302,7 @@ impl PostSettings {
                 ray_tracing: RayTracingSettings {
                     enabled: true,
                     path_lighting: true,
+                    caustic_photons: 1 << 19,
                     // Une pièce claire éclairée par une fenêtre perd 13 % de sa lumière à 8 rebonds.
                     path_bounces: 32,
                     shadow_samples: 2,
@@ -1551,6 +1560,7 @@ impl PostSettings {
         rt.ao_radius = finite_or(rt.ao_radius, 0.35).clamp(0.05, 20.0);
         rt.ao_samples = rt.ao_samples.clamp(1, 8);
         rt.path_bounces = rt.path_bounces.min(PathTraceSettings::MAX_BOUNCES);
+        rt.caustic_photons = rt.caustic_photons.clamp(1 << 14, 1 << 22);
         rt.path_max_samples = rt.path_max_samples.clamp(1, PathTraceSettings::MAX_SAMPLES);
         s.myriade.shadow_rays = s.myriade.shadow_rays.min(4);
         s.myriade.ray_steps = s.myriade.ray_steps.clamp(8, 64);

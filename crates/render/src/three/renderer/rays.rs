@@ -1,6 +1,7 @@
 //! Rayons matériels : structure d'accélération et passes hybrides.
 
 use super::*;
+use crate::three::caustics::CausticScreen;
 use crate::three::lamp::RayLamps;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
@@ -112,6 +113,8 @@ pub(super) struct RtState {
     pub(super) hybrid: HybridTracer,
     /// Phase 121 : éclairage du préréglage ultra, créé à la première demande.
     pub(super) light: Option<PathLight>,
+    /// Phase 212 : caustiques du temps réel, créées à la première qui se voit.
+    pub(super) caustics: Option<CausticScreen>,
     /// Phase 104 : uniforme des ombres RT douces.
     pub(super) shadow_params: wgpu::Buffer,
     /// Phase 121 : reflets des vitres.
@@ -193,7 +196,7 @@ impl Renderer3d {
         instances: &[&ModelInstance],
         spheres: &[Sphere],
         reach: Option<(Vec3, Vec3)>,
-        path_tracing: bool,
+        (path_tracing, keep_placed): (bool, bool),
     ) -> Option<()> {
         let rt = self.rt.as_mut()?;
         let models = &self.models;
@@ -316,7 +319,7 @@ impl Renderer3d {
                 },
             ),
             std::mem::size_of::<Vertex3d>() as u64,
-            path_tracing,
+            path_tracing || keep_placed,
         );
         Some(())
     }
@@ -659,6 +662,7 @@ impl Renderer3d {
             // Noté par `draw_frame`, qui sait si l'éclairage a été posé.
             path_lighting: false,
             path_fitted: false,
+            caustics: false,
             path_tracing: path,
             denoise: (hybrid.is_some() || path) && rts.denoise,
             trace_size: match (hybrid, path) {

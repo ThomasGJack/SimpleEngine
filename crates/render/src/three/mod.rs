@@ -28,6 +28,7 @@ mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
+mod caustics;
 mod clouds;
 mod cordage;
 mod cover;
