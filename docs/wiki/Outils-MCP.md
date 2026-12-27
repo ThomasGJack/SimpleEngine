@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 928 outils, en 86 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 931 outils, en 86 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -1161,6 +1161,9 @@ Elle est produite à partir du moteur de la branche `main` : 928 outils, en 86 g
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `auto_tune` | run | « Fais tourner mon jeu à 60 images par seconde » : essaie chaque réglage de rendu sur les scènes du jeu et la machine présente, mesure son temps et l'écart à l'image ultra (à l'arrêt et en mouvement), et garde pour cette machine la plus belle image qui tient `fps` (défaut 60) |
+| `auto_tune_status` | read | Réglage automatique : `running` (scène, part faite de 0 à 1, réglages mesurés), puis `report` : pour chaque scène, si la cadence est tenue (`holds`), `fps` et `frame_ms` mesurés, `gap_to_ultra` (0 : la même image ; moins de 0.01 : à peine visible), les mesures des quatre préréglages, les réglages choisis et `why`, l'explication en clair à redire à l'utilisateur |
+| `auto_tune_stop` | run | Arrête le réglage automatique en cours ; les scènes déjà réglées le restent |
 | `compare_with_reference` | run | Vérifie que la lumière d'une scène 3D est juste : rend la même vue en temps réel et en image de référence (path tracing), à la même exposition, et mesure l'écart |
 | `get_hdr_output` | read | État de la sortie HDR de la fenêtre : active ou non et pourquoi, blanc de l'interface et pointe en cd/m², marge des hautes lumières (multiple du blanc), pointe annoncée par l'écran, réglage de la scène |
 | `get_render_capabilities` | read | Dit ce que le GPU sait faire : nom, ray tracing matériel (ombres RT, path tracing) ou la raison de son absence, agrandisseurs disponibles, et le réglage de qualité actuel (AdvancedRendering) |
