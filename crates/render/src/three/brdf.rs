@@ -11,8 +11,6 @@ use super::lamp::{LAMP_AREA_WGSL, LAMP_WGSL};
 /// Formules de matériau (WGSL).
 pub(crate) const BRDF_WGSL: &str =
     concat!(include_str!("relief.wgsl"), "\n", include_str!("brdf.wgsl"));
-/// Relief des surfaces mates, seul (WGSL).
-pub(crate) const RELIEF_WGSL: &str = include_str!("relief.wgsl");
 /// Éclairement d'une lampe ponctuelle (WGSL).
 pub(crate) const FALLOFF_WGSL: &str = include_str!("falloff.wgsl");
 /// Matériau d'instance `Override` (WGSL).

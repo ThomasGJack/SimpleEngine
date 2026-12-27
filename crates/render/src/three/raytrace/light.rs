@@ -4,9 +4,10 @@
 //! La lumière est séparée en diffus et reflet, sans la couleur du matériau, moyennée dans le
 //! temps (caméra et objets suivis) puis avec les voisins de même surface (`light.wgsl`). Elle
 //! remplace la scène tramée sur les objets connus des rayons ; les autres (personnages animés,
-//! herbe, foules) gardent leur éclairage ordinaire.
+//! herbe, foules) gardent leur éclairage ordinaire. Leur ombre au soleil sur le reste de la scène vient
+//! de leurs cartes d'ombre (`SunMaps`).
 
-use crate::three::brdf::RELIEF_WGSL;
+use crate::three::brdf::BRDF_WGSL;
 use crate::three::pipelines::{ComputePipeline, Job, Later, RenderPipeline};
 use glam::{Mat4, Vec3};
 
@@ -241,7 +242,40 @@ struct Pass<'a> {
 
 /// Shader du débruitage et de l'écriture dans la scène.
 pub(crate) fn light_filters_source() -> String {
-    format!("{RELIEF_WGSL}\n{}", include_str!("light.wgsl"))
+    format!(
+        "{}\n{BRDF_WGSL}\n{}",
+        sun_maps_source(),
+        include_str!("light.wgsl")
+    )
+}
+
+/// Lecture des cartes d'ombre du soleil, celle de `pbr.wgsl` : le shader qui la reçoit déclare
+/// `lights`, `shadow_map` et `shadow_sampler`.
+fn sun_maps_source() -> String {
+    let pbr = include_str!("../pbr.wgsl");
+    [
+        ("struct PointLightRaw", "struct Material {"),
+        ("const POISSON", "// Part (0..1) de la lumière directe"),
+        (
+            "// Demi-largeur du bord adouci",
+            "// Ombre d'une lumière ponctuelle",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(from, to)| {
+        let start = pbr.find(from)?;
+        let end = start + pbr.get(start..)?.find(to)?;
+        pbr.get(start..end)
+    })
+    .collect::<Vec<_>>()
+    .join("\n")
+}
+
+/// Lumières et cartes d'ombre de la scène tramée, lues par la passe d'écriture.
+pub(crate) struct SunMaps<'a> {
+    pub lights: &'a wgpu::Buffer,
+    pub map: &'a wgpu::TextureView,
+    pub sampler: &'a wgpu::Sampler,
 }
 
 /// Passes du débruitage et écriture dans la scène.
@@ -303,6 +337,19 @@ impl LightFilters {
                 fragment(tex(3)),
                 fragment(tex(4)),
                 fragment(tex(11)),
+                fragment(uniform(16, false)),
+                fragment(wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    ..tex(17)
+                }),
+                fragment(wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    ..tex(18)
+                }),
             ],
         });
         let pipeline_layout = |label: &str, layout: &wgpu::BindGroupLayout| {
@@ -721,6 +768,7 @@ impl PathLight {
         attachments: &[Option<wgpu::RenderPassColorAttachment<'_>>],
         depth: &wgpu::TextureView,
         denoised: bool,
+        sun: &SunMaps<'_>,
     ) {
         let Some(t) = self.targets.as_ref() else {
             return;
@@ -742,6 +790,15 @@ impl PathLight {
                 view_entry(3, specular),
                 view_entry(4, state),
                 view_entry(11, &t.raw[2]),
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: sun.lights.as_entire_binding(),
+                },
+                view_entry(17, sun.map),
+                wgpu::BindGroupEntry {
+                    binding: 18,
+                    resource: wgpu::BindingResource::Sampler(sun.sampler),
+                },
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

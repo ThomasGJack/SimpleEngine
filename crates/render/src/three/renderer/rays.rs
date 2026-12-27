@@ -5,9 +5,10 @@ use crate::three::caustics::CausticScreen;
 use crate::three::lamp::RayLamps;
 use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
-    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
+    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight, SunMaps,
 };
 use crate::three::reference::fitted::Fit;
+use crate::three::reference::hash_words;
 
 /// Images entre deux calculs du ciel vu dans les reflets, quand il change.
 const SKY_REFRESH: u32 = 16;
@@ -605,8 +606,87 @@ impl Renderer3d {
         ) else {
             return None;
         };
-        light.compose(gpu, encoder, &attachments, &targets.depth, rts.denoise);
+        let sun = SunMaps {
+            lights: &self.lights_buffer,
+            map: &self.sun_shadows.view,
+            sampler: &self.shadow_sampler,
+        };
+        let depth = &targets.depth;
+        light.compose(gpu, encoder, &attachments, depth, rts.denoise, &sun);
         Some(fitted)
+    }
+
+    /// Images de suite où rien ne change du tout, sur les `frames` où ni la vue ni la scène des
+    /// rayons n'ont changé. Les rayons ignorent les corps animés, les foules, la fumée, les
+    /// plantes et les vagues : sans cette vérification, l'anticrénelage faisait la moyenne d'une
+    /// vue qu'il croyait posée, et un corps en marche y restait en images fantômes.
+    pub(super) fn settled_whole(&mut self, frame: &Frame3d<'_>, frames: u32) -> u32 {
+        if frames == 0 {
+            self.unseen = None;
+            return 0;
+        }
+        let key = self.unseen_key(frame);
+        let alike = match self.unseen {
+            Some((before, n)) if before == key => n.saturating_add(1),
+            _ => 0,
+        };
+        self.unseen = Some((key, alike));
+        frames.min(alike)
+    }
+
+    /// Empreinte de ce qui se dessine sans que les rayons le voient.
+    fn unseen_key(&self, frame: &Frame3d<'_>) -> u64 {
+        fn part<T>(all: &[T], [start, count]: [u32; 2]) -> &[T] {
+            let start = start as usize;
+            all.get(start..start + count as usize).unwrap_or_default()
+        }
+        let mut key = 0xcbf2_9ce4_8422_2325;
+        let mut flows = !frame.particles.is_empty()
+            || !frame.volumes.is_empty()
+            || !frame.water.is_empty()
+            || !frame.tanks.is_empty()
+            || !frame.panels.is_empty()
+            || self.grains.is_some()
+            || self.rubble.is_some();
+        if let Some(sky) = &frame.sky {
+            let plants =
+                !frame.grass.is_empty() || !self.massive.is_empty() || self.maille.has_foliage();
+            let wind = sky.wind != glam::Vec2::ZERO || frame.wind_map.is_some();
+            flows |= sky.precipitation > 0.0 || sky.rain_rate > 0.0 || (plants && wind);
+        }
+        for i in frame.instances {
+            let model = self.models.get(i.model.0 as usize);
+            let Some(model) = model.filter(|m| m.is_animated() || i.morph_weights.is_some()) else {
+                continue;
+            };
+            flows |= model.live;
+            key = hash_words(key, bytemuck::bytes_of(&i.transform));
+            if let Some(joints) = i.joints {
+                key = hash_words(key, bytemuck::cast_slice(part(frame.joint_palette, joints)));
+            } else if let Some(pose) = i.pose {
+                let clip = pose.clip.map_or(u32::MAX, |c| c as u32);
+                key = hash_words(key, bytemuck::cast_slice(&[clip, pose.time.to_bits()]));
+            }
+            if let Some(weights) = i.morph_weights {
+                key = hash_words(
+                    key,
+                    bytemuck::cast_slice(part(frame.morph_weights, weights)),
+                );
+            }
+            if let Some(f) = i.flesh {
+                let cells = part(frame.flesh, [f.start, f.count]);
+                key = hash_words(key, bytemuck::cast_slice(cells));
+            }
+        }
+        for agent in frame.crowd {
+            let clip = agent.clip.map_or(u32::MAX, |c| c as u32);
+            key = hash_words(key, bytemuck::bytes_of(&agent.transform));
+            key = hash_words(key, bytemuck::cast_slice(&[clip, agent.time.to_bits()]));
+        }
+        if flows {
+            key = hash_words(key, bytemuck::bytes_of(&frame.time));
+        }
+        key
     }
 
     /// Phase 104 : ce que le ray tracing a fait à cette image, et les replis utilisés.
