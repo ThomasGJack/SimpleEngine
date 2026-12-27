@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 7 | 0 | 8 |
+| D. Nature, gestes et machines | 8 | 0 | 7 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1315,7 +1315,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « dis cette phrase avec colère puis regrette » rend une vidéo courte et les mesures de décalage.
 - **Résultat :** sur la RTX 5070 Ti du PC fixe, en 1080p, dix gros plans coûtent au plus 0,45 ms par image et cent personnages qui parlent 0,54 ms ; les 34 lignes « visage » du tableau de fidélité sont dans leur tolérance. Émotions : le mainteneur a demandé de faire l'essai à sa place. Deux lectures d'IA séparées, sans son ni légende, ont reconnu 8 émotions sur 8 sur chacun des deux visages. Elles connaissaient la liste des huit, et la peur est la moins sûre.
 
-### [ ] Phase 201 — Mains qui saisissent vraiment
+### [x] Phase 201 — Mains qui saisissent vraiment
 - **Vague :** feuille de route 3 (après les phases 181 et 192)
 - **Pourquoi :** un personnage pose déjà la main sur une poignée et tient une épée, mais l'objet est collé à son os. Les doigts ne se ferment pas sur la forme, et rien ne glisse.
 - **Référence :** [taxonomie GRASP](https://www.eng.yale.edu/grablab/pubs/Feix_THMS2016.pdf) (Feix et al., 2016) : 33 prises, réunies en 17, avec leur fréquence relevée chez des employés de maison et des machinistes ; loi du frottement et couples de matières de la phase 152.
@@ -1336,6 +1336,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** vingt mains en train de saisir prennent moins de 0,5 ms par image sur le PC fixe, cent objets déjà tenus moins de 0,1 ms ;
   - **débutant :** tout objet du catalogue, et tout modèle importé avec sa matière, se prend en main sans placer de point d'attache ;
   - par MCP, « prends la tasse par l'anse et donne-la à l'autre personnage » se joue en entier, vérifié par captures ; en ligne, les deux joueurs voient l'objet changer de main au même moment.
+- **Résultat :** trente prises attendues sur trente, 1,6 mm de profondeur et 2,4 mm d'espace au pire ; sur le PC fixe, vingt mains qui saisissent ajoutent 0,1 ms par image (0,2 ms pour des objets jamais vus) et cent objets tenus 0,06 ms. Détails dans `docs/decisions.md`.
 
 ### [x] Phase 202 — Grimper, nager, sauter, porter lourd
 - **Vague :** feuille de route 3 (après les phases 190 et 201)

@@ -199,8 +199,14 @@ fn no_skin_shows_through_a_running_short() {
         .collect();
     let of_arm = |s: &SkinVertex| {
         let held = (s.joints.iter().zip(s.weights)).filter(|(j, _)| {
-            let name = &model.skeleton.nodes[nodes[**j as usize]].name;
-            name.contains("bras") || name.contains("main")
+            // Les doigts pendent à la main.
+            let mut up = Some(nodes[**j as usize]);
+            std::iter::from_fn(|| {
+                let node = &model.skeleton.nodes[up?];
+                up = node.parent;
+                Some(&node.name)
+            })
+            .any(|name| name.contains("bras") || name.contains("main"))
         });
         held.map(|(_, w)| w).sum::<f32>() > 0.4
     };
