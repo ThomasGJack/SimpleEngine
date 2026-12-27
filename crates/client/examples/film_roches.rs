@@ -123,13 +123,13 @@ fn main() -> Result<()> {
             continue;
         }
         let mut s = Studio::new(&out, wide)?;
+        s.json("set_time_of_day", json!({ "hour": 10.0 }))?;
         let made = s.json(
             "rock_create",
             json!({ "description": sentence, "confirm": true }),
         )?;
         println!("« {sentence} » : {} s, {:#}", made["seconds"], made["rock"]);
         s.json("set_render_quality", json!({ "quality": "high" }))?;
-        s.json("set_time_of_day", json!({ "hour": 10.0 }))?;
         s.play(1)?;
         for (n, view) in made["suggested_screenshots"]
             .as_array()

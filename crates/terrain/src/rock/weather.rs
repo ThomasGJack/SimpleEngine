@@ -231,3 +231,59 @@ pub fn round_off(map: &mut Heightmap, passes: usize, weight: impl Fn(Vec2) -> f3
         }
     }
 }
+
+/// Étale les falaises plus raides que la grille ne sait en dessiner : en biais, une marche nette
+/// d'un point à l'autre fait un escalier, que la lumière montre en cannelures. Trois cases de
+/// large suffisent, et une paroi de 100 m garde plus de 80°.
+pub fn ease_steps(map: &mut Heightmap) {
+    let (cols, rows, cell) = (map.cols(), map.rows(), map.spacing());
+    let old = map.data().to_vec();
+    // Montée d'un point à ses voisins, puis la plus forte autour : tout le pas s'étale ensemble.
+    let climb: Vec<f32> = (0..cols * rows)
+        .map(|at| {
+            let (i, j) = (at % cols, at / cols);
+            let right = if i + 1 < cols { old[at + 1] } else { old[at] };
+            let below = if j + 1 < rows {
+                old[at + cols]
+            } else {
+                old[at]
+            };
+            (right - old[at]).abs().max((below - old[at]).abs()) / cell
+        })
+        .collect();
+    let blurred = {
+        let tap = [1.0, 4.0, 6.0, 4.0, 1.0];
+        let pass = |from: &[f32], along: bool| -> Vec<f32> {
+            (0..cols * rows)
+                .map(|at| {
+                    let (i, j) = (at % cols, at / cols);
+                    let mut sum = 0.0;
+                    for (k, part) in tap.iter().enumerate() {
+                        let (a, b) = if along {
+                            ((i + k).saturating_sub(2).min(cols - 1), j)
+                        } else {
+                            (i, (j + k).saturating_sub(2).min(rows - 1))
+                        };
+                        sum += part * from[b * cols + a];
+                    }
+                    sum / 16.0
+                })
+                .collect()
+        };
+        pass(&pass(&old, true), false)
+    };
+    let z = map.data_mut();
+    for j in 0..rows {
+        for i in 0..cols {
+            let (left, top) = (i.saturating_sub(1), j.saturating_sub(1));
+            let mut steep = 0.0f32;
+            for b in top..(j + 2).min(rows) {
+                for a in left..(i + 2).min(cols) {
+                    steep = steep.max(climb[b * cols + a]);
+                }
+            }
+            let at = j * cols + i;
+            z[at] += (blurred[at] - old[at]) * smooth(2.0, 4.0, steep);
+        }
+    }
+}

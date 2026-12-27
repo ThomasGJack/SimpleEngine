@@ -120,7 +120,7 @@ impl Rock {
             Self::Limestone => [0.74, 0.70, 0.61],
             Self::Chalk => [0.90, 0.89, 0.84],
             Self::Sandstone => [0.70, 0.43, 0.28],
-            Self::Shale => [0.42, 0.39, 0.36],
+            Self::Shale => [0.52, 0.46, 0.40],
             Self::Sand => [0.85, 0.69, 0.46],
         }
     }

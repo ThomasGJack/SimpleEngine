@@ -21,9 +21,10 @@ fn climbs(map: &Heightmap, i: usize, j: usize) -> (f32, f32) {
     (x, z)
 }
 
-/// De combien (m) la roche dépasse en un point, pour ses lits et ses fissures.
+/// De combien (m) la roche dépasse en un point, pour ses lits et ses fissures. `step` : écart entre
+/// deux points du maillage ; un lit plus fin ferait un moiré, il s'épaissit.
 #[must_use]
-pub fn relief(subsoil: &Subsoil, p: Vec3, noise: f32) -> f32 {
+pub fn relief(subsoil: &Subsoil, p: Vec3, noise: f32, step: f32) -> f32 {
     let up = p.y - subsoil.rise(Vec2::new(p.x, p.z));
     let bed = &subsoil.beds[subsoil.bed_at(up).0];
     // Hauteur des lits, largeur des blocs entre fissures, saillie.
@@ -36,6 +37,7 @@ pub fn relief(subsoil: &Subsoil, p: Vec3, noise: f32) -> f32 {
         Rock::Basalt => (3.0, 1.0, 0.25),
         Rock::Sand => return 0.0,
     };
+    let (leaf, block) = (f32::max(leaf, 2.5 * step), f32::max(block, 2.5 * step));
     let v = (up + noise * leaf * 0.35) / leaf;
     let row = v.floor() as i32;
     let inside = v - v.floor();
@@ -43,7 +45,7 @@ pub fn relief(subsoil: &Subsoil, p: Vec3, noise: f32) -> f32 {
     let column = |c: f32| ((c + shift + noise * block * 0.5) / block).floor() as i32;
     let own = hash_unit(row, column(p.x).wrapping_mul(8191) ^ column(p.z), 0xb10c);
     // Un lit entier dépasse, chaque bloc s'en écarte, le joint est creux.
-    let joint = smooth(0.0, 0.16, inside) * smooth(0.0, 0.16, 1.0 - inside);
+    let joint = smooth(0.0, 0.22, inside) * smooth(0.0, 0.22, 1.0 - inside);
     let ledge = 0.55 * hash_unit(row, 3, 0x5e1f) + 0.45 * own;
     out * (ledge * (0.35 + 0.65 * joint) + 0.25 * (noise + 0.5).clamp(0.0, 1.0))
 }
@@ -51,6 +53,8 @@ pub fn relief(subsoil: &Subsoil, p: Vec3, noise: f32) -> f32 {
 struct Skin<'a> {
     map: &'a Heightmap,
     paint: &'a Paint<'a>,
+    /// Écart (m) entre deux points.
+    step: f32,
 }
 
 /// La case (i, j) est une paroi à habiller.
@@ -81,7 +85,8 @@ impl Skin<'_> {
         let wall = 1.0 - smooth(0.45, 0.7, n.y);
         let noise = (self.paint.grain).sample(at * 2.2 + Vec2::splat(y * 0.31));
         // Toujours un peu devant la grille, qui reste dessous.
-        p + n * (0.5 * held - 0.4) + out * (relief(self.paint.subsoil, p, noise) * wall * held)
+        p + n * (0.5 * held - 0.4)
+            + out * (relief(self.paint.subsoil, p, noise, self.step) * wall * held)
     }
 
     /// Hauteur du sol affiché : les deux triangles de la case, pas une surface courbe qui
@@ -145,7 +150,7 @@ pub fn mesh(
     (from, to): ([usize; 2], [usize; 2]),
     (step, holes): (f32, &[bool]),
 ) -> TerrainMesh {
-    let skin = Skin { map, paint };
+    let skin = Skin { map, paint, step };
     let cell = map.spacing();
     let mut out = TerrainMesh::default();
     // Un sommet de la grille tient à la paroi si l'une de ses quatre cases en est une.
@@ -243,7 +248,7 @@ pub fn mesh(
                     corner + Vec2::new(a as f32 / cut[0] as f32, b as f32 / cut[1] as f32) * cell;
                 let p = place(a, b);
                 // Écart pris le long de la paroi : la même distance sur la roche partout.
-                let e = [0, 1].map(|k| (0.35 * step * cell / long[k]).min(cell * 0.4));
+                let e = [0, 1].map(|k| (0.5 * step * cell / long[k]).min(cell * 0.4));
                 let dx = point(at + Vec2::X * e[0]) - point(at - Vec2::X * e[0]);
                 let dz = point(at + Vec2::Y * e[1]) - point(at - Vec2::Y * e[1]);
                 let mut n = dz.cross(dx).normalize_or(Vec3::Y);

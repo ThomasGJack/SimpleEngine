@@ -5,7 +5,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::weather::{Fallen, collapse, pile, round_off, terrace};
+use super::weather::{Fallen, collapse, ease_steps, pile, round_off, terrace};
 use super::{Rock, SAND_SLOPE, Subsoil};
 use crate::noise::{Fbm, Rng};
 use crate::river::drain::{Drainage, around, stride};
@@ -110,6 +110,7 @@ impl RockLand<'_> {
         if self.landscape == Landscape::Domes {
             round_off(&mut map, (6.0 / self.resolution) as usize + 1, |_| 1.0);
         }
+        ease_steps(&mut map);
         let (part, floor) = match self.landscape {
             Landscape::Dunes => (0.0, f32::MIN),
             // La mer emporte presque tout.

@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use glam::Vec2;
+use se_ecs::Environment;
 use se_terrain::rock::blocks::Quarry;
 use se_terrain::rock::land::Landscape;
 use se_terrain::rock::surveys::{REAL_BASINS, SURVEYS, basins, measure};
@@ -61,7 +62,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 }
 
 /// Trois points de vue sur la plus belle face : 5 m, 100 m et 5 km.
-fn views(terrain: &Terrain) -> Value {
+fn views(terrain: &Terrain, sun: Vec2) -> Value {
     let map = &terrain.heights;
     let (from, size) = (map.origin(), map.size());
     let height = |p: Vec2| terrain.height_at(p.x, p.y).max(terrain.water_level);
@@ -77,8 +78,8 @@ fn views(terrain: &Terrain) -> Value {
             let down = downhill(p);
             let drop = height(p - down * 30.0) - height(p + down * 30.0);
             let open = (height(p + down * 100.0) - height(p + down * 30.0)).max(0.0);
-            // Le soleil vient du sud : une face au nord serait noire.
-            let score = drop - open * 2.0 + drop * 0.4 * down.y;
+            // Au soleil, plutôt de biais : à contre-jour une paroi ne montre rien, de face elle s'aplatit.
+            let score = drop * (0.55 + 0.45 * down.dot(sun).min(0.6)) - open * 2.0;
             if score > best.0 {
                 best = (score, p);
             }
@@ -236,7 +237,7 @@ impl ToolContext<'_> {
             "scene": laid,
             "seconds": took,
             "rock": rock,
-            "suggested_screenshots": views(&terrain),
+            "suggested_screenshots": views(&terrain, self.sunny_side()),
             "next": "screenshot aux points de vue renvoyés, puis rock_check ; ajouter un soleil si la scène n'en a pas",
         });
         let summary = format!(
@@ -255,6 +256,14 @@ impl ToolContext<'_> {
             ],
             summary,
         ))
+    }
+
+    /// Côté du ciel (x, z) où se trouve le soleil de la scène.
+    fn sunny_side(&mut self) -> Vec2 {
+        let world = &mut self.engine.world;
+        let sky = (world.query::<&Environment>().iter(world).next().cloned()).unwrap_or_default();
+        let [x, _, z] = sky.sun_direction();
+        -Vec2::new(x, z).normalize_or_zero()
     }
 
     fn rock_check(&mut self, args: &Map<String, Value>) -> Out {
@@ -300,7 +309,7 @@ impl ToolContext<'_> {
         value["blocks_that_moved"] = json!({
             "count": moved, "farthest_meters": farthest, "seconds": seconds
         });
-        value["suggested_screenshots"] = views(&terrain);
+        value["suggested_screenshots"] = views(&terrain, self.sunny_side());
         let summary = format!(
             "{} bloc(s) : {floating} en l'air, {moved} qui bougent en {seconds:.0} s",
             terrain.rocks.len()
