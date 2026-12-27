@@ -10,7 +10,7 @@ use se_physics::{CollisionLayer, CollisionMask, with_flesh};
 use crate::plan::{CreaturePlan, Leg, TOES};
 
 /// Itérations du solveur ajoutées : un tronc lourd porté par des pattes légères.
-const EXTRA_ITERATIONS: usize = 8;
+const EXTRA_ITERATIONS: usize = 4;
 /// Débattement d'une hanche autour de chaque axe (rad).
 const HIP_RANGE: f64 = 1.6;
 /// Débattement d'une cheville (rad).

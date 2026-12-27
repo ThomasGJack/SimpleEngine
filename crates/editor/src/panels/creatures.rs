@@ -281,6 +281,7 @@ impl Viewer<'_> {
                     for (label, key) in [
                         ("20 m de bosses sans tomber", "crossed"),
                         ("Debout après un choc", "recovered"),
+                        ("Attendre, tourner, s'arrêter", "strolls"),
                         ("Relevés réussis", "rises"),
                     ] {
                         ui.label(label);

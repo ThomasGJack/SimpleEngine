@@ -98,6 +98,8 @@ pub struct Trial {
     pub shove_from: f32,
     /// Distance qui termine l'essai (m), 0 pour aller au bout du temps.
     pub distance: f32,
+    /// Part du temps passée debout sur place, au début puis à la fin.
+    pub rest: f32,
     /// Une chute ne termine pas l'essai : elle peut se relever.
     pub again: bool,
 }
@@ -114,6 +116,7 @@ impl Trial {
             shove_at: 0.0,
             shove_from: 0.0,
             distance,
+            rest: 0.0,
             again: false,
         }
     }
@@ -270,7 +273,9 @@ impl Yard {
             let now = tick as f32 * TICK;
             {
                 let mut s = lock();
-                let ramp = ((tick.saturating_sub(settle)) as f32 * TICK / (3.0 * time)).min(1.0);
+                let part = now / trial.seconds;
+                let still = tick < settle || part < trial.rest || part > 1.0 - trial.rest;
+                let ramp = f32::from(u8::from(!still));
                 s.command = Command {
                     speed: cruise * ramp,
                     aside: 0.0,
@@ -400,15 +405,22 @@ impl Environment for Yard {
         let mut part = || 0.5 * (rng.signed() + 1.0);
         let time = (self.plan.leg_length() / 9.81).sqrt();
         let seconds = (30.0 * time).clamp(3.0, 12.0);
-        let turning = part() < 0.3;
+        let turning = part() < 0.4;
+        // Une fois sur quatre, elle s'arrête : tenir debout s'apprend aussi.
+        let rest = if part() < 0.25 {
+            0.2 + 0.3 * part()
+        } else {
+            0.0
+        };
         let trial = Trial {
             seconds,
-            pace: 0.6 + 0.6 * part(),
-            turn: if turning { 0.3 * (part() - 0.5) } else { 0.0 },
+            pace: 0.4 + 0.8 * part(),
+            turn: if turning { 0.6 * (part() - 0.5) } else { 0.0 },
             shove: 0.6 * part(),
             shove_at: seconds * (0.3 + 0.5 * part()),
             shove_from: std::f32::consts::TAU * part(),
             distance: 0.0,
+            rest,
             again: false,
         };
         let brains = Brains {

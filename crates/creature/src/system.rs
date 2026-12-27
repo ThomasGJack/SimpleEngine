@@ -189,7 +189,10 @@ fn load(root: &Path, path: &str) -> Loaded {
 fn lessons_of(legs: usize) -> (Option<&'static [u8]>, Option<&'static [u8]>) {
     match legs {
         2 => (Some(include_bytes!("../brains/marche-2.bin")), None),
-        3 => (Some(include_bytes!("../brains/marche-3.bin")), None),
+        3 => (
+            Some(include_bytes!("../brains/marche-3.bin")),
+            Some(include_bytes!("../brains/releve-3.bin")),
+        ),
         4 => (None, Some(include_bytes!("../brains/releve-4.bin"))),
         7.. => (None, Some(include_bytes!("../brains/releve-8.bin"))),
         _ => (None, None),

@@ -668,6 +668,56 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         page: "PNJ-et-foules",
     },
     TechGuide {
+        topic: "creature",
+        title: "Créatures inventées qui marchent par la physique",
+        words: &[
+            "creature",
+            "monstre",
+            "monster",
+            "araignee",
+            "spider",
+            "insecte",
+            "patte",
+            "legs",
+            "dinosaure",
+            "bestiole",
+            "chimere",
+        ],
+        use_first: "creature_create : une phrase (ou un croquis) donne un corps avec ses os, ses muscles et sa peau, qui marche et s'entraîne tout seul. Pas d'animation à faire.",
+        recipe: &[
+            step(
+                "creature_create",
+                r#"{"text": "une araignée à six pattes, lourde devant", "position": [0, 0, 0], "goal": [6, 0, -8], "minutes": 0}"#,
+                "Elle naît et part vers son but ; sans `minutes`, elle s'exerce aussi.",
+            ),
+            step(
+                "creature_state",
+                r#"{}"#,
+                "Debout ou tombée, chemin fait, leçon et examen.",
+            ),
+        ],
+        realistic: &[
+            "Dire la taille ou le poids seulement s'ils comptent : chaque animal connu a déjà les siens.",
+            "Son allure de voyage vient de la longueur de ses pattes ; au-delà de 1,4 fois, elle ne suit plus.",
+        ],
+        cost: &[cost(
+            "Cerveaux de 50 créatures",
+            "0,45 ms par tick",
+            "conteneur à quatre cœurs partagés",
+            DECISIONS,
+            "50 créatures : 0,36 ms de cerveau par tick sur un fil",
+        )],
+        not_measured: "La physique des créatures sur un PC de joueur ; elle coûte bien plus que leur cerveau.",
+        lighter: "Compter une dizaine de créatures actives. Une foule se fait avec tech_guide foule.",
+        avoid: &[
+            "Une créature à deux pattes tombée ne se relève pas encore.",
+            "Elle va en ligne droite : donner des buts successifs pour contourner un mur.",
+        ],
+        check: "step de 200 ticks, creature_state (`arrived`, `falls`), puis screenshot.",
+        also: &["creature_train", "creature_order", "creature_push"],
+        page: "Creatures",
+    },
+    TechGuide {
         topic: "pnj",
         title: "Ennemis, gardes, marchands et dialogues",
         words: &[

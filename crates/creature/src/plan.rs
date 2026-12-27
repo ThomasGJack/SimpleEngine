@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::CreatureError;
 
-/// Version du format `.secreature`.
+/// Version du format d'un corps écrit en JSON.
 pub const PLAN_VERSION: u32 = 1;
 /// Pattes au plus.
 pub const MAX_LEGS: usize = 12;
@@ -261,7 +261,7 @@ impl CreaturePlan {
         (legs + self.trunk_centre() * self.trunk_mass()) / self.mass
     }
 
-    /// Lit un fichier `.secreature` (JSON).
+    /// Lit un corps écrit en JSON.
     ///
     /// # Errors
     /// JSON illisible ou corps impossible.
@@ -272,7 +272,7 @@ impl CreaturePlan {
         Ok(plan)
     }
 
-    /// Texte d'un fichier `.secreature`.
+    /// Texte JSON du corps.
     ///
     /// # Errors
     /// Valeur non représentable (NaN).

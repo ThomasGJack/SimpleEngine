@@ -223,6 +223,15 @@ impl Fixture {
         engine.world.entity_mut(entity).insert(se_net::NetId(7));
         // Loin des autres : quelqu'un debout dans la neige.
         se_grains::install_loose_ground(&mut engine);
+        se_creature::install_creatures(&mut engine, assets).unwrap();
+        let plan = se_creature::describe("un chien").unwrap().plan;
+        spawn(
+            &mut engine,
+            &json!({
+                "Name": "Chien", "Transform3d": { "translation": [-20, 0, 20] },
+                "CreatureBody": { "plan": plan },
+            }),
+        );
         spawn(
             &mut engine,
             &json!({

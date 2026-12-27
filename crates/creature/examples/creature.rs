@@ -14,7 +14,7 @@ use se_creature::{describe, innate, skin, untaught};
 
 fn show(what: &str, r: &Report) {
     println!(
-        "{what} : 20 m de bosses {}/{} ({:.1} m en moyenne, {:.2} m/s), choc de côté debout {}/{} dont {} sans tomber, relevés {}/{}, cerveau {:.1} µs par tick",
+        "{what} : 20 m de bosses {}/{} ({:.1} m en moyenne, {:.2} m/s), choc de côté debout {}/{} dont {} sans tomber, promenades {}/{}, relevés {}/{}, cerveau {:.1} µs par tick",
         r.crossed,
         r.tries,
         r.distance,
@@ -22,6 +22,8 @@ fn show(what: &str, r: &Report) {
         r.recovered,
         r.tries,
         r.steady,
+        r.strolls,
+        r.tries,
         r.rises,
         r.tries,
         r.brain_us

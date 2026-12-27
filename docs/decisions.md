@@ -3449,3 +3449,21 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Solveur | Celui de Rapier, avec 120 sous-pas par seconde et quatre itérations de plus pour ces corps (huit au départ : mêmes notes à l'examen pour six corps, un quart de temps en plus) | La phase 174 (nouveau solveur) se code en parallèle. Le corps n'utilise que des articulations à moteur : il changera de solveur sans changer de cerveau |
+| Un instinct, puis un apprentissage | Une démarche calculée pose chaque patte sous le corps et rattrape le déséquilibre ; le réseau ne fait que la corriger | Un réseau parti de rien demande des heures. Ici un corps à trois pattes ou plus marche dès la naissance, et la leçon sert à ce qui est difficile |
+| Un seul petit réseau pour toutes les pattes | 25 sens, 24 neurones, 7 gestes, en miroir à gauche et à droite, sans unités (longueur de patte, √(L/g)) | Le même cerveau marche sur un autre corps de la famille : appris par une autruche, il fait marcher un oiseau géant, un robot et un petit dinosaure sans leçon |
+| Ce que sait chaque famille | Cinq cerveaux d'un kilo-octet dans `crates/creature/brains/` : marche à deux et à trois pattes, relevé à trois, quatre et huit | « Départ sur des allures déjà apprises pour des corps proches » |
+| Apprendre à se relever | Sept réglages cherchés par entropie croisée, pas le réseau entier | Une chute est chaotique : la note d'un essai est trop bruitée pour mille poids |
+| Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
+| Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
+| Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
+| En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
+| Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
+| Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
+

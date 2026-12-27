@@ -40,6 +40,8 @@ pub struct Report {
     pub steady: u32,
     /// Chocs de côté après lesquels elle est debout, relevée ou jamais tombée.
     pub recovered: u32,
+    /// Promenades finies sans tomber : attendre debout, partir en tournant, s'arrêter.
+    pub strolls: u32,
     /// Relevés réussis, lâchée sur le dos ou sur le flanc.
     pub rises: u32,
     /// Temps de cerveau par tick de 50 ms (µs).
@@ -47,14 +49,15 @@ pub struct Report {
 }
 
 impl Report {
-    /// Ce qu'une créature doit savoir faire : 9 parcours sur 10, et debout après chaque choc.
+    /// Ce qu'une créature doit savoir faire : 9 parcours et 9 promenades sur 10, et debout après
+    /// chaque choc.
     #[must_use]
     pub fn passed(&self) -> bool {
-        10 * self.crossed >= 9 * self.tries && self.recovered == self.tries
+        10 * self.crossed.min(self.strolls) >= 9 * self.tries && self.recovered == self.tries
     }
 
     fn mark(&self) -> u32 {
-        3 * self.crossed + 2 * self.recovered + self.rises
+        3 * self.crossed + 3 * self.strolls + 2 * self.recovered + self.rises
     }
 }
 
@@ -85,7 +88,7 @@ fn share<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     done.into_iter().map(|(_, t)| t).collect()
 }
 
-/// Examine une créature : parcours, chocs, relevés.
+/// Examine une créature : parcours, chocs, promenades, relevés.
 ///
 /// # Errors
 /// Terrain refusé par la physique.
@@ -98,7 +101,7 @@ fn sit(plan: &Arc<CreaturePlan>, brains: &Brains, seeds: u64) -> Result<Report, 
     let time = (leg / 9.81).sqrt();
     let calm = 12.0 * time;
     let tries = TRIES as usize;
-    let all = share(3 * tries, |i| -> Result<Outcome, String> {
+    let all = share(4 * tries, |i| -> Result<Outcome, String> {
         let (test, k) = (i / tries, (i % tries) as u64);
         let ground = Ground::bumpy(seeds + i as u64, leg);
         let side = if k % 2 == 0 {
@@ -126,6 +129,18 @@ fn sit(plan: &Arc<CreaturePlan>, brains: &Brains, seeds: u64) -> Result<Report, 
                 };
                 Ok(yard.run(brains, &trial, nothing))
             }
+            2 => {
+                let mut yard = Yard::new(Arc::clone(plan), ground, 3.0 * COURSE)?;
+                let trial = Trial {
+                    seconds: 40.0 * time,
+                    pace: 0.7,
+                    turn: if k % 2 == 0 { 0.25 } else { -0.25 },
+                    rest: 0.3,
+                    distance: 0.0,
+                    ..Trial::course(plan, COURSE)
+                };
+                Ok(yard.run(brains, &trial, nothing))
+            }
             _ => {
                 let mut yard = Yard::new(Arc::clone(plan), ground, COURSE)?;
                 Ok(yard.rise(brains, tumble(seeds + i as u64), rise_time(plan), nothing))
@@ -133,7 +148,7 @@ fn sit(plan: &Arc<CreaturePlan>, brains: &Brains, seeds: u64) -> Result<Report, 
         }
     });
     let all = all.into_iter().collect::<Result<Vec<_>, _>>()?;
-    let [walks, shocks, rises] = [0, 1, 2].map(|t| &all[t * tries..(t + 1) * tries]);
+    let [walks, shocks, strolls, rises] = [0, 1, 2, 3].map(|t| &all[t * tries..(t + 1) * tries]);
     let count =
         |list: &[Outcome], ok: fn(&Outcome) -> bool| list.iter().filter(|o| ok(o)).count() as u32;
     let mean = |f: fn(&Outcome) -> f32| walks.iter().map(f).sum::<f32>() / tries as f32;
@@ -144,6 +159,7 @@ fn sit(plan: &Arc<CreaturePlan>, brains: &Brains, seeds: u64) -> Result<Report, 
         speed: mean(|o| o.distance / o.seconds.max(0.1)),
         steady: count(shocks, |o| !o.tumbled),
         recovered: count(shocks, |o| !o.fell),
+        strolls: count(strolls, |o| !o.fell),
         rises: count(rises, |o| !o.fell),
         brain_us: mean(|o| o.brain_us),
     })
@@ -178,7 +194,7 @@ fn style(
         next
     };
     let mut centre = base[tail..].to_vec();
-    let mut spread = vec![1.0_f32; ACTION_COUNT];
+    let mut spread = [1.0_f32; ACTION_COUNT];
     let mut rng = BrainRng::new(77);
     let mut stood = false;
     for round in 0..40u64 {
@@ -401,7 +417,8 @@ impl Board {
         let mut hopeless = false;
         while spent() < 0.9 * allowed && !stopped() {
             round += 1;
-            let steady = report.crossed == TRIES && 10 * report.steady >= 9 * TRIES;
+            let steady =
+                report.crossed.min(report.strolls) == TRIES && 10 * report.steady >= 9 * TRIES;
             let up = hopeless || 10 * report.rises >= 9 * TRIES;
             // Sans bien savoir se relever, elle ne doit jamais tomber : elle s'exerce encore.
             let sure = !hopeless && 10 * report.rises >= 9 * TRIES;

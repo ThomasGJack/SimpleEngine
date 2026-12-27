@@ -418,7 +418,7 @@ mod tests {
             let p = |i: u32| Vec3::from(skin.positions[i as usize]);
             let mut volume = 0.0;
             let mut edges = std::collections::HashMap::new();
-            for t in skin.indices.chunks_exact(3) {
+            for t in skin.indices.as_chunks::<3>().0 {
                 volume += p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0;
                 for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
                     *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;

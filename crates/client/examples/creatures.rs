@@ -39,7 +39,7 @@ fn block(engine: &mut Engine, at: Vec3, turn: Quat, size: Vec3, tint: [f32; 4]) 
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let out = PathBuf::from(args.next().expect("dossier des images"));
+    let out = PathBuf::from(args.next().unwrap_or_else(|| "target/images".to_owned()));
     let seconds: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(10);
     let given: Vec<String> = args.collect();
     let texts: Vec<&str> = if given.is_empty() {

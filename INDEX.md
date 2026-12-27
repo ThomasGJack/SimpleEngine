@@ -27,6 +27,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
 | `rope` (paquet `se_rope`) | Cordes, câbles, chaînes, élastiques, tuyaux, poulies et ponts suspendus : tension, frottement, usure, rupture | 205 | Phase 205 |
+| `creature` (paquet `se_creature`) | Créatures nées d'une phrase ou d'un croquis, qui marchent par la physique et apprennent toutes seules | 177 | Phase 177 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
 | `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
@@ -406,6 +407,24 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `trials` | `crates/rope/src/trials.rs` | `Trial`, `catenary`, `pitch`, `capstan`, `rupture`, `four_strands` | Essais des lois exactes, lus par les tests et le tableau de fidélité |
 
 Composants : `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` (envoyé aux joueurs), `RopeState` (`crates/ecs/src/rope.rs`). Dessin : `crates/client/src/rope_view.rs`, modèles `crates/render/src/three/cordage.rs`. Tests : `crates/rope/tests/`, `crates/mcp/tests/rope_tools.rs`, `crates/server/tests/cordes_net.rs`. Vitesse : `cargo run --release -p se_rope --example banc_cordes`. Images et scène d'exemple (`demos/pont-suspendu`) : `cargo run -p client --example cordes`.
+
+### creature (`se_creature`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `describe`, `draw` | `crates/creature/src/describe.rs`, `draw.rs` | `describe`, `draw`, `Described` | Phase 177 : une phrase ou un croquis de profil devient un corps |
+| `plan` | `crates/creature/src/plan.rs` | `CreaturePlan`, `Leg`, `Bend`, `PLAN_VERSION`, `MAX_LEGS` | Le corps : mesures, masses, contrôle |
+| `rig` | `crates/creature/src/rig.rs` | `Rig`, `Felt`, `LegFelt` | Os et muscles dans Rapier, sensations |
+| `gait` | `crates/creature/src/gait.rs` | `Mind`, `Brains`, `Command`, `Stance`, `brain_spec`, `newborn`, `check_brain`, `BRAIN_RATE` | Démarche innée corrigée par un petit réseau commun à toutes les pattes, chute et relevé |
+| `pilot` | `crates/creature/src/pilot.rs` | (interne) | Fait réfléchir la créature entre deux sous-pas de la physique |
+| `train` | `crates/creature/src/train.rs` | `Ground`, `Trial`, `Outcome`, `Yard`, `tumble`, `rise_time` | Terrains bosselés et essais |
+| `school` | `crates/creature/src/school.rs` | `Lesson`, `Desk`, `Progress`, `Report`, `exam` | Leçon en arrière-plan et examen |
+| `lessons` | `crates/creature/src/lessons.rs` | `Lessons` | File des leçons d'une partie |
+| `system` | `crates/creature/src/system.rs` | `CreatureBody`, `CreatureWalk`, `CreatureLife`, `Creatures`, `install_creatures`, `register_creature_components`, `innate`, `untaught` | Composants et systèmes du jeu ; ce que chaque famille sait à la naissance (`crates/creature/brains/`) |
+| `script` | `crates/creature/src/script.rs` | `install_script_api`, `state_json`, `push` | Module Luau `creature` |
+| `skin` | `crates/creature/src/skin.rs` | `model`, `glb`, `bone_names` | Peau et squelette en `.glb` |
+
+La pose envoyée aux joueurs est `CreaturePose` (`crates/ecs/src/creature.rs`), relue par `crates/anim/src/eval.rs`. Outils MCP : `crates/mcp/src/creatures.rs`. Éditeur : `crates/editor/src/panels/creatures.rs`. Tests : `crates/mcp/tests/creature_tools.rs`, `crates/editor/tests/creatures.rs`, `crates/server/tests/decor_en_ligne.rs`. Entraîner et examiner un corps : `cargo run --release -p se_creature --example creature -- "un chien" 5`. Vitesse : `--example banc_creatures`. Images : `cargo run --release -p client --example creatures -- <dossier>`.
 
 ### destruction (`se_destruction`)
 

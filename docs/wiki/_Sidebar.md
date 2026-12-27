@@ -44,6 +44,7 @@
 - [Vaisseaux spatiaux](Vaisseaux-spatiaux)
 - [Personnages](Personnages-et-animation)
 - [PNJ et foules](PNJ-et-foules)
+- [Créatures](Creatures)
 - [Mini IA](Creer-sa-premiere-mini-IA)
 - [Systèmes de jeu](Systemes-de-jeu)
 - [Son et musique](Son-et-musique)

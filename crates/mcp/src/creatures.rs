@@ -65,7 +65,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "creature_train",
-            description: "Entraîne la créature `id` en arrière-plan sur des terrains bosselés avec des chocs, puis lui fait passer un examen (20 m de bosses, choc de côté, relevé, dix essais chacun). `minutes` au plus ; elle s'arrête dès que c'est acquis ; 0 : l'examen seul. Repart de ce qu'elle sait ; `from_scratch` : tout réapprendre. `stop` : arrêter en gardant le meilleur. Une leçon à la fois, les autres attendent. Suivre avec creature_state. L'enregistrement de la scène garde ses cerveaux.",
+            description: "Entraîne la créature `id` en arrière-plan sur des terrains bosselés avec des chocs, puis lui fait passer un examen (20 m de bosses, choc de côté, promenade avec arrêts et virages, relevé, dix essais chacun). `minutes` au plus ; elle s'arrête dès que c'est acquis ; 0 : l'examen seul. Repart de ce qu'elle sait ; `from_scratch` : tout réapprendre. `stop` : arrêter en gardant le meilleur. Une leçon à la fois, les autres attendent. Suivre avec creature_state. L'enregistrement de la scène garde ses cerveaux.",
             schema: object(
                 json!({
                     "id": id,
@@ -105,7 +105,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "creature_state",
-            description: "État d'une créature (`id`) ou de toutes : debout, tombée ou en train de se relever, vitesse, chemin, chutes, corps (pattes, masse, allure de voyage), leçon en cours et résultat de l'examen (`crossed` : parcours finis sur `tries`, `recovered` : debout après un choc, `rises` : relevés réussis), et ce qui l'empêche de vivre. Donne aussi le temps de cerveau du dernier tick. Lecture seule.",
+            description: "État d'une créature (`id`) ou de toutes : debout, tombée ou en train de se relever, vitesse, chemin, chutes, corps (pattes, masse, allure de voyage), leçon en cours et résultat de l'examen (`crossed` : parcours finis sur `tries`, `recovered` : debout après un choc, `strolls` : attentes et virages sans tomber, `rises` : relevés réussis), et ce qui l'empêche de vivre. Donne aussi le temps de cerveau du dernier tick. Lecture seule.",
             schema: object(json!({ "id": id }), &[]),
             permission: Permission::Read,
             hints: ToolHints::READ,

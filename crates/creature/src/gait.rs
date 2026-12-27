@@ -180,6 +180,8 @@ pub struct Mind {
     /// Redressement atteint, −1 sur le dos à 1 debout : monte moins vite que le corps, qui a le
     /// temps de se poser à chaque étape.
     raised: f32,
+    /// Consigne suivie : elle rejoint celle du jeu sans à-coup, comme un animal qui s'élance.
+    order: Command,
     /// Temps passé immobile sans être debout (temps propres).
     blocked: f32,
     /// Cycle de marche, 0 à 1.
@@ -356,6 +358,17 @@ impl Mind {
             felt.velocity.y,
         ) / pace;
         let spin = back * felt.spin * time;
+        let command = {
+            let step = dt / (3.0 * time);
+            let near = |from: f32, to: f32, most: f32| from + (to - from).clamp(-most, most);
+            let cruise = plan.cruise_speed() * step;
+            self.order = Command {
+                speed: near(self.order.speed, command.speed, cruise),
+                aside: near(self.order.aside, command.aside, cruise),
+                turn: near(self.order.turn, command.turn, 0.3 / time * step),
+            };
+            self.order
+        };
         let wanted = Vec2::new(command.speed, command.aside) / pace;
         let turn = command.turn * time;
         let count = plan.legs.len() as f32;
@@ -409,7 +422,7 @@ impl Mind {
         // Le style d'un relevé : la moyenne de ce que décident les pattes.
         let mut style = [0.0; 4];
         if rising {
-            for o in self.outputs.chunks_exact(ACTIONS.len()) {
+            for o in self.outputs.as_chunks::<{ ACTIONS.len() }>().0 {
                 for (s, x) in style.iter_mut().zip(&o[3..]) {
                     *s += x / count;
                 }
@@ -449,9 +462,7 @@ impl Mind {
             let glide = Vec3::new(command.aside, 0.0, -command.speed)
                 + Vec3::Y.cross(leg.foot.with_y(0.0)) * command.turn;
             let half = (glide * (0.5 * stance)).clamp_length_max(0.55 * length);
-            let (along, lift) = if rate == 0.0 {
-                (0.0, 0.0)
-            } else if rising {
+            let (along, lift) = if rate == 0.0 || rising {
                 (0.0, 0.0)
             } else if local < instinct.duty {
                 (1.0 - 2.0 * local / instinct.duty, 0.0)
