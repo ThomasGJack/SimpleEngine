@@ -1744,7 +1744,11 @@ impl Drop for Seat {
 /// Remplace l'adresse du serveur web par celle qu'il donne. La dernière de la liste est la
 /// sienne ; les autres viennent de la personne, qui peut les inventer.
 async fn forwarded(mut request: axum::extract::Request) -> axum::extract::Request {
-    let given = request.headers().get_all("x-forwarded-for").iter().next_back();
+    let given = request
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back();
     let ip = given
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
