@@ -267,6 +267,19 @@ pub fn compare_bands(
     design: &EngineSound,
     rpm: f32,
 ) -> Result<TimbreCheck, String> {
+    compare_played(real, rpm, |load| steady(design, rpm, load))
+}
+
+/// [`compare_bands`] pour n'importe quel calcul : `play` rend le son stable (48 kHz) du moteur au
+/// régime `rpm`, à la charge qu'on lui donne (0 à 1).
+///
+/// # Errors
+/// Aucun niveau.
+pub fn compare_played(
+    real: &[[f32; 2]],
+    rpm: f32,
+    play: impl Fn(f32) -> Vec<f32>,
+) -> Result<TimbreCheck, String> {
     if real.is_empty() {
         return Err("aucun niveau par tiers d'octave".to_owned());
     }
@@ -275,7 +288,7 @@ pub fn compare_bands(
     // La pédale est inconnue : celle qui ressemble le plus.
     let mut best: Option<TimbreCheck> = None;
     for load in [0.0, 0.15, 0.4, 0.7, 1.0] {
-        let made = third_octaves(&steady(design, rpm, load), RATE);
+        let made = third_octaves(&play(load), RATE);
         let whole = level(&made);
         let bands: Vec<[f32; 3]> = real
             .iter()
