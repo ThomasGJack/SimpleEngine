@@ -25,7 +25,9 @@ se_sky.workspace = true
 se_seasons.workspace = true
 se_heat.workspace = true
 se_electric.workspace = true
+se_creature.workspace = true
 se_rope.workspace = true
+se_machine.workspace = true
 se_grains.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
@@ -90,12 +92,19 @@ anyhow.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { workspace = true, features = ["android-native-activity"] }
 
+# Phase 214 : le jeu solo dans une page web, sans serveur. Ouvrir la carte graphique y est asynchrone.
+[target.'cfg(target_os = "wasi")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+
 [features]
 # Build de développement : le serveur MCP peut être démarré (`--mcp`). Le build de
 # distribution (sebuild) compile avec `--no-default-features` : `--mcp` y est refusé, et
 # `se_mcp` (avec ses outils, axum, rmcp, la génération…) n'est pas compilé du tout (phase 103).
 default = ["mcp"]
 mcp = ["dep:se_mcp", "dep:se_fidelity"]
+# Jeu dans une page web (`crates/page`) : WebGL2 en secours de WebGPU, pour les jeux 2D.
+page = ["wgpu/webgl"]
 # Steamworks (succès, Steam Cloud, overlay) ; nécessite steam_api64.dll à côté de l'exe.
 steam = ["se_platform/steam"]
 
@@ -131,6 +140,7 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+se_publish = { workspace = true, features = ["server"] }
 se_assetpipe.workspace = true
 mlua.workspace = true
 se_mcp.workspace = true

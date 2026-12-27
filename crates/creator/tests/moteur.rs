@@ -453,7 +453,9 @@ fn a_flood_is_refused_and_waits_for_the_next_launch() {
     ));
 }
 
-/// Le serveur du projet, à travers Internet : un rapport piégé arrive propre, puis s'efface.
+/// Le serveur du projet, à travers Internet : un rapport piégé part propre, arrive, puis s'efface.
+/// Sans le jeton de l'équipe, le serveur ne rend que l'empreinte et le nombre des plantages : le
+/// contenu reçu, lui, est vérifié octet par octet par les essais locaux.
 #[test]
 #[ignore = "envoie un rapport d'essai au vrai serveur, puis l'efface"]
 fn the_project_server_receives_a_clean_report_and_erases_it() {
@@ -463,6 +465,7 @@ fn the_project_server_receives_a_clean_report_and_erases_it() {
     let mut link = open(ENGINE_REPORTS_URL, &dir);
     link.answer(true, false).unwrap();
     write_report_to(&dir.join("crashes"), &report(&trapped(1), "Carte d'essai")).unwrap();
+    let shown = link.preview();
     drop(link);
     let mut link = open(ENGINE_REPORTS_URL, &dir);
     assert!(link.wait(LONG));
@@ -476,14 +479,17 @@ fn the_project_server_receives_a_clean_report_and_erases_it() {
         std::thread::sleep(Duration::from_millis(20));
         link.frame(0.016);
     }
-    let after = team.player_data(&player).unwrap().to_string();
+    let after = team.player_data(&player);
     let _ = std::fs::remove_dir_all(&dir);
 
     assert_eq!((sent.done, sent.last_error), (1, None));
-    let kept = kept.unwrap().to_string();
-    assert!(kept.contains("shot.rs"), "{kept}");
+    assert_eq!(shown.crashes.len(), 1);
+    let text = shown.crashes[0].to_string();
     for private in PRIVATE {
-        assert!(!kept.contains(private), "« {private} » gardé : {kept}");
+        assert!(!text.contains(private), "« {private} » envoyé : {text}");
     }
-    assert!(!after.contains("shot.rs"), "{after}");
+    let count = |data: &Value| data["crashes"].as_object().map(|c| c.len());
+    let (kept, after) = (kept.unwrap(), after.unwrap());
+    assert_eq!(count(&kept), Some(1), "{kept}");
+    assert_eq!(count(&after), Some(0), "{after}");
 }

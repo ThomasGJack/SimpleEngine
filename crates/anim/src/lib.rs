@@ -4,6 +4,8 @@
 //! - [`skeleton`] : squelettes et clips glTF (déplacés de `se_render`, ré-exportés là-bas).
 //! - [`pose`] : poses locales (TRS par nœud), mélanges, masques par os.
 //! - [`blend_tree`] : poids des blend trees 1D et 2D.
+//! - [`beast`] : allures des animaux (phase 199) : pas, trot, galop, saut, sabots plantés, tête et
+//!   queue vivantes, d'après leur seul déplacement ([`beast::BeastGait`]).
 //! - [`getup`] : se relever depuis le dos ou le ventre, sur le vrai sol (phase 127).
 //! - [`graph`] : machine à états `.seanimgraph` et composant [`AnimGraph`].
 //! - [`ik`] : IK analytique à deux os ; [`foot_ik`] : pieds sur le sol, bassin abaissé,
@@ -38,6 +40,7 @@ pub mod active_ragdoll;
 pub mod allure;
 pub mod anatomy;
 pub mod assets;
+pub mod beast;
 pub mod blend_tree;
 pub mod body;
 pub mod clip_store;
@@ -76,7 +79,8 @@ pub use anatomy::{BODY_MASS, BodyPart, JointRange, Segment};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
 pub use body::{
-    BONE_ALIASES, anatomy_report, body_report, check_bone, held_transforms, step_sockets,
+    BONE_ALIASES, anatomy_report, body_report, check_bone, cited_entity, held_transforms,
+    step_sockets,
 };
 pub use clip_store::{
     ClipKeys, ClipMemory, ClipUsage, DEFAULT_CLIP_BUDGET, clip_budget, clip_memory,

@@ -112,10 +112,10 @@ The goal of the current roadmap is realism within a beginner's reach: every syst
 | A. Measure and share the time budget | 2 | 2 | 0 |
 | B. Foundations of realism | 4 | 3 | 0 |
 | C. Materials, weather and cars | 4 | 6 | 0 |
-| D. Nature, gestures and machines | 1 | 0 | 14 |
+| D. Nature, gestures and machines | 6 | 0 | 9 |
 | E. A small AI that lightens the work | 0 | 0 | 1 |
-| Help for beginners | 1 | 3 | 3 |
-| Creating as a team | 4 | 0 | 1 |
+| Help for beginners | 3 | 2 | 2 |
+| Creating as a team | 5 | 0 | 0 |
 <!-- /avancement -->
 
 "In progress" includes work that is written but still needs a measurement or a trial. Each phase has a card with what is left to do on the [roadmap board](https://github.com/users/ThomasGJack/projects/2) (in French). Details are in [`ROADMAP.md`](ROADMAP.md) (in French), and new features in the [changelog](CHANGELOG.md).

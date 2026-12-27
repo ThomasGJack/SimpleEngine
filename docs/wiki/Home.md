@@ -38,6 +38,7 @@ Un mot t'échappe ? Le [glossaire](Glossaire) l'explique. Quelque chose bloque ?
 | peupler le monde | [Personnages](Personnages-et-animation), [PNJ et foules](PNJ-et-foules), [Mini IA](Creer-sa-premiere-mini-IA) |
 | ajouter un inventaire, des quêtes, une économie | [Systèmes de jeu](Systemes-de-jeu) |
 | soigner les menus, le son et les commandes | [Interface](Interface-en-jeu), [Son](Son-et-musique), [Commandes et manettes](Commandes-et-manettes) |
+| trouver ce qui ne va pas | [Tester son jeu](Tester-son-jeu) |
 | le rendre jouable par tous | [Accessibilité](Accessibilite) |
 | raconter ou filmer | [Cinématiques et replays](Cinematiques-et-replays) |
 | jouer avec un casque | [Réalité virtuelle](Realite-virtuelle) |

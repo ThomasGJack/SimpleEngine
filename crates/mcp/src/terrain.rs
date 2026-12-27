@@ -357,7 +357,7 @@ impl ToolContext<'_> {
         Ok(())
     }
 
-    fn terrain_create(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+    pub(crate) fn terrain_create(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let (rel, path) = self.terrain_path(args)?;
         let (recipe, notes, ignored) = match (args.get("recipe"), args.get("description")) {
             (Some(r), _) if !r.is_null() => {
@@ -506,7 +506,7 @@ impl ToolContext<'_> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn terrain_bake(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+    pub(crate) fn terrain_bake(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let (rel, path) = self.terrain_path(args)?;
         let terrain = self.load_terrain(&rel, &path)?;
         let stem = stem_of(&path).map_err(|e| e.to_string())?;

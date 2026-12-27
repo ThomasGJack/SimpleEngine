@@ -86,6 +86,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
+#[cfg(not(target_arch = "wasm32"))]
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{Window, WindowId};
 
@@ -1235,6 +1236,7 @@ impl NetSession {
         world.insert_resource(se_core::Tick(tick.max(0.0) as u64));
         world.insert_resource(se_core::FixedStep((1.0 / rate) as f32));
         world.insert_resource(crate::flag_view::DisplayClock(tick / rate));
+        world.insert_resource(se_ecs::ShownTick(tick));
         // La voiture conduite est montrée en avance sur les autres.
         let own = self
             .net
@@ -1295,6 +1297,7 @@ impl NetSession {
             self.engine
                 .world
                 .insert_resource(crate::space_view::ShownTick(tick));
+            crate::machine_view::turn_carried(&mut self.engine.world);
         }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
@@ -3533,7 +3536,16 @@ pub fn run_session(
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
+    #[cfg(not(target_arch = "wasm32"))]
     let played = event_loop.run_app_on_demand(&mut app);
+    // Une page qui joue en ligne est celle de `se_web`.
+    #[cfg(target_arch = "wasm32")]
+    let played: Result<()> = {
+        let _ = event_loop;
+        Err(anyhow::anyhow!(
+            "ce jeu se joue en ligne : il lui faut un serveur"
+        ))
+    };
     if let Some(window) = &app.window {
         // L'hôte transmet sa partie : quelques secondes, fenêtre déjà fermée.
         window.set_visible(false);

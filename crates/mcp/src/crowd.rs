@@ -17,7 +17,7 @@ use crate::{Permission, ToolContent, ToolDef, ToolHints};
 pub const TEST_MODEL: &str = "models/personnage_lod0.glb";
 
 /// Met dans le projet un modèle de foule fourni avec le moteur, et ses versions allégées.
-fn bring_model(assets: &std::path::Path, path: &str) -> Result<(), String> {
+pub(crate) fn bring_model(assets: &std::path::Path, path: &str) -> Result<(), String> {
     crate::dispatch::bring(assets, path)?;
     if path == TEST_MODEL {
         for lod in ["models/personnage_lod1.glb", "models/personnage_lod2.glb"] {

@@ -42,6 +42,8 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("AnimGraph", "blending"),
     ("AnimGraph", "state"),
     ("Emote", "time"),
+    // Phase 200 : chaque machine date la phrase à son arrivée.
+    ("LipSync", "time"),
     ("SpriteAnimation", "time"),
     // Pieds posés sur le sol : chaque machine les calcule pour l'image qu'elle montre.
     ("FootIk", "feet"),
@@ -74,11 +76,13 @@ pub fn is_snapshot_component(name: &str) -> bool {
 
 /// Composants qui citent une autre entité : leur JSON peut changer sans qu'ils soient écrits,
 /// quand l'entité citée reçoit ou perd son identifiant réseau.
-const LINKED: [&str; 5] = [
+const LINKED: [&str; 7] = [
     se_ecs::REACH,
     se_ecs::LOOK_AT,
     "LiquidTank",
     "Cable",
+    "MachinePart",
+    "MachineTurn",
     SEATED,
 ];
 

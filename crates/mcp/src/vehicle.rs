@@ -98,7 +98,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_mechanics",
-            description: "Montre et règle la mécanique visible de la voiture `id` : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages ; toute voiture en a une, rien à assembler. `view` suffit pour commencer : closed (rien), hood (capot ouvert), transparent, section (carters coupés du côté de l'œil), exploded (pièces écartées et nommées) ; une voiture sans conducteur tourne alors au banc et au ralenti. `gear` : -1 marche arrière, 0 point mort, 1 à 8 (passe en boîte manuelle). `slow_motion` : 0.001 à 1, vitesse de la mécanique à l'écran. `focus` : engine, gearbox, differential, exhaust, bearings ou all, groupe montré seul ; `exploded` : 0 à 1 ; `section`, `transparent`, `labels` (noms des pièces dans la langue du joueur), `flow` (trajet du couple en orange, temps de chaque cylindre en couleur), `bench` (moteur en marche sans conducteur, roues motrices dans le vide) : true ou false. Choisir : `cylinders` de 1 à 12 et `layout` en_ligne, v, a_plat ou electrique (own : celui de la voiture), l'image et le bruit changent, pas la puissance ; `gears` : démultiplications de la boîte, ex. [3.5, 2.0, 1.37, 1.0, 0.82]. Démonter : `remove` et `refit` (nom ou liste, refit \"all\" remonte tout), `replace` : {\"flywheel\": \"models/volant.glb\"}. Pannes : `faults` {\"dead_cylinders\": [3], \"belt\": true, \"timing\": true, \"mount\": true, \"gear\": 2}, qui changent l'image, le bruit et la conduite ; `repair: true` remet tout à neuf. Sans champ : lit l'état (cylindrée, ordre d'allumage, dents, vitesse de chaque arbre, santé, noms des pièces) ; `parts` : engine, gearbox, differential, exhaust, bearings ou all, donne en plus l'état et la vitesse de chaque pièce. Se placer ensuite avec screenshot (`eye`, `look_at`). Annulable.",
+            description: "Montre et règle la mécanique visible de la voiture `id` : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages ; toute voiture en a une, rien à assembler. `view` suffit pour commencer : closed (rien), hood (capot ouvert), transparent, section (carters coupés du côté de l'œil), exploded (pièces écartées et nommées) ; une voiture sans conducteur tourne alors au banc et au ralenti. `gear` : -1 marche arrière, 0 point mort, 1 à 8 (passe en boîte manuelle). `slow_motion` : 0.001 à 1, vitesse de la mécanique à l'écran. `focus` : engine, gearbox, differential, exhaust, bearings ou all, groupe montré seul ; `exploded` : 0 à 1 ; `section`, `transparent`, `labels` (noms des pièces dans la langue du joueur), `flow` (trajet du couple en orange, temps de chaque cylindre en couleur), `bench` (moteur en marche sans conducteur, roues motrices dans le vide) : true ou false. Choisir : `cylinders` de 1 à 16 (12 en ligne) et `layout` en_ligne, v, a_plat ou electrique (own : celui de la voiture), l'image et le bruit changent, pas la puissance ; `gears` : démultiplications de la boîte, ex. [3.5, 2.0, 1.37, 1.0, 0.82]. Démonter : `remove` et `refit` (nom ou liste, refit \"all\" remonte tout), `replace` : {\"flywheel\": \"models/volant.glb\"}. Pannes : `faults` {\"dead_cylinders\": [3], \"belt\": true, \"timing\": true, \"mount\": true, \"gear\": 2}, qui changent l'image, le bruit et la conduite ; `repair: true` remet tout à neuf. Sans champ : lit l'état (cylindrée, ordre d'allumage, dents, vitesse de chaque arbre, santé, noms des pièces) ; `parts` : engine, gearbox, differential, exhaust, bearings ou all, donne en plus l'état et la vitesse de chaque pièce. Se placer ensuite avec screenshot (`eye`, `look_at`). Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -113,7 +113,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                     "labels": { "type": "boolean" },
                     "flow": { "type": "boolean" },
                     "bench": { "type": "boolean" },
-                    "cylinders": { "type": "integer", "minimum": 0, "maximum": 12 },
+                    "cylinders": { "type": "integer", "minimum": 0, "maximum": 16 },
                     "layout": { "type": "string", "enum": ["own", "en_ligne", "v", "a_plat", "electrique"] },
                     "gears": { "type": "array", "items": { "type": "number" }, "minItems": 1, "maxItems": 8 },
                     "gearbox": { "type": "string", "enum": ["automatic", "manual"] },
@@ -293,7 +293,9 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::vehicle_damage::damage_tool_defs());
     defs.extend(crate::cabin::cabin_tool_defs());
     defs.extend(crate::engine_sound::engine_sound_tool_defs());
+    defs.extend(crate::engine_block::engine_block_tool_defs());
     defs.extend(crate::tyres::tyre_tool_defs());
+    defs.extend(crate::vehicle_compare::compare_tool_defs());
     defs
 }
 

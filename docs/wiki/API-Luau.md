@@ -14,12 +14,13 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [clothes](#clothes) : Vêtements taillés sur un personnage (4)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
-- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (10)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
+- [creature](#creature) : Créatures qui marchent : ordres, bousculades, état (3)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (26)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (28)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [soil](#soil) : Sable, neige et boue : sols, dunes, traces, force du sol, essais (6)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
@@ -66,7 +67,8 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
-- [animals](#animals) : Troupeaux et animaux sauvages (4)
+- [animals](#animals) : Troupeaux et animaux sauvages (6)
+- [face](#face) : Visages : émotions, paroles et muscles (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
 - [dungeon](#dungeon) : Donjons (3)
@@ -1038,6 +1040,17 @@ Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
 liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
 ```
 
+### liquid.sea
+
+`liquid.sea(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, depth: number?, wind: number?, toward: {number}?, fetch_km: number?, wind_hours: number?, swells: {{height: number, period: number, toward: {number}?}}?}): EntityId`
+
+Crée ou modifie une vraie mer, établie sous son vent (m/s) ; la hauteur des vagues ne se règle pas, le vent la donne.
+
+```lua
+local mer = liquid.sea({ wind = 9, toward = { 1, 0 } })
+liquid.sea({ id = mer, wind = 20 })
+```
+
 ### liquid.at
 
 `liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
@@ -1105,6 +1118,40 @@ function on_tick(self: EntityId, dt: number)
         log.info("force au sol", m.ground_force, "N")
     end
 end
+```
+
+## creature
+
+Créatures qui marchent : ordres, bousculades, état.
+
+### creature.walk
+
+`creature.walk(args: {entity: EntityId, speed: number?, aside: number?, turn: number?, goal: {number}?, follow: EntityId?, stop: number?}): boolean`
+
+Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.walk({ entity = id, goal = { 10, 0, -5 } }) end
+```
+
+### creature.push
+
+`creature.push(args: {entity: EntityId, velocity: {number}}): boolean`
+
+Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.push({ entity = id, velocity = { 0.8, 0, 0 } }) end
+```
+
+### creature.state
+
+`creature.state(entity: EntityId): {stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?}`
+
+État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.
+
+```lua
+for _, id in world.query("CreatureBody") do log.info(creature.state(id).stance) end
 ```
 
 ## gas
@@ -1601,7 +1648,7 @@ log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "bo
 
 `vehicle.show_mechanics(vehicle: EntityId, settings: {view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?})`
 
-Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
+Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 16) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
@@ -1624,6 +1671,30 @@ for _, piece in etat.parts or {} do
         log.info(piece.name, piece.state)
     end
 end
+```
+
+### vehicle.set_engine
+
+`vehicle.set_engine(vehicle: EntityId, settings: {describe: string?, block: string?, change: any?, power_kw: number?, celsius: number?})`
+
+Pose un moteur complet dans une voiture, un camion ou une moto : pièce 3D, puissance, poids et bruit. describe : une phrase, ex. « un V8 6,2 L avec double sortie sport » ; block : un moteur tout prêt (v8-sport, six-a-plat, moto-v2, camion-six…) ; change : pièce par pièce (cylinders, bank_angle, firing_order, supercharger, wear, exhaust = { muffler_l, outlets… }), la puissance est recalculée ; power_kw l'impose ; celsius : température, il chauffe en tournant.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.set_engine(auto, { describe = "un V8 6,2 L avec double sortie sport" })
+vehicle.set_engine(auto, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })
+```
+
+### vehicle.engine
+
+`vehicle.engine(vehicle: EntityId): {engine: string, power_kw: number, power_ch: number, power_rpm: number, torque_nm: number, torque_rpm: number, engine_mass: number, firing_order: {number}?, bank_angle: number?, celsius: number, settings: any, sound: {{rpm: number, firing_hz: number, heard_hz: number, level_db: number}}, note: string?}`
+
+Moteur d'un véhicule : nom, puissance, couple, poids, ordre d'allumage, température, réglages et pièces de l'échappement. Mesure aussi son bruit, ce qui prend quelques dizaines de millisecondes : à appeler une fois, pas à chaque tick.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+local moteur = vehicle.engine(auto)
+log.info(moteur.engine, moteur.power_ch, "ch")
 ```
 
 ### vehicle.wheels
@@ -5202,9 +5273,9 @@ animals.add({ species = "deer", count = 12 })
 
 ### animals.state
 
-`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
+`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
 
-État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
 
 ```lua
 animals.add({ species = "sheep", count = 20 })
@@ -5234,6 +5305,73 @@ Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
 for _, espece in animals.species().species do
     log.info(espece.name, espece.label)
 end
+```
+
+### animals.scene
+
+`animals.scene(args: {phrase: string, x: number?, y: number?, z: number?, hunted: boolean?, seed: number?}): {groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}}`
+
+Crée des animaux depuis une phrase : espèces, nombres, humeur (craintifs, apprivoisés), lieu (à l'orée du bois, au bord de l'eau), espèce inventée par sa taille, sa masse, ses pattes et sa couleur. Ex. « un troupeau de cerfs à l'orée du bois », « une nuée de 2000 étourneaux », « des gloutons rouges de 2 m et 300 kg à six pattes ». Un troupeau broute, écoute et s'enfuit sans autre réglage. Rend aussi les mesures. Arguments : phrase = les animaux voulus, en français ou en anglais ; x = centre X ; y = hauteur (défaut : le sol, le ciel ou l'eau selon l'espèce) ; z = centre Z ; hunted = un rapace ou un gros poisson attaque les nuées et les bancs (défaut non) ; seed = graine.
+
+```lua
+local scene = animals.scene({ phrase = "douze moutons au bord de l'eau" })
+log.info(scene.groups[1].label, scene.groups[1].count)
+```
+
+### animals.check
+
+`animals.check(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number}`
+
+Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiées : Froude du passage au trot et au galop, glissement des pieds posés ; pour une nuée, voisins suivis, distance au plus proche, vitesse, collisions. Prend une ou deux secondes. Arguments : entity = ID d'un groupe ou d'une nuée (défaut : tous).
+
+```lua
+local cerfs = animals.add({ species = "deer", count = 12 })
+local essai = animals.check({ entity = cerfs.entity })
+log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
+```
+
+## face
+
+Visages : émotions, paroles et muscles.
+
+### face.say
+
+`face.say(id: EntityId, text: string, emotion: string?, lang: string?): number`
+
+Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+
+```lua
+local seconds = face.say(self, "Je n'aurais jamais dû partir.", "avec colère puis regrette")
+```
+
+### face.feel
+
+`face.feel(id: EntityId, emotions: string, seconds: number?)`
+
+Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+
+```lua
+face.feel(self, "surprise puis joie", 5)
+```
+
+### face.calm
+
+`face.calm(id: EntityId)`
+
+Laisse retomber toutes les émotions d'un personnage.
+
+```lua
+face.calm(self)
+```
+
+### face.set
+
+`face.set(id: EntityId, muscles: {[string]: number})`
+
+Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+
+```lua
+face.set(self, { sourire_g = 0.6 })
 ```
 
 ## mmo
@@ -5574,9 +5712,9 @@ log.info(demande.prompt)
 
 ### npc.say
 
-`npc.say(args: {npc: EntityId, text: string}): {npc: EntityId, said: string}`
+`npc.say(args: {npc: EntityId, text: string, emotion: string?}): {npc: EntityId, said: string, seconds: number?}`
 
-Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique.
+Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
 
 ```lua
 npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })

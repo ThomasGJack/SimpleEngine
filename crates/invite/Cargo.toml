@@ -29,14 +29,17 @@ curve25519-dalek = { version = "5", default-features = false, features = ["zeroi
 sha2.workspace = true
 subtle.workspace = true
 qrcodegen = "1.8"
-# WebSocket chiffré quand un réseau bloque l'UDP : mêmes briques que `ureq` et le navigateur.
-tungstenite = { version = "0.26", default-features = false, features = ["handshake"], optional = true }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
-webpki-roots = { version = "1", optional = true }
 zstd = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"], optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"], optional = true }
+
+# WebSocket chiffré quand un réseau bloque l'UDP : mêmes briques que `ureq` et le navigateur.
+# Une page n'ouvre pas de connexion de ce genre (phase 214).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
+webpki-roots = { version = "1", optional = true }
 
 [lints]
 workspace = true

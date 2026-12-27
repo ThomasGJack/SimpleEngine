@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::TeamError;
 use crate::config::TeamConfig;
-use crate::repo::object_path;
+use crate::repo::{TrialSource, object_path};
 use crate::roles::Permission;
 use crate::share::{Files, engine_series};
 use crate::team::{Caller, Team};
@@ -30,6 +30,10 @@ const LOG_LINES: usize = 400;
 const KEEP_OVER: usize = 5;
 /// Taille d'un projet copié pour un essai.
 const MAX_COPY: u64 = 20 << 30;
+/// Minutes sans joueur avant l'arrêt du jeu d'une démo : il repart au prochain clic.
+const DEMO_IDLE: u64 = 15;
+/// Secondes avant de relancer le jeu d'une démo qui vient de tomber.
+const DEMO_REST: u64 = 20;
 
 type Res<T> = Result<T, TeamError>;
 
@@ -100,6 +104,8 @@ const PROBE_LINES: [&str; 2] = ["refus du client ", "- connexion sans handshake 
 
 struct Trial {
     project: String,
+    /// Démo dont c'est le jeu ; ses joueurs entrent par la page, sans mot de passe.
+    demo: Option<u64>,
     version: u64,
     label: Option<String>,
     by: String,
@@ -121,8 +127,18 @@ struct Trial {
     /// Lignes que notre propre essai d'entrée va laisser dans le journal.
     probing: [bool; 2],
     commands: Option<Box<dyn Write + Send>>,
+    /// Quand il s'est arrêté.
+    ended: u64,
     /// La fin est écrite dans le journal du projet.
     noted: bool,
+}
+
+/// Ce qui change d'un serveur de test à l'autre.
+struct Launch {
+    demo: Option<u64>,
+    by: String,
+    ai: bool,
+    limits: TestLimits,
 }
 
 impl Trial {
@@ -177,6 +193,19 @@ struct Setup {
     program: PathBuf,
 }
 
+impl Setup {
+    fn check(&self) -> Res<()> {
+        if self.socket.is_none() && !self.program.is_file() {
+            return invalid(format!(
+                "serveur de jeu « {} » introuvable : réinstaller le serveur d'équipe avec la \
+                 commande d'installation",
+                self.program.display()
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 struct Board {
     next: u64,
@@ -227,6 +256,44 @@ impl Trials {
         for t in self.board().all.values_mut().filter(|t| t.project == id) {
             t.stop("projet supprimé".to_owned());
         }
+    }
+
+    /// Arrête le jeu d'une démo.
+    pub(crate) fn close_demo(&self, project: &str, demo: u64, why: &str) {
+        for t in self.board().all.values_mut() {
+            if t.project == project && t.demo == Some(demo) {
+                t.stop(why.to_owned());
+            }
+        }
+    }
+
+    /// Arrête les jeux des démos, d'un projet ou de tous.
+    pub(crate) fn close_demos(&self, project: Option<&str>) {
+        for t in self.board().all.values_mut() {
+            if t.demo.is_some() && project.is_none_or(|p| p == t.project) {
+                t.stop("sauvegarde restaurée".to_owned());
+            }
+        }
+    }
+
+    /// Port du jeu d'une démo, si on peut y entrer.
+    pub(crate) fn demo_port(&self, project: &str, demo: u64) -> Option<u16> {
+        self.board()
+            .all
+            .values()
+            .find(|t| t.project == project && t.demo == Some(demo) && t.phase == Phase::Open)
+            .map(|t| t.port)
+    }
+
+    /// Serveur d'une démo, vu par l'équipe ; `null` s'il ne tourne pas.
+    pub(crate) fn of_demo(&self, project: &str, demo: u64) -> Value {
+        let board = self.board();
+        let mine = |t: &&Trial| t.project == project && t.demo == Some(demo);
+        let live = board.all.values().filter(mine);
+        live.filter(|t| t.phase != Phase::Over)
+            .map(|t| json!({ "phase": t.phase, "players": t.players, "places": t.limits.players }))
+            .next()
+            .unwrap_or_default()
     }
 
     fn with(&self, id: u64, f: impl FnOnce(&mut Trial)) {
@@ -350,15 +417,17 @@ pub fn serve_trial() {
 
 /// Serveur en ligne d'un projet, d'après son `.seproj`.
 #[derive(Deserialize)]
-struct Seproj {
+pub(crate) struct Seproj {
     #[serde(default = "assets")]
-    assets: String,
-    multiplayer: Option<Online>,
+    pub assets: String,
+    #[serde(default)]
+    pub start_scene: String,
+    pub multiplayer: Option<Online>,
 }
 
 #[derive(Deserialize)]
-struct Online {
-    server: String,
+pub(crate) struct Online {
+    pub server: String,
 }
 
 fn assets() -> String {
@@ -411,6 +480,24 @@ impl Team {
     pub fn start_trial(&self, who: &Caller, id: &str, version: Option<u64>) -> Res<u64> {
         self.require(who, id, Permission::TestServer)?;
         let source = self.trial_source(id, version)?;
+        let what = source.what();
+        let launch = Launch {
+            demo: None,
+            by: self.name_of(who),
+            ai: who.ai,
+            limits: self.test_limits(id),
+        };
+        let n = self.launch(id, source, launch)?;
+        self.note(
+            Some(who),
+            Some(id),
+            format!("serveur de test {n} lancé, {what}"),
+        );
+        Ok(n)
+    }
+
+    /// Le serveur d'équipe sait-il lancer cette version ?
+    pub(crate) fn check_trial_engine(&self, source: &TrialSource) -> Res<()> {
         let mine = env!("CARGO_PKG_VERSION");
         if !source.engine.is_empty() && engine_series(&source.engine) != engine_series(mine) {
             return invalid(format!(
@@ -419,6 +506,66 @@ impl Team {
                 source.engine
             ));
         }
+        Ok(())
+    }
+
+    /// Le projet a-t-il le droit d'avoir des serveurs, et la machine de quoi en lancer ?
+    pub(crate) fn check_demo_servers(&self, id: &str) -> Res<()> {
+        if self.test_limits(id).servers == 0 {
+            return invalid(
+                "ce projet n'a droit à aucun serveur de test, et une démo en a besoin : un \
+                 administrateur change ses limites dans la page « Serveurs de test »",
+            );
+        }
+        self.trials.board().setup.check()
+    }
+
+    /// Lance le jeu d'une démo s'il ne tourne pas ; rend où il en est.
+    pub(crate) fn run_demo(&self, id: &str, demo: u64, title: &str, game: u64) -> Res<Value> {
+        // Dix testeurs qui cliquent ensemble ne lancent qu'un serveur.
+        let _one = self
+            .demo_start
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let now = self.now();
+        let last = {
+            let board = self.trials.board();
+            let mine = |t: &&Trial| t.project == id && t.demo == Some(demo);
+            board
+                .all
+                .values()
+                .rfind(mine)
+                .map(|t| (t.phase, t.ended, t.players >= t.limits.players))
+        };
+        match last {
+            Some((Phase::Open, _, true)) => return Ok(json!({ "phase": "full" })),
+            Some((phase @ (Phase::Open | Phase::Starting), ..)) => {
+                return Ok(json!({ "phase": phase }));
+            }
+            Some((Phase::Over, ended, _)) if ended + DEMO_REST > now => {
+                return Ok(json!({ "phase": "down", "seconds": ended + DEMO_REST - now }));
+            }
+            Some((Phase::Stopping, ..)) => return Ok(json!({ "phase": "starting" })),
+            _ => {}
+        }
+        self.check_demo_servers(id)?;
+        let source = self.trial_source(id, Some(game))?;
+        let limits = self.test_limits(id);
+        let launch = Launch {
+            demo: Some(demo),
+            by: format!("Démo « {title} »"),
+            ai: false,
+            limits: TestLimits {
+                idle_minutes: limits.idle_minutes.min(DEMO_IDLE),
+                ..limits
+            },
+        };
+        self.launch(id, source, launch)?;
+        Ok(json!({ "phase": "starting" }))
+    }
+
+    fn launch(&self, id: &str, source: TrialSource, launch: Launch) -> Res<u64> {
+        self.check_trial_engine(&source)?;
         let config = self.online_config(&source.files)?;
         let size: u64 = source.files.values().map(|f| f.size).sum();
         if size > MAX_COPY {
@@ -428,22 +575,21 @@ impl Team {
                 MAX_COPY >> 30
             ));
         }
-        let limits = self.test_limits(id);
-        let by = self.name_of(who);
+        let limits = launch.limits;
         let now = self.now();
-        let password = crate::secret::random_code(2)?;
+        let password = if launch.demo.is_some() {
+            String::new()
+        } else {
+            crate::secret::random_code(2)?
+        };
         let mut board = self.trials.board();
         let board = &mut *board;
-        if board.setup.socket.is_none() && !board.setup.program.is_file() {
-            return invalid(format!(
-                "serveur de jeu « {} » introuvable : réinstaller le serveur d'équipe avec la \
-                 commande d'installation",
-                board.setup.program.display()
-            ));
-        }
+        board.setup.check()?;
         let busy = |t: &&Trial| t.phase != Phase::Over;
-        let mine = board.all.values().filter(|t| t.project == id).filter(busy);
-        if mine.count() >= limits.servers {
+        // Les démos ont leur propre limite, le nombre de démos ouvertes.
+        let test = |t: &&Trial| t.project == id && t.demo.is_none();
+        let mine = board.all.values().filter(test).filter(busy);
+        if launch.demo.is_none() && mine.count() >= limits.servers {
             return Err(TeamError::Conflict(format!(
                 "limite atteinte : {} serveur(s) de test à la fois pour ce projet ; en arrêter un \
                  d'abord",
@@ -451,8 +597,13 @@ impl Team {
             )));
         }
         let taken: Vec<u16> = board.all.values().filter(busy).map(|t| t.port).collect();
-        let free =
-            |p: &&u16| !taken.contains(p) && std::net::UdpSocket::bind(("0.0.0.0", **p)).is_ok();
+        // Une démo parle aussi en TCP, sur le même numéro.
+        let tcp = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).is_ok();
+        let free = |p: &&u16| {
+            !taken.contains(p)
+                && std::net::UdpSocket::bind(("0.0.0.0", **p)).is_ok()
+                && (launch.demo.is_none() || tcp(**p))
+        };
         let Some(port) = board.setup.ports.iter().find(free).copied() else {
             return Err(TeamError::Conflict(format!(
                 "les {} ports des serveurs de test sont tous pris : en arrêter un, ou élargir \
@@ -470,6 +621,7 @@ impl Team {
         let order = Order {
             port,
             password: password.clone(),
+            web: launch.demo.is_some(),
             players: limits.players,
             memory_mb: limits.memory_mb,
             config,
@@ -481,15 +633,15 @@ impl Team {
             .name("se-suivi-essai".into())
             .spawn(move || trials.drive(n, &order, &sources))
             .map_err(|e| TeamError::Network(e.to_string()))?;
-        let what = source.what();
         board.all.insert(
             n,
             Trial {
                 project: id.to_owned(),
+                demo: launch.demo,
                 version: source.version,
                 label: source.label,
-                by,
-                ai: who.ai,
+                by: launch.by,
+                ai: launch.ai,
                 port,
                 password,
                 limits,
@@ -504,13 +656,9 @@ impl Team {
                 log: VecDeque::new(),
                 probing: [false; 2],
                 commands: None,
+                ended: 0,
                 noted: false,
             },
-        );
-        self.note(
-            Some(who),
-            Some(id),
-            format!("serveur de test {n} lancé, {what}"),
         );
         Ok(n)
     }
@@ -576,6 +724,7 @@ impl Team {
                 }
                 if t.phase == Phase::Over && !t.noted {
                     t.noted = true;
+                    t.ended = now;
                     ended.push((*n, t.project.clone(), t.why.clone()));
                 }
             }
@@ -605,8 +754,8 @@ impl Team {
             .map_or_else(TestLimits::default, |p| p.tests)
     }
 
-    /// `.seserver` du jeu, relatif au projet.
-    fn online_config(&self, files: &Files) -> Res<String> {
+    /// `.seproj` d'une version : son nom et son contenu.
+    pub(crate) fn seproj(&self, files: &Files) -> Res<(String, Seproj)> {
         let (path, f) = files
             .iter()
             .find(|(p, _)| p.ends_with(".seproj") && !p.contains('/'))
@@ -619,8 +768,14 @@ impl Team {
             })?;
         let object = object_path(&self.root, &f.hash);
         let text = std::fs::read_to_string(&object).map_err(|e| TeamError::file(&object, e))?;
-        let project: Seproj = toml::from_str(&text)
+        let project = toml::from_str(&text)
             .map_err(|e| TeamError::Invalid(format!("« {path} » illisible : {e}")))?;
+        Ok((path.clone(), project))
+    }
+
+    /// `.seserver` du jeu, relatif au projet.
+    pub(crate) fn online_config(&self, files: &Files) -> Res<String> {
+        let (_, project) = self.seproj(files)?;
         let Some(online) = project.multiplayer else {
             return invalid(
                 "ce jeu se joue seul, il n'a pas de serveur à lancer ; dans l'éditeur, « Rendre \
@@ -667,7 +822,7 @@ fn shown(n: u64, t: &Trial, setup: &Setup) -> Value {
         _ => setup.host.clone(),
     };
     json!({
-        "id": n, "version": t.version, "label": t.label, "by": t.by, "ai": t.ai,
+        "id": n, "demo": t.demo, "version": t.version, "label": t.label, "by": t.by, "ai": t.ai,
         "phase": t.phase, "why": t.why, "started": t.started,
         "opened_in": t.opened_in, "players": t.players, "places": t.limits.players,
         "memory_mb": t.memory_mb, "memory_limit_mb": t.limits.memory_mb,

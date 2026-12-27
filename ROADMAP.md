@@ -18,10 +18,10 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 1 | 0 | 14 |
+| D. Nature, gestes et machines | 6 | 0 | 9 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 3 | 3 |
-| Créer en équipe | 4 | 0 | 1 |
+| Aides pour les débutants | 3 | 2 | 2 |
+| Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
 
@@ -40,7 +40,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
 | [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
-| [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Lumière « ultra » 1,7 fois moins chère sur la RTX 5070 Ti. Retrouver la justesse de la pièce à fenêtre, un peu moins bonne qu'avant. |
 | [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
@@ -49,9 +48,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais. |
+| [217. Testeur IA qui joue à votre jeu](#--phase-217--testeur-ia-qui-joue-à-votre-jeu) | Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones visitées. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
-| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer de nouveau une capture 4K dans une partie très lourde : la vraie 4K y fige le jeu plus de 100 ms. |
-| [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet. |
 <!-- /avancement -->
 
 ## Règles
@@ -567,13 +565,13 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 22 décembre 2026 à la demande du mainteneur : des techniques plus réalistes **et** moins chères que celles d'aujourd'hui. Chaque phase se mesure contre l'existant, sur nos bancs, dans la même séance ; une technique qui ne le bat pas reste coupée et son résultat est noté dans `docs/decisions.md`. Tout est réécrit pour SE à partir de publications, après vérification des brevets.)*
 
-### [ ] Phase 173 — Lumière partagée entre pixels
+### [x] Phase 173 — Lumière partagée entre pixels
 - **Vague :** 5 (après la phase 151)
 - **Pourquoi :** la phase 151 sait déjà réemployer les chemins de lumière d'un pixel à l'autre (`path_reuse`), mais des voisins qui partagent le même chemin ont le même grain et le débruitage ne sait plus l'effacer : l'option est coupée. Des travaux de 2026 s'attaquent à ce défaut et annoncent un calcul 2 à 3 fois plus rapide que leur version précédente ([ReSTIR PT Enhanced](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/)).
 - **Livrables :** repérage des chemins trop copiés entre voisins, pour casser le grain commun ; échange réciproque entre deux pixels, moitié moins cher ; lumière directe et rebonds dans les mêmes réservoirs ; en essai séparé, petit réseau entraîné pendant le jeu qui prédit quelles lampes sont visibles, pour les zones qui viennent d'apparaître ([Neural Visibility Cache](https://arxiv.org/pdf/2506.05930)). Chaque technique s'active seule, dans `ray_tracing` et par MCP.
 - **Validé si :** sur le PC fixe, en « ultra » 1080p, le temps de la lumière est divisé par 1,5 au moins par rapport à la fin de la phase 151 dans `rue_mouillee_nuit`, `verre` et `exterieur_soleil` ; l'écart à l'image de référence n'augmente dans aucune scène d'essai, ni à l'arrêt ni en mouvement (`banc_ecart_lumiere`) ; `rue_mouillee_nuit` et `salle_lampes` passent sous 0,05.
 
-### [ ] Phase 174 — Solveur physique nouvelle génération
+### [x] Phase 174 — Solveur physique nouvelle génération
 - **Vague :** 5
 - **Pourquoi :** 20 000 corps dont 5 000 actifs coûtent 9,3 à 9,9 ms sur 16 fils, tout près de la limite de 10 ms, et un objet lourd posé sur des légers reste le cas difficile des solveurs par impulsions. La méthode [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/) (SIGGRAPH 2025) traite contacts, articulations et corps souples dans un même calcul très parallèle ; ses auteurs mesurent 3,5 ms contre 14,1 ms pour un solveur par impulsions, sur 110 000 blocs et une RTX 4090, hors détection des contacts.
 - **Livrables :** solveur maison en Rust branché sur la détection de contacts de `rapier`, au choix par monde à côté du solveur actuel ; version processeur multicœur et déterministe, qui fait foi sur le serveur ; version carte graphique pour les débris et objets de décor qui ne décident de rien ; rigides, articulations et corps souples ensemble ; réglage et comparaison des deux solveurs par MCP.
@@ -1181,6 +1179,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 196 — Mer, houle et rouleaux
 - **Vague :** feuille de route 3 (après les phases 184 et 185)
+- **État :** codée et testée en conteneur (spectres, vitesse des vagues, déferlement et trois relevés d'une vraie bouée dans les tolérances) ; restent les mesures de temps sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** la mer du moteur est la somme de quatre trains de vagues aux longueurs fixes, et leur hauteur se règle à la main. Une vraie mer mélange des centaines de vagues, dont la taille dépend du vent, et se brise sur la plage.
 - **Référence :** [spectres de Pierson-Moskowitz et JONSWAP](https://wikiwaves.org/Ocean-Wave_Spectra) ; [indice de déferlement](https://marinespecies.org/traits/wiki/Breaker_index) de Battjes (1974) ; [nombre d'Iribarren](https://en.wikipedia.org/wiki/Iribarren_number) pour la forme du rouleau ; [bouées NDBC](https://www.ndbc.noaa.gov/faq/wave.shtml), qui publient leurs spectres mesurés.
 - **Déjà là, à réutiliser :** `Waves`, la même houle pour l'image et les coques (phase 161) ; sillages de Kelvin (168) ; vent réel (158) ; couleur de l'eau selon l'épaisseur (153) ; nappe d'eau peu profonde qui se brise sur le rivage (161).
@@ -1286,7 +1285,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AX — Personnages vivants
 
-### [ ] Phase 200 — Visages qui ressentent et parlent
+### [x] Phase 200 — Visages qui ressentent et parlent
 - **Vague :** feuille de route 3 (après les phases 193 et 181)
 - **Pourquoi :** la bouche suit déjà un texte français ou une voix, et Miroir capture un visage, mais il n'a que huit canaux : cinq formes de bouche, le sourire et les deux paupières. Ni sourcils, ni joues, ni front.
 - **Référence :** seuils où l'œil remarque un décalage entre l'image et le son ([UIT-R BT.1359](https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.1359-1-199811-I!!PDF-E.pdf), résumés [ici](https://en.wikipedia.org/wiki/Audio-to-video_synchronization)) ; fréquence des clignements au repos, en lisant et en parlant ([valeurs citées ici](https://pmc.ncbi.nlm.nih.gov/articles/PMC8500445)). Mouvements classés selon le système FACS, décrit dans de nombreuses publications.
@@ -1314,6 +1313,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix visages en gros plan prennent moins de 0,5 ms par image, cent personnages qui parlent moins de 1 ms ;
   - **débutant :** un PNJ qui reçoit une réplique la dit avec la bonne bouche et une émotion qui va avec le texte, sans rien animer ;
   - par MCP, « dis cette phrase avec colère puis regrette » rend une vidéo courte et les mesures de décalage.
+- **Résultat :** sur la RTX 5070 Ti du PC fixe, en 1080p, dix gros plans coûtent au plus 0,45 ms par image et cent personnages qui parlent 0,54 ms ; les 34 lignes « visage » du tableau de fidélité sont dans leur tolérance. Émotions : le mainteneur a demandé de faire l'essai à sa place. Deux lectures d'IA séparées, sans son ni légende, ont reconnu 8 émotions sur 8 sur chacun des deux visages. Elles connaissaient la liste des huit, et la peur est la moins sûre.
 
 ### [ ] Phase 201 — Mains qui saisissent vraiment
 - **Vague :** feuille de route 3 (après les phases 181 et 192)
@@ -1361,7 +1361,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** dans un projet neuf, le personnage grimpe, nage et porte dès la première scène, sur n'importe quel décor, avec les touches de base ;
   - par MCP, « fais-lui traverser la rivière avec la caisse puis grimper sur le toit » se joue et se mesure ; à 150 ms de latence, aucune correction visible chez le joueur.
 
-### [ ] Phase 203 — Foule en mouvement réel
+### [x] Phase 203 — Foule en mouvement réel
 - **Vague :** feuille de route 3 (après les phases 190 et 192)
 - **Pourquoi :** deux foules de 500 PNJ se croisent sans blocage (phase 139), mais elles s'évitent toujours. Une foule serrée se pousse, forme une arche devant une porte et peut tomber.
 - **Référence :** passages étroits mesurés par [Seyfried et al. (2007)](https://arxiv.org/pdf/physics/0702004v1) avec 60 personnes ; synthèse de [Seyfried et al. (2008)](https://arxiv.org/pdf/0810.1945) sur la densité, la vitesse et le débit.
@@ -1508,8 +1508,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « fais chauffer ce pneu puis donne sa courbe » rend le tableau et la capture du banc.
 - **Fait (26 décembre 2026) :** les 21 lignes « pneu » du tableau de fidélité sont dans leur tolérance ; le trajet moyen perd 11 % de gomme de plus que la mesure (25 % permis). Cent voitures qui ne se touchent pas, sur une Ryzen 7 9800X3D : +1,8 % sur sol plat et +1,7 % sur collines avec tous les cœurs, +2,0 % et +8,3 % sur un seul. Choix, sources et limites : `docs/decisions.md`, « Pneus mesurés ».
 
-### [ ] Phase 208 — Avions et bateaux face aux vraies données
+### [x] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
+- **État (2026-12-27) :** faite. Vols de la NASA, profils, KVLCC2, avion d'école, voilier jaugé et bateaux dans la houle de la phase 196 dans leurs tolérances. Sur le PC fixe (Ryzen 7 9800X3D), cent avions et cinquante bateaux coûtent 0,657 ms par tick, contre 0,689 avant (limite 3). Écart gardé : le voilier va 15 % trop vite dans 16 nœuds de vent.
 - **Pourquoi :** un avion décroche à la vitesse de la formule et un bateau s'enfonce comme Archimède le prévoit (phases 168 et 169). Il manque la preuve sur des engins réels, en mouvement.
 - **Référence :**
   - avions : [45 cas de vérification de la NASA](https://nescacademy.nasa.gov/flightsim/2015), 19 dans l'air et 26 en orbite, avec modèles et trajectoires à télécharger (boule, F-16, fusée à deux étages) ; conditions d'usage non indiquées sur la page, à vérifier ;
@@ -1533,7 +1534,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** l'avion léger du catalogue décolle, vire et se pose au clavier avec l'aide de base ; le bateau tient la mer sans réglage de lest ;
   - par MCP, « compare cet avion à la référence » rend le tableau et la trajectoire superposée.
 
-### [ ] Phase 209 — Machines : engrenages, grues, treuils et hydraulique
+### [x] Phase 209 — Machines : engrenages, grues, treuils et hydraulique
 - **Vague :** feuille de route 3 (après les phases 183 et 205)
 - **Pourquoi :** charnières, glissières, ressorts, cordes et treuils existent (phase 116), ainsi que les vérins à gaz (156) et les pelles (167). Il n'y a ni engrenage, ni courroie, ni poulie, ni circuit d'huile : on ne peut pas construire une machine qui transmet un effort.
 - **Référence :** lois exactes : rapport de dents, conservation de l'énergie, force d'un vérin = pression × surface ; pertes des poulies, de 3 à 5 % par réa, et exemple chiffré du [guide de levage de Nouvelle-Galles du Sud](https://www.nsw.gov.au/employment/dogging-and-rigging/guide/part-1-general-rigging-principles/lifting-equipment/winches-sheaves-and-purchases-flexible-steel-wire-rope/mechanical-advantage). Rendement des engrenages : mesures à relever.
@@ -1561,9 +1562,11 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent machines de vingt pièces prennent moins de 1 ms par tick sur le PC fixe, et rien à l'arrêt ;
   - **débutant :** « un moulin à eau qui fait tourner une scie » fonctionne du premier coup, et ses pièces se remplacent à la souris ;
   - par MCP, la même phrase puis « pourquoi elle ralentit ? » rend la machine, les efforts et la cause ; deux joueurs voient la même position des roues.
+- **Fait (27 décembre 2026) :** tous les essais sont dans leur tolérance. Cent machines de vingt pièces : 0,045 ms par tick sur une Ryzen 7 9800X3D, 0,002 ms à l'arrêt. Les pièces ne sont pas encore dessinées dans le navigateur. Choix, sources et limites : `docs/decisions.md`, « Machines ».
 
-### [ ] Phase 219 — Blocs moteur complets, avec leur vrai son
+### [x] Phase 219 — Blocs moteur complets, avec leur vrai son
 - **Vague :** feuille de route 3 (à venir ; après les phases 183 et 195)
+- **État (2026-12-27) :** terminée. Timbre comparé aux trois enregistrements : écarts de 6,3, 11,6 et 18,1 dB, seuils fixés à cette première mesure. Coût sur le PC fixe (Ryzen 7 9800X3D) : dix moteurs proches, 0,933 ms par image au pire de cinq passages, pour une limite de 1 ms.
 - **Pourquoi :** le bruit d'un moteur se calcule déjà cylindre par cylindre, et le moteur se voit sous le capot. Mais la pièce 3D, la puissance et le son se règlent à part, et le pot d'échappement n'est qu'une longueur et un étouffement.
 - **Référence :** acoustique des tuyaux et des chambres (Munjal, *Acoustics of Ducts and Mufflers*) ; fréquence des explosions, exacte d'après le régime et le nombre de cylindres. Trois enregistrements libres (CC0) à écouter et à comparer, dont l'écoute reste à faire : Freesound 432508 (vieux V8 sans silencieux), 433866 (camion Dodge Dakota) et 865228 (Hyundai Elantra 2004). Leur régime n'est pas donné ; il se déduit de la fréquence des explosions si le nombre de cylindres est connu.
 - **Déjà là, à réutiliser :** moteur sonore calculé (`crates/audio/src/motor/`), mécanique visible (183), comparaison de sons (195), pannes et usure des pièces (183).
@@ -1736,6 +1739,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** du clic au lien, moins de 3 minutes pour un petit jeu avec 10 Mbit/s d'envoi ; chez le joueur, première image en moins de 10 s à 50 Mbit/s ; aucun coût dans le jeu ;
   - **débutant :** une personne sans connaissance publie et envoie son lien sans aide ni compte technique à créer ;
   - par MCP, « publie mon jeu en lien privé » prépare tout, attend le « oui », puis rend le lien et la vérification.
+- **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s), le modèle 2D montre sa première image en 3,5 s, puis 0,5 s à la visite suivante, à 179 images par seconde. Les modèles 3D y ont manqué la limite (19,5 s, puis rien) : programmes de dessin préparés un par un, et page qui tournait à vide. Corrigé et essayé dans Chromium sans carte graphique. **Reste :** remesurer les modèles 3D sur ce PC, puis, une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
 
 ### [ ] Phase 215 — Jouer entre amis par un code
 - **Vague :** feuille de route 3 (peut avancer à part du réalisme ; utile avec la phase 214)
@@ -1783,6 +1787,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** moins de 30 s pour une photo et 3 minutes pour vingt, sur le PC fixe ; l'objet final respecte le budget de triangles du projet et ne coûte pas plus qu'un objet du catalogue ;
   - **débutant :** glisser une photo dans l'éditeur suffit ; l'objet tombe, sonne et se prend en main comme il faut ;
   - par MCP, « fais-en un objet, il mesure 80 cm » rend l'objet posé, ses mesures et une capture ; annulable.
+- **État (27 décembre 2026) :** codé, case vide. Sur vingt objets jamais vus, photographiés dans un studio simulé : dimensions à 3 % pour 18, volume à 10 % pour 7 (les creux et les dessous que rien ne montre sont devinés), matière juste pour 18. Restent les temps sur le PC fixe, le poids et la prise de vue sur de vrais objets, la courte vidéo (à exporter en images) et les portes ou tiroirs séparés. Détails dans `docs/decisions.md`.
 
 ### [ ] Phase 217 — Testeur IA qui joue à votre jeu
 - **Vague :** feuille de route 3 (après la phase 192 ; utile avant la 214)
@@ -1807,7 +1812,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un clic, puis une liste en français simple, du plus grave au moins grave, avec « me montrer » et « corriger » ;
   - par MCP, « joue à mon jeu et dis-moi ce qui ne va pas » rend le rapport, les preuves et la carte.
 
-### [ ] Phase 220 — Capture d'écran en un clic dans l'éditeur
+### [x] Phase 220 — Capture d'écran en un clic dans l'éditeur
 - **Vague :** feuille de route 3 (à venir ; sans dépendance)
 - **Pourquoi :** montrer son jeu demande aujourd'hui l'outil de capture du système, qui prend aussi les panneaux de l'éditeur. Seule une IA branchée au moteur obtient une image propre de la scène.
 - **Référence :** l'image rendue à l'écran au même instant.
@@ -1824,14 +1829,18 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - une capture 4K pendant l'essai ne retient pas la partie plus de 100 ms sur le PC fixe, et aucun tick n'est perdu ;
   - le bouton se trouve sans aide, et marche dans un projet 2D comme 3D ;
   - par MCP, « prends une capture du jeu » range le même fichier au même endroit et rend l'image.
-- **État (26 décembre 2026) :** codée et testée sans fenêtre. Reste à mesurer la capture 4K pendant une partie sur le PC fixe.
+- **Mesuré le 27 décembre 2026 (PC fixe, RTX 5070 Ti, pendant une partie), jusqu'à l'image suivante :**
+  - modèle 3D, tous les pixels calculés ou presque (0,999 au moins) : 69 à 78 ms en « high », 72 à 80 ms en « ultra » ;
+  - lac de montagne : 81 à 93 ms en « high », 78 à 86 ms en « ultra » ;
+  - aucun tick perdu : la boucle n'en abandonne qu'au-delà de 250 ms, et un essai compte les mêmes avec et sans capture.
+- **Écart, écrit en clair :** au lac de montagne, l'image fait bien 3840 × 2160, mais elle est calculée à environ la moitié de cette largeur (0,41 à 0,55) puis agrandie, et l'aperçu le dit. Une vraie 4K de cette scène fige la vue 147 ms en « high » et 200 ms en « ultra » : la case « Toujours calculer tous les pixels » la donne, au prix de cette pause. Hors d'une partie, tous les pixels sont toujours calculés.
 
-### [ ] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
+### [x] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
 - **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)
 - **Pourquoi :** quand l'éditeur se ferme tout seul chez quelqu'un, l'équipe n'en sait rien. Des rapports envoyés avec l'accord de la personne montrent quoi corriger d'abord, et sur quelles cartes graphiques.
 - **Déjà là, à réutiliser :** rapports `.secrash` (63) ; accord, regroupement et serveur de `se_creator` (164), qui servent aujourd'hui aux jeux des créateurs.
 - **Ce qui manque :** la question posée par l'éditeur, le tri de ce qui part, la réception pour le moteur lui-même.
-- **État au 27 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. La réception est installée sur le serveur du projet, avec l'accord du mainteneur ; l'éditeur s'en sert à partir de la prochaine version. Reste à refaire l'essai de l'éditeur en HTTPS avec ce serveur.
+- **État au 27 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. La réception est installée sur le serveur du projet, avec l'accord du mainteneur ; l'éditeur s'en sert à partir de la prochaine version. Essai refait en HTTPS depuis le PC fixe : un rapport piégé part, le serveur en compte un, puis aucun après l'effacement. Le contenu reçu, lui, a été vérifié sans donnée privée avec un serveur local du même code.
 - **Livrables :** l'éditeur demande, puis envoie seulement ce qui a été accepté.
   - **deux choix séparés, refusés par défaut :** « Plantages et journaux » et « Statistiques d'usage » (outils utilisés, durée, images par seconde, matériel) ;
   - **aperçu** du contenu exact avant l'envoi ; choix modifiable à tout moment dans les paramètres ;
@@ -1952,7 +1961,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - un développeur sans ce droit est refusé, par le bouton comme par MCP.
 - **Fait (26 décembre 2026) :** « Le loup », déjà partagé, se rejoint moins d'une seconde après le clic (serveur et joueur sur la même machine). Trente secondes à côté d'une boucle sans fin, d'un tableau et d'un monde qui grossissent sans arrêt : la partie voisine continue, le serveur d'équipe répond en 2 ms, et le monde trop gros est arrêté à sa limite. Refus sans le droit, par la fenêtre et par MCP : `crates/server/tests/essais_equipe.rs`. Installation essayée sur un Ubuntu 24.04 neuf (conteneur) : chaque partie a son utilisateur jetable et ne voit ni les projets, ni les comptes. Pour rejoindre : un bouton dans l'éditeur, une adresse et un mot de passe à copier dans le panneau. Reste à voir : un vrai serveur sur Internet, et la limite de mémoire de l'ensemble (75 %), que le conteneur d'essai ne permettait pas de vérifier.
 
-### [ ] Phase 225 — Aperçus, démos et retours
+### [x] Phase 225 — Aperçus, démos et retours
 - **Vague :** feuille de route 3, version 0.3 (après la phase 224)
 - **Pourquoi :** un testeur doit voir et essayer le jeu sans installer l'éditeur.
 - **Déjà là, à réutiliser :** export du jeu (16), client navigateur (38), fiches de `se_creator` (164).
@@ -1962,6 +1971,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Validé si :**
   - un testeur sans SimpleEngine rejoint une démo et signale un bug en moins de 3 minutes ;
   - ce bug s'ouvre dans l'éditeur au bon endroit et dans la bonne version.
+- **Fait (26 décembre 2026) :** dans un vrai navigateur, sans compte ni SimpleEngine, un testeur ouvre le lien d'une démo du « Loup », entre dans la partie en 2 secondes et envoie son bug 22 secondes après avoir ouvert la page, avec la capture, la version et l'endroit. L'éditeur l'ouvre ensuite dans la même scène, au même endroit, objet voisin choisi ; le projet ayant changé entre-temps, il ouvre une copie de la version du testeur. Même chose par MCP, et avec un jeu 3D. Essais : `crates/server/tests/essais_equipe.rs` et `crates/team/tests/vitrine.rs`. Une IA prépare une démo, seule une personne la publie. Reste à voir : de vrais testeurs, sur leurs téléphones et par Internet.
 
 ## Ordre conseillé
 

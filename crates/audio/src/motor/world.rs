@@ -139,6 +139,7 @@ pub(crate) fn heard(
         wet: drive.wet,
         contact: drive.contact,
         faults: drive.faults,
+        warmth: drive.warmth,
         inside,
         front,
     };

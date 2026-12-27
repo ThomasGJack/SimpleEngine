@@ -54,6 +54,30 @@ fn every_wired_line_is_measured_and_faithful() {
     assert!(report.rows().filter(|r| r.status.measured()).count() > 40);
 }
 
+/// Deux objets connus photographiés sous vingt angles (phase 216). Plusieurs minutes : en release,
+/// `cargo test --release -p se_fidelity --test board -- --ignored photographed`.
+#[test]
+#[ignore = "plusieurs minutes, en release"]
+fn photographed_objects_keep_their_size() {
+    let report = run(&Options {
+        mode: Mode::Full,
+        subject: Some("photo-objet".to_owned()),
+        ..Options::default()
+    });
+    for row in report.rows() {
+        println!(
+            "{:<34} {:?} {:?} {:?}",
+            row.id, row.status, row.measured, row.used
+        );
+    }
+    assert_eq!(
+        report.subjects[0].verdict,
+        Verdict::Faithful,
+        "{:?}",
+        red(&report)
+    );
+}
+
 #[test]
 fn liquids_follow_their_laws_in_full_mode() {
     let report = run(&Options {
@@ -131,6 +155,9 @@ fn a_defect_only_reddens_its_own_lines() {
         "moteur/explosions-850",
         "moteur/explosions-3000",
         "moteur/explosions-6000",
+        "moteur/explosions-1-a-16",
+        "moteur/tuyau-resonance",
+        "moteur/silencieux-chambre",
     ]);
     assert_eq!(changed(Defect::Sound), (sound.clone(), sound));
 }

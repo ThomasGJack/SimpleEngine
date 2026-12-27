@@ -89,9 +89,16 @@ pub struct AccountProof {
 /// 32 = phase 189 : tenue d'un personnage (composant `Clothes`), étoffe d'un drapeau ;
 /// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176) ;
 /// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` ;
+/// 35 = phase 219 : blocs moteur (composant `EngineHeat`, échappement en pièces, angle du V, ordre
+/// d'allumage, compresseur et usure dans `EngineSound`) ;
 /// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
-/// méplats, hernies ; 104 octets, seulement pour une voiture qui en a).
-pub const PROTOCOL_VERSION: u32 = 36;
+/// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
+/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
+/// 39 = phase 200 : visages (composants `Expression` et `LipSync`) ;
+/// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`) ;
+/// 41 = phase 177 : pose des créatures qui marchent (composant `CreaturePose`) ;
+/// 42 = phase 199 : allures des animaux et nuées (composants `BeastGait` et `Flock`).
+pub const PROTOCOL_VERSION: u32 = 42;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
