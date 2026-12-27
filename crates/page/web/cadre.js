@@ -33,16 +33,16 @@ document.addEventListener("visibilitychange", () => {
 //
 // Une scène 3D demande une quarantaine de gros programmes de dessin. Créés un par un, ils occupent
 // tout le navigateur : vingt secondes et plus sous Windows, qui finit par croire la carte bloquée
-// et la coupe. Pendant une image de préparation (`seGpuBatch`), ils sont donc demandés tous
-// ensemble, sur tous les cœurs ; les ordres de dessin attendent dans `line`, puis partent dans le
-// même ordre. Hors préparation, rien n'est retenu.
+// et la coupe. Pendant la préparation (`seGpuBatch`), ils sont donc demandés tous ensemble, sur
+// tous les cœurs, les plus longs dès l'ouverture ; les ordres de dessin attendent dans `line`, puis
+// partent dans le même ordre. Hors préparation, rien n'est retenu.
 
 let batch = false;
 const line = [];
 const making = new Set();
 let made = 0;
 let sending = false;
-const held = () => batch || line.length > 0 || making.size > 0;
+const held = () => batch || line.length > 0;
 const real = (value) => (value?.taped ? value.real : value);
 // Le programme réutilise sa mémoire dès le retour de l'appel : ses données sont copiées.
 const kept = (value) => (ArrayBuffer.isView(value) ? value.slice() : value);

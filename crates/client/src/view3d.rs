@@ -565,7 +565,9 @@ impl Delivery {
 
     pub(crate) fn send(mut self, gpu: &GpuContext, three: &mut Renderer3d) -> Vec<Sent> {
         if let Some((post, liquids)) = &self.shaders {
+            crate::warmup::page::batch(true);
             three.begin_pipelines(gpu, post, *liquids);
+            crate::warmup::page::batch(false);
         }
         let start = std::time::Instant::now();
         let mut sent = Vec::new();
