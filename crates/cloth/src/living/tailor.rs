@@ -5,7 +5,7 @@
 //! d'un haut et sous les hanches d'une jupe, l'étoffe tombe droit au lieu de rentrer dans les
 //! creux. Le col, les manches et les ourlets sont des coupes de cette surface.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::{Mat4, Quat, Vec2, Vec3};
@@ -70,6 +70,51 @@ fn missing(what: &str) -> ClothError {
         message: format!(
             "le squelette n'a pas de {what} : il faut un corps humain (bassin, tête, bras, cuisses)"
         ),
+    }
+}
+
+/// Ferme en pointe arrondie le bras dont les triangles `gone` de la main ont été retirés. Un tube
+/// ouvert avalerait l'ourlet d'un t-shirt, qui ne quitterait plus le poignet.
+fn close_wrists(
+    points: &mut Vec<Vec3>,
+    influences: &mut Vec<SkinVertex>,
+    faces: &mut Vec<[u32; 3]>,
+    gone: &[[u32; 3]],
+) {
+    if influences.len() != points.len() {
+        return;
+    }
+    let weld = super::body::welded(points);
+    let sides = |f: &[u32; 3]| [[f[0], f[1]], [f[1], f[2]], [f[2], f[0]]];
+    let place = |[a, b]: [u32; 2]| (weld[a as usize], weld[b as usize]);
+    // Un triangle voisin parcourt l'arête commune dans l'autre sens.
+    let cut: HashSet<(u32, u32)> = (gone.iter().flat_map(sides))
+        .map(|[a, b]| place([b, a]))
+        .collect();
+    let rim: Vec<[u32; 2]> = (faces.iter().flat_map(sides))
+        .filter(|e| cut.contains(&place(*e)))
+        .collect();
+    for right in [false, true] {
+        let on_side = |i: u32| (points[i as usize].x > 0.0) == right;
+        let rim: Vec<[u32; 2]> = rim.iter().copied().filter(|e| on_side(e[0])).collect();
+        let mean = |all: &mut dyn Iterator<Item = u32>| {
+            let (sum, count) = all.fold((Vec3::ZERO, 0.0), |(sum, n), i| {
+                (sum + points[i as usize], n + 1.0)
+            });
+            sum / f32::max(count, 1.0)
+        };
+        let Some(first) = rim.first().map(|e| e[0]) else {
+            continue;
+        };
+        let middle = mean(&mut rim.iter().map(|e| e[0]));
+        let hand = mean(&mut gone.iter().flatten().copied().filter(|i| on_side(*i)));
+        let wide = middle.distance(points[first as usize]);
+        let tip = middle + (hand - middle).normalize_or_zero() * wide;
+        let led = influences[first as usize];
+        let end = points.len() as u32;
+        points.push(tip);
+        influences.push(led);
+        faces.extend(rim.iter().map(|[a, b]| [*b, *a, end]));
     }
 }
 
@@ -138,10 +183,12 @@ impl Mannequin {
                     > 0.5
             })
         };
-        let faces: Vec<[u32; 3]> = (faces.iter().copied())
-            .filter(|f| !f.iter().all(|i| hand(*i)))
-            .collect();
-        let points: Vec<Vec3> = points.iter().map(|p| *p * scale).collect();
+        let (gone, mut faces): (Vec<[u32; 3]>, Vec<[u32; 3]>) =
+            (faces.iter().copied()).partition(|f| f.iter().all(|i| hand(*i)));
+        let mut points: Vec<Vec3> = points.iter().map(|p| *p * scale).collect();
+        let mut influences = influences.to_vec();
+        close_wrists(&mut points, &mut influences, &mut faces, &gone);
+        let influences = &influences[..];
         let mut man = Self {
             body: Arc::new(Body::new(&points, &faces, influences)),
             unit: ((neck.y - hips.y) / 0.574).clamp(0.2, 5.0),

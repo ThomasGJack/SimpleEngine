@@ -32,6 +32,7 @@ use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
 use crate::parked::{Parked, has_stopped};
 use crate::physics::{rest, step_hull};
+use crate::real::RealCarParams;
 use crate::righting;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
@@ -76,6 +77,7 @@ fn driver_went_silent(world: &mut World, vehicle: Entity) -> bool {
 fn ready(world: &mut World, entity: Entity) -> Option<VehicleState> {
     let vehicle = world.get::<Vehicle>(entity)?;
     let mass = vehicle.params.mass();
+    let measured = (vehicle.params.real_car()).is_some_and(RealCarParams::has_measured_tyres);
     let (rolls, two_wheels) = match &vehicle.params {
         VehicleParams::RealCar(_) => (true, false),
         VehicleParams::Built(b) => (true, b.land.bike.is_some()),
@@ -107,6 +109,9 @@ fn ready(world: &mut World, entity: Entity) -> Option<VehicleState> {
             .get::<Transform3d>(entity)
             .map_or(Vec3::ZERO, |t| t.translation);
         (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
+        if measured {
+            state.car.rubber.ambient = crate::road::air_temperature(world);
+        }
         let own = world.get::<VehicleEquipment>(entity);
         state.car.asked = own.map_or(0, VehicleEquipment::asked);
         state.car.health = crate::mechanics::health_of(world, entity);

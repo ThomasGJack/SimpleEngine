@@ -23,6 +23,8 @@ pub struct LocalMatch {
     lines: Receiver<(Severity, String)>,
     /// Port du serveur.
     pub port: u16,
+    /// Copie de la partie, pour l'ami qui la reprendrait (phase 215).
+    pub kept: PathBuf,
 }
 
 impl Drop for LocalMatch {
@@ -31,17 +33,19 @@ impl Drop for LocalMatch {
             let _ = child.kill();
             let _ = child.wait();
         }
+        let _ = std::fs::remove_file(&self.kept);
     }
 }
 
 /// Programme livré à côté de l'éditeur (`bin/server`, `target/debug/client`…).
-fn sibling(name: &str) -> Result<PathBuf, String> {
+pub(crate) fn sibling(name: &str) -> Result<PathBuf, String> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    // `deps/` : l'éditeur lancé par les tests.
+    // Un programme de test est rangé plus bas que les autres (`build/<paquet>/<clé>/out/`).
+    let above = if cfg!(debug_assertions) { 5 } else { 2 };
     exe.ancestors()
         .skip(1)
-        .take(2)
+        .take(above)
         .map(|dir| dir.join(&file))
         .find(|p| p.is_file())
         .ok_or_else(|| {
@@ -52,7 +56,7 @@ fn sibling(name: &str) -> Result<PathBuf, String> {
         })
 }
 
-fn command(program: PathBuf, project: &std::path::Path) -> Command {
+pub(crate) fn command(program: PathBuf, project: &std::path::Path) -> Command {
     let mut command = Command::new(program);
     command
         .current_dir(project)
@@ -79,7 +83,7 @@ fn is_measure(line: &str) -> bool {
 }
 
 /// Envoie les lignes de `child` à la console de l'éditeur, préfixées par `who`.
-fn forward(child: &mut Child, who: &str, tx: &Sender<(Severity, String)>) {
+pub(crate) fn forward(child: &mut Child, who: &str, tx: &Sender<(Severity, String)>) {
     let streams: [(Option<Box<dyn std::io::Read + Send>>, Severity); 2] = [
         (
             child.stdout.take().map(|s| Box::new(s) as _),
@@ -297,6 +301,11 @@ impl EditorState {
             "--port",
             &port.to_string(),
         ]);
+        let kept = std::env::temp_dir().join(format!(
+            "simpleengine-essai-{}-{port}.copie",
+            std::process::id()
+        ));
+        server.arg("--keep").arg(&kept);
         let resources = assets.join("resources");
         if resources.is_dir() {
             server.arg("--resources").arg(resources);
@@ -310,6 +319,7 @@ impl EditorState {
             clients: Vec::new(),
             lines,
             port,
+            kept,
         };
         let players = players.clamp(1, MAX_PLAYERS);
         let quality = self.quality().play;
@@ -340,6 +350,30 @@ impl EditorState {
             "partie lancée : {players} fenêtre(s) de jeu, serveur sur 127.0.0.1:{port} ; \
              fermer les fenêtres ou « Arrêter la partie » pour finir"
         ))
+    }
+
+    /// Ouvre une fenêtre du jeu dans la partie d'un ami (phase 215).
+    pub(crate) fn join_game(
+        &mut self,
+        invitation: &se_invite::Invitation,
+        name: &str,
+    ) -> Result<(), String> {
+        let project = self.project.clone().ok_or(
+            "ouvrir d'abord le projet du jeu : la partie d'un ami se joue avec le même jeu",
+        )?;
+        let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
+        let dir = absolute(project.dir.clone());
+        // La fenêtre vit seule : elle dit elle-même si le code est faux.
+        command(sibling("client")?, &dir)
+            .arg("--project")
+            .arg(&dir)
+            .args(["--invite", &invitation.link(None), "--name", name])
+            .args(["--size", "1280x720"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("ouverture de la fenêtre de jeu impossible : {e}"))?;
+        Ok(())
     }
 
     /// Arrête la partie locale. Vrai s'il y en avait une.

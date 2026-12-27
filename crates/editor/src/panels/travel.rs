@@ -474,12 +474,28 @@ impl Viewer<'_> {
         ui.ctx().request_repaint();
     }
 
-    /// Boutons de la vue, en haut à droite : axes (3D), main, + et −, tout voir.
+    /// Boutons de la vue, en haut à droite : axes (3D), main, + et −, tout voir, capture d'écran.
+    /// Pendant la partie, il ne reste que la capture.
     pub(super) fn view_controls(&mut self, ui: &mut Ui, rect: Rect) {
         let solid = self.viewport.is_3d;
-        let needed = if solid { 300.0 } else { 220.0 };
-        if self.state.mode() == PlayMode::Playing
-            || rect.width() < 360.0
+        let needed = if solid { 330.0 } else { 250.0 };
+        let side = ui.spacing().interact_size.y + 6.0;
+        if self.state.mode() == PlayMode::Playing {
+            // La souris est au jeu, ou la vue trop petite : reste le raccourci.
+            let small = rect.width() < 260.0 || rect.height() < 160.0;
+            if !small && !self.ui_state.game_mouse.captured() {
+                let corner = pos2(rect.right() - 12.0 - side, rect.top() + 44.0);
+                self.view_buttons(
+                    ui,
+                    Rect::from_min_size(corner, vec2(side, side)),
+                    |v, ui| {
+                        v.shot_button(ui);
+                    },
+                );
+            }
+            return;
+        }
+        if rect.width() < 360.0
             || rect.height() < needed
             || (solid && self.viewport.orbit.is_none())
         {
@@ -491,11 +507,40 @@ impl Viewer<'_> {
             self.axes_ball(ui, ball);
             top += BALL + 8.0;
         }
-        let side = ui.spacing().interact_size.y + 6.0;
         let area = Rect::from_min_size(
             pos2(rect.right() - 12.0 - side, top),
-            vec2(side, 4.0 * side),
+            vec2(side, 5.0 * side),
         );
+        self.view_buttons(ui, area, |this, ui| {
+            let hand = fx::icon_grip(ui, Icon::Hand, "Glisser la vue");
+            if hand.dragged() {
+                this.ui_state.travel.glide = None;
+                let delta = Vec2::new(hand.drag_delta().x, hand.drag_delta().y);
+                if let Some(orbit) = this.viewport.orbit.as_mut().filter(|_| solid) {
+                    let depth = orbit.distance;
+                    orbit.pan(delta, rect.height(), depth);
+                } else if !solid {
+                    let camera = &mut this.viewport.camera;
+                    let scale = camera.view_height / rect.height().max(1.0);
+                    camera.position += Vec2::new(-delta.x, delta.y) * scale;
+                }
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+            }
+            if fx::icon_button(ui, Icon::Plus, "Rapprocher la vue").clicked() {
+                this.glide(ui, |v| v.zoom_middle(rect, STEP));
+            }
+            if fx::icon_button(ui, Icon::Minus, "Éloigner la vue").clicked() {
+                this.glide(ui, |v| v.zoom_middle(rect, 1.0 / STEP));
+            }
+            if fx::icon_button(ui, Icon::Frame, "Tout voir").clicked() {
+                this.ui_state.want_frame_all = true;
+            }
+            this.shot_button(ui);
+        });
+    }
+
+    /// Colonne de boutons posée sur la vue.
+    fn view_buttons(&mut self, ui: &mut Ui, area: Rect, add: impl FnOnce(&mut Self, &mut Ui)) {
         ui.painter().rect_filled(
             area,
             theme::CONTROL_RADIUS,
@@ -506,30 +551,16 @@ impl Viewer<'_> {
             .layout(egui::Layout::top_down(egui::Align::Center));
         ui.scope_builder(builder, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-            let hand = fx::icon_grip(ui, Icon::Hand, "Glisser la vue");
-            if hand.dragged() {
-                self.ui_state.travel.glide = None;
-                let delta = Vec2::new(hand.drag_delta().x, hand.drag_delta().y);
-                if let Some(orbit) = self.viewport.orbit.as_mut().filter(|_| solid) {
-                    let depth = orbit.distance;
-                    orbit.pan(delta, rect.height(), depth);
-                } else if !solid {
-                    let camera = &mut self.viewport.camera;
-                    let scale = camera.view_height / rect.height().max(1.0);
-                    camera.position += Vec2::new(-delta.x, delta.y) * scale;
-                }
-                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            }
-            if fx::icon_button(ui, Icon::Plus, "Rapprocher la vue").clicked() {
-                self.glide(ui, |v| v.zoom_middle(rect, STEP));
-            }
-            if fx::icon_button(ui, Icon::Minus, "Éloigner la vue").clicked() {
-                self.glide(ui, |v| v.zoom_middle(rect, 1.0 / STEP));
-            }
-            if fx::icon_button(ui, Icon::Frame, "Tout voir").clicked() {
-                self.ui_state.want_frame_all = true;
-            }
+            add(self, ui);
         });
+    }
+
+    fn shot_button(&mut self, ui: &mut Ui) {
+        let hint = format!("Capture d'écran ({})", self.ui_state.prefs.shot.shortcut);
+        let button = fx::icon_button(ui, Icon::Photo, "Capture d'écran").on_hover_text(hint);
+        if button.clicked() {
+            self.ui_state.take_shot(self.state);
+        }
     }
 
     /// Zoom vers le milieu de la vue.

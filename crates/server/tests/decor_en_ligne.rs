@@ -467,6 +467,7 @@ const SERVER_ONLY: &[&str] = &[
     "LivingPart",
     "LivingPlace",
     "LivingSky",
+    "MachineState",
     "Monster",
     "Mood",
     "NavAgent",

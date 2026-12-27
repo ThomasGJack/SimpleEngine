@@ -62,7 +62,7 @@ Quand l'IA change la route, un pilote automatique fait un tour d'essai : un circ
 
 Dans l'éditeur, **Jouer à plusieurs** lance un serveur et deux fenêtres. Les places sans joueur sont tenues par l'IA, et une nouvelle course part après chaque arrivée.
 
-Dans le jeu compilé (**Exporter → Jeu pour ordinateur**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle avant la compilation dans le fichier `.seproj` du projet, section `[multiplayer]`, ou après dans `multijoueur.toml`, à côté du jeu. Voir [Déployer un serveur](Deployer-un-serveur).
+Dans le jeu compilé (**Exporter → Jeu pour ordinateur**), le menu propose **Jouer entre amis** : un joueur invite, les autres tapent son [code](Jouer-entre-amis). Pour un serveur permanent, l'adresse du serveur se règle avant la compilation dans le fichier `.seproj` du projet, section `[multiplayer]`, ou après dans `multijoueur.toml`, à côté du jeu. Voir [Déployer un serveur](Deployer-un-serveur).
 
 ### Un menu à toi : pseudo, voiture, héberger
 
@@ -80,6 +80,7 @@ Dans un écran `.seui`, donne ces identifiants (`id`) à tes widgets ; le moteur
 
 | Action d'un bouton | Effet |
 |---|---|
+| `open:entre_amis` | Ouvre l'écran « Jouer entre amis » : inviter, ou taper un code |
 | `host` | Lance le serveur sur cet ordinateur et rejoint la partie ; il s'arrête quand l'hôte quitte |
 | `online` | Rejoint `online.address`, ou le serveur du projet |
 | `race.car:Orvane`, `race.color:#1f5fd0` | Choisit directement, pour une photo ou une pastille |

@@ -501,9 +501,10 @@ impl Built {
         }
         match kind {
             PartKind::Wheel => {
-                for (i, wear) in state.car.tyre_wear.iter_mut().enumerate() {
+                for i in 0..crate::real::state::WHEELS {
                     if self.wheel_belongs(i, name) {
-                        *wear = 0.0;
+                        state.car.tyre_wear[i] = 0.0;
+                        state.car.rubber.renew(i);
                         state.car.burst &= !(1 << i);
                     }
                 }

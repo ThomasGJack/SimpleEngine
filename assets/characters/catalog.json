@@ -60,6 +60,12 @@
         "ronde"
       ],
       "morphs": [
+        "feminin",
+        "masculin",
+        "age",
+        "africain",
+        "asiatique",
+        "europeen",
         "nez",
         "machoire",
         "sourire",
@@ -67,7 +73,10 @@
         "levres_rondes",
         "levres_etirees",
         "levres_fermees",
-        "levres_dents"
+        "levres_dents",
+        "paupieres",
+        "yeux_grands",
+        "yeux_amande"
       ]
     },
     {
@@ -79,6 +88,12 @@
         "fine"
       ],
       "morphs": [
+        "feminin",
+        "masculin",
+        "age",
+        "africain",
+        "asiatique",
+        "europeen",
         "nez",
         "machoire",
         "sourire",
@@ -86,7 +101,10 @@
         "levres_rondes",
         "levres_etirees",
         "levres_fermees",
-        "levres_dents"
+        "levres_dents",
+        "paupieres",
+        "yeux_grands",
+        "yeux_amande"
       ]
     },
     {
@@ -97,6 +115,12 @@
         "carree"
       ],
       "morphs": [
+        "feminin",
+        "masculin",
+        "age",
+        "africain",
+        "asiatique",
+        "europeen",
         "nez",
         "machoire",
         "sourire",
@@ -104,7 +128,10 @@
         "levres_rondes",
         "levres_etirees",
         "levres_fermees",
-        "levres_dents"
+        "levres_dents",
+        "paupieres",
+        "yeux_grands",
+        "yeux_amande"
       ]
     },
     {
@@ -114,7 +141,14 @@
       "tags": [
         "ronds"
       ],
-      "morphs": []
+      "morphs": [
+        "feminin",
+        "masculin",
+        "age",
+        "africain",
+        "asiatique",
+        "europeen"
+      ]
     },
     {
       "id": "yeux_amande",
@@ -123,7 +157,14 @@
       "tags": [
         "amande"
       ],
-      "morphs": []
+      "morphs": [
+        "feminin",
+        "masculin",
+        "age",
+        "africain",
+        "asiatique",
+        "europeen"
+      ]
     },
     {
       "id": "yeux_grands",
@@ -132,7 +173,14 @@
       "tags": [
         "grands"
       ],
-      "morphs": []
+      "morphs": [
+        "feminin",
+        "masculin",
+        "age",
+        "africain",
+        "asiatique",
+        "europeen"
+      ]
     },
     {
       "id": "cheveux_courts",
