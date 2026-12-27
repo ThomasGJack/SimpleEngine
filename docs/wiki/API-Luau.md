@@ -68,6 +68,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
 - [animals](#animals) : Troupeaux et animaux sauvages (6)
+- [face](#face) : Visages : émotions, paroles et muscles (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
 - [dungeon](#dungeon) : Donjons (3)
@@ -83,7 +84,6 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [utf8](#utf8) : Caractères accentués et symboles (6)
 - [bit32](#bit32) : Opérations sur les bits (15)
 - [globales](#globales) : Fonctions globales (21)
-- [face](#face) : Fonctions globales (4)
 
 ## Événements
 
@@ -5330,6 +5330,50 @@ local essai = animals.check({ entity = cerfs.entity })
 log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
 ```
 
+## face
+
+Visages : émotions, paroles et muscles.
+
+### face.say
+
+`face.say(id: EntityId, text: string, emotion: string?, lang: string?): number`
+
+Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+
+```lua
+local seconds = face.say(self, "Je n'aurais jamais dû partir.", "avec colère puis regrette")
+```
+
+### face.feel
+
+`face.feel(id: EntityId, emotions: string, seconds: number?)`
+
+Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+
+```lua
+face.feel(self, "surprise puis joie", 5)
+```
+
+### face.calm
+
+`face.calm(id: EntityId)`
+
+Laisse retomber toutes les émotions d'un personnage.
+
+```lua
+face.calm(self)
+```
+
+### face.set
+
+`face.set(id: EntityId, muscles: {[string]: number})`
+
+Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+
+```lua
+face.set(self, { sourire_g = 0.6 })
+```
+
 ## mmo
 
 Classes et combat de groupe.
@@ -7030,48 +7074,4 @@ Longueur sans passer par la métatable.
 
 ```lua
 log.info(rawlen({ 1, 2, 3 }))
-```
-
-## face
-
-Fonctions globales.
-
-### face.say
-
-`face.say(id: EntityId, text: string, emotion: string?, lang: string?): number`
-
-Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
-
-```lua
-local seconds = face.say(self, "Je n'aurais jamais dû partir.", "avec colère puis regrette")
-```
-
-### face.feel
-
-`face.feel(id: EntityId, emotions: string, seconds: number?)`
-
-Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
-
-```lua
-face.feel(self, "surprise puis joie", 5)
-```
-
-### face.calm
-
-`face.calm(id: EntityId)`
-
-Laisse retomber toutes les émotions d'un personnage.
-
-```lua
-face.calm(self)
-```
-
-### face.set
-
-`face.set(id: EntityId, muscles: {[string]: number})`
-
-Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
-
-```lua
-face.set(self, { sourire_g = 0.6 })
 ```

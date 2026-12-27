@@ -1098,6 +1098,18 @@ declare animals: {
     check: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number},
 }
 
+-- Visages : émotions, paroles et muscles
+declare face: {
+    -- Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+    say: (id: EntityId, text: string, emotion: string?, lang: string?) -> number,
+    -- Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+    feel: (id: EntityId, emotions: string, seconds: number?) -> (),
+    -- Laisse retomber toutes les émotions d'un personnage.
+    calm: (id: EntityId) -> (),
+    -- Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+    set: (id: EntityId, muscles: {[string]: number}) -> (),
+}
+
 -- Classes et combat de groupe
 declare mmo: {
     -- Donne une classe (données `classes` : points de vie, dégâts, soins, provocation) ; hors donjon. Arguments : entity = joueur ; class = classe.
@@ -1206,16 +1218,4 @@ declare talk: {
     reload: (args: {prefix: string?}?) -> {reloaded: {string}},
     -- Règle les dialogues générés. tier : "auto", "petit", "micro" ou "ecrit" (répliques écrites seulement).
     configure: (args: {micro_model: string?, min_words_per_s: number?, enabled: boolean?, tier: string?}) -> {micro_model: string, tier: string},
-}
-
--- Fonctions globales
-declare face: {
-    -- Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
-    say: (id: EntityId, text: string, emotion: string?, lang: string?) -> number,
-    -- Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
-    feel: (id: EntityId, emotions: string, seconds: number?) -> (),
-    -- Laisse retomber toutes les émotions d'un personnage.
-    calm: (id: EntityId) -> (),
-    -- Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
-    set: (id: EntityId, muscles: {[string]: number}) -> (),
 }

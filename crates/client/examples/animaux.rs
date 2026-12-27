@@ -112,18 +112,23 @@ fn main() {
     });
     let walker = scene.call("create_entity", json!({ "components": walker }));
     let walker = EntityId(walker["id"].as_u64().unwrap());
-    scene.engine.run_ticks((skipped * 20.0) as u64);
-
-    let mut capturer = Capturer::new(root, TextureFilter::Linear);
-    let mut look = scene.middle(herd).unwrap_or(Vec3::new(0.0, 45.0, 0.0));
-    let flying = start.is_none();
-    for frame in 0..(seconds * 20.0) as usize {
-        // Le promeneur avance au pas vers le groupe.
+    // Le promeneur avance au pas vers le groupe.
+    let step = |scene: &mut Scene| {
         let entity = se_gameplay::find_entity(&mut scene.engine.world, walker).unwrap();
         if let Some(mut place) = scene.engine.world.get_mut::<Transform3d>(entity) {
             place.translation.z -= 1.4 / 20.0;
         }
         scene.engine.tick();
+    };
+    for _ in 0..(skipped * 20.0) as usize {
+        step(&mut scene);
+    }
+
+    let mut capturer = Capturer::new(root, TextureFilter::Linear);
+    let mut look = scene.middle(herd).unwrap_or(Vec3::new(0.0, 45.0, 0.0));
+    let flying = start.is_none();
+    for frame in 0..(seconds * 20.0) as usize {
+        step(&mut scene);
         if let Some(middle) = scene.middle(herd) {
             look = look.lerp(middle, 0.12);
         }
