@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Les assistants IA trouvent mieux les outils du moteur.** `find_tools` comprend une demande en français ou en anglais et place le bon outil parmi les cinq premiers bien plus souvent, avec ses arguments pour l'appeler aussitôt. Chaque outil porte aussi des mots-clés anglais, que cherchent Claude Code et Codex.
+- **Rien n'est plus coupé.** Claude Code s'arrête à 2 048 caractères par outil : la liste des effets d'image, trois fois plus longue, passe dans `get_render_settings {effect}`. Un contrôle automatique refuse un outil trop long, mal décrit ou qu'un logiciel d'IA rejetterait.
+- **Des erreurs qui remettent l'IA sur la voie** : arguments attendus rappelés après un appel raté, noms presque justes acceptés, réponses environ 20 % plus courtes.
 - **Sécurité (Linux) :** un programme de la même session ne peut plus couper le lecteur d'écran du jeu par un message D-Bus au champ inconnu (RUSTSEC-2026-0724).
 - **Les graphismes se règlent tout seuls (phase 175).** « Régler pour mon PC » dans les options du jeu essaie chaque réglage sur la machine du joueur et garde la plus belle image qui tient la cadence choisie, avec l'explication de ce qui coûtait cher. Le résultat reste dans un fichier lisible et se refait quand le jeu ou le pilote change. Dans l'éditeur, le même réglage est dans le menu de la qualité de l'image. Pour une IA : « fais tourner mon jeu à 60 images par seconde » (`auto_tune`, `auto_tune_status`, `auto_tune_stop`).
 - **« Une rivière qui descend de la montagne à la mer » (phase 197).** Une phrase donne tout le pays : montagne creusée par la pluie, ruisseaux, cascades, méandres, bras morts et delta. Le lit a la largeur de son débit. Méandres et bassins sont comparés aux relevés de vraies rivières, dans le tableau de fidélité.

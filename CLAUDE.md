@@ -138,6 +138,7 @@ Le handshake réseau porte une **version de protocole** : un client trop ancien 
 
 - Écoute sur `127.0.0.1` uniquement, jamais `0.0.0.0`. Token obligatoire.
 - Un outil = une action simple, un résultat structuré et une erreur explicite. Son champ `hints` (`ToolHints`) dit ce que son code fait vraiment ; en cas de doute, le plus risqué.
+- Une IA ne lit d'une description que 2 048 caractères, mots-clés compris, et cherche souvent en anglais : l'essentiel dans la première phrase, chaque nombre avec son unité et sa valeur par défaut dans le schéma, une ligne de mots anglais dans `KEYWORDS` (`crates/mcp/src/reach.rs`). Le test `public_api` le contrôle.
 - Toute nouveauté (phases 110 et suivantes) se crée, se règle et se teste par MCP dès sa sortie, avec des réglages par défaut qui marchent pour un débutant.
 - Chaque appel est enregistré dans le journal IA et passe par `Command` (annulable).
 - Permissions par client : `read`, `scenes`, `scripts`, `run`. Confirmation avant suppression ou écrasement.

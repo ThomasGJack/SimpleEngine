@@ -4229,3 +4229,14 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Ombre du soleil des squelettes, formes et foules | Retirée de la lumière des rayons au moment de la poser sur l'image, d'après la carte d'ombre des seuls objets animés | Mettre ces corps dans la structure des rayons la referait à chaque image pour chacun. La carte existe déjà : « haute » s'en sert pour la même raison. |
 | Caméra immobile | La moyenne des images repart quand ce que les rayons ignorent change (`settled_whole`) | L'empreinte des rayons disait la vue posée : un corps qui marche y laissait des silhouettes. |
 | Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |
+
+## Ce qu'une IA voit des outils MCP (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Longueur d'une description | 2 048 caractères au plus, mots-clés compris, contrôlé par `se_mcp::problems` | Claude Code coupe au-delà sans le dire ; le détail va dans la réponse d'un outil de lecture (`get_render_settings {effect}`). |
+| Langue des descriptions | Elles restent en français, suivies de mots-clés anglais | Traduire plus de 900 outils ferait deux textes à tenir. Les logiciels cherchent par mots, souvent en anglais : quelques mots suffisent. |
+| Recherche `find_tools` | Classement par mots pondérés selon leur rareté, avec une table de synonymes | Immédiat, sans modèle à charger ni appel réseau, et corrigeable en une ligne. |
+| Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
+| Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
+| Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |
