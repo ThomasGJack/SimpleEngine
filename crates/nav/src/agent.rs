@@ -22,6 +22,7 @@ use se_ecs::prelude::{
 };
 use se_ecs::query::{Changed, Has, Or, QueryState, With, Without};
 use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::schedule::common_conditions::any_with_component;
 use se_ecs::{
     ComponentRegistry, EcsError, Gesture, GestureKind, HandTarget, MoveLock, Reach, Transform3d,
 };
@@ -777,7 +778,7 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
                 nav_step_queues,
                 nav_step_groups,
                 nav_step_cover,
-                nav_step_press,
+                nav_step_press.run_if(any_with_component::<NavPress>),
                 nav_step_agents,
             )
                 .chain(),
