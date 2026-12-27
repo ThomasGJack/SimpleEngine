@@ -5,6 +5,7 @@ members = [
     "crates/astro",
     "crates/matter",
     "crates/fidelity",
+    "crates/tester",
     "crates/access",
     "crates/destruction",
     "crates/detail",
@@ -131,6 +132,7 @@ se_persist = { path = "crates/persist" }
 se_admin = { path = "crates/admin" }
 se_physics = { path = "crates/physics" }
 se_fidelity = { path = "crates/fidelity" }
+se_tester = { path = "crates/tester" }
 se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui", default-features = false }

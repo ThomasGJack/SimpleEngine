@@ -79,7 +79,7 @@ pub use scene::{
 pub use session::{
     DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,
     SESSION_EXTENSION, SESSION_VERSION, Session, SessionChange, SessionEntity, SessionHooks,
-    SessionReport, SessionTick, world_fingerprint,
+    SessionReport, SessionTick, StartPoint, world_fingerprint,
 };
 pub use sim_lod::{
     SimLod, SimLodCache, SimLodConfig, SimLodStats, SimViewer, sim_ticks, update_sim_lod,

@@ -65,6 +65,8 @@ L'IA peut jouer comme un joueur : elle appuie sur les actions du jeu (`press_act
 
 `playtest_report` écrit ce rapport en Markdown dans les assets du projet. `record_video` enregistre une courte séquence en GIF.
 
+Pour chercher les défauts sans la guider, dis-lui « joue à mon jeu et dis-moi ce qui ne va pas » : voir [Tester son jeu](Tester-son-jeu).
+
 Pour un bug difficile à reproduire, `session_record` garde la partie et `session_replay` la rejoue à l'identique, tick par tick. Un tick est un pas de calcul du jeu ; il y en a 20 par seconde.
 
 ## Comprendre ce qu'elle a écrit

@@ -3448,6 +3448,17 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 **Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.
 
+## Testeur IA (phase 217) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Exploration | Une archive des endroits atteints, d'où l'on repart en refaisant les gestes ; pas de réseau de neurones | Marche dès la première minute, sur tout jeu, sans entraînement ni carte graphique |
+| Pas de pouvoir caché | Le testeur lit le monde pour reconnaître un défaut, mais n'agit que par les boutons du jeu | Un défaut trouvé est un défaut qu'un joueur peut rencontrer |
+| Preuve | Un soupçon n'est annoncé que s'il revient dans une partie neuve | Une liste pleine de fausses alertes ne serait plus lue |
+| Temps | Dix minutes au plus, arrêt quand rien de nouveau n'apparaît, un cœur laissé libre | L'éditeur reste utilisable pendant le test |
+| Correction | Toute prête quand elle est sûre, sinon une demande à donner à son IA ; toujours par `Command` | La personne accepte, et Ctrl+Z annule |
+| Rapport | Dans `.simpleengine/testeur/` | Hors du jeu exporté et du projet partagé |
+
 ## Souris pendant l'essai d'un jeu — 2026-12-26
 
 | Sujet | Décision | Pourquoi |

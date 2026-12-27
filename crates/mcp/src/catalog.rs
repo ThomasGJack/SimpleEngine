@@ -368,6 +368,18 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "testeur de jeu",
+        &[
+            "tester_play",
+            "tester_status",
+            "tester_stop",
+            "tester_report",
+            "tester_show",
+            "tester_fix",
+            "tester_check",
+        ],
+    ),
+    (
         "langues et accessibilité",
         &[
             "translation_coverage",

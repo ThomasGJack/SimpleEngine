@@ -1318,6 +1318,16 @@ pub struct BillboardItem {
     pub tint: [f32; 4],
 }
 
+/// Le moteur sait-il dessiner ce nom réservé (`@cube`, véhicule de l'atelier, matière, tenue) ?
+#[must_use]
+pub fn is_builtin_look(name: &str) -> bool {
+    name.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX)
+        || name.starts_with(crate::patine_view::PREFIX)
+        || name.starts_with(crate::outfit_view::PREFIX)
+        || name == crate::view::BUILTIN_WHITE
+        || se_render::BUILTIN_MODELS.contains(&name)
+}
+
 /// Charge un modèle : intégré (`@sapin`, `@arbre`…), `.png` = sprite 2.5D (silhouette),
 /// sinon fichier `.glb`.
 ///

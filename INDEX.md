@@ -34,6 +34,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `seasons` (paquet `se_seasons`) | Saisons et cycle de vie : climat, plantes, animaux, neige et glace, calculés par jours et par zones, avec rattrapage au retour d'un joueur | 162 | Phase 162 |
 | `fidelity` (paquet `se_fidelity`) | Tableau de fidélité : le moteur comparé à ses références, écart et coût | 192 | Phase 192 terminée ; résultats dans `docs/fidelite.md` |
+| `tester` (paquet `se_tester`) | Testeur IA : des joueurs automatiques jouent au jeu, cherchent ses défauts et les prouvent | 217 | Phase 217 codée ; mesures sur le PC fixe à faire |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau ; phases 135 et 136 : événements, API décrite dans une seule table |
@@ -209,6 +210,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `faults` | `crates/core/src/faults.rs` | `SystemFaults` (ressource : `iter`, `since`, `total`, `last_of`), `SystemFault`, `SystemStatus`, `non_send_scope` | Phase 111 : paniques attrapées ; `Engine::faults`, `take_new_faults`, `systems`, `enable_system`, `disabled_systems` ; `non_send_scope` prête une ressource non-Send et la remet même après une panique |
 | `migrate` | `crates/core/src/migrate.rs` | `FileKind` (`steps`, `version`, `from_extension`), `ApplyStep`, `MigrationStep`, `Upgrade`, `upgrade`, `upgrade_text`, `for_each_component` | Phase 111 : conversion `.sescene` / `.seprefab` vers la version courante. Changer un format = ajouter une étape et garder un exemple dans `crates/core/tests/fixtures/` |
 | `session` | `crates/core/src/session.rs` | `Session`, `SessionTick`, `SessionHooks` (`channel`, `reset`, `busy`), `Fingerprint`, `world_fingerprint`, `ReplayOptions`, `SessionReport`, `Divergence`, `SESSION_EXTENSION` | Phase 111 : partie rejouable ; `Engine::start_recording`, `stop_recording`, `recording`, `replay_session`, `rewind` (tick, graine et caches d'une partie neuve). Une brique qui garde un cache ou une entrée hors de l'ECS la déclare par `SessionHooks` (scripts : `se_script::add_session_hooks` ; joueurs : `se_net::add_session_hooks` ; physique et gameplay : à l'installation) |
+| `session` (phase 217) | `crates/core/src/session.rs` | `StartPoint`, `Engine::start_point`, `Engine::return_to` | Revenir au départ d'une partie sans recharger le jeu |
 | `headless` | `crates/core/src/headless.rs` | `run_headless`, `HeadlessOptions` (`max_ticks`, `fast`), `HeadlessReport` | Boucle sans fenêtre, temps réel ou accélérée |
 | `asset_ids` | `crates/core/src/asset_ids.rs` | `asset_path` (chemin, ancien chemin ou `id:…` → fichier actuel), `asset_filter`, `register_asset_root`, `forget_asset_index`, `scan_assets`, `AssetScan`, `ScannedAsset`, `AssetChange`, `AssetMeta`, `ImportSettings`, `ImportRecord`, `ImportOutput`, `AssetIndex`, `IndexEntry`, `meta_path`, `is_tracked`, `is_asset_id`, `content_hash`, `META_EXTENSION`, `ASSET_INDEX_FILE` | Phase 133 : fiches `.semeta` et identifiants stables ; lecture seule, tous les chargeurs d'assets passent par `asset_path` |
 | `glb_objects` | `crates/core/src/glb_objects.rs` | `glb_header`, `glb_objects`, `GlbObject`, `matrix`, `vec3` | Objets d'un `.glb` d'après son en-tête (nom, boîte, origine), sans lire la géométrie : serveur, véhicules, navigateur |
@@ -275,6 +277,31 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
 | `page` | `crates/fidelity/src/page.rs` | `page` | Le tableau en Markdown |
+
+### tester (`se_tester`) — testeur IA, phase 217
+
+Limites et mesures : `docs/testeur-ia.md`. Essais : `crates/editor/tests/testeur.rs` (vingt défauts cachés dans trois jeux).
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `press` | `crates/tester/src/press.rs` | `Press`, `Step`, `Moves`, `Dice`, `MAX_BUTTONS` | Ce qu'un joueur a sous les doigts et la suite de ses gestes |
+| `game` | `crates/tester/src/game.rs` | `Workshop` (à fournir : moteur neuf, scène), `Game`, `Heard`, `place`, `name_of`, `SEED` | Partie sans fenêtre : départ, gestes, ce que le joueur voit et entend |
+| `bearings` | `crates/tester/src/bearings.rs` | `Bearings`, `Drive`, `find`, `buttons`, `leave_menu`, `position` | Trouver l'objet dirigé et ce que fait chaque bouton |
+| `scenery` | `crates/tester/src/scenery.rs` | `Scenery`, `Thing` | Décor au départ : place, taille, ce qui semble solide |
+| `progress` | `crates/tester/src/progress.rs` | `Progress`, `Fact`, `Tally`, `Restless` | Où en est la partie (pièces, portes, niveau) |
+| `player` | `crates/tester/src/player.rs` | `Player`, `Pilot` | Les cinq joueurs |
+| `notes` | `crates/tester/src/notes.rs` | `Notes`, `Zone`, `Stage`, `Best`, `Tried`, `Traffic` | Archive commune : zones, chemins, objectifs, soupçons |
+| `explore` | `crates/tester/src/explore.rs` | `Explorer`, `free`, `fresh`, `idle` | Une partie d'un joueur |
+| `watch` | `crates/tester/src/watch.rs` | `Watch`, `Lens`, `Fate` | Défauts visibles tick après tick |
+| `review` | `crates/tester/src/review.rs` | `impossible`, `traps`, `too_hard`, `dead_button`, `bad_restart`, `no_way_out` | Défauts visibles en comparant les parties |
+| `defect` | `crates/tester/src/defect.rs` | `Kind`, `Severity`, `Suspect` | Sortes de défauts, gravité, nom simple |
+| `proof` | `crates/tester/src/proof.rs` | `prove`, `shows`, `Proof` | Rejouer les gestes dans une partie neuve |
+| `fix` | `crates/tester/src/fix.rs` | `propose`, `request` | Correction toute prête, ou demande à donner à une IA |
+| `report` | `crates/tester/src/report.rs` | `Report`, `Defect`, `Fix`, `Edit`, `State`, `Gesture`, `FOLDER`, `HUMAN_NOTE` | Rapport écrit dans `.simpleengine/testeur/` |
+| `map` | `crates/tester/src/map.rs` | `draw` | Carte en PNG |
+| `run` | `crates/tester/src/run.rs` | `test`, `check`, `scout`, `Options`, `Status`, `Outside` | Un test complet |
+| `desk` | `crates/tester/src/desk.rs` | `Desk`, `Progress`, `no_report` | Un test à la fois, dans son propre fil |
+| `error` | `crates/tester/src/error.rs` | `TesterError` | Ce qui empêche de tester |
 
 ### loading (`se_loading`)
 
@@ -1139,6 +1166,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 | `game` | `crates/client/src/game.rs` | `GameSource` (`from_pak`, `from_project`, `pak_next_to_exe`, `platform_config`), `project_file` (dossier ou `.seproj`), `PlayerSettings`, `SETTINGS_FILE` | Jeu lancé (archive ou projet) et réglages du joueur |
 | `game_io` | `crates/client/src/game_io.rs` | `GameIo` (`load`, `reload`, `reload_if_changed`, `handle_key_event`, `handle_mouse_button`, `handle_scroll`, `move_mouse`, `uses_key`, `uses_wheel`, `wants_mouse_capture`, `set_user_dir`, `players_mut`, `release_all`, `before_ticks`, `after_ticks`, `play_scripts` (en ligne : sons des scripts sur l'audio de la session), `stop`, `has_actions`), `MotionSource`, `INPUT_FILE`, `USER_INPUT_FILE`, `USER_TOUCH_FILE`, `I18N_DIR`, champ `accessibility` | `assets/input.toml` + manettes → `ScriptActions` ; `ScriptAudio` → `se_audio` (carte son ouverte au 1er son) ; audio spatial + musique dynamique (`SpatialAudio`, `assets/audio/music.toml`) ; `assets/i18n/` → `ScriptI18n` ; `assets/accessibility.toml` → filtre de couleur de la fenêtre (phase 64) ; relecture auto des fichiers modifiés. Utilisé par le client et l'éditeur |
+| `game_io`, `view3d` (phase 217) | `crates/client/src/game_io.rs`, `view3d.rs` | `prepare_without_devices`, `is_builtin_look` | Textes, sons et commandes d'une partie sans fenêtre ; modèle fourni par le moteur ou non |
 | `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `set_accessibility`, `color_matrix`, `show`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`, champ `subtitles`), `Screen` (dont `Accessibility`), `Game`, `PongSettings` (champ `accessibility`, langue du système au 1er lancement), `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) ; phase 64 : 10 langues, écran Accessibilité, légendes des sons, éclair coupé en mouvement réduit |
 
 Tests, outils et données :
@@ -1666,6 +1694,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels` | `crates/editor/src/panels.rs` | `EditorUi` (`show`, `show_window`, `detach`, `attach`, `os_windows`, `window_requests`), `Tab` (`ALL`, `from_title`), `WindowRequest`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
 | `panels::unsaved` | `crates/editor/src/panels/unsaved.rs` | `DiscardAction` (`Quit`, `NewScene`, `Open`), `EditorUi::request_discard`, champs `confirm_discard`, `exit_requested` | Fenêtre « Modifications non enregistrées » (Enregistrer / Ne pas enregistrer / Annuler) avant de quitter, créer ou ouvrir une scène ; fenêtre « Sauvegarde automatique trouvée ». `EditorState` : `has_unsaved_changes`, `new_scene`, `autosave_tick` (toutes les 2 min, `<scène>.autosave`), `autosave_now`, `restore_autosave`, `discard_autosave`, `autosave_offer`, `AUTOSAVE_INTERVAL`, `autosave_path_of`, `newer_autosave` |
 | `palette` | `crates/editor/src/palette.rs` | `CommandPalette`, `PaletteAction`, `PaletteEntry`, `GizmoTool`, `SHORTCUTS`, `TABS`, `EXTRA_TABS`, `fuzzy_score`, `base_entries` | Phase 57 : palette de commandes (Ctrl+K / Ctrl+P), recherche floue sans accents, outils Q/W/E/R (AZERTY A/Z/E/R), raccourcis Ctrl+1…8, F1 |
+| `tester` (phase 217) | `crates/editor/src/tester.rs`, `panels/tester.rs` | `GameWorkshop`, `tool_defs`, `EditorState::{tester, test_my_game, show_defect, fix_defect, check_defect}` | Panneau « Testeur », bouton « Tester mon jeu », outils MCP `tester_*` |
 | `panels::ui_editor` | `crates/editor/src/panels/ui_editor.rs` | `UiEditorPanel` | Phase 57 : onglet « Éditeur d'UI » (aperçu vivant d'un `.seui`, sélection d'un widget, propriétés, JSON, enregistrement annulable) |
 | `panels::loading` | `crates/editor/src/panels/loading.rs` | `LoadingPanel` | Phase 180 : onglet « Chargement » (réglages, aperçu animé, attente lente et pannes, « Dessiner mon écran ») |
 | `panels::profiler` | `crates/editor/src/panels/profiler.rs` | (interne) `Viewer::profiler_ui` | Phase 63 : « Démarrer la mesure » / « Arrêter la mesure », graphe empilé par image (logique, rendu, interface, mcp) + courbe GPU, info-bulle par image, tableau moyenne/95 %/max, « Exporter la trace » (`EditorState::export_profile` → `profiles/editeur.json`, annulable) |
@@ -1790,6 +1819,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report` | `crates/mcp/src/play.rs` | 43 |
 | `fidelity_check`, `fidelity_board`, `fidelity_accept` (groupe « debug et performance » ; aussi panneau « Fidélité » de l'éditeur) | `crates/mcp/src/fidelity.rs` ; test `crates/mcp/tests/fidelity_tools.rs` | 192 |
+| `tester_play`, `tester_status`, `tester_stop`, `tester_report`, `tester_show`, `tester_fix`, `tester_check` (éditeur ; aussi panneau « Testeur ») | `crates/editor/src/tester.rs` ; test `crates/editor/tests/testeur.rs` | 217 |
 | `touch_play` (doigts et gyroscope simulés) | `crates/mcp/src/fingers.rs` ; test `crates/mcp/tests/touch_play.rs` | 132 |
 | `list_input_actions`, `set_input_action`, `apply_input_preset`, `set_input_context`, `set_input_settings`, `setup_local_players` | `crates/mcp/src/inputs.rs` | 7 ; 131 |
 | `get_mobile_settings`, `set_mobile_settings`, `set_touch_controls` (groupe « mobile ») ; `build_game` avec `platform: "android"` | `crates/mcp/src/mobile.rs`, `build.rs` | 147 |
