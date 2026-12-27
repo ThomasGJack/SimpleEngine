@@ -129,6 +129,10 @@ pub enum Feature {
         side: Side,
         /// Largeur de la mer depuis le bord.
         width: f32,
+        /// Plage de pente régulière (0,04 : 4 m de fond à 100 m du bord), sans quoi la côte
+        /// suit le relief.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slope: Option<f32>,
     },
     /// Plaine : aplatit le relief vers l'altitude de base.
     Plain {
@@ -433,7 +437,12 @@ impl TerrainRecipe {
                 Feature::Island { radius, .. } | Feature::Plain { radius, .. } => {
                     check_positive(&what("radius"), *radius)?;
                 }
-                Feature::Coast { width, .. } => check_positive(&what("width"), *width)?,
+                Feature::Coast { width, slope, .. } => {
+                    check_positive(&what("width"), *width)?;
+                    if let Some(slope) = slope {
+                        check_positive(&what("slope"), *slope)?;
+                    }
+                }
                 Feature::Valley {
                     points,
                     width,
@@ -743,7 +752,29 @@ impl TerrainRecipe {
                     }
                 }
             }
-            Feature::Coast { side, width } => {
+            Feature::Coast {
+                side,
+                width,
+                slope: Some(slope),
+            } => {
+                // Du large au haut de la dune, la même pente ; le relief ne reprend qu'après.
+                const DUNE: f32 = 4.0;
+                let half = Vec2::from(self.size) * 0.5;
+                let d = side.dir();
+                let top = DUNE / slope;
+                for j in 0..rows {
+                    for i in 0..cols {
+                        let p = map.sample_pos(i, j);
+                        let q = warp.warp(p, (width * 0.05).min(top));
+                        let inland = (half * d.abs()).dot(Vec2::ONE) - q.dot(d) - width;
+                        let sand = self.water_level + (inland * slope).clamp(-60.0, DUNE);
+                        let keep = 1.0 - smoothstep(top, 3.0 * top, inland);
+                        let h = map.get(i as isize, j as isize).max(self.water_level + 1.0);
+                        map.set(i, j, h + (sand - h) * keep);
+                    }
+                }
+            }
+            Feature::Coast { side, width, .. } => {
                 let floor = self.water_level - 12.0;
                 let half = Vec2::from(self.size) * 0.5;
                 let d = side.dir();

@@ -3345,6 +3345,8 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
 | Lissage du grain plus resserré | Essayé, retiré | Sur la RTX, noyau 0,24, 0,10, 0,045 : écart en mouvement plus haut de 0,2 à 1,2 % dans la rue, la pièce à fenêtre et le verre, et 2 à 6 % de grain en plus |
 | Bord de l'image en mouvement | Un point dont la place d'avant était hors de l'image garde d'autant moins de tirages, aucun s'il était dehors de plus d'un demi-pixel | Le bord de l'image d'avant, recopié à chaque pas, s'étirait vers l'intérieur : 18 % de lumière en trop dans le test `ultra_light_is_not_stretched_from_the_image_edge`, 0,5 % maintenant |
+| Tirages d'un pixel qui a encore du grain, vue immobile | Une image sur deux, comme à la phase 151. La règle « à chaque image » de la phase 186 est retirée | RTX, 1080p : elle assombrissait de 1 % les murs de la salle des lampes. Sans elle, écarts de 0,0418 à 0,0392 à l'arrêt et de 0,0498 à 0,0477 en mouvement, au même temps ; la rue perd 0,0004 à l'arrêt. La raison exacte de cet assombrissement n'est pas trouvée |
+| Pixel éclairé une image sur huit en mouvement | Seulement si son grain est sous 0,15 (`QUIET_GRAIN`), au lieu de 0,3 | Rue en mouvement de 0,0652 à 0,0649, l'égal de la phase 151, pour 0,4 ms de plus (0,5 dans la salle des lampes) |
 | Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
@@ -3542,6 +3544,22 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
 | Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
 
+## Mer, houle et rouleaux (phase 196) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Hauteur des vagues | Aucun réglage : elle vient du vent de la scène, de sa durée et de l'eau libre devant lui (JONSWAP puis Pierson-Moskowitz, Shore Protection Manual, 1984) | Un débutant ne peut pas faire une mer fausse. `Water.wave_height` reste pour les étendues sans `Sea` : aucune scène existante ne change |
+| Période donnée par `sea_check` | Période d'énergie entre 0,03 et 0,5 Hz, comme une bouée de mesure | Compter les crêtes juge surtout les vaguelettes : les coques lisent les 96 vagues les plus fortes, et l'image seule porte les petites |
+| Houles lointaines | Facultatives, données comme dans un bulletin (hauteur, période, direction) | La tempête qui les a levées est hors de la carte |
+| Surface | Somme de 96 vagues tirées d'une réserve fixe de 768, fonction pure de l'heure et du vent | Le serveur, l'image et chaque joueur la refont sans rien s'envoyer. Aucune transformée de Fourier : une grille se répète, et un bateau devrait la calculer en entier pour lire un point |
+| Réseau | Le serveur envoie deux états de la mer distants de 10 s ; chacun glisse de l'un à l'autre | Quelques octets toutes les dix secondes, et rien quand le vent ne change pas |
+| Vieillissement | En heures du jeu ; 60 fois plus vite que le réel si le jour est figé. Une mer sans vent perd la moitié de sa hauteur en 8 h | Une tempête qui se lève doit se voir pendant une partie. Les 8 h sont un ordre de grandeur choisi, pas une mesure |
+| Fond | Relevé sur les objets solides et le terrain, puis trajet de 128 trains de vagues calculé dans un fil à part ; repris 2 s après un changement | Le même instant sur le serveur et chez les joueurs. Sans physique dans la scène, la mer reste celle du large |
+| Déferlement | Enveloppe et phase de la somme des vagues, limite de Battjes, forme de Ruessink et al. (2012) | Les plus grandes d'une série se brisent plus loin du bord, comme en vrai, sans état à garder |
+| Rouleau | Lèvre dessinée en avant de la crête dans la zone plongeante, près de la caméra ; pas de volume de liquide calculé | Le volume de la phase 185 coûte plusieurs millisecondes par rouleau et ne serait pas le même chez deux joueurs |
+| Vagues de moins de quelques mètres | Dessinées par des motifs de pentes, sans changer la hauteur | Un bateau ne les sent pas. La hauteur montrée reste celle que lisent les corps |
+| Bouée réelle | Station 45007 (lac Michigan), trois jours choisis avec leur vent | Un lac n'a pas de houle venue d'ailleurs : le vent mesuré suffit. Données NOAA/NDBC, domaine public ; la NOAA ne cautionne pas ce moteur |
+
 ## Pneus mesurés (phase 207) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3667,3 +3685,18 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Sujet | Décision | Raison |
 |---|---|---|
 | Un point qui entre dans l'image | Il garde d'autant moins d'images passées que sa place d'avant était dehors, aucune au-delà d'un pixel tracé (`Past.inside`, `denoise.wgsl`) | Même règle qu'en ultra. Le bord recopié à chaque pas s'étirait vers l'intérieur : 134,4 au lieu de 135,7 sur 255 au pied d'un muret, 135,6 après la correction |
+
+## Avions et bateaux face aux vraies données (phase 208) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vols de la NASA | Cas atmosphériques rejoués avec leurs propres modèles : boule qui tombe, boulet lancé, F-16 en palier et en virage. Seuls les tableaux du F-16 et quelques points de chaque trajectoire sont dans le dépôt | 1 % sur la position et 1° sur l'attitude ne se jugent que face au même engin. Les tableaux du F-16 s'arrêtent au vol subsonique : le cas supersonique n'est pas rejoué |
+| Profils d'aile | NACA 0012 et 2412 mesurés en soufflerie ; portance à 5 %, traînée à 15 %, décrochage à 1° | Tolérances de la feuille de route |
+| Pétrolier KVLCC2 | Comparé à l'échelle de la maquette, 1/110, avec les mesures de carène publiées | Les essais libres ont eu lieu en bassin : l'eau freine plus une petite coque. En vraie grandeur, la giration n'a pas de mesure à lui opposer |
+| Autres navires | Lois de Yasukawa et Yoshimura estimées d'après la forme de la coque ; jugées aux limites de l'OMI (giration, zigzag, arrêt) | Le cargo du catalogue n'est la copie d'aucun navire : aucune mesure ne lui correspond |
+| Résistance de vagues | Intégrale de Michell sur la carène mouillée, calculée une fois à l'assemblage. Remplace l'ancien facteur réglé à la main | Retrouve à 1 % près les valeurs publiées pour la coque de Wigley |
+| Coques larges | La part que l'intégrale ne voit pas (coque épaisse, sillage) vient de 11 carènes de Delft ; 11 autres, jamais montrées au calcul, servent de juges : 9 % d'écart médian. À très basse vitesse (Froude 0,30), un écart de moitié reste possible sur une force de quelques millièmes du poids | Michell suppose une coque mince et donne deux à quatre fois trop sur un voilier. Données : Yacht Hydrodynamics, UCI, doi:10.24432/C5XG7R, licence CC BY 4.0 |
+| Voilier de référence | Finngulf 28, certificat de jauge ORC NOR 10861, à 10 % près dans 8 et 12 nœuds de vent | Au-delà, l'écart monte à 15 % (16 nœuds) : le moteur garde sa toile entière et une mer plate, un équipage réduit et tape dans les vagues. La courbe le montre, aucune ligne ne le cache |
+| Avion léger | `avion-ecole`, aux masses et surfaces d'un Cessna 172S ; vitesses à 5 %, montée, roulement et finesse à 15 % | Le roulement et la finesse du manuel dépendent du pilote, du revêtement et de l'hélice. `avion` ne change pas : des jeux s'en servent |
+| Décollage au clavier | Tirer avant la vitesse de rotation ne lève le nez qu'une fois 5 % au-dessus du décrochage | Un débutant tire trop tôt : l'avion se cabrait et restait au sol |
+| Avions lointains | Deux points par aile, placés selon Gauss, au lieu de quatre bandes | Même portance et même roulis tant que l'effort varie comme le carré de la distance. La coque d'un bateau garde toutes ses faces : son calcul se fait déjà par paquets |

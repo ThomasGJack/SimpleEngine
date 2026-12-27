@@ -77,6 +77,7 @@ impl Aero {
             } else {
                 0.0
             },
+            far: false,
         }
     }
 }
