@@ -483,23 +483,28 @@ RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --samples 4096 --bou
 
 Le premier lancement d'un nouveau programme met environ 60 s à préparer les shaders de l'ultra, avant comme après. Sur ce PC, le cache de shaders du pilote est plein (1 Gio) et l'attente revient parfois aux lancements suivants. Un jeu ne l'attend pas : il s'affiche en « haut » jusque-là.
 
-### Lumière ultra moins chère (phase 173, 26 décembre 2026)
+### Lumière ultra moins chère (phase 173, 27 décembre 2026)
 
-RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --bounces 32`. « Avant » est la fin de la phase 151, « après » le commit `1b49fcfd`, mesurés le même après-midi, chacun dans un programme lancé à neuf : dans un programme qui rejoue plusieurs scènes, la même rue a donné de 6,7 à 9,9 ms. Écarts à 4 096 tirages, chaque version face à sa propre référence.
+RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --bounces 32 --samples 4096`. « Avant » est la fin de la phase 151. Chaque scène est mesurée dans un programme lancé à neuf : dans un programme qui en rejoue plusieurs, la même rue a donné de 6,7 à 9,9 ms. Les images de référence des deux versions sont identiques au pixel près dans la rue et dans la salle des lampes.
 
 | Scène | Lumière, avant | Lumière, après | Gain | Arrêt : avant, après | Mouvement : avant, après |
 |---|---|---|---|---|---|
-| Rue mouillée de nuit | 10,48 ms | 6,30 ms | ÷1,66 | 0,040, 0,040 | 0,065, 0,067 |
-| Verre | 7,62 ms | 4,51 ms | ÷1,69 | 0,027, 0,027 | 0,036, 0,037 |
-| Extérieur | 2,88 ms | 1,73 ms | ÷1,67 | 0,033, 0,032 | 0,044, 0,042 |
-| Salle des lampes | 8,22 ms | 4,66 ms | ÷1,77 | 0,045, 0,044 | 0,048, 0,048 |
-| Métal rugueux | | | | 0,032, 0,032 | 0,044, 0,045 |
-| Miroir | | | | 0,019, 0,019 | 0,023, 0,023 |
-| Pièce avec fenêtre | | | | 0,045, 0,049 | 0,057, 0,062 |
+| Rue mouillée de nuit | 10,24 ms | 6,47 ms | ÷1,58 | 0,0404, 0,0393 | 0,0648, 0,0649 |
+| Verre | 7,59 ms | 4,38 ms | ÷1,73 | 0,027, 0,023 | 0,036, 0,030 |
+| Extérieur | 2,87 ms | 1,70 ms | ÷1,69 | 0,033, 0,029 | 0,044, 0,040 |
+| Salle des lampes | 7,84 ms | 5,18 ms | ÷1,51 | 0,0454, 0,0392 | 0,0484, 0,0474 |
+| Pièce fermée | 6,06 ms | 4,08 ms | ÷1,48 | 0,0295, 0,0271 | 0,0407, 0,0401 |
+| Pièce avec fenêtre | | 2,81 ms | | 0,045, 0,038 | 0,057, 0,050 |
+| Métal rugueux | | 2,52 ms | | 0,032, 0,023 | 0,044, 0,033 |
+| Miroir | | 2,42 ms | | 0,019, 0,016 | 0,023, 0,021 |
 
-- **Programme taillé pour la scène :** le plus gros du gain, avec une image de référence identique au pixel près.
-- **Lissage du grain :** 1,32 ms avant et 0,99 après dehors, 1,9 et 1,4 dans la rue.
-- **Reste à corriger :** la pièce avec fenêtre est un peu moins juste qu'à la fin de la phase 151. Le lot 27, avant ce travail, donnait déjà 0,052 et 0,064. La phase n'est donc pas cochée.
+- **Rue en mouvement :** 0,06485 contre 0,06482, une égalité : deux lancements de la même version diffèrent jusqu'à 0,00003.
+- **Programme taillé pour la scène :** le plus gros du gain de temps.
+- **Lumière plus juste :** arrondi juste d'une vue immobile, lumière directe d'un métal mat comptée une seule fois, mémoire des rebonds par direction (phase 186).
+- **Cadence des tirages :** à l'arrêt, éclairer à chaque image les pixels qui ont encore du grain assombrissait de 1 % les murs de la salle des lampes ; la règle est retirée. En mouvement, un pixel ne passe à une image sur huit que si son grain est deux fois plus faible qu'avant.
+- **Piège du 1080p :** ces écarts n'apparaissaient pas à 320 × 180, en rendu logiciel. Un écart de moins de 5 % se juge sur la carte graphique, à la taille du jeu.
+
+**Défaut connu de la référence : pas d'étoiles.** L'image de référence de `rue_mouillee_nuit` ne dessine pas les étoiles que le jeu montre. L'écart du ciel de nuit y est donc surestimé, de la même façon pour toutes les versions. À corriger dans `reference/sky.wgsl`.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 

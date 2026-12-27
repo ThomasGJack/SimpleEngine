@@ -7,6 +7,8 @@
 
 use std::f32::consts::PI;
 
+use super::section::Section;
+
 /// Part du coefficient maximal où la courbe quitte la droite.
 const ROUNDING: f32 = 0.85;
 /// Angle (rad) sur lequel l'écoulement se décolle entièrement, après le maximum.
@@ -31,6 +33,8 @@ pub struct Foil {
     pub drag: f32,
     /// Rendement d'envergure d'Oswald (0,7 à 0,95).
     pub oswald: f32,
+    /// Profil essayé en soufflerie : sa pente et sa traînée remplacent la théorie.
+    pub section: Section,
 }
 
 impl Default for Foil {
@@ -41,6 +45,7 @@ impl Default for Foil {
             max_lift: 1.45,
             drag: 0.009,
             oswald: 0.8,
+            section: Section::Thin,
         }
     }
 }
@@ -91,6 +96,13 @@ pub fn lift_slope(aspect: f32) -> f32 {
     2.0 * PI * a / (2.0 + (4.0 + a * a).sqrt())
 }
 
+/// Pente de portance d'une aile finie dont le profil a `share` fois la pente d'une plaque mince :
+/// la même formule, avec la pente du profil à la place de 2π.
+pub fn section_slope(aspect: f32, share: f32) -> f32 {
+    let a = aspect.max(0.1);
+    2.0 * PI * share * a / (2.0 * share + (4.0 * share * share + a * a).sqrt())
+}
+
 /// Part de la traînée induite qui reste à `height` du sol, pour une envergure donnée
 /// (McCormick) : `(16 h/b)² / (1 + (16 h/b)²)`.
 pub fn ground_effect(height: f32, span: f32) -> f32 {
@@ -123,6 +135,28 @@ fn smooth(t: f32) -> f32 {
 }
 
 impl Foil {
+    /// Aile au profil mesuré ; `None` pour un profil quelconque.
+    #[must_use]
+    pub fn of(section: Section) -> Option<Self> {
+        let data = section.data()?;
+        Some(Self {
+            camber_lift: data.camber,
+            max_lift: data.max_lift,
+            drag: data.drag.0,
+            section,
+            ..Self::default()
+        })
+    }
+
+    /// Pente de portance (par radian) pour un allongement.
+    #[must_use]
+    pub fn slope(&self, aspect: f32) -> f32 {
+        match self.section.data() {
+            Some(data) => section_slope(aspect, data.slope),
+            None => lift_slope(aspect),
+        }
+    }
+
     /// Coefficient maximal d'une aile ainsi réglée.
     pub fn max_lift_with(&self, setting: &FoilSetting) -> f32 {
         self.top(setting, self.flap_lift(setting))
@@ -144,14 +178,14 @@ impl Foil {
         let turn = setting.flap_angle.clamp(-1.0, 1.0);
         // Au-delà d'une vingtaine de degrés, l'air se décolle de la gouverne.
         let useful = 0.45 * (turn / 0.45).tanh();
-        lift_slope(setting.aspect / setting.induced.max(0.1))
+        self.slope(setting.aspect / setting.induced.max(0.1))
             * control_effect(setting.flap_chord)
             * useful
     }
 
     /// Angle d'attaque (rad) où la portance est maximale.
     pub fn stall_angle(&self, setting: &FoilSetting) -> f32 {
-        let slope = lift_slope(setting.aspect / setting.induced.max(0.1));
+        let slope = self.slope(setting.aspect / setting.induced.max(0.1));
         let zero = self.camber_lift + self.flap_lift(setting);
         ((2.0 - ROUNDING) * self.max_lift_with(setting) - zero) / slope
     }
@@ -160,7 +194,7 @@ impl Foil {
     pub fn coefficients(&self, angle: f32, setting: &FoilSetting) -> FoilCoefficients {
         let induced = setting.induced.clamp(0.1, 1.0);
         let aspect = setting.aspect.max(0.1);
-        let slope = lift_slope(aspect / induced);
+        let slope = self.slope(aspect / induced);
         let turned = self.flap_lift(setting);
         let zero = self.camber_lift + turned;
         let ice = setting.ice.clamp(0.0, 1.0);
@@ -198,7 +232,13 @@ impl Foil {
         let plate_drag = self.drag + broadside * sin * sin;
 
         let flap = setting.flap_chord.clamp(0.0, 0.5) * setting.flap_angle.sin().powi(2);
-        let attached_drag = self.drag
+        // La traînée d'un profil mesuré croît avec sa portance ; `drag` garde ce que l'aile
+        // réelle ajoute (rivets, saleté).
+        let shape = match self.section.data() {
+            Some(data) => self.drag + data.drag_at(attached - turned) - data.drag.0,
+            None => self.drag,
+        };
+        let attached_drag = shape
             + ICE_DRAG * ice
             + 0.9 * flap
             + induced * attached * attached / (PI * self.oswald.clamp(0.3, 1.0) * aspect);

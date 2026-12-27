@@ -90,6 +90,8 @@ pub enum PaletteAction {
     FrameSelection,
     /// Disposition par défaut.
     ResetLayout,
+    /// L'IA joue au jeu et liste ses défauts (phase 217).
+    TestGame,
     /// Afficher un panneau.
     Focus(Tab),
     /// Détacher un panneau dans sa propre fenêtre du système (déplaçable sur un autre écran).
@@ -262,7 +264,7 @@ pub const TABS: [Tab; 8] = [
 ];
 
 /// Autres panneaux, sans raccourci (ouvrables depuis la palette).
-pub const EXTRA_TABS: [Tab; 12] = [
+pub const EXTRA_TABS: [Tab; 15] = [
     Tab::Cinematic,
     Tab::Reflection,
     Tab::Particles,
@@ -274,7 +276,10 @@ pub const EXTRA_TABS: [Tab; 12] = [
     Tab::Pantin,
     Tab::Mods,
     Tab::Workshop,
+    Tab::Creatures,
     Tab::Loading,
+    Tab::PhotoObject,
+    Tab::Tester,
 ];
 
 fn shortcut_of(label: &str) -> &'static str {
@@ -303,6 +308,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Rendre jouable à plusieurs", "Fichier", A::MakeMultiplayer),
         entry("Nouvelle scène…", "Fichier", A::NewScene),
         entry("Enregistrer", "Fichier", A::Save),
+        entry("Tester mon jeu", "Fichier", A::TestGame),
         entry("Exporter le jeu", "Fichier", A::Build),
         entry("Annuler", "Édition", A::Undo),
         entry("Rétablir", "Édition", A::Redo),

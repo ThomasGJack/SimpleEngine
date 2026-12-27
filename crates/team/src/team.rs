@@ -117,8 +117,12 @@ pub struct Team {
     pub(crate) sending: Mutex<std::collections::HashSet<String>>,
     /// Scènes ouvertes en direct et réservations. À prendre après `repos`, avant `inner`.
     pub(crate) halls: Mutex<BTreeMap<String, crate::live::Hall>>,
+    /// Images, démos et bugs déjà lus.
+    pub(crate) showcases: Mutex<crate::showcase::Showcases>,
     /// Serveurs de test.
     pub(crate) trials: Trials,
+    /// Un seul lancement de démo à la fois.
+    pub(crate) demo_start: Mutex<()>,
     shift: AtomicU64,
     /// Un seul programme modifie ces données à la fois ; rendu à la fermeture.
     _lock: Option<std::fs::File>,
@@ -129,11 +133,11 @@ fn key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
-fn invalid<T>(message: impl Into<String>) -> Res<T> {
+pub(crate) fn invalid<T>(message: impl Into<String>) -> Res<T> {
     Err(TeamError::Invalid(message.into()))
 }
 
-fn forbidden<T>(message: impl Into<String>) -> Res<T> {
+pub(crate) fn forbidden<T>(message: impl Into<String>) -> Res<T> {
     Err(TeamError::Forbidden(message.into()))
 }
 
@@ -302,7 +306,9 @@ impl Team {
             repos: Mutex::default(),
             sending: Mutex::default(),
             halls: Mutex::default(),
+            showcases: Mutex::default(),
             trials: Trials::default(),
+            demo_start: Mutex::new(()),
             shift: AtomicU64::new(0),
             _lock: lock,
         })
@@ -1427,6 +1433,7 @@ impl Team {
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| TeamError::file(&dir, e))?;
         }
+        self.forget_showcase(Some(id));
         drop(repos);
         self.note(
             Some(who),

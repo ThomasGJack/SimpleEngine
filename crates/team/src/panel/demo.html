@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Démo</title>
+<link rel="stylesheet" href="/demo.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main id="accueil"><p class="muted">Ouverture de la démo…</p></main>
+<div id="partie" hidden>
+  <canvas id="toile" tabindex="0"></canvas>
+  <div id="messages" role="log" aria-live="polite"></div>
+  <input id="chat" type="text" maxlength="200" autocomplete="off" placeholder="Message" aria-label="Message aux autres joueurs">
+  <div id="hud" role="status"></div>
+  <div id="barre"></div>
+</div>
+<noscript>Cette démo a besoin de JavaScript.</noscript>
+<!-- Module : la page de démo charge le jeu à la demande. -->
+<script type="module" src="/demo.js"></script>
+</body>
+</html>

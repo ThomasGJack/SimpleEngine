@@ -117,6 +117,15 @@ put_files() { # dossier
     install -o root -g root -m 0755 "$1/$f" "$PREFIX/$f.nouveau"
     mv -f "$PREFIX/$f.nouveau" "$PREFIX/$f"
   done
+  # Jeu dans le navigateur, pour la page des démos : il va avec cette version du serveur de jeu.
+  # Chemins écrits en entier : aucune variable vide ne peut élargir ces suppressions.
+  if [ -d "$1/web" ]; then
+    rm -rf /opt/simpleengine-equipe/web.precedent
+    if [ -d "$PREFIX/web" ]; then mv "$PREFIX/web" "$PREFIX/web.precedent"; fi
+    chown -R root:root "$1/web"
+    chmod -R u=rwX,go=rX "$1/web"
+    mv "$1/web" "$PREFIX/web"
+  fi
   for f in LICENSE TRADEMARK.md LICENCES-TIERS.txt; do
     if [ -f "$1/$f" ]; then install -o root -g root -m 0644 "$1/$f" "$PREFIX/$f"; fi
   done
@@ -281,12 +290,17 @@ start() { # port ; revient au programme précédent si le nouveau ne répond pas
   if responds "$1"; then
     systemctl start "$NAME-maj.path"
     rm -f /opt/simpleengine-equipe/se_team.precedent /opt/simpleengine-equipe/server.precedent
+    rm -rf /opt/simpleengine-equipe/web.precedent
     return
   fi
   journalctl -u "$NAME" -n 15 --no-pager 2>/dev/null >&2 || true
   if [ -f "$PREFIX/se_team.precedent" ]; then
     mv -f "$PREFIX/se_team.precedent" "$PREFIX/se_team"
     if [ -f "$PREFIX/server.precedent" ]; then mv -f "$PREFIX/server.precedent" "$PREFIX/server"; fi
+    if [ -d "$PREFIX/web.precedent" ]; then
+      rm -rf /opt/simpleengine-equipe/web
+      mv "$PREFIX/web.precedent" "$PREFIX/web"
+    fi
     systemctl restart "$NAME.service"
     systemctl start "$NAME-maj.path"
     die "la nouvelle version ne démarre pas : l'ancienne est remise en service"

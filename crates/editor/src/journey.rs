@@ -317,6 +317,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ),
     ("luxmetre", include_str!("../parcours/luxmetre.sejourney")),
     (
+        "machine-a-la-souris",
+        include_str!("../parcours/machine-a-la-souris.sejourney"),
+    ),
+    (
         "machine-dessai",
         include_str!("../parcours/machine-dessai.sejourney"),
     ),

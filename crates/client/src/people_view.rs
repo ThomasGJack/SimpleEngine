@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
 use glam::{DVec3, Mat4, Quat, Vec3};
-use se_character::{Character, Figure, MOUTH_MORPHS, PartDraw, parse_hex, srgb_to_linear};
+use se_character::{Character, Figure, PartDraw, parse_hex, srgb_to_linear};
 use se_ecs::entity::Entity;
 use se_living::strands::{Cut, Style};
 use se_living::{eye, skin};
@@ -67,12 +67,16 @@ fn seed_of(character: &Character) -> u64 {
     h.finish()
 }
 
+/// Clarté du plus sombre des iris bruns : même très foncé, un iris reste plus clair que sa pupille.
+const DARKEST_IRIS: f32 = 0.05;
+
 /// Pigments d'un iris de couleur `color` : moins vifs qu'un aplat de cette couleur, et sombres,
 /// puisque la couleur choisie est celle de l'œil éclairé.
 fn iris_of(color: [f32; 3]) -> [f32; 3] {
     let [r, g, b] = color;
     let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    color.map(|c| (grey + (c - grey) * 0.65) * 0.75)
+    let lit = 0.75f32.max(DARKEST_IRIS / grey.max(1e-3));
+    color.map(|c| (grey + (c - grey) * 0.65) * lit)
 }
 
 /// Aspect de la peau, des yeux et des cheveux.
@@ -430,7 +434,8 @@ impl PeopleSystem {
                 let send = jobs.send.clone();
                 let (heads, hairdo, style) = (self.heads.clone(), hairdo.clone(), *style);
                 let job = id.clone();
-                std::thread::spawn(move || {
+                // Sans fil libre, la coiffure reste « en pousse » : la finesse déjà prête est montrée.
+                let _ = se_core::beside::spawn("coiffure", move || {
                     let hair = grow(&heads, &hairdo, &style, tier);
                     let _ = send.send((job, hair));
                 });
@@ -617,7 +622,10 @@ impl PeopleSystem {
             let Some(look) = instance.living.and_then(|i| looks.get_mut(i as usize)) else {
                 continue;
             };
-            look.mouth = mouth_gap(slot);
+            match &slot.face {
+                Some(face) => crate::face_view::paint(&face.pose(instant), look),
+                None => look.mouth = mouth_gap(slot),
+            }
             let place = instance.transform.w_axis.truncate();
             if eye.is_some_and(|e| e.distance(place) > FAR) {
                 continue;
@@ -640,16 +648,14 @@ impl PeopleSystem {
     }
 }
 
-/// Ouverture de la bouche (0 à 1), d'après l'expression ou la parole en cours.
+/// Ouverture de la bouche (0 à 1) d'un visage au repos, réglée dans ses traits.
 fn mouth_gap(slot: &CharacterSlot) -> f32 {
     let of = |name: &str| {
-        let spoken = MOUTH_MORPHS.iter().position(|m| *m == name);
-        let posed = || {
-            slot.parts
-                .iter()
-                .filter_map(|p| p.morphs.get(name).copied())
-        };
-        (slot.mouth.zip(spoken).map(|(w, i)| w[i])).unwrap_or_else(|| posed().fold(0.0, f32::max))
+        let posed = slot
+            .parts
+            .iter()
+            .filter_map(|p| p.morphs.get(name).copied());
+        posed.fold(0.0, f32::max)
     };
     of("bouche_ouverte")
         .max(0.5 * of("levres_etirees"))

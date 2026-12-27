@@ -400,6 +400,10 @@ fn drive_of(
         0.0
     };
 
+    // Froid, le calculateur tient le ralenti plus haut.
+    let warmth = (world.get::<crate::EngineHeat>(entity)).map_or(1.0, |h| h.warmth());
+    let rpm = rpm.max(sound.idle_rpm * (1.0 + 0.45 * (1.0 - warmth)));
+
     let drive = EngineDrive {
         running,
         rpm,
@@ -414,6 +418,7 @@ fn drive_of(
         contact,
         faults,
         cabin: cabin(&vehicle.params),
+        warmth,
         ..EngineDrive::idle(sound)
     };
     world.entity_mut(entity).insert(memory);

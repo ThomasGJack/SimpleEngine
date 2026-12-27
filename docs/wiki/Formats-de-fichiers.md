@@ -8,6 +8,7 @@ Les fichiers propres au moteur ont une extension qui commence par **`.se`**. Pre
 
 ```
 mon_jeu.seproj          le projet : ouvre ce fichier dans l'éditeur
+publication.toml        la page du jeu publié : titre, présentation, âge, commandes, image
 assets/
   scenes/               les niveaux et les menus (.sescene)
   scripts/              les scripts (.luau)

@@ -319,6 +319,17 @@ impl EditorUi {
                 self.team.trials.open = true;
                 ui.close();
             }
+            if (state.team.live.board.is_some() || state.team.bugs.away.is_some())
+                && ui
+                    .button("Bugs signalés…")
+                    .on_hover_text(
+                        "Ce que les testeurs ont signalé, au bon endroit et dans la bonne version",
+                    )
+                    .clicked()
+            {
+                self.team.bugs.open = true;
+                ui.close();
+            }
             if ui.button("Collaboration…").clicked() {
                 self.collab.open = true;
                 ui.close();
@@ -669,6 +680,27 @@ impl EditorUi {
         };
         let menu = ui.menu_button(label, |ui| {
             ui.set_min_width(230.0);
+            if ui
+                .button("Publier…")
+                .on_hover_text(
+                    "Un lien qui ouvre le jeu dans un navigateur, sans rien installer. Le jeu est \
+                     vérifié d'abord ; rien ne part sans ton accord",
+                )
+                .clicked()
+            {
+                self.code.save_if_dirty(state);
+                self.publish.open(state);
+                ui.close();
+            }
+            if ui
+                .button("Tester mon jeu")
+                .on_hover_text("L'IA joue seule à ton jeu et liste ce qui ne va pas")
+                .clicked()
+            {
+                self.run(PaletteAction::TestGame, state);
+                ui.close();
+            }
+            ui.separator();
             let game = ui
                 .add_enabled(!building, egui::Button::new("Jeu pour ordinateur"))
                 .on_hover_text(

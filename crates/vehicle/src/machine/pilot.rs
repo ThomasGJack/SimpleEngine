@@ -57,6 +57,8 @@ const FLARE_HEIGHT: f32 = 0.03;
 /// Marge de vitesse que l'aide garde sur le décrochage en virage.
 const TURN_MARGIN: f32 = 1.2;
 
+/// Nez levé au décollage (rad) : environ 9°.
+const TAKE_OFF_PITCH: f32 = 0.15;
 /// Incidence que l'aide ne dépasse pas en vol (rad) : une aile courante décroche vers 15°.
 const MOST_ATTACK: f32 = 0.2;
 
@@ -95,6 +97,10 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             let slack = ((ahead / view.stall.max(1.0) - 1.15) / 0.5).clamp(0.0, 1.0);
             let pitch_rate = if view.on_ground && ahead < 1.05 * view.stall {
                 hold(0.0, pitch, 0.3)
+            } else if view.on_ground && y > 0.0 {
+                // Au décollage, le nez se lève sans attendre, et reste sous l'angle où l'aile
+                // décroche.
+                hold(TAKE_OFF_PITCH, pitch, 0.3)
             } else if y > 0.0 && !slow {
                 if pitch < 0.2 {
                     level + (0.35 - level) * slack

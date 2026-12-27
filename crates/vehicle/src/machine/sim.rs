@@ -5,6 +5,7 @@ use se_net::MoveInput;
 
 use super::aero::{self, Aero, Configuration, gentle, spin_rotor};
 use super::pilot::{Orders, View, orders};
+use super::ship::{Ship, Way};
 use super::water::ATMOSPHERE_HEAD;
 use super::{
     Built, Element, HULL_AIR_DRAG, Machine, Sail, WATER_DENSITY, Waves, Wheel, Wing, works,
@@ -13,7 +14,7 @@ use crate::controls::{
     BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP,
     BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
-use crate::flight::{Air, WingAir};
+use crate::flight::{Air, Surfaces, WingAir};
 use crate::ground::Ground;
 use crate::land::arm::{Arm, MAX_LINKS, Resistance};
 use crate::land::dig::{self, Earth, ToolShape};
@@ -28,8 +29,8 @@ use crate::state::{
 
 /// Petit pas (s).
 pub(super) const SUBSTEP: f32 = 0.005;
-/// Débattement maximal d'une gouverne (rad).
-const DEFLECTION: f32 = 0.42;
+/// Un pas plus long (s) est celui d'un véhicule lointain, qui avance moins souvent (phase 99).
+const FAR_STEP: f32 = 0.06;
 /// Durée de recharge de l'air comprimé en surface (s).
 const AIR_REFILL: f32 = 120.0;
 
@@ -48,6 +49,8 @@ pub struct Flow {
     pub stream: Vec3,
     /// Vagues autour du véhicule.
     pub waves: Option<Waves>,
+    /// Loin de tout joueur : les ailes se calculent en moins de bandes.
+    pub far: bool,
 }
 
 impl Flow {
@@ -148,6 +151,8 @@ fn sail_at(s: &Sail, v: Vec3, rho: f32, angle: f32) -> Option<Vec3> {
         control: 0.0,
         flap: 0.0,
         stall: s.stall,
+        section: crate::flight::Section::Thin,
+        travel: 0.0,
         strips: 1,
     };
     let air = WingAir {
@@ -197,6 +202,17 @@ fn sail_force(s: &Sail, v: Vec3, rho: f32, sheet: Option<f32>) -> Vec3 {
         .unwrap_or_else(|| v * v.length() * (-0.5 * rho * s.area * 0.1))
 }
 
+/// Vitesse au carré, pondérée par la surface vue de chaque axe. Une forme aussi large que longue
+/// (une boule, une caisse cubique) freine dans l'axe de sa vitesse, quel que soit son sens
+/// (`|v| v S`) ; un corps allongé suit l'écoulement traversier : ce qu'il reçoit de côté ne
+/// dépend pas de ce qui file le long.
+fn blunt(v: Vec3, area: Vec3) -> Vec3 {
+    let square = v * v;
+    let round = (area.min_element() / area.max_element().max(1e-9)).powi(2);
+    let speed = square + (Vec3::splat(square.element_sum()) - square) * round;
+    v * area * Vec3::new(speed.x.sqrt(), speed.y.sqrt(), speed.z.sqrt())
+}
+
 /// Moment qu'une commande pleine donne à chaque pièce orientable.
 struct Lever {
     /// Moment (N·m) et force (N) d'une commande de 1.
@@ -209,8 +225,10 @@ impl Machine {
         works(f32::from(health.get(usize::from(part)).copied().unwrap_or(100)) / 100.0)
     }
 
-    /// Vitesse ajoutée par le souffle des hélices sur une gouverne placée derrière.
-    fn wash(&self, at: Vec3, rho: f32, water: bool, gas: f32) -> Vec3 {
+    /// Vitesse ajoutée par le souffle des hélices sur une gouverne placée derrière. Théorie de
+    /// Froude : le disque accélère l'air de w tel que poussée = 2 ρ A w (V + w), et le double loin
+    /// derrière.
+    fn wash(&self, at: Vec3, v: Vec3, rho: f32, gas: f32) -> Vec3 {
         let mut out = Vec3::ZERO;
         for (from, _, e) in &self.elements {
             let Element::Propeller(p) = e else { continue };
@@ -218,13 +236,43 @@ impl Machine {
             let behind = -away.dot(p.axis);
             let aside = (away + p.axis * behind).length();
             if behind > 0.0 && aside < p.radius * 1.2 && gas > 0.0 {
-                let _ = water;
-                let thrust = p.thrust(p.power * gas, rho, 0.0);
+                let speed = v.dot(p.axis).max(0.0);
+                let thrust = p.thrust(p.power * gas, rho, speed);
                 let disc = 2.0 * rho * std::f32::consts::PI * p.radius * p.radius;
-                out += p.axis * (2.0 * (thrust / disc).sqrt());
+                let half = 0.5 * speed;
+                out += p.axis * (2.0 * ((half * half + thrust / disc).sqrt() - half));
             }
         }
         out
+    }
+
+    /// Navire à flot, et l'eau qui passe le long de sa carène.
+    fn way(&self, body: &Motion, flow: &Flow, local: Vec3) -> Option<(&Ship, Way)> {
+        let ship = self.ship.as_ref()?;
+        let middle = body.at + body.rotation * ship.middle;
+        let deep = flow.water? - (middle.y - 0.5 * ship.size.z);
+        // Couché ou sorti de l'eau, ce n'est plus une carène.
+        let upright = (body.rotation * Vec3::Y).y.clamp(0.0, 1.0);
+        let wet = (deep / ship.size.z).clamp(0.0, 1.0) * upright;
+        (wet > 0.0).then(|| (ship, ship.way(local, body.spin, wet)))
+    }
+
+    /// Poussée (N) et rayon (m) de l'hélice dont le jet atteint un gouvernail placé en `at`.
+    fn race(&self, ship: &Ship, way: &Way, at: Vec3, gas: f32) -> (f32, f32) {
+        self.elements
+            .iter()
+            .filter_map(|(from, _, e)| match e {
+                Element::Propeller(p) => Some((*from, p)),
+                _ => None,
+            })
+            .find(|(from, p)| from.z < at.z && (from.x - at.x).abs() < p.radius)
+            .map_or((0.0, 0.0), |(_, p)| {
+                let (speed, _) = ship.propeller(way);
+                (
+                    p.thrust(p.power * gas.max(0.0), WATER_DENSITY, speed),
+                    p.radius,
+                )
+            })
     }
 
     /// Leviers d'une pièce : ce que lui fait une commande de rotation de 1.
@@ -242,7 +290,7 @@ impl Machine {
                 let u = v.dot(w.along);
                 let n = v.dot(w.normal);
                 let q = 0.5 * rho * (u * u + n * n) * w.area * u.signum();
-                let lift = q / w.area * w.control_lift() * DEFLECTION;
+                let lift = q / w.area * w.control_lift() * w.travel;
                 [lever(w.normal * lift), none()]
             }
             Element::Propeller(p) if p.steer > 0.0 => {
@@ -274,6 +322,7 @@ impl Machine {
         let local = body.rotation.inverse() * (body.velocity - flow.stream);
         // Ce que la pièce rencontre dans l'air : sa vitesse, moins le vent.
         let airborne = body.rotation.inverse() * (body.velocity - flow.wind);
+        let way = self.way(body, &flow, local);
         let mut slow = Loads::default();
         let mut reaction = 0.0;
         let mut single = 0u32;
@@ -298,22 +347,44 @@ impl Machine {
                     for end in [-reach, *reach] {
                         let point = *at + Vec3::Z * end;
                         let v = v + body.spin.cross(Vec3::Z * end);
-                        let drag = v * v.abs() * *area * (-0.25 * rho);
+                        let drag = blunt(v, *area) * (-0.25 * rho);
                         let most = 0.5 * gentle(self.mass, v.length());
                         out.push(point, drag.clamp_length_max(most.max(0.5)));
                     }
                 }
+                Element::Airframe { tables, engine } => {
+                    let set = Surfaces::of_stick(d.turn * k);
+                    let (force, moment) = tables.load(v, body.spin, rho, set);
+                    out.push(*at, force);
+                    out.moment += moment;
+                    if *engine {
+                        let gas = d.gas.clamp(0.0, 1.0);
+                        let push = tables.thrust(gas, v.length(), body.at.y, &air);
+                        out.push(*at, Vec3::NEG_Z * (push * k * power));
+                    }
+                }
                 Element::Wing(w) => {
-                    let v = v + self.wash(*at, rho, water, d.gas * power);
+                    let v = v + self.wash(*at, v, rho, d.gas * power);
                     let [l, _] = self.levers(*at, e, v, rho, d, k);
                     let c = command(&l) * k;
                     // Les bandes ajoutent elles-mêmes la rotation du véhicule.
                     let straight = v - body.spin.cross(*at);
                     let mut air = aero.wing_air(*at, straight, body, rho);
-                    air.control = c * DEFLECTION;
+                    air.control = c * w.travel;
+                    air.far = flow.far;
                     let load = w.load(*at, &air);
                     // Une aile trouée porte moins.
-                    let left = 0.3 + 0.7 * k;
+                    let mut left = 0.3 + 0.7 * k;
+                    if let Some((ship, way)) = &way
+                        && water
+                        && w.steers()
+                    {
+                        let push = self.race(ship, way, *at, d.gas * power);
+                        let (force, (point, side)) = ship.rudder(way, w, c * w.travel, push);
+                        out.push(*at, force * (left * way.share));
+                        out.push(point, side * (left * way.share));
+                        left *= 1.0 - way.share;
+                    }
                     out.force += load.force * left;
                     out.moment += load.moment * left;
                 }
@@ -323,11 +394,13 @@ impl Machine {
                     } else {
                         d.gas
                     };
-                    let thrust = p.thrust(
-                        p.power * gas.abs() * k * power,
-                        rho,
-                        v.dot(p.axis) * gas.signum(),
-                    );
+                    let (speed, kept) = match &way {
+                        Some((ship, way)) if water && gas >= 0.0 && p.steer == 0.0 => {
+                            ship.propeller(way)
+                        }
+                        _ => (v.dot(p.axis) * gas.signum(), 1.0),
+                    };
+                    let thrust = kept * p.thrust(p.power * gas.abs() * k * power, rho, speed);
                     let [l, _] = self.levers(*at, e, v, rho, d, k * power);
                     let c = command(&l);
                     if water {
@@ -394,7 +467,8 @@ impl Machine {
                         let area = h.form.side() * (0.5 * HULL_AIR_DRAG * rho);
                         out.push(*at, -v * v.abs() * Vec3::new(area.x, 0.0, area.z));
                     }
-                    self.float(h, *at, body, &flow, &mut out, &mut slow);
+                    let share = way.map_or(0.0, |(_, way)| way.share);
+                    self.float(h, *at, (body, share), &flow, &mut out, &mut slow);
                 }
                 Element::Ballast { .. } => {}
                 Element::Sail(s) => {
@@ -460,6 +534,13 @@ impl Machine {
             }
         }
         out.moment.y += reaction;
+        if let Some((ship, way)) = &way
+            && !d.probe
+        {
+            let (force, turn) = ship.hull(way);
+            out.push(ship.middle, force);
+            out.moment.y += turn;
+        }
         let slow = self.tame(slow, body);
         out.force += slow.force;
         out.moment += slow.moment;
@@ -513,8 +594,28 @@ impl Machine {
         ) * 0.5
     }
 
-    fn accelerate(&self, spin: Vec3, moment: Vec3, scale: f32) -> Vec3 {
-        let i = self.inertia * scale;
+    /// Avance un corps de masse `mass` de `h` secondes sous ces forces.
+    pub(super) fn advance(&self, body: &mut Motion, loads: &Loads, mass: f32, h: f32) {
+        let [ahead, aside, turn] = self.ship.map_or([0.0; 3], |s| s.added.map(|a| a * s.fit));
+        let mut force = loads.force;
+        let mut weight = Vec3::splat(mass);
+        if aside > 0.0 {
+            // L'eau entraînée a sa propre inertie, dans le repère de la coque.
+            let v = body.rotation.inverse() * body.velocity;
+            let apart = (aside - ahead) * body.spin.y;
+            force += Vec3::new(v.z, 0.0, v.x) * apart;
+            weight += Vec3::new(aside, 0.0, ahead);
+        }
+        body.spin += self.accelerate(body.spin, loads.moment, mass / self.mass, turn) * h;
+        body.spin = body.spin.clamp_length_max(20.0);
+        body.velocity += body.rotation * (force / weight) * h;
+        body.at += body.velocity * h;
+        let q = Quat::from_scaled_axis(body.rotation * body.spin * h);
+        body.rotation = (q * body.rotation).normalize();
+    }
+
+    fn accelerate(&self, spin: Vec3, moment: Vec3, scale: f32, water: f32) -> Vec3 {
+        let i = self.inertia * scale + Vec3::Y * water;
         let yz = self.inertia_yz * scale;
         let turning = Vec3::new(
             i.x * spin.x,
@@ -759,7 +860,9 @@ pub fn step(
         let ahead = (body.rotation * Vec3::NEG_Z).xz().normalize_or(Vec2::NEG_Y);
         let half = m.low.abs().max(m.high.abs()).xz();
         let centre = (body.at + body.velocity * (0.5 * dt)).xz();
-        Waves::read(centre, ahead, half, calm, |p| ground.water_level(p.x, p.y))
+        Waves::read(centre, ahead, half, calm, |points, out| {
+            ground.water_levels(centre, points, out);
+        })
     });
     let flow = Flow {
         water,
@@ -772,6 +875,7 @@ pub fn step(
             Vec3::ZERO
         },
         waves,
+        far: dt > FAR_STEP,
     };
     let air = flow.air(body.at.y);
     let tip = built
@@ -1070,6 +1174,8 @@ pub fn step(
             dt,
         )
     });
+    // Un gouvernail de pétrolier ne donne que quelques dix-millièmes de radian par seconde².
+    let least = if m.ship.is_some() { 1e-6 } else { 1e-3 };
     let mut touching = 0.0f32;
     let mut lost = 0.0f32;
     for i in 0..steps as u32 {
@@ -1080,7 +1186,7 @@ pub fn step(
         let mut turn = Vec3::ZERO;
         for axis in 0..3 {
             let most = authority[axis];
-            if most.abs() > inertia[axis] * 1e-3 {
+            if most.abs() > inertia[axis] * least {
                 let c = need[axis] / most;
                 turn[axis] = c.clamp(-1.0, 1.0);
                 if c.abs() < 1.0 {
@@ -1231,12 +1337,7 @@ pub fn step(
             loads.force += body.rotation.inverse() * force;
             loads.moment += body.rotation.inverse() * moment;
         }
-        body.spin += m.accelerate(body.spin, loads.moment, scale) * h;
-        body.spin = body.spin.clamp_length_max(20.0);
-        body.velocity += body.rotation * loads.force / whole * h;
-        body.at += body.velocity * h;
-        let q = Quat::from_scaled_axis(body.rotation * body.spin * h);
-        body.rotation = (q * body.rotation).normalize();
+        m.advance(&mut body, &loads, whole, h);
     }
 
     state.flight = aero.flight;

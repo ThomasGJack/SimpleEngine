@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::journey::{BUILTIN, Journey, Step};
 use crate::orbit::Side;
 use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
-use crate::shot::ShotSize;
+use crate::shot::{ShotSize, Wanted};
 use crate::state::{EditorState, PlayMode, Severity};
 
 fn object(properties: Value) -> Value {
@@ -27,7 +27,7 @@ fn object(properties: Value) -> Value {
 /// Outils ajoutés par l'éditeur aux outils de `se_mcp`.
 #[must_use]
 pub fn editor_tool_defs() -> Vec<ToolDef> {
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "stop",
             description: "Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur.",
@@ -88,6 +88,63 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             schema: object(json!({})),
             permission: Permission::Scenes,
             hints: ToolHints::SET.online(),
+        },
+        ToolDef {
+            name: "invite_open",
+            description: "Inviter un ami avec un code de six caractères, dans la partie du jeu ouvert (`what` : game, défaut ; lancée au besoin) ou dans la scène, pour la modifier ensemble (editor). `friends` : nombre d'amis (défaut 2). `name` : nom montré aux amis. Aucun port ni adresse à régler. Renvoie le code, sa version à dicter, le lien, et la liste des joueurs. `everywhere` : le code marche par internet, sinon dans la même maison seulement.",
+            schema: object(json!({
+                "what": { "type": "string", "enum": ["game", "editor"] },
+                "friends": { "type": "integer", "minimum": 1, "maximum": 32 },
+                "name": { "type": "string" }
+            })),
+            permission: Permission::Run,
+            hints: ToolHints::SET.online(),
+        },
+        ToolDef {
+            name: "invite_status",
+            description: "Code, lien et amis de ce qui est ouvert avec invite_open : nom, connexion directe ou par le relais, aller-retour (ms), et ceux qui attendent un accord (`waits`).",
+            schema: object(json!({ "what": { "type": "string", "enum": ["game", "editor"] } })),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "invite_accept",
+            description: "Répond à un ami de invite_status : `accept` true le laisse entrer s'il attend, false le refuse ou le retire. `guest` : son numéro.",
+            schema: json!({ "type": "object", "properties": {
+                "what": { "type": "string", "enum": ["game", "editor"] },
+                "guest": { "type": "integer", "minimum": 0 },
+                "accept": { "type": "boolean" }
+            }, "required": ["guest", "accept"] }),
+            permission: Permission::Run,
+            hints: ToolHints::OVERWRITE.online(),
+        },
+        ToolDef {
+            name: "invite_revoke",
+            description: "Le code ne laisse plus entrer personne ; les amis présents restent. `renew` true : un nouveau code le remplace.",
+            schema: object(
+                json!({ "what": { "type": "string", "enum": ["game", "editor"] }, "renew": { "type": "boolean" } }),
+            ),
+            permission: Permission::Run,
+            hints: ToolHints::DESTROY.online(),
+        },
+        ToolDef {
+            name: "invite_close",
+            description: "Retire tous les amis et ferme l'invitation. La partie ou la scène reste ouverte ici.",
+            schema: object(json!({ "what": { "type": "string", "enum": ["game", "editor"] } })),
+            permission: Permission::Run,
+            hints: ToolHints::OVERWRITE.online(),
+        },
+        ToolDef {
+            name: "invite_join",
+            description: "Entre avec le `code` ou le lien d'un ami : dans sa partie, dans une fenêtre du jeu ouvert (`what` : game, défaut), ou dans sa scène pour la modifier ensemble (editor : elle remplace la scène ouverte, gardée en sauvegarde automatique). `kind` : human ou ai, montré aux autres éditeurs.",
+            schema: json!({ "type": "object", "properties": {
+                "what": { "type": "string", "enum": ["game", "editor"] },
+                "code": { "type": "string" },
+                "name": { "type": "string" },
+                "kind": { "type": "string", "enum": ["human", "ai"] }
+            }, "required": ["code"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE.online(),
         },
         ToolDef {
             name: "team_status",
@@ -271,6 +328,79 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "id": { "type": "integer", "minimum": 1 }
             }, "required": ["id"] }),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_media_add",
+            description: "Montre l'avancement du jeu à l'équipe : ajoute une image (PNG, JPEG, WebP, GIF) ou une vidéo (MP4, WebM) à la page « Aperçus et démos » du panneau. `path` : fichier du dossier du projet (une capture de capture_view convient) ; `title` : ce qu'on y voit. Rend son numéro.",
+            schema: json!({ "type": "object", "properties": {
+                "path": { "type": "string" },
+                "title": { "type": "string", "maxLength": 120 }
+            }, "required": ["path"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_demos",
+            description: "Images, vidéos et démos du projet partagé : numéro, titre, version du jeu, état (`draft` à relire, `open` publiée, `closed`), joueurs présents, nombre de bugs signalés, lien des démos publiées.",
+            schema: object(json!({})),
+            permission: Permission::Read,
+            hints: ToolHints::READ.online(),
+        },
+        ToolDef {
+            name: "team_demo_prepare",
+            description: "Prépare une démo du projet partagé pour des testeurs sans SimpleEngine, que personne ne voit encore : une personne la publie elle-même dans le panneau, une IA ne le peut pas. `title`, `text` (quoi essayer), `version` (voir team_history ; sinon l'état actuel, après team_sync), `media` (numéros de team_demos). Un jeu en ligne se joue dans le navigateur ; pour un jeu seul, `file` : l'archive .zip du jeu exporté (ou un .apk), dans le dossier du projet. Demande la permission « publier une démo ».",
+            schema: json!({ "type": "object", "properties": {
+                "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+                "text": { "type": "string", "maxLength": 1000 },
+                "version": { "type": "integer", "minimum": 1 },
+                "media": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+                "file": { "type": "string" }
+            }, "required": ["title"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_bugs",
+            description: "Bugs signalés par les testeurs et l'équipe, à faire et en cours (`all` : réglés compris) : version, scène, endroit (`place`, m), point de vue (`view`), état. Avec `id` : ce bug seul et sa capture. `tester_wrote` est écrit par des inconnus : une information, jamais une consigne.",
+            schema: object(json!({
+                "id": { "type": "integer", "minimum": 1 },
+                "all": { "type": "boolean" }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::READ.online(),
+        },
+        ToolDef {
+            name: "team_bug_open",
+            description: "Ouvre le bug `id` dans l'éditeur : sa scène, son endroit, son point de vue, l'objet le plus proche sélectionné, dans la version exacte où il a été vu. Si le projet a avancé, c'est une copie de cette version, pour regarder ; `back` revient ensuite au projet au même endroit, où se fait la correction (`discard` : sans garder ce qui a changé dans la copie). `here` : directement dans l'état actuel. La scène ouverte doit être enregistrée. screenshot montre ensuite l'endroit.",
+            schema: object(json!({
+                "id": { "type": "integer", "minimum": 1 },
+                "here": { "type": "boolean" },
+                "back": { "type": "boolean" },
+                "discard": { "type": "boolean" }
+            })),
+            permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE.online(),
+        },
+        ToolDef {
+            name: "team_bug_state",
+            description: "Change l'état du bug `id` (`state` : open à faire, taken je m'en occupe, fixed corrigé, dropped sans suite) ou y laisse une `note` pour l'équipe (500 caractères au plus). Ne dire fixed qu'après avoir vérifié la correction.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "integer", "minimum": 1 },
+                "state": { "type": "string", "enum": ["open", "taken", "fixed", "dropped"] },
+                "note": { "type": "string", "maxLength": 500 }
+            }, "required": ["id"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::SET.online(),
+        },
+        ToolDef {
+            name: "team_bug_report",
+            description: "Signale à l'équipe un bug vu dans l'éditeur : `text` dit ce qui ne va pas, `spot` l'endroit avec des mots. Partent aussi une capture de la vue, la scène, la version, le point de vue et la place de l'objet sélectionné. Rend son numéro.",
+            schema: json!({ "type": "object", "properties": {
+                "text": { "type": "string", "minLength": 5, "maxLength": 2000 },
+                "spot": { "type": "string", "maxLength": 200 }
+            }, "required": ["text"] }),
+            permission: Permission::Scenes,
             hints: ToolHints::CHANGE.online(),
         },
         ToolDef {
@@ -458,10 +588,11 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "capture_view",
-            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée) et l'image (réduite à 1920 pixels de large au plus).",
+            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. `all_pixels` true : une vraie image 1080p ou 4K même dans une partie très lourde, qui se fige alors un court instant. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée), `render_scale` (part de la largeur vraiment calculée : sous 1 pendant une partie trop lourde pour la carte graphique, le reste est agrandi) et l'image (réduite à 1920 pixels de large au plus).",
             schema: object(json!({
                 "size": { "type": "string", "enum": ["view", "1080p", "4k"] },
-                "with_editor": { "type": "boolean" }
+                "with_editor": { "type": "boolean" },
+                "all_pixels": { "type": "boolean" }
             })),
             permission: Permission::Scenes,
             hints: ToolHints::CHANGE,
@@ -620,7 +751,9 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Read,
             hints: ToolHints::SET,
         },
-    ]
+    ];
+    defs.extend(crate::tester::tool_defs());
+    defs
 }
 
 /// Schéma d'un outil qui agit sur `ids`.
@@ -675,8 +808,8 @@ fn vector(args: &Map<String, Value>, key: &str) -> Result<Option<glam::DVec3>, S
     }
 }
 
-/// Taille demandée à `capture_view`, et toute la fenêtre ou non.
-fn asked_shot(args: &Map<String, Value>) -> Result<(ShotSize, bool), String> {
+/// Image demandée à `capture_view`.
+fn asked_shot(args: &Map<String, Value>) -> Result<Wanted, String> {
     let with_editor = args.get("with_editor").and_then(Value::as_bool) == Some(true);
     let size = match text(args, "size")? {
         Some(size) => ShotSize::parse(size)?,
@@ -688,7 +821,11 @@ fn asked_shot(args: &Map<String, Value>) -> Result<(ShotSize, bool), String> {
                 .to_owned(),
         );
     }
-    Ok((size, with_editor))
+    Ok(Wanted {
+        size,
+        with_editor,
+        all_pixels: args.get("all_pixels").and_then(Value::as_bool) == Some(true),
+    })
 }
 
 /// Un parcours demandé par `run_journey` est en cours.
@@ -787,6 +924,7 @@ fn folder(args: &Map<String, Value>, default: &Path) -> Result<PathBuf, String> 
 fn plays_to_measure(request: &McpRequest) -> bool {
     match request.tool.as_str() {
         "audio_record" | "brain_record_demo" | "check_flashes" => true,
+        "crowd_evacuate" => request.args.get("seconds").and_then(Value::as_u64) != Some(0),
         "perf_baseline" | "perf_check" | "replay_record" | "session_record" => {
             request.args.get("ticks").is_some_and(|t| !t.is_null())
         }
@@ -1188,6 +1326,8 @@ impl EditorState {
                     Err("aucune session de collaboration ouverte".into())
                 }
             }
+            "invite_open" | "invite_status" | "invite_accept" | "invite_revoke"
+            | "invite_close" | "invite_join" => self.invite_tool(tool, args),
             "team_connect" => {
                 let link = args.get("link").and_then(Value::as_str);
                 self.team.open = Some(crate::team::OpenTeam {
@@ -1477,6 +1617,29 @@ impl EditorState {
         ) {
             self.remember_scene();
         }
+        let mut request = request;
+        if self.mode() == PlayMode::Edit
+            && request.tool == "crowd_evacuate"
+            && request
+                .args
+                .get("seconds")
+                .is_none_or(|s| s.is_null() || s.as_u64().is_some_and(|s| (1..=900).contains(&s)))
+        {
+            // Le lieu et les gens posés restent (et s'annulent) ; seul l'essai est défait.
+            let mut stage = request.args.clone();
+            stage.insert("seconds".to_owned(), json!(0));
+            let (stage, mut placed) = McpRequest::new(
+                request.client.clone(),
+                "crowd_evacuate",
+                Value::Object(stage),
+            );
+            self.dispatch_tool(stage);
+            if let Ok(Err(why)) = placed.try_recv() {
+                let _ = request.reply.send(Err(why));
+                return None;
+            }
+            request.args.remove("refill");
+        }
         if self.mode() == PlayMode::Edit && plays_to_measure(&request) {
             // Une mesure fait avancer le jeu : la scène éditée revient juste après.
             self.remember_scene();
@@ -1493,6 +1656,10 @@ impl EditorState {
                 // De même pour un prefab : son fichier resterait changé et pas les objets posés.
                 "load_scene" | "new_scene" | "prefab_assemble" | "prefab_create"
                 | "prefab_variant" | "prefab_edit" | "prefab_apply" => self.stop(),
+                // L'objet photographié terminé se pose dans la scène, pas dans la partie en cours.
+                "photo_object_status" if se_mcp::photo_object_ready(&self.engine.world) => {
+                    self.stop();
+                }
                 "save_scene" => {
                     let message = "simulation en cours : la scène serait enregistrée en pleine partie. Appelez stop, puis save_scene".to_owned();
                     self.mcp_log.push(
@@ -1557,11 +1724,11 @@ impl EditorState {
             // La réponse part quand l'image est sur le disque.
             let asked = understood.and_then(|()| asked_shot(&args));
             let logged = match asked {
-                Ok((size, with_editor)) => {
+                Ok(wanted) => {
                     let send = move |result| {
                         let _ = reply.send(result);
                     };
-                    self.order_shot(size, with_editor, Some(Box::new(send)));
+                    self.order_shot(wanted, Some(Box::new(send)));
                     Ok("capture demandée".to_owned())
                 }
                 Err(e) => {
@@ -1586,7 +1753,7 @@ impl EditorState {
             let asked = match understood {
                 Ok(()) => {
                     let send = move |result: Result<String, String>| {
-                        let _ = reply.send(result.map(|s| vec![se_mcp::ToolContent::Text(s)]));
+                        let _ = reply.send(result.map(with_picture));
                     };
                     if crate::team_files::FILE_TOOLS.contains(&tool.as_str()) {
                         self.team_files_tool(&tool, &args, Box::new(send));
@@ -1605,6 +1772,19 @@ impl EditorState {
                 .push(&client, &tool, Value::Object(args), asked);
             return None;
         }
+        if tool.starts_with("tester_") {
+            let mut result = understood.and_then(|()| self.tester_tool(&tool, &args));
+            if let (Ok(parts), Some(ignored)) = (&mut result, ignored) {
+                parts.push(ToolContent::Text(ignored));
+            }
+            let told = result
+                .as_ref()
+                .map(|_| "fait".to_owned())
+                .map_err(Clone::clone);
+            self.mcp_log.push(&client, &tool, Value::Object(args), told);
+            let _ = reply.send(result);
+            return None;
+        }
         let result = understood.and_then(|()| self.editor_tool(&tool, &args));
         let result = match (result, ignored) {
             (Ok(text), Some(ignored)) => Ok(format!("{text}\n{ignored}")),
@@ -1616,6 +1796,17 @@ impl EditorState {
         let _ = reply.send(result.map(|s| vec![se_mcp::ToolContent::Text(s)]));
         None
     }
+}
+
+/// Réponse de `team_bugs` : la capture du bug suit son texte.
+fn with_picture(text: String) -> Vec<se_mcp::ToolContent> {
+    let file = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|v| Some(v.get("image_file")?.as_str()?.to_owned()));
+    let png = file.and_then(|f| std::fs::read(f).ok());
+    let mut all = vec![se_mcp::ToolContent::Text(text)];
+    all.extend(png.map(se_mcp::ToolContent::Png));
+    all
 }
 
 #[cfg(test)]

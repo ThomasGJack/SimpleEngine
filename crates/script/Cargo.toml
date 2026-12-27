@@ -10,7 +10,7 @@ publish.workspace = true
 default = ["luau-native"]
 # Phase 102 : compilation native de Luau (code machine x86-64 / ARM64, repli automatique
 # sur l'interpréteur ailleurs).
-luau-native = ["mlua/luau-jit"]
+luau-native = []
 
 [dependencies]
 se_destruction.workspace = true
@@ -37,6 +37,10 @@ mlua.workspace = true
 glam.workspace = true
 notify.workspace = true
 sha2.workspace = true
+
+# Dans une page web, Luau n'a pas de compilateur natif : l'interpréteur seulement.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mlua = { workspace = true, features = ["luau-jit"] }
 
 [dev-dependencies]
 anyhow.workspace = true

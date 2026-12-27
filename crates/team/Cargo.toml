@@ -36,6 +36,10 @@ required-features = ["server"]
 name = "serveur"
 required-features = ["server"]
 
+[[test]]
+name = "vitrine"
+required-features = ["server"]
+
 [dependencies]
 se_core.workspace = true
 serde.workspace = true

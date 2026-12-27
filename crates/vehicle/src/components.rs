@@ -248,7 +248,7 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
 
 /// Enregistre les composants « Vehicle », « VehicleState », « Seats », « Seated »,
 /// « VehicleControls », « VehicleAi », « VehicleRigging », « VehicleLights »,
-/// « VehicleEquipment », « VehicleMechanics », « VehicleGears »,
+/// « VehicleEquipment », « VehicleMechanics », « VehicleGears », « EngineHeat »,
 /// « VehicleHull », « VehicleDamage », « VehicleShell », « VehicleDebris », « BlackBox » et
 /// « RailTrack ». Sans effet s'ils le sont déjà.
 ///
@@ -272,6 +272,7 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     });
     registry.register::<VehicleControls>("VehicleControls")?;
     registry.register::<VehicleAi>("VehicleAi")?;
+    registry.register::<crate::EngineHeat>("EngineHeat")?;
     registry.register::<Rigging>("VehicleRigging")?;
     registry.register::<crate::lights::VehicleLights>("VehicleLights")?;
     registry.register::<crate::equipment::VehicleEquipment>("VehicleEquipment")?;

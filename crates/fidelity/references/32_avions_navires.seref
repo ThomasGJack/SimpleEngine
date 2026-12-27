@@ -1,0 +1,265 @@
+# Avions et navires face aux essais réels (phase 208).
+version = 1
+id = "avions-navires"
+title = "Avions et navires"
+order = 32
+
+[[line]]
+id = "fall-position"
+title = "Boule qui tombe : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/fall/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "ball-east-position"
+title = "Boulet de canon tiré vers l'est : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/ball_east/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "ball-north-position"
+title = "Boulet de canon tiré vers le nord : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/ball_north/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "level-position"
+title = "F-16 en palier : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/level/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "level-attitude"
+title = "F-16 en palier : écart d'attitude"
+unit = "°"
+expected = 0.0
+tolerance = "1.0 °"
+probe = "craft"
+measure = "flights/level/attitude"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "turn-position"
+title = "F-16 en virage : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/turn/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "turn-attitude"
+title = "F-16 en virage : écart d'attitude"
+unit = "°"
+expected = 0.0
+tolerance = "1.0 °"
+probe = "craft"
+measure = "flights/turn/attitude"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "naca0012-portance"
+title = "NACA 0012 : plus grand écart de portance avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "5.0 %"
+probe = "craft"
+measure = "sections/naca0012/lift"
+source = "soufflerie NASA Langley, Ladson, NASA TM 4074 (1988)"
+
+[[line]]
+id = "naca0012-trainee"
+title = "NACA 0012 : plus grand écart de traînée avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "15.0 %"
+probe = "craft"
+measure = "sections/naca0012/drag"
+source = "soufflerie NASA Langley, Ladson, NASA TM 4074 (1988)"
+
+[[line]]
+id = "naca2412-portance"
+title = "NACA 2412 : plus grand écart de portance avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "5.0 %"
+probe = "craft"
+measure = "sections/naca2412/lift"
+source = "soufflerie NACA, Abbott et autres, NACA Report 824 (1945)"
+
+[[line]]
+id = "naca2412-trainee"
+title = "NACA 2412 : plus grand écart de traînée avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "15.0 %"
+probe = "craft"
+measure = "sections/naca2412/drag"
+source = "soufflerie NACA, Abbott et autres, NACA Report 824 (1945)"
+
+[[line]]
+id = "kvlcc2-avance"
+title = "Pétrolier KVLCC2 : avance, barre à 35°"
+unit = "longueurs"
+expected = 3.025
+tolerance = "10 %"
+probe = "craft"
+measure = "tanker/advance"
+source = "bassin de Hiroshima, maquette du KVLCC2, moyenne des deux bords"
+
+[[line]]
+id = "kvlcc2-giration"
+title = "Pétrolier KVLCC2 : diamètre de giration, barre à 35°"
+unit = "longueurs"
+expected = 3.175
+tolerance = "10 %"
+probe = "craft"
+measure = "tanker/diameter"
+source = "bassin de Hiroshima, maquette du KVLCC2, moyenne des deux bords"
+
+[[line]]
+id = "avion-leger-decrochage"
+title = "Avion d'école : décrochage, volets rentrés"
+unit = "m/s"
+expected = 27.3
+tolerance = "5 %"
+probe = "craft"
+measure = "light/stall"
+source = "manuel de vol du Cessna 172S, masse maximale, niveau de la mer"
+
+[[line]]
+id = "avion-leger-vitesse"
+title = "Avion d'école : vitesse maximale en palier"
+unit = "m/s"
+expected = 64.8
+tolerance = "5 %"
+probe = "craft"
+measure = "light/top"
+source = "fiche technique du Cessna 172S, niveau de la mer"
+
+[[line]]
+id = "avion-leger-montee"
+title = "Avion d'école : montée"
+unit = "m/s"
+expected = 3.71
+tolerance = "15 %"
+probe = "craft"
+measure = "light/climb"
+source = "fiche technique du Cessna 172S, niveau de la mer"
+
+[[line]]
+id = "avion-leger-roulement"
+title = "Avion d'école : roulement au décollage"
+unit = "m"
+expected = 293.0
+tolerance = "15 %"
+probe = "craft"
+measure = "light/roll"
+source = "fiche technique du Cessna 172S, niveau de la mer"
+
+[[line]]
+id = "avion-leger-finesse"
+title = "Avion d'école : finesse, hélice arrêtée"
+unit = ""
+expected = 12.2
+tolerance = "15 %"
+probe = "craft"
+measure = "light/glide"
+source = "polaire publiée du Cessna 172 (Cx0 0,031, K 0,054)"
+
+[[line]]
+id = "voilier-8-noeuds-52"
+title = "Finngulf 28 : vitesse à 52° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 5.39
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/52"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-8-noeuds-60"
+title = "Finngulf 28 : vitesse à 60° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 5.68
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/60"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-8-noeuds-75"
+title = "Finngulf 28 : vitesse à 75° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 5.89
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/75"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-8-noeuds-90"
+title = "Finngulf 28 : vitesse à 90° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 6.15
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/90"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-52"
+title = "Finngulf 28 : vitesse à 52° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.27
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/52"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-60"
+title = "Finngulf 28 : vitesse à 60° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.42
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/60"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-75"
+title = "Finngulf 28 : vitesse à 75° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.56
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/75"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-90"
+title = "Finngulf 28 : vitesse à 90° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.78
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/90"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"

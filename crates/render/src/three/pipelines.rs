@@ -488,27 +488,26 @@ mod native {
 /// demi-minute.
 #[cfg(target_arch = "wasm32")]
 mod web {
-    use std::cell::OnceCell;
     use std::ops::Deref;
-    use std::rc::Rc;
+    use std::sync::{Arc, OnceLock};
 
     use super::{Job, timed};
 
     struct Slot<T> {
-        value: OnceCell<T>,
-        make: Box<dyn Fn() -> T>,
+        value: OnceLock<T>,
+        make: Box<dyn Fn() -> T + Send + Sync>,
     }
 
     /// Valeur créée à sa première utilisation.
-    pub(crate) struct OnUse<T>(Rc<Slot<T>>);
+    pub(crate) struct OnUse<T>(Arc<Slot<T>>);
 
     pub(crate) type RenderPipeline = OnUse<wgpu::RenderPipeline>;
     pub(crate) type ComputePipeline = OnUse<wgpu::ComputePipeline>;
 
     impl<T> OnUse<T> {
-        fn new(make: impl Fn() -> T + 'static) -> Self {
-            Self(Rc::new(Slot {
-                value: OnceCell::new(),
+        fn new(make: impl Fn() -> T + Send + Sync + 'static) -> Self {
+            Self(Arc::new(Slot {
+                value: OnceLock::new(),
                 make: Box::new(make),
             }))
         }
@@ -516,7 +515,7 @@ mod web {
 
     impl<T> Clone for OnUse<T> {
         fn clone(&self) -> Self {
-            Self(Rc::clone(&self.0))
+            Self(Arc::clone(&self.0))
         }
     }
 

@@ -69,6 +69,7 @@ journeys! {
     jouer_arreter => "jouer-arreter",
     jouer_en_3d => "jouer-en-3d",
     luxmetre => "luxmetre",
+    machine_a_la_souris => "machine-a-la-souris",
     machine_dessai => "machine-dessai",
     matiere_par_phrase => "matiere-par-phrase",
     ne_rien_perdre => "ne-rien-perdre",

@@ -30,7 +30,9 @@
 <summary><b>Créer</b></summary>
 
 - [L'éditeur](Editeur)
+- [Tester son jeu](Tester-son-jeu)
 - [Objets prêts à poser](Objets-prets-a-poser)
+- [Photo en objet](Photo-en-objet)
 - [Créer des matières](Creer-des-matieres)
 - [Créer des arbres](Creer-des-arbres)
 - [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)
@@ -45,6 +47,7 @@
 - [Vaisseaux spatiaux](Vaisseaux-spatiaux)
 - [Personnages](Personnages-et-animation)
 - [PNJ et foules](PNJ-et-foules)
+- [Créatures](Creatures)
 - [Mini IA](Creer-sa-premiere-mini-IA)
 - [Systèmes de jeu](Systemes-de-jeu)
 - [Son et musique](Son-et-musique)
@@ -82,6 +85,7 @@
 <summary><b>En ligne et publication</b></summary>
 
 - [Créer en équipe](Creer-en-equipe)
+- [Jouer entre amis](Jouer-entre-amis)
 - [Multijoueur](Multijoueur)
 - [Déployer](Deployer-un-serveur) · [Administrer](Administrer-un-serveur)
 - [Mods](Mods) · [English](Mods-en)

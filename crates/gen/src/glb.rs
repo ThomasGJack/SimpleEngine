@@ -76,6 +76,16 @@ fn translation(t: [f32; 3]) -> [f32; 16] {
     ]
 }
 
+/// Os et poids des `count` sommets de la partie `part` ; `None` : elle n'a pas de peau.
+fn skin_of(sk: &crate::Skeleton, part: usize, count: usize) -> Option<Vec<([u16; 4], [f32; 4])>> {
+    if let Some(blend) = sk.blends.get(part).filter(|b| b.len() == count) {
+        return Some(blend.clone());
+    }
+    let rigid = sk.joints.get(part).filter(|j| j.len() == count)?;
+    let whole = |j: &u16| ([*j, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
+    Some(rigid.iter().map(whole).collect())
+}
+
 /// Encode `model` en `.glb`.
 #[must_use]
 #[allow(clippy::too_many_lines)]
@@ -113,20 +123,17 @@ pub fn write_glb(model: &Model) -> Vec<u8> {
                 json!(b.floats(&uv, "VEC2", count, false)),
             );
         }
-        if let Some(sk) = skeleton
-            && let Some(joints) = sk.joints.get(pi)
-            && joints.len() == count
-        {
-            let jb: Vec<u8> = joints
+        if let Some(skin) = skeleton.and_then(|sk| skin_of(sk, pi, count)) {
+            let jb: Vec<u8> = skin
                 .iter()
-                .flat_map(|&j| [j, 0, 0, 0])
-                .flat_map(u16::to_le_bytes)
+                .flat_map(|(j, _)| j)
+                .flat_map(|j| j.to_le_bytes())
                 .collect();
             attributes.insert(
                 "JOINTS_0".into(),
                 json!(b.raw(&jb, UNSIGNED_SHORT, "VEC4", count, Some(ARRAY_BUFFER))),
             );
-            let w: Vec<f32> = joints.iter().flat_map(|_| [1.0, 0.0, 0.0, 0.0]).collect();
+            let w: Vec<f32> = skin.iter().flat_map(|(_, w)| *w).collect();
             attributes.insert(
                 "WEIGHTS_0".into(),
                 json!(b.floats(&w, "VEC4", count, false)),
@@ -207,11 +214,7 @@ pub fn write_glb(model: &Model) -> Vec<u8> {
             "joints": (first..first + sk.bones.len()).collect::<Vec<_>>(),
         }));
         for (pi, _) in model.parts.iter().enumerate() {
-            if sk
-                .joints
-                .get(pi)
-                .is_some_and(|j| j.len() == model.parts[pi].mesh.positions.len())
-            {
+            if skin_of(sk, pi, model.parts[pi].mesh.positions.len()).is_some() {
                 nodes[pi]["skin"] = json!(0);
             }
         }

@@ -105,6 +105,9 @@ impl GpuRecovery {
                     self.losses.len()
                 );
             }
+            if cfg!(target_arch = "wasm32") {
+                bail!("{reason} ; rechargez la page pour reprendre");
+            }
             eprintln!("[gpu] {reason} ; le rendu est relancé");
             self.pending = renderer.take().map(|r| Pending {
                 recovery: r.into_recovery(),
@@ -120,7 +123,8 @@ impl GpuRecovery {
             self.hdr_checked = Some(now);
             let reopen = r.set_hdr(hdr_request(world));
             publish_hdr(world, r);
-            if reopen {
+            // Dans une page, le navigateur choisit la sortie : rien à rouvrir.
+            if reopen && !cfg!(target_arch = "wasm32") {
                 eprintln!("[rendu] sortie HDR : {}", r.hdr_status().reason);
                 self.pending = renderer.take().map(|r| Pending {
                     recovery: r.into_recovery(),

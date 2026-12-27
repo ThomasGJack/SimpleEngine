@@ -84,9 +84,14 @@ impl EditorState {
         next.link_dir.clone_from(&self.link_dir);
         next.machine.clone_from(&self.machine);
         next.live_enable(self.team.live.enabled());
+        next.team.bugs = std::mem::take(&mut self.team.bugs);
         // Un build lancé avant le changement continue : son résultat sera annoncé ici.
         if let Some(jobs) = self.engine.world.remove_resource::<BuildJobs>() {
             next.engine.world.insert_resource(jobs);
+        }
+        // Une publication commencée aussi ; le service d'essai reste ouvert.
+        if let Some(desk) = self.engine.world.remove_resource::<se_mcp::PublishDesk>() {
+            next.engine.world.insert_resource(desk);
         }
         next.keep_job_counters(self);
         *self = next;
@@ -105,8 +110,14 @@ impl EditorState {
                 project.dir.display()
             ),
         );
-        if let Err(e) =
-            RecentProjects::remember(&self.recent_file, &project.settings.name, &project.dir)
+        // La copie d'une version, ouverte pour un bug, n'est pas un projet de la personne.
+        let copy = self.team.bugs.is_copy(&project.dir);
+        if !copy {
+            self.team.bugs.away = None;
+        }
+        if !copy
+            && let Err(e) =
+                RecentProjects::remember(&self.recent_file, &project.settings.name, &project.dir)
         {
             self.say(Severity::Warn, format!("projets récents : {e}"));
         }

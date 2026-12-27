@@ -1,6 +1,6 @@
 version = 1
 id = "visage"
-title = "Peau, yeux et cheveux"
+title = "Peau, yeux, cheveux et parole"
 order = 88
 
 [[line]]
@@ -280,3 +280,63 @@ tolerance = "5 %"
 source = "tracé de chemins du moteur, lumière suivie sous la peau par une marche au hasard"
 probe = "portrait"
 measure = "noire/contre-jour"
+
+[[line]]
+id = "clignements-repos"
+title = "Clignements par minute, au repos"
+expected = 17.0
+unit = "/min"
+tolerance = "20 %"
+source = "Bentivoglio et coll., Analysis of blink rate patterns in normal subjects, Movement Disorders, 1997"
+probe = "faces"
+measure = "clignements/repos"
+
+[[line]]
+id = "clignements-lecture"
+title = "Clignements par minute, en lisant"
+expected = 4.5
+unit = "/min"
+tolerance = "20 %"
+source = "Bentivoglio et coll., Analysis of blink rate patterns in normal subjects, Movement Disorders, 1997"
+probe = "faces"
+measure = "clignements/lecture"
+
+[[line]]
+id = "clignements-parole"
+title = "Clignements par minute, en parlant"
+expected = 26.0
+unit = "/min"
+tolerance = "20 %"
+source = "Bentivoglio et coll., Analysis of blink rate patterns in normal subjects, Movement Disorders, 1997"
+probe = "faces"
+measure = "clignements/parole"
+
+[[line]]
+id = "levres-fermees"
+title = "p, b et m où les lèvres se touchent, dix phrases en huit langues"
+expected = 100.0
+unit = "%"
+tolerance = "1 %"
+source = "critère de la phase 200"
+probe = "faces"
+measure = "levres/fermees"
+
+[[line]]
+id = "levres-son-en-avance"
+title = "Plus grande avance du son sur les lèvres"
+expected = 0.0
+unit = "ms"
+accept = [0.0, 45.0]
+source = "recommandation UIT-R BT.1359-1 : écart entre l'image et le son que l'on remarque"
+probe = "faces"
+measure = "levres/son-en-avance"
+
+[[line]]
+id = "levres-son-en-retard"
+title = "Plus grand retard du son sur les lèvres"
+expected = 0.0
+unit = "ms"
+accept = [0.0, 125.0]
+source = "recommandation UIT-R BT.1359-1 : écart entre l'image et le son que l'on remarque"
+probe = "faces"
+measure = "levres/son-en-retard"

@@ -507,7 +507,7 @@ impl HullForm {
     }
 
     /// Faces sous l'eau, `depth` donnant la profondeur de chaque sommet (positive dessous).
-    fn wetted(&self, depth: &[f32], mut each: impl FnMut(Patch)) {
+    pub(super) fn wetted(&self, depth: &[f32], mut each: impl FnMut(Patch)) {
         for face in &self.faces {
             let p = face.map(|i| self.points[usize::from(i)]);
             cut(p, face.map(|i| depth[usize::from(i)]), &mut each);

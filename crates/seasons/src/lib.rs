@@ -15,7 +15,9 @@
 //! finit exactement dans l'état où un calcul continu l'aurait menée.
 
 pub mod animals;
+pub mod breed;
 pub mod climate;
+pub mod flock;
 pub mod place;
 pub mod plants;
 pub mod species;
@@ -26,6 +28,7 @@ pub mod wildfire;
 
 pub use animals::{ANIMALS, Animal, animal};
 pub use climate::DayWeather;
+pub use flock::{FLOCKS, Flock as FlockSim, FlockKind, FlockMeasure, flock_kind};
 pub use plants::Ground;
 pub use species::{Growth, SPECIES, Species, species};
 pub use system::{SeasonStats, SeasonViewers, catch_up, seasons_system};

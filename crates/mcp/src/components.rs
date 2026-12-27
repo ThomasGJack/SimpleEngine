@@ -95,7 +95,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 61] = [
+pub const ENGINE_COMPONENTS: [&str; 64] = [
     "BlackBox",
     "Bolt",
     "Cable",
@@ -124,6 +124,9 @@ pub const ENGINE_COMPONENTS: [&str; 61] = [
     "JointLine",
     "LifeActivity",
     "LiquidDrops",
+    "MachineMotion",
+    "MachineState",
+    "MachineTurn",
     "Monster",
     "NavGroup",
     "NavQueueTicket",
@@ -190,11 +193,26 @@ pub fn starting_value(name: &str) -> Value {
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
         "LooseGround" => json!({"soil": "sand", "size": [20, 20], "depth": 0.4}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
+        "MachinePart" => {
+            json!({"part": {"gear": {"teeth": 24, "module": 0.01, "width": 0.04}}})
+        }
         "LiquidSource" => json!({"rate": 0.01}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
         "Creature" => json!({"kind": "loup", "health": 50}),
+        "CreatureBody" => json!({"plan": {
+        "version": 1, "name": "chien", "mass": 28, "body": [0.24, 0.3, 0.75],
+        "legs": [
+            {"hip": [-0.1, -0.05, -0.28], "foot": [-0.1, -0.47, -0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03, "bend": "back"},
+            {"hip": [0.1, -0.05, -0.28], "foot": [0.1, -0.47, -0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03, "bend": "back"},
+            {"hip": [-0.1, -0.05, 0.28], "foot": [-0.1, -0.47, 0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03},
+            {"hip": [0.1, -0.05, 0.28], "foot": [0.1, -0.47, 0.28],
+             "upper": 0.23, "lower": 0.23, "radius": 0.03}
+        ]}}),
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Electric" => json!({"device": {"lamp": {"volts": 230, "watts": 10}}}),
@@ -209,6 +227,7 @@ pub fn starting_value(name: &str) -> Value {
         "Planting" => {
             json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
         }
+        "Flock" => json!({"species": "starling", "count": 1200, "radius": 90}),
         "Herd" => json!({"species": "deer", "ages": [2, 3, 3, 2, 1], "home": [0, 0]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),

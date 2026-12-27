@@ -2,18 +2,39 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{Receiver, channel};
 
+#[cfg(not(target_arch = "wasm32"))]
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::ScriptError;
 
+/// Page web : personne n'y modifie les scripts pendant que le jeu tourne.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct ScriptWatcher;
+
+#[cfg(target_arch = "wasm32")]
+impl ScriptWatcher {
+    #[allow(clippy::unnecessary_wraps)]
+    pub(crate) fn new<'a>(_roots: impl Iterator<Item = &'a Path>) -> Result<Self, ScriptError> {
+        Ok(Self)
+    }
+
+    #[allow(clippy::unused_self)]
+    pub(crate) fn changed(&self) -> BTreeSet<PathBuf> {
+        BTreeSet::new()
+    }
+}
+
 /// Observe des dossiers et signale les fichiers `.luau` modifiés ou créés.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct ScriptWatcher {
     _watcher: RecommendedWatcher,
     events: Receiver<notify::Result<Event>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ScriptWatcher {
     pub(crate) fn new<'a>(roots: impl Iterator<Item = &'a Path>) -> Result<Self, ScriptError> {
         let (tx, events) = channel();

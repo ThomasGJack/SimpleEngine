@@ -23,6 +23,8 @@ zstd.workspace = true
 se_living.workspace = true
 se_shader.workspace = true
 se_color.workspace = true
+se_sea.workspace = true
+se_ecs.workspace = true
 ab_glyph.workspace = true
 
 # Réserve de fils partagée avec `se_core` ; le navigateur n'a pas de fils.
@@ -33,7 +35,6 @@ rayon.workspace = true
 # Arbres de la phase 178 dans la forêt d'essai : dépendance de développement seulement.
 se_look.workspace = true
 se_tree.workspace = true
-se_ecs.workspace = true
 se_physics.workspace = true
 se_sky.workspace = true
 naga.workspace = true

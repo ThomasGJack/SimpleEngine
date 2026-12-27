@@ -27,6 +27,7 @@ const SKIPPED: &[&str] = &[
     "fidelity_check",
     "list_backups",
     "run_blender_script",
+    "tester_play",
 ];
 
 /// Un appel plus long gèle la fenêtre de l'éditeur. Large : sans carte graphique, une première
