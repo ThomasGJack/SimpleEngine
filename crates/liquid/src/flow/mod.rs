@@ -14,6 +14,7 @@ mod wake;
 #[cfg(not(target_arch = "wasm32"))]
 mod wire;
 
+pub(crate) use bed::{Bounds, tops};
 pub(crate) use field::step_flows;
 pub use field::{FlowField, FlowSample, FlowView};
 pub use grid::{Edge, FlowGrid, Flowing, Ledger, MAX_SIDE, Swell};

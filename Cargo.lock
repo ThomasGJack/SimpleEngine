@@ -1851,6 +1851,7 @@ dependencies = [
  "se_store",
  "se_team",
  "se_terrain",
+ "se_tester",
  "se_tilemap",
  "se_trail",
  "se_trials",
@@ -6228,6 +6229,7 @@ dependencies = [
  "se_nav",
  "se_physics",
  "se_rope",
+ "se_sea",
  "se_sky",
  "se_trials",
  "se_vcs",
@@ -6408,6 +6410,7 @@ dependencies = [
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sea",
  "se_sky",
  "se_terrain",
  "serde",
@@ -6852,6 +6855,7 @@ dependencies = [
  "se_ecs",
  "se_living",
  "se_physics",
+ "se_sea",
  "se_shader",
  "se_sky",
  "serde",
@@ -6962,6 +6966,13 @@ dependencies = [
  "se_vehicle",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "se_sea"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
 ]
 
 [[package]]
@@ -7111,6 +7122,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_tester"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_core",
+ "se_ecs",
+ "se_input",
+ "se_script",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_tilemap"
 version = "0.2.3"
 dependencies = [
@@ -7199,6 +7226,7 @@ dependencies = [
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sea",
  "se_sky",
  "se_terrain",
  "se_wind",

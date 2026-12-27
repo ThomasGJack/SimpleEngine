@@ -1228,6 +1228,48 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Profileur",
         mcp: tools(&["export_profile"]),
     },
+    // Atelier : avions et navires (phase 208)
+    EditorAction {
+        label: "Face aux essais réels",
+        place: "Atelier des véhicules",
+        mcp: tools(&["vehicle_compare"]),
+    },
+    // Panneau Testeur (phase 217)
+    EditorAction {
+        label: "Tester mon jeu",
+        place: "Testeur, barre d'outils (menu Exporter)",
+        mcp: tools(&["tester_play", "tester_status", "tester_report"]),
+    },
+    EditorAction {
+        label: "Arrêter le test",
+        place: "Testeur",
+        mcp: tools(&["tester_stop"]),
+    },
+    EditorAction {
+        label: "Me montrer",
+        place: "Testeur",
+        mcp: tools(&["tester_show"]),
+    },
+    EditorAction {
+        label: "Corriger",
+        place: "Testeur",
+        mcp: tools(&["tester_fix"]),
+    },
+    EditorAction {
+        label: "Copier la demande pour l'IA",
+        place: "Testeur",
+        mcp: tools(&["tester_show"]),
+    },
+    EditorAction {
+        label: "Vérifier",
+        place: "Testeur",
+        mcp: tools(&["tester_check"]),
+    },
+    EditorAction {
+        label: "Ouvrir le script",
+        place: "Testeur",
+        mcp: tools(&["read_script"]),
+    },
     // Panneau Fidélité (phase 192)
     EditorAction {
         label: "Vérifier le moteur",

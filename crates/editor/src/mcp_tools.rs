@@ -27,7 +27,7 @@ fn object(properties: Value) -> Value {
 /// Outils ajoutés par l'éditeur aux outils de `se_mcp`.
 #[must_use]
 pub fn editor_tool_defs() -> Vec<ToolDef> {
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "stop",
             description: "Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur.",
@@ -751,7 +751,9 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Read,
             hints: ToolHints::SET,
         },
-    ]
+    ];
+    defs.extend(crate::tester::tool_defs());
+    defs
 }
 
 /// Schéma d'un outil qui agit sur `ids`.
@@ -1764,6 +1766,19 @@ impl EditorState {
             };
             self.mcp_log
                 .push(&client, &tool, Value::Object(args), asked);
+            return None;
+        }
+        if tool.starts_with("tester_") {
+            let mut result = understood.and_then(|()| self.tester_tool(&tool, &args));
+            if let (Ok(parts), Some(ignored)) = (&mut result, ignored) {
+                parts.push(ToolContent::Text(ignored));
+            }
+            let told = result
+                .as_ref()
+                .map(|_| "fait".to_owned())
+                .map_err(Clone::clone);
+            self.mcp_log.push(&client, &tool, Value::Object(args), told);
+            let _ = reply.send(result);
             return None;
         }
         let result = understood.and_then(|()| self.editor_tool(&tool, &args));

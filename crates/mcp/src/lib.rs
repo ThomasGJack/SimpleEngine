@@ -124,6 +124,7 @@ mod ui;
 mod ui_world;
 mod upgrade;
 mod vehicle;
+mod vehicle_compare;
 mod vehicle_damage;
 mod wind;
 mod wording;

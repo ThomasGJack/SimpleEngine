@@ -41,6 +41,7 @@ pub mod team_bugs;
 pub mod team_files;
 pub mod team_live;
 pub mod team_trials;
+pub mod tester;
 pub mod theme;
 pub mod thumbs;
 pub mod tutorial;

@@ -93,8 +93,9 @@ pub struct AccountProof {
 /// d'allumage, compresseur et usure dans `EngineSound`) ;
 /// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
 /// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
-/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`).
-pub const PROTOCOL_VERSION: u32 = 37;
+/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
+/// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`).
+pub const PROTOCOL_VERSION: u32 = 40;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

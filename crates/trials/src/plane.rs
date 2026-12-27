@@ -82,6 +82,8 @@ fn wing() -> Wing {
         control: 0.0,
         flap: 0.0,
         stall: 14f32.to_radians(),
+        section: se_vehicle::flight::Section::Thin,
+        travel: 0.0,
         strips: 1,
     }
 }

@@ -61,6 +61,7 @@ mod smoke_fire;
 mod soil;
 mod structure;
 mod talk;
+mod tester;
 mod travel;
 mod wind;
 pub use blind::BlindPanel;
@@ -73,6 +74,8 @@ pub use layers::LayersPanel;
 pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
+pub use tester::TesterPanel;
+mod real_trials;
 mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
@@ -164,11 +167,13 @@ pub enum Tab {
     Workshop,
     /// Phase 180 : écran de chargement du jeu.
     Loading,
+    /// Phase 217 : l'IA joue au jeu et liste ses défauts.
+    Tester,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -188,6 +193,7 @@ impl Tab {
         Self::Workshop,
         Self::Fidelity,
         Self::Loading,
+        Self::Tester,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -231,12 +237,13 @@ impl Tab {
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
             Self::Loading => "Chargement",
+            Self::Tester => "Testeur",
         }
     }
 }
 
 /// Disposition complète : Objets à gauche, Inspecteur à droite, Scène au centre avec Fichiers,
-/// Messages, Journal IA, Git, Profileur et Fidélité en dessous, et tous les panneaux spécialisés.
+/// Messages, Journal IA, Git, Profileur, Fidélité et Testeur en dessous, et tous les panneaux spécialisés.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
     dock_of(
@@ -264,6 +271,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Profiler,
             Tab::Fidelity,
             Tab::Loading,
+            Tab::Tester,
         ],
     )
 }
@@ -482,6 +490,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau « Fidélité » (phase 192).
     pub fidelity: FidelityPanel,
+    /// Panneau « Testeur » (phase 217).
+    pub tester: TesterPanel,
     /// Essai « lequel est le vrai ? » (phase 195).
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
@@ -650,6 +660,7 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             fidelity: FidelityPanel::default(),
+            tester: TesterPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
             team: team::TeamWindow::default(),
@@ -981,6 +992,15 @@ impl EditorUi {
                 self.os_windows.clear();
                 self.dock = layout(self.prefs.simple);
                 self.dock_width = 0.0;
+            }
+            PaletteAction::TestGame => {
+                self.focus_tab(Tab::Tester);
+                let running = state.tester().progress(&state.assets_root.clone()).running;
+                if running.is_none()
+                    && let Err(e) = state.test_my_game(se_tester::Options::default())
+                {
+                    state.say(Severity::Error, e);
+                }
             }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),
@@ -1539,6 +1559,7 @@ impl TabViewer for Viewer<'_> {
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Profiler => self.profiler_ui(ui),
             Tab::Fidelity => self.fidelity_ui(ui),
+            Tab::Tester => self.tester_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
