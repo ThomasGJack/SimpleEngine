@@ -70,10 +70,6 @@ reste = "Mesurer cent cordes actives et le pont de 200 m."
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
 
-[220]
-etat = "mesure"
-reste = "Mesurer de nouveau une capture 4K dans une partie très lourde : la vraie 4K y fige le jeu plus de 100 ms."
-
 [226]
 etat = "mesure"
 reste = "Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet."
