@@ -53,7 +53,7 @@ const fn knob(name: &'static str, label: &'static str, fields: &'static [&'stati
 }
 
 /// Réglages essayés. Un nouvel effet coûteux de [`RenderSettings`] a sa ligne ici.
-pub const KNOBS: [Knob; 26] = [
+pub const KNOBS: [Knob; 27] = [
     Knob {
         extra: &["[0.85]", "[0.75]", "[0.67]", "[0.58]", "[0.5]"],
         ..knob("scale", "la finesse de calcul", &["render_scale"])
@@ -118,6 +118,15 @@ pub const KNOBS: [Knob; 26] = [
             "ray_bounces",
             "les rebonds calculés par pixel",
             &["ray_tracing.bounce_light"],
+        )
+    },
+    Knob {
+        extra: &["[true, 65536]", "[false, 262144]"],
+        acts: |p| p.ray_tracing.enabled,
+        ..knob(
+            "caustics",
+            "la lumière concentrée par le verre et l'eau",
+            &["ray_tracing.caustics", "ray_tracing.caustic_photons"],
         )
     },
     knob(
