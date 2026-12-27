@@ -19,6 +19,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2, 17 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) ; phase 17 : `Transform3d`, `Model3d`, `Camera3d`, `DirectionalLight` |
 | `matter` (paquet `se_matter`) | Matériaux réels et tableau périodique : une seule source pour la physique, la lumière, le son et la destruction | 152 | Phase 152 |
 | `liquid` (paquet `se_liquid`) | Liquides réels en jeu : flottaison, traînée, cuves, écoulement, objets mouillés | 153 | Phase 153 |
+| `sea` (paquet `se_sea`) | Mer réelle : vagues levées par le vent, courbées et brisées par le fond ; fonctions pures, mêmes résultats sur le serveur et chez les joueurs | 196 | Phase 196 |
 | `sky` (paquet `se_sky`) | Ciel vivant : nuages, averses, orages, éclairs, tonnerre, sol mouillé ; fonctions pures, mêmes résultats sur le serveur et chez les joueurs | 159 | Phase 159 |
 | `astro` (paquet `se_astro`) | Astres exacts : soleil, lune, planètes, étoiles, éclipses, levers et couchers d'un lieu et d'une date réels, de 1950 à 2100 ; fonctions pures | 211 | Phase 211 |
 | `heat` (paquet `se_heat`) | Chaleur et feu : conduction, rayonnement, fusion, propagation, extinction, air des pièces | 154 | Phase 154 |
@@ -311,6 +312,19 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `bulk::laws` | `crates/liquid/src/bulk/laws.rs` | `run`, `LAWS`, `LawRun`, `LawPoint` | Écoulement complet face aux lois publiées (barrage, nappe, flaque, goutte), pour les essais et le tableau de fidélité |
 
 Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des lois et mesures connues), `detail.rs` (phase 185 : finesse, sommeil, chutes), `crates/mcp/tests/liquid_tools.rs`, banc et vidéo `crates/client/examples/banc_ecoulement.rs` ; `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/tests/liquid153.rs` (critère rejoué par MCP, avec captures). Phase 161 : `crates/liquid/tests/flow_laws.rs` (lois), `flow_world.rs`, `drops.rs`, `pouring.rs` (filets, miel, boue, cuves), `erosion.rs`, `crates/client/tests/fluides161.rs` (captures par MCP), `crates/server/tests/ville_inondee.rs` (ville de 1 km, 6 clients), `gouttes_partagees.rs`.
+
+### sea (`se_sea`) : mer, houle et rouleaux (phase 196)
+
+| Module | Fichier | Exports | Rôle |
+|---|---|---|---|
+| `spectrum` | `crates/sea/src/spectrum.rs` | `WindSea`, `Limits`, `Train`, `SeaKey` (`settled`, `after`), `Shape`, `dispersion`, `wave_speed`, `group_speed` | Hauteur et période que lève un vent selon sa durée et l'eau libre, spectres de JONSWAP et de Pierson-Moskowitz, vieillissement |
+| `waves` | `crates/sea/src/waves.rs` | `Spread`, `SeaNow` (`new`, `regular`, `at`, `around`, `rows`), `Patch`, `Point`, `Row`, `ACTIVE` | Une réserve de 768 vagues dont 96 servent à la fois ; hauteur, pente, vitesse de l'eau et déferlement en un point |
+| `coast` | `crates/sea/src/coast.rs` | `Ground`, `CoastPlan` (`path`, `finish`, `solve`), `Coast` (`ground`, `felt`, `along`), `Slot` | Fond relevé ; trajet, retard et hauteur de chaque vague au-dessus de lui |
+| `surf` | `crates/sea/src/surf.rs` | `Form`, `Breaker`, `Shore`, `iribarren`, `breaker_index`, `run_up`, `run_up_2`, `whitecaps` | Vagues raides, déferlement (Battjes), montée sur le sable (Stockdon), mer blanche (Monahan) |
+
+Composants `Sea`, `SeaTrain`, `SeaState`, `SeaMoment` : `crates/ecs/src/sea.rs`. Dans le jeu : `crates/liquid/src/sea.rs` (`sea_now`, `sea_key`, `prepare_seas`), `crates/liquid/src/sea_authoring.rs` (`SeaRequest`, `sea_command`, `describe_sea`). Image : `crates/render/src/three/nature/sea.rs` (`SeaView`), `sea_sheets.wgsl` (nappes de vagues), `sea.wgsl` (dessin), `sea_data.wgsl` (lois communes).
+
+Tests : `crates/sea/tests/lois.rs` (lois et bouée réelle), `crates/liquid/tests/mer.rs` (dans une scène), `crates/mcp/tests/liquid_tools.rs`, sonde `crates/fidelity/src/probes/sea.rs`. Coût à l'image : `cargo run --release -p client --example banc_mer`.
 
 ### grains (`se_grains`) : sable, neige et boue (phase 176)
 

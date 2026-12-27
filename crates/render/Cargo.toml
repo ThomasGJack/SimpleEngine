@@ -23,6 +23,7 @@ zstd.workspace = true
 se_living.workspace = true
 se_shader.workspace = true
 se_color.workspace = true
+se_sea.workspace = true
 se_ecs.workspace = true
 ab_glyph.workspace = true
 

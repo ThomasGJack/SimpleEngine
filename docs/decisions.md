@@ -3533,6 +3533,22 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
 | Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
 
+## Mer, houle et rouleaux (phase 196) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Hauteur des vagues | Aucun réglage : elle vient du vent de la scène, de sa durée et de l'eau libre devant lui (JONSWAP puis Pierson-Moskowitz, Shore Protection Manual, 1984) | Un débutant ne peut pas faire une mer fausse. `Water.wave_height` reste pour les étendues sans `Sea` : aucune scène existante ne change |
+| Période donnée par `sea_check` | Période d'énergie entre 0,03 et 0,5 Hz, comme une bouée de mesure | Compter les crêtes juge surtout les vaguelettes : les coques lisent les 96 vagues les plus fortes, et l'image seule porte les petites |
+| Houles lointaines | Facultatives, données comme dans un bulletin (hauteur, période, direction) | La tempête qui les a levées est hors de la carte |
+| Surface | Somme de 96 vagues tirées d'une réserve fixe de 768, fonction pure de l'heure et du vent | Le serveur, l'image et chaque joueur la refont sans rien s'envoyer. Aucune transformée de Fourier : une grille se répète, et un bateau devrait la calculer en entier pour lire un point |
+| Réseau | Le serveur envoie deux états de la mer distants de 10 s ; chacun glisse de l'un à l'autre | Quelques octets toutes les dix secondes, et rien quand le vent ne change pas |
+| Vieillissement | En heures du jeu ; 60 fois plus vite que le réel si le jour est figé. Une mer sans vent perd la moitié de sa hauteur en 8 h | Une tempête qui se lève doit se voir pendant une partie. Les 8 h sont un ordre de grandeur choisi, pas une mesure |
+| Fond | Relevé sur les objets solides et le terrain, puis trajet de 128 trains de vagues calculé dans un fil à part ; repris 2 s après un changement | Le même instant sur le serveur et chez les joueurs. Sans physique dans la scène, la mer reste celle du large |
+| Déferlement | Enveloppe et phase de la somme des vagues, limite de Battjes, forme de Ruessink et al. (2012) | Les plus grandes d'une série se brisent plus loin du bord, comme en vrai, sans état à garder |
+| Rouleau | Lèvre dessinée en avant de la crête dans la zone plongeante, près de la caméra ; pas de volume de liquide calculé | Le volume de la phase 185 coûte plusieurs millisecondes par rouleau et ne serait pas le même chez deux joueurs |
+| Vagues de moins de quelques mètres | Dessinées par des motifs de pentes, sans changer la hauteur | Un bateau ne les sent pas. La hauteur montrée reste celle que lisent les corps |
+| Bouée réelle | Station 45007 (lac Michigan), trois jours choisis avec leur vent | Un lac n'a pas de houle venue d'ailleurs : le vent mesuré suffit. Données NOAA/NDBC, domaine public ; la NOAA ne cautionne pas ce moteur |
+
 ## Pneus mesurés (phase 207) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |

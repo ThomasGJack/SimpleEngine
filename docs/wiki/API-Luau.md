@@ -14,7 +14,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [clothes](#clothes) : Vêtements taillés sur un personnage (4)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
-- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (10)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
@@ -1036,6 +1036,17 @@ Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
 
 ```lua
 liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
+```
+
+### liquid.sea
+
+`liquid.sea(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, depth: number?, wind: number?, toward: {number}?, fetch_km: number?, wind_hours: number?, swells: {{height: number, period: number, toward: {number}?}}?}): EntityId`
+
+Crée ou modifie une vraie mer, établie sous son vent (m/s) ; la hauteur des vagues ne se règle pas, le vent la donne.
+
+```lua
+local mer = liquid.sea({ wind = 9, toward = { 1, 0 } })
+liquid.sea({ id = mer, wind = 20 })
 ```
 
 ### liquid.at

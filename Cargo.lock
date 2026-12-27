@@ -6227,6 +6227,7 @@ dependencies = [
  "se_matter",
  "se_physics",
  "se_rope",
+ "se_sea",
  "se_sky",
  "se_trials",
  "se_vcs",
@@ -6406,6 +6407,7 @@ dependencies = [
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sea",
  "se_sky",
  "se_terrain",
  "serde",
@@ -6850,6 +6852,7 @@ dependencies = [
  "se_ecs",
  "se_living",
  "se_physics",
+ "se_sea",
  "se_shader",
  "se_sky",
  "serde",
@@ -6960,6 +6963,13 @@ dependencies = [
  "se_vehicle",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "se_sea"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
 ]
 
 [[package]]

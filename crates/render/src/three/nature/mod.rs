@@ -8,6 +8,7 @@
 mod atmosphere;
 mod heavens;
 mod liquid;
+mod sea;
 
 use crate::three::pipelines::RenderPipeline;
 use std::ops::Range;
@@ -24,6 +25,8 @@ pub use liquid::{
     WakeTrail,
 };
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
+pub(crate) use sea::SeaEye;
+pub use sea::SeaView;
 
 use heavens::HeavensUniform;
 
@@ -371,6 +374,21 @@ pub struct WaterSurface {
     pub wakes: Option<WakeField>,
     /// Phase 161 : liquide qui coule, dessiné par ces maillages au lieu d'un rectangle.
     pub flowing: Option<FlowingSurface>,
+    /// Phase 196 : mer réelle, levée par le vent. Elle remplace `wave_height`.
+    pub sea: Option<SeaView>,
+}
+
+impl WaterSurface {
+    /// Mer réelle à dessiner : la glace l'étouffe, un liquide qui coule n'en a pas.
+    pub(crate) fn living_sea(&self) -> Option<&SeaView> {
+        (self.sea.as_ref()).filter(|_| self.flowing.is_none() && self.ice <= 0.0)
+    }
+
+    /// Hauteur que ses vagues ne dépassent presque jamais (m).
+    pub(crate) fn crest(&self) -> f32 {
+        let sea = self.living_sea().map(|s| 1.2 * s.now.height + 0.5);
+        sea.unwrap_or(self.wave_height * 2.0)
+    }
 }
 
 /// Surface d'un liquide qui coule.
