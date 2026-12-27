@@ -190,7 +190,11 @@ impl Renderer3d {
                 worn: (&self.overrides, self.wear.revision),
             },
             &mut rt.sky,
-        )
+        )?;
+        if world {
+            reference.fit_reference(gpu);
+        }
+        Ok(())
     }
 
     /// Phase 149 : prochaine image dessinée = image de référence, calculée en plusieurs envois
