@@ -92,3 +92,26 @@ fn the_driver_holds_the_horn_of_the_vehicle() {
     s.listen(0.3);
     assert!(s.listen(0.2) < 1e-5, "disparu : plus aucun son");
 }
+
+/// Mesure : `cargo test -p se_audio --release --test klaxons -- --ignored --nocapture`.
+#[test]
+#[ignore = "mesure, à lancer en version optimisée"]
+fn cost_of_eight_close_horns() {
+    for name in ["voiture", "camion", "train", "paquebot"] {
+        let mut s = Stage::new();
+        for i in 0..8 {
+            let car = s.at(4.0 + f64::from(i));
+            let horn = Horn {
+                sounding: true,
+                ..Horn::preset(name).unwrap()
+            };
+            s.world.entity_mut(car).insert(horn);
+        }
+        s.listen(0.5);
+        let start = std::time::Instant::now();
+        s.listen(4.0);
+        // Images de 1/60 s ; le son en couvre 6 × 128 échantillons, à 48 kHz, soit 16 ms.
+        let frame = start.elapsed().as_secs_f64() * 1000.0 / 240.0;
+        println!("huit avertisseurs « {name} » : {frame:.3} ms par image");
+    }
+}

@@ -5,6 +5,7 @@
 //! <https://core.ac.uk/download/201724596.pdf>. Le timbre des escargots et des sirènes de navire a
 //! été réglé sur les harmoniques mesurées de vrais avertisseurs (voir `docs/decisions.md`).
 
+use std::array::from_fn;
 use std::f64::consts::{PI, TAU};
 
 use super::design::{Horn, HornKind, HornNote};
@@ -61,16 +62,25 @@ impl Ring {
     }
 }
 
+/// Pas de calcul avant de ramener les ondes au début de leur mémoire.
+const ROOM: usize = 512;
+
 /// Pavillon : tranches dont la section change, l'onde se partage à chaque changement. Au bout,
 /// les graves repartent en arrière et les aigus sortent.
+///
+/// Une onde avance d'une tranche par pas : c'est l'origine des tranches qui se déplace dans la
+/// mémoire, et chaque valeur se met à jour sur place. Le processeur en traite plusieurs à la fois.
 #[derive(Clone)]
 struct Flare {
-    forward: Vec<f64>,
-    backward: Vec<f64>,
-    split: Vec<f64>,
+    /// La tranche `i` est en `ROOM - step + i`.
+    forward: Vec<f32>,
+    /// La tranche `i` est en `step + i`.
+    backward: Vec<f32>,
+    step: usize,
+    split: Vec<f32>,
     /// Impédance de la gorge.
     z: f64,
-    loss: f64,
+    loss: f32,
     mouth_z: f64,
     mouth_k: f64,
     mouth_y: f64,
@@ -91,16 +101,17 @@ impl Flare {
         let split = (0..count - 1)
             .map(|i| {
                 let (a, b) = (radius(i).powi(2), radius(i + 1).powi(2));
-                (a - b) / (a + b)
+                ((a - b) / (a + b)) as f32
             })
             .collect();
         let cutoff = (0.55 * SPEED / (TAU * mouth) * 1.6).min(0.45 * RATE);
         Self {
-            forward: vec![0.0; count],
-            backward: vec![0.0; count],
+            forward: vec![0.0; count + ROOM],
+            backward: vec![0.0; count + ROOM],
+            step: 0,
             split,
             z: AIR * SPEED / (PI * throat * throat),
-            loss: (-0.12 * length / count as f64).exp(),
+            loss: (-0.12 * length / count as f64).exp() as f32,
             mouth_z: AIR * SPEED / (PI * mouth * mouth),
             mouth_k: 1.0 - (-TAU * cutoff * DT).exp(),
             mouth_y: 0.0,
@@ -110,28 +121,35 @@ impl Flare {
 
     /// Onde qui revient à la gorge.
     fn back(&self) -> f64 {
-        self.backward[0]
+        self.backward[self.step].into()
     }
 
     /// Fait entrer l'onde `input` à la gorge ; rend la pression à un mètre de la bouche.
     fn run(&mut self, input: f64) -> f64 {
-        let last = self.forward.len() - 1;
-        let out = self.forward[last];
+        let last = self.split.len();
+        if self.step == ROOM {
+            self.forward.copy_within(..=last, ROOM);
+            self.backward.copy_within(ROOM.., 0);
+            self.step = 0;
+        }
+        let first = ROOM - self.step;
+        let out = f64::from(self.forward[first + last]);
         self.mouth_y += (out - self.mouth_y) * self.mouth_k;
         let back = -0.985 * self.mouth_y;
         let u = (out - back) / self.mouth_z;
         let heard = AIR / (4.0 * PI) * (u - self.mouth_u) * RATE;
         self.mouth_u = u;
-        let mut coming = input;
-        for i in 0..last {
-            let (x, y) = (self.forward[i], self.backward[i + 1]);
-            let d = self.split[i] * (x - y);
-            self.forward[i] = coming;
-            self.backward[i] = (y + d) * self.loss;
-            coming = (x + d) * self.loss;
+        let loss = self.loss;
+        let forward = &mut self.forward[first..first + last];
+        let backward = &mut self.backward[self.step + 1..=self.step + last];
+        for ((x, y), split) in forward.iter_mut().zip(backward).zip(&self.split) {
+            let d = split * (*x - *y);
+            *x = (*x + d) * loss;
+            *y = (*y + d) * loss;
         }
-        self.forward[last] = coming;
-        self.backward[last] = back * self.loss;
+        self.step += 1;
+        self.forward[ROOM - self.step] = input as f32;
+        self.backward[self.step + last] = back as f32 * loss;
         heard
     }
 }
@@ -220,17 +238,20 @@ impl Electric {
         let mut push = 0.0;
         for _ in 0..OVER {
             let gap = (6.5e-4 - self.x).max(5e-5);
-            let coil = 2.0 * COIL / gap;
+            let near = 1.0 / gap;
+            // Inverse de l'inductance de la bobine.
+            let coil = gap / (2.0 * COIL);
             let open = self.x > contact * self.opens || !held;
             let ohms = if open { 91.1 } else { 1.1 };
             if open && !self.was_open {
                 self.opens = 1.0 + 0.035 * self.noise.next();
             }
             self.was_open = open;
-            self.amps = (self.amps + dt * volts / coil) / (1.0 + dt * (ohms / coil + self.v / gap));
+            self.amps =
+                (self.amps + dt * volts * coil) / (1.0 + dt * (ohms * coil + self.v * near));
             self.amps = self.amps.max(0.0);
             let spring = if self.x > 0.0 { 1.0 } else { 0.8 };
-            let mut force = COIL * self.amps * self.amps / (gap * gap)
+            let mut force = COIL * (self.amps * near).powi(2)
                 - self.stiffness * self.x * spring
                 - self.damping * self.v;
             // Le noyau tape contre la bobine.
@@ -240,7 +261,7 @@ impl Electric {
             if shell {
                 force -= self.chamber * area;
             }
-            let a = force / CORE;
+            let a = force * (1.0 / CORE);
             self.v += a * dt;
             self.x += self.v * dt;
             push += a;
@@ -323,43 +344,69 @@ impl AirDriven {
         }
     }
 
-    fn step(&mut self, held: bool) -> f64 {
+    /// Fait avancer `N` notes ensemble : le processeur calcule deux notes presque au prix d'une.
+    fn step<const N: usize>(mut notes: [&mut Self; N], held: bool) -> [f64; N] {
         const OVER: u32 = 4;
         let dt = DT / f64::from(OVER);
-        let back = self.flare.back();
-        let z = self.flare.z;
-        let (target, time) = if held { (1.0, self.rise) } else { (0.0, 0.012) };
-        self.open += (target - self.open) * dt / time;
-        let supply = self.pressure * self.open;
-        let mut mean = 0.0;
+        let back: [f64; N] = from_fn(|i| notes[i].flare.back());
+        let z: [f64; N] = from_fn(|i| notes[i].flare.z);
+        let supply: [f64; N] = from_fn(|i| {
+            let n = &mut *notes[i];
+            let (target, time) = if held { (1.0, n.rise) } else { (0.0, 0.012) };
+            n.open += (target - n.open) * dt / time;
+            n.pressure * n.open
+        });
+        let round: [f64; N] = from_fn(|i| TAU * notes[i].throat * 0.75);
+        let supple: [f64; N] = from_fn(|i| 1.4 * dt / notes[i].cavity);
+        let light: [f64; N] = from_fn(|i| dt / notes[i].mass);
+        let inlet: [f64; N] = from_fn(|i| notes[i].inlet);
+        let faces: [[f64; 2]; N] = from_fn(|i| notes[i].faces);
+        let stiffness: [f64; N] = from_fn(|i| notes[i].stiffness);
+        let damping: [f64; N] = from_fn(|i| notes[i].damping);
+        let rest: [f64; N] = from_fn(|i| notes[i].rest);
+        let mut x: [f64; N] = from_fn(|i| notes[i].x);
+        let mut v: [f64; N] = from_fn(|i| notes[i].v);
+        let mut chamber: [f64; N] = from_fn(|i| notes[i].chamber);
+        let mut flow: [f64; N] = from_fn(|i| notes[i].flow);
+        let mut mean = [0.0; N];
         for _ in 0..OVER {
-            let slit = TAU * self.throat * self.x.max(0.0) * 0.75;
-            let drive = self.chamber - 2.0 * back;
-            let mut u = 0.0;
-            if slit > 0.0 && drive > 0.0 {
-                let q = slit * slit / AIR;
-                u = q * (-z + (z * z + 4.0 * drive / q).sqrt()) / 2.0;
+            for i in 0..N {
+                let slit = round[i] * x[i].max(0.0);
+                // Ce qui passe par la fente (Bernoulli) contre ce que le pavillon accepte.
+                let drive = (chamber[i] - 2.0 * back[i]).max(0.0);
+                let q = slit * slit * (1.0 / AIR);
+                let u = 0.5 * ((q * (q * z[i] * z[i] + 4.0 * drive)).sqrt() - q * z[i]);
+                flow[i] += (u - flow[i]) * 0.17;
+                let u = flow[i];
+                mean[i] += u;
+                let gate = 2.0 * back[i] + z[i] * u;
+                let missing = supply[i] - chamber[i];
+                let coming = inlet[i]
+                    * (missing.abs() * (2.0 / (AIR * 3.0)))
+                        .sqrt()
+                        .copysign(missing);
+                chamber[i] += (ATMOSPHERE + chamber[i]) * supple[i] * (coming - u);
+                chamber[i] = chamber[i].max(0.0);
+                let seat = if x[i] < 0.0 {
+                    -2e6 * x[i] - 40.0 * v[i]
+                } else {
+                    0.0
+                };
+                let force = chamber[i] * faces[i][0] + gate * faces[i][1]
+                    - stiffness[i] * (x[i] + rest[i])
+                    - damping[i] * v[i]
+                    + seat;
+                v[i] += force * light[i];
+                x[i] += v[i] * dt;
             }
-            self.flow += (u - self.flow) * 0.17;
-            let u = self.flow;
-            mean += u;
-            let gate = 2.0 * back + z * u;
-            let missing = supply - self.chamber;
-            let coming = self.inlet * missing.signum() * (2.0 * missing.abs() / (AIR * 3.0)).sqrt();
-            self.chamber += 1.4 * (ATMOSPHERE + self.chamber) / self.cavity * (coming - u) * dt;
-            self.chamber = self.chamber.max(0.0);
-            let mut force = self.chamber * self.faces[0] + gate * self.faces[1]
-                - self.stiffness * (self.x + self.rest)
-                - self.damping * self.v;
-            if self.x < 0.0 {
-                force += -2e6 * self.x - 40.0 * self.v;
-            }
-            self.v += force / self.mass * dt;
-            self.x += self.v * dt;
         }
-        mean /= f64::from(OVER);
-        self.hiss += (self.noise.next() - self.hiss) * 0.2;
-        self.flare.run(back + z * mean * (1.0 + 0.012 * self.hiss))
+        from_fn(|i| {
+            let n = &mut *notes[i];
+            (n.x, n.v, n.chamber, n.flow) = (x[i], v[i], chamber[i], flow[i]);
+            n.hiss += (n.noise.next() - n.hiss) * 0.2;
+            let mean = mean[i] / f64::from(OVER);
+            n.flare.run(back[i] + z[i] * mean * (1.0 + 0.012 * n.hiss))
+        })
     }
 }
 
@@ -438,8 +485,19 @@ impl Tone {
     fn step(&mut self, held: bool) -> f64 {
         match self {
             Self::Electric(t) => t.step(held),
-            Self::Air(t) => t.step(held),
+            Self::Air(t) => {
+                let [y] = AirDriven::step([t], held);
+                y
+            }
             Self::Toothed(t) => t.step(held),
+        }
+    }
+
+    /// Fait avancer deux notes d'un même avertisseur.
+    fn step_two(a: &mut Self, b: &mut Self, held: bool) -> [f64; 2] {
+        match (a, b) {
+            (Self::Air(a), Self::Air(b)) => AirDriven::step([a, b], held),
+            (a, b) => [a.step(held), b.step(held)],
         }
     }
 
@@ -571,6 +629,8 @@ impl Around {
 #[derive(Clone)]
 struct Mounted {
     tone: Tone,
+    /// Pression de la note seule à cet instant.
+    now: f64,
     past: Vec<f64>,
     /// Retards du rebond sur la carrosserie et sur le sol (échantillons).
     late: [usize; 2],
@@ -622,6 +682,7 @@ impl HornSynth {
             };
             Mounted {
                 tone: Tone::new(&horn, *note, tuned(&horn, *note)),
+                now: 0.0,
                 past: vec![0.0; BOUNCE],
                 late: extra.map(samples),
                 soft: [0.0; 2],
@@ -699,8 +760,15 @@ impl HornSynth {
         self.at = (self.at + 1) % BOUNCE;
         let share = if self.big { 0.3 } else { 1.0 };
         let mut sum = 0.0;
+        let (pairs, alone) = self.notes.as_chunks_mut::<2>();
+        for [a, b] in pairs {
+            [a.now, b.now] = Tone::step_two(&mut a.tone, &mut b.tone, self.held);
+        }
+        for n in alone {
+            n.now = n.tone.step(self.held);
+        }
         for n in &mut self.notes {
-            let y = n.tone.step(self.held);
+            let y = n.now;
             if !self.mounted {
                 sum += y;
                 continue;

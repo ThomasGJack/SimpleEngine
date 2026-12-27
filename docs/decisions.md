@@ -4239,5 +4239,5 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Avertisseur d'usine | Déduit de la sorte, du poids et de la longueur du véhicule ; un composant `Horn` le remplace | Tous les véhicules déjà faits klaxonnent sans rien changer aux scènes. |
 | Touche | H, et un bit à part dans les entrées | Les huit boutons ont tous un rôle selon l'engin. Le bit tient dans l'octet des axes : aucun octet de plus. |
 | Appui | Écrit par le serveur dans `VehicleEquipment::horn` ; le conducteur l'entend dès l'appui | Un script peut aussi le tenir. Un conducteur qui n'y touche pas ne coupe pas ce qu'un script a demandé. |
-| Nombre | Huit avertisseurs entendus à la fois, les plus proches | Chacun coûte 0,3 à 4 % d'un cœur dans le conteneur ; à mesurer sur le PC fixe. |
+| Nombre | Huit avertisseurs entendus à la fois, les plus proches | Dans le conteneur, huit proches coûtent par image 1,3 ms pour des voitures, 1,6 pour des camions, 1,7 pour des paquebots et 3 pour des trains à cinq notes, placement compris. Objectif 1 ms, à mesurer sur le PC fixe (`cost_of_eight_close_horns`). |
 | Moteurs de voiture | Calcul de la phase 219 gardé | Celui de la page d'essai résout l'écoulement des gaz et coûte plus cher : à comparer sur le PC fixe avant de remplacer quoi que ce soit. |
