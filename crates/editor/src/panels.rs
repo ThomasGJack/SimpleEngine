@@ -111,6 +111,7 @@ mod bar;
 mod compat;
 mod engine_block;
 mod fields;
+mod horn;
 mod mechanics;
 mod photo;
 mod scene2d;

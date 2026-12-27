@@ -52,6 +52,8 @@ pub struct WorkshopPanel {
     pub mechanics: super::mechanics::MechanicsPanel,
     /// Moteur demandé par une phrase, ou changé pièce par pièce.
     pub engine: super::engine_block::EnginePanel,
+    /// Avertisseur du véhicule affiché.
+    pub horn: super::horn::HornPanel,
     /// Dernier choc d'essai.
     pub crash: Option<super::crash::CrashBench>,
     /// Le clavier conduit le véhicule affiché.
@@ -80,6 +82,7 @@ impl Default for WorkshopPanel {
             reference: None,
             mechanics: super::mechanics::MechanicsPanel::default(),
             engine: super::engine_block::EnginePanel::default(),
+            horn: super::horn::HornPanel::default(),
             crash: None,
             driving: false,
             message: String::new(),
@@ -270,6 +273,7 @@ impl WorkshopPanel {
                     | bit(i.key_down(egui::Key::E), BUTTON_YAW_RIGHT)
                     | bit(i.key_down(egui::Key::C), BUTTON_CONFIG)
                     | bit(i.key_down(egui::Key::X), BUTTON_ENGINE),
+                horn: i.key_down(egui::Key::H),
             }
         });
         self.steer(
@@ -568,6 +572,10 @@ impl Viewer<'_> {
             asked["id"] = json!(id.0);
             panel.tool(state, "vehicle_mechanics", asked);
         }
+        if let Some(mut asked) = super::horn::horn_ui(ui, &mut panel.horn, state, id) {
+            asked["id"] = json!(id.0);
+            panel.tool(state, "horn_sound", asked);
+        }
         super::wheels::wheels_ui(ui, &mut panel.reference, &mut panel.message, state, id);
         super::crash::crash_ui(ui, panel, state, id);
         let Some(mut design) = panel.design.clone() else {
@@ -595,7 +603,7 @@ impl Viewer<'_> {
             let pressed = if panel.driving {
                 ui.button("Rendre le volant")
             } else {
-                ui.button("Conduire").on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter. C : volets, train ou parachute. X : moteur.")
+                ui.button("Conduire").on_hover_text("Flèches : diriger et accélérer. Espace : frein à main. Page haut et bas : monter, descendre, gaz. A et E : pivoter. C : volets, train ou parachute. X : moteur. H : klaxon.")
             };
             if pressed.clicked() {
                 panel.drive(state, !panel.driving);

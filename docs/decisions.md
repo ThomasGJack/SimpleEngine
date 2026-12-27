@@ -4227,3 +4227,15 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Ombre du soleil des squelettes, formes et foules | Retirée de la lumière des rayons au moment de la poser sur l'image, d'après la carte d'ombre des seuls objets animés | Mettre ces corps dans la structure des rayons la referait à chaque image pour chacun. La carte existe déjà : « haute » s'en sert pour la même raison. |
 | Caméra immobile | La moyenne des images repart quand ce que les rayons ignorent change (`settled_whole`) | L'empreinte des rayons disait la vue posée : un corps qui marche y laissait des silhouettes. |
 | Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |
+
+## Forge à sons (phase 227) — 2026-12-27
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Origine du son | Pièces simulées à 48 kHz (bobine et rupteur, membrane, pavillon en guide d'ondes, air comprimé) | Une phrase ou un réglage change le son comme sur un vrai avertisseur, sans fichier à télécharger. |
+| Accord | La raideur de la membrane est cherchée en mesurant la note obtenue, sur un autre fil, dès qu'un avertisseur approche | Une membrane s'accroche à son pavillon : aucune formule simple ne donne la bonne note. La recherche prend 4 à 135 ms, trop pour une image. |
+| Avertisseur d'usine | Déduit de la sorte, du poids et de la longueur du véhicule ; un composant `Horn` le remplace | Tous les véhicules déjà faits klaxonnent sans rien changer aux scènes. |
+| Touche | H, et un bit à part dans les entrées | Les huit boutons ont tous un rôle selon l'engin. Le bit tient dans l'octet des axes : aucun octet de plus. |
+| Appui | Écrit par le serveur dans `VehicleEquipment::horn` ; le conducteur l'entend dès l'appui | Un script peut aussi le tenir. Un conducteur qui n'y touche pas ne coupe pas ce qu'un script a demandé. |
+| Nombre | Huit avertisseurs entendus à la fois, les plus proches | Chacun coûte 0,3 à 4 % d'un cœur dans le conteneur ; à mesurer sur le PC fixe. |
+| Moteurs de voiture | Calcul de la phase 219 gardé | Celui de la page d'essai résout l'écoulement des gaz et coûte plus cher : à comparer sur le PC fixe avant de remplacer quoi que ce soit. |

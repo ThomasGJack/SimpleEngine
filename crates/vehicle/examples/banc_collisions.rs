@@ -51,6 +51,7 @@ fn run(
             ),
             place,
             VehicleControls {
+                horn: false,
                 steer: (i % 3) as i8 - 1,
                 throttle: 1,
                 buttons: 0,

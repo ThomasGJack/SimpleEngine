@@ -106,6 +106,9 @@ pub struct MoveInput {
     /// depuis lui. 0 = axes du monde. Un véhicule n'en tient pas compte.
     #[serde(default)]
     pub turn: i8,
+    /// Avertisseur tenu : au volant, les huit boutons ont tous déjà un rôle.
+    #[serde(default)]
+    pub horn: bool,
 }
 
 impl MoveInput {
@@ -117,6 +120,7 @@ impl MoveInput {
             y: y.clamp(-1, 1),
             buttons: 0,
             turn: 0,
+            horn: false,
         }
     }
 
@@ -140,6 +144,12 @@ impl MoveInput {
     #[must_use]
     pub fn with_buttons(self, buttons: u8) -> Self {
         Self { buttons, ..self }
+    }
+
+    /// La même entrée, l'avertisseur tenu ou non.
+    #[must_use]
+    pub fn with_horn(self, horn: bool) -> Self {
+        Self { horn, ..self }
     }
 
     /// `true` si tous les bits de `button` sont tenus.

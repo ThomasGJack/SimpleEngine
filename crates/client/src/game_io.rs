@@ -1052,6 +1052,8 @@ pub(crate) fn has_spatial_audio(world: &mut World) -> bool {
                 se_ecs::query::With<AudioEmitter>,
                 se_ecs::query::With<MusicTrigger>,
                 se_ecs::query::With<se_audio::EngineDrive>,
+                se_ecs::query::With<se_audio::HornDrive>,
+                se_ecs::query::With<se_audio::Horn>,
             )>>()
             .iter(world)
             .next()
