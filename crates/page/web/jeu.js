@@ -43,7 +43,7 @@ function show(text, part) {
   $("barre").firstElementChild.style.width = `${part * 100}%`;
   $("barre").setAttribute("aria-valuenow", Math.round(part * 100));
 }
-async function download({ url, bytes, gzip }) {
+async function download({ url, bytes, gzip }, pass) {
   const cut = () => { throw new Error("Le téléchargement a été coupé. Vérifiez votre connexion, puis réessayez."); };
   const answer = await fetch(url).catch(cut);
   if (!answer.ok) throw new Error(`« ${url} » ne répond pas (erreur ${answer.status}).`);
@@ -59,11 +59,13 @@ async function download({ url, bytes, gzip }) {
   let body = answer.body.pipeThrough(count);
   // Certains hébergeurs décompressent d'eux-mêmes les fichiers .gz.
   if (gzip && !answer.headers.get("content-encoding")) body = body.pipeThrough(new DecompressionStream("gzip"));
-  const content = await new Response(body).arrayBuffer().catch(cut);
+  const content = await (pass ? body.pipeTo(new WritableStream({ write: pass })) : new Response(body).arrayBuffer()).catch(cut);
   if (got === 0 && bytes > 0) throw new Error(`« ${url} » est vide.`);
   return content;
 }
-const files = () => Promise.all(info.files.map(async (file) => [file.role, await download(file)]));
+// Le programme part vers `pass` à mesure qu'il arrive ; le reste attend d'être complet.
+const files = (pass) => Promise.all(info.files.map(async (file) =>
+  [file.role, await download(file, file.role === "wasm" ? pass : null)]));
 
 // ── Jeu ─────────────────────────────────────────────────────────────────────────────────
 
@@ -77,7 +79,7 @@ function problem(text) {
 }
 
 async function missing() {
-  if (typeof WebAssembly !== "object" || typeof DecompressionStream !== "function")
+  if (typeof globalThis.WebAssembly?.compileStreaming !== "function" || typeof DecompressionStream !== "function")
     return "Ce navigateur est trop ancien. Mettez-le à jour, puis rechargez la page.";
   if (info.webgpu && !(await navigator.gpu?.requestAdapter()))
     return "Ce jeu en 3D a besoin de WebGPU. Il marche avec Chrome ou Edge à jour, sur ordinateur et sur Android, et avec Safari 26 ou plus récent.";
@@ -93,38 +95,53 @@ async function play() {
   show("Téléchargement…", 0);
   const lacks = await missing();
   if (lacks) return problem(lacks);
+  frame?.remove();
+  frame = document.createElement("iframe");
+  const mine = frame;
+  frame.title = document.title;
+  // Sans « allow-same-origin » : le jeu ne voit ni cette page, ni les autres jeux du site.
+  frame.sandbox = "allow-scripts allow-pointer-lock allow-orientation-lock";
+  frame.allow = "autoplay; fullscreen; gamepad; gyroscope; accelerometer";
+  let open;
+  const opened = new Promise((ready) => { open = ready; });
+  addEventListener("message", function hear({ source, data }) {
+    if (frame !== mine) return removeEventListener("message", hear);
+    if (source !== mine.contentWindow) return;
+    if (data.kind === "pret") {
+      open();
+    } else if (data.kind === "partie") {
+      keep(data.value);
+    } else if (data.kind === "image") {
+      document.documentElement.dataset.image = Math.round(performance.now() - started);
+    } else if (data.kind === "fin") {
+      stop(data.value);
+    }
+  });
   try {
-    const [content, kept] = await Promise.all([files(), saves()]);
-    const get = Object.fromEntries(content);
+    // Le cadre s'ouvre pendant le téléchargement : le navigateur y compile le programme du jeu à
+    // mesure qu'il arrive.
+    const shell = await fetch(info.frame);
+    if (!shell.ok) throw new Error(`« ${info.frame} » ne répond pas (erreur ${shell.status}).`);
+    frame.srcdoc = await shell.text();
+    $("ecran").prepend(frame);
+    const say = async (data, given) => {
+      await opened;
+      mine.contentWindow?.postMessage(data, "*", given);
+    };
+    const pass = (chunk) => say({ kind: "programme", value: chunk }, [chunk.buffer]);
+    const [content, kept] = await Promise.all([files(pass), saves()]);
+    if (frame !== mine) return;
     show("Démarrage…", 1);
-    const shell = await (await fetch(info.frame)).text();
-    frame?.remove();
-    frame = document.createElement("iframe");
-    frame.title = document.title;
-    // Sans « allow-same-origin » : le jeu ne voit ni cette page, ni les autres jeux du site.
-    frame.sandbox = "allow-scripts allow-pointer-lock allow-orientation-lock";
-    frame.allow = "autoplay; fullscreen; gamepad; gyroscope; accelerometer";
-    frame.srcdoc = shell;
+    const get = Object.fromEntries(content);
     const text = (data) => new TextDecoder().decode(data);
-    addEventListener("message", function hear({ source, data }) {
-      if (source !== frame?.contentWindow) return;
-      if (data.kind === "pret") {
-        const game = { kind: "jeu", wasm: get.wasm, pak: get.pak, engine: text(get.engine), wasi: text(get.wasi), saves: kept };
-        source.postMessage(game, "*", [get.wasm, get.pak]);
-        document.documentElement.classList.add("joue");
-        document.documentElement.classList.toggle("etroit", narrow.matches);
-        frame.focus();
-      } else if (data.kind === "partie") {
-        keep(data.value);
-      } else if (data.kind === "image") {
-        document.documentElement.dataset.image = Math.round(performance.now() - started);
-      } else if (data.kind === "fin") {
-        removeEventListener("message", hear);
-        stop(data.value);
-      }
-    });
-    $("ecran").append(frame);
+    await say({ kind: "jeu", pak: get.pak, engine: text(get.engine), wasi: text(get.wasi), saves: kept }, [get.pak]);
+    document.documentElement.classList.add("joue");
+    document.documentElement.classList.toggle("etroit", narrow.matches);
+    frame.focus();
   } catch (error) {
+    if (frame !== mine) return;
+    frame.remove();
+    frame = null;
     problem(`Le jeu n'a pas pu démarrer. ${error.message}`);
     $("jouer").hidden = false;
   }

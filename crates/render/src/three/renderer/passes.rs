@@ -288,7 +288,15 @@ impl Renderer3d {
         });
         pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
         let [pipeline, skinned] = &self.capture_pipelines;
-        let pipelines = [pipeline.get(), skinned.get()];
+        let plain = pipeline.get();
+        // Le programme des personnages est long à compiler : seulement s'il y en a un.
+        let folk = groups.iter().any(|g| {
+            let model = self.models.get(g.model.0 as usize);
+            !g.transparent
+                && !g.lamp
+                && model.is_some_and(|m| m.level(g.lod).iter().any(|m| m.skin.is_some()))
+        });
+        let pipelines = [plain, if folk { skinned.get() } else { plain }];
         self.draw_models(&mut pass, groups, pipelines, None, true);
     }
 
