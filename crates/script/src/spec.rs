@@ -1270,6 +1270,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("zone", "Qui est dans une zone"),
     ("physics", "Rayons, vitesses, poussées, articulations"),
     ("clothes", "Vêtements taillés sur un personnage"),
+    ("face", "Ce que dit et ressent un visage"),
     ("hands", "Prendre, donner, lancer, pousser"),
     (
         "material",

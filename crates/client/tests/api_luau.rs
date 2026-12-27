@@ -203,7 +203,7 @@ impl Fixture {
                 "RigidBody3d": {}, "Collider3d": { "shape": { "capsule": { "radius": 0.4, "half_height": 0.5 } } },
                 "Zone": { "radius": 3.0 }, "Data": { "vie": 100 },
                 "PrefabLink": { "path": "prefabs/heros.seprefab", "part": "héros" },
-                "Senses": {},
+                "Senses": {}, "Character": {},
                 "Perception": {
                     "mood": "searching", "search": [1, 0, 2],
                     "percepts": [{ "entity": 3, "position": [1, 0, 0], "notice": 1, "seen": true }],
