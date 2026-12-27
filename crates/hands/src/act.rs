@@ -8,19 +8,19 @@ use std::collections::VecDeque;
 
 use glam::{Affine3A, DVec3, EulerRot, Quat, Vec3};
 use se_anim::fingers::{Bead, posture_of};
-use se_anim::{HandPlace, hand_place, hands_rest};
+use se_anim::{AnimAssets, HandPlace, hand_place, hands_rest};
 use se_command::MatterLibrary;
 use se_core::{Engine, FixedStep, Tick};
 use se_ecs::entity::Entity;
-use se_ecs::prelude::{IntoScheduleConfigs, Resource};
+use se_ecs::prelude::{Added, IntoScheduleConfigs, Or, Query, Res, Resource};
 use se_ecs::world::World;
 use se_ecs::{
-    BoneSocket, EntityId, Grasp, Grip, HandGrip, HandTarget, LiquidTank, LocalTransform, Name,
-    Parent, Reach, RealMaterial, Transform3d, WetFilm, find_entity,
+    BoneSocket, EntityId, Grasp, Grip, HandGrip, HandTarget, LiquidTank, LocalTransform, Model3d,
+    Name, Parent, Reach, RealMaterial, Transform3d, WetFilm, find_entity,
 };
 use se_physics::{
-    BodyKind, Burden, Collider3d, ExternalForce3d, FitKind, Physics3d, Physics3dConfig,
-    QueryFilter3d, RayQuery3d, RigidBody3d, fit_shape,
+    BodyKind, Burden, CharacterController, Collider3d, ExternalForce3d, FitKind, Physics3d,
+    Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d, fit_shape,
 };
 
 use crate::choice::Need;
@@ -108,11 +108,20 @@ pub fn install_hands(engine: &mut Engine, shapes: BuiltinShapes) -> Result<(), s
         world.insert_resource(Picks::default());
     });
     engine.add_fixed_systems(hands_step.before(se_physics::physics3d_step));
-    // Lire les matériaux prend une vingtaine de millisecondes : pas pendant la première saisie.
-    if !cfg!(target_arch = "wasm32") {
-        std::thread::spawn(|| se_matter::Library::builtin().is_ok());
-    }
+    engine.add_fixed_systems(read_ahead.before(hands_step));
     Ok(())
+}
+
+/// Personnage apparu à ce tick.
+type Newcomer = Or<(Added<Hands>, Added<CharacterController>)>;
+
+/// Lit à l'avance les os et les mains d'un personnage qui apparaît : les mesurer prend une
+/// vingtaine de millisecondes, qui tombaient au milieu de sa première saisie.
+fn read_ahead(newcomers: Query<&Model3d, Newcomer>, assets: Option<Res<AnimAssets>>) {
+    let Some(assets) = assets else { return };
+    for model in &newcomers {
+        assets.read_ahead(&model.model);
+    }
 }
 
 /// Enregistre le composant [`Hands`]. Sans effet s'il l'est déjà.

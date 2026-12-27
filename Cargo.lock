@@ -6264,6 +6264,7 @@ dependencies = [
  "se_rope",
  "se_sea",
  "se_sky",
+ "se_starter",
  "se_trials",
  "se_vcs",
  "se_vehicle",

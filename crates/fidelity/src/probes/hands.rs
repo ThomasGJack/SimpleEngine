@@ -27,12 +27,11 @@ impl Probe for HandGrasps {
     fn measure(&mut self, ask: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
         let mut out = Vec::new();
         if ["expected", "depth", "gap"].iter().any(|m| ask.wants(m)) {
-            let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
             let body = ask
                 .assets
                 .map(|a| a.join(BODY))
                 .filter(|p| p.exists())
-                .unwrap_or_else(|| engine.join(BODY));
+                .unwrap_or_else(|| se_starter::engine_assets().join(BODY));
             let (both, ms) = timed(|| {
                 let mut both = grasp_all(&body, true)?;
                 both.extend(grasp_all(&body, false)?);
