@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
-use se_ecs::EntityId;
 use se_script::Data;
 use serde::{Deserialize, Serialize};
 
@@ -419,7 +418,7 @@ impl Notes {
 #[must_use]
 pub fn state_of(game: &Game<'_>, id: u64) -> Option<String> {
     let world = &game.engine.world;
-    let entity = se_ecs::peek_entity(world, EntityId(id));
+    let entity = crate::game::entity(world, id);
     match entity {
         // Retiré du jeu : ramassé, détruit.
         None => Some("absent".to_owned()),

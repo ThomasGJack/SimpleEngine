@@ -1,6 +1,6 @@
 //! Un test complet : repérage, exploration à plusieurs, bilan, preuves, rapport.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -493,6 +493,53 @@ fn confirm(
     Ok((out, checked.into_inner()))
 }
 
+/// Exemples montrés d'un même reproche.
+const EXAMPLES: usize = 3;
+
+/// Le même reproche à cinquante endroits tient en trois exemples, les plus rapides à revoir ; le
+/// dernier dit combien il en reste.
+fn few(proofs: Vec<Proven>) -> Vec<Proven> {
+    let said: Vec<(Kind, &str, u32)> = proofs
+        .iter()
+        .map(|(s, _)| (s.kind, s.what.as_str(), s.moves.ticks()))
+        .collect();
+    let left = repeats(&said);
+    proofs
+        .into_iter()
+        .zip(left)
+        .filter_map(|((mut suspect, proof), left)| {
+            let more = left?;
+            if more > 0 {
+                let places = if more == 1 {
+                    "autre endroit"
+                } else {
+                    "autres endroits"
+                };
+                suspect.what = format!("{} Pareil à {more} {places}.", suspect.what);
+            }
+            Some((suspect, proof))
+        })
+        .collect()
+}
+
+/// Pour chaque reproche (sorte, texte, durée) : `None` s'il répète un autre, sinon le nombre de
+/// répétitions dont il parle.
+fn repeats(said: &[(Kind, &str, u32)]) -> Vec<Option<usize>> {
+    let mut groups: BTreeMap<(Kind, &str), Vec<(u32, usize)>> = BTreeMap::new();
+    for (i, (kind, what, ticks)) in said.iter().enumerate() {
+        groups.entry((*kind, what)).or_default().push((*ticks, i));
+    }
+    let mut left = vec![Some(0); said.len()];
+    for group in groups.values_mut().filter(|g| g.len() > EXAMPLES) {
+        group.sort_unstable();
+        for (_, i) in &group[EXAMPLES..] {
+            left[*i] = None;
+        }
+        left[group[EXAMPLES - 1].1] = Some(group.len() - EXAMPLES);
+    }
+    left
+}
+
 /// Écrit les preuves et prépare le rapport.
 fn write(
     scouted: &Scouted,
@@ -512,7 +559,7 @@ fn write(
         (a.kind.severity(), a.kind, &a.key).cmp(&(b.kind.severity(), b.kind, &b.key))
     });
     let mut defects = Vec::new();
-    for (i, (suspect, proof)) in proofs.into_iter().enumerate() {
+    for (i, (suspect, proof)) in few(proofs).into_iter().enumerate() {
         let number = i + 1;
         let session = format!("defaut-{number:02}.{}", se_core::SESSION_EXTENSION);
         let path = folder.join(&session);
@@ -690,4 +737,26 @@ fn solved(defect: &Defect, notes: &Notes) -> bool {
         return notes.wins.values().any(|w| *w);
     }
     notes.tallies.values().any(|b| b.done >= b.wanted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fifty_times_the_same_reproach_becomes_three_examples() {
+        let mut said = vec![(Kind::Stuck, "coincé", 900); 50];
+        said[7].2 = 10;
+        said[20].2 = 30;
+        said[30].2 = 20;
+        said.push((Kind::OffMap, "sorti", 5));
+        let left = repeats(&said);
+        let shown: Vec<(usize, usize)> = left
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| Some((i, (*l)?)))
+            .collect();
+        assert_eq!(shown, [(7, 0), (20, 47), (30, 0), (50, 0)]);
+        assert_eq!(repeats(&said[..3]), [Some(0); 3]);
+    }
 }

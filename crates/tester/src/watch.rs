@@ -10,7 +10,7 @@ use se_ui::{DEFAULT_VIRTUAL_HEIGHT, Font};
 
 use crate::bearings::{Bearings, position};
 use crate::defect::{Kind, Suspect};
-use crate::game::{Game, Heard, name_of, place};
+use crate::game::{Game, Heard, first_id, name_of, place};
 use crate::player::Player;
 use crate::press::Held;
 use crate::progress::Progress;
@@ -323,7 +323,7 @@ impl Watch {
         let mut names: BTreeMap<String, usize> = BTreeMap::new();
         for entity in world.iter_entities() {
             if let Some(id) = entity.get::<EntityId>()
-                && self.lens.scenery.thing(id.0).is_none()
+                && self.lens.scenery.thing(first_id(world, *id)).is_none()
             {
                 *names.entry(name_of(world, entity.id())).or_default() += 1;
             }
@@ -419,7 +419,7 @@ impl Watch {
         let labels: Vec<(u64, UiLabel)> = query
             .iter(world)
             .filter(|(_, l)| l.visible && !l.text.trim().is_empty() && l.color[3] > 0.05)
-            .map(|(id, l)| (id.0, l.clone()))
+            .map(|(id, l)| (first_id(world, *id), l.clone()))
             .collect();
         let mut now: Vec<(String, Kind, u64, String, String)> = Vec::new();
         let mut frames: Vec<(u64, [f32; 4], &UiLabel)> = Vec::new();
@@ -577,6 +577,10 @@ impl Watch {
             self.outside += 1;
             if self.outside == second * 2 {
                 self.over = true;
+                if scenery.over_water(at) {
+                    // Il nage au large : rien à y découvrir, mais rien de cassé.
+                    return;
+                }
                 self.suspect(
                     game,
                     Kind::OffMap,
