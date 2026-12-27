@@ -290,6 +290,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::cabin::cabin_tool_defs());
     defs.extend(crate::engine_sound::engine_sound_tool_defs());
     defs.extend(crate::tyres::tyre_tool_defs());
+    defs.extend(crate::vehicle_compare::compare_tool_defs());
     defs
 }
 

@@ -44,6 +44,8 @@ pub struct WorkshopPanel {
     pub part: usize,
     /// Dernier passage au banc.
     pub trial: Option<Trial>,
+    /// Comparaison aux essais réels.
+    pub real: super::real_trials::RealTrials,
     /// Derniers essais de la vidéo de référence.
     pub reference: Option<super::wheels::ReferenceBench>,
     /// Mécanique de la voiture affichée.
@@ -72,6 +74,7 @@ impl Default for WorkshopPanel {
             design: None,
             part: 0,
             trial: None,
+            real: super::real_trials::RealTrials::default(),
             reference: None,
             mechanics: super::mechanics::MechanicsPanel::default(),
             crash: None,
@@ -593,6 +596,7 @@ impl Viewer<'_> {
             if ui.button("Essayer au banc").clicked() {
                 panel.bench(state);
             }
+            panel.real.button(ui, id, &built);
             if ui.button("Réparer tout").clicked() {
                 panel.tool(state, "vehicle_repair", json!({ "id": id.0 }));
             }
@@ -618,6 +622,8 @@ impl Viewer<'_> {
                 curve_ui(ui, curve);
             }
         }
+
+        panel.real.show(ui, id);
 
         naval_ui(ui, panel, state, id);
         if built.land.arm.is_some() {

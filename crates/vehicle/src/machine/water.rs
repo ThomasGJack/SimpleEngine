@@ -448,7 +448,8 @@ impl Machine {
         &self,
         h: &Hull,
         at: Vec3,
-        body: &Motion,
+        // `share` : part de l'effort latéral que les lois de navire calculent déjà.
+        (body, share): (&Motion, f32),
         flow: &Flow,
         out: &mut Loads,
         slow: &mut Loads,
@@ -491,10 +492,11 @@ impl Machine {
         // Rien ne porte en marche arrière.
         let plane = near * planing(-local.z, size.z) * PLANING_SLOPE;
         let skid = near * planing(local.x.abs(), size.x) * PLANING_SLOPE;
+        let left = 1.0 - share;
         let stream = Stream {
             at,
-            local: still(local),
-            spin: still(body.spin),
+            local: still(local * Vec3::new(left, 1.0, 1.0)),
+            spin: still(body.spin * Vec3::new(1.0, left, 1.0)),
             up,
             side,
             front,

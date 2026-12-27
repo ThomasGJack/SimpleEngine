@@ -1,0 +1,135 @@
+# Avions et navires face aux essais réels (phase 208).
+version = 1
+id = "avions-navires"
+title = "Avions et navires"
+order = 32
+
+[[line]]
+id = "fall-position"
+title = "Boule qui tombe : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/fall/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "ball-east-position"
+title = "Boulet de canon tiré vers l'est : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/ball_east/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "ball-north-position"
+title = "Boulet de canon tiré vers le nord : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/ball_north/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "level-position"
+title = "F-16 en palier : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/level/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "level-attitude"
+title = "F-16 en palier : écart d'attitude"
+unit = "°"
+expected = 0.0
+tolerance = "1.0 °"
+probe = "craft"
+measure = "flights/level/attitude"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "turn-position"
+title = "F-16 en virage : écart de position"
+unit = "%"
+expected = 0.0
+tolerance = "1.0 %"
+probe = "craft"
+measure = "flights/turn/position"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "turn-attitude"
+title = "F-16 en virage : écart d'attitude"
+unit = "°"
+expected = 0.0
+tolerance = "1.0 °"
+probe = "craft"
+measure = "flights/turn/attitude"
+source = "cas d'essai de la NASA, NASA/TM-2015-218675"
+
+[[line]]
+id = "naca0012-portance"
+title = "NACA 0012 : plus grand écart de portance avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "5.0 %"
+probe = "craft"
+measure = "sections/naca0012/lift"
+source = "soufflerie NASA Langley, Ladson, NASA TM 4074 (1988)"
+
+[[line]]
+id = "naca0012-trainee"
+title = "NACA 0012 : plus grand écart de traînée avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "15.0 %"
+probe = "craft"
+measure = "sections/naca0012/drag"
+source = "soufflerie NASA Langley, Ladson, NASA TM 4074 (1988)"
+
+[[line]]
+id = "naca2412-portance"
+title = "NACA 2412 : plus grand écart de portance avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "5.0 %"
+probe = "craft"
+measure = "sections/naca2412/lift"
+source = "soufflerie NACA, Abbott et autres, NACA Report 824 (1945)"
+
+[[line]]
+id = "naca2412-trainee"
+title = "NACA 2412 : plus grand écart de traînée avant le décrochage"
+unit = "%"
+expected = 0.0
+tolerance = "15.0 %"
+probe = "craft"
+measure = "sections/naca2412/drag"
+source = "soufflerie NACA, Abbott et autres, NACA Report 824 (1945)"
+
+[[line]]
+id = "kvlcc2-avance"
+title = "Pétrolier KVLCC2 : avance, barre à 35°"
+unit = "longueurs"
+expected = 3.025
+tolerance = "10 %"
+probe = "craft"
+measure = "tanker/advance"
+source = "bassin de Hiroshima, maquette du KVLCC2, moyenne des deux bords"
+
+[[line]]
+id = "kvlcc2-giration"
+title = "Pétrolier KVLCC2 : diamètre de giration, barre à 35°"
+unit = "longueurs"
+expected = 3.175
+tolerance = "10 %"
+probe = "craft"
+measure = "tanker/diameter"
+source = "bassin de Hiroshima, maquette du KVLCC2, moyenne des deux bords"

@@ -6,15 +6,21 @@
 mod aero;
 pub mod bench;
 pub mod hull;
+pub mod reference;
+pub mod replay;
+pub mod sea_trials;
+pub mod ship;
 mod land_bench;
 mod pilot;
 mod sim;
 mod water;
 
+use std::sync::Arc;
+
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::flight::{Air, Balloon as HotAir, Jet, Parachute, Rotor as Blades};
+use crate::flight::{Air, Airframe, Balloon as HotAir, Jet, Parachute, Rotor as Blades};
 use crate::land::Land;
 use crate::land::tracks::Track;
 use crate::params::VehicleKind;
@@ -25,6 +31,7 @@ use crate::workshop::{Design, MassReport, PartKind};
 
 pub use crate::flight::Wing;
 pub use aero::FLAPS_DOWN;
+pub use ship::Ship;
 pub use sim::{Flow, Loads, step};
 pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, planing, wave_factor};
 
@@ -140,6 +147,8 @@ pub struct Machine {
     pub elements: Vec<(Vec3, u8, Element)>,
     /// Flottaison en eau calme, pour ce qui a une coque et ne coule pas.
     pub hydro: Option<Hydro>,
+    /// Manœuvre d'un navire, pour une coque longue.
+    pub ship: Option<Ship>,
 }
 
 /// Effet d'une pièce.
@@ -182,6 +191,13 @@ pub enum Element {
     Balloon(Balloon),
     /// Chenille.
     Track(Track),
+    /// Avion entier mesuré en soufflerie.
+    Airframe {
+        /// Ses tables.
+        tables: Arc<Airframe>,
+        /// Son réacteur mesuré le pousse ; sinon, des propulseurs s'en chargent.
+        engine: bool,
+    },
 }
 
 /// Toile de parachute.
@@ -369,6 +385,15 @@ pub struct Wheel {
 }
 
 impl Built {
+    /// Manœuvre de navire : `None` pour tout ce qui n'est pas un navire à hélice et gouvernail.
+    #[must_use]
+    pub fn ship(&self) -> Option<&ship::Ship> {
+        match &self.core {
+            Core::Machine(m) => m.ship.as_ref(),
+            Core::Car(_) => None,
+        }
+    }
+
     /// Masse (kg), pour les chocs.
     #[must_use]
     pub fn mass(&self) -> f32 {
@@ -684,11 +709,23 @@ impl Machine {
             .map(|(_, w)| w)
     }
 
+    /// Avions mesurés en soufflerie.
+    pub(super) fn airframes(&self) -> impl Iterator<Item = &Airframe> {
+        self.elements.iter().filter_map(|(_, _, e)| match e {
+            Element::Airframe { tables, .. } => Some(&**tables),
+            _ => None,
+        })
+    }
+
     /// Vitesse de décrochage (m/s) en palier : `√(2mg / ρ Σ S·Czmax)`. Les gouvernes, qui
     /// tiennent l'équilibre, ne comptent pas.
     #[must_use]
     pub fn stall_speed(&self) -> Option<f32> {
-        let lift: f32 = self.lifting().map(|w| w.area * w.lift_max(0.0)).sum();
+        let lift: f32 = self
+            .lifting()
+            .map(|w| w.area * w.lift_max(0.0))
+            .chain(self.airframes().map(|a| a.area * a.max_lift()))
+            .sum();
         (lift > 0.0).then(|| (2.0 * self.mass * GRAVITY / (AIR_DENSITY * lift)).sqrt())
     }
 
@@ -775,6 +812,7 @@ impl Machine {
                 Element::Drag { area, .. } => area.z,
                 Element::Wing(w) => crate::flight::wing::WING_DRAG * w.area,
                 Element::Hull(h) => HULL_AIR_DRAG * h.form.side().z,
+                Element::Airframe { tables, .. } => tables.drag_area(),
                 _ => 0.0,
             })
             .sum::<f32>()
@@ -893,10 +931,10 @@ impl Machine {
                     self.top_speed() * 3.6
                 ));
             }
-            if !self
-                .elements
-                .iter()
-                .any(|(at, _, e)| matches!(e, Element::Wing(w) if w.control > 0.0 && at.z > 0.0))
+            if self.airframes().next().is_none()
+                && !self.elements.iter().any(
+                    |(at, _, e)| matches!(e, Element::Wing(w) if w.control > 0.0 && at.z > 0.0),
+                )
             {
                 out.push(
                     "aucune gouverne à l'arrière : ajouter un empennage (« wing » avec `control`)"

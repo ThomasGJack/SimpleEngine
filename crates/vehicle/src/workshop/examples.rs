@@ -106,6 +106,16 @@ pub const EXAMPLES: &[Example] = &[
         "voilier de 8 m, quille lestée, 34 m² de toile",
     ),
     ex(
+        "cargo",
+        VehicleKind::Boat,
+        "cargo de 100 m et 7 300 tonnes, une hélice et un gouvernail",
+    ),
+    ex(
+        "petrolier",
+        VehicleKind::Boat,
+        "pétrolier KVLCC2 de 320 m, carène mesurée en bassin",
+    ),
+    ex(
         "avion",
         VehicleKind::Plane,
         "avion léger à hélice de 180 ch",
@@ -119,6 +129,11 @@ pub const EXAMPLES: &[Example] = &[
         "avion-de-ligne",
         VehicleKind::Plane,
         "biréacteur de 60 tonnes, volets et train rentrant",
+    ),
+    ex(
+        "chasseur",
+        VehicleKind::Plane,
+        "F-16 de 9 300 kg, efforts mesurés dans la soufflerie de la NASA",
     ),
     ex(
         "montgolfiere",
@@ -166,9 +181,12 @@ pub fn example(name: &str) -> Result<Design, String> {
     let (family, parts) = match name {
         "bateau" => (VehicleKind::Boat, boat()),
         "voilier" => (VehicleKind::Boat, sailboat()),
+        "cargo" => (VehicleKind::Boat, cargo()),
+        "petrolier" => (VehicleKind::Boat, tanker()),
         "avion" => (VehicleKind::Plane, plane()),
         "planeur" => (VehicleKind::Plane, glider()),
         "avion-de-ligne" => (VehicleKind::Plane, airliner()),
+        "chasseur" => (VehicleKind::Plane, fighter()),
         "montgolfiere" => (VehicleKind::Aerostat, balloon()),
         "parachute" => (VehicleKind::Aerostat, parachute()),
         "helicoptere" => (VehicleKind::Helicopter, helicopter()),
@@ -591,6 +609,60 @@ fn glider() -> Vec<Part> {
     ]
 }
 
+/// F-16 : masses et dimensions de l'essai NASA TP-1538. Ses efforts viennent des mesures ; les
+/// ailes et les gouvernes ne servent qu'à l'image.
+fn fighter() -> Vec<Part> {
+    use PartKind::{Body, Brake, Seat, Suspension, Tank, Thruster, Wheel, Wing};
+    let leg = |name: &str, x: f32, z: f32| {
+        Part::new(name, Suspension, [x, -1.0, z], [0.14, 0.9, 0.14])
+            .weighing(60.0)
+            .with("frequency", 1.6)
+            .with("bump", 0.6)
+            .with("rebound", 0.8)
+            .with("travel", 0.25)
+    };
+    vec![
+        Part::new("fuselage", Body, [0.0, 0.0, 0.0], [1.5, 1.6, 14.0])
+            .weighing(4_300.0)
+            .with("tunnel", 16.0),
+        Part::new("ailes", Wing, [2.7, 0.0, 0.6], [3.9, 0.15, 3.4])
+            .weighing(700.0)
+            .mirrored()
+            .with("control", 0.2),
+        Part::new("empennage", Wing, [1.6, -0.1, 6.0], [2.0, 0.1, 1.9])
+            .weighing(120.0)
+            .mirrored()
+            .with("control", 1.0),
+        Part::new("dérive", Wing, [0.0, 2.0, 5.4], [2.6, 0.12, 2.6])
+            .turned([0.0, 0.0, 90.0])
+            .weighing(150.0)
+            .with("control", 0.3),
+        Part::new("réacteur", Thruster, [0.0, 0.0, 4.6], [1.1, 1.1, 4.8])
+            .weighing(1_450.0)
+            .with("thrust", 106_000.0)
+            .with("jet", 1.0),
+        Part::new("réservoirs", Tank, [0.0, 0.2, -0.6], [1.2, 1.0, 3.6])
+            .weighing(100.0)
+            .with("capacity", 1_400.0)
+            .with("density", 0.8),
+        Part::new("siège", Seat, [0.0, 0.6, -4.2], [0.6, 1.2, 1.0]).weighing(180.0),
+        Part::new("roue avant", Wheel, [0.0, -1.45, -3.6], [0.16, 0.46, 0.46])
+            .weighing(30.0)
+            .with("steer", 30.0)
+            .with("retract", 1.0),
+        Part::new("roues principales", Wheel, [1.15, -1.4, 0.9], [0.22, 0.68, 0.68])
+            .weighing(60.0)
+            .mirrored()
+            .with("retract", 1.0),
+        leg("jambe avant", 0.0, -3.6),
+        leg("jambes principales", 1.05, 0.9).mirrored(),
+        Part::new("freins", Brake, [1.15, -1.4, 0.9], [0.08, 0.3, 0.3])
+            .weighing(25.0)
+            .mirrored()
+            .with("force", 0.25),
+    ]
+}
+
 fn airliner() -> Vec<Part> {
     use PartKind::{Body, Brake, Load, Seat, Suspension, Tank, Thruster, Wheel, Wing};
     let leg = |name: &str, x: f32, z: f32| {
@@ -784,6 +856,102 @@ fn sailboat() -> Vec<Part> {
         Part::new("équipage", Seat, [0.5, 0.55, 2.0], [0.5, 0.9, 0.5])
             .weighing(75.0)
             .mirrored(),
+    ]
+}
+
+/// Cargo de 100 m : proportions courantes d'un caboteur (Cb 0,74), gouvernail d'un soixantième
+/// de la surface de dérive.
+fn cargo() -> Vec<Part> {
+    use PartKind::{Body, Engine, Hull, Load, Propeller, Seat, Tank, Wing};
+    vec![
+        Part::new("coque", Hull, [0.0; 3], [16.0, 9.0, 100.0])
+            .weighing(1_900_000.0)
+            .shaped(&[
+                [-1.0, 0.05, -0.6, 1.25, 3.0],
+                [-0.9, 0.22, -1.0, 1.15, 3.0],
+                [-0.72, 0.6, -1.0, 1.05, 5.0],
+                [-0.45, 0.98, -1.0, 1.0, 14.0],
+                [0.2, 1.0, -1.0, 1.0, 14.0],
+                [0.55, 0.9, -1.0, 1.0, 6.0],
+                [0.82, 0.6, -0.8, 1.0, 3.0],
+                [1.0, 0.45, 0.2, 1.0, 4.0],
+            ])
+            .with("drag", 0.03)
+            .with("drag_side", 0.8)
+            .with("compartments", 6.0)
+            .with("pump", 6_000.0),
+        Part::new("cargaison", Load, [0.0, 0.0, -1.6], [13.0, 6.5, 82.0]).weighing(5_000_000.0),
+        Part::new("château", Body, [0.0, 9.0, 38.0], [14.0, 9.0, 12.0])
+            .weighing(200_000.0)
+            .with("drag", 0.8),
+        Part::new("moteur", Engine, [0.0, -2.0, 34.0], [3.0, 4.0, 8.0])
+            .weighing(80_000.0)
+            .with("power_kw", 3_600.0)
+            .with("redline_rpm", 600.0),
+        Part::new("soutes", Tank, [0.0, -3.4, 24.0], [10.0, 1.5, 8.0])
+            .weighing(10_000.0)
+            .with("capacity", 120_000.0)
+            .with("density", 0.9),
+        Part::new("hélice", Propeller, [0.0, -2.6, 45.5], [3.8, 3.8, 0.6])
+            .weighing(8_000.0)
+            .with("efficiency", 0.7)
+            .with("reverse", 0.7),
+        Part::new("gouvernail", Wing, [0.0, -2.2, 48.5], [4.6, 0.4, 2.5])
+            .turned([0.0, 0.0, 90.0])
+            .weighing(12_000.0)
+            .with("control", 1.0)
+            .with("travel", 35.0),
+        Part::new("passerelle", Seat, [0.0, 12.0, 34.0], [0.6, 1.2, 0.6]).weighing(90.0),
+    ]
+}
+
+/// Pétrolier KVLCC2 (centre coréen KRISO), la carène de référence des essais de manœuvre :
+/// 320 × 58 m, tirant d'eau 20,8 m, 312 600 m³.
+fn tanker() -> Vec<Part> {
+    use PartKind::{Body, Engine, Hull, Load, Propeller, Seat, Tank, Wing};
+    vec![
+        Part::new("coque", Hull, [0.0; 3], [58.0, 30.0, 320.0])
+            .weighing(40_000_000.0)
+            .shaped(&[
+                [-1.0, 0.12, -0.95, 1.1, 3.0],
+                [-0.95, 0.42, -1.0, 1.05, 3.0],
+                [-0.86, 0.78, -1.0, 1.0, 6.0],
+                [-0.72, 0.98, -1.0, 1.0, 20.0],
+                [-0.6, 1.0, -1.0, 1.0, 30.0],
+                [0.1, 1.0, -1.0, 1.0, 30.0],
+                [0.42, 0.93, -1.0, 1.0, 8.0],
+                [0.72, 0.68, -0.95, 1.0, 3.0],
+                [0.92, 0.5, -0.3, 1.0, 3.0],
+                [1.0, 0.4, 0.3, 1.0, 4.0],
+            ])
+            .with("tank", 2.0)
+            .with("drag", 0.02)
+            .with("drag_side", 0.8)
+            .with("compartments", 6.0)
+            .with("pump", 60_000.0),
+        Part::new("cargaison", Load, [0.0, 3.4, -17.0], [50.0, 24.0, 262.0])
+            .weighing(268_000_000.0),
+        Part::new("château", Body, [0.0, 24.0, 130.0], [46.0, 18.0, 18.0])
+            .weighing(1_500_000.0)
+            .with("drag", 0.8),
+        Part::new("moteur", Engine, [0.0, -4.0, 120.0], [8.0, 14.0, 22.0])
+            .weighing(1_000_000.0)
+            .with("power_kw", 25_000.0)
+            .with("redline_rpm", 80.0),
+        Part::new("soutes", Tank, [0.0, 0.0, 112.0], [40.0, 10.0, 10.0])
+            .weighing(100_000.0)
+            .with("capacity", 2_000_000.0)
+            .with("density", 0.95),
+        Part::new("hélice", Propeller, [0.0, -9.2, 153.0], [9.86, 9.86, 1.2])
+            .weighing(70_000.0)
+            .with("efficiency", 0.7)
+            .with("reverse", 0.7),
+        Part::new("gouvernail", Wing, [0.0, -7.1, 160.0], [15.8, 1.2, 7.12])
+            .turned([0.0, 0.0, 90.0])
+            .weighing(150_000.0)
+            .with("control", 1.0)
+            .with("travel", 35.0),
+        Part::new("passerelle", Seat, [0.0, 31.0, 122.0], [0.6, 1.2, 0.6]).weighing(90.0),
     ]
 }
 
