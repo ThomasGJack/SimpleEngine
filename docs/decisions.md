@@ -3351,6 +3351,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
 
+
 ## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
 
 | Sujet | Décision | Raison |
@@ -3448,6 +3449,17 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 **Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.
 
+## Testeur IA (phase 217) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Exploration | Une archive des endroits atteints, d'où l'on repart en refaisant les gestes ; pas de réseau de neurones | Marche dès la première minute, sur tout jeu, sans entraînement ni carte graphique |
+| Pas de pouvoir caché | Le testeur lit le monde pour reconnaître un défaut, mais n'agit que par les boutons du jeu | Un défaut trouvé est un défaut qu'un joueur peut rencontrer |
+| Preuve | Un soupçon n'est annoncé que s'il revient dans une partie neuve | Une liste pleine de fausses alertes ne serait plus lue |
+| Temps | Dix minutes au plus, arrêt quand rien de nouveau n'apparaît, un cœur laissé libre | L'éditeur reste utilisable pendant le test |
+| Correction | Toute prête quand elle est sûre, sinon une demande à donner à son IA ; toujours par `Command` | La personne accepte, et Ctrl+Z annule |
+| Rapport | Dans `.simpleengine/testeur/` | Hors du jeu exporté et du projet partagé |
+
 ## Souris pendant l'essai d'un jeu — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3493,6 +3505,37 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Visages qui ressentent et parlent (phase 200) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Muscles | Trente-six commandes classées selon le système FACS (l'« AU » de chacune est écrit dans `muscles.rs`), faites depuis les cibles du corps de base MakeHuman (CC0) | Mêmes têtes que la phase 193. Aucune photo de personne |
+| Émotions | Une recette de muscles par émotion, avec sa montée, sa tenue et sa retombée ; les mélanges s'ajoutent muscle par muscle, puis se bornent | On peut être surpris et heureux ; aucun mélange ne casse un visage |
+| Texte en sons | Règles écrites pour chacune des treize langues, sans modèle appris | Marche hors ligne, sur un téléphone, et se corrige ligne par ligne. Comparées à des dictionnaires, les lèvres fermées manquent dans moins de 2 % des cas, 12 % en japonais (kanji) |
+| Chinois et japonais | Tables de lecture tirées d'Unihan (licence Unicode v3), jointe aux jeux | Aucune règle ne donne le son d'un sinogramme |
+| Calage sur une voix | Alignement par programmation dynamique entre les sons attendus et le timbre entendu | Pas de reconnaissance vocale à embarquer |
+| Coarticulation | Chaque son a une force sur chaque forme de bouche ; p, b et m gagnent toujours sur les lèvres, qui se ferment vraiment | Une moyenne entre voisins laissait la bouche entrouverte sur un « m » |
+| Avance des lèvres | 15 ms sur le son ; un « p » s'ouvre à son éclat, pas à la fin du son | La norme supporte 125 ms de son en retard mais 45 ms d'avance, et une image reste affichée après son instant |
+| Instant affiché | Le visage se recalcule à l'instant exact de l'image, pas au tick | Un clignement ou un « p » dure moins de deux ticks : il disparaissait entre deux |
+| Clignements | 17 par minute au repos, 4,5 en lisant, 26 en parlant (Bentivoglio, 1997), espacés au hasard | Un rythme régulier se remarque |
+| Regard | L'œil part d'abord, la tête la suit au-delà de 10° et prend les deux tiers du reste ; durée d'une saccade selon son angle | Mesures publiées de l'œil humain |
+| Détail | Tout en gros plan ; mâchoire, lèvres et paupières à 10 m ; rien au-delà | Le reste ne se voit pas |
+| Plis | Calculés dans le shader de la peau, à partir des muscles, sans texture | Les seize textures de la passe sont déjà prises |
+| Dents | Vingt-huit couronnes aux dimensions moyennes de l'anatomie (Wheeler), gencives comprises, faites par `tools/corps/tetes.py` | Le corps de base n'a qu'une bande qui sert de repère : une bouche ouverte montrait une coquille |
+| Un seul chemin | Dialogue, `npc.say`, voix maison, MCP et Luau passent par `se_character::say` | Tout ce qui parle a le même visage, sans rien régler |
+| Webcam | `FaceCapture` reste sur la machine du joueur : jamais répliqué, `live` jamais enregistré, rien n'en est recopié dans `Character` | Critère de la phase |
+| Réseau | Protocole 39 (35 à 38 : phases 219, 207, 209 et 206) | Un client d'avant ne connaît pas `Expression` et `LipSync` |
+| Voix d'essai | Une voix de synthèse simple, dans le moteur, quand aucun son n'est donné à `face_film` | L'écart se mesure sur un vrai signal, sans service extérieur. Elle sert aux essais, pas aux jeux |
+
+**Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : chaque son est placé à 15 ms près en moyenne, 86 ms au plus, trop tôt. Avec l'avance des lèvres, le son arrive donc au pire 101 ms après elles (la norme en accepte 125). Sur la voix d'essai du moteur, ralentie sans le dire à la bouche, aucun p, b ou m ne sort de -30 à +60 ms. Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médiane de trois passages, visages qui parlent et ressentent moins les mêmes au repos : dix visages en gros plan, 0,45 ms de carte graphique et 0,28 ms de processeur ; cent personnages, 0,54 ms et 0,71 ms (`banc_paroles`).
+
+**Reconnaissance des émotions.** Le critère prévoyait le mainteneur ; il a demandé, le 27 décembre 2026, de faire l'essai à sa place. Deux lectures d'IA séparées ont regardé deux planches (un homme, une femme) sans légende, dans le désordre, sans recevoir les réponses : 8 sur 8 sur chaque visage, pour les deux. Limites : ce ne sont pas des personnes, elles connaissaient la liste des huit émotions, et la peur est la moins sûre (la bouche se lit aussi comme un sourire forcé).
+
+**Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ont été mesurés avant ces retouches, qui n'ajoutent que quelques opérations par pixel de bouche.
+
+**Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
 ## Blocs moteur (phase 219) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3651,6 +3694,8 @@ Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du cli
 | Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
 | Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
 | Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
 
 Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`. Sous Windows, elle emporte en plus la table des fuseaux horaires (`jiff-tzdb`), que ce système n'a pas : sans elle, le nom portait l'heure d'UTC.
 

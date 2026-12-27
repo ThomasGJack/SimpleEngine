@@ -42,6 +42,7 @@ se_script.workspace = true
 se_script_api.workspace = true
 se_vcs.workspace = true
 se_fidelity.workspace = true
+se_tester.workspace = true
 se_collab.workspace = true
 se_invite = { workspace = true, features = ["native"] }
 se_team.workspace = true

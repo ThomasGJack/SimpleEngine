@@ -122,8 +122,11 @@ fn face_lods(model: &ModelData) -> Vec<LodLevel> {
                     let (fewer, width) = fewer_ribbons(mesh, 1 << level.min(4));
                     (fewer, width / HAIR_THIN)
                 }
-                // Quelques triangles, puis plus rien à voir dans une bouche de deux pixels.
-                Some(Nature::Teeth) if level < FACE_LEVELS - 1 => (mesh.clone(), 0.0),
+                // Des dents de plus en plus simples, puis plus rien à voir dans une bouche de deux
+                // pixels.
+                Some(Nature::Teeth) if level < FACE_LEVELS - 1 => {
+                    collapse(mesh, (mesh.indices.len() / 3) >> level, f32::INFINITY, true)
+                }
                 Some(Nature::Teeth) => continue,
                 _ => {
                     let target = (mesh.indices.len() / 3) >> level;

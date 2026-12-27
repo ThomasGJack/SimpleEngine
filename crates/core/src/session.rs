@@ -648,6 +648,24 @@ pub struct SessionReport {
     pub note: Option<String>,
 }
 
+/// Départ d'une partie : entités, entrées, heure et numéros. Y revenir autant de fois que voulu
+/// donne à chaque fois la même partie pour les mêmes entrées (phase 217).
+#[derive(Debug, Clone)]
+pub struct StartPoint {
+    entities: Vec<SessionEntity>,
+    channels: BTreeMap<String, Value>,
+    tick: u64,
+    disabled: Vec<String>,
+}
+
+impl StartPoint {
+    /// Entités au départ, dans l'ordre de la scène.
+    #[must_use]
+    pub fn entities(&self) -> &[SessionEntity] {
+        &self.entities
+    }
+}
+
 /// Options d'une relecture.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReplayOptions {
@@ -769,6 +787,45 @@ impl Engine {
     pub fn rewind(&mut self, tick: u64, seed: u64) {
         self.world.insert_resource(Tick(tick));
         self.reset_caches(seed);
+    }
+
+    /// Relève l'état du monde pour y revenir ensuite ([`Self::return_to`]).
+    ///
+    /// # Errors
+    /// Composant non sérialisable.
+    pub fn start_point(&mut self) -> Result<StartPoint, CoreError> {
+        propagate_attachments(&mut self.world);
+        Ok(StartPoint {
+            entities: State::capture(&mut self.world, &self.registry)?.into_entities(),
+            channels: read_channels(&mut self.world),
+            tick: self.tick_count(),
+            disabled: self.disabled_systems(),
+        })
+    }
+
+    /// Revient à `start` : mêmes entités, mêmes entrées, même heure, caches oubliés. `seed` :
+    /// graine des tirages au hasard. Un système arrêté par une panique repart.
+    ///
+    /// # Errors
+    /// Enregistrement en cours, joueurs connectés, ou composant refusé.
+    pub fn return_to(&mut self, start: &StartPoint, seed: u64) -> Result<(), CoreError> {
+        if self.recorder.is_some() {
+            return Err(CoreError::Session(
+                "arrêter l'enregistrement en cours avant de revenir au départ".to_owned(),
+            ));
+        }
+        if let Some(reason) = busy_reason(&mut self.world) {
+            return Err(CoreError::Session(format!(
+                "retour au départ refusé ici : {reason}"
+            )));
+        }
+        despawn_scene(&mut self.world, &self.registry);
+        spawn_all(&mut self.world, &self.registry, start.entities.clone())?;
+        self.world.insert_resource(Tick(start.tick));
+        self.reset_caches(seed);
+        write_channels(&mut self.world, &start.channels)?;
+        self.set_disabled_systems(&start.disabled);
+        Ok(())
     }
 
     /// Rejoue une partie et compare l'empreinte de l'état à chaque tick.
@@ -963,6 +1020,33 @@ mod tests {
             engine.tick();
         }
         engine.stop_recording().unwrap()
+    }
+
+    #[test]
+    fn returning_to_the_start_gives_the_same_game_again() {
+        let mut engine = engine();
+        engine.run_ticks(3);
+        let start = engine.start_point().unwrap();
+        assert_eq!(start.entities().len(), 5);
+        let play = |engine: &mut Engine| {
+            engine.return_to(&start, 7).unwrap();
+            for tick in 0..40 {
+                let mut keys = PressedKeys::default();
+                if tick > 20 {
+                    keys.0.insert("d".to_owned());
+                }
+                engine.world.insert_resource(keys);
+                engine.tick();
+            }
+            engine.world.spawn(Transform::from_xy(9.0, 9.0));
+            (
+                engine.tick_count(),
+                world_fingerprint(&mut engine.world, &engine.registry).unwrap(),
+            )
+        };
+        let first = play(&mut engine);
+        assert_eq!(first, play(&mut engine));
+        assert_eq!(first.0, 43);
     }
 
     #[test]

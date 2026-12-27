@@ -807,7 +807,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Marche 1,4 m/s, course 3 à 5 m/s ; au-delà de 6 m/s, un pied peut glisser de 2,5 cm.",
             "Laisser les curseurs du corps et du visage entre -0,5 et 0,5 : les extrêmes font caricature.",
             "Portrait : photo_capture à 85 mm, f/1,8, lumière de côté.",
-            "Voix : lipsync_say, ou mirror_from_voice pour une capture faciale depuis un son.",
+            "Parole : lipsync_say (text, et emotion : « avec colère puis regrette ») ; un dialogue ou npc_say le fait déjà seul. face_feel pour l'humeur, face_film pour vérifier en images et en son.",
         ],
         cost: &[cost(
             "Pieds de cent personnages proches (anim_stride)",
