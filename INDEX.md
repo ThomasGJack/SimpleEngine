@@ -2752,7 +2752,7 @@ Client : `GameSource::apply_mods`, `start_mod_scripts`, `finish_mods`, `prepare_
 | `relay`, `server` | `crates/invite/src/relay.rs`, `server.rs` | `RelaySettings`, `RelayServer` | Mise en relation, transport, choix du prochain hôte ; relais public en UDP et WebSocket |
 | `crypto`, `limits`, `arq`, `wire`, `error` | `crates/invite/src/` | `KeyPair`, `PublicKey`, `Attempts`, `Bucket`, `Reliable`, `InviteError` | Chiffrement, essais comptés, messages fiables, erreurs lisibles |
 
-Ailleurs : `crates/client/src/friends.rs` (`Friends`, `FriendsSetup`, écrans « Inviter » et « Jouer entre amis »), `crates/client/src/online_menu.rs` (`Hosting`, actions `host`, `invite`, `join`), `crates/net/src/client.rs` (`NetClient::hold`, `resume_at`, `is_held`), `crates/server/src/keep.rs` (options `--keep` et `--take-over`), `crates/web/src/friends.rs` (navigateur).
+Ailleurs : `crates/client/src/friends.rs` (`Friends`, `FriendsSetup`, écrans « Inviter » et « Jouer entre amis »), `crates/client/src/online_menu.rs` (`Hosting`, actions `host`, `invite`, `join`), `crates/net/src/client.rs` (`NetClient::hold`, `resume_at`, `is_held`), `crates/server/src/keep.rs` (options `--keep` et `--take-over`), `crates/web/src/friends.rs` (navigateur), `site/deploy/relais/` (service `se-relais` du serveur dédié : installation et retrait).
 
 Essais : `crates/invite/tests/reseaux.rs` (huit réseaux), `deviner.rs` (un million de codes), `depart_hote.rs`, `reel.rs` (vraies prises), `crates/server/tests/entre_amis.rs` (vrai serveur, à lancer seul), `crates/client/tests/entre_amis.rs` (écrans), `crates/web/tests/amis.mjs` (Chromium).
 
