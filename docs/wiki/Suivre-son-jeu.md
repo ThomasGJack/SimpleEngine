@@ -83,6 +83,23 @@ cloud_saves = true
 
 Si tu héberges un portail de [mods](Mods) avec `se_portal`, il rend le même service dès que son dossier contient `createurs/`, créé par la première commande avec `--root <portail>/createurs`.
 
+Ouvre `/equipe` sur ton serveur pour lire les plantages dans un navigateur, avec le même jeton : tri par version, détail, et tâche GitHub préparée en un clic.
+
+Les limites se règlent dans `createur/mon_jeu/regles.json`, puis en relançant le programme. Tout est facultatif :
+
+```json
+{
+  "keep_days": 90,
+  "forget_crashes": true,
+  "per_minute": 30,
+  "per_day": 60,
+  "copies": 7,
+  "repository": "compte/depot"
+}
+```
+
+`keep_days` est la durée de conservation, `forget_crashes` l'applique aussi aux plantages, `per_minute` (par adresse) et `per_day` (par joueur) limitent les envois, `copies` est le nombre de sauvegardes quotidiennes gardées. Un joueur qui demande l'effacement disparaît aussi de ces copies.
+
 Tu es responsable des données de tes joueurs. Indique sur la page de ton jeu ce que tu reçois et combien de temps tu le gardes.
 
 **Suite :** [Publier et vendre son jeu](Publier-et-vendre-son-jeu) · [Mods](Mods) · [Administrer un serveur](Administrer-un-serveur)

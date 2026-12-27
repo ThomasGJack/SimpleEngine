@@ -86,7 +86,7 @@ fn a_whole_repair_by_voice() {
     let seen = s.see(&id, json!({ "cylinders": 8, "layout": "v" }));
     assert_eq!(seen["engine"]["type"], "V8");
     let error = s.refused(&id, json!({ "cylinders": 40 }));
-    assert!(error.contains("12"), "{error}");
+    assert!(error.contains("16"), "{error}");
     // Une pièce se nomme en court ; une faute de frappe rend les pièces proches.
     let error = s.refused(&id, json!({ "remove": "pistn_2" }));
     assert!(error.contains("engine.piston_2"), "{error}");

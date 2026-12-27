@@ -123,8 +123,8 @@
           {
             "type": "button",
             "id": "race.online",
-            "text": "Jouer en ligne",
-            "action": "online",
+            "text": "Jouer entre amis",
+            "action": "open:entre_amis",
             "width": 380
           },
           {

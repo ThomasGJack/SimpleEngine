@@ -21,6 +21,9 @@ fn main() -> Result<()> {
     let height = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(720);
     let ticks: u64 = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut engine = Engine::new(20.0)?;
+    se_physics::register_physics3d_components(&mut engine.registry)?;
+    se_liquid::install_liquids(&mut engine);
+    se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     engine.load_scene(scene)?;
     engine.run_ticks(ticks);
     let mut capturer = Capturer::new(

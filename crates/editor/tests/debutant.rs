@@ -260,6 +260,7 @@ fn editor_tools_are_found_with_everyday_words() {
         ("ouvrir un projet", "open_project"),
         ("jouer à deux en ligne", "play_multiplayer"),
         ("jouer avec un ami", "play_multiplayer"),
+        ("inviter un ami avec un code", "invite_open"),
         ("créer un projet", "create_project"),
     ] {
         let found = bench.tool("find_tools", json!({ "query": query }));

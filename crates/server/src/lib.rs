@@ -16,6 +16,7 @@ mod dropped;
 pub mod endurance;
 pub mod helm;
 mod in_hand;
+pub mod keep;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
@@ -254,6 +255,8 @@ impl GameServer {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
+        se_machine::install_machines(&mut engine);
         // Phase 201 : mains qui saisissent, juste avant le pas de physique.
         se_hands::install_hands(&mut engine, se_hands::BuiltinShapes(se_mcp::builtin_shape))?;
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.

@@ -51,8 +51,16 @@ cargo run -p client --example character_creator
 
 `figure_create` lit une phrase en français : « vieille femme rousse aux yeux verts, petite et mince, en pull ». Ce que tu précises est respecté, le reste est tiré au sort, et l'outil dit quels mots il a compris. `figure_set` ajuste ensuite la morphologie, le visage, la peau, les cheveux ou la tenue.
 
+La peau, les yeux et les cheveux suivent des mesures faites sur de vraies personnes. La lumière entre dans la peau et ressort un peu plus loin, la pupille se ferme au soleil, les cheveux sont faits de mèches. Il n'y a rien à régler, et les personnages déjà créés en profitent aussi. Dans la phrase, « peau grasse », « en sueur », « taches de rousseur » ou « sans chapeau » sont compris.
+
+Pour juger un visage, demande à l'IA :
+
+> Fais son portrait à contre-jour et compare-le à la référence.
+
+`character_portrait` rend l'image du jeu à côté d'une image calculée sans raccourci, et l'écart pour le front, les joues, le nez, les lèvres, le menton et les oreilles. Quatre lumières au choix : contre-jour, soleil, ombre, lampe.
+
 > [!NOTE]
-> Le fichier `.sefigure` décrit les pores, les rides et les mèches de cheveux, mais le jeu affiche aujourd'hui la Figure avec les pièces du créateur. Le résultat à l'écran est donc stylisé, pas photoréaliste.
+> Le visage est réaliste de près. Le corps et les vêtements viennent encore des pièces du créateur, plus simples.
 
 ## Marcher, courir, s'arrêter
 
