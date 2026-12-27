@@ -32,7 +32,7 @@ Par l'IA : « ouvre ma partie à deux amis » (`invite_open`), « qui est là ? 
 
 - **Tout est chiffré** d'un joueur à l'autre. Le relais transporte les paquets sans pouvoir les lire.
 - **Le lien est plus sûr que le code dicté.** Il contient un secret que le relais ne voit pas, et qui prouve que l'on parle au bon hôte. Avec un code tapé, on fait confiance au relais.
-- **Le jeu ne montre jamais l'adresse d'un joueur.** Une connexion directe relie pourtant deux ordinateurs : quelqu'un qui surveille son propre réseau peut voir l'adresse de l'autre. L'option `--hide-address` fait tout passer par le relais.
+- **Le jeu ne montre jamais l'adresse d'un joueur.** Une connexion directe relie pourtant deux ordinateurs : quelqu'un qui surveille son propre réseau peut voir l'adresse de l'autre. L'option `--hide-address` fait tout passer par le relais en ligne du jeu, même entre deux joueurs de la même maison.
 - **Un hôte peut tricher.** Les règles tournent chez lui. Entre amis, cela suffit. Pour un jeu avec classement, garde un [vrai serveur](Deployer-un-serveur).
 - **Un code ne se devine pas** : il y en a un milliard, il expire, et les essais sont comptés.
 

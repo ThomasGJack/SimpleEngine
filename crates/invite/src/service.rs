@@ -681,6 +681,8 @@ impl GuestService {
         let leave = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let mut carrier = Carrier::open(parcels.clone(), Arc::clone(&stop))?;
+        // « Adresse jamais donnée » : la maison ne sert qu'aux jeux sans relais en ligne.
+        let call_home = !(settings.table.hide_address && settings.relay.is_some());
         let mut guest = Guest::new(settings.table, invitation);
         if let Some(address) = settings.relay {
             let index = guest.add_relay(address.key, false);
@@ -729,6 +731,7 @@ impl GuestService {
             next: 0,
             near: Vec::new(),
             called: None,
+            call_home,
             own: Vec::new(),
             status: Arc::clone(&status),
             leave: Arc::clone(&leave),
@@ -792,6 +795,8 @@ struct GuestRun {
     next: u16,
     near: Vec<IpAddr>,
     called: Option<Duration>,
+    /// Demande aussi la partie au réseau de la maison.
+    call_home: bool,
     own: Vec<SocketAddr>,
     status: Arc<Mutex<GuestStatus>>,
     leave: Arc<AtomicBool>,
@@ -890,7 +895,7 @@ impl GuestRun {
         self.guest.tick(now, &mut out);
         self.carrier.send(out);
         let due = self.called.is_none_or(|at| now - at >= CALL_EVERY);
-        if self.guest.is_searching() && now >= INTERNET_FIRST && due {
+        if self.call_home && self.guest.is_searching() && now >= INTERNET_FIRST && due {
             self.called = Some(now);
             for (to, question) in lan::questions(&self.own) {
                 self.carrier.send_to(to, &question);
