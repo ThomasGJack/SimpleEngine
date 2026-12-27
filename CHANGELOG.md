@@ -7,6 +7,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Une peau, des yeux et des cheveux calculés.** La lumière entre dans la peau et ressort plus loin, surtout dans le rouge : les oreilles rougissent à contre-jour, le bord d'une ombre reste doux. La cornée est bombée, la pupille suit la lumière, et chaque chevelure est faite de mèches qui brillent, laissent passer le jour et font de l'ombre sur le front. Tous les personnages en profitent sans réglage, ceux déjà créés compris, et toutes les couleurs de peau sont jugées avec la même mesure.
+- **« Fais son portrait à contre-jour et compare-le à la référence ».** L'outil `character_portrait` rend l'image du jeu, l'image de référence et l'écart zone par zone, sous quatre lumières.
+- **Teint par la mélanine et le sang**, peau grasse, sueur, rousseurs, barbe rasée : un mot dans la phrase ou un curseur suffit. « Sans chapeau », « sans barbe » et « aux longs cheveux » sont compris.
+- **« Femme noire », « homme blanc »** donnent la bonne peau, avec des cheveux et des yeux qui vont avec, sauf si la phrase les décrit. Avant, ces mots étaient ignorés.
+- **L'ombre d'un visage suit ses traits et son expression.** Elle était celle d'un visage au repos : la bouche et le menton se couvraient de taches sombres. Vaut pour tout modèle à expressions. Entre des lèvres fermées, les dents ne brillent plus.
+- **Lumière « ultra » 1,7 fois plus rapide.** Sur une RTX 5070 Ti en 1080p, elle passe de 10,5 à 6,3 ms dans une rue mouillée de nuit et de 2,9 à 1,7 ms en plein soleil. Le moteur prépare à côté du jeu un programme de lumière qui ne contient que ce que montre la scène : sans verre s'il n'y en a pas, sans neige l'été. Rien à régler ; `path_fitted` le coupe, et `get_ray_tracing` dit s'il sert déjà.
+- **Les images par seconde d'un jeu sur téléphone, à l'écran.** `show_fps = true` dans la section `[mobile]` du projet (ou `set_mobile_settings` par MCP) affiche la vitesse du moment, la moyenne, les images les plus lentes, le modèle du téléphone et sa puce graphique : une capture d'écran suffit pour rapporter un essai.
 - **Dire à l'équipe pourquoi l'éditeur a planté, si tu le veux (phase 226).** Dans **Paramètres > Rapports et statistiques…**, deux choix séparés, refusés au départ : les plantages, et les statistiques d'usage. La fenêtre montre le contenu exact avant l'envoi et efface tout à la demande. Ton projet, tes scripts, tes échanges avec l'IA et tes noms ne partent jamais, et une IA peut lire ces choix (`reports_status`) sans pouvoir les changer. La réception n'est pas encore ouverte : pour l'instant, l'éditeur n'envoie rien.
 - **Serveur du créateur** : conservation, limites d'envoi et copies de sauvegarde se règlent dans `regles.json`. Une page `/equipe` trie les plantages par version et par carte graphique, et prépare une tâche GitHub en un clic. Effacer un joueur l'efface aussi des copies et des totaux.
 - **Une capture d'écran en un clic (phase 220).** Un bouton appareil photo sur la vue, ou F12, enregistre l'image de la scène sans la grille ni les panneaux. Pendant une partie, c'est l'image du jeu avec son interface, sans pause et sans perdre la souris. À la taille de la vue, en 1080p ou en 4K. Un aperçu propose d'ouvrir le dossier ou de copier l'image. Les fichiers vont dans `captures/`, à côté du projet, et ne partent pas avec le jeu exporté. Pour une IA : `capture_view`.
@@ -69,6 +76,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un luxmètre.** « Donne-moi les lux sur la table » : outil `light_measure`, panneau **Affichage > Luxmètre** de l'éditeur, `light.measure` en Luau. Il donne la lumière reçue, la part directe, celle des rebonds, et la luminance vue de la caméra.
 - **Moins de grain dans les pièces éclairées par une fenêtre.** Avec `path_aimed`, la lumière exacte retient d'où vient le jour (la fenêtre, la tache de soleil au sol) et vise par là : les murs portent moins de nuages. Coupé d'office, car les rayons coûtent jusqu'à 40 % de plus dans les autres scènes.
 - **Couleur des murs plus juste en qualité ultra.** La mémoire de la lumière tient compte de l'endroit d'où une surface est regardée : dans la pièce de référence, un mur vert rendu 3 % trop clair ne l'est plus. À l'arrêt, l'image continue aussi de s'affiner plus longtemps.
+- **Lumière ultra sans traînées au bord de l'image.** Quand la caméra bougeait, la lumière du bord s'étirait vers l'intérieur : la flaque d'une lampe ou l'ombre d'une boule s'allongeait sur le sol. Ce qui entre dans l'image est maintenant éclairé pour lui-même.
 - **Un œil qui s'habitue.** À la vraie échelle, l'exposition automatique passe d'une rue au soleil à une chambre éclairée par une lampe ; elle met plus longtemps à s'habituer au noir.
 - **Lampes choisies en watts** : `watts` de `light_add` (ampoule LED). Une lampe neuve d'un projet à la vraie échelle donne ses vrais lumens.
 - **Météo `cloudless`** : un ciel sans aucun nuage. `clear` en garde 15 %.
@@ -151,6 +159,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Qualité élevée : plus de traînée légère au bord de l'image.** Quand la caméra bougeait, l'ombre douce, les rebonds et les reflets du bord s'étiraient vers l'intérieur ; le sol tout juste entré était 1 % trop sombre.
+- **Un joueur glissé parmi des PNJ arrêtés n'arrête plus le jeu.** Quand un passant coincé leur demandait de s'écarter, le jeu pouvait se fermer.
+- **T-shirt et pull : plus de trou aux épaules.** Le torse et les manches sont reliés.
+- **Photos au flou d'objectif : bords propres.** Devant un fond flou, le contour d'un personnage ne montre plus de marches d'escalier, et les mèches de cheveux plus de petits carrés.
+- **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
+- **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.
 - **L'éditeur ne plante plus en se fermant** après avoir montré le panneau de l'écran de chargement. L'aperçu gardait la carte graphique ouverte pendant que le programme se terminait.
 - Une corde courte entièrement couchée contre l'objet qu'elle tient pouvait arrêter la partie.
 - **Édition à plusieurs : deux objets pouvaient recevoir le même numéro** après un enregistrement, quand un autre éditeur avait déjà créé des objets.

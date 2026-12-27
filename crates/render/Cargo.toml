@@ -20,6 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 se_anim.workspace = true
 zstd.workspace = true
+se_living.workspace = true
 se_shader.workspace = true
 se_color.workspace = true
 ab_glyph.workspace = true

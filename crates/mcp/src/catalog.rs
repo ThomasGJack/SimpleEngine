@@ -421,6 +421,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "character_randomize",
             "character_save",
             "character_preview",
+            "character_portrait",
             "cloth_attach",
             "cloth_set_params",
             "lipsync_say",
