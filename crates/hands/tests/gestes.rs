@@ -379,7 +379,9 @@ fn wet_needs_more_force_and_too_heavy_slips() {
     let (who, _) = s.person(Vec3::ZERO, 0.0);
     let (bottle, id) = s.thing("bouteille d'eau", Vec3::new(0.2, 0.8, -0.35), 0.0);
     let mut world = s.engine.world.get_mut::<Collider3d>(bottle).unwrap();
-    world.density *= 70.0;
+    // Juste sous les 25 kg où elle la prendrait à deux mains, pour une personne peu forte.
+    world.density *= 23.0;
+    s.engine.world.get_mut::<Hands>(who).unwrap().strength = 0.3;
     s.ticks(3);
     s.order(who, None, take(id));
     s.ticks(100);

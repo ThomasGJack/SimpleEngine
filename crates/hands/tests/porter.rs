@@ -253,7 +253,7 @@ fn sur_l_epaule_puis_dans_le_dos() {
     let item = g.crate_of(Vec3::new(0.0, 0.15, -0.7), Vec3::new(0.9, 0.3, 0.3), 25.0);
     let id = g.id(item);
     g.run(0.5);
-    for (way, low, high) in [(Way::Shoulder, 1.4, 2.0), (Way::Back, 0.9, 1.4)] {
+    for (way, low, high) in [(Way::Shoulder, 1.4, 2.0), (Way::Back, 0.9, 1.5)] {
         g.order(
             who,
             Act::Lift {

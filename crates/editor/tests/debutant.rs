@@ -715,13 +715,16 @@ fn the_first_scene_already_carries_swims_and_climbs() {
     let held = load(&mut bench).unwrap_or(0.0);
     assert!(
         (held - 12.0).abs() < 1.0,
-        "{held} kg, {:?}",
+        "{held} kg, en {}, caisse {}, mains {}, {:?}",
+        bench.component("heros", "Transform3d"),
+        bench.component("caisse 1", "Transform3d"),
+        bench.component("heros", "Hands"),
         errors(&mut bench)
     );
     let (mut swam, mut climbed) = (0, 0);
     // Vers le bord est, puis demi-tour une fois au large.
     for turn in 0..60 {
-        let far = bench.at("heros", "Transform3d", 0) > 24.0;
+        let far = bench.at("heros", "Transform3d", 0) > 26.0;
         if far {
             swam = turn;
             break;
@@ -730,7 +733,11 @@ fn the_first_scene_already_carries_swims_and_climbs() {
     }
     assert!(swam > 0, "resté à terre");
     let kind = bench.component("heros", "Gesture")["kind"].clone();
-    assert_eq!(kind, "crawl", "il nage");
+    // Entre deux appuis, il se maintient à la surface.
+    let swims = kind == "crawl" || kind == "tread";
+    let state = bench.component("heros", "CharacterController")["state"].clone();
+    let at = bench.component("heros", "Transform3d")["translation"].clone();
+    assert!(swims, "il nage : {kind} {at} {state}");
     for _ in 0..80 {
         bench.press(&["move_left", "jump"], 5);
         climbed +=

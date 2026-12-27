@@ -210,6 +210,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un buste droit à la marche.** Avec la foulée automatique, les corps dont le buste porte la tête et les deux bras marchaient penchés de côté : les mouvements humains suivent maintenant la tête et la ligne des épaules.
 - **Deux foules qui se croisent : plus personne n'abandonne.** Un piéton pris entre ceux qui arrivent et ceux qui repartent attend son tour, et laisse passer s'il est seul face à plusieurs.
 - **L'exemple « Survie » recommence vraiment.** La touche R remet aussi les arbres coupés et les buissons cueillis. Défaut trouvé par le testeur.
 - **Qualité élevée : plus de traînée légère au bord de l'image.** Quand la caméra bougeait, l'ombre douce, les rebonds et les reflets du bord s'étiraient vers l'intérieur ; le sol tout juste entré était 1 % trop sombre.

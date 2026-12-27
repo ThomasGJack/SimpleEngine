@@ -31,6 +31,8 @@ const HEAVY: f32 = 25.0;
 const THICK: f32 = 0.3;
 /// Temps laissé pour atteindre l'objet (s), et portée des mains depuis les hanches (m).
 const PATIENCE: f32 = 4.0;
+/// Temps après lequel des mains qui n'y arrivent pas demandent un pas de plus (s).
+const SHORT: f32 = 0.8;
 const REACH: f32 = 1.15;
 /// L'objet tiré qui reste en arrière de cette distance échappe des mains (m).
 const LOST: f32 = 0.7;
@@ -452,7 +454,10 @@ impl Actor<'_> {
         match haul.stage {
             Stage::Reach => {
                 self.face(hands, self.world_of(center));
-                if haul.follows && haul.time < PATIENCE {
+                // Le second porteur rejoint l'autre bout. Seul, il fait le pas qui manque quand ses
+                // mains n'y arrivent pas, sauf un joueur en ligne : sa machine prédit ses pas.
+                let short = !haul.ready && haul.time > SHORT && !hands.steady;
+                if (haul.follows || short) && haul.time < PATIENCE {
                     self.join(half, k, center);
                 }
                 haul.ready = Side::BOTH.into_iter().zip(&show).all(|(side, palm)| {
@@ -468,6 +473,9 @@ impl Actor<'_> {
                         haul.time = 0.0;
                     }
                 } else if all {
+                    if haul.time > SHORT && !hands.steady {
+                        self.walk(Vec3::ZERO);
+                    }
                     self.pick_up(haul, item)?;
                 } else if haul.time > PATIENCE {
                     let far = Vec3::new(center.x, 0.0, center.z).length() - half.z;
@@ -840,7 +848,7 @@ impl Actor<'_> {
             c.input.strafes = false;
         }
         // Le second porteur s'arrête, et l'autre le voit au tick suivant.
-        if haul.follows {
+        if haul.follows || (haul.stage == Stage::Reach && !hands.steady) {
             self.walk(Vec3::ZERO);
         }
         self.bear(Burden::default());
