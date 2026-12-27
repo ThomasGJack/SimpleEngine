@@ -128,6 +128,7 @@ pub mod voice_talk;
 pub mod vr;
 mod wardrobe;
 mod warmup;
+pub mod wear_view;
 mod wheel_view;
 pub mod wind_sound;
 pub mod world_map;

@@ -37,6 +37,7 @@ se_gas.workspace = true
 se_trials.workspace = true
 se_vehicle.workspace = true
 se_character.workspace = true
+se_wear.workspace = true
 se_wind.workspace = true
 se_matter.workspace = true
 se_script.workspace = true

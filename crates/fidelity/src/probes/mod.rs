@@ -23,6 +23,7 @@ mod sound;
 mod trials;
 mod tyre;
 mod vehicle;
+mod wear;
 
 use std::time::Instant;
 
@@ -49,6 +50,7 @@ pub use sound::Sounds;
 pub use trials::Trials;
 pub use tyre::Tyres;
 pub use vehicle::Vehicles;
+pub use wear::Wear;
 
 use crate::file::Tolerance;
 use crate::probe::Probe;
@@ -74,6 +76,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Cloths),
         Box::new(Sounds),
         Box::new(Rain),
+        Box::new(Wear),
         Box::new(Sea),
         Box::new(Crafts),
         Box::new(Tyres),

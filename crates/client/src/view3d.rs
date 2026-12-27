@@ -76,6 +76,8 @@ pub struct SceneModels {
     shaders: crate::effects3d::ShaderCache,
     /// Profils IES des lampes (phase 121), relus à chaud.
     lamps: crate::lamp_view::ProfileCache,
+    /// Cartes d'usure des objets (phase 206).
+    wear: crate::wear_view::WearAtlas,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
@@ -223,6 +225,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    models.wear.update(world, three);
     sync_ground(world, models, gpu, three)?;
     let origin = models.origin;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
@@ -639,6 +642,7 @@ impl SceneModels {
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
+            wear: crate::wear_view::WearAtlas::default(),
             rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
             wheels: crate::wheel_view::WheelViews::default(),
@@ -2213,6 +2217,7 @@ where
                 Option<&'static se_physics::Collider3d>,
             )>,
             Option<&'static se_ecs::CrowdLook>,
+            Option<&'static crate::wear_view::WornLook>,
         );
         let mut still = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
         let mut animated = world.query_filtered::<Row, se_ecs::query::With<Animator>>();
@@ -2236,6 +2241,7 @@ where
             animator,
             heat,
             look,
+            worn,
         ) in listed.chain(animated.iter(world))
         {
             if hidden == Some(entity) {
@@ -2285,9 +2291,11 @@ where
             let heat = heat.and_then(|(heat, collider)| {
                 crate::effects3d::heat_look(&transform, collider, heat)
             });
-            let extra = if material.is_some() || animator.is_some() || heat.is_some() {
+            let worn = worn.map(|w| w.skin);
+            let some = material.is_some() || heat.is_some() || worn.is_some();
+            let extra = if some || animator.is_some() {
                 extras.push(ModelExtras {
-                    material: crate::effects3d::hot_material(material, heat),
+                    material: crate::effects3d::hot_material(material, heat, worn),
                     animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
                 });
                 (extras.len() - 1) as u32

@@ -110,6 +110,8 @@ pub(crate) struct MeshSurface {
     pub emissive: [f32; 3],
     /// Peau, œil, poils ou dents (phase 193).
     pub nature: Nature,
+    /// Vitre, pneu, cuir : se salit sans s'user (phase 206).
+    pub only_soils: bool,
     /// Image du modèle utilisée comme texture de couleur.
     pub texture: Option<usize>,
 }
@@ -178,6 +180,8 @@ pub(crate) struct SceneInstance<'a> {
     pub coated: bool,
     /// Aspect de la peau, des yeux et des cheveux (phase 193).
     pub living: Option<LivingLook>,
+    /// Place de sa carte d'usure (phase 206).
+    pub wear: Option<u32>,
     /// Rayon et centre de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
     pub center: Vec3,
@@ -200,6 +204,9 @@ pub(crate) struct SceneLight<'a> {
     pub profiles: &'a [LightProfile],
     pub background: Background<'a>,
     pub snow: f32,
+    /// Phase 206 : tampon des matériaux de l'image tramée, qui contient les cartes d'usure, et
+    /// nombre qui change avec elles.
+    pub worn: (&'a wgpu::Buffer, u64),
     /// Voir [`crate::Frame3d::drawn_light`].
     pub drawn_light: f32,
 }
@@ -367,6 +374,8 @@ struct Scene {
     instances: wgpu::Buffer,
     lights: wgpu::Buffer,
     sky: wgpu::Buffer,
+    /// Matériaux de l'image tramée, où sont les cartes d'usure.
+    worn: wgpu::Buffer,
     params: ParamsRaw,
     /// Première ligne des arbres : objets lumineux, lampes (0 : pas d'arbre).
     trees: [f32; 2],
@@ -395,6 +404,7 @@ fn trace_source(reuse: bool, features: Features) -> String {
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
+        .replacen("//#wear", crate::three::wear::WEAR_WGSL, 1)
         .replacen("//#reuse", include_str!("reuse.wgsl"), 1)
         .replacen(
             "//#kept",
@@ -576,6 +586,7 @@ impl TracePrograms {
             layout_entry(5, read),
             layout_entry(6, read),
             layout_entry(15, write),
+            layout_entry(20, read),
         ];
         let storage = |binding, format| {
             layout_entry(
@@ -866,7 +877,12 @@ impl ReferenceTracer {
             lights: point_count,
             ..self.stats
         };
-        if self.scene.as_ref().is_some_and(|s| s.key == key) {
+        if instances.iter().any(|i| i.wear.is_some()) {
+            key = hash_words(key, bytemuck::bytes_of(&light.worn.1));
+        }
+        if let Some(scene) = self.scene.as_mut().filter(|s| s.key == key) {
+            // Le tampon est remplacé quand il grandit, même si rien ne change ici.
+            scene.worn = light.worn.0.clone();
             return Ok(());
         }
         let storage = |label: &str, contents: &[u8]| {
@@ -882,6 +898,7 @@ impl ReferenceTracer {
             instances: storage("se_render.reference_instances", bytemuck::cast_slice(&raw)),
             lights: storage("se_render.reference_lights", bytemuck::cast_slice(&lights)),
             sky: sky.buffer.clone(),
+            worn: light.worn.0.clone(),
             features: scene_features(
                 instances,
                 &lights[..2 * point_count as usize],
@@ -1021,6 +1038,11 @@ impl ReferenceTracer {
         }
         params.rays[0] = u32::from(tlas.any_moving);
         params.rays[1] = u32::from(surface.is_some());
+        let back = request.view_proj.inverse();
+        let [middle, next] = [0.0, 2.0 / request.size.1.max(1) as f32]
+            .map(|y| back.project_point3(Vec3::new(0.0, y, 0.5)));
+        let pixel = middle.distance(next) / middle.distance(request.camera).max(1e-6);
+        params.rays[3] = pixel.to_bits();
         params.prev_camera = [0.0; 4];
         if let Some(reuse) = &request.reuse {
             params.steady_view_proj = reuse.steady_view_proj.to_cols_array_2d();
@@ -1061,6 +1083,7 @@ impl ReferenceTracer {
             bind(5, &scene.lights),
             bind(6, &scene.sky),
             bind(15, &self.cache.cells),
+            bind(20, &scene.worn),
         ];
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.reference_group"),
@@ -1267,6 +1290,8 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
         .and_then(|t| pool.textures.get(&(i.mesh.key.0, t)).copied())
         .unwrap_or_default();
     let s = &i.mesh.surface;
+    let mut material = i.material.unwrap_or_else(OverrideGpu::none);
+    material.set_wear(i.wear);
     InstanceRaw {
         rows: [0, 1, 2].map(|r| [m[0][r], m[1][r], m[2][r], m[3][r]]),
         normal: [n.x_axis, n.y_axis, n.z_axis].map(|c| c.extend(0.0).to_array()),
@@ -1284,10 +1309,11 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
                 | (u32::from(i.lamp) << 3)
                 | (u32::from(i.cut) << 4)
                 | (u32::from(i.coated) << 5)
-                | (u32::from(i.open) << 6),
+                | (u32::from(i.open) << 6)
+                | (u32::from(s.only_soils) << 7),
         ],
         texture: [texel, width, height, maps],
-        material: i.material.unwrap_or_else(OverrideGpu::none),
+        material,
     }
 }
 
@@ -1313,6 +1339,7 @@ fn scene_features(
     let glows = |light: &[f32]| light.iter().any(|c| *c > 0.0);
     for i in instances {
         out.note(Features::LIVING, i.living.is_some());
+        out.note(Features::WEAR, i.wear.is_some());
         if let Some(maps) = &i.mesh.maps {
             let u = &maps.maps.uniform;
             out.note(Features::MAPS, true);
