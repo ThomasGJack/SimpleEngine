@@ -298,7 +298,7 @@
       "name": "accesskit_atspi_common",
       "version": "0.21.2",
       "licence": "MIT",
-      "source": "https://crates.io/crates/accesskit_atspi_common/0.21.2",
+      "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         29
@@ -328,7 +328,7 @@
       "name": "accesskit_unix",
       "version": "0.24.2",
       "licence": "MIT",
-      "source": "https://crates.io/crates/accesskit_unix/0.24.2",
+      "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         29
@@ -547,16 +547,6 @@
       ]
     },
     {
-      "name": "async-broadcast",
-      "version": "0.7.2",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/async-broadcast/0.7.2",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        47
-      ]
-    },
-    {
       "name": "async-channel",
       "version": "2.5.0",
       "licence": "MIT",
@@ -572,46 +562,6 @@
       "licence": "MIT",
       "source": "https://crates.io/crates/async-executor/1.14.1",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
-      "texts": [
-        29
-      ]
-    },
-    {
-      "name": "async-io",
-      "version": "2.7.0",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/async-io/2.7.0",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
-      ]
-    },
-    {
-      "name": "async-lock",
-      "version": "3.5.0",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/async-lock/3.5.0",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
-      ]
-    },
-    {
-      "name": "async-process",
-      "version": "2.6.0",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/async-process/2.6.0",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
-      ]
-    },
-    {
-      "name": "async-signal",
-      "version": "0.2.15",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/async-signal/0.2.15",
-      "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         29
       ]
@@ -633,7 +583,7 @@
       "source": "https://crates.io/crates/atoi/2.0.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        48
+        47
       ]
     },
     {
@@ -643,7 +593,7 @@
       "source": "https://crates.io/crates/atomic-arena/0.1.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        49
+        48
       ]
     },
     {
@@ -654,37 +604,17 @@
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         29,
-        50
-      ]
-    },
-    {
-      "name": "atspi",
-      "version": "0.29.0",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/atspi/0.29.0",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        51
+        49
       ]
     },
     {
       "name": "atspi-common",
       "version": "0.13.0",
       "licence": "MIT",
-      "source": "https://crates.io/crates/atspi-common/0.13.0",
+      "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        51
-      ]
-    },
-    {
-      "name": "atspi-proxies",
-      "version": "0.13.0",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/atspi-proxies/0.13.0",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        51
+        50
       ]
     },
     {
@@ -694,7 +624,7 @@
       "source": "https://crates.io/crates/aws-lc-rs/1.20.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        52
+        51
       ]
     },
     {
@@ -704,8 +634,8 @@
       "source": "https://crates.io/crates/aws-lc-sys/0.48.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        53,
-        54
+        52,
+        53
       ]
     },
     {
@@ -715,7 +645,7 @@
       "source": "https://crates.io/crates/axum/0.8.9",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        55
+        54
       ]
     },
     {
@@ -725,7 +655,7 @@
       "source": "https://crates.io/crates/axum-core/0.5.6",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        56
+        55
       ]
     },
     {
@@ -735,7 +665,7 @@
       "source": "https://crates.io/crates/base64/0.22.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        57
+        56
       ]
     },
     {
@@ -745,7 +675,7 @@
       "source": "https://crates.io/crates/base64/0.23.1",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        58
+        57
       ]
     },
     {
@@ -755,7 +685,7 @@
       "source": "https://crates.io/crates/base64ct/1.8.3",
       "programs": "equipe",
       "texts": [
-        59
+        58
       ]
     },
     {
@@ -815,7 +745,7 @@
       "source": "https://crates.io/crates/bit-set/0.10.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        60
+        59
       ]
     },
     {
@@ -825,7 +755,7 @@
       "source": "https://crates.io/crates/bit-vec/0.9.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        61
+        60
       ]
     },
     {
@@ -835,7 +765,7 @@
       "source": "https://crates.io/crates/bitflags/1.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -845,7 +775,7 @@
       "source": "https://crates.io/crates/bitflags/2.13.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -855,7 +785,7 @@
       "source": "https://crates.io/crates/blake2/0.10.6",
       "programs": "equipe",
       "texts": [
-        63
+        62
       ]
     },
     {
@@ -865,7 +795,7 @@
       "source": "https://crates.io/crates/block-buffer/0.10.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        64
+        63
       ]
     },
     {
@@ -875,7 +805,7 @@
       "source": "https://crates.io/crates/block-buffer/0.12.3",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        65
+        64
       ]
     },
     {
@@ -885,7 +815,7 @@
       "source": "https://crates.io/crates/block2/0.5.1",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -895,17 +825,7 @@
       "source": "https://crates.io/crates/block2/0.6.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
-      ]
-    },
-    {
-      "name": "blocking",
-      "version": "1.7.0",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/blocking/1.7.0",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
+        65
       ]
     },
     {
@@ -915,8 +835,8 @@
       "source": "https://crates.io/crates/bstr/1.14.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        67,
-        68
+        66,
+        67
       ]
     },
     {
@@ -926,7 +846,7 @@
       "source": "https://crates.io/crates/bumpalo/3.20.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        69
+        68
       ]
     },
     {
@@ -936,7 +856,7 @@
       "source": "https://crates.io/crates/bytemuck/1.25.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        70
+        69
       ]
     },
     {
@@ -946,8 +866,8 @@
       "source": "https://crates.io/crates/byteorder/1.5.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -957,7 +877,7 @@
       "source": "https://crates.io/crates/byteorder-lite/0.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        72
+        71
       ]
     },
     {
@@ -967,7 +887,7 @@
       "source": "https://crates.io/crates/bytes/1.12.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        73
+        72
       ]
     },
     {
@@ -977,7 +897,7 @@
       "source": "https://crates.io/crates/calloop/0.13.0",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        74
+        73
       ]
     },
     {
@@ -987,7 +907,7 @@
       "source": "https://crates.io/crates/calloop/0.14.5",
       "programs": "editeur-linux",
       "texts": [
-        74
+        73
       ]
     },
     {
@@ -997,7 +917,7 @@
       "source": "https://crates.io/crates/calloop-wayland-source/0.3.0",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        75
+        74
       ]
     },
     {
@@ -1007,7 +927,7 @@
       "source": "https://crates.io/crates/calloop-wayland-source/0.4.2",
       "programs": "editeur-linux",
       "texts": [
-        75
+        74
       ]
     },
     {
@@ -1017,7 +937,7 @@
       "source": "https://crates.io/crates/cfg-if/1.0.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -1027,7 +947,7 @@
       "source": "https://crates.io/crates/cfg-if/1.0.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -1037,7 +957,7 @@
       "source": "https://crates.io/crates/chacha20/0.10.2",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        77
+        76
       ]
     },
     {
@@ -1047,7 +967,7 @@
       "source": "https://crates.io/crates/chacha20/0.9.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        78
+        77
       ]
     },
     {
@@ -1057,7 +977,7 @@
       "source": "https://crates.io/crates/chacha20poly1305/0.10.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        79
+        78
       ]
     },
     {
@@ -1067,7 +987,7 @@
       "source": "https://crates.io/crates/cipher/0.4.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        80
+        79
       ]
     },
     {
@@ -1077,7 +997,7 @@
       "source": "https://crates.io/crates/clipboard-win/5.5.0",
       "programs": "editeur-windows",
       "texts": [
-        81
+        80
       ]
     },
     {
@@ -1087,7 +1007,7 @@
       "source": "https://crates.io/crates/cmov/0.5.4",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        82
+        81
       ]
     },
     {
@@ -1117,7 +1037,7 @@
       "source": "https://crates.io/crates/color_quant/1.1.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        83
+        82
       ]
     },
     {
@@ -1147,7 +1067,7 @@
       "source": "https://crates.io/crates/core-foundation/0.10.1",
       "programs": "editeur-macos serveur-macos",
       "texts": [
-        84
+        83
       ]
     },
     {
@@ -1157,7 +1077,7 @@
       "source": "https://crates.io/crates/core-foundation/0.9.4",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        84
+        83
       ]
     },
     {
@@ -1167,7 +1087,7 @@
       "source": "https://crates.io/crates/core-foundation-sys/0.8.7",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        84
+        83
       ]
     },
     {
@@ -1177,8 +1097,8 @@
       "source": "https://crates.io/crates/core-graphics/0.23.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        85,
-        84
+        84,
+        83
       ]
     },
     {
@@ -1188,7 +1108,7 @@
       "source": "https://crates.io/crates/core-graphics-types/0.1.3",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        84
+        83
       ]
     },
     {
@@ -1198,7 +1118,7 @@
       "source": "https://crates.io/crates/coreaudio-rs/0.14.2",
       "programs": "editeur-macos jeu-macos steam-macos",
       "texts": [
-        86
+        85
       ]
     },
     {
@@ -1218,7 +1138,7 @@
       "source": "https://crates.io/crates/cpufeatures/0.2.17",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        87
+        86
       ]
     },
     {
@@ -1228,7 +1148,7 @@
       "source": "https://crates.io/crates/cpufeatures/0.3.2",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        88
+        87
       ]
     },
     {
@@ -1238,7 +1158,7 @@
       "source": "https://crates.io/crates/crc/3.4.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        89
+        88
       ]
     },
     {
@@ -1248,7 +1168,7 @@
       "source": "https://crates.io/crates/crc-catalog/2.5.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        90
+        89
       ]
     },
     {
@@ -1258,7 +1178,7 @@
       "source": "https://crates.io/crates/crc32fast/1.5.6",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        91
+        90
       ]
     },
     {
@@ -1268,7 +1188,7 @@
       "source": "https://crates.io/crates/crossbeam/0.8.5",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        92
+        91
       ]
     },
     {
@@ -1278,8 +1198,8 @@
       "source": "https://crates.io/crates/crossbeam-channel/0.5.17",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        92,
-        93
+        91,
+        92
       ]
     },
     {
@@ -1289,7 +1209,7 @@
       "source": "https://crates.io/crates/crossbeam-deque/0.8.8",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        92
+        91
       ]
     },
     {
@@ -1299,7 +1219,7 @@
       "source": "https://crates.io/crates/crossbeam-epoch/0.9.21",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        92
+        91
       ]
     },
     {
@@ -1309,7 +1229,7 @@
       "source": "https://crates.io/crates/crossbeam-queue/0.3.14",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        92
+        91
       ]
     },
     {
@@ -1319,7 +1239,7 @@
       "source": "https://crates.io/crates/crossbeam-utils/0.8.23",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        92
+        91
       ]
     },
     {
@@ -1329,7 +1249,7 @@
       "source": "https://crates.io/crates/crypto-common/0.1.7",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        94
+        93
       ]
     },
     {
@@ -1339,7 +1259,7 @@
       "source": "https://crates.io/crates/crypto-common/0.2.2",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        95
+        94
       ]
     },
     {
@@ -1359,7 +1279,7 @@
       "source": "https://crates.io/crates/ctutils/0.4.9",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        96
+        95
       ]
     },
     {
@@ -1369,7 +1289,7 @@
       "source": "https://crates.io/crates/cursor-icon/1.2.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        75
+        74
       ]
     },
     {
@@ -1379,7 +1299,7 @@
       "source": "https://crates.io/crates/curve25519-dalek/5.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        97
+        96
       ]
     },
     {
@@ -1389,7 +1309,7 @@
       "source": "https://crates.io/crates/dasp_sample/0.11.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page steam-linux steam-macos steam-windows",
       "texts": [
-        98
+        97
       ]
     },
     {
@@ -1399,7 +1319,7 @@
       "source": "https://crates.io/crates/data-encoding/2.11.1",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        99
+        98
       ]
     },
     {
@@ -1419,7 +1339,7 @@
       "source": "https://crates.io/crates/deranged/0.5.9",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        100
+        99
       ]
     },
     {
@@ -1429,7 +1349,7 @@
       "source": "https://crates.io/crates/derive_more/2.1.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        101
+        100
       ]
     },
     {
@@ -1439,7 +1359,7 @@
       "source": "https://crates.io/crates/digest/0.10.7",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        102
+        101
       ]
     },
     {
@@ -1449,7 +1369,7 @@
       "source": "https://crates.io/crates/digest/0.11.3",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        103
+        102
       ]
     },
     {
@@ -1459,7 +1379,7 @@
       "source": "https://crates.io/crates/dispatch/0.2.0",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        104
+        103
       ]
     },
     {
@@ -1469,7 +1389,7 @@
       "source": "https://crates.io/crates/dispatch2/0.3.1",
       "programs": "editeur-macos jeu-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -1489,7 +1409,7 @@
       "source": "https://crates.io/crates/dlib/0.5.3",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux serveur-linux steam-linux",
       "texts": [
-        105
+        104
       ]
     },
     {
@@ -1499,7 +1419,7 @@
       "source": "https://crates.io/crates/dlmalloc/0.2.14",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -1509,7 +1429,7 @@
       "source": "https://crates.io/crates/dotenvy/0.15.7",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        106
+        105
       ]
     },
     {
@@ -1519,7 +1439,7 @@
       "source": "https://crates.io/crates/downcast-rs/1.2.1",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        107
+        106
       ]
     },
     {
@@ -1529,7 +1449,7 @@
       "source": "https://crates.io/crates/downcast-rs/2.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        107
+        106
       ]
     },
     {
@@ -1539,8 +1459,8 @@
       "source": "https://crates.io/crates/dpi/0.1.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        108,
-        109
+        107,
+        108
       ]
     },
     {
@@ -1600,7 +1520,7 @@
       "source": "https://crates.io/crates/ecolor/0.38.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        110
+        109
       ]
     },
     {
@@ -1610,7 +1530,7 @@
       "source": "https://crates.io/crates/ed25519/3.0.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        111
+        110
       ]
     },
     {
@@ -1620,7 +1540,7 @@
       "source": "https://crates.io/crates/ed25519-dalek/3.0.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        112
+        111
       ]
     },
     {
@@ -1630,7 +1550,7 @@
       "source": "https://crates.io/crates/egui/0.38.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        110
+        109
       ]
     },
     {
@@ -1640,7 +1560,7 @@
       "source": "https://crates.io/crates/egui-wgpu/0.38.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        110
+        109
       ]
     },
     {
@@ -1650,7 +1570,7 @@
       "source": "https://crates.io/crates/egui-winit/0.38.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        110
+        109
       ]
     },
     {
@@ -1660,7 +1580,7 @@
       "source": "https://crates.io/crates/egui_dock/0.23.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        113
+        112
       ]
     },
     {
@@ -1670,7 +1590,7 @@
       "source": "https://crates.io/crates/either/1.19.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        86
+        85
       ]
     },
     {
@@ -1680,7 +1600,7 @@
       "source": "https://crates.io/crates/emath/0.38.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        110
+        109
       ]
     },
     {
@@ -1690,7 +1610,7 @@
       "source": "https://crates.io/crates/ena/0.14.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        114
+        113
       ]
     },
     {
@@ -1710,7 +1630,7 @@
       "source": "https://crates.io/crates/enumflags2/0.7.12",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        115
+        114
       ]
     },
     {
@@ -1720,7 +1640,7 @@
       "source": "https://crates.io/crates/epaint/0.38.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        110
+        109
       ]
     },
     {
@@ -1730,7 +1650,7 @@
       "source": "https://crates.io/crates/equivalent/1.0.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        116
+        115
       ]
     },
     {
@@ -1740,7 +1660,7 @@
       "source": "https://crates.io/crates/errno/0.3.15",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos serveur-linux serveur-macos steam-linux steam-macos",
       "texts": [
-        117
+        116
       ]
     },
     {
@@ -1750,7 +1670,7 @@
       "source": "https://crates.io/crates/error-code/3.4.0",
       "programs": "editeur-windows",
       "texts": [
-        81
+        80
       ]
     },
     {
@@ -1770,8 +1690,8 @@
       "source": "https://crates.io/crates/euclid/0.22.14",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        85,
-        84
+        84,
+        83
       ]
     },
     {
@@ -1801,7 +1721,7 @@
       "source": "https://crates.io/crates/extended/0.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        118
+        117
       ]
     },
     {
@@ -1821,7 +1741,7 @@
       "source": "https://crates.io/crates/fax/0.2.7",
       "programs": "editeur-macos",
       "texts": [
-        119
+        118
       ]
     },
     {
@@ -1841,7 +1761,7 @@
       "source": "https://crates.io/crates/fearless_simd/1.3.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        120
+        119
       ]
     },
     {
@@ -1851,7 +1771,7 @@
       "source": "https://crates.io/crates/fixedbitset/0.5.9",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        121
+        120
       ]
     },
     {
@@ -1861,7 +1781,7 @@
       "source": "https://crates.io/crates/flate2/1.1.11",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        122
+        121
       ]
     },
     {
@@ -1871,7 +1791,7 @@
       "source": "https://crates.io/crates/fnv/1.0.7",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        123
+        122
       ]
     },
     {
@@ -1881,7 +1801,7 @@
       "source": "https://crates.io/crates/foldhash/0.1.5",
       "programs": "editeur-linux",
       "texts": [
-        124
+        123
       ]
     },
     {
@@ -1891,7 +1811,7 @@
       "source": "https://crates.io/crates/foldhash/0.2.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        124
+        123
       ]
     },
     {
@@ -1901,7 +1821,7 @@
       "source": "https://crates.io/crates/foldhash/0.1.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        124
+        123
       ]
     },
     {
@@ -1911,7 +1831,7 @@
       "source": "https://crates.io/crates/foldhash/0.2.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        124
+        123
       ]
     },
     {
@@ -1921,7 +1841,7 @@
       "source": "https://crates.io/crates/font-types/0.12.7",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        125
+        124
       ]
     },
     {
@@ -1931,7 +1851,7 @@
       "source": "https://crates.io/crates/fontique/0.13.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        126
+        125
       ]
     },
     {
@@ -1941,7 +1861,7 @@
       "source": "https://crates.io/crates/foreign-types/0.5.0",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        127
+        126
       ]
     },
     {
@@ -1951,7 +1871,7 @@
       "source": "https://crates.io/crates/foreign-types-shared/0.3.1",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        127
+        126
       ]
     },
     {
@@ -1961,7 +1881,7 @@
       "source": "https://crates.io/crates/form_urlencoded/1.2.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        128
+        127
       ]
     },
     {
@@ -1981,7 +1901,7 @@
       "source": "https://crates.io/crates/futures/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -1991,7 +1911,7 @@
       "source": "https://crates.io/crates/futures-channel/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe page serveur-linux serveur-macos serveur-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -2001,7 +1921,7 @@
       "source": "https://crates.io/crates/futures-core/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -2011,7 +1931,7 @@
       "source": "https://crates.io/crates/futures-executor/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -2021,7 +1941,7 @@
       "source": "https://crates.io/crates/futures-intrusive/0.5.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        130
+        129
       ]
     },
     {
@@ -2031,7 +1951,7 @@
       "source": "https://crates.io/crates/futures-io/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -2042,7 +1962,7 @@
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         29,
-        50
+        49
       ]
     },
     {
@@ -2052,7 +1972,7 @@
       "source": "https://crates.io/crates/futures-sink/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -2062,7 +1982,7 @@
       "source": "https://crates.io/crates/futures-task/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -2072,7 +1992,7 @@
       "source": "https://crates.io/crates/futures-util/0.3.34",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        129
+        128
       ]
     },
     {
@@ -2082,7 +2002,7 @@
       "source": "https://crates.io/crates/generic-array/0.14.7",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        131
+        130
       ]
     },
     {
@@ -2102,7 +2022,7 @@
       "source": "https://crates.io/crates/getrandom/0.2.17",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        132
+        131
       ]
     },
     {
@@ -2112,7 +2032,7 @@
       "source": "https://crates.io/crates/getrandom/0.3.4",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        133
+        132
       ]
     },
     {
@@ -2122,7 +2042,7 @@
       "source": "https://crates.io/crates/getrandom/0.4.4",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        134
+        133
       ]
     },
     {
@@ -2132,7 +2052,7 @@
       "source": "https://crates.io/crates/gif/0.14.2",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        135
+        134
       ]
     },
     {
@@ -2142,8 +2062,8 @@
       "source": "https://crates.io/crates/gilrs/0.11.2",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        136,
-        137
+        135,
+        136
       ]
     },
     {
@@ -2153,7 +2073,7 @@
       "source": "https://crates.io/crates/gilrs-core/0.6.8",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        136
+        135
       ]
     },
     {
@@ -2163,7 +2083,7 @@
       "source": "https://crates.io/crates/gimli/0.34.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        138
+        137
       ]
     },
     {
@@ -2213,7 +2133,7 @@
       "source": "https://crates.io/crates/gltf/1.4.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        139
+        138
       ]
     },
     {
@@ -2223,7 +2143,7 @@
       "source": "https://crates.io/crates/gltf-json/1.4.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        139
+        138
       ]
     },
     {
@@ -2233,7 +2153,7 @@
       "source": "https://crates.io/crates/glutin_wgl_sys/0.6.1",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        140
+        139
       ]
     },
     {
@@ -2243,7 +2163,7 @@
       "source": "https://crates.io/crates/gpu-allocator/0.28.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-windows serveur-linux serveur-windows steam-linux steam-windows",
       "texts": [
-        141
+        140
       ]
     },
     {
@@ -2253,8 +2173,8 @@
       "source": "https://crates.io/crates/guillotiere/0.7.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        142,
-        143
+        141,
+        142
       ]
     },
     {
@@ -2264,7 +2184,7 @@
       "source": "https://crates.io/crates/h2/0.4.21",
       "programs": "equipe",
       "texts": [
-        144
+        143
       ]
     },
     {
@@ -2284,7 +2204,7 @@
       "source": "https://crates.io/crates/harfrust/0.15.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        145
+        144
       ]
     },
     {
@@ -2294,7 +2214,7 @@
       "source": "https://crates.io/crates/hash32/0.3.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        146
+        145
       ]
     },
     {
@@ -2304,7 +2224,7 @@
       "source": "https://crates.io/crates/hashbrown/0.15.5",
       "programs": "editeur-linux",
       "texts": [
-        147
+        146
       ]
     },
     {
@@ -2314,7 +2234,7 @@
       "source": "https://crates.io/crates/hashbrown/0.16.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        147
+        146
       ]
     },
     {
@@ -2324,7 +2244,7 @@
       "source": "https://crates.io/crates/hashbrown/0.17.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        147
+        146
       ]
     },
     {
@@ -2334,7 +2254,7 @@
       "source": "https://crates.io/crates/hashbrown/0.12.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        147
+        146
       ]
     },
     {
@@ -2344,7 +2264,7 @@
       "source": "https://crates.io/crates/hashbrown/0.15.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        147
+        146
       ]
     },
     {
@@ -2354,7 +2274,7 @@
       "source": "https://crates.io/crates/hashbrown/0.16.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        147
+        146
       ]
     },
     {
@@ -2364,7 +2284,7 @@
       "source": "https://crates.io/crates/hashbrown/0.17.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        147
+        146
       ]
     },
     {
@@ -2374,7 +2294,7 @@
       "source": "https://crates.io/crates/hashlink/0.11.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        148
+        147
       ]
     },
     {
@@ -2384,7 +2304,7 @@
       "source": "https://crates.io/crates/heapless/0.8.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        149
+        148
       ]
     },
     {
@@ -2394,7 +2314,7 @@
       "source": "https://crates.io/crates/hex/0.4.3",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-linux serveur-linux serveur-macos serveur-windows steam-linux",
       "texts": [
-        150
+        149
       ]
     },
     {
@@ -2404,7 +2324,7 @@
       "source": "https://crates.io/crates/hkdf/0.13.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        151
+        150
       ]
     },
     {
@@ -2414,7 +2334,7 @@
       "source": "https://crates.io/crates/hmac/0.13.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        102
+        101
       ]
     },
     {
@@ -2424,7 +2344,7 @@
       "source": "https://crates.io/crates/hmac-sha256/1.1.17",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        152
+        151
       ]
     },
     {
@@ -2434,7 +2354,7 @@
       "source": "https://crates.io/crates/httlib-huffman/0.3.4",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        153
+        152
       ]
     },
     {
@@ -2444,7 +2364,7 @@
       "source": "https://crates.io/crates/http/1.6.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        154
+        153
       ]
     },
     {
@@ -2454,7 +2374,7 @@
       "source": "https://crates.io/crates/http-body/1.1.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        155
+        154
       ]
     },
     {
@@ -2464,7 +2384,7 @@
       "source": "https://crates.io/crates/http-body-util/0.1.5",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        155
+        154
       ]
     },
     {
@@ -2474,7 +2394,7 @@
       "source": "https://crates.io/crates/httparse/1.10.1",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        156
+        155
       ]
     },
     {
@@ -2484,7 +2404,7 @@
       "source": "https://crates.io/crates/httpdate/1.0.4",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        157
+        156
       ]
     },
     {
@@ -2494,7 +2414,7 @@
       "source": "https://crates.io/crates/hybrid-array/0.4.16",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        82
+        81
       ]
     },
     {
@@ -2504,7 +2424,7 @@
       "source": "https://crates.io/crates/hyper/1.13.1",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        158
+        157
       ]
     },
     {
@@ -2514,7 +2434,7 @@
       "source": "https://crates.io/crates/hyper-rustls/0.27.11",
       "programs": "equipe",
       "texts": [
-        159
+        158
       ]
     },
     {
@@ -2524,7 +2444,7 @@
       "source": "https://crates.io/crates/hyper-util/0.1.22",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        160
+        159
       ]
     },
     {
@@ -2534,7 +2454,7 @@
       "source": "https://crates.io/crates/icu_collections/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2544,7 +2464,7 @@
       "source": "https://crates.io/crates/icu_locale_core/2.4.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2554,7 +2474,7 @@
       "source": "https://crates.io/crates/icu_locale_fallback/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2564,7 +2484,7 @@
       "source": "https://crates.io/crates/icu_locale_fallback_data/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2574,7 +2494,7 @@
       "source": "https://crates.io/crates/icu_normalizer/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2584,7 +2504,7 @@
       "source": "https://crates.io/crates/icu_normalizer_data/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2594,7 +2514,7 @@
       "source": "https://crates.io/crates/icu_properties/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2604,7 +2524,7 @@
       "source": "https://crates.io/crates/icu_properties_data/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2614,7 +2534,7 @@
       "source": "https://crates.io/crates/icu_provider/2.4.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2624,7 +2544,7 @@
       "source": "https://crates.io/crates/icu_segmenter/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2634,7 +2554,7 @@
       "source": "https://crates.io/crates/icu_segmenter_data/2.3.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -2644,7 +2564,7 @@
       "source": "https://crates.io/crates/idna/1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        162
+        161
       ]
     },
     {
@@ -2654,7 +2574,7 @@
       "source": "https://crates.io/crates/idna_adapter/1.2.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        163
+        162
       ]
     },
     {
@@ -2684,7 +2604,7 @@
       "source": "https://crates.io/crates/indexmap/2.15.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        164
+        163
       ]
     },
     {
@@ -2694,7 +2614,7 @@
       "source": "https://crates.io/crates/inotify/0.11.5",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux serveur-linux steam-linux",
       "texts": [
-        165
+        164
       ]
     },
     {
@@ -2704,7 +2624,7 @@
       "source": "https://crates.io/crates/inotify-sys/0.1.8",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux serveur-linux steam-linux",
       "texts": [
-        165
+        164
       ]
     },
     {
@@ -2714,7 +2634,7 @@
       "source": "https://crates.io/crates/inout/0.1.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        166
+        165
       ]
     },
     {
@@ -2734,7 +2654,7 @@
       "source": "https://crates.io/crates/itertools/0.15.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        86
+        85
       ]
     },
     {
@@ -2754,8 +2674,8 @@
       "source": "https://crates.io/crates/jiff/1.1.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -2765,8 +2685,8 @@
       "source": "https://crates.io/crates/jiff-core/1.1.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -2776,8 +2696,8 @@
       "source": "https://crates.io/crates/jiff-tzdb/1.0.0",
       "programs": "editeur-windows",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -2787,8 +2707,8 @@
       "source": "https://crates.io/crates/jiff-tzdb-platform/1.0.0",
       "programs": "editeur-windows",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -2798,7 +2718,7 @@
       "source": "https://crates.io/crates/jni/0.22.5",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android",
       "texts": [
-        167
+        166
       ]
     },
     {
@@ -2808,7 +2728,7 @@
       "source": "https://crates.io/crates/jni-sys/0.3.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android",
       "texts": [
-        168
+        167
       ]
     },
     {
@@ -2818,7 +2738,7 @@
       "source": "https://crates.io/crates/jni-sys/0.4.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android",
       "texts": [
-        168
+        167
       ]
     },
     {
@@ -2828,7 +2748,7 @@
       "source": "https://crates.io/crates/js-sys/0.3.107",
       "programs": "demos page web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -2848,7 +2768,7 @@
       "source": "https://crates.io/crates/kira/0.12.6",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        49
+        48
       ]
     },
     {
@@ -2858,7 +2778,7 @@
       "source": "https://crates.io/crates/kurbo/0.13.2",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        120
+        119
       ]
     },
     {
@@ -2878,7 +2798,7 @@
       "source": "https://crates.io/crates/libc/0.2.191",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        169
+        168
       ]
     },
     {
@@ -2888,7 +2808,7 @@
       "source": "https://crates.io/crates/libc/0.2.184",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        169
+        168
       ]
     },
     {
@@ -2898,7 +2818,7 @@
       "source": "https://crates.io/crates/libc/0.2.189",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        169
+        168
       ]
     },
     {
@@ -2908,7 +2828,7 @@
       "source": "https://crates.io/crates/libloading/0.8.9",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        170
+        169
       ]
     },
     {
@@ -2918,7 +2838,7 @@
       "source": "https://crates.io/crates/libloading/0.9.1",
       "programs": "editeur-linux editeur-windows jeu-linux jeu-windows steam-linux steam-windows",
       "texts": [
-        170
+        169
       ]
     },
     {
@@ -2928,7 +2848,7 @@
       "source": "https://crates.io/crates/libm/0.2.16",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        171
+        170
       ]
     },
     {
@@ -2938,7 +2858,7 @@
       "source": "https://crates.io/crates/libudev-sys/0.1.4",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        172
+        171
       ]
     },
     {
@@ -2958,7 +2878,7 @@
       "source": "https://crates.io/crates/linux-raw-sys/0.12.1",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        173,
+        172,
         29
       ]
     },
@@ -2969,7 +2889,7 @@
       "source": "https://crates.io/crates/linux-raw-sys/0.4.15",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        173,
+        172,
         29
       ]
     },
@@ -2980,7 +2900,7 @@
       "source": "https://crates.io/crates/linux-raw-sys/0.9.4",
       "programs": "editeur-linux",
       "texts": [
-        173,
+        172,
         29
       ]
     },
@@ -2991,7 +2911,7 @@
       "source": "https://crates.io/crates/litemap/0.8.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -3001,7 +2921,7 @@
       "source": "https://crates.io/crates/lock_api/0.4.14",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        174
+        173
       ]
     },
     {
@@ -3011,7 +2931,7 @@
       "source": "https://crates.io/crates/log/0.4.35",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -3021,7 +2941,7 @@
       "source": "https://crates.io/crates/lru-slab/0.1.3",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        175
+        174
       ]
     },
     {
@@ -3031,7 +2951,7 @@
       "source": "https://crates.io/crates/luau0-src/0.24.1+luau748",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        176
+        175
       ]
     },
     {
@@ -3041,7 +2961,7 @@
       "source": "https://crates.io/crates/mach2/0.6.0",
       "programs": "editeur-macos jeu-macos steam-macos",
       "texts": [
-        177
+        176
       ]
     },
     {
@@ -3051,8 +2971,8 @@
       "source": "https://crates.io/crates/matchit/0.8.4",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        178,
-        179
+        177,
+        178
       ]
     },
     {
@@ -3062,7 +2982,7 @@
       "source": "https://crates.io/crates/matrixmultiply/0.3.11",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        180
+        179
       ]
     },
     {
@@ -3072,7 +2992,7 @@
       "source": "https://crates.io/crates/maybe-dangling/0.1.2",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        181
+        180
       ]
     },
     {
@@ -3082,7 +3002,7 @@
       "source": "https://crates.io/crates/md-5/0.11.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        182
+        181
       ]
     },
     {
@@ -3092,8 +3012,8 @@
       "source": "https://crates.io/crates/memchr/2.8.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -3103,7 +3023,7 @@
       "source": "https://crates.io/crates/memchr/2.8.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        72
+        71
       ]
     },
     {
@@ -3113,7 +3033,7 @@
       "source": "https://crates.io/crates/memmap2/0.9.12",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        183
+        182
       ]
     },
     {
@@ -3123,7 +3043,7 @@
       "source": "https://crates.io/crates/mime/0.3.18",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        184
+        183
       ]
     },
     {
@@ -3143,7 +3063,7 @@
       "source": "https://crates.io/crates/miniz_oxide/0.8.9",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        185
+        184
       ]
     },
     {
@@ -3153,7 +3073,7 @@
       "source": "https://crates.io/crates/miniz_oxide/0.9.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        185
+        184
       ]
     },
     {
@@ -3163,7 +3083,7 @@
       "source": "https://crates.io/crates/mint/0.5.9",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        186
+        185
       ]
     },
     {
@@ -3173,7 +3093,7 @@
       "source": "https://crates.io/crates/mio/1.2.6",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        187
+        186
       ]
     },
     {
@@ -3183,7 +3103,7 @@
       "source": "https://crates.io/crates/mlua/0.12.3",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        188
+        187
       ]
     },
     {
@@ -3193,7 +3113,7 @@
       "source": "https://crates.io/crates/mlua-sys/0.14.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        188
+        187
       ]
     },
     {
@@ -3203,7 +3123,7 @@
       "source": "https://crates.io/crates/moxcms/0.7.11",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        189
+        188
       ]
     },
     {
@@ -3213,7 +3133,7 @@
       "source": "https://crates.io/crates/naga/30.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -3223,7 +3143,7 @@
       "source": "https://crates.io/crates/naga-types/30.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -3233,7 +3153,7 @@
       "source": "https://crates.io/crates/nalgebra/0.35.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        191
+        190
       ]
     },
     {
@@ -3273,7 +3193,7 @@
       "source": "https://crates.io/crates/nix/0.31.4",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        192
+        191
       ]
     },
     {
@@ -3283,7 +3203,7 @@
       "source": "https://crates.io/crates/nix/0.32.0",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        192
+        191
       ]
     },
     {
@@ -3293,7 +3213,7 @@
       "source": "https://crates.io/crates/nohash/0.2.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        193
+        192
       ]
     },
     {
@@ -3303,7 +3223,7 @@
       "source": "https://crates.io/crates/nohash-hasher/0.2.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        193
+        192
       ]
     },
     {
@@ -3313,7 +3233,7 @@
       "source": "https://crates.io/crates/nom/7.1.3",
       "programs": "editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows",
       "texts": [
-        194
+        193
       ]
     },
     {
@@ -3323,7 +3243,7 @@
       "source": "https://crates.io/crates/nom/8.0.0",
       "programs": "editeur-linux",
       "texts": [
-        194
+        193
       ]
     },
     {
@@ -3333,7 +3253,7 @@
       "source": "https://crates.io/crates/nonmax/0.5.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        195
+        194
       ]
     },
     {
@@ -3343,7 +3263,7 @@
       "source": "https://crates.io/crates/notify/9.0.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        196
+        195
       ]
     },
     {
@@ -3353,7 +3273,7 @@
       "source": "https://crates.io/crates/notify-types/2.3.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        197
+        196
       ]
     },
     {
@@ -3363,7 +3283,7 @@
       "source": "https://crates.io/crates/num-bigint/0.4.8",
       "programs": "editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -3373,7 +3293,7 @@
       "source": "https://crates.io/crates/num-complex/0.4.6",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -3383,7 +3303,7 @@
       "source": "https://crates.io/crates/num-conv/0.2.2",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        198
+        197
       ]
     },
     {
@@ -3393,7 +3313,7 @@
       "source": "https://crates.io/crates/num-integer/0.1.47",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -3403,7 +3323,7 @@
       "source": "https://crates.io/crates/num-rational/0.4.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -3413,7 +3333,7 @@
       "source": "https://crates.io/crates/num-traits/0.2.19",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -3433,7 +3353,7 @@
       "source": "https://crates.io/crates/objc-sys/0.3.5",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3443,7 +3363,7 @@
       "source": "https://crates.io/crates/objc2/0.5.3",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3453,7 +3373,7 @@
       "source": "https://crates.io/crates/objc2/0.6.5",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3463,7 +3383,7 @@
       "source": "https://crates.io/crates/objc2-app-kit/0.2.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3473,7 +3393,7 @@
       "source": "https://crates.io/crates/objc2-app-kit/0.3.2",
       "programs": "editeur-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3483,7 +3403,7 @@
       "source": "https://crates.io/crates/objc2-audio-toolbox/0.3.2",
       "programs": "editeur-macos jeu-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3493,7 +3413,7 @@
       "source": "https://crates.io/crates/objc2-core-audio/0.3.2",
       "programs": "editeur-macos jeu-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3503,7 +3423,7 @@
       "source": "https://crates.io/crates/objc2-core-audio-types/0.3.2",
       "programs": "editeur-macos jeu-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3513,7 +3433,7 @@
       "source": "https://crates.io/crates/objc2-core-foundation/0.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3523,7 +3443,7 @@
       "source": "https://crates.io/crates/objc2-core-graphics/0.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3533,7 +3453,7 @@
       "source": "https://crates.io/crates/objc2-core-services/0.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3543,7 +3463,7 @@
       "source": "https://crates.io/crates/objc2-encode/4.1.0",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3553,7 +3473,7 @@
       "source": "https://crates.io/crates/objc2-foundation/0.2.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3563,7 +3483,7 @@
       "source": "https://crates.io/crates/objc2-foundation/0.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3573,7 +3493,7 @@
       "source": "https://crates.io/crates/objc2-io-kit/0.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3583,7 +3503,7 @@
       "source": "https://crates.io/crates/objc2-metal/0.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3593,7 +3513,7 @@
       "source": "https://crates.io/crates/objc2-quartz-core/0.3.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3603,7 +3523,7 @@
       "source": "https://crates.io/crates/objc2-system-configuration/0.3.2",
       "programs": "editeur-macos serveur-macos",
       "texts": [
-        66
+        65
       ]
     },
     {
@@ -3613,7 +3533,7 @@
       "source": "https://crates.io/crates/octets/0.3.7",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        199
+        198
       ]
     },
     {
@@ -3643,7 +3563,7 @@
       "source": "https://crates.io/crates/opaque-debug/0.3.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        200
+        199
       ]
     },
     {
@@ -3653,7 +3573,7 @@
       "source": "https://crates.io/crates/openssl-probe/0.2.2",
       "programs": "editeur-linux equipe serveur-linux",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -3663,7 +3583,7 @@
       "source": "https://crates.io/crates/openxr/0.22.0",
       "programs": "editeur-linux editeur-windows jeu-linux jeu-windows steam-linux steam-windows",
       "texts": [
-        201
+        200
       ]
     },
     {
@@ -3673,7 +3593,7 @@
       "source": "https://crates.io/crates/openxr-sys/0.14.0",
       "programs": "editeur-linux editeur-windows jeu-linux jeu-windows steam-linux steam-windows",
       "texts": [
-        201
+        200
       ]
     },
     {
@@ -3683,7 +3603,7 @@
       "source": "https://crates.io/crates/ordered-float/5.4.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        202
+        201
       ]
     },
     {
@@ -3703,7 +3623,7 @@
       "source": "https://crates.io/crates/os_pipe/1.2.4",
       "programs": "editeur-linux",
       "texts": [
-        203
+        202
       ]
     },
     {
@@ -3724,7 +3644,7 @@
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         29,
-        204
+        203
       ]
     },
     {
@@ -3734,7 +3654,7 @@
       "source": "https://crates.io/crates/parking_lot/0.12.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        174
+        173
       ]
     },
     {
@@ -3744,7 +3664,7 @@
       "source": "https://crates.io/crates/parking_lot_core/0.9.12",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        174
+        173
       ]
     },
     {
@@ -3754,7 +3674,7 @@
       "source": "https://crates.io/crates/parlance/0.1.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        205
+        204
       ]
     },
     {
@@ -3764,7 +3684,7 @@
       "source": "https://crates.io/crates/parley/0.13.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        205
+        204
       ]
     },
     {
@@ -3774,7 +3694,7 @@
       "source": "https://crates.io/crates/parley_data/0.13.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        205
+        204
       ]
     },
     {
@@ -3784,7 +3704,7 @@
       "source": "https://crates.io/crates/parley_emoji/0.13.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        206
+        205
       ]
     },
     {
@@ -3794,7 +3714,7 @@
       "source": "https://crates.io/crates/parley_engine/0.13.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        207
+        206
       ]
     },
     {
@@ -3804,7 +3724,7 @@
       "source": "https://crates.io/crates/parry2d/0.31.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        191
+        190
       ]
     },
     {
@@ -3814,7 +3734,7 @@
       "source": "https://crates.io/crates/parry3d-f64/0.31.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        191
+        190
       ]
     },
     {
@@ -3824,7 +3744,7 @@
       "source": "https://crates.io/crates/password-hash/0.5.0",
       "programs": "equipe",
       "texts": [
-        208
+        207
       ]
     },
     {
@@ -3834,7 +3754,7 @@
       "source": "https://crates.io/crates/pem/3.0.6",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        209
+        208
       ]
     },
     {
@@ -3844,7 +3764,7 @@
       "source": "https://crates.io/crates/pem/4.0.1",
       "programs": "equipe",
       "texts": [
-        209
+        208
       ]
     },
     {
@@ -3854,7 +3774,7 @@
       "source": "https://crates.io/crates/peniko/0.6.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        120
+        119
       ]
     },
     {
@@ -3864,7 +3784,7 @@
       "source": "https://crates.io/crates/percent-encoding/2.3.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        162
+        161
       ]
     },
     {
@@ -3874,7 +3794,7 @@
       "source": "https://crates.io/crates/petgraph/0.8.3",
       "programs": "editeur-linux",
       "texts": [
-        86
+        85
       ]
     },
     {
@@ -3884,7 +3804,7 @@
       "source": "https://crates.io/crates/phf/0.14.0",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        210
+        209
       ]
     },
     {
@@ -3894,7 +3814,7 @@
       "source": "https://crates.io/crates/phf_shared/0.14.0",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        210
+        209
       ]
     },
     {
@@ -3918,23 +3838,13 @@
       ]
     },
     {
-      "name": "piper",
-      "version": "0.2.5",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/piper/0.2.5",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
-      ]
-    },
-    {
       "name": "png",
       "version": "0.18.1",
       "licence": "MIT",
       "source": "https://crates.io/crates/png/0.18.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        211
+        210
       ]
     },
     {
@@ -3954,7 +3864,7 @@
       "source": "https://crates.io/crates/pollster/1.0.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        212
+        211
       ]
     },
     {
@@ -3964,7 +3874,7 @@
       "source": "https://crates.io/crates/poly1305/0.8.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        213
+        212
       ]
     },
     {
@@ -3974,7 +3884,7 @@
       "source": "https://crates.io/crates/polycool/0.4.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        120
+        119
       ]
     },
     {
@@ -3984,7 +3894,7 @@
       "source": "https://crates.io/crates/potential_utf/0.1.6",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -3994,7 +3904,7 @@
       "source": "https://crates.io/crates/powerfmt/0.2.1",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        214
+        213
       ]
     },
     {
@@ -4004,7 +3914,7 @@
       "source": "https://crates.io/crates/pp-rs/0.2.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        215
+        214
       ]
     },
     {
@@ -4014,7 +3924,7 @@
       "source": "https://crates.io/crates/ppv-lite86/0.2.21",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        216
+        215
       ]
     },
     {
@@ -4024,17 +3934,7 @@
       "source": "https://crates.io/crates/presser/0.3.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-windows serveur-linux serveur-windows steam-linux steam-windows",
       "texts": [
-        217
-      ]
-    },
-    {
-      "name": "proc-macro2",
-      "version": "1.0.107",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/proc-macro2/1.0.107",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
+        216
       ]
     },
     {
@@ -4044,7 +3944,7 @@
       "source": "https://crates.io/crates/profiling/1.0.18",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        218
+        217
       ]
     },
     {
@@ -4054,7 +3954,7 @@
       "source": "https://crates.io/crates/psd/0.3.5",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        219
+        218
       ]
     },
     {
@@ -4064,7 +3964,7 @@
       "source": "https://crates.io/crates/pxfm/0.1.30",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        189
+        188
       ]
     },
     {
@@ -4074,7 +3974,7 @@
       "source": "https://crates.io/crates/qrcodegen/1.8.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        220
+        219
       ]
     },
     {
@@ -4084,7 +3984,7 @@
       "source": "https://crates.io/crates/quick-error/2.0.1",
       "programs": "editeur-macos",
       "texts": [
-        221
+        220
       ]
     },
     {
@@ -4094,7 +3994,7 @@
       "source": "https://crates.io/crates/quinn/0.11.12",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        222
+        221
       ]
     },
     {
@@ -4104,7 +4004,7 @@
       "source": "https://crates.io/crates/quinn-proto/0.11.19",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        222
+        221
       ]
     },
     {
@@ -4114,17 +4014,7 @@
       "source": "https://crates.io/crates/quinn-udp/0.5.16",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        222
-      ]
-    },
-    {
-      "name": "quote",
-      "version": "1.0.47",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/quote/1.0.47",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
+        221
       ]
     },
     {
@@ -4134,8 +4024,8 @@
       "source": "https://crates.io/crates/rand/0.10.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        223,
-        224
+        222,
+        223
       ]
     },
     {
@@ -4145,8 +4035,8 @@
       "source": "https://crates.io/crates/rand/0.9.5",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        225,
-        224
+        224,
+        223
       ]
     },
     {
@@ -4156,8 +4046,8 @@
       "source": "https://crates.io/crates/rand_chacha/0.9.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        225,
-        224
+        224,
+        223
       ]
     },
     {
@@ -4167,8 +4057,8 @@
       "source": "https://crates.io/crates/rand_core/0.10.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        226,
-        227
+        225,
+        226
       ]
     },
     {
@@ -4178,8 +4068,8 @@
       "source": "https://crates.io/crates/rand_core/0.6.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        225,
-        224
+        224,
+        223
       ]
     },
     {
@@ -4189,8 +4079,8 @@
       "source": "https://crates.io/crates/rand_core/0.9.5",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        225,
-        224
+        224,
+        223
       ]
     },
     {
@@ -4200,8 +4090,8 @@
       "source": "https://crates.io/crates/rand_pcg/0.10.3",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        225,
-        228
+        224,
+        227
       ]
     },
     {
@@ -4211,7 +4101,7 @@
       "source": "https://crates.io/crates/range-alloc/0.1.5",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        229
+        228
       ]
     },
     {
@@ -4221,7 +4111,7 @@
       "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        191
+        190
       ]
     },
     {
@@ -4231,7 +4121,7 @@
       "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        191
+        190
       ]
     },
     {
@@ -4241,7 +4131,7 @@
       "source": "https://crates.io/crates/raw-window-handle/0.6.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        230
+        229
       ]
     },
     {
@@ -4261,7 +4151,7 @@
       "source": "https://crates.io/crates/rawpointer/0.2.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        86
+        85
       ]
     },
     {
@@ -4271,7 +4161,7 @@
       "source": "https://crates.io/crates/rayon/1.12.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        114
+        113
       ]
     },
     {
@@ -4281,7 +4171,7 @@
       "source": "https://crates.io/crates/rayon-core/1.13.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        114
+        113
       ]
     },
     {
@@ -4291,7 +4181,7 @@
       "source": "https://crates.io/crates/rcgen/0.13.2",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        231
+        230
       ]
     },
     {
@@ -4301,7 +4191,7 @@
       "source": "https://crates.io/crates/rcgen/0.14.12",
       "programs": "equipe",
       "texts": [
-        232
+        231
       ]
     },
     {
@@ -4311,7 +4201,7 @@
       "source": "https://crates.io/crates/read-fonts/0.46.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        125
+        124
       ]
     },
     {
@@ -4331,7 +4221,7 @@
       "source": "https://crates.io/crates/regex-lite/0.1.9",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        62
+        61
       ]
     },
     {
@@ -4341,7 +4231,7 @@
       "source": "https://crates.io/crates/renderdoc-sys/1.1.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-windows serveur-linux serveur-windows steam-linux steam-windows",
       "texts": [
-        233
+        232
       ]
     },
     {
@@ -4351,7 +4241,7 @@
       "source": "https://crates.io/crates/renet2/1.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        234
+        233
       ]
     },
     {
@@ -4361,7 +4251,7 @@
       "source": "https://crates.io/crates/renet2_netcode/1.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        234
+        233
       ]
     },
     {
@@ -4371,7 +4261,7 @@
       "source": "https://crates.io/crates/renetcode2/1.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        234
+        233
       ]
     },
     {
@@ -4381,11 +4271,11 @@
       "source": "https://crates.io/crates/ring/0.17.14",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
+        234,
         235,
         236,
         237,
-        238,
-        239
+        238
       ]
     },
     {
@@ -4395,7 +4285,7 @@
       "source": "https://crates.io/crates/rmcp/3.16.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        240
+        239
       ]
     },
     {
@@ -4405,7 +4295,7 @@
       "source": "https://crates.io/crates/robust/1.2.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        241
+        240
       ]
     },
     {
@@ -4415,7 +4305,7 @@
       "source": "https://crates.io/crates/rstar/0.13.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        242
+        241
       ]
     },
     {
@@ -4435,7 +4325,7 @@
       "source": "https://crates.io/crates/ruopus/0.2.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        243
+        242
       ]
     },
     {
@@ -4445,7 +4335,7 @@
       "source": "https://crates.io/crates/rustc-demangle/0.1.28",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -4485,7 +4375,7 @@
       "source": "https://crates.io/crates/rustix/0.38.44",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        244,
+        243,
         29
       ]
     },
@@ -4496,7 +4386,7 @@
       "source": "https://crates.io/crates/rustix/1.1.6",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        244,
+        243,
         29
       ]
     },
@@ -4507,7 +4397,7 @@
       "source": "https://crates.io/crates/rustls/0.23.49",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        159
+        158
       ]
     },
     {
@@ -4517,8 +4407,8 @@
       "source": "https://crates.io/crates/rustls-native-certs/0.8.5",
       "programs": "editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows",
       "texts": [
-        245,
-        159
+        244,
+        158
       ]
     },
     {
@@ -4528,8 +4418,8 @@
       "source": "https://crates.io/crates/rustls-pemfile/2.2.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        246,
-        159
+        245,
+        158
       ]
     },
     {
@@ -4539,7 +4429,7 @@
       "source": "https://crates.io/crates/rustls-pki-types/1.16.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        247
+        246
       ]
     },
     {
@@ -4549,7 +4439,7 @@
       "source": "https://crates.io/crates/rustls-platform-verifier/0.7.1",
       "programs": "equipe",
       "texts": [
-        248
+        247
       ]
     },
     {
@@ -4559,7 +4449,7 @@
       "source": "https://crates.io/crates/rustls-webpki/0.103.17",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        249
+        248
       ]
     },
     {
@@ -4579,8 +4469,8 @@
       "source": "https://crates.io/crates/same-file/1.0.6",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        71,
-        250
+        70,
+        249
       ]
     },
     {
@@ -4590,7 +4480,7 @@
       "source": "https://crates.io/crates/schannel/0.1.31",
       "programs": "editeur-windows serveur-windows",
       "texts": [
-        251
+        250
       ]
     },
     {
@@ -4600,7 +4490,7 @@
       "source": "https://crates.io/crates/schemars/1.2.3",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        252
+        251
       ]
     },
     {
@@ -4610,7 +4500,7 @@
       "source": "https://crates.io/crates/scoped-tls/1.0.1",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -4620,7 +4510,7 @@
       "source": "https://crates.io/crates/scopeguard/1.2.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        253
+        252
       ]
     },
     {
@@ -4630,7 +4520,7 @@
       "source": "https://crates.io/crates/sctk-adwaita/0.10.1",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        254
+        253
       ]
     },
     {
@@ -4640,7 +4530,7 @@
       "source": "https://crates.io/crates/security-framework/3.7.0",
       "programs": "editeur-macos serveur-macos",
       "texts": [
-        255
+        254
       ]
     },
     {
@@ -4650,7 +4540,7 @@
       "source": "https://crates.io/crates/security-framework-sys/2.17.0",
       "programs": "editeur-macos serveur-macos",
       "texts": [
-        255
+        254
       ]
     },
     {
@@ -4661,7 +4551,7 @@
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
         9,
-        256
+        255
       ]
     },
     {
@@ -4731,7 +4621,7 @@
       "source": "https://crates.io/crates/serde_spanned/1.1.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        257
+        256
       ]
     },
     {
@@ -4741,7 +4631,7 @@
       "source": "https://crates.io/crates/serde_urlencoded/0.7.1",
       "programs": "editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows",
       "texts": [
-        258
+        257
       ]
     },
     {
@@ -4751,7 +4641,7 @@
       "source": "https://crates.io/crates/sha1/0.10.7",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        259
+        258
       ]
     },
     {
@@ -4761,7 +4651,7 @@
       "source": "https://crates.io/crates/sha2/0.10.9",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        259
+        258
       ]
     },
     {
@@ -4771,7 +4661,7 @@
       "source": "https://crates.io/crates/sha2/0.11.3",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        182
+        181
       ]
     },
     {
@@ -4781,7 +4671,7 @@
       "source": "https://crates.io/crates/signal-hook-registry/1.4.9",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos serveur-linux serveur-macos steam-linux steam-macos",
       "texts": [
-        260
+        259
       ]
     },
     {
@@ -4791,7 +4681,7 @@
       "source": "https://crates.io/crates/signature/3.0.0",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        111
+        110
       ]
     },
     {
@@ -4801,7 +4691,7 @@
       "source": "https://crates.io/crates/simba/0.10.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        191
+        190
       ]
     },
     {
@@ -4811,7 +4701,7 @@
       "source": "https://crates.io/crates/simd-adler32/0.3.10",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        261
+        260
       ]
     },
     {
@@ -4841,7 +4731,7 @@
       "source": "https://crates.io/crates/siphasher/1.0.5",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        262,
+        261,
         29
       ]
     },
@@ -4852,7 +4742,7 @@
       "source": "https://crates.io/crates/skrifa/0.49.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        125
+        124
       ]
     },
     {
@@ -4862,7 +4752,7 @@
       "source": "https://crates.io/crates/slab/0.4.12",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        263
+        262
       ]
     },
     {
@@ -4872,7 +4762,7 @@
       "source": "https://crates.io/crates/slotmap/1.1.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        264
+        263
       ]
     },
     {
@@ -4882,7 +4772,7 @@
       "source": "https://crates.io/crates/smallvec/1.16.7",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        265
+        264
       ]
     },
     {
@@ -4892,7 +4782,7 @@
       "source": "https://crates.io/crates/smithay-client-toolkit/0.19.2",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        74
+        73
       ]
     },
     {
@@ -4902,7 +4792,7 @@
       "source": "https://crates.io/crates/smithay-client-toolkit/0.20.0",
       "programs": "editeur-linux",
       "texts": [
-        74
+        73
       ]
     },
     {
@@ -4912,7 +4802,7 @@
       "source": "https://crates.io/crates/smithay-clipboard/0.7.3",
       "programs": "editeur-linux",
       "texts": [
-        266
+        265
       ]
     },
     {
@@ -4932,7 +4822,7 @@
       "source": "https://crates.io/crates/socket2/0.5.10",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -4942,7 +4832,7 @@
       "source": "https://crates.io/crates/socket2/0.6.7",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -4952,7 +4842,7 @@
       "source": "https://crates.io/crates/softbuffer/0.4.8",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        267
+        266
       ]
     },
     {
@@ -4962,7 +4852,7 @@
       "source": "https://crates.io/crates/spade/2.15.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        268
+        267
       ]
     },
     {
@@ -4972,7 +4862,7 @@
       "source": "https://crates.io/crates/spin/0.12.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        269
+        268
       ]
     },
     {
@@ -4992,7 +4882,7 @@
       "source": "https://crates.io/crates/sqlx/0.9.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        270
+        269
       ]
     },
     {
@@ -5002,7 +4892,7 @@
       "source": "https://crates.io/crates/sqlx-core/0.9.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        270
+        269
       ]
     },
     {
@@ -5012,7 +4902,7 @@
       "source": "https://crates.io/crates/sqlx-postgres/0.9.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        270
+        269
       ]
     },
     {
@@ -5022,7 +4912,7 @@
       "source": "https://crates.io/crates/sse-stream/0.2.6",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        271
+        270
       ]
     },
     {
@@ -5032,7 +4922,7 @@
       "source": "https://crates.io/crates/stable_deref_trait/1.2.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        272
+        271
       ]
     },
     {
@@ -5042,7 +4932,7 @@
       "source": "https://crates.io/crates/static_assertions/1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        273
+        272
       ]
     },
     {
@@ -5052,7 +4942,7 @@
       "source": "https://crates.io/crates/steamworks/0.13.1",
       "programs": "steam-linux steam-macos steam-windows",
       "texts": [
-        274
+        273
       ]
     },
     {
@@ -5062,7 +4952,7 @@
       "source": "https://crates.io/crates/steamworks-sys/0.13.0",
       "programs": "steam-linux steam-macos steam-windows",
       "texts": [
-        274
+        273
       ]
     },
     {
@@ -5072,7 +4962,7 @@
       "source": "https://crates.io/crates/strict-num/0.1.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-linux serveur-linux steam-linux",
       "texts": [
-        275
+        274
       ]
     },
     {
@@ -5082,7 +4972,7 @@
       "source": "https://crates.io/crates/stringprep/0.1.5",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        276
+        275
       ]
     },
     {
@@ -5092,7 +4982,7 @@
       "source": "https://crates.io/crates/structured-zstd/0.5.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        277
+        276
       ]
     },
     {
@@ -5102,7 +4992,7 @@
       "source": "https://crates.io/crates/subtle/2.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        278
+        277
       ]
     },
     {
@@ -5112,7 +5002,7 @@
       "source": "https://crates.io/crates/symphonia/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5122,7 +5012,7 @@
       "source": "https://crates.io/crates/symphonia-codec-pcm/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5132,7 +5022,7 @@
       "source": "https://crates.io/crates/symphonia-codec-vorbis/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5142,7 +5032,7 @@
       "source": "https://crates.io/crates/symphonia-common/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5152,7 +5042,7 @@
       "source": "https://crates.io/crates/symphonia-core/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5162,7 +5052,7 @@
       "source": "https://crates.io/crates/symphonia-format-ogg/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5172,7 +5062,7 @@
       "source": "https://crates.io/crates/symphonia-format-riff/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5182,17 +5072,7 @@
       "source": "https://crates.io/crates/symphonia-metadata/0.6.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
-      ]
-    },
-    {
-      "name": "syn",
-      "version": "3.0.10",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/syn/3.0.10",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
+        278
       ]
     },
     {
@@ -5212,7 +5092,7 @@
       "source": "https://crates.io/crates/sys-locale/0.3.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        280
+        279
       ]
     },
     {
@@ -5222,7 +5102,7 @@
       "source": "https://crates.io/crates/taffy/0.17.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        281
+        280
       ]
     },
     {
@@ -5232,8 +5112,8 @@
       "source": "https://crates.io/crates/termcolor/1.4.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -5263,7 +5143,7 @@
       "source": "https://crates.io/crates/thread_local/1.1.10",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        174
+        173
       ]
     },
     {
@@ -5273,7 +5153,7 @@
       "source": "https://crates.io/crates/tiff/0.10.3",
       "programs": "editeur-macos",
       "texts": [
-        282
+        281
       ]
     },
     {
@@ -5283,7 +5163,7 @@
       "source": "https://crates.io/crates/time/0.3.55",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        283
+        282
       ]
     },
     {
@@ -5293,7 +5173,7 @@
       "source": "https://crates.io/crates/time-core/0.1.9",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        283
+        282
       ]
     },
     {
@@ -5303,7 +5183,7 @@
       "source": "https://crates.io/crates/tiny-skia/0.11.4",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-linux serveur-linux steam-linux",
       "texts": [
-        284
+        283
       ]
     },
     {
@@ -5313,7 +5193,7 @@
       "source": "https://crates.io/crates/tiny-skia-path/0.11.4",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-linux serveur-linux steam-linux",
       "texts": [
-        284
+        283
       ]
     },
     {
@@ -5323,7 +5203,7 @@
       "source": "https://crates.io/crates/tiny-xlib/0.2.5",
       "programs": "editeur-linux",
       "texts": [
-        285
+        284
       ]
     },
     {
@@ -5333,7 +5213,7 @@
       "source": "https://crates.io/crates/tinystr/0.8.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -5353,7 +5233,7 @@
       "source": "https://crates.io/crates/tokio/1.54.2",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        286
+        285
       ]
     },
     {
@@ -5363,7 +5243,7 @@
       "source": "https://crates.io/crates/tokio-rustls/0.26.6",
       "programs": "equipe",
       "texts": [
-        287
+        286
       ]
     },
     {
@@ -5373,7 +5253,7 @@
       "source": "https://crates.io/crates/tokio-stream/0.1.19",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        286
+        285
       ]
     },
     {
@@ -5383,7 +5263,7 @@
       "source": "https://crates.io/crates/tokio-tungstenite/0.26.2",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        288
+        287
       ]
     },
     {
@@ -5393,7 +5273,7 @@
       "source": "https://crates.io/crates/tokio-util/0.7.20",
       "programs": "editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows",
       "texts": [
-        286
+        285
       ]
     },
     {
@@ -5403,7 +5283,7 @@
       "source": "https://crates.io/crates/toml/1.2.3+spec-1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        257
+        256
       ]
     },
     {
@@ -5413,7 +5293,7 @@
       "source": "https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        257
+        256
       ]
     },
     {
@@ -5423,7 +5303,7 @@
       "source": "https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        257
+        256
       ]
     },
     {
@@ -5433,7 +5313,7 @@
       "source": "https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        257
+        256
       ]
     },
     {
@@ -5443,7 +5323,7 @@
       "source": "https://crates.io/crates/tower/0.5.3",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        289
+        288
       ]
     },
     {
@@ -5453,7 +5333,7 @@
       "source": "https://crates.io/crates/tower-layer/0.3.3",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        289
+        288
       ]
     },
     {
@@ -5463,7 +5343,7 @@
       "source": "https://crates.io/crates/tower-service/0.3.3",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        289
+        288
       ]
     },
     {
@@ -5473,7 +5353,7 @@
       "source": "https://crates.io/crates/tracing/0.1.45",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        290
+        289
       ]
     },
     {
@@ -5483,8 +5363,8 @@
       "source": "https://crates.io/crates/tracing-core/0.1.37",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        290,
-        269
+        289,
+        268
       ]
     },
     {
@@ -5494,7 +5374,7 @@
       "source": "https://crates.io/crates/tree_magic_mini/3.2.2",
       "programs": "editeur-linux",
       "texts": [
-        291
+        290
       ]
     },
     {
@@ -5504,7 +5384,7 @@
       "source": "https://crates.io/crates/triple_buffer/9.0.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        279
+        278
       ]
     },
     {
@@ -5514,7 +5394,7 @@
       "source": "https://crates.io/crates/try-lock/0.2.5",
       "programs": "equipe",
       "texts": [
-        292
+        291
       ]
     },
     {
@@ -5524,7 +5404,7 @@
       "source": "https://crates.io/crates/ttf-parser/0.25.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        293
+        292
       ]
     },
     {
@@ -5534,7 +5414,7 @@
       "source": "https://crates.io/crates/tungstenite/0.26.2",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        294
+        293
       ]
     },
     {
@@ -5544,7 +5424,7 @@
       "source": "https://crates.io/crates/type-map/0.5.1",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        295
+        294
       ]
     },
     {
@@ -5564,8 +5444,8 @@
       "source": "https://crates.io/crates/typenum/1.20.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        296,
-        297
+        295,
+        296
       ]
     },
     {
@@ -5575,8 +5455,8 @@
       "source": "https://crates.io/crates/unicode-bidi/0.3.18",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        298,
-        138
+        297,
+        137
       ]
     },
     {
@@ -5586,7 +5466,7 @@
       "source": "https://crates.io/crates/unicode-general-category/1.1.0",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        108
+        107
       ]
     },
     {
@@ -5597,7 +5477,7 @@
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         29,
-        299
+        298
       ]
     },
     {
@@ -5607,9 +5487,9 @@
       "source": "https://crates.io/crates/unicode-normalization/0.1.26",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        85,
-        138,
-        299
+        84,
+        137,
+        298
       ]
     },
     {
@@ -5619,9 +5499,9 @@
       "source": "https://crates.io/crates/unicode-properties/0.1.5",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        85,
-        138,
-        300
+        84,
+        137,
+        299
       ]
     },
     {
@@ -5631,8 +5511,8 @@
       "source": "https://crates.io/crates/unicode-segmentation/1.14.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        85,
-        138
+        84,
+        137
       ]
     },
     {
@@ -5642,8 +5522,8 @@
       "source": "https://crates.io/crates/unicode-width/0.2.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        85,
-        138
+        84,
+        137
       ]
     },
     {
@@ -5653,8 +5533,8 @@
       "source": "https://crates.io/crates/unicode-xid/0.2.6",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        85,
-        138
+        84,
+        137
       ]
     },
     {
@@ -5664,7 +5544,7 @@
       "source": "https://crates.io/crates/universal-hash/0.5.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        301
+        300
       ]
     },
     {
@@ -5674,7 +5554,7 @@
       "source": "https://crates.io/crates/untrusted/0.7.1",
       "programs": "equipe",
       "texts": [
-        302
+        301
       ]
     },
     {
@@ -5684,7 +5564,7 @@
       "source": "https://crates.io/crates/untrusted/0.9.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        302
+        301
       ]
     },
     {
@@ -5694,7 +5574,7 @@
       "source": "https://crates.io/crates/ureq/3.6.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        303
+        302
       ]
     },
     {
@@ -5704,7 +5584,7 @@
       "source": "https://crates.io/crates/ureq-proto/0.7.2",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        304
+        303
       ]
     },
     {
@@ -5714,7 +5594,7 @@
       "source": "https://crates.io/crates/url/2.5.9",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        162
+        161
       ]
     },
     {
@@ -5724,7 +5604,7 @@
       "source": "https://crates.io/crates/urlencoding/2.1.3",
       "programs": "demos editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows web",
       "texts": [
-        305
+        304
       ]
     },
     {
@@ -5754,8 +5634,8 @@
       "source": "https://crates.io/crates/utf8_iter/1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        306,
-        307
+        305,
+        306
       ]
     },
     {
@@ -5765,8 +5645,8 @@
       "source": "https://crates.io/crates/utf_types/1.0.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        308,
-        307
+        307,
+        306
       ]
     },
     {
@@ -5776,7 +5656,7 @@
       "source": "https://crates.io/crates/uuid/1.29.3",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        309
+        308
       ]
     },
     {
@@ -5786,7 +5666,7 @@
       "source": "https://crates.io/crates/vec_map/0.8.2",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        138
+        137
       ]
     },
     {
@@ -5796,7 +5676,7 @@
       "source": "https://crates.io/crates/vello_common/0.4.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        310
+        309
       ]
     },
     {
@@ -5806,7 +5686,7 @@
       "source": "https://crates.io/crates/vello_cpu/0.4.0",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        310
+        309
       ]
     },
     {
@@ -5816,8 +5696,8 @@
       "source": "https://crates.io/crates/walkdir/2.5.1",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        71,
-        72
+        70,
+        71
       ]
     },
     {
@@ -5827,7 +5707,7 @@
       "source": "https://crates.io/crates/want/0.3.2",
       "programs": "equipe",
       "texts": [
-        311
+        310
       ]
     },
     {
@@ -5847,7 +5727,7 @@
       "source": "https://crates.io/crates/wasm-bindgen/0.2.130",
       "programs": "demos page web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -5857,7 +5737,7 @@
       "source": "https://crates.io/crates/wasm-bindgen-futures/0.4.80",
       "programs": "demos page web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -5867,7 +5747,7 @@
       "source": "https://crates.io/crates/wasm-bindgen-shared/0.2.130",
       "programs": "demos page web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -5877,7 +5757,7 @@
       "source": "https://crates.io/crates/wayland-backend/0.3.17",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5887,7 +5767,7 @@
       "source": "https://crates.io/crates/wayland-client/0.31.15",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5897,7 +5777,7 @@
       "source": "https://crates.io/crates/wayland-csd-frame/0.3.0",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        75
+        74
       ]
     },
     {
@@ -5907,7 +5787,7 @@
       "source": "https://crates.io/crates/wayland-cursor/0.31.14",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5917,8 +5797,8 @@
       "source": "https://crates.io/crates/wayland-protocols/0.32.12",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        312,
-        313
+        311,
+        312
       ]
     },
     {
@@ -5928,7 +5808,7 @@
       "source": "https://crates.io/crates/wayland-protocols-experimental/20250721.0.1",
       "programs": "editeur-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5938,7 +5818,7 @@
       "source": "https://crates.io/crates/wayland-protocols-misc/0.3.12",
       "programs": "editeur-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5948,7 +5828,7 @@
       "source": "https://crates.io/crates/wayland-protocols-plasma/0.3.12",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5958,7 +5838,7 @@
       "source": "https://crates.io/crates/wayland-protocols-wlr/0.3.12",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5968,7 +5848,7 @@
       "source": "https://crates.io/crates/wayland-sys/0.31.11",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux serveur-linux steam-linux",
       "texts": [
-        312
+        311
       ]
     },
     {
@@ -5978,7 +5858,7 @@
       "source": "https://crates.io/crates/web-sys/0.3.107",
       "programs": "demos page web",
       "texts": [
-        76
+        75
       ]
     },
     {
@@ -5988,7 +5868,7 @@
       "source": "https://crates.io/crates/web-task/1.1.3",
       "programs": "demos page web",
       "texts": [
-        314
+        313
       ]
     },
     {
@@ -5998,7 +5878,7 @@
       "source": "https://crates.io/crates/web-time/1.1.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        315
+        314
       ]
     },
     {
@@ -6008,7 +5888,7 @@
       "source": "https://crates.io/crates/webbrowser/1.2.8",
       "programs": "editeur-linux editeur-macos editeur-windows",
       "texts": [
-        316
+        315
       ]
     },
     {
@@ -6018,7 +5898,7 @@
       "source": "https://crates.io/crates/webpki-roots/1.0.12",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        317
+        316
       ]
     },
     {
@@ -6028,7 +5908,7 @@
       "source": "https://crates.io/crates/weezl/0.1.12",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        318
+        317
       ]
     },
     {
@@ -6038,7 +5918,7 @@
       "source": "https://crates.io/crates/wgpu/30.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6048,7 +5928,7 @@
       "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6058,7 +5938,7 @@
       "source": "https://crates.io/crates/wgpu-core-deps-apple/30.0.2",
       "programs": "editeur-macos jeu-macos serveur-macos steam-macos",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6068,7 +5948,7 @@
       "source": "https://crates.io/crates/wgpu-core-deps-wasm/30.0.2",
       "programs": "demos page web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6078,7 +5958,7 @@
       "source": "https://crates.io/crates/wgpu-core-deps-windows-linux-android/30.0.2",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-windows serveur-linux serveur-windows steam-linux steam-windows",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6088,7 +5968,7 @@
       "source": "https://crates.io/crates/wgpu-hal/30.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6098,7 +5978,7 @@
       "source": "https://crates.io/crates/wgpu-naga-bridge/30.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6108,7 +5988,7 @@
       "source": "https://crates.io/crates/wgpu-types/30.0.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        190
+        189
       ]
     },
     {
@@ -6128,7 +6008,7 @@
       "source": "https://crates.io/crates/wide/1.8.0",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        319
+        318
       ]
     },
     {
@@ -6138,8 +6018,8 @@
       "source": "https://crates.io/crates/winapi-util/0.1.11",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        71,
-        250
+        70,
+        249
       ]
     },
     {
@@ -6149,7 +6029,7 @@
       "source": "https://crates.io/crates/windows/0.62.2",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6159,7 +6039,7 @@
       "source": "https://crates.io/crates/windows-collections/0.3.2",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6169,7 +6049,7 @@
       "source": "https://crates.io/crates/windows-core/0.62.2",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6179,7 +6059,7 @@
       "source": "https://crates.io/crates/windows-future/0.3.2",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6189,7 +6069,7 @@
       "source": "https://crates.io/crates/windows-link/0.101.0",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6199,7 +6079,7 @@
       "source": "https://crates.io/crates/windows-link/0.2.1",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6209,7 +6089,7 @@
       "source": "https://crates.io/crates/windows-link/0.2.1",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6219,7 +6099,7 @@
       "source": "https://crates.io/crates/windows-numerics/0.3.1",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6229,7 +6109,7 @@
       "source": "https://crates.io/crates/windows-result/0.4.1",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6239,7 +6119,7 @@
       "source": "https://crates.io/crates/windows-strings/0.5.1",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6249,7 +6129,7 @@
       "source": "https://crates.io/crates/windows-sys/0.101.0",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6259,7 +6139,7 @@
       "source": "https://crates.io/crates/windows-sys/0.52.0",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6269,7 +6149,7 @@
       "source": "https://crates.io/crates/windows-sys/0.61.2",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6279,7 +6159,7 @@
       "source": "https://crates.io/crates/windows-sys/0.61.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6289,7 +6169,7 @@
       "source": "https://crates.io/crates/windows-targets/0.52.6",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6299,7 +6179,7 @@
       "source": "https://crates.io/crates/windows-threading/0.2.1",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6309,7 +6189,7 @@
       "source": "https://crates.io/crates/windows_aarch64_msvc/0.52.6",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6319,7 +6199,7 @@
       "source": "https://crates.io/crates/windows_x86_64_msvc/0.52.6",
       "programs": "editeur-windows jeu-windows serveur-windows steam-windows",
       "texts": [
-        320
+        319
       ]
     },
     {
@@ -6329,7 +6209,7 @@
       "source": "https://crates.io/crates/winit/0.30.13",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        108
+        107
       ]
     },
     {
@@ -6349,7 +6229,7 @@
       "source": "https://crates.io/crates/wl-clipboard-rs/0.9.5",
       "programs": "editeur-linux",
       "texts": [
-        321
+        320
       ]
     },
     {
@@ -6359,7 +6239,7 @@
       "source": "https://crates.io/crates/writeable/0.6.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -6369,7 +6249,7 @@
       "source": "https://crates.io/crates/wtransport/0.6.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        322
+        321
       ]
     },
     {
@@ -6379,7 +6259,7 @@
       "source": "https://crates.io/crates/wtransport-proto/0.6.1",
       "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
       "texts": [
-        322
+        321
       ]
     },
     {
@@ -6399,7 +6279,7 @@
       "source": "https://crates.io/crates/x11rb/0.13.2",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        323
+        322
       ]
     },
     {
@@ -6409,7 +6289,7 @@
       "source": "https://crates.io/crates/x11rb-protocol/0.13.2",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        323
+        322
       ]
     },
     {
@@ -6429,7 +6309,7 @@
       "source": "https://crates.io/crates/xcursor/0.3.12",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        324
+        323
       ]
     },
     {
@@ -6439,7 +6319,7 @@
       "source": "https://crates.io/crates/xkbcommon-dl/0.4.2",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        325
+        324
       ]
     },
     {
@@ -6449,7 +6329,7 @@
       "source": "https://crates.io/crates/xkeysym/0.2.1",
       "programs": "editeur-linux jeu-linux serveur-linux steam-linux",
       "texts": [
-        326
+        325
       ]
     },
     {
@@ -6459,7 +6339,7 @@
       "source": "https://crates.io/crates/xxhash-rust/0.8.21",
       "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        81
+        80
       ]
     },
     {
@@ -6469,7 +6349,7 @@
       "source": "https://crates.io/crates/yasna/0.5.2",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        327
+        326
       ]
     },
     {
@@ -6479,7 +6359,7 @@
       "source": "https://crates.io/crates/yasna/0.6.0",
       "programs": "equipe",
       "texts": [
-        327
+        326
       ]
     },
     {
@@ -6489,47 +6369,27 @@
       "source": "https://crates.io/crates/yoke/0.8.4",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
       "name": "zbus",
-      "version": "5.19.0",
+      "version": "6.9.0",
       "licence": "MIT",
-      "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
+      "source": "https://crates.io/crates/zbus/6.9.0",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        328
+        327
       ]
     },
     {
-      "name": "zbus-lockstep",
-      "version": "0.5.2",
+      "name": "zbus_utils",
+      "version": "6.2.0",
       "licence": "MIT",
-      "source": "https://crates.io/crates/zbus-lockstep/0.5.2",
+      "source": "https://crates.io/crates/zbus_utils/6.2.0",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        29
-      ]
-    },
-    {
-      "name": "zbus_names",
-      "version": "4.3.5",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/zbus_names/4.3.5",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        328
-      ]
-    },
-    {
-      "name": "zbus_xml",
-      "version": "5.2.1",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/zbus_xml/5.2.1",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        328
+        327
       ]
     },
     {
@@ -6539,7 +6399,7 @@
       "source": "https://crates.io/crates/zcheapstr/1.4.0",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
-        329
+        328
       ]
     },
     {
@@ -6549,7 +6409,7 @@
       "source": "https://crates.io/crates/zerocopy/0.8.66",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        330
+        329
       ]
     },
     {
@@ -6559,7 +6419,7 @@
       "source": "https://crates.io/crates/zerofrom/0.1.8",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -6569,7 +6429,7 @@
       "source": "https://crates.io/crates/zeroize/1.9.2",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        331
+        330
       ]
     },
     {
@@ -6579,7 +6439,7 @@
       "source": "https://crates.io/crates/zerotrie/0.2.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -6589,7 +6449,7 @@
       "source": "https://crates.io/crates/zerovec/0.11.9",
       "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        161
+        160
       ]
     },
     {
@@ -6599,7 +6459,7 @@
       "source": "https://crates.io/crates/zip/9.10.0",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        269
+        268
       ]
     },
     {
@@ -6609,7 +6469,7 @@
       "source": "https://crates.io/crates/zlib-rs/0.6.10",
       "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
-        332
+        331
       ]
     },
     {
@@ -6623,13 +6483,33 @@
       ]
     },
     {
+      "name": "zocket",
+      "version": "0.2.2",
+      "licence": "MIT",
+      "source": "https://crates.io/crates/zocket/0.2.2",
+      "programs": "editeur-linux jeu-linux steam-linux",
+      "texts": [
+        332
+      ]
+    },
+    {
+      "name": "zruntime",
+      "version": "0.2.5",
+      "licence": "MIT",
+      "source": "https://crates.io/crates/zruntime/0.2.5",
+      "programs": "editeur-linux jeu-linux steam-linux",
+      "texts": [
+        333
+      ]
+    },
+    {
       "name": "zune-core",
       "version": "0.4.12",
       "licence": "MIT",
       "source": "https://crates.io/crates/zune-core/0.4.12",
       "programs": "editeur-macos",
       "texts": [
-        333
+        334
       ]
     },
     {
@@ -6639,7 +6519,7 @@
       "source": "https://crates.io/crates/zune-core/0.5.5",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        333
+        334
       ]
     },
     {
@@ -6649,7 +6529,7 @@
       "source": "https://crates.io/crates/zune-jpeg/0.4.21",
       "programs": "editeur-macos",
       "texts": [
-        333
+        334
       ]
     },
     {
@@ -6659,27 +6539,7 @@
       "source": "https://crates.io/crates/zune-jpeg/0.5.17",
       "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
-        333
-      ]
-    },
-    {
-      "name": "zvariant",
-      "version": "5.15.1",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/zvariant/5.15.1",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        328
-      ]
-    },
-    {
-      "name": "zvariant_utils",
-      "version": "4.2.0",
-      "licence": "MIT",
-      "source": "https://crates.io/crates/zvariant_utils/4.2.0",
-      "programs": "editeur-linux jeu-linux steam-linux",
-      "texts": [
-        29
+        334
       ]
     }
   ],
@@ -6731,7 +6591,6 @@
     "The MIT License (MIT)\n\nCopyright (c) 2020 Alpine Alpaca Games\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "Copyright (c) 2016 ASH\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2017 Pierre Chifflier\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
-    "The MIT License (MIT)\n\nCopyright (c) 2020 Yoshua Wuyts\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "MIT License\n\nCopyright (c) 2017\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
     "Copyright 2021 Andrew Minnich\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
     "===============================================================================\n\nCopyright (c) 2016 Alex Crichton\nCopyright (c) 2017 The Tokio Authors\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n\thttp://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n\n===============================================================================\n\nCopyright (c) 2016 Alex Crichton\nCopyright (c) 2017 The Tokio Authors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
@@ -7017,6 +6876,8 @@
     "Copyright 2023 The Fuchsia Authors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "Copyright (c) 2018-2026 The RustCrypto Project Developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
     "(C) 2024 Trifecta Tech Foundation\n\nThis software is provided 'as-is', without any express or implied\nwarranty. In no event will the authors be held liable for any damages\narising from the use of this software.\n\nPermission is granted to anyone to use this software for any purpose,\nincluding commercial applications, and to alter it and redistribute it\nfreely, subject to the following restrictions:\n\n1. The origin of this software must not be misrepresented; you must not\n   claim that you wrote the original software. If you use this software\n   in a product, an acknowledgment in the product documentation would be\n   appreciated but is not required.\n\n2. Altered source versions must be plainly marked as such, and must not be\n   misrepresented as being the original software.\n\n3. This notice may not be removed or altered from any source distribution.",
+    "Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
+    "Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n\nThe broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its\nbenchmark (`benches/broadcast.rs`) come from the async-broadcast crate\n(https://github.com/smol-rs/async-broadcast), under the license above and this notice:\n\nCopyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan",
     "MIT License\n\nCopyright (c) zune-image developers\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
   ]
 }
