@@ -2,7 +2,7 @@
 //! pays de roche de 4 km. Chaque pays naît d'une phrase, par MCP, puis se dessine sans fenêtre.
 //!
 //! ```text
-//! cargo run --release -p client --example banc_pays -- DOSSIER [riviere|roches] [LARGEURxHAUTEUR] [images]
+//! cargo run --release -p client --example banc_pays -- DOSSIER [riviere|roches|detail] [LARGEURxHAUTEUR] [images]
 //! ```
 //!
 //! Pour la rivière, le même point de vue est dessiné avec puis sans son eau calculée : la
@@ -36,6 +36,7 @@ struct Bench {
     root: PathBuf,
     size: (u32, u32),
     frames: u32,
+    post: PostSettings,
 }
 
 impl Bench {
@@ -59,6 +60,7 @@ impl Bench {
             root: root.to_owned(),
             size,
             frames,
+            post: PostSettings::preset(Quality::High),
         })
     }
 
@@ -117,7 +119,7 @@ impl Bench {
         }
         let mut renderer = OffscreenRenderer::new(self.size.0, self.size.1)?;
         let mut models = SceneModels::new(self.root.clone());
-        let post = PostSettings::preset(Quality::High);
+        let post = self.post.clone();
         let (mut gpu, mut cpu) = (0.0, 0.0);
         let mut passes: Vec<(String, f64)> = Vec::new();
         for frame in 0..WARMUP + self.frames {
@@ -256,6 +258,70 @@ fn rocks(mut b: Bench) -> Result<()> {
     Ok(())
 }
 
+/// D'où vient le prix de près : la même vue, une technique coupée à la fois, puis un quart des
+/// pixels (ce qui ne baisse pas vient des triangles), puis un mur plat à la même distance.
+fn detail(mut b: Bench) -> Result<()> {
+    for said in [
+        "une vallée de montagne avec une falaise en strates",
+        "un canyon de grès dans le désert",
+    ] {
+        let made = b.call(
+            "rock_create",
+            json!({ "description": said, "size": 4000, "confirm": true }),
+        )?;
+        println!("\n« {said} »");
+        let view = made["suggested_screenshots"][0].clone();
+        let high = b.post.clone();
+        b.draw("tel quel", &view, false)?;
+        for (name, cut) in [
+            (
+                "sans rebonds tracés",
+                (|p| p.ray_tracing.bounce_light = false) as fn(&mut PostSettings),
+            ),
+            ("sans reflets tracés", |p| {
+                p.ray_tracing.reflections = false
+            }),
+            ("sans ombres tracées", |p| p.ray_tracing.shadows = false),
+            ("sans aucun rayon", |p| p.ray_tracing.enabled = false),
+            ("sans ombres de contact", |p| {
+                p.contact_shadows.enabled = false;
+            }),
+            ("sans passe de profondeur", |p| {
+                p.culling.depth_first = false;
+            }),
+            ("triangles plus gros", |p| p.culling.lod_error_px = 4.0),
+        ] {
+            cut(&mut b.post);
+            b.draw(name, &view, false)?;
+            b.post = high.clone();
+        }
+        let size = b.size;
+        b.size = (size.0 / 2, size.1 / 2);
+        b.draw("un quart des pixels", &view, false)?;
+        b.size = size;
+        let world = &mut b.engine.world;
+        let pieces: Vec<Entity> = (world.query_filtered::<Entity, With<Model3d>>())
+            .iter(world)
+            .collect();
+        for entity in pieces {
+            world.despawn(entity);
+        }
+        let point = |key: &str| -> Result<Vec3> { Ok(serde_json::from_value(view[key].clone())?) };
+        let (eye, target) = (point("eye")?, point("look_at")?);
+        let away = target - eye;
+        let wall = Transform3d {
+            translation: target,
+            rotation: Vec3::new(0.0, away.x.atan2(away.z).to_degrees(), 0.0),
+            scale: Vec3::new(400.0, 400.0, 0.1),
+            ..Transform3d::default()
+        };
+        let wall = world.spawn((wall, Model3d::new(CUBE))).id();
+        b.draw("mur plat à la place", &view, false)?;
+        b.engine.world.despawn(wall);
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let out = PathBuf::from(args.next().context("dossier attendu")?);
@@ -264,6 +330,9 @@ fn main() -> Result<()> {
     let (w, h) = size.split_once('x').context("LARGEURxHAUTEUR attendu")?;
     let size = (w.parse()?, h.parse()?);
     let frames = args.next().map_or(Ok(240), |n| n.parse())?;
+    if what == "detail" {
+        return detail(Bench::new(&out.join("roches"), size, frames)?);
+    }
     if what != "roches" {
         river(Bench::new(&out.join("riviere"), size, frames)?)?;
     }
