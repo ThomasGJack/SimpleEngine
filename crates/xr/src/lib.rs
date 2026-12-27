@@ -31,7 +31,8 @@ pub use device::{
     PRESS_THRESHOLD, SimulatedHeadset, TrackedEye, XrDevice, XrFrame, apply_to_input,
 };
 pub use grab::{
-    CARRY_OFFSET, GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position, nearest_within,
+    ByHand, CARRY_OFFSET, GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position,
+    may_fit_hand, nearest_within,
 };
 pub use pose::{
     DEFAULT_IPD, Eye, EyeFov, EyeView, Viewport, XrPose, eye_view, eye_views, side_by_side,

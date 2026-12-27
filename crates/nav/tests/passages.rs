@@ -7,12 +7,13 @@ use std::sync::Arc;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
-use se_ecs::Transform3d;
+use se_ecs::{Gesture, GestureKind, Transform3d};
 use se_nav::{
     CrowdSettings, FlatGround, LinkMask, NavAbilities, NavAgent, NavConfig, NavDoor,
     NavGroundSource, NavLink, NavLinkKind, NavObstacle, NavState, NavSurface, NavWorld,
     ObstacleShape, build_nav_world, install_nav,
 };
+use se_physics::{Climbable, Collider3d, ColliderShape3d};
 
 fn config() -> NavConfig {
     NavConfig {
@@ -117,6 +118,97 @@ fn ladder_up_and_down_a_platform() {
             ladders: false,
             ..NavAbilities::default()
         };
+    }
+    e.run_ticks(3);
+    assert_eq!(read(&mut e).1.state, NavState::Unreachable);
+}
+
+/// Fait marcher l'agent jusqu'au but ; renvoie les gestes montrés et le trajet.
+fn acted(e: &mut Engine) -> (Vec<GestureKind>, Vec<Vec3>) {
+    let (mut kinds, mut track) = (Vec::new(), Vec::new());
+    for _ in 0..1600 {
+        e.tick();
+        let (p, a) = read(e);
+        track.push(p);
+        let mut q = e.world.query::<&Gesture>();
+        if let Some(g) = q.iter(&e.world).next()
+            && !kinds.contains(&g.kind)
+        {
+            kinds.push(g.kind);
+        }
+        if a.arrivals > 0 {
+            assert_eq!(e.world.query::<&Gesture>().iter(&e.world).count(), 0);
+            return (kinds, track);
+        }
+    }
+    panic!("jamais arrivé : {:?}", read(e));
+}
+
+#[test]
+fn a_climbable_fence_is_crossed_and_a_plain_wall_is_not() {
+    for climbable in [true, false] {
+        let mut e = engine();
+        // Une clôture qui coupe tout le terrain.
+        let fence = e
+            .world
+            .spawn((
+                EntityId(10),
+                Transform3d::from_xyz(0.0, 1.0, 0.0),
+                Collider3d::new(ColliderShape3d::Box {
+                    half_extents: Vec3::new(0.05, 1.0, 10.0),
+                }),
+            ))
+            .id();
+        if climbable {
+            e.world.entity_mut(fence).insert(Climbable::default());
+        }
+        build_nav_world(&mut e.world, config(), CrowdSettings::default()).unwrap();
+        walker(&mut e, Vec3::new(-3.0, 0.0, 0.5), Vec3::new(3.0, 0.0, 0.5));
+        if !climbable {
+            e.run_ticks(3);
+            assert_eq!(read(&mut e).1.state, NavState::Unreachable);
+            continue;
+        }
+        let (kinds, track) = acted(&mut e);
+        assert_eq!(kinds, [GestureKind::ClimbWall]);
+        // Il passe par-dessus, jamais au travers.
+        assert!(track.iter().all(|p| p.x.abs() > 0.4 || p.y > 1.95));
+        assert!(track.last().unwrap().y < 0.05);
+    }
+}
+
+#[test]
+fn a_river_is_swum_only_by_who_can_swim() {
+    let mut e = engine();
+    e.world
+        .insert_resource(NavGroundSource(Arc::new(FlatGround {
+            height: 0.0,
+            blocked: vec![[-3.0, -10.0, 3.0, 10.0]],
+        })));
+    e.world.spawn((
+        EntityId(11),
+        Transform3d::from_xyz(-3.4, 0.0, 0.0),
+        NavLink {
+            kind: NavLinkKind::Swim,
+            to: Vec3::new(6.8, 0.0, 0.0),
+            speed: 1.0,
+            ..NavLink::default()
+        },
+    ));
+    build_nav_world(&mut e.world, config(), CrowdSettings::default()).unwrap();
+    let far = Vec3::new(6.0, 0.0, 0.0);
+    walker(&mut e, Vec3::new(-6.0, 0.0, 0.0), far);
+    let (kinds, track) = acted(&mut e);
+    assert_eq!(kinds, [GestureKind::Crawl]);
+    // Au milieu, les pieds sont sous la berge ; rien ne saute d'un tick à l'autre.
+    let deepest = track.iter().map(|p| p.y).fold(0.0, f32::min);
+    assert!((-1.7..-1.5).contains(&deepest), "{deepest}");
+    assert!(track.windows(2).all(|w| w[0].distance(w[1]) < 0.2));
+    let mut q = e.world.query::<(&mut NavAgent, &mut Transform3d)>();
+    for (mut a, mut t) in q.iter_mut(&mut e.world) {
+        t.translation = Vec3::new(-6.0, 0.0, 0.0);
+        a.destination = Some(far);
+        a.abilities.swims = false;
     }
     e.run_ticks(3);
     assert_eq!(read(&mut e).1.state, NavState::Unreachable);

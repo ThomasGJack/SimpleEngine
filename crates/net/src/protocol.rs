@@ -98,8 +98,11 @@ pub struct AccountProof {
 /// 39 = phase 200 : visages (composants `Expression` et `LipSync`) ;
 /// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`) ;
 /// 41 = phase 177 : pose des créatures qui marchent (composant `CreaturePose`) ;
-/// 42 = phase 199 : allures des animaux et nuées (composants `BeastGait` et `Flock`).
-pub const PROTOCOL_VERSION: u32 = 42;
+/// 42 = phase 199 : allures des animaux et nuées (composants `BeastGait` et `Flock`) ;
+/// 43 = phase 201 : mains qui saisissent (composant `Grasp`, prises dans `Reach`) ;
+/// 44 = phase 202 : grimper, nager, porter (composants `Gesture` et `Climbable` ; charge, élan et
+/// paroi tenue dans l'état de marche).
+pub const PROTOCOL_VERSION: u32 = 44;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

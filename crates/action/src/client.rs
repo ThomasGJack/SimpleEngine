@@ -18,7 +18,7 @@ use se_gameplay::{Inventory, ItemStack};
 use se_nav::NavDoor;
 use se_net::{BodyPart, CombatEvent, NetClient, NetId};
 use se_physics::{CollisionLayer, CollisionMask, Physics3d, QueryFilter3d, RayQuery3d};
-use se_xr::{Held, HoldSlot, carry_position};
+use se_xr::{Held, HoldSlot, carry_position, may_fit_hand};
 use serde::Serialize;
 
 use crate::components::{Pickup, TargetKind, chest_of, nearest_target};
@@ -34,6 +34,8 @@ const FLASH_SECONDS: f32 = 0.08;
 const MARK_SECONDS: f32 = 0.35;
 /// Vitesse (1/s) à laquelle un objet lâché rejoint sa position au serveur.
 const SETTLE_RATE: f32 = 12.0;
+/// Temps laissé à la main pour prendre l'objet (s) ; ensuite il est porté devant soi.
+const HAND_SECONDS: f32 = 4.0;
 /// Ticks laissés à `Held` pour arriver après l'accord du serveur : une comparaison des
 /// composants (4 ticks), le regroupement des envois (4) et le trajet.
 const HELD_TICKS: f64 = 12.0;
@@ -71,6 +73,8 @@ struct Carry {
     dropped: Option<Vec3>,
     /// Le serveur l'a montré dans nos bras.
     shown: bool,
+    /// Temps depuis le geste (s).
+    age: f32,
 }
 
 /// Où en est un tir.
@@ -156,6 +160,8 @@ pub struct ActionClient {
     outcomes: VecDeque<Outcome>,
     /// Fins de gestes pas encore relevées par [`Self::drain_refusals`].
     fresh: usize,
+    /// Le modèle du joueur a des mains : ce qu'il porte suit sa main, décidée par le serveur.
+    pub hands: bool,
 }
 
 impl ActionClient {
@@ -334,6 +340,7 @@ impl ActionClient {
                     accepted: None,
                     dropped: None,
                     shown: false,
+                    age: 0.0,
                 });
             }
             (Action::Drop {}, _) => {
@@ -348,6 +355,7 @@ impl ActionClient {
                         accepted: None,
                         dropped: Some(at),
                         shown: false,
+                        age: 0.0,
                     });
                 }
             }
@@ -611,6 +619,7 @@ impl ActionClient {
                 accepted: Some(0),
                 dropped: None,
                 shown: true,
+                age: 0.0,
             });
         }
         let Some(carry) = self.carry.as_mut() else {
@@ -640,6 +649,13 @@ impl ActionClient {
             self.carry = None;
             return;
         };
+        carry.age += dt;
+        let by_hand = self.hands && may_fit_hand(world.get::<Model3d>(object), t.scale);
+        if by_hand && carry.dropped.is_some() {
+            // La main s'ouvre et l'objet tombe : le serveur le montre.
+            self.carry = None;
+            return;
+        }
         if let Some(at) = carry.dropped {
             if settled {
                 // Le serveur montre l'objet là où il l'a lâché : on le rejoint sans saut.
@@ -664,6 +680,9 @@ impl ActionClient {
             if settled && !mine && (carry.shown || late) {
                 // Donné, volé ou lâché par le serveur.
                 self.carry = None;
+                return;
+            }
+            if by_hand && (carry.age < HAND_SECONDS || se_ecs::parent_of(world, object).is_some()) {
                 return;
             }
             let Some(base) = world.get::<Transform3d>(avatar) else {
