@@ -1508,6 +1508,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
+- **État :** codée et testée en conteneur (vols de la NASA, profils, KVLCC2, avion d'école, voilier jaugé, bateaux dans la houle de la phase 196) ; reste la mesure de coût sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** un avion décroche à la vitesse de la formule et un bateau s'enfonce comme Archimède le prévoit (phases 168 et 169). Il manque la preuve sur des engins réels, en mouvement.
 - **Référence :**
   - avions : [45 cas de vérification de la NASA](https://nescacademy.nasa.gov/flightsim/2015), 19 dans l'air et 26 en orbite, avec modèles et trajectoires à télécharger (boule, F-16, fusée à deux étages) ; conditions d'usage non indiquées sur la page, à vérifier ;

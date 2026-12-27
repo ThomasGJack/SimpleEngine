@@ -11,9 +11,10 @@ use serde_json::Value;
 
 use super::land::{Towed, read_trailers};
 use super::part::{Part, PartKind};
-use crate::flight::{Air, Balloon as HotAir, Parachute, Rotor as Blades};
+use crate::flight::{Air, Airframe, Balloon as HotAir, Parachute, Rotor as Blades, Section};
 use crate::land::tracks::Track;
 use crate::machine::hull::{HullForm, MAX_CELLS};
+use crate::machine::ship::{Ship, Tank};
 use crate::machine::{
     BLADE_TIP_SPEED, Balloon, Built, Canopy, Core, Element, Fitted, Hull, Machine, Propeller,
     Rotor, Sail, Thruster, WATER_DENSITY, Wheel, Wing, disc_thrust,
@@ -270,7 +271,7 @@ impl Design {
         let mut next = self.clone();
         for p in &mut next.parts {
             p.position = p.position.map(|v| v * length);
-            p.size = p.size.map(|v| (v * length).clamp(0.001, 200.0));
+            p.size = p.size.map(|v| (v * length).clamp(0.001, 500.0));
             // Une masse calculée suit déjà le cube des longueurs.
             p.mass = p.mass.map(|m| m * mass);
             for (name, factor) in [
@@ -283,6 +284,10 @@ impl Design {
                 let Some(s) = p.kind.settings().iter().find(|s| s.name == name) else {
                     continue;
                 };
+                // Le `travel` d'une aile est un angle : une maquette braque comme l'original.
+                if name == "travel" && p.kind == PartKind::Wing {
+                    continue;
+                }
                 let value = (p.get(name) * factor).clamp(s.range.0, s.range.1);
                 p.settings.insert(name.to_owned(), value);
             }
@@ -386,7 +391,7 @@ impl Design {
         let core = if is_car(self.family, &pieces) {
             Core::Car(Box::new(car(self, &pieces, &masses, low, high)?))
         } else {
-            Core::Machine(machine(self, &pieces, &masses, &mut warnings)?)
+            Core::Machine(Box::new(machine(self, &pieces, &masses, &mut warnings)?))
         };
         let land = super::land::assemble(self, &core, &pieces, &mut land_warnings)?;
         warnings.extend(land_warnings);
@@ -828,6 +833,7 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
         }
     };
     let mut elements = Vec::new();
+    let measured = of(pieces, PartKind::Body).any(|p| p.part.get("tunnel") > 0.0);
     let mut spin = 1.0;
     let mut cells = 0;
     for (index, p) in pieces.iter().enumerate() {
@@ -835,6 +841,12 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
         let q = p.quat();
         let at = p.at - cg;
         let element = match p.part.kind {
+            PartKind::Body if p.part.get("tunnel") > 0.0 => Element::Airframe {
+                tables: Airframe::numbered(p.part.get("tunnel"))?,
+                engine: false,
+            },
+            // Déjà comptées dans les mesures de l'avion entier.
+            PartKind::Wing if measured => continue,
             PartKind::Body | PartKind::Chassis => {
                 let (front, side) = if p.part.kind == PartKind::Body {
                     (p.part.get("drag"), p.part.get("drag_side"))
@@ -865,6 +877,8 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                     control: p.part.get("control"),
                     flap: p.part.get("flap"),
                     stall: p.part.get("stall").to_radians(),
+                    section: Section::of_code(p.part.get("profile")),
+                    travel: p.part.get("travel").to_radians(),
                     // Quatre bandes où le roulis et les volets comptent, deux ailleurs, une seule
                     // pour un safran ou une barre de plongée.
                     strips: match design.family {
@@ -1086,8 +1100,13 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
         endurance,
         elements,
         hydro: None,
+        ship: None,
     };
     machine.hydro = machine.hydrostatics();
+    if design.family == VehicleKind::Boat {
+        let tank = of(pieces, PartKind::Hull).find_map(|p| Tank::numbered(p.part.get("tank")));
+        machine.ship = Ship::of(&machine, tank);
+    }
     Ok(machine)
 }
 

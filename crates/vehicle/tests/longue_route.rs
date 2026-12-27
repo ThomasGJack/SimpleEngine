@@ -18,7 +18,7 @@ use se_vehicle::{
 };
 
 /// Ceux qui demandent de l'eau, puis ceux qui demandent des rails : essayés à part.
-const BOATS: [&str; 3] = ["bateau", "voilier", "sous-marin"];
+const BOATS: [&str; 5] = ["bateau", "voilier", "sous-marin", "cargo", "petrolier"];
 const TRAINS: [&str; 2] = ["train", "train-marchandises"];
 /// Sans moteur ni altitude, ceux-là restent posés.
 const STILL: [&str; 2] = ["planeur", "parachute"];
@@ -62,12 +62,12 @@ fn every_vehicle_drives_for_hours() {
 fn every_boat_sails_for_hours() {
     let types = BOATS.map(built);
     let lakes = (0..types.len()).fold(SimpleGround::flat(), |ground, i| {
-        let (at, half) = (home(i), Vec2::splat(500.0));
+        let (at, half) = (home(i), Vec2::splat(1400.0));
         ground.with_lake(Lake {
             min: at - half,
             max: at + half,
             level: 0.0,
-            depth: 20.0,
+            depth: 40.0,
         })
     });
     drive(&types, lakes, |world| {
@@ -150,7 +150,7 @@ fn drive(types: &[VehicleType], ground: SimpleGround, prepare: impl FnOnce(&mut 
         if talk {
             println!("== {part} {:?}", begin.elapsed());
         }
-        for ((name, e), (low, high)) in all.iter().zip(&seen) {
+        for (i, ((name, e), (low, high))) in all.iter().zip(&seen).enumerate() {
             let s = engine.world.get::<VehicleState>(*e).unwrap();
             let text = serde_json::to_string(s).unwrap();
             let moved = (*high - *low).length();
@@ -166,7 +166,9 @@ fn drive(types: &[VehicleType], ground: SimpleGround, prepare: impl FnOnce(&mut 
             if text.contains("null") {
                 problems.push(format!("{name} (partie {part}) : {text}"));
             }
-            if moved < 5.0 {
+            // Un pétrolier de 300 000 tonnes met plusieurs minutes à prendre son erre.
+            let heavy = types[i].params.mass() > 1.0e6;
+            if moved < if heavy { 0.5 } else { 5.0 } {
                 problems.push(format!("{name} (partie {part}) : immobile"));
             }
         }

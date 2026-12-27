@@ -7,6 +7,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use super::hull::{HullForm, LANES, Lane, MAX_CELLS, Panels, Swell, Wet, cut};
 use super::sim::{Loads, Motion, SUBSTEP};
+use super::wave::WaveDrag;
 use super::{Element, Flow, Machine, WATER_DENSITY};
 use crate::physics::GRAVITY;
 use crate::state::MachineState;
@@ -70,17 +71,6 @@ pub fn friction(speed: f32, length: f32) -> f32 {
     0.075 / (reynolds.log10() - 2.0).powi(2)
 }
 
-/// Résistance de vagues, en multiple de la traînée de forme. Une coque lourde bute sur sa
-/// propre vague quand celle-ci atteint sa longueur (nombre de Froude 0,4 à 0,5) ; plus loin,
-/// elle déjauge. `volume` : volume immergé (m³).
-#[must_use]
-pub fn wave_factor(speed: f32, length: f32, volume: f32) -> f32 {
-    let froude = speed / (GRAVITY * length).sqrt();
-    // Rapport volume / longueur : 1 pour un aviron ou un croiseur, 5 pour un canot chargé.
-    let heavy = (0.5 * volume / (0.1 * length).powi(3)).clamp(0.2, 4.0);
-    1.0 + heavy * (-((froude - 0.5) / 0.15).powi(2)).exp()
-}
-
 /// Pente de portance d'une carène plate qui glisse sur l'eau (par radian), d'après les essais de
 /// Savitsky pour une surface mouillée deux fois plus longue que large.
 const PLANING_SLOPE: f32 = 0.6;
@@ -99,6 +89,12 @@ pub fn planing(speed: f32, length: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Part des vagues qu'une coque rapide fait encore : elles croissent comme le carré de l'eau
+/// qu'elle déplace, et la vitesse en porte une partie.
+fn afloat(speed: f32, length: f32) -> f32 {
+    (1.0 - planing(speed, length)).powi(2)
+}
+
 /// Flottaison d'un véhicule en eau calme.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hydro {
@@ -114,6 +110,8 @@ pub struct Hydro {
     pub freeboard: f32,
     /// Carène à mesure que la vitesse porte la coque : de rien à tout son poids.
     pub rising: Box<[Wet; RISES]>,
+    /// Résistance de vagues.
+    pub waves: WaveDrag,
 }
 
 /// Étapes de [`Hydro::rising`].
@@ -157,9 +155,10 @@ impl Hydro {
     /// Résistance de l'eau (N) à la vitesse `speed`, coque de longueur `length`.
     pub(super) fn drag(&self, speed: f32, (length, form): (f32, f32), mass: f32) -> f32 {
         let (wet, lift) = self.at_speed(speed, length, mass * GRAVITY);
-        let front = wet.shadow.z * form * wave_factor(speed, length, mass / WATER_DENSITY);
+        let front = wet.shadow.z * form;
         let skin = wet.area * friction(speed, length);
-        0.5 * WATER_DENSITY * (front + skin) * speed * speed + lift * PLANING_TRIM
+        let waves = self.waves.area(speed) * afloat(speed, length);
+        0.5 * WATER_DENSITY * (front + skin + waves) * speed * speed + lift * PLANING_TRIM
     }
 }
 
@@ -271,6 +270,7 @@ impl Machine {
             metacentre: wet.inertia / wet.volume + wet.centre.y,
             freeboard: rail - level,
             rising: Box::new(rising),
+            waves: self.wave_drag(level),
         })
     }
 
@@ -448,7 +448,8 @@ impl Machine {
         &self,
         h: &Hull,
         at: Vec3,
-        body: &Motion,
+        // `share` : part de l'effort latéral que les lois de navire calculent déjà.
+        (body, share): (&Motion, f32),
         flow: &Flow,
         out: &mut Loads,
         slow: &mut Loads,
@@ -478,9 +479,7 @@ impl Machine {
         let deep = (calm - middle.y - 0.5 * size.y).max(0.0);
         // Sous la surface, plus de vagues : ni résistance, ni amortissement.
         let near = (-2.0 * deep / size.y.max(0.1)).exp();
-        let waves =
-            1.0 + near * (wave_factor(speed, size.z, self.mass / WATER_DENSITY).max(1.0) - 1.0);
-        let front = 0.5 * h.drag * waves;
+        let front = 0.5 * h.drag;
         let side = 0.5 * h.drag_side;
         let skin = friction(speed, size.z);
         let plan = (size.x * size.z * 0.8).max(1e-3);
@@ -491,10 +490,11 @@ impl Machine {
         // Rien ne porte en marche arrière.
         let plane = near * planing(-local.z, size.z) * PLANING_SLOPE;
         let skid = near * planing(local.x.abs(), size.x) * PLANING_SLOPE;
+        let left = 1.0 - share;
         let stream = Stream {
             at,
-            local: still(local),
-            spin: still(body.spin),
+            local: still(local * Vec3::new(left, 1.0, 1.0)),
+            spin: still(body.spin * Vec3::new(1.0, left, 1.0)),
             up,
             side,
             front,
@@ -506,7 +506,17 @@ impl Machine {
         for panels in &form.panels {
             stream.push(panels, &depth, !sunk, out, slow);
         }
-        if plane > 0.0 && depth.iter().any(|d| *d > 0.0) {
+        let wet = depth.iter().any(|d| *d > 0.0);
+        if let Some(hydro) = self.hydro.as_ref().filter(|_| wet) {
+            // Chaque coque en paie sa part.
+            let part = form.volume / self.displacement().max(1e-6);
+            let waves = near * hydro.waves.area(speed) * afloat(speed, size.z) * part;
+            slow.push(
+                at + form.centre,
+                Vec3::NEG_Z * (0.5 * WATER_DENSITY * waves * local.z * speed),
+            );
+        }
+        if plane > 0.0 && wet {
             // Quille et arêtes du fond tiennent le cap. L'effort passe par le centre de gravité :
             // le pilote penche sa coque vers l'intérieur, il ne la laisse pas verser.
             let edge = STRAKES * size.z * size.z;

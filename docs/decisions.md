@@ -3674,3 +3674,18 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Sujet | Décision | Raison |
 |---|---|---|
 | Un point qui entre dans l'image | Il garde d'autant moins d'images passées que sa place d'avant était dehors, aucune au-delà d'un pixel tracé (`Past.inside`, `denoise.wgsl`) | Même règle qu'en ultra. Le bord recopié à chaque pas s'étirait vers l'intérieur : 134,4 au lieu de 135,7 sur 255 au pied d'un muret, 135,6 après la correction |
+
+## Avions et bateaux face aux vraies données (phase 208) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vols de la NASA | Cas atmosphériques rejoués avec leurs propres modèles : boule qui tombe, boulet lancé, F-16 en palier et en virage. Seuls les tableaux du F-16 et quelques points de chaque trajectoire sont dans le dépôt | 1 % sur la position et 1° sur l'attitude ne se jugent que face au même engin. Les tableaux du F-16 s'arrêtent au vol subsonique : le cas supersonique n'est pas rejoué |
+| Profils d'aile | NACA 0012 et 2412 mesurés en soufflerie ; portance à 5 %, traînée à 15 %, décrochage à 1° | Tolérances de la feuille de route |
+| Pétrolier KVLCC2 | Comparé à l'échelle de la maquette, 1/110, avec les mesures de carène publiées | Les essais libres ont eu lieu en bassin : l'eau freine plus une petite coque. En vraie grandeur, la giration n'a pas de mesure à lui opposer |
+| Autres navires | Lois de Yasukawa et Yoshimura estimées d'après la forme de la coque ; jugées aux limites de l'OMI (giration, zigzag, arrêt) | Le cargo du catalogue n'est la copie d'aucun navire : aucune mesure ne lui correspond |
+| Résistance de vagues | Intégrale de Michell sur la carène mouillée, calculée une fois à l'assemblage. Remplace l'ancien facteur réglé à la main | Retrouve à 1 % près les valeurs publiées pour la coque de Wigley |
+| Coques larges | La part que l'intégrale ne voit pas (coque épaisse, sillage) vient de 11 carènes de Delft ; 11 autres, jamais montrées au calcul, servent de juges : 9 % d'écart médian. À très basse vitesse (Froude 0,30), un écart de moitié reste possible sur une force de quelques millièmes du poids | Michell suppose une coque mince et donne deux à quatre fois trop sur un voilier. Données : Yacht Hydrodynamics, UCI, doi:10.24432/C5XG7R, licence CC BY 4.0 |
+| Voilier de référence | Finngulf 28, certificat de jauge ORC NOR 10861, à 10 % près dans 8 et 12 nœuds de vent | Au-delà, l'écart monte à 15 % (16 nœuds) : le moteur garde sa toile entière et une mer plate, un équipage réduit et tape dans les vagues. La courbe le montre, aucune ligne ne le cache |
+| Avion léger | `avion-ecole`, aux masses et surfaces d'un Cessna 172S ; vitesses à 5 %, montée, roulement et finesse à 15 % | Le roulement et la finesse du manuel dépendent du pilote, du revêtement et de l'hélice. `avion` ne change pas : des jeux s'en servent |
+| Décollage au clavier | Tirer avant la vitesse de rotation ne lève le nez qu'une fois 5 % au-dessus du décrochage | Un débutant tire trop tôt : l'avion se cabrait et restait au sol |
+| Avions lointains | Deux points par aile, placés selon Gauss, au lieu de quatre bandes | Même portance et même roulis tant que l'effort varie comme le carré de la distance. La coque d'un bateau garde toutes ses faces : son calcul se fait déjà par paquets |
