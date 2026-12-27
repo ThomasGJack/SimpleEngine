@@ -38,6 +38,17 @@ const fn tools(names: &'static [&'static str]) -> Mcp {
 
 /// Toutes les actions de l'éditeur.
 pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Visage (phase 200)
+    EditorAction {
+        label: "Dire",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["lipsync_say"]),
+    },
+    EditorAction {
+        label: "Tout relâcher",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["face_feel", "face_muscles"]),
+    },
     // Écran d'accueil (phase 108)
     EditorAction {
         label: "Nouveau projet ou ouvrir…",
@@ -1228,6 +1239,48 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Profileur",
         mcp: tools(&["export_profile"]),
     },
+    // Atelier : avions et navires (phase 208)
+    EditorAction {
+        label: "Face aux essais réels",
+        place: "Atelier des véhicules",
+        mcp: tools(&["vehicle_compare"]),
+    },
+    // Panneau Testeur (phase 217)
+    EditorAction {
+        label: "Tester mon jeu",
+        place: "Testeur, barre d'outils (menu Exporter)",
+        mcp: tools(&["tester_play", "tester_status", "tester_report"]),
+    },
+    EditorAction {
+        label: "Arrêter le test",
+        place: "Testeur",
+        mcp: tools(&["tester_stop"]),
+    },
+    EditorAction {
+        label: "Me montrer",
+        place: "Testeur",
+        mcp: tools(&["tester_show"]),
+    },
+    EditorAction {
+        label: "Corriger",
+        place: "Testeur",
+        mcp: tools(&["tester_fix"]),
+    },
+    EditorAction {
+        label: "Copier la demande pour l'IA",
+        place: "Testeur",
+        mcp: tools(&["tester_show"]),
+    },
+    EditorAction {
+        label: "Vérifier",
+        place: "Testeur",
+        mcp: tools(&["tester_check"]),
+    },
+    EditorAction {
+        label: "Ouvrir le script",
+        place: "Testeur",
+        mcp: tools(&["read_script"]),
+    },
     // Panneau Fidélité (phase 192)
     EditorAction {
         label: "Vérifier le moteur",
@@ -1846,6 +1899,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Importer un .ptex",
         place: "Patine",
         mcp: tools(&["patine_import"]),
+    },
+    // Photo en objet (phase 216)
+    EditorAction {
+        label: "(glisser une photo sur l'éditeur) faire un objet, Refaire avec ces réglages",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object"]),
+    },
+    EditorAction {
+        label: "Avancement, Arrêter",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object_status"]),
+    },
+    EditorAction {
+        label: "Télécharger les modèles",
+        place: "Photo en objet",
+        mcp: tools(&["photo_models"]),
     },
     // Écran de chargement (phase 180)
     EditorAction {

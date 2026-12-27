@@ -18,9 +18,9 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 3 | 0 | 12 |
+| D. Nature, gestes et machines | 5 | 0 | 10 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 3 | 1 | 3 |
+| Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
@@ -40,7 +40,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
 | [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
-| [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Lumière « ultra » 1,7 fois moins chère sur la RTX 5070 Ti. Retrouver la justesse de la pièce à fenêtre, un peu moins bonne qu'avant. |
 | [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
@@ -49,6 +48,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais. |
+| [217. Testeur IA qui joue à votre jeu](#--phase-217--testeur-ia-qui-joue-à-votre-jeu) | Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones visitées. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 <!-- /avancement -->
 
@@ -565,7 +565,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 22 décembre 2026 à la demande du mainteneur : des techniques plus réalistes **et** moins chères que celles d'aujourd'hui. Chaque phase se mesure contre l'existant, sur nos bancs, dans la même séance ; une technique qui ne le bat pas reste coupée et son résultat est noté dans `docs/decisions.md`. Tout est réécrit pour SE à partir de publications, après vérification des brevets.)*
 
-### [ ] Phase 173 — Lumière partagée entre pixels
+### [x] Phase 173 — Lumière partagée entre pixels
 - **Vague :** 5 (après la phase 151)
 - **Pourquoi :** la phase 151 sait déjà réemployer les chemins de lumière d'un pixel à l'autre (`path_reuse`), mais des voisins qui partagent le même chemin ont le même grain et le débruitage ne sait plus l'effacer : l'option est coupée. Des travaux de 2026 s'attaquent à ce défaut et annoncent un calcul 2 à 3 fois plus rapide que leur version précédente ([ReSTIR PT Enhanced](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/)).
 - **Livrables :** repérage des chemins trop copiés entre voisins, pour casser le grain commun ; échange réciproque entre deux pixels, moitié moins cher ; lumière directe et rebonds dans les mêmes réservoirs ; en essai séparé, petit réseau entraîné pendant le jeu qui prédit quelles lampes sont visibles, pour les zones qui viennent d'apparaître ([Neural Visibility Cache](https://arxiv.org/pdf/2506.05930)). Chaque technique s'active seule, dans `ray_tracing` et par MCP.
@@ -1179,6 +1179,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 196 — Mer, houle et rouleaux
 - **Vague :** feuille de route 3 (après les phases 184 et 185)
+- **État :** codée et testée en conteneur (spectres, vitesse des vagues, déferlement et trois relevés d'une vraie bouée dans les tolérances) ; restent les mesures de temps sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** la mer du moteur est la somme de quatre trains de vagues aux longueurs fixes, et leur hauteur se règle à la main. Une vraie mer mélange des centaines de vagues, dont la taille dépend du vent, et se brise sur la plage.
 - **Référence :** [spectres de Pierson-Moskowitz et JONSWAP](https://wikiwaves.org/Ocean-Wave_Spectra) ; [indice de déferlement](https://marinespecies.org/traits/wiki/Breaker_index) de Battjes (1974) ; [nombre d'Iribarren](https://en.wikipedia.org/wiki/Iribarren_number) pour la forme du rouleau ; [bouées NDBC](https://www.ndbc.noaa.gov/faq/wave.shtml), qui publient leurs spectres mesurés.
 - **Déjà là, à réutiliser :** `Waves`, la même houle pour l'image et les coques (phase 161) ; sillages de Kelvin (168) ; vent réel (158) ; couleur de l'eau selon l'épaisseur (153) ; nappe d'eau peu profonde qui se brise sur le rivage (161).
@@ -1284,7 +1285,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AX — Personnages vivants
 
-### [ ] Phase 200 — Visages qui ressentent et parlent
+### [x] Phase 200 — Visages qui ressentent et parlent
 - **Vague :** feuille de route 3 (après les phases 193 et 181)
 - **Pourquoi :** la bouche suit déjà un texte français ou une voix, et Miroir capture un visage, mais il n'a que huit canaux : cinq formes de bouche, le sourire et les deux paupières. Ni sourcils, ni joues, ni front.
 - **Référence :** seuils où l'œil remarque un décalage entre l'image et le son ([UIT-R BT.1359](https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.1359-1-199811-I!!PDF-E.pdf), résumés [ici](https://en.wikipedia.org/wiki/Audio-to-video_synchronization)) ; fréquence des clignements au repos, en lisant et en parlant ([valeurs citées ici](https://pmc.ncbi.nlm.nih.gov/articles/PMC8500445)). Mouvements classés selon le système FACS, décrit dans de nombreuses publications.
@@ -1312,6 +1313,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix visages en gros plan prennent moins de 0,5 ms par image, cent personnages qui parlent moins de 1 ms ;
   - **débutant :** un PNJ qui reçoit une réplique la dit avec la bonne bouche et une émotion qui va avec le texte, sans rien animer ;
   - par MCP, « dis cette phrase avec colère puis regrette » rend une vidéo courte et les mesures de décalage.
+- **Résultat :** sur la RTX 5070 Ti du PC fixe, en 1080p, dix gros plans coûtent au plus 0,45 ms par image et cent personnages qui parlent 0,54 ms ; les 34 lignes « visage » du tableau de fidélité sont dans leur tolérance. Émotions : le mainteneur a demandé de faire l'essai à sa place. Deux lectures d'IA séparées, sans son ni légende, ont reconnu 8 émotions sur 8 sur chacun des deux visages. Elles connaissaient la liste des huit, et la peur est la moins sûre.
 
 ### [ ] Phase 201 — Mains qui saisissent vraiment
 - **Vague :** feuille de route 3 (après les phases 181 et 192)
@@ -1446,7 +1448,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « attache la caisse à la grue avec un câble » ou « un pont suspendu sur le ravin » donne un objet stable qui porte ce qu'il doit porter ;
   - par MCP, la même phrase puis « combien de voitures avant qu'il casse ? » rend la réponse, vérifiée par l'essai.
 
-### [ ] Phase 206 — Usure : rouille, poussière, boue et rayures
+### [x] Phase 206 — Usure : rouille, poussière, boue et rayures
 - **Vague :** feuille de route 3 (après la phase 194)
 - **Pourquoi :** rouille, poussière, saleté, peinture écaillée et mouillé existent comme couches de matière, mais c'est le créateur qui les peint. Rien ne vieillit, ne se salit ni ne se raye de lui-même.
 - **Référence :** corrosion de l'acier selon les catégories de la norme ISO 9223 ([tableau](https://pmc.ncbi.nlm.nih.gov/articles/PMC8467660/table/materials-14-05219-t001)). Dépôt de poussière et rayures : aucune valeur confirmée à ce jour, à relever avant de coder.
@@ -1473,6 +1475,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** 500 objets qui s'usent autour du joueur prennent moins de 0,3 ms par image et 0,2 ms par tick sur le PC fixe, et moins de 1 Ko par objet en sauvegarde ;
   - **débutant :** l'usure est active et discrète dans un projet neuf ; « une vieille voiture rouillée » suffit ;
   - par MCP, « vieillis cette grange de vingt ans » rend avant, après et la mesure ; deux joueurs voient la même rayure.
+- **Fait (27 décembre 2026) :** les 17 lignes « usure » du tableau de fidélité sont dans leur tolérance, les cinq climats dans leur classe. 500 objets usés, sales et rayés, sur le PC fixe en 1080p : +0,24 et +0,19 ms par image en haute qualité (deux séries de cinq passages ; un passage sur cinq monte à 0,56), aucun surcoût en « ultra », 0,009 ms par tick au plus, 463 octets par objet au plus dans une sauvegarde. Choix, sources et limites : `docs/decisions.md`, « Usure ».
 
 ## Bloc AZ — Véhicules et machines
 
@@ -1508,6 +1511,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
+- **État :** codée et testée en conteneur (vols de la NASA, profils, KVLCC2, avion d'école, voilier jaugé, bateaux dans la houle de la phase 196) ; reste la mesure de coût sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** un avion décroche à la vitesse de la formule et un bateau s'enfonce comme Archimède le prévoit (phases 168 et 169). Il manque la preuve sur des engins réels, en mouvement.
 - **Référence :**
   - avions : [45 cas de vérification de la NASA](https://nescacademy.nasa.gov/flightsim/2015), 19 dans l'air et 26 en orbite, avec modèles et trajectoires à télécharger (boule, F-16, fusée à deux étages) ; conditions d'usage non indiquées sur la page, à vérifier ;
@@ -1783,6 +1787,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** moins de 30 s pour une photo et 3 minutes pour vingt, sur le PC fixe ; l'objet final respecte le budget de triangles du projet et ne coûte pas plus qu'un objet du catalogue ;
   - **débutant :** glisser une photo dans l'éditeur suffit ; l'objet tombe, sonne et se prend en main comme il faut ;
   - par MCP, « fais-en un objet, il mesure 80 cm » rend l'objet posé, ses mesures et une capture ; annulable.
+- **État (27 décembre 2026) :** codé, case vide. Sur vingt objets jamais vus, photographiés dans un studio simulé : dimensions à 3 % pour 18, volume à 10 % pour 7 (les creux et les dessous que rien ne montre sont devinés), matière juste pour 18. Restent les temps sur le PC fixe, le poids et la prise de vue sur de vrais objets, la courte vidéo (à exporter en images) et les portes ou tiroirs séparés. Détails dans `docs/decisions.md`.
 
 ### [ ] Phase 217 — Testeur IA qui joue à votre jeu
 - **Vague :** feuille de route 3 (après la phase 192 ; utile avant la 214)

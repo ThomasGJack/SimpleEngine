@@ -843,12 +843,17 @@ fn s_talk(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
 fn s_say(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let id = a.id("npc")?;
     let text = a.str("text")?;
+    let tone = a.opt_str("emotion")?;
     let mut m = memory_of(tx, id)?;
     let now = tx.tick();
     m.remember(now, &format!("J'ai répondu : {text}"), 3);
     tx.set(id, m)?;
-    tx.emit("npc_said", json!({ "npc": id.0, "text": text }));
-    Ok(json!({ "npc": id.0, "said": text }))
+    let seconds = crate::voice::speak(tx, id, text, tone)?;
+    tx.emit(
+        "npc_said",
+        json!({ "npc": id.0, "text": text, "seconds": seconds }),
+    );
+    Ok(json!({ "npc": id.0, "said": text, "seconds": seconds }))
 }
 
 fn s_dir_status(tx: &mut Tx<'_>, _a: &Args<'_>) -> GameResult<Value> {
@@ -1035,7 +1040,12 @@ pub fn services() -> Vec<ServiceDef> {
             "Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient.",
             [
                 req("npc", "integer", "PNJ"),
-                req("text", "string", "réplique")
+                req("text", "string", "réplique"),
+                opt(
+                    "emotion",
+                    "string",
+                    "jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots"
+                )
             ],
             s_say
         ),

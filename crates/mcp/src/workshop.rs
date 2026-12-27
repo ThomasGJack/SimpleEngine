@@ -360,6 +360,7 @@ impl ToolContext<'_> {
             "vehicle_sonar" => self.vehicle_sonar(args),
             "vehicle_engine" => self.vehicle_engine(client, args),
             "vehicle_sound" => self.vehicle_sound(client, args),
+            "vehicle_compare" => self.vehicle_compare(args),
             "vehicle_tyres" => self.vehicle_tyres(client, args),
             "vehicle_trailers" => self.vehicle_trailers(client, args),
             "vehicle_arm" => self.vehicle_arm(client, args),

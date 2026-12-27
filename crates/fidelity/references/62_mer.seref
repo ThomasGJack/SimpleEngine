@@ -1,0 +1,149 @@
+# Mer, houle et rouleaux (phase 196).
+version = 1
+id = "mer"
+title = "Mer, houle et rouleaux"
+order = 62
+
+[[line]]
+id = "hauteur-10"
+title = "Hauteur significative au large, vent de 10 m/s"
+unit = "m"
+expected = 2.2
+tolerance = "10 %"
+probe = "sea"
+measure = "height/10"
+source = "JONSWAP et Pierson-Moskowitz, mer établie (Shore Protection Manual, 1984)"
+
+[[line]]
+id = "periode-10"
+title = "Période du pic, vent de 10 m/s"
+unit = "s"
+expected = 7.5
+tolerance = "10 %"
+probe = "sea"
+measure = "period/10"
+source = "JONSWAP et Pierson-Moskowitz, mer établie (Shore Protection Manual, 1984)"
+
+[[line]]
+id = "hauteur-15"
+title = "Hauteur significative au large, vent de 15 m/s"
+unit = "m"
+expected = 5.0
+tolerance = "10 %"
+probe = "sea"
+measure = "height/15"
+source = "JONSWAP et Pierson-Moskowitz, mer établie (Shore Protection Manual, 1984)"
+
+[[line]]
+id = "periode-15"
+title = "Période du pic, vent de 15 m/s"
+unit = "s"
+expected = 11.2
+tolerance = "10 %"
+probe = "sea"
+measure = "period/15"
+source = "JONSWAP et Pierson-Moskowitz, mer établie (Shore Protection Manual, 1984)"
+
+[[line]]
+id = "hauteur-20"
+title = "Hauteur significative au large, vent de 20 m/s"
+unit = "m"
+expected = 9.0
+tolerance = "10 %"
+probe = "sea"
+measure = "height/20"
+source = "JONSWAP et Pierson-Moskowitz, mer établie (Shore Protection Manual, 1984)"
+
+[[line]]
+id = "periode-20"
+title = "Période du pic, vent de 20 m/s"
+unit = "s"
+expected = 15.0
+tolerance = "10 %"
+probe = "sea"
+measure = "period/20"
+source = "JONSWAP et Pierson-Moskowitz, mer établie (Shore Protection Manual, 1984)"
+
+[[line]]
+id = "bouee-sud"
+title = "Bouée réelle du lac Michigan, vent de sud, 18 octobre 2020"
+unit = "m"
+expected = 2.167
+tolerance = "20 %"
+probe = "sea"
+measure = "buoy/sud"
+source = "Bouée 45007, NOAA/NDBC (domaine public)"
+
+[[line]]
+id = "bouee-nord"
+title = "Bouée réelle du lac Michigan, vent de nord, 1er décembre 2020"
+unit = "m"
+expected = 3.034
+tolerance = "20 %"
+probe = "sea"
+measure = "buoy/nord"
+source = "Bouée 45007, NOAA/NDBC (domaine public)"
+
+[[line]]
+id = "bouee-ouest"
+title = "Bouée réelle du lac Michigan, vent d'ouest, 19 novembre 2022"
+unit = "m"
+expected = 2.094
+tolerance = "20 %"
+probe = "sea"
+measure = "buoy/ouest"
+source = "Bouée 45007, NOAA/NDBC (domaine public)"
+
+[[line]]
+id = "vitesse-6-200"
+title = "Vitesse des vagues de 6 s sur 200 m de fond"
+unit = "m/s"
+tolerance = "2 %"
+probe = "sea"
+measure = "speed/6-200"
+source = "Dispersion : ω² = g k tanh(k h) (Airy)"
+
+[[line]]
+id = "vitesse-8-12"
+title = "Vitesse des vagues de 8 s sur 12 m de fond"
+unit = "m/s"
+tolerance = "2 %"
+probe = "sea"
+measure = "speed/8-12"
+source = "Dispersion : ω² = g k tanh(k h) (Airy)"
+
+[[line]]
+id = "vitesse-12-6"
+title = "Vitesse des vagues de 12 s sur 6 m de fond"
+unit = "m/s"
+tolerance = "2 %"
+probe = "sea"
+measure = "speed/12-6"
+source = "Dispersion : ω² = g k tanh(k h) (Airy)"
+
+[[line]]
+id = "deferlement-0-02"
+title = "Hauteur sur profondeur où la vague se brise, pente douce (1 pour 50)"
+unit = ""
+tolerance = "20 %"
+probe = "sea"
+measure = "breaking/0.02"
+source = "1,06 + 0,14 ln ξ : Battjes (1974)"
+
+[[line]]
+id = "deferlement-0-05"
+title = "Hauteur sur profondeur où la vague se brise, pente moyenne (1 pour 20)"
+unit = ""
+tolerance = "20 %"
+probe = "sea"
+measure = "breaking/0.05"
+source = "1,06 + 0,14 ln ξ : Battjes (1974)"
+
+[[line]]
+id = "deferlement-0-1"
+title = "Hauteur sur profondeur où la vague se brise, pente raide (1 pour 10)"
+unit = ""
+tolerance = "20 %"
+probe = "sea"
+measure = "breaking/0.1"
+source = "1,06 + 0,14 ln ξ : Battjes (1974)"

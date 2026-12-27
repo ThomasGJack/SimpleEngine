@@ -47,6 +47,7 @@ mod electric;
 mod engine_block;
 mod engine_sound;
 mod environment;
+mod face;
 mod fidelity;
 mod figure;
 mod fingers;
@@ -91,6 +92,7 @@ mod naval;
 mod pantin;
 mod patine;
 mod photo;
+mod photo_object;
 mod physics;
 mod pixel;
 mod platform;
@@ -123,6 +125,7 @@ mod ui;
 mod ui_world;
 mod upgrade;
 mod vehicle;
+mod vehicle_compare;
 mod vehicle_damage;
 mod wear;
 mod wind;
@@ -150,6 +153,9 @@ pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handl
 pub use hints::ToolHints;
 pub use journal::{McpLog, McpLogEntry};
 pub use loading::game_name;
+pub use photo_object::{
+    PhotoJobs, PhotoModels, PhotoState, fetch_photo_models, finish_photo_object, photo_object_ready,
+};
 pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
 pub use populate::{DEFAULT_KIT_PATH, install_populate};
 pub use server::{McpServer, TOKEN_PLACEHOLDER, client_config_hint, client_config_snippet};

@@ -199,6 +199,9 @@ pub fn starting_value(name: &str) -> Value {
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
         "LooseGround" => json!({"soil": "sand", "size": [20, 20], "depth": 0.4}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
+        "MachinePart" => {
+            json!({"part": {"gear": {"teeth": 24, "module": 0.01, "width": 0.04}}})
+        }
         "LiquidSource" => json!({"rate": 0.01}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),

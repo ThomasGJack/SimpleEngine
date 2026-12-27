@@ -109,10 +109,16 @@ fn creator_changes_parts_undoes_speaks_and_renders() {
 #[test]
 fn blend_shapes_are_read_and_applied_on_gpu() {
     let catalog = se_character::Catalog::load(&assets()).unwrap();
-    // Noms des blend shapes lus dans le .glb = ceux du catalogue.
+    // Noms des blend shapes lus dans le .glb = ceux du catalogue, plus les muscles du visage, que
+    // l'émotion commande et que personne ne choisit.
     for part in &catalog.parts {
         let model = se_render::ModelData::from_glb_file(assets().join(part.model_path())).unwrap();
-        assert_eq!(model.morph_names(), part.morphs, "{}", part.id);
+        let muscle = |name: &String| !se_character::face::Muscle::named(name).is_empty();
+        let traits: Vec<String> = (model.morph_names().iter())
+            .filter(|n| part.morphs.contains(n) || !muscle(n))
+            .cloned()
+            .collect();
+        assert_eq!(traits, part.morphs, "{}", part.id);
     }
     let mut renderer = client::character_view::CharacterRenderer::new(assets());
     let base = se_character::Character::random(&catalog, 21)

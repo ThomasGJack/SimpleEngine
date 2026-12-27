@@ -39,6 +39,7 @@ mod deploy;
 mod destruction;
 mod detail;
 mod electric;
+mod face;
 mod fidelity;
 mod gas;
 mod heat;
@@ -61,6 +62,7 @@ mod smoke_fire;
 mod soil;
 mod structure;
 mod talk;
+mod tester;
 mod travel;
 mod wind;
 pub use blind::BlindPanel;
@@ -73,6 +75,8 @@ pub use layers::LayersPanel;
 pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
+pub use tester::TesterPanel;
+mod real_trials;
 mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
@@ -90,7 +94,9 @@ pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
 mod learn;
 mod loading;
+mod photo_object;
 pub use loading::LoadingPanel;
+pub use photo_object::PhotoObjectPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod ai_link;
@@ -164,11 +170,15 @@ pub enum Tab {
     Workshop,
     /// Phase 180 : écran de chargement du jeu.
     Loading,
+    /// Phase 216 : une photo devient un objet du jeu.
+    PhotoObject,
+    /// Phase 217 : l'IA joue au jeu et liste ses défauts.
+    Tester,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -188,6 +198,8 @@ impl Tab {
         Self::Workshop,
         Self::Fidelity,
         Self::Loading,
+        Self::PhotoObject,
+        Self::Tester,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -231,12 +243,14 @@ impl Tab {
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
             Self::Loading => "Chargement",
+            Self::PhotoObject => "Photo en objet",
+            Self::Tester => "Testeur",
         }
     }
 }
 
 /// Disposition complète : Objets à gauche, Inspecteur à droite, Scène au centre avec Fichiers,
-/// Messages, Journal IA, Git, Profileur et Fidélité en dessous, et tous les panneaux spécialisés.
+/// Messages, Journal IA, Git, Profileur, Fidélité et Testeur en dessous, et tous les panneaux spécialisés.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
     dock_of(
@@ -264,6 +278,8 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Profiler,
             Tab::Fidelity,
             Tab::Loading,
+            Tab::PhotoObject,
+            Tab::Tester,
         ],
     )
 }
@@ -482,6 +498,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau « Fidélité » (phase 192).
     pub fidelity: FidelityPanel,
+    /// Panneau « Testeur » (phase 217).
+    pub tester: TesterPanel,
     /// Essai « lequel est le vrai ? » (phase 195).
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
@@ -497,6 +515,8 @@ pub struct EditorUi {
     pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub body: body::BodySection,
+    /// Section « Visage » d'un personnage (phase 200).
+    pub face: face::FaceSection,
     /// Tenue en cours de réglage.
     pub clothes: clothes::ClothesSection,
     pub brain: BrainPanel,
@@ -528,6 +548,8 @@ pub struct EditorUi {
     pub mods: ModsPanel,
     /// Panneau « Chargement » (phase 180).
     pub loading: LoadingPanel,
+    /// Panneau « Photo en objet » (phase 216).
+    pub photo_object: PhotoObjectPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -650,6 +672,7 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             fidelity: FidelityPanel::default(),
+            tester: TesterPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
             team: team::TeamWindow::default(),
@@ -659,6 +682,7 @@ impl Default for EditorUi {
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
             body: body::BodySection::default(),
+            face: face::FaceSection::default(),
             clothes: clothes::ClothesSection::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
@@ -675,6 +699,7 @@ impl Default for EditorUi {
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
             loading: LoadingPanel::default(),
+            photo_object: PhotoObjectPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -726,6 +751,10 @@ impl EditorUi {
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
             self.project_changed(state);
+        }
+        if !self.welcome.open {
+            let target = viewport.orbit.unwrap_or_default().target.as_vec3();
+            self.photo_object_frame(ui.ctx(), state, target.with_y(0.0));
         }
         if self.welcome.open {
             self.welcome_ui(ui, state);
@@ -981,6 +1010,15 @@ impl EditorUi {
                 self.os_windows.clear();
                 self.dock = layout(self.prefs.simple);
                 self.dock_width = 0.0;
+            }
+            PaletteAction::TestGame => {
+                self.focus_tab(Tab::Tester);
+                let running = state.tester().progress(&state.assets_root.clone()).running;
+                if running.is_none()
+                    && let Err(e) = state.test_my_game(se_tester::Options::default())
+                {
+                    state.say(Severity::Error, e);
+                }
             }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),
@@ -1539,6 +1577,7 @@ impl TabViewer for Viewer<'_> {
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Profiler => self.profiler_ui(ui),
             Tab::Fidelity => self.fidelity_ui(ui),
+            Tab::Tester => self.tester_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
@@ -1552,6 +1591,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Mods => self.mods_ui(ui),
             Tab::Workshop => self.workshop_ui(ui),
             Tab::Loading => self.loading_ui(ui),
+            Tab::PhotoObject => self.photo_object_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     let u = &mut self.ui_state;
@@ -2219,6 +2259,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.photo_ui(ui, id, entity);
         self.body_ui(ui, id, entity);
+        self.face_ui(ui, id, entity);
         self.clothes_offer(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);

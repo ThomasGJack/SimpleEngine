@@ -546,7 +546,9 @@ fn direct_light_is_identical_in_both_renderers() {
 #[test]
 fn worn_objects_look_the_same_in_both_renderers() {
     let mut renderer = OffscreenRenderer::new(SIZE * 4, SIZE * 2).unwrap();
-    let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
     let skin = |painted, cell: WearCell, scratches| WearSkin {
         low: Vec3::splat(-0.5),
         size: Vec3::ONE,

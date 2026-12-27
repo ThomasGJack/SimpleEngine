@@ -91,14 +91,15 @@ struct Material {
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 // Matrices des os de toutes les instances animées (une pose par instance, à la suite).
 @group(0) @binding(3) var<storage, read> joints: array<mat4x4<f32>>;
-// Poids des blend shapes de toutes les instances (phase 32) ; `joint_info.y` = premier poids.
+// Formes actives de chaque instance (phases 32 et 200) : `joint_info.y` désigne leur nombre, suivi du
+// numéro et du poids de chacune.
 @group(0) @binding(4) var<storage, read> morph_weights: array<f32>;
 
 // Blend shapes d'un maillage (pipelines « morph » seulement).
 struct MorphInfo {
-    // x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    // x : nombre de sommets ; y : nombre de formes qui touchent ce maillage.
     counts: vec4<u32>,
-    // Indice du poids (dans les poids du modèle) de chaque blend shape du maillage.
+    // Place dans `morph_deltas` de chaque forme du modèle, plus un ; 0 : elle ne touche pas ce maillage.
     map: array<vec4<u32>, 16>,
 };
 @group(2) @binding(0) var<uniform> morph: MorphInfo;
@@ -498,6 +499,8 @@ fn vs_detail_morph_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
     let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
     var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    // Les pores et les plis d'un visage restent sur sa peau quand la tête tourne.
+    out.local_pos = morphed.position;
     out.tint = flesh_tint(f, out.tint);
     return out;
 }
@@ -543,10 +546,14 @@ fn apply_morphs(in: VertexIn, vertex: u32) -> Morphed {
     out.normal = in.normal;
     let base = in.joint_info.y;
     let count = morph.counts.x;
-    for (var t = 0u; t < morph.counts.y; t++) {
-        let w = morph_weights[base + morph.map[t / 4u][t % 4u]];
-        if w != 0.0 {
-            let i = (t * count + vertex) * 2u;
+    // Liste des formes actives : leur nombre, puis numéro et poids de chacune.
+    let moving = u32(morph_weights[base]);
+    for (var k = 0u; k < moving; k++) {
+        let shape = u32(morph_weights[base + 1u + 2u * k]);
+        let place = morph.map[shape / 4u][shape % 4u];
+        if place != 0u {
+            let w = morph_weights[base + 2u + 2u * k];
+            let i = ((place - 1u) * count + vertex) * 2u;
             out.position += morph_deltas[i].xyz * w;
             out.normal += morph_deltas[i + 1u].xyz * w;
         }
