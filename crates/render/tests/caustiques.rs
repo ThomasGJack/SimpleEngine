@@ -715,3 +715,66 @@ fn a_ring_in_real_time_follows_the_reference() {
 fn a_prism_in_real_time_follows_the_reference() {
     close_to_the_reference("prisme");
 }
+
+/// Sans ray tracing, l'eau dessine elle-même la lumière qui danse au fond, sans en ajouter ni en
+/// retirer plus d'un dixième ; en eau trouble, des rayons se voient.
+#[test]
+fn without_rays_the_pool_still_dances() {
+    let mut r = OffscreenRenderer::new(320, 180).unwrap();
+    let ground = r.load_model(&ModelData::plane(20.0, [1.0; 4])).unwrap();
+    let floor = [ModelInstance {
+        transform: Mat4::from_translation(Vec3::new(0.0, -2.5, 0.0)),
+        material: Some(white(0.5)),
+        ..ModelInstance::new(ground, Mat4::IDENTITY)
+    }];
+    let mut look = |name: &str, sigma: f32, waves: f32, on: bool, view: Camera3d| {
+        let mut pool = [water(Vec3::ZERO, Vec2::splat(12.0), 2.5, waves, sigma)];
+        if sigma > 0.2 {
+            pool[0].look = LiquidLook::new(
+                WATER,
+                |d| [(-d * sigma).exp(); 3],
+                |d| [0.3 * (1.0 - (-d * sigma).exp()); 3],
+                None,
+            );
+        }
+        let mut f = frame(&floor, view, 0.07);
+        f.light = sun(Vec3::new(0.3, -0.9, 0.1), 1.5);
+        f.light.ambient = Vec3::splat(0.07);
+        f.water = &pool;
+        f.time = 3.0;
+        f.post.ray_tracing.enabled = false;
+        f.post.ray_tracing.caustics = on;
+        let image = r.render_3d(&f).unwrap();
+        save(&format!("repli_{name}"), &image);
+        // Par carrés de 8 pixels, au milieu de l'image.
+        let v: Vec<f32> = (0..200)
+            .map(|k| {
+                (0..64)
+                    .map(|i| {
+                        let (x, y) = (80 + k % 20 * 8 + i % 8, 80 + k / 20 * 8 + i / 8);
+                        let g = f32::from(image.rgba()[((y * 320 + x) * 4 + 1) as usize]) / 255.0;
+                        g.powf(2.2) / 64.0
+                    })
+                    .sum::<f32>()
+            })
+            .collect();
+        let mean = v.iter().sum::<f32>() / 200.0;
+        let spread = v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / 200.0;
+        println!("{name} : {mean:.4}, contraste {:.3}", spread.sqrt() / mean);
+        (mean, spread.sqrt() / mean)
+    };
+    let above = camera(Vec3::new(0.0, 3.0, 4.0), Vec3::new(0.0, -2.5, -0.5));
+    let below = camera(Vec3::new(0.0, -0.8, 4.0), Vec3::new(0.0, -2.2, 0.0));
+    for (name, view) in [("dessus", above), ("dessous", below)] {
+        let plain = look(&format!("{name}_sans"), 0.05, 0.25, false, view);
+        let dancing = look(name, 0.05, 0.25, true, view);
+        assert!((dancing.0 / plain.0 - 1.0).abs() < 0.1, "{name}");
+        assert!(dancing.1 > plain.1 + 0.01, "{name}");
+        // Une eau calme ne danse pas.
+        let calm = look(&format!("{name}_calme"), 0.05, 0.0, true, view);
+        let still = look(&format!("{name}_calme_sans"), 0.05, 0.0, false, view);
+        assert!((calm.0 - still.0).abs() < 1e-4, "{name}");
+    }
+    let up = camera(Vec3::new(0.0, -2.0, 4.0), Vec3::new(-0.8, -0.8, 0.0));
+    look("trouble", 0.4, 0.25, true, up);
+}

@@ -60,7 +60,7 @@ impl Renderer3d {
         frame: &Frame3d<'_>,
         order: &[&ModelInstance],
         used: CausticUse,
-        view_proj: Mat4,
+        (view_proj, msaa): (Mat4, u32),
     ) -> CausticPlan {
         let models = &self.models;
         let surfaces: Vec<_> = par_chunks(order, |part, start| {
@@ -123,12 +123,12 @@ impl Renderer3d {
         };
         let device = &gpu.device;
         let screen = (rt.caustics).get_or_insert_with(|| CausticScreen::new(device));
-        if rt.programs.photons.ready() && screen.ready() && rt.programs.texels_ready() {
+        if rt.programs.photons.ready() && screen.ready(msaa) && rt.programs.texels_ready() {
             return plan;
         }
         let mut jobs: Vec<Job> = Vec::new();
         rt.programs.plan_photons(&mut jobs);
-        screen.plan(&mut jobs);
+        screen.plan(msaa, &mut jobs);
         self.spare.first(jobs);
         CausticPlan::default()
     }

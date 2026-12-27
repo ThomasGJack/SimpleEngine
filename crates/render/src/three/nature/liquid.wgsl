@@ -20,7 +20,8 @@ struct Liquid {
     // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des
     // parois de verre, ou épaisseur de glace d'une étendue (m).
     flow: vec4<f32>,
-    // x : nombre de couches. Étendue : y : nombre de sillages, zw : étendue de leur table (V²/g).
+    // x : nombre de couches ; étendue : 1 si elle dessine la lumière dansante de son fond, 2 si des
+    // photons l'apportent (phase 212). Étendue : y : nombre de sillages, zw : étendue de leur table (V²/g).
     // Liquide qui coule : y : retard de l'image (s), z : 1 s'il mousse.
     count: vec4<f32>,
     // Du fond vers la surface : haut (altitude), indice, 1 pour un métal, ligne de la table.
@@ -658,6 +659,81 @@ fn soaking(at: vec3<f32>, seen: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
     return 0.52 / (1.0 - 0.47 * bare);
 }
 
+// --- Phase 212 : lumière au fond de l'eau, sans rayons --------------------------------------
+
+// Agitation des rides, comme dans `vs_water` et les photons ; 0 : miroir, rien ne danse.
+fn stirred() -> f32 {
+    if liquid.center.w > 1.5 || liquid.flow.w > 0.0 || nature.sun.y < 0.03 {
+        return 0.0;
+    }
+    return clamp(liquid.flow.z * 4.0 + length(liquid.flow.xy) * 0.3, 0.0, 1.0);
+}
+
+// Place de la surface d'où vient le soleil réfracté vu en `at`, dans le bruit des rides
+// (`rippled`), et partie entière de l'origine.
+fn above(at: vec3<f32>, deep: f32) -> vec3<f32> {
+    let slant = nature.sun.xz / 1.333;
+    let entry = at.xz + slant / sqrt(max(1.0 - dot(slant, slant), 0.1)) * deep;
+    let flow = liquid.flow.xy * nature.camera.w;
+    let far = nature.origin.xyz * 0.9;
+    return vec3<f32>(entry.x - flow.x, nature.camera.w * 0.6, entry.y - flow.y) * 0.9 + far - floor(far);
+}
+
+// Lumière du soleil rassemblée ou écartée en `at` par les rides, `deep` mètres au-dessus : chaque
+// morceau de surface penchée dévie la lumière d'un quart de sa pente (Snell), et l'éclairement est
+// l'inverse de l'aire où elle retombe. Un seul pli est suivi, sans retour : les photons font mieux.
+fn dancing(at: vec3<f32>, deep: f32) -> f32 {
+    let calm = stirred();
+    if liquid.count.x > 1.5 || calm <= 0.0 || deep <= 0.02 {
+        return 1.0;
+    }
+    let q = above(at, deep);
+    let base = floor(nature.origin.xyz * 0.9);
+    // Un peu plus que l'écart de `rippled` : les rides les plus fines s'effacent sur la largeur du soleil.
+    let e = 0.2;
+    let x = vec3<f32>(e, 0.0, 0.0);
+    let z = vec3<f32>(0.0, 0.0, e);
+    let h = fbm_from(q, base);
+    let hx = fbm_from(q + x, base);
+    let hz = fbm_from(q + z, base);
+    let xx = hx + fbm_from(q - x, base) - 2.0 * h;
+    let zz = hz + fbm_from(q - z, base) - 2.0 * h;
+    let xz = fbm_from(q + x + z, base) - hx - hz + h;
+    let slope = (0.35 + 0.25 * clamp(length(nature.wind.xy) / 8.0, 0.0, 1.0)) * 1.3 * calm;
+    let bend = 0.25 * min(deep, 8.0) * slope * 0.9 * 0.15 / (e * e);
+    let area = abs((1.0 + bend * xx) * (1.0 + bend * zz) - bend * bend * xz * xz);
+    let sun = dot(nature.sun_color.rgb, vec3<f32>(0.333)) * nature.sun_color.w * nature.sun.y / PI;
+    let share = sun / max(sun + dot(nature.ambient.rgb, vec3<f32>(0.333)), 1e-6);
+    // Loin sous la surface, le disque du soleil efface le dessin.
+    return mix(1.0, clamp(1.0 / max(area, 0.3), 0.45, 3.0), share * exp(-deep * 0.06));
+}
+
+// Rayons visibles dans une eau trouble : la lumière diffusée vers l'œil, plus forte là où les rides
+// la rassemblent. Huit lectures fixes des plus grosses rides : aucun grain, aucun parcours de plus.
+fn shafts(eye: vec3<f32>, dir: vec3<f32>, path: f32, layer: vec4<f32>) -> f32 {
+    let calm = stirred();
+    if calm <= 0.0 {
+        return 1.0;
+    }
+    // Grossi une fois et demie, comme le fait `fbm_from` d'une octave à l'autre.
+    let next = floor(nature.origin.xyz * 0.9) * 1.5;
+    let base = floor(next);
+    let reach = min(path, 6.0);
+    var sum = 0.0;
+    var weight = 1e-4;
+    for (var i = 0; i < 8; i++) {
+        let t = reach * (f32(i) + 0.5) / 8.0;
+        let at = eye + dir * t;
+        let deep = max(liquid.center.y - at.y, 0.0);
+        let w = dot(transmission(layer, t + deep), vec3<f32>(0.333));
+        // Une bosse rassemble, un creux écarte.
+        let bump = (noise3_from(above(at, deep) * 1.5 + next - base, base) - 0.5) * 5.0 * min(deep * 2.0, 1.0);
+        sum += w * clamp(1.0 + bump, 0.15, 3.0);
+        weight += w;
+    }
+    return mix(1.0, sum / weight, calm * (1.0 - nature.params.x * 0.8));
+}
+
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {
     let layer = liquid.layers[0];
@@ -724,7 +800,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             color += seen(in.world, refract(-v, down, layer.y)) * (1.0 - f);
         }
         let path = length(to_camera);
-        color = color * transmission(layer, path) + glow(layer, path) * light;
+        color = color * transmission(layer, path)
+            + glow(layer, path) * light * shafts(nature.camera.xyz, -v, path, layer);
         out.color = vec4<f32>(tonemap(color), UNDER_WATER);
         return out;
     }
@@ -836,7 +913,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
                 // Mouillé, il ne reflète presque plus le ciel.
                 let bed = hit.color * hit.matte;
                 let ground = bed * select(vec3<f32>(1.0), soaking(in.world, bed, light), running);
-                body = ground * transmission(layer, hit.distance + under) + glow(layer, under) * light;
+                body = ground * transmission(layer, hit.distance + under) * dancing(in.world + down * hit.distance, under)
+                    + glow(layer, under) * light;
             }
             if !running {
                 body = mix(unseen, body, select(0.0, hit.sure, hit.found));
@@ -941,8 +1019,10 @@ fn fs_inside(in: ScreenOut) -> InsideOut {
     let layer = liquid.layers[0];
     let eye = nature.camera.xyz;
     let dir = view_ray(in.uv);
-    let half = vec3<f32>(liquid.size.x, 0.0, liquid.size.z) * 0.5;
-    let lo = liquid.center.xyz - half - vec3<f32>(0.0, liquid.size.y, 0.0);
+    // Un peu plus large que l'eau : un fond ou une paroi pile à sa limite serait dedans un pixel sur deux.
+    let edge = 0.03;
+    let half = vec3<f32>(liquid.size.x * 0.5 + edge, 0.0, liquid.size.z * 0.5 + edge);
+    let lo = liquid.center.xyz - half - vec3<f32>(0.0, liquid.size.y + edge, 0.0);
     let exit = ray_box(eye, dir, lo, liquid.center.xyz + half).y;
     let depth = load_depth(in.uv);
     var path = exit;
@@ -952,14 +1032,19 @@ fn fs_inside(in: ScreenOut) -> InsideOut {
         let there = distance(p, eye);
         if there < exit {
             path = there;
-            color *= transmission(layer, max(liquid.center.y - p.y, 0.0));
+            let deep = max(liquid.center.y - p.y, 0.0);
+            color *= transmission(layer, deep) * dancing(p, deep);
         }
     } else if dir.y < 0.0 {
         color = vec3<f32>(0.0);
         path = 1e4;
     }
     let kept = transmission(layer, path);
-    color = color * kept + glow(layer, path) * illumination(eye);
+    var haze = glow(layer, path) * illumination(eye);
+    if max(haze.r, max(haze.g, haze.b)) > 1e-4 {
+        haze *= shafts(eye, dir, path, layer);
+    }
+    color = color * kept + haze;
     var out: InsideOut;
     out.color = vec4<f32>(tonemap(color), 1.0);
     let hidden = vec4<f32>(0.0, 0.0, 0.0, 1.0 - dot(kept, vec3<f32>(1.0 / 3.0)));

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::three::brdf::FLESH_WGSL;
-use crate::three::caustics::WATER_ROWS;
+use crate::three::caustics::{CausticScreen, WATER_ROWS};
 use crate::three::pipelines::both;
 
 /// Biais des cartes d'ombre.
@@ -749,6 +749,9 @@ impl Renderer3d {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
         self.rain.wake(&gpu.device, self.nature.over_layouts());
+        if let Some(rt) = &mut self.rt {
+            (rt.caustics).get_or_insert_with(|| CausticScreen::new(&gpu.device));
+        }
         // Pas de saccade quand apparaît le premier modèle à cartes chargé en cours de partie.
         self.ensure_detail(&gpu.device, msaa);
         for samples in [msaa, 1] {
@@ -816,8 +819,15 @@ impl Renderer3d {
             }
         }
         // Coupés au départ, le joueur peut les demander dans les options.
-        if let Some(rt) = &self.rt {
+        if let Some(rt) = &mut self.rt {
             rt.hybrid.plan(&mut jobs);
+            // Phase 212 : le premier verre ou la première eau amène ses caustiques.
+            rt.programs.plan_photons(&mut jobs);
+            if let Some(screen) = &mut rt.caustics {
+                for samples in self.prepared_msaa.into_iter().chain([1]) {
+                    screen.plan(samples, &mut jobs);
+                }
+            }
         }
         if let Some(liquid) = &self.liquid {
             liquid.plan(&mut jobs);

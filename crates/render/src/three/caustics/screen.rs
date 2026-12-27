@@ -27,8 +27,6 @@ struct Pipelines {
     layout: wgpu::BindGroupLayout,
     gather: ComputePipeline,
     blur: [ComputePipeline; 2],
-    add_layout: wgpu::BindGroupLayout,
-    add_module: wgpu::ShaderModule,
 }
 
 struct Targets {
@@ -55,8 +53,11 @@ pub(crate) struct ScreenInput<'a> {
 }
 
 pub(crate) struct CausticScreen {
+    device: wgpu::Device,
     pipelines: Later<Pipelines>,
-    add: Vec<(u32, RenderPipeline)>,
+    add_layout: wgpu::BindGroupLayout,
+    /// Ajout à l'image, par nombre d'échantillons.
+    add: Vec<(u32, Later<RenderPipeline>)>,
     uniform: wgpu::Buffer,
     targets: Option<Targets>,
     current: usize,
@@ -84,18 +85,26 @@ fn part_of(add: bool) -> String {
     (if add { draw } else { compute }).to_owned()
 }
 
-fn pipelines(device: &wgpu::Device) -> Pipelines {
-    let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+fn entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    ty: wgpu::BindingType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
         ty,
         count: None,
-    };
-    let texture = wgpu::BindingType::Texture {
-        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-        view_dimension: wgpu::TextureViewDimension::D2,
-        multisampled: false,
-    };
+    }
+}
+
+const TEXTURE: wgpu::BindingType = wgpu::BindingType::Texture {
+    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+    view_dimension: wgpu::TextureViewDimension::D2,
+    multisampled: false,
+};
+
+fn pipelines(device: &wgpu::Device) -> Pipelines {
     let buffer = |ty| wgpu::BindingType::Buffer {
         ty,
         has_dynamic_offset: false,
@@ -111,8 +120,8 @@ fn pipelines(device: &wgpu::Device) -> Pipelines {
                 compute,
                 buffer(wgpu::BufferBindingType::Storage { read_only: true }),
             ),
-            entry(2, compute, texture),
-            entry(3, compute, texture),
+            entry(2, compute, TEXTURE),
+            entry(3, compute, TEXTURE),
             entry(
                 4,
                 compute,
@@ -124,13 +133,7 @@ fn pipelines(device: &wgpu::Device) -> Pipelines {
             ),
         ],
     });
-    let module = |label, source: String| {
-        device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        })
-    };
-    let compute_module = module("se_render.caustics_screen", part_of(false));
+    let compute_module = module(device, "se_render.caustics_screen", false);
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("se_render.caustics_screen"),
         bind_group_layouts: &[Some(&layout)],
@@ -158,19 +161,26 @@ fn pipelines(device: &wgpu::Device) -> Pipelines {
         layout,
         gather,
         blur,
-        add_layout: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("se_render.caustics_add"),
-            entries: &[entry(0, wgpu::ShaderStages::FRAGMENT, texture)],
-        }),
-        add_module: module("se_render.caustics_add", part_of(true)),
     }
+}
+
+fn module(device: &wgpu::Device, label: &str, add: bool) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(part_of(add).into()),
+    })
 }
 
 impl CausticScreen {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let own = device.clone();
         Self {
+            device: device.clone(),
             pipelines: Later::new(move || pipelines(&own)),
+            add_layout: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("se_render.caustics_add"),
+                entries: &[entry(0, wgpu::ShaderStages::FRAGMENT, TEXTURE)],
+            }),
             add: Vec::new(),
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.caustics_screen"),
@@ -186,12 +196,15 @@ impl CausticScreen {
         }
     }
 
-    pub(crate) fn ready(&self) -> bool {
-        self.pipelines.ready()
+    /// Tout est compilé pour une image à `msaa` échantillons.
+    pub(crate) fn ready(&self, msaa: u32) -> bool {
+        self.pipelines.ready() && self.add.iter().any(|(n, p)| *n == msaa && p.ready())
     }
 
-    pub(crate) fn plan(&self, jobs: &mut Vec<crate::three::pipelines::Job>) {
+    /// Ajoute à `jobs` ce qui manque pour une image à `msaa` échantillons.
+    pub(crate) fn plan(&mut self, msaa: u32, jobs: &mut Vec<crate::three::pipelines::Job>) {
         self.pipelines.plan(jobs);
+        add_slot(&mut self.add, &self.device, &self.add_layout, msaa).plan(jobs);
     }
 
     /// Aucune caustique à cette image : la moyenne repart de zéro et la mémoire est rendue.
@@ -332,15 +345,10 @@ impl CausticScreen {
             run(&p.blur[1], 2, 3);
             shown = 3;
         }
-        if self.add.iter().all(|(n, _)| *n != msaa) {
-            self.add.push((msaa, add_pipeline(device, p, msaa)));
-        }
-        let Some((_, add)) = self.add.iter().find(|(n, _)| *n == msaa) else {
-            return;
-        };
+        let add = add_slot(&mut self.add, &self.device, &self.add_layout, msaa).get();
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.caustics_add"),
-            layout: &p.add_layout,
+            layout: &self.add_layout,
             entries: &[view(0, &t.views[shown])],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -357,10 +365,31 @@ impl CausticScreen {
     }
 }
 
-fn add_pipeline(device: &wgpu::Device, p: &Pipelines, msaa: u32) -> RenderPipeline {
+/// L'ajout à `msaa` échantillons, prévu la première fois.
+fn add_slot<'a>(
+    slots: &'a mut Vec<(u32, Later<RenderPipeline>)>,
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    msaa: u32,
+) -> &'a Later<RenderPipeline> {
+    let at = slots.iter().position(|(n, _)| *n == msaa);
+    let at = at.unwrap_or_else(|| {
+        let (own, layout) = (device.clone(), layout.clone());
+        slots.push((msaa, Later::new(move || add_pipeline(&own, &layout, msaa))));
+        slots.len() - 1
+    });
+    &slots[at].1
+}
+
+fn add_pipeline(
+    device: &wgpu::Device,
+    add_layout: &wgpu::BindGroupLayout,
+    msaa: u32,
+) -> RenderPipeline {
+    let module = module(device, "se_render.caustics_add", true);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("se_render.caustics_add"),
-        bind_group_layouts: &[Some(&p.add_layout)],
+        bind_group_layouts: &[Some(add_layout)],
         immediate_size: 0,
     });
     let one = wgpu::BlendComponent {
@@ -374,7 +403,7 @@ fn add_pipeline(device: &wgpu::Device, p: &Pipelines, msaa: u32) -> RenderPipeli
             label: Some("se_render.caustics_add"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
-                module: &p.add_module,
+                module: &module,
                 entry_point: Some("vs_add"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 buffers: &[],
@@ -386,7 +415,7 @@ fn add_pipeline(device: &wgpu::Device, p: &Pipelines, msaa: u32) -> RenderPipeli
                 ..Default::default()
             },
             fragment: Some(wgpu::FragmentState {
-                module: &p.add_module,
+                module: &module,
                 entry_point: Some("fs_add"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {

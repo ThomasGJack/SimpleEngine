@@ -498,7 +498,7 @@ impl LiquidRenderer {
         (msaa, size): (u32, (u32, u32)),
         eye: Vec3,
         (water, tanks): (&[WaterSurface], &[TankSurface]),
-        glass: bool,
+        (glass, dances): (bool, bool),
     ) {
         self.ensure_pipelines(&gpu.device, msaa);
         self.ensure_background(&gpu.device, size, glass);
@@ -540,7 +540,7 @@ impl LiquidRenderer {
                 flow: [w.flow.x, w.flow.y, waves, w.ice.max(0.0)],
                 count: match &w.flowing {
                     Some(f) => [1.0, f.lag, f32::from(u8::from(f.foams && !f.drops)), 0.0],
-                    None => [1.0, count, extent.x, extent.y],
+                    None => [if dances { 1.0 } else { 2.0 }, count, extent.x, extent.y],
                 },
                 layers,
                 wakes,

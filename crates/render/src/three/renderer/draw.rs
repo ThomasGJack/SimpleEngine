@@ -432,7 +432,7 @@ impl Renderer3d {
             rt_shadows.then_some(CausticUse::Drawn { sun: sun_shadows })
         };
         let caustics = match caustic_use.filter(|_| rts.enabled && rts.caustics) {
-            Some(used) => self.plan_caustics(gpu, frame, &order, used, proj * view),
+            Some(used) => self.plan_caustics(gpu, frame, &order, used, (proj * view, msaa)),
             None => CausticPlan::default(),
         };
         let tlas_built = (rays || lueur_hw)
@@ -868,7 +868,8 @@ impl Renderer3d {
                     (msaa, size),
                     frame.camera.position,
                     (frame.water, frame.tanks),
-                    has_glass,
+                    // Sans photons, l'eau dessine elle-même la lumière au fond.
+                    (has_glass, rts.caustics && caustics.is_empty()),
                 );
             self.hurry_liquids(frame, msaa);
         }
