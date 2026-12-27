@@ -3122,7 +3122,9 @@ Cent voitures fermées : 3,86 ms avec le modèle d'avant la phase, 3,93 ms avec 
 - **Creux de la peau :** à l'entrejambe et à l'aine, un sommet sorti d'un triangle pouvait rester 3 mm dans le voisin. Quand la correction dépasse 1 mm, on regarde une seconde fois. Sur trente-deux courses décalées de quelques millionièmes de mètre, il reste à 0 dans trente ; une ou deux gardent un sommet à 3 mm.
 - **Vêtement grossier à l'écran :** les sommets que le calcul simplifié ne suit pas étaient posés au milieu de leurs voisins, sans regarder le corps ni l'autre vêtement : le short perçait le bas du t-shirt. Ils cherchent maintenant ce qu'ils touchent et s'en écartent, à l'image seulement. Il peut rester un point isolé d'un pixel ou deux. Ce calcul se fait une fois par sommet du tissu, puis chaque vêtement est recopié dans son tampon sans attendre les autres.
 - **Short par-dessus le t-shirt :** nos mesures ne regardaient que la peau, et 3,2 % des sommets du short passaient par-dessus le bas du t-shirt, devant et sur la hanche. Deux causes : deux couches trop proches ne s'écartaient qu'à 0,1 m/s, moins vite que la cuisse ne les pousse (1 m/s maintenant), et un pli retourné du t-shirt poussait du mauvais côté (un triangle dont le dessus regarde la peau ne compte plus). Moins de 1 % aujourd'hui, vérifié par `the_short_stays_under_the_shirt`. À 3 m/s il en reste encore moins sur le tissu grossier, mais le t-shirt se décolle de 0,9 cm du ventre au lieu de 0,3 : écarté. À 1 m/s, 0,6 cm en moyenne (0,45 avant), dans la tolérance. Le tissu grossier garde quelques taches près de l'ourlet.
-- **Peau qui perçait le short en course :** le corps réaliste est fait de morceaux posés l'un sur l'autre (torse et bras, jambes, short du modèle). Le tri qui retire la peau cachée enlevait aussi des bouts visibles, sous l'ourlet et à la hanche près du poignet : le tissu y tombait dans un trou. Le contact s'éteignait en plus sur les arêtes intérieures d'un triangle voisin d'un trou. Désormais, une peau au-delà du bord d'un autre morceau reste visible, seules les vraies arêtes du bord éteignent le contact, un sommet passe au morceau le plus proche là où deux se recouvrent, et la peau du contact monte en pente (4 cm) jusqu'à la marche d'un ourlet. Le corps dessiné ne change pas. Peau qui dépasse du short de plus de 2 mm, en course : 50 cm² par image avant, 0,5 cm² après (essai `no_skin_shows_through_a_running_short`). Reste une image sur trente et une, à 9 cm² : l'animation fait entrer l'avant-bras dans la hanche, et le short pris entre les deux s'enfonce de 6 mm au plus. Refaire tout le corps d'un seul morceau, comme pour ceux du catalogue, le déformait trop.
+- **Peau qui perçait le short en course :** le corps réaliste est fait de morceaux posés l'un sur l'autre (torse et bras, jambes, short du modèle). Le tri qui retire la peau cachée enlevait aussi des bouts visibles, sous l'ourlet et à la hanche près du poignet : le tissu y tombait dans un trou. Le contact s'éteignait en plus sur les arêtes intérieures d'un triangle voisin d'un trou. Désormais, une peau au-delà du bord d'un autre morceau reste visible, seules les vraies arêtes du bord éteignent le contact, un sommet passe au morceau le plus proche là où deux se recouvrent, et la peau du contact monte en pente (4 cm) jusqu'à la marche d'un ourlet. Le corps dessiné ne change pas. Peau qui dépasse du short de plus de 2 mm, en course : 50 cm² par image avant, 0,2 cm² après (essai `no_skin_shows_through_a_running_short`). Au pire, 1,5 cm² sur une image : l'animation fait entrer l'avant-bras dans la hanche, et le short pris entre les deux s'enfonce de 6 mm au plus. Refaire tout le corps d'un seul morceau, comme pour ceux du catalogue, le déformait trop.
+- **Tissu qui ne s'endormait jamais :** dans une foule immobile, une tenue se pose simplifiée, puis se réveille pour s'affiner. Quelques-unes gardaient alors un pli de manche qui tremblait sur lui-même sans fin, et coûtaient 1,1 ms au lieu de rien (une passe sur deux sur le PC fixe avec cent personnages ; 2 tenues sur 72 à l'essai, déjà avant la correction du short). Sur un corps immobile et sans vent, le frottement interne de l'étoffe monte maintenant par deux paliers : 8 /s après 45 à 105 images, comme avant, puis 60 /s de plus entre 120 et 240. La plupart des tenues dorment avant le second, et il s'annule au premier mouvement ou souffle. Sans lui, 9 tenues sur 72 bougent encore après 8 s ; avec lui, 144 sur 144 dorment (essai `clothes_always_come_to_rest`). Là où deux morceaux du corps se recouvrent, l'autre doit en plus être plus proche de 2 mm : un point de l'entrejambe passait de l'un à l'autre à chaque image.
+- **Bout des bras fermé :** les mains sont retirées du contact, ce qui laissait l'avant-bras ouvert comme un tube. Les trous de la peau bouchés, l'ourlet du t-shirt entrait dans ce tube et restait pris au poignet dans 10 courses décalées sur 32 (3 avant). Une pointe arrondie ferme maintenant le bras : 2 sur 32, dans le vent seulement. Une pointe de la longueur de la main en donnait 1 sur 32, mais découvrait davantage le short (0,9 cm² au lieu de 0,2). Retirer aussi l'avant-bras aurait gâché les manches longues.
 - **Trame de l'étoffe :** l'image de la trame a ses versions réduites (`MaterialMaps::fine`), sinon elle dessine des ondulations sur un vêtement vu à plus d'un mètre. Le matériau garde le shader simple.
 - **Coût mesuré** (`vetements -- cost`, RTX 5070 Ti, 1080p, deux passes) : dix en course 1,96 ms (objectif 2), cent en course 1,81 ms (objectif 4 ; 38 calculés, 62 menés par les os), dix ou cent au repos 0 ms. Ce sont des médianes : les pires images montent à 2,5 ms. Cent personnages arrêtés se posent quatre à la fois ; le dernier s'endort après 48 s, et la foule coûte environ 1,35 ms d'ici là. Dix se posent en 1,8 s.
 - **Mesures d'une course :** un décalage d'un millionième de mètre au départ fait varier la montée de l'ourlet du dos de 10,7 à 12 cm environ. Un écart qui grandit au tableau sans sortir de la tolérance se juge donc sur plusieurs courses, pas sur une (seize au moins : huit cachaient encore les cas rares).
@@ -3341,9 +3343,48 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
 | Moyenne des images à l'anticrénelage | Vue immobile : arrondie au hasard, juste en moyenne, avant d'être rangée en 16 bits. Vue en mouvement : non, le gain est infime et la traînée derrière une voiture montait un peu | La carte graphique arrondit toujours dans le même sens : une vue immobile de la pièce à fenêtre perdait 1,3 % de sa lumière (conteneur) |
 | Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
+| Lissage du grain plus resserré | Essayé, retiré | Sur la RTX, noyau 0,24, 0,10, 0,045 : écart en mouvement plus haut de 0,2 à 1,2 % dans la rue, la pièce à fenêtre et le verre, et 2 à 6 % de grain en plus |
+| Bord de l'image en mouvement | Un point dont la place d'avant était hors de l'image garde d'autant moins de tirages, aucun s'il était dehors de plus d'un demi-pixel | Le bord de l'image d'avant, recopié à chaque pas, s'étirait vers l'intérieur : 18 % de lumière en trop dans le test `ultra_light_is_not_stretched_from_the_image_edge`, 0,5 % maintenant |
 | Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
+
+## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Têtes et yeux | Refaits depuis le corps de base de MakeHuman (CC0) ; noms des pièces, armature et expressions gardés | Les anciennes têtes étaient des ellipsoïdes : aucune loi de la peau ne s'y voyait. Les personnages déjà créés s'ouvrent sans changement. Aucune photo de personne n'a servi |
+| Étalement sous la peau | Profil de Burley avec les distances mesurées par Weyrich, appliqué à l'écran sur la lumière directe seule | Une passe qui n'existe que devant un visage proche : une scène sans gros plan ne paie rien |
+| Image de référence | Marche au hasard dans la peau, sans approximation | Il faut un juge plus exact que ce qu'il juge |
+| Couleur d'une seule diffusion | Courbe recalée sur la solution exacte de Chandrasekhar, à moins de 1 % | La formule publiée la plus courante éclaircissait les peaux foncées de 4 % |
+| Joues, tempes, nez | Lumière corrigée par la courbure moyenne de la peau, gardée dans chaque sommet | Une bosse perd de la lumière par ses côtés, un creux en reçoit. Sans cela, l'écart dépassait 5 % sur les peaux foncées |
+| Peau trop claire | Une couleur de peau plus claire que toute peau mesurée est ramenée au bord des peaux possibles | Une couleur choisie à la main donnait un visage de craie. Les matières qui ne sont pas de la peau gardent leur couleur |
+| Ombre des lampes sur un visage | Le rayon part vers la lampe, au lieu de s'écarter de la surface | Le nez perdait le bord de son ombre |
+| Cheveux | Fibre de Marschner ; la lumière qui les traverse est atténuée par le nombre réel de mèches croisées | Une coiffure crépue ou rase n'a pas la même densité qu'une coiffure longue |
+| Finesse des mèches | Trois niveaux, à 3 et 10 m ; au loin, les chevelures semblables sont partagées | Le volume et la couleur restent les mêmes : le passage ne se voit pas |
+| Pendant que les mèches poussent | La pièce « cheveux » du catalogue reste à l'écran | Personne n'attend et personne n'apparaît chauve |
+| Pupille | Watson et Yellott, sur la lumière que reçoit le visage, sans attendre la carte graphique ; mise à jour à moins de 10 m | Au loin, elle ne se voit pas |
+| Points des mèches | Courbe lisse par les points tracés, réduite aux endroits où la mèche tourne | Des segments égaux cassaient les boucles et gaspillaient des triangles sur les parties droites |
+| Mèches éclairées une fois par pixel | Rangées d'abord (direction, distance, place sur le cheveu), puis éclairées par un triangle plein écran | Une mèche est plus fine qu'un carré de quatre pixels : dessinée directement, elle faisait éclairer le même pixel plusieurs fois. Avec MSAA ou sans profondeur d'abord, l'ancien dessin direct reste |
+| Mèches cachées sous les autres | Remplacées par une mèche sur trois, plus large ; seulement hors du niveau le plus fin | Un cinquième de triangles en moins. Les retirer tout à fait laissait voir le jour à travers les longueurs |
+| Peau et vêtements en profondeur d'abord | Tout le corps d'un personnage passe d'abord en profondeur seule, visage à expressions compris | Les faces arrière de la tête et la peau sous les vêtements étaient éclairées, puis recouvertes |
+| Peau proche dessinée une seule fois | Surface et lumière à étaler sont écrites ensemble, dans six cibles de 48 octets par pixel ; sinon la peau est redessinée | La seconde passe refaisait tout le calcul de la peau et de ses ombres. Même image |
+| Reflet d'une peau sèche ou d'un cheveu | Pas de rayon quand il compterait pour moins de 1,6 % de la lumière ; œil, lèvres mouillées, sueur et peau rasante gardent le leur | Un rayon de 48 pas par pixel pour un niveau d'écart sur 255, sur 88 pixels de l'image d'essai |
+| Ombre d'un visage | Dessinée avec les mêmes blend shapes que le visage | L'ombre d'un autre visage tombait sur la bouche et le menton |
+| Dents | Lumière du ciel selon l'ouverture de la bouche (`LivingLook::mouth`) | Une fente claire se voyait entre des lèvres fermées |
+| Distance d'un personnage | Mesurée jusqu'à sa boîte, sans la marge gardée pour ses mouvements | Sa sphère arrivait à 27 cm de la caméra quand il était à 50 : un gros plan dessinait un million de triangles de cheveux au lieu de 170 000, pour la même image |
+| Longueur près de la mâchoire | La forme simplifiée de la tête est corrigée à la racine de chaque mèche | Une barbe de 6 mm était étirée jusqu'à 3 cm |
+| Sourcils et cils | Même teinte que les cheveux, avec plus de pigment | Des cils blonds comme les cheveux donnaient un regard sans contour |
+| Qualité du portrait comparé | Haute, tête entière, carreaux d'un trentième de la hauteur ; ceux que touche le fond uni sont écartés | La qualité moyenne simplifie la lumière à l'ombre ; à contre-jour, un bord de ciel pèse plus que la peau |
+| « Femme noire », « homme blanc » | La couleur dite juste après une personne est celle de sa peau ; cheveux et yeux non dits suivent une peau foncée | La phrase donnait une peau tirée au sort |
+| « Sans chapeau », « sans barbe » | Retirés après le tirage au sort | La phrase a toujours le dernier mot |
+| Réseau | Protocole 34 (31 : phase 183, 32 : phase 189, 33 : phase 176) | Un client d'avant n'a pas les nouvelles pièces |
+
+**Mesuré.** Écart moyen entre le jeu et l'image de référence, sur une tête sans cheveux, claire, moyenne et foncée : soleil 2,2, 2,5 et 4,0 % ; ombre 3,2, 3,5 et 4,2 % ; lampe 2,4, 2,8 et 4,8 % ; contre-jour 3,0, 3,4 et 4,2 %. Toutes les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médianes de trois passages (`--example banc_visages`), avant puis après la phase : visage en gros plan 3,05 et 3,51 ms, cinquante personnages 4,27 et 4,05 ms. Au processeur : 1,04 et 1,23 ms, 2,21 et 3,12 ms.
+
+**Limites.** À contre-jour, le liseré des cheveux vus de loin est plus faible que dans la référence. De très longs cheveux traversent l'épaule. Le corps, sous le cou, garde sa forme d'avant.
 
 ## Se déplacer dans la vue de l'éditeur — 2026-12-26
 
@@ -3449,6 +3490,40 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Travail en direct et réservations (phase 223) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Transport | Une réponse HTTPS qui ne finit pas (une ligne JSON par message) pour recevoir, des envois numérotés pour écrire | Aucune dépendance de plus, mêmes comptes, mêmes droits et même certificat que le reste. Mesuré : 78 ms en médiane, 104 ms au pire, avec 50 ms de réseau |
+| Ordre | Le serveur range toutes les commandes dans un seul ordre, refus compris ; chaque éditeur applique la sienne tout de suite et se remet d'accord | Tout le monde finit avec la même scène, sans attendre le réseau pour voir son propre geste |
+| Le serveur n'exécute rien | Il garde la scène de départ, les commandes, et qui porte quoi et où | Il ne connaît pas les composants des jeux ni des mods, et n'a pas besoin du moteur |
+| Enregistrement | Un seul éditeur, le « rédacteur » choisi par le serveur, enregistre pour tous : sur Ctrl+S de n'importe qui, sinon toutes les 2 minutes | Dix éditeurs qui enregistrent la même scène feraient dix versions et des conflits |
+| Travail non enregistré | Gardé par le serveur, même après le départ de tout le monde ou un redémarrage | Personne n'a à rester connecté pour que rien ne se perde |
+| Ce qui se modifie à plusieurs | Les scènes. Un script, un prefab, une image, un son ou un modèle : une personne à la fois | Fusionner deux versions d'un script au milieu d'une phrase le casse |
+| Réservation prise seule | Un fichier en cours d'écriture ou qui vient de changer reste 2 minutes à son auteur ; un objet, 5 secondes | Assez pour ne pas se marcher dessus, trop court pour gêner |
+| Réservation demandée | Libérée après 30 minutes sans activité, de 5 minutes à 24 heures selon le projet | Une réservation oubliée ne bloque pas l'équipe le lendemain |
+| « Demander la place » | Sans réponse ni activité pendant 5 minutes, la place se libère | Personne n'attend quelqu'un qui est parti |
+| Personne et IA | Une personne passe devant sa propre IA. Deux IA du même compte, sur deux appareils, se respectent | La personne garde la main ; deux IA ne savent rien l'une de l'autre |
+| Où se fait le refus | Sur le serveur. L'éditeur prévient avant, avec la même règle (`se_team::work`) | Le refus ne dépend pas de la bonne volonté d'une IA ; le dire avant évite de défaire un geste |
+| Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
+| Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
+
+## Serveurs de test de l'équipe (phase 224) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Isolation | Chaque serveur de test est un service systemd neuf, lancé par une prise locale (`simpleengine-equipe-essai.socket`) avec un utilisateur jetable | Ni Docker, ni droits d'administrateur pour le serveur d'équipe. Un jeu ne voit ni les projets, ni les comptes |
+| Dialogue | Une ligne JSON par message sur cette prise : les fichiers à l'aller, le journal et les mesures au retour. Le serveur d'équipe s'arrête : les parties aussi | Aucun port de plus, aucun serveur oublié |
+| Mémoire | Le lanceur mesure le serveur de jeu et l'arrête à la limite du projet ; le système en borne le total à 75 % de la machine | Le motif est clair (« a dépassé 1024 Mo »), et la machine reste utilisable même si la mesure arrive trop tard |
+| Processeur | Priorité basse, deux cœurs au plus par serveur | Une boucle sans fin ne ralentit ni l'équipe, ni les autres parties |
+| Réglages du jeu | Adresse, port, mot de passe et places sont imposés ; base de données, annuaire public, comptes et accès par navigateur sont coupés | Un essai ne doit ni écrire dans la vraie base, ni apparaître en public |
+| Mot de passe | Tiré au sort à chaque serveur, donné à ceux qui peuvent jouer | Le port est ouvert sur Internet |
+| Redémarrer | Même version, même monde. Un changement demande un nouveau serveur | On sait toujours quelle version tourne |
+| Arrêt seul | Après deux heures sans joueur, réglable par projet | Un serveur oublié ne garde pas sa mémoire |
+| Qui lance | Les chefs de projet ; les autres sur demande (`test_server`). Les limites se changent par un administrateur | La machine est à lui |
+| Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
+| Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
 
 ## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
 

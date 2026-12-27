@@ -193,10 +193,14 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32, mirror: bool) -> Past {
     let at = uv * vec2<f32>(params.size.xy) - 0.5;
     let base = vec2<i32>(floor(at));
     let f = at - floor(at);
+    // Part de la surface qui était dans l'image d'avant.
+    var inside = 1.0;
     for (var k = 0; k < 4; k++) {
         let o = vec2<i32>(k & 1, k >> 1u);
         let q = base + o;
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
         if any(q < vec2<i32>(0)) || any(q >= size) {
+            inside -= w;
             continue;
         }
         let old = read_guide(textureLoad(past_guide, q, 0));
@@ -207,7 +211,6 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32, mirror: bool) -> Past {
         if state.x < 0.5 {
             continue;
         }
-        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
         let ws = select(0.0, w, state.y > 0.5);
         out.weight += w;
         out.specular_weight += ws;
@@ -216,11 +219,17 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32, mirror: bool) -> Past {
         out.state += w * state;
     }
     if out.weight < 0.01 {
+        if inside < 0.5 {
+            return Past();
+        }
         return recall_near(vec2<i32>(floor(at + 0.5)), g, t);
     }
     out.diffuse /= out.weight;
     out.specular /= max(out.specular_weight, 1e-6);
     out.state /= out.weight;
+    // Ce qui entre dans l'image n'a pas de passé : le bord de l'image d'avant, recopié à chaque pas,
+    // s'étirait en longues traînées vers l'intérieur.
+    out.state = vec4<f32>(out.state.xy * inside, out.state.zw);
     // Loin des bords et entre deux pixels.
     if out.weight > 0.999 && any(abs(f - 0.5) < vec2<f32>(0.45)) {
         if !mirror {

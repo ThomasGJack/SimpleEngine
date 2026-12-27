@@ -1064,6 +1064,7 @@ dependencies = [
  "se_i18n",
  "se_input",
  "se_liquid",
+ "se_living",
  "se_living_city",
  "se_loading",
  "se_look",
@@ -5921,6 +5922,7 @@ version = "0.2.3"
 dependencies = [
  "se_core",
  "se_ecs",
+ "se_living",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6216,6 +6218,7 @@ dependencies = [
  "se_ecs",
  "se_grains",
  "se_liquid",
+ "se_living",
  "se_matter",
  "se_physics",
  "se_rope",
@@ -6383,6 +6386,13 @@ dependencies = [
  "serde_json",
  "tracing",
  "zstd",
+]
+
+[[package]]
+name = "se_living"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
 ]
 
 [[package]]
@@ -6792,6 +6802,7 @@ dependencies = [
  "se_astro",
  "se_color",
  "se_ecs",
+ "se_living",
  "se_physics",
  "se_shader",
  "se_sky",
@@ -7405,6 +7416,7 @@ dependencies = [
  "anyhow",
  "client",
  "editor",
+ "egui",
  "glam 0.34.3",
  "image 0.25.9",
  "renet2_netcode",
@@ -7453,6 +7465,7 @@ dependencies = [
  "se_sky",
  "se_space",
  "se_starter",
+ "se_team",
  "se_terrain",
  "se_trail",
  "se_trials",

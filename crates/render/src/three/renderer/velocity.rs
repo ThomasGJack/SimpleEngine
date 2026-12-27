@@ -457,7 +457,7 @@ impl Renderer3d {
                 offsets[3] = 0;
             }
             let raw = matrices.motion(&instance.transform, &before.transform, offsets);
-            let lod = metric.pick(model, &sphere);
+            let lod = metric.pick(model, &instance.transform, &sphere);
             meshes.push((distance, (instance.model.0, lod, raw)));
         }
         self.fill_poses(&wanted, &mut palette);

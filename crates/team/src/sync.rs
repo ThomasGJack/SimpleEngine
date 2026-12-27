@@ -25,11 +25,13 @@ use crate::share::{
     CHUNK, Change, Commit, FileRef, Files, MAX_FILES, SMALL_FILE, check_engine, check_path,
     hash_file, ignored, suspect, unpack,
 };
+use crate::work::Target;
 use crate::{TeamError, share};
 
 /// Dossier privé du projet, jamais partagé.
 const PRIVATE_DIR: &str = ".simpleengine";
 const LINK_FILE: &str = "equipe.json";
+const COPIES_FILE: &str = "direct.json";
 const LOCK_FILE: &str = "equipe.lock";
 const RECEIVED_DIR: &str = "recu";
 /// Versions qui se sont croisées. Hors de `assets/` et `resources/` : le jeu ne les charge pas.
@@ -168,10 +170,26 @@ pub struct Options<'a> {
     pub message: &'a str,
     /// Fichiers ouverts avec des changements pas encore enregistrés : ne pas y toucher.
     pub hold: &'a BTreeSet<String>,
+    /// Scènes ouvertes en direct ici.
+    pub live: &'a BTreeMap<String, Live>,
     /// Passe à `true` pour arrêter ; l'échange suivant reprend.
     pub stop: &'a AtomicBool,
     /// Suit l'avancement.
     pub progress: &'a dyn Fn(Progress),
+}
+
+/// Fichier d'une scène ouverte en direct : ses changements passent par le salon, pas par ici.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Live {
+    /// Cet éditeur vient de l'enregistrer pour tous, jusqu'à ce changement : sa version remplace
+    /// celle du serveur, qu'elle contient déjà.
+    Writer(u64),
+    /// Un autre l'enregistre : prendre sa version dès qu'elle arrive. Celle d'ici n'a rien de
+    /// plus que le salon.
+    Follow,
+    /// Sur le point d'entrer : si d'autres y sont déjà, une version changée ici à part est rangée
+    /// dans `conflits/`.
+    Enter,
 }
 
 /// Résultat d'un échange.
@@ -189,6 +207,28 @@ pub struct Outcome {
     pub kept_here: Vec<Aside>,
     /// Changements du serveur qui attendent, et pourquoi.
     pub waiting: Vec<Aside>,
+}
+
+/// État du projet sur le serveur.
+#[derive(Deserialize)]
+struct State {
+    engine: String,
+    role: Role,
+    /// Fichiers et dossiers occupés par d'autres, et pourquoi.
+    #[serde(default)]
+    closed: BTreeMap<String, String>,
+    /// Scènes ouvertes en direct.
+    #[serde(default)]
+    open: BTreeSet<String>,
+}
+
+impl State {
+    fn closed(&self, path: &str) -> Option<&String> {
+        self.closed
+            .iter()
+            .find(|(area, _)| Target::file(area.as_str()).covers(path))
+            .map(|(_, why)| why)
+    }
 }
 
 struct Scan {
@@ -397,6 +437,26 @@ fn link_path(root: &Path) -> PathBuf {
     root.join(PRIVATE_DIR).join(LINK_FILE)
 }
 
+fn read_copies(root: &Path) -> BTreeMap<String, String> {
+    fs::read(root.join(PRIVATE_DIR).join(COPIES_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Retient que le fichier `path` de `root`, d'empreinte `hash`, est la copie d'une scène en
+/// direct : tout ce qu'il contient est déjà sur le serveur, il ne donnera jamais de conflit.
+///
+/// # Errors
+/// Dossier privé du projet impossible à écrire.
+pub fn note_live_copy(root: &Path, path: &str, hash: &str) -> Res<()> {
+    let file = root.join(PRIVATE_DIR).join(COPIES_FILE);
+    let mut all = read_copies(root);
+    all.insert(path.to_owned(), hash.to_owned());
+    let bytes = serde_json::to_vec(&all).map_err(|e| TeamError::file(&file, e))?;
+    se_core::write_atomic(&file, &bytes).map_err(|e| TeamError::file(&file, e))
+}
+
 fn read_link(root: &Path) -> Res<Option<Link>> {
     let path = link_path(root);
     match fs::read(&path) {
@@ -575,10 +635,9 @@ impl Shared {
             let state = retry(options.stop, || {
                 client.call("GET", &self.api("state"), None)
             })?;
-            check_engine(state["engine"].as_str().unwrap_or_default(), options.engine)
-                .map_err(TeamError::Invalid)?;
-            let role: Role = serde_json::from_value(state["role"].clone())
+            let state: State = serde_json::from_value(state)
                 .map_err(|e| TeamError::Network(format!("réponse du serveur illisible : {e}")))?;
+            check_engine(&state.engine, options.engine).map_err(TeamError::Invalid)?;
             self.refresh(client, options.stop)?;
             let scan = scan(&self.root, &self.link.seen, options.stop, options.progress)?;
             self.link.seen.clone_from(&scan.seen);
@@ -586,9 +645,16 @@ impl Shared {
             out.version = self.link.version;
             out.kept_here = scan.refused;
             out.waiting.clear();
-            self.take(client, options, &mut local, &scan.busy, &mut out)?;
+            self.take(
+                client,
+                options,
+                &state.open,
+                &mut local,
+                &scan.busy,
+                &mut out,
+            )?;
             self.save()?;
-            match self.give(client, options, &role, &local, &scan.busy, &mut out) {
+            match self.give(client, options, &state, &local, &scan.busy, &mut out) {
                 Ok(true) => {}
                 // Quelqu'un est passé avant : ses changements arrivent d'abord.
                 Err(TeamError::Conflict(_)) => continue,
@@ -678,11 +744,41 @@ impl Shared {
         &mut self,
         client: &TeamClient,
         options: &Options<'_>,
+        open: &BTreeSet<String>,
         local: &mut Files,
         busy: &BTreeMap<String, String>,
         out: &mut Outcome,
     ) -> Res<()> {
         let mut wanted: Vec<(String, Option<FileRef>)> = Vec::new();
+        for (path, hash) in read_copies(&self.root) {
+            let mine = local.get(&path).filter(|f| f.hash == hash);
+            // Écrite d'un salon qui l'a enregistrée depuis : rien à mettre de côté.
+            if mine.is_some() && self.link.base(&path) != self.link.remote.get(&path) {
+                self.link.late.insert(path, mine.cloned());
+            }
+        }
+        for (path, live) in options.live {
+            let mine = local.get(path);
+            let theirs = self.link.remote.get(path).cloned();
+            if busy.contains_key(path) || mine == theirs.as_ref() {
+                continue;
+            }
+            match live {
+                Live::Writer(_) => self.link.set_base(path, theirs),
+                Live::Follow if self.link.base(path) != theirs.as_ref() => {
+                    // Rien à mettre de côté : ma version est la version commune.
+                    self.link.late.insert(path.clone(), mine.cloned());
+                }
+                Live::Follow => {}
+                Live::Enter
+                    if theirs.is_some() && open.contains(path) && !options.hold.contains(path) =>
+                {
+                    let base = self.link.base(path).cloned();
+                    self.link.late.insert(path.clone(), base);
+                }
+                Live::Enter => {}
+            }
+        }
         let late: Vec<String> = self.link.late.keys().cloned().collect();
         for path in late {
             let mine = local.get(&path);
@@ -840,27 +936,7 @@ impl Shared {
         options: &Options<'_>,
         folder: &mut Option<String>,
     ) -> Res<String> {
-        let folder = folder.get_or_insert_with(|| {
-            let me: String = options
-                .me
-                .chars()
-                .map(|c| {
-                    if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
-                        c
-                    } else {
-                        '-'
-                    }
-                })
-                .take(24)
-                .collect();
-            let name = format!("{CONFLICTS_DIR}/{} {}", today(), me.trim());
-            let free = |n: &String| !self.root.join(n).exists();
-            let mut numbered = (2..).map(|i| format!("{} {i}", name.trim_end()));
-            Some(name.trim_end().to_owned())
-                .filter(free)
-                .or_else(|| numbered.find(free))
-                .unwrap_or_else(|| name.clone())
-        });
+        let folder = folder.get_or_insert_with(|| aside_folder(&self.root, options.me));
         let copy = format!("{folder}/{path}");
         let to = self.root.join(&copy);
         let err = |e: std::io::Error| TeamError::file(&to, e);
@@ -869,6 +945,62 @@ impl Shared {
         }
         fs::rename(self.root.join(path), &to).map_err(err)?;
         Ok(copy)
+    }
+
+    /// Pose dans `to` une copie exacte de la version `n`, sans toucher au projet : les fichiers
+    /// déjà sur ce PC servent, les autres viennent du serveur. `to` ne contient que cette copie ;
+    /// rappelée avec une autre version, elle ne change que ce qui diffère.
+    ///
+    /// # Errors
+    /// Serveur injoignable, version inconnue, disque plein.
+    pub fn copy_version(
+        &self,
+        client: &TeamClient,
+        n: u64,
+        to: &Path,
+        options: &Options<'_>,
+    ) -> Res<()> {
+        let list = retry(options.stop, || {
+            client.call("GET", &self.api(&format!("files?version={n}")), None)
+        })?;
+        let files: Files = serde_json::from_value(list["files"].clone())
+            .map_err(|e| TeamError::Network(format!("réponse du serveur illisible : {e}")))?;
+        fs::create_dir_all(to).map_err(|e| TeamError::file(to, e))?;
+        let there = scan(to, &BTreeMap::new(), options.stop, &|_| {})?;
+        let missing: Vec<(String, Option<FileRef>)> = files
+            .iter()
+            .filter(|(path, f)| there.files.get(*path) != Some(f))
+            .map(|(path, f)| (path.clone(), Some(f.clone())))
+            .collect();
+        for (path, _) in &missing {
+            check_path(path).map_err(|e| TeamError::Invalid(format!("{path} : {e}")))?;
+        }
+        let here = scan(&self.root, &self.link.seen, options.stop, options.progress)?;
+        self.fetch(client, options, &missing, &here.files)?;
+        for path in there.files.keys().filter(|p| !files.contains_key(*p)) {
+            let old = to.join(path);
+            fs::remove_file(&old).map_err(|e| TeamError::file(&old, e))?;
+        }
+        let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
+        for f in missing.iter().filter_map(|(_, f)| f.as_ref()) {
+            *uses.entry(&f.hash).or_default() += 1;
+        }
+        for (path, f) in missing.iter().filter_map(|(p, f)| Some((p, f.as_ref()?))) {
+            let place = to.join(path);
+            let err = |e: std::io::Error| TeamError::file(&place, e);
+            if let Some(dir) = place.parent() {
+                fs::create_dir_all(dir).map_err(err)?;
+            }
+            let from = self.received(&f.hash);
+            let left = uses.entry(&f.hash).or_default();
+            *left = left.saturating_sub(1);
+            if *left > 0 {
+                fs::copy(&from, &place).map_err(err)?;
+            } else {
+                fs::rename(&from, &place).map_err(err)?;
+            }
+        }
+        Ok(())
     }
 
     fn received(&self, hash: &str) -> PathBuf {
@@ -1043,11 +1175,20 @@ impl Shared {
         &mut self,
         client: &TeamClient,
         options: &Options<'_>,
-        role: &Role,
+        state: &State,
         local: &Files,
         busy: &BTreeMap<String, String>,
         out: &mut Outcome,
     ) -> Res<bool> {
+        let role = &state.role;
+        let live: BTreeMap<String, u64> = options
+            .live
+            .iter()
+            .filter_map(|(path, l)| match l {
+                Live::Writer(seq) if !busy.contains_key(path) => Some((path.clone(), *seq)),
+                _ => None,
+            })
+            .collect();
         let mut changes: BTreeMap<String, Change> = BTreeMap::new();
         let paths: BTreeSet<&String> = local.keys().chain(self.link.remote.keys()).collect();
         for path in paths {
@@ -1069,10 +1210,15 @@ impl Shared {
                     role.name,
                     role.only.join(", ")
                 ))
+            } else if let Some(s) = secret {
+                Some(format!("ressemble à un secret ({s})"))
             } else {
-                secret.map(|s| format!("ressemble à un secret ({s})"))
+                state
+                    .closed(path)
+                    .filter(|_| !live.contains_key(path))
+                    .cloned()
             };
-            if renamed {
+            if renamed || options.live.get(path) == Some(&Live::Follow) {
                 continue;
             }
             if let Some(why) = why {
@@ -1089,13 +1235,14 @@ impl Shared {
             );
         }
         self.upload(client, options, &mut changes)?;
-        if changes.is_empty() {
+        if changes.is_empty() && live.is_empty() {
             return Ok(false);
         }
         let commit = Commit {
             message: options.message.to_owned(),
             engine: options.engine.to_owned(),
             raise_engine: false,
+            live,
             changes,
         };
         let body = serde_json::to_value(&commit)
@@ -1242,6 +1389,44 @@ impl Shared {
                 .ok_or_else(|| TeamError::Network("réponse du serveur illisible".to_owned()))?;
         }
     }
+}
+
+/// Dossier libre de `conflits/` pour les versions de `me` rangées aujourd'hui.
+fn aside_folder(root: &Path, me: &str) -> String {
+    let me: String = me
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(24)
+        .collect();
+    let name = format!("{CONFLICTS_DIR}/{} {}", today(), me.trim());
+    let name = name.trim_end().to_owned();
+    let free = |n: &String| !root.join(n).exists();
+    let mut numbered = (2..).map(|i| format!("{name} {i}"));
+    Some(name.clone())
+        .filter(free)
+        .or_else(|| numbered.find(free))
+        .unwrap_or(name)
+}
+
+/// Range dans `conflits/` une version de `path` qui n'est dans aucun fichier. Renvoie son chemin
+/// dans le projet.
+///
+/// # Errors
+/// Écriture impossible.
+pub fn keep_aside(root: &Path, me: &str, path: &str, bytes: &[u8]) -> Res<String> {
+    let copy = format!("{}/{path}", aside_folder(root, me));
+    let to = root.join(&copy);
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).map_err(|e| TeamError::file(&to, e))?;
+    }
+    se_core::write_atomic(&to, bytes).map_err(|e| TeamError::file(&to, e))?;
+    Ok(copy)
 }
 
 /// Lien déjà présent, s'il mène bien au même projet.
