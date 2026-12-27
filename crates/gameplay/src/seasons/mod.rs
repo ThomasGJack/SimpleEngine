@@ -21,7 +21,7 @@ use se_seasons::system::{Forecast, scene_climate};
 use se_seasons::{SeasonStats, SeasonViewers};
 use serde_json::{Value, json};
 
-pub use herd::{HerdAlarm, HerdMind, herd_members_system};
+pub use herd::{HerdAlarm, herd_members_system};
 pub use ice::{ice_collider, ice_system};
 
 use crate::service::{Args, ServiceDef, opt, req};

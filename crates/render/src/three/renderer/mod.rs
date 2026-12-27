@@ -34,7 +34,7 @@ use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
 use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
-use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
+use crate::three::cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,

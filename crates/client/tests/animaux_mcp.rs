@@ -265,7 +265,7 @@ fn a_sentence_makes_a_herd_that_grazes_listens_and_flees() {
 fn a_murmuration_comes_with_its_measures() {
     let mut s = Session::new();
     s.ground();
-    s.ok("set_time_of_day", json!({"hour": 18, "day_length": 0}));
+    s.ok("set_time_of_day", json!({"hour": 17, "day_length": 0}));
     let made = s.ok(
         "animals_scene",
         json!({"phrase": "une nuée de 2000 étourneaux", "hunted": true}),
@@ -279,7 +279,7 @@ fn a_murmuration_comes_with_its_measures() {
     let check = s.ok("animals_check", json!({}));
     assert_eq!(check["ok"], true, "{check}");
     s.engine.run_ticks(100);
-    s.shot("nuee", (1280, 720), [0.0, 2.0, 150.0], [0.0, 60.0, 0.0]);
+    s.shot("nuee", (1280, 720), [0.0, 2.0, 110.0], [0.0, 45.0, 0.0]);
     s.ok(
         "animals_scene",
         json!({"phrase": "un vol d'oies sauvages", "x": 0, "z": 0}),

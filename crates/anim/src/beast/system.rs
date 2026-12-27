@@ -4,10 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::{DVec3, Vec3};
+use se_core::{FixedStep, PreviousTransform3d};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
-use se_ecs::world::World;
+use se_ecs::world::{EntityRef, World};
+
 use se_ecs::{Model3d, Transform3d};
 use se_physics::{Physics3d, QueryFilter3d};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,8 @@ const PER_JOB: usize = 16;
 const NEAR: f64 = 40.0;
 /// Distance, en hauteurs au garrot, au-delà de laquelle la bête glisse sans bouger ses pattes.
 const FAR: f64 = 130.0;
+/// Vitesse au-delà de laquelle un déplacement est un saut de place (m/s).
+const FASTEST: f32 = 40.0;
 
 /// Donne à un modèle d'animal ses allures : pas, trot, galop, sabots plantés, tête et queue
 /// vivantes. Sans effet sur un modèle qui n'est pas une bête.
@@ -90,6 +94,8 @@ pub fn step_beasts(
     let dt = beasts.last.map_or(0.0, |last| (now - last) as f32);
     // Une image redessinée au même instant garde ses pas ; un retour en arrière les reprend.
     beasts.last = Some(now);
+    let followed = (-0.4..=0.4).contains(&dt);
+    let tick = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     let mut jobs = Vec::new();
     let mut seen = HashSet::new();
     for (entity, place) in shown {
@@ -113,9 +119,11 @@ pub fn step_beasts(
             continue;
         }
         seen.insert(*entity);
-        let state = match beasts.states.remove(entity) {
-            Some(state) if Arc::ptr_eq(&state.bones, &bones) => state,
-            _ => BeastState::standing(bones, at, entity.to_bits().wrapping_mul(7919)),
+        // Première image, ou retour après un trou : elle arrive déjà dans son allure.
+        let known = beasts.states.remove(entity);
+        let state = match known {
+            Some(state) if followed && Arc::ptr_eq(&state.bones, &bones) => Seen::Before(state),
+            _ => Seen::First(bones, velocity(&it, tick)),
         };
         jobs.push((*entity, state, at, gait.doing, away < NEAR));
     }
@@ -126,14 +134,42 @@ pub fn step_beasts(
         let p = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
         (physics?.ground_below(p, 4.0, &filter)).map(|hit| f64::from(hit.point.y))
     };
-    let done = se_core::par_map(&jobs, PER_JOB, |_, (_, state, at, doing, near)| {
-        let mut state = state.clone();
+    let done = se_core::par_map(&jobs, PER_JOB, |_, (entity, state, at, doing, near)| {
         let ground: Option<&dyn Fn(DVec3) -> Option<f64>> = near.then_some(&ground as _);
-        state.step(*at, dt, *doing, ground);
-        state
+        match state {
+            Seen::Before(state) => {
+                let mut state = state.clone();
+                state.step(*at, dt, *doing, ground);
+                state
+            }
+            Seen::First(bones, velocity) => {
+                let seed = entity.to_bits().wrapping_mul(7919);
+                BeastState::arriving(Arc::clone(bones), *at, (*velocity, *doing), seed, ground)
+            }
+        }
     });
     for (job, state) in jobs.iter().zip(done) {
         beasts.states.insert(job.0, state);
     }
     world.insert_resource(beasts);
+}
+
+/// Une bête à montrer : déjà suivie, ou vue pour la première fois avec sa vitesse (m/s).
+enum Seen {
+    Before(BeastState),
+    First(Arc<BeastBones>, Vec3),
+}
+
+/// Vitesse de `it` au dernier tick (m/s) ; nulle après un saut de place.
+fn velocity(it: &EntityRef<'_>, tick: f32) -> Vec3 {
+    let (Some(now), Some(before)) = (it.get::<Transform3d>(), it.get::<PreviousTransform3d>())
+    else {
+        return Vec3::ZERO;
+    };
+    let speed = (now.position() - before.0.position()).as_vec3() / tick.max(1e-3);
+    if speed.length() < FASTEST {
+        speed
+    } else {
+        Vec3::ZERO
+    }
 }

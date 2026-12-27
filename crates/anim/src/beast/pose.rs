@@ -82,13 +82,12 @@ impl BeastState {
         // Le corps descend de ce qu'il faut pour qu'aucun appui ne soit hors de portée : c'est
         // ce qui garde les sabots à leur place.
         let mut drop = 0.0f32;
-        for (i, (foot, leg)) in self.feet.iter().zip(&bones.legs).enumerate() {
-            if self.planted(i) {
-                let gap = hip_of(leg, centre) - (foot.at - origin).as_vec3();
-                let long = STRETCH * leg.length() * s;
-                let away = gap.with_y(0.0).length_squared();
-                drop = drop.max(gap.y - (long * long - away).max(0.0).sqrt());
-            }
+        for (i, leg) in bones.legs.iter().enumerate() {
+            let (foot, held) = self.support(i);
+            let gap = hip_of(leg, centre) - (foot - origin).as_vec3();
+            let long = STRETCH * leg.length() * s;
+            let away = gap.with_y(0.0).length_squared();
+            drop = drop.max(held * (gap.y - (long * long - away).max(0.0).sqrt()));
         }
         let centre = centre - Vec3::Y * drop;
         set(bone::BODY, centre, body);

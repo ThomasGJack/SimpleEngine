@@ -175,3 +175,67 @@ fn paces_change_at_the_published_froude() {
         assert!((gallop.0 / 2.5 - 1.0).abs() < 0.2, "{model} : {m:?}");
     }
 }
+
+/// Garder les sabots à leur place ne doit pas faire tressauter le corps d'une image à l'autre.
+#[test]
+fn the_body_moves_without_jerks() {
+    let mut worst = 0.0f32;
+    for (model, shape) in BEASTS {
+        let bones = Arc::new(BeastBones::new(shape));
+        let hip = shape.leg_length();
+        for fr in [0.1f32, 0.3, 1.0, 2.0, 5.0] {
+            let speed = gait::speed_at(fr, hip);
+            let mut at = Shown {
+                at: DVec3::ZERO,
+                yaw: 0.0,
+                scale: 1.0,
+            };
+            let mut state = BeastState::standing(Arc::clone(&bones), at, 2);
+            let dt = 1.0 / 60.0;
+            let mut seen: Vec<f32> = Vec::new();
+            for i in 0..480 {
+                at.at.z -= f64::from(speed * (i as f32 / 120.0).min(1.0) * dt);
+                state.step(at, dt, Doing::Calm, Some(&|_| Some(0.0)));
+                seen.push(state.pose(DVec3::ZERO)[bones::bone::BODY].w_axis.y);
+            }
+            let calm = &seen[240..];
+            let jerk = (calm.windows(3))
+                .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs() / hip)
+                .fold(0.0, f32::max);
+            let (low, high) =
+                (calm.iter()).fold((f32::MAX, 0.0f32), |a, y| (a.0.min(*y), a.1.max(*y)));
+            let swing = (high - low) / hip;
+            eprintln!("{model} Fr {fr} : balancement {swing:.3} hanche, à-coup {jerk:.4}");
+            assert!(
+                jerk < 0.02 && swing < 0.2,
+                "{model} Fr {fr} : {jerk} {swing}"
+            );
+        }
+    }
+}
+
+/// Une bête découverte en pleine course galope dès sa première image, sabots posés au sol.
+#[test]
+fn a_beast_seen_for_the_first_time_is_already_in_its_gait() {
+    let bones = Arc::new(BeastBones::new(BeastShape::of("@cerf").unwrap()));
+    let at = Shown {
+        at: DVec3::new(100.0, 0.0, -40.0),
+        yaw: 0.0,
+        scale: 1.0,
+    };
+    let flat = |_: DVec3| Some(0.0);
+    let seen = |speed: f32, doing| {
+        let way = (Vec3::NEG_Z * speed, doing);
+        BeastState::arriving(Arc::clone(&bones), at, way, 3, Some(&flat))
+    };
+    let runner = seen(11.0, Doing::Run);
+    assert_eq!(runner.pace(), Pace::Gallop);
+    let rest = seen(0.0, Doing::Calm).pose(at.at);
+    let run = runner.pose(at.at);
+    let moved = (bones.legs.iter())
+        .map(|leg| hoof(&bones, &run, leg).distance(hoof(&bones, &rest, leg)))
+        .fold(0.0, f32::max);
+    assert!(moved > 0.2, "les pattes courent : {moved} m");
+    let head = |doing| seen(0.0, doing).pose(at.at)[bones::bone::HEAD].w_axis.y;
+    assert!(head(Doing::Graze) < head(Doing::Alert) - 0.5, "tête au sol");
+}

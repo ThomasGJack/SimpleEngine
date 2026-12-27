@@ -65,6 +65,20 @@ const FALCON: Bird = Bird {
     belly: [0.60, 0.52, 0.42],
 };
 
+/// `true` si le modèle `name` est celui d'une nuée ou d'un banc.
+pub(super) fn is_swarm(name: &str) -> bool {
+    let kind = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    [
+        "@etourneau",
+        "@mouette",
+        "@oie_vol",
+        "@faucon",
+        "@sardine",
+        "@thon",
+    ]
+    .contains(&kind)
+}
+
 /// Modèle nommé `name`, s'il est ici.
 pub(super) fn flocking(name: &str) -> Option<ModelData> {
     let pose = name.chars().last()?.to_digit(10)? as usize;

@@ -12,6 +12,8 @@ use super::{BeastBones, LegBones};
 
 /// Plus long pas de calcul (s) : un galop de lapin fait huit foulées par seconde.
 const LONGEST: f32 = 1.0 / 60.0;
+/// Temps rejoué avant la première image d'une bête (s).
+const ARRIVAL: f32 = 2.0;
 /// Écart (en hauteurs de hanche) entre un sabot posé et sa hanche au-delà duquel il se lève.
 const REACH: f32 = 0.66;
 /// Écart qui fait replacer un pied à l'arrêt.
@@ -149,6 +151,29 @@ impl BeastState {
         state
     }
 
+    /// Bête vue pour la première fois en `now`, à la vitesse `velocity` (m/s) : elle est déjà
+    /// dans son allure et dans ce qu'elle fait, comme si on l'avait suivie jusque-là.
+    #[must_use]
+    pub fn arriving(
+        bones: Arc<BeastBones>,
+        now: Shown,
+        (velocity, doing): (Vec3, Doing),
+        seed: u64,
+        ground: Option<&dyn Fn(DVec3) -> Option<f64>>,
+    ) -> Self {
+        let before = |ago: f32| Shown {
+            at: now.at - (velocity * ago).as_dvec3(),
+            ..now
+        };
+        let mut state = Self::standing(bones, before(ARRIVAL), seed);
+        let steps = (ARRIVAL / LONGEST).ceil();
+        for i in 1..=steps as u32 {
+            let left = ARRIVAL * (1.0 - i as f32 / steps);
+            state.advance(before(left), ARRIVAL / steps, doing, ground);
+        }
+        state
+    }
+
     /// Hauteur de la hanche (m).
     #[must_use]
     pub fn hip(&self) -> f32 {
@@ -184,6 +209,17 @@ impl BeastState {
     #[must_use]
     pub fn planted(&self, i: usize) -> bool {
         self.feet.get(i).is_some_and(|f| f.swing.is_none())
+    }
+
+    /// Appui du pied `i` : sa place au sol, et la part du corps qu'il retient. Il s'efface après
+    /// le lever et revient avant la pose, sans quoi le corps sauterait d'un cran à chaque pas.
+    pub(super) fn support(&self, i: usize) -> (DVec3, f32) {
+        let foot = &self.feet[i];
+        match foot.swing {
+            None => (foot.at, 1.0),
+            Some(s) if s.t < 0.5 => (s.from, 1.0 - ease((2.0 * s.t).max(0.0))),
+            Some(s) => (foot.at.with_y(s.floor), ease((2.0 * s.t - 1.0).min(1.0))),
+        }
     }
 
     /// Place du sabot `i`.
