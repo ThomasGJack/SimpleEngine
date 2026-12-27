@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 853 outils, en 78 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -821,6 +821,8 @@ Elle est produite à partir du moteur de la branche `main` : 853 outils, en 78 g
 | `liquid_state` | read | Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse |
 | `liquid_surface` | scenes | Crée un lac, une mer, une rivière ou une nappe de n'importe quel liquide (sans `id`), ou modifie une étendue (`id`) : seuls les champs donnés changent |
 | `liquid_tank` | scenes | Crée une cuve, un verre ou un aquarium rempli de vrais liquides (sans `id`), ou modifie une cuve (`id`) : seuls les champs donnés changent |
+| `sea_check` | read | Vérifie une mer (`id`, sinon la première) : hauteur, période et longueur des vagues, part de mer blanche, puis `table` qui compare une bouée virtuelle de dix minutes aux lois publiées (attendu, mesuré, écart, `ok`) |
+| `sea_create` | scenes | Crée une vraie mer (sans `id`), ou modifie une mer ou une étendue (`id`) : seuls les champs donnés changent |
 
 ## Lumières
 
@@ -1198,6 +1200,7 @@ Elle est produite à partir du moteur de la branche `main` : 853 outils, en 78 g
 | `vehicle_black_box` | read | Boîte noire du véhicule `id` : ses quatre derniers chocs, vrais ou d'essai, le plus violent toujours gardé |
 | `vehicle_cabin` | scenes | Habitacle du véhicule `id` : comment et où l'on s'y assied |
 | `vehicle_catalog` | read | Atelier de véhicules : exemples, sortes de pièces avec leurs réglages (valeur de départ, bornes, unité) |
+| `vehicle_compare` | read | Compare un avion ou un bateau aux essais réels, sans rien changer à la scène |
 | `vehicle_convert` | scenes | Traduit un ancien véhicule en pièces, avec les mêmes dimensions, la même masse et la même allure : `id` (véhicule de la scène, changé sur place) ou `type` (.sevehicle, réécrit sous `name`, ou sur lui-même avec `confirm: true`) |
 | `vehicle_crash` | scenes | Frappe le véhicule `id` pour essai, sans le conduire ni le déplacer, avec la loi des vrais chocs, et dit ce qui a cassé |
 | `vehicle_create_type` | scenes | Écrit un type de véhicule réutilisable vehicles/<name>.sevehicle (TOML versionné) : `kind` (car, moto, boat, plane, horse, helicopter, submarine, spaceship, train, aerostat) ou `preset` (voiture réaliste : berline, citadine, sportive, muscle, rallye, tout_terrain, electrique, piste, camion, propulsion), `params` (champs à changer par rapport aux valeurs par défaut de la sorte), `seats` (places, conducteur compris), `model` (.glb), `cabin` (habitacle, mêmes champs que vehicle_cabin) |
@@ -1205,6 +1208,7 @@ Elle est produite à partir du moteur de la branche `main` : 853 outils, en 78 g
 | `vehicle_damage_settings` | scenes | Règle la casse du véhicule `id`, ou de tous les véhicules de la scène sans `id` |
 | `vehicle_design` | scenes | Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch », « un camion avec remorque », « un train ») |
 | `vehicle_drive` | run | Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi use, jump, handbrake, sprint, throttle_up, slow, throttle_down, yaw_left, yaw_right, config, engine, indicator_left, indicator_right, lights, righting, aids |
+| `vehicle_engine` | scenes | Pose un moteur complet dans la voiture, le camion ou la moto `id` : la pièce 3D, la puissance, le couple, le poids et le vrai bruit suivent ensemble |
 | `vehicle_enter` | scenes | Fait monter l'entité `passenger` (joueur, PNJ ; ID d'entité ou nom du joueur) dans le véhicule `id`, à la place `seat` (0 = conducteur ; défaut : première libre en commençant par le volant) |
 | `vehicle_equip` | scenes | Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture |
 | `vehicle_exit` | scenes | Fait descendre l'entité `passenger` de son véhicule ; elle est posée au sol à côté |

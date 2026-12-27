@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 4 | 0 | 11 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 3 | 1 | 3 |
+| Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
@@ -40,7 +40,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
 | [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
-| [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Lumière « ultra » 1,7 fois moins chère sur la RTX 5070 Ti. Retrouver la justesse de la pièce à fenêtre, un peu moins bonne qu'avant. |
 | [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
@@ -49,6 +48,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais. |
+| [217. Testeur IA qui joue à votre jeu](#--phase-217--testeur-ia-qui-joue-à-votre-jeu) | Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones visitées. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 <!-- /avancement -->
 
@@ -565,7 +565,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 22 décembre 2026 à la demande du mainteneur : des techniques plus réalistes **et** moins chères que celles d'aujourd'hui. Chaque phase se mesure contre l'existant, sur nos bancs, dans la même séance ; une technique qui ne le bat pas reste coupée et son résultat est noté dans `docs/decisions.md`. Tout est réécrit pour SE à partir de publications, après vérification des brevets.)*
 
-### [ ] Phase 173 — Lumière partagée entre pixels
+### [x] Phase 173 — Lumière partagée entre pixels
 - **Vague :** 5 (après la phase 151)
 - **Pourquoi :** la phase 151 sait déjà réemployer les chemins de lumière d'un pixel à l'autre (`path_reuse`), mais des voisins qui partagent le même chemin ont le même grain et le débruitage ne sait plus l'effacer : l'option est coupée. Des travaux de 2026 s'attaquent à ce défaut et annoncent un calcul 2 à 3 fois plus rapide que leur version précédente ([ReSTIR PT Enhanced](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/)).
 - **Livrables :** repérage des chemins trop copiés entre voisins, pour casser le grain commun ; échange réciproque entre deux pixels, moitié moins cher ; lumière directe et rebonds dans les mêmes réservoirs ; en essai séparé, petit réseau entraîné pendant le jeu qui prédit quelles lampes sont visibles, pour les zones qui viennent d'apparaître ([Neural Visibility Cache](https://arxiv.org/pdf/2506.05930)). Chaque technique s'active seule, dans `ray_tracing` et par MCP.
@@ -1179,6 +1179,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 196 — Mer, houle et rouleaux
 - **Vague :** feuille de route 3 (après les phases 184 et 185)
+- **État :** codée et testée en conteneur (spectres, vitesse des vagues, déferlement et trois relevés d'une vraie bouée dans les tolérances) ; restent les mesures de temps sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** la mer du moteur est la somme de quatre trains de vagues aux longueurs fixes, et leur hauteur se règle à la main. Une vraie mer mélange des centaines de vagues, dont la taille dépend du vent, et se brise sur la plage.
 - **Référence :** [spectres de Pierson-Moskowitz et JONSWAP](https://wikiwaves.org/Ocean-Wave_Spectra) ; [indice de déferlement](https://marinespecies.org/traits/wiki/Breaker_index) de Battjes (1974) ; [nombre d'Iribarren](https://en.wikipedia.org/wiki/Iribarren_number) pour la forme du rouleau ; [bouées NDBC](https://www.ndbc.noaa.gov/faq/wave.shtml), qui publient leurs spectres mesurés.
 - **Déjà là, à réutiliser :** `Waves`, la même houle pour l'image et les coques (phase 161) ; sillages de Kelvin (168) ; vent réel (158) ; couleur de l'eau selon l'épaisseur (153) ; nappe d'eau peu profonde qui se brise sur le rivage (161).
@@ -1509,6 +1510,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
+- **État :** codée et testée en conteneur (vols de la NASA, profils, KVLCC2, avion d'école, voilier jaugé, bateaux dans la houle de la phase 196) ; reste la mesure de coût sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** un avion décroche à la vitesse de la formule et un bateau s'enfonce comme Archimède le prévoit (phases 168 et 169). Il manque la preuve sur des engins réels, en mouvement.
 - **Référence :**
   - avions : [45 cas de vérification de la NASA](https://nescacademy.nasa.gov/flightsim/2015), 19 dans l'air et 26 en orbite, avec modèles et trajectoires à télécharger (boule, F-16, fusée à deux étages) ; conditions d'usage non indiquées sur la page, à vérifier ;

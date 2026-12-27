@@ -891,6 +891,7 @@ impl SceneModels {
             .last()
             .copied();
         let liquids = se_render::LiquidKinds {
+            seas: world.query::<&se_ecs::Sea>().iter(world).next().is_some(),
             still: world.query::<&se_ecs::Water>().iter(world).next().is_some(),
             flowing: world
                 .query::<&se_ecs::LiquidFlow>()
@@ -1318,6 +1319,16 @@ pub struct BillboardItem {
     pub rotation: glam::Quat,
     /// Teinte.
     pub tint: [f32; 4],
+}
+
+/// Le moteur sait-il dessiner ce nom réservé (`@cube`, véhicule de l'atelier, matière, tenue) ?
+#[must_use]
+pub fn is_builtin_look(name: &str) -> bool {
+    name.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX)
+        || name.starts_with(crate::patine_view::PREFIX)
+        || name.starts_with(crate::outfit_view::PREFIX)
+        || name == crate::view::BUILTIN_WHITE
+        || se_render::BUILTIN_MODELS.contains(&name)
 }
 
 /// Charge un modèle : intégré (`@sapin`, `@arbre`…), `.png` = sprite 2.5D (silhouette),
@@ -2562,7 +2573,7 @@ where
             let ice = entity_ref
                 .get::<se_ecs::IceCover>()
                 .map_or(0.0, |i| i.thickness);
-            waters.push((water.clone(), transform.translation, ice));
+            waters.push((entity, water.clone(), transform.translation, ice));
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((entity, tank.clone(), transform.translation));
@@ -2711,8 +2722,27 @@ where
     crate::tyre_view::show(world, &mut scene, eye, alpha);
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
+    let clock = crate::liquid_view::ViewClock {
+        alpha,
+        seconds: scene.instant,
+        image: scene.time,
+    };
     (scene.water, scene.tanks) =
-        crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
+        crate::liquid_view::surfaces(world, waters, tanks, clock, flows, &mut scene.point_lights);
+    if scene.water.iter().any(|w| w.sea.is_some()) {
+        let mut spray = world
+            .remove_resource::<crate::spray_view::Spray>()
+            .unwrap_or_default();
+        let wind = scene.wind.as_ref();
+        spray.show(
+            &scene.water,
+            (eye, origin),
+            |at| wind.map_or(Vec3::ZERO, |w| w.at(at)),
+            scene.instant,
+            &mut scene.particles,
+        );
+        world.insert_resource(spray);
+    }
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();

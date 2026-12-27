@@ -210,6 +210,8 @@ pub const COMPONENTS: &[Named] = &[
     n("Spaceship", "Vaisseau spatial", Icon::Export, Vehicles),
     n("RailTrack", "Voie ferrée", Icon::Route, Vehicles),
     n("Water", "Étendue d'eau", Icon::Drop, Nature),
+    n("Sea", "Mer réelle", Icon::Drop, Nature),
+    n("SeaState", "État de la mer", Icon::Drop, Nature),
     n("LiquidTank", "Liquide", Icon::Drop, Nature),
     n("LiquidSource", "Source de liquide", Icon::Drop, Nature),
     n("LiquidFlow", "Eau qui coule", Icon::Drop, Nature),

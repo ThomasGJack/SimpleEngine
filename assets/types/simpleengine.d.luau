@@ -182,6 +182,8 @@ declare liquid: {
     gate: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}) -> EntityId,
     -- Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
     pour: (args: {position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}) -> EntityId,
+    -- Crée ou modifie une vraie mer, établie sous son vent (m/s) ; la hauteur des vagues ne se règle pas, le vent la donne.
+    sea: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, depth: number?, wind: number?, toward: {number}?, fetch_km: number?, wind_hours: number?, swells: {{height: number, period: number, toward: {number}?}}?}) -> EntityId,
     -- Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
     at: (position: {number}) -> {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
