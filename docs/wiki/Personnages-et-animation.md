@@ -186,6 +186,31 @@ end
 
 `hand_objects` crée trente objets de tous les jours pour essayer. Un objet trop lourd ou trop glissant échappe à la main ; un verre plein demande une main tranquille. Le modèle du personnage doit avoir des doigts : `models/corps_reference.glb` en a.
 
+## Grimper, nager, sauter, porter lourd
+
+Un personnage qui a **Déplacement du personnage** (`CharacterController`) fait tout cela sans passage ni animation à préparer. Il s'agrippe aux rebords à sa portée ; ajoute **Climbable** à une échelle, un grillage, une corde ou un tronc pour qu'il y monte. Dans une eau assez profonde pour le porter, il nage.
+
+Pour l'essayer tout de suite, crée un projet **Aventure 3D** :
+
+| Touche | Ce que fait le héros |
+|---|---|
+| Espace, une fois | Il saute |
+| Espace, tenue contre un mur ou un rocher | Il s'agrippe et grimpe |
+| C ou Ctrl dans l'eau | Il plonge |
+| E devant une caisse | Il la soulève, puis la repose |
+
+Une charge se voit : le corps se penche, ralentit et se fatigue. Au-delà de 25 kg, les mains sont prises et il ne grimpe plus. Au-delà de 50 kg, il tire l'objet au lieu de le soulever. Un objet flotte ou coule selon son poids et sa taille, le personnage aussi.
+
+Dis à l'IA « fais-lui traverser la rivière avec la caisse puis grimper sur le toit » : `hand_lift` prend la caisse, `gesture_travel` mène le personnage, `gesture_state` dit où il en est. En script :
+
+```lua
+function on_start(self: EntityId)
+    body.travel(self, { 20, 3, 0 }) -- il nage, puis grimpe s'il le faut
+end
+```
+
+Les personnages autonomes passent par les mêmes clôtures et les mêmes rivières ; `abilities` dit lesquels savent grimper et nager.
+
 ## Tomber et se relever
 
 Un **ragdoll** est un corps dont les os obéissent à la physique. Ici il reste actif : une poussée légère fait tituber, une poussée forte fait tomber, le personnage se protège avec les mains puis se relève.
