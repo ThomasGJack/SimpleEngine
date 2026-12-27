@@ -26,10 +26,15 @@ fn vs_sheet(@builtin(vertex_index) vi: u32, @location(0) tile: u32) -> SheetOut 
     return SheetOut(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv, tile >> 16u);
 }
 
+struct RipplesIn {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
 @vertex
-fn vs_ripples(@builtin(vertex_index) vi: u32, @builtin(instance_index) which: u32) -> SheetOut {
+fn vs_ripples(@builtin(vertex_index) vi: u32) -> RipplesIn {
     let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
-    return SheetOut(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv, which);
+    return RipplesIn(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
 }
 
 struct Sheet {
@@ -57,7 +62,10 @@ fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, sheet: SeaSheet) -> Be
     out.k = w.wave.xy;
     out.a = w.wave.z;
     out.steep = w.more.w;
-    out.phase = dot(w.wave.xy, p) + w.wave.w + sqrt(SEA_GRAVITY * out.steep) * sheet.clock.x;
+    out.phase = dot(w.wave.xy, p) + w.wave.w;
+    if sheet.clock.x > 0.0 {
+        out.phase += sqrt(SEA_GRAVITY * out.steep) * sheet.clock.x;
+    }
     if coast {
         let layer = i32(w.more.x);
         let b = textureSampleLevel(bends, smooth_, uv, layer, 0.0);
@@ -68,6 +76,9 @@ fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, sheet: SeaSheet) -> Be
         out.steep = max(length(out.k), 1e-5);
     }
     // Une vague plus courte que quatre pas ne tient pas dans la nappe.
+    if !coast && f32(i) < sheet.clock.y {
+        return out;
+    }
     out.a *= sea_step(2.2, 4.5, 2.0 * PI / (out.steep * sheet.place.z));
     return out;
 }
@@ -195,15 +206,26 @@ fn fs_sheet(in: SheetOut) -> Sheet {
     return out;
 }
 
-// Motif de rides qui se répète : pentes seules.
-@fragment
-fn fs_ripples(in: SheetOut) -> @location(0) vec4<f32> {
-    let p = in.uv * tile_side(i32(in.level));
+// Motif `which` de rides, qui se répète : pentes seules.
+fn motif(uv: vec2<f32>, which: i32) -> vec4<f32> {
+    let p = uv * tile_side(which);
     var slope = vec2<f32>(0.0);
-    let from_ = i32(in.level) * 32;
+    let from_ = which * 32;
     for (var i = from_; i < from_ + 32; i++) {
         let w = sea.ripples[i];
         slope -= w.xy * w.z * sin(dot(w.xy, p) + w.w);
     }
     return vec4<f32>(slope, 0.0, 0.0);
+}
+
+struct Motifs {
+    @location(0) longest: vec4<f32>,
+    @location(1) long: vec4<f32>,
+    @location(2) short: vec4<f32>,
+    @location(3) shortest: vec4<f32>,
+};
+
+@fragment
+fn fs_ripples(in: RipplesIn) -> Motifs {
+    return Motifs(motif(in.uv, 0), motif(in.uv, 1), motif(in.uv, 2), motif(in.uv, 3));
 }

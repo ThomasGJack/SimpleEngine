@@ -310,11 +310,14 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
     miss.distance = reach;
     miss.hidden = false;
     miss.sure = 1.0;
+    if steps <= 0 {
+        return miss;
+    }
     let start = nature.view_proj * vec4<f32>(origin, 1.0);
     let slope = nature.view_proj * vec4<f32>(dir, 0.0);
     let far = on_screen(start, slope, reach);
     let end = start + slope * far;
-    if steps <= 0 || (min(start.w, end.w) > 1e-3 && nothing_near(to_uv(start), to_uv(end), max(start.w, end.w))) {
+    if min(start.w, end.w) > 1e-3 && nothing_near(to_uv(start), to_uv(end), max(start.w, end.w)) {
         return miss;
     }
     var before = 0.0;
@@ -427,6 +430,9 @@ fn blurred_sky(dir: vec3<f32>) -> vec3<f32> {
 }
 
 const SLOPES: i32 = 6;
+// Pente moyenne de chaque tiers des facettes, des plus plates aux plus penchées, en écarts types :
+// elles gardent la variance entière.
+const LEANS: vec3<f32> = vec3<f32>(0.615, 1.193, 2.049);
 
 // Ciel que renvoie une eau dont les vagues et les rides trop fines pour l'image ont `variance` de
 // pentes : chaque facette compte selon ce que l'œil en voit, avec son propre reflet de Fresnel.
@@ -440,9 +446,9 @@ fn rough_sky(layer: vec4<f32>, n: vec3<f32>, v: vec3<f32>, variance: f32, noise:
     for (var i = 0; i < SLOPES; i++) {
         // Deux par deux, de part et d'autre de la normale : ce que l'une voit de trop clair, l'autre
         // le voit de trop sombre, et le tirage ne fait presque plus de grain.
-        let ring = f32(i / 2);
-        let far = sqrt(-2.0 * log(1.0 - (ring + 0.05 + 0.9 * noise) / f32(SLOPES / 2))) * spread;
-        let angle = 2.399963 * ring + PI * f32(i % 2) + 2.0 * PI * noise;
+        let ring = i / 2;
+        let far = LEANS[ring] * (0.85 + 0.3 * noise) * spread;
+        let angle = PI * (f32(ring) / 3.0 + f32(i % 2) + noise);
         let facet = normalize(n + vec3<f32>(cos(angle), 0.0, sin(angle)) * far * n.y);
         let facing = max(dot(facet, v), 0.0);
         // Un rayon renvoyé vers le bas retrouve l'eau, qui le renvoie à son tour vers le haut.
@@ -989,21 +995,24 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
                 body = mix(unseen, body, select(0.0, hit.sure, hit.found));
             }
         } else {
-            // Le rayon a manqué un fond pourtant proche (bord d'un mur, bord de l'image) : le
-            // fond à cet endroit, vu tout droit.
-            let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
-            let lower = nature.view_proj * vec4<f32>(in.world + down * thick / max(-down.y, 0.05), 1.0);
-            let slant = clamp(to_uv(lower), vec2<f32>(0.001), vec2<f32>(0.999));
-            // Un objet plus proche que l'eau n'est pas le fond.
-            let inside = lower.w > 0.0 && drawn_at(slant) >= here;
-            let shown = select(straight, slant, inside);
-            let ground = textureSampleLevel(background, linear_sampler, shown, 0.0);
-            // Au large, le fond n'est pas dessiné : un fond de terre moyen, pas le ciel derrière.
-            let bed = select(ground.rgb * min(ground.a, 1.0), 0.25 * light, drawn_at(shown) > 1e29);
             // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
             let path = thick / max(-down.y, 0.05) + thick;
-            body = bed * soaking(in.world, bed, light) * transmission(layer, path)
-                + glow(layer, thick) * light;
+            let through = transmission(layer, path);
+            body = glow(layer, thick) * light;
+            if max(through.r, max(through.g, through.b)) > 0.002 {
+                // Le rayon a manqué un fond pourtant proche (bord d'un mur, bord de l'image) : le
+                // fond à cet endroit, vu tout droit.
+                let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
+                let lower = nature.view_proj * vec4<f32>(in.world + down * thick / max(-down.y, 0.05), 1.0);
+                let slant = clamp(to_uv(lower), vec2<f32>(0.001), vec2<f32>(0.999));
+                // Un objet plus proche que l'eau n'est pas le fond.
+                let inside = lower.w > 0.0 && drawn_at(slant) >= here;
+                let shown = select(straight, slant, inside);
+                let ground = textureSampleLevel(background, linear_sampler, shown, 0.0);
+                // Au large, le fond n'est pas dessiné : un fond de terre moyen, pas le ciel derrière.
+                let bed = select(ground.rgb * min(ground.a, 1.0), 0.25 * light, drawn_at(shown) > 1e29);
+                body += bed * soaking(in.world, bed, light) * through;
+            }
         }
         color += body * (1.0 - f);
         // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de

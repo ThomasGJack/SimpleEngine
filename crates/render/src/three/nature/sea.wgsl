@@ -207,6 +207,10 @@ fn fs_shown(in: Shown) -> LiquidOut {
     return shown(Spot(in.clip, world, p, fold, lip, wet, ground, pixel_size(p, spread, world)));
 }
 
+// Eau trop mince pour se voir autrement qu'en sable mouillé, puis assez épaisse pour le cacher (m).
+const FILM: f32 = 0.02;
+const EDGE: f32 = 0.09;
+
 fn shown(in: Spot) -> LiquidOut {
     let p = in.p;
     let pixel = in.pixel;
@@ -219,7 +223,7 @@ fn shown(in: Spot) -> LiquidOut {
         ground.x = liquid.size.y;
     }
     let thick = here.x + ground.x;
-    if in.wet && thick < 0.02 {
+    if in.wet && thick < FILM {
         return wet_sand(in.clip, in.world, ground);
     }
     // Rides : des motifs de tailles sans commun multiple, chacun effacé quand un pixel le couvre.
@@ -249,6 +253,11 @@ fn shown(in: Spot) -> LiquidOut {
     }
     // Écume : pleine quand la vague se brise, puis dentelle de bulles qui se troue.
     var foam = max(here.w, churned);
+    if in.wet {
+        // Le front de la nappe pousse un liseré de bulles sur le sable.
+        let front = smoothstep(FILM, 0.05, thick) * (1.0 - smoothstep(0.07, 0.2, thick));
+        foam = max(foam, 0.6 * front * (1.0 - smoothstep(-0.1, 0.5, ground.x)));
+    }
     let settled = 1.0 - smoothstep(2.0, 12.0, pixel);
     let broad = 1.0 - smoothstep(12.0, 60.0, pixel);
     var relief = 1.0;
@@ -296,7 +305,13 @@ fn shown(in: Spot) -> LiquidOut {
     from_.normal = n;
     from_.crest = 0.0;
     from_.stream = vec4<f32>(0.0, 0.0, max(thick, 0.0), 0.0);
-    return water_light(from_, skin);
+    var out = water_light(from_, skin);
+    if in.wet && thick < EDGE {
+        // La nappe finit en pellicule : le sable mouillé y monte peu à peu au lieu d'être coupé net.
+        let sand = wet_sand(in.clip, in.world, ground);
+        out.color = vec4<f32>(mix(sand.color.rgb, out.color.rgb, smoothstep(FILM, EDGE, thick)), out.color.a);
+    }
+    return out;
 }
 
 // Le sable mouillé garde un miroir d'eau quelques secondes, puis reste sombre.

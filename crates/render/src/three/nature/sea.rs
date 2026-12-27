@@ -443,7 +443,7 @@ impl SeaRenderer {
             "se_render.sea_ripples",
             ("vs_ripples", "fs_ripples"),
             &[],
-            &[RIPPLE_FORMAT],
+            &[RIPPLE_FORMAT; TILES.len()],
         );
         let sampler = |label, mode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -814,6 +814,7 @@ impl SeaRenderer {
                 .iter()
                 .rposition(|r| kept(r) > 0.0)
                 .map_or(0, |i| i + 1);
+            let whole = rows.iter().take_while(|r| kept(r) >= 1.0).count();
             [
                 [corner.x as f32, corner.y as f32, cell, count as f32],
                 [
@@ -822,7 +823,7 @@ impl SeaRenderer {
                     curled.sqrt(),
                     (curled / (carried + fine[0]).max(1e-12)).sqrt(),
                 ],
-                [0.0; 4],
+                [0.0, whole as f32, 0.0, 0.0],
             ]
         });
         let ripples = self.ripple_rows(sea.wind, fine, shortest, eye.time);
@@ -920,13 +921,12 @@ impl SeaRenderer {
                 pass.set_vertex_buffer(0, item.tiles.slice(..));
                 pass.draw(0..6, tiles);
             }
-            for (which, tile) in item.ripples.iter().enumerate() {
-                let mut pass = sheet_pass(encoder, &[tile], false);
-                pass.set_pipeline(self.tiles.get());
-                pass.set_bind_group(0, &item.sheet_group, &[]);
-                let which = which as u32;
-                pass.draw(0..3, which..which + 1);
-            }
+            // Les quatre motifs d'un coup : la carte graphique attend la fin de chaque passe.
+            let motifs: Vec<_> = item.ripples.iter().collect();
+            let mut pass = sheet_pass(encoder, &motifs, false);
+            pass.set_pipeline(self.tiles.get());
+            pass.set_bind_group(0, &item.sheet_group, &[]);
+            pass.draw(0..3, 0..1);
         }
     }
 
@@ -1049,7 +1049,7 @@ fn keep_sheets(
             let same = old.rows[0][2] == cell && (old.height - state[1]).abs() < 0.01 * state[1];
             // Une nappe est lue jusqu'à 84 % de sa demi-largeur : la caméra peut s'écarter un peu.
             if same && age >= 0.0 && age <= life && moved < 0.08 * f64::from(half) {
-                *sheet = [old.rows[0], old.rows[1], [age, 0.0, 0.0, 0.0]];
+                *sheet = [old.rows[0], old.rows[1], [age, sheet[2][1], 0.0, 0.0]];
                 let corner = (old.corner - origin).as_vec2();
                 sheet[0][0] = corner.x;
                 sheet[0][1] = corner.y;

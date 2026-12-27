@@ -157,7 +157,13 @@ struct Spent {
     /// Un tick du jeu.
     tick: f64,
     passes: BTreeMap<String, f64>,
+    /// Image la plus chère de chaque poste, et sa moyenne une image sur [`EVERY`].
+    most: BTreeMap<String, f64>,
+    turns: BTreeMap<String, [f64; EVERY]>,
 }
+
+/// Le reflet d'une mer agitée est refait une image sur ce nombre.
+const EVERY: usize = 4;
 
 fn measure(
     o: &Options,
@@ -199,6 +205,8 @@ fn measure(
         cpu: 0.0,
         tick: 0.0,
         passes: BTreeMap::new(),
+        most: BTreeMap::new(),
+        turns: BTreeMap::new(),
     };
     let mut ticks = 0u32;
     let last = o.view.unwrap_or(o.warmup + o.frames).max(1);
@@ -239,6 +247,10 @@ fn measure(
             out.cpu += f64::from(profile.cpu_ms);
             for pass in &profile.passes {
                 *out.passes.entry(pass.name.clone()).or_default() += f64::from(pass.ms);
+                let most = out.most.entry(pass.name.clone()).or_default();
+                *most = most.max(f64::from(pass.ms));
+                let turn = (frame - o.warmup) as usize % EVERY;
+                out.turns.entry(pass.name.clone()).or_default()[turn] += f64::from(pass.ms);
             }
         }
     }
@@ -249,6 +261,10 @@ fn measure(
     out.cpu /= n;
     out.tick /= f64::from(ticks.max(1));
     out.passes.values_mut().for_each(|ms| *ms /= n);
+    let each = n / EVERY as f64;
+    out.turns
+        .values_mut()
+        .for_each(|t| t.iter_mut().for_each(|ms| *ms /= each));
     Ok(out)
 }
 
@@ -290,6 +306,7 @@ fn compare(o: &Options, renderer: &mut OffscreenRenderer, beach: bool, limit: f6
     let place = if beach { "plage" } else { "large" };
     let mut gaps: Vec<f64> = Vec::new();
     let mut passes: BTreeMap<String, f64> = BTreeMap::new();
+    let mut last = None;
     for round in 0..o.rounds {
         // Une fois sur deux dans l'autre ordre.
         let wet_first = round % 2 == 1;
@@ -315,6 +332,7 @@ fn compare(o: &Options, renderer: &mut OffscreenRenderer, beach: bool, limit: f6
             let before = dry.passes.get(name).copied().unwrap_or_default();
             *passes.entry(name.clone()).or_default() += (ms - before) / f64::from(o.rounds);
         }
+        last = Some((dry, wet));
     }
     gaps.sort_unstable_by(f64::total_cmp);
     println!(
@@ -328,6 +346,18 @@ fn compare(o: &Options, renderer: &mut OffscreenRenderer, beach: bool, limit: f6
     passes.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
     for (name, ms) in passes.iter().filter(|p| p.1.abs() > 0.005) {
         println!("  {ms:+7.3} ms  {name}");
+        // Dernier passage : sans la mer, avec, l'image la plus chère, puis une image sur quatre.
+        if let Some((dry, wet)) = &last {
+            let read = |all: &BTreeMap<String, f64>| all.get(name).copied().unwrap_or_default();
+            let turns = wet.turns.get(name).copied().unwrap_or_default();
+            println!(
+                "             {:.3} puis {:.3}, au plus {:.3} ; une sur {EVERY} : {}",
+                read(&dry.passes),
+                read(&wet.passes),
+                read(&wet.most),
+                turns.map(|ms| format!("{ms:.3}")).join(" ")
+            );
+        }
     }
     Ok(())
 }

@@ -50,7 +50,7 @@ const ROUGH_FIELD: f32 = 2.0;
 const ROUGH_DIVISOR: u32 = 6;
 /// Le reflet d'une mer agitée est refait une image sur ce nombre : il se lit par direction, et
 /// seul le vent déplace les nuages entre deux.
-const ROUGH_EVERY: u32 = 4;
+const ROUGH_EVERY: u32 = 8;
 /// Rotation (radians) et chemin (m) de la caméra qui le font refaire plus tôt.
 const ROUGH_TURN: f32 = 0.06;
 const ROUGH_PATH: f64 = 20.0;
