@@ -163,6 +163,48 @@ impl Ropes {
     }
 }
 
+/// Corde vue de son treuil.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reel {
+    /// Tension au premier bout (N).
+    pub tension: f64,
+    /// Longueur déroulée (m).
+    pub length: f64,
+    /// Longueurs permises (m).
+    pub limits: [f64; 2],
+}
+
+impl Ropes {
+    /// La corde au tambour d'une machine (phase 209).
+    #[must_use]
+    pub fn reel(&self, rope: Entity) -> Option<Reel> {
+        let strand = self.known.get(&rope)?.strand;
+        let live = self.lock();
+        let s = live.strands.get(strand)?;
+        Some(Reel {
+            tension: s.pulls[usize::from(s.turned)],
+            length: s.rest(),
+            limits: s.winch_limits,
+        })
+    }
+
+    /// Enroule (négatif) ou déroule la corde à `speed` m/s jusqu'au prochain appel, sans toucher à
+    /// son composant.
+    pub fn wind(&self, rope: Entity, speed: f64) {
+        let Some(strand) = self.known.get(&rope).map(|k| k.strand) else {
+            return;
+        };
+        let mut live = self.lock();
+        if let Some(s) = live.strands.get_mut(strand)
+            && s.winch != speed
+        {
+            s.winch = speed;
+            s.wake();
+            live.stale = true;
+        }
+    }
+}
+
 /// Installe les deux systèmes, autour de la physique.
 pub fn install_ropes(engine: &mut Engine) {
     if engine.world.contains_resource::<Ropes>() {
@@ -627,7 +669,7 @@ type Moved = Or<(Changed<Rope>, Changed<RopeState>, Changed<Transform3d>)>;
 type Touched = QueryState<(Entity, Option<&'static EntityId>), (With<Rope>, Moved)>;
 
 /// Système exclusif : aligne les cordes du calcul sur les composants.
-pub(crate) fn ropes_before_physics(
+pub fn ropes_before_physics(
     world: &mut World,
     all: &mut QueryState<(), With<Rope>>,
     touched: &mut Touched,

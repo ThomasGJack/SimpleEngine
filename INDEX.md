@@ -27,6 +27,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
 | `rope` (paquet `se_rope`) | Cordes, câbles, chaînes, élastiques, tuyaux, poulies et ponts suspendus : tension, frottement, usure, rupture | 205 | Phase 205 |
+| `machine` (paquet `se_machine`) | Machines : engrenages, courroies, chaînes, bielles, treuils, grues, hydraulique, moteurs et moulins | 209 | Phase 209 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
 | `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
@@ -409,6 +410,22 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 
 Composants : `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` (envoyé aux joueurs), `RopeState` (`crates/ecs/src/rope.rs`). Dessin : `crates/client/src/rope_view.rs`, modèles `crates/render/src/three/cordage.rs`. Tests : `crates/rope/tests/`, `crates/mcp/tests/rope_tools.rs`, `crates/server/tests/cordes_net.rs`. Vitesse : `cargo run --release -p se_rope --example banc_cordes`. Images et scène d'exemple (`demos/pont-suspendu`) : `cargo run -p client --example cordes`.
 
+### machine (`se_machine`)
+
+| Module | Chemin | Éléments publics | Rôle |
+|---|---|---|---|
+| `system` | `crates/machine/src/system.rs` | `install_machines`, `machines_step`, `Machines` (`all`, `faults`), `pieces` | Phase 209 : lit les composants `MachinePart`, calcule les machines avant la physique, écrit `MachineMotion`, `MachineTurn` et `MachineState` |
+| `build` | `crates/machine/src/build.rs` | `Plant::build`, `Piece`, `Fault`, `check`, `Loose` | Assemble les pièces en machines : qui mène qui, à quel rapport ; montages impossibles et leur remède |
+| `train` | `crates/machine/src/train.rs` | (interne) | Un train d'engrenages réduit à une rotation : inerties, pertes, autoblocage |
+| `machine` | `crates/machine/src/machine.rs` | `Machine` (`step`, `feed`, `tune`, `speed`, `place`, `effort`, `report`, `verdict`), `Feed`, `MachineReport`, `PartReport` | Le pas de calcul : efforts, glissement, huile, énergie, dents qui sautent |
+| `laws` | `crates/machine/src/laws.rs` | `mesh`, `belt`… | Rendements et résistances |
+| `contact` | `crates/machine/src/contact.rs` | `Place` | Dents qui se touchent, d'après la place des pièces |
+| `why` | `crates/machine/src/why.rs` | `Machine::why` | « Pourquoi elle ralentit ? » en une phrase |
+| `snap` | `crates/machine/src/snap.rs` | `beside`, `usual_link`, `resize`, `settle` | Pièces posées à la bonne distance, voisines écartées, montage recalé |
+| `recipes` | `crates/machine/src/recipes.rs` | `Recipe::parse`, `build`, `PARTS`, `part_of` | Machines d'une phrase et pièces courantes |
+
+Composants : `MachinePart`, `MachineMotion` et `MachineTurn` (envoyés aux joueurs), `MachineState` (`crates/ecs/src/machine.rs`). Dessin : `crates/client/src/machine_view.rs`, modèles `crates/render/src/three/machinery.rs` (`machine_model`, `PartView`). Éditeur : `crates/editor/src/panels/machines.rs`. Tests : `crates/machine/tests/`, `crates/mcp/tests/machine_tools.rs`, `crates/server/tests/machines_net.rs`. Fidélité : `crates/fidelity/src/probes/machine.rs`. Vitesse : `cargo run --release -p se_machine --example banc_machines`. Images et scène d'exemple (`demos/moulin-et-grue`) : `cargo run -p client --example machines`.
+
 ### destruction (`se_destruction`)
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -716,6 +733,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `heat` | `crates/mcp/src/heat.rs` | (interne) `defs`, `call_heat`, `TOOLS` | Phase 154 : chaleur et feu ; test `crates/client/tests/heat154.rs` |
 | `electric` | `crates/mcp/src/electric.rs` | (interne) `defs`, `call_electric`, `TOOLS` | Phase 155 : électricité ; test `crates/client/tests/electric155.rs` |
 | `ropes` | `crates/mcp/src/ropes.rs` | (interne) `defs`, `call_ropes` | Phase 205 : cordes et ponts suspendus |
+| `machines` | `crates/mcp/src/machines.rs` | (interne) `defs`, `call_machines` | Phase 209 : machines, pièces, réglages et diagnostic |
 | `destruction` | `crates/mcp/src/destruction.rs` | (interne) `defs`, `call_destruction`, `TOOLS` | Phase 119 : `destruction_object`, `destruction_hit`, `soft_body`, `destruction_state`, `destruction_settings` ; tests `crates/client/tests/casse119.rs` et `crates/server/tests/mur_200_morceaux.rs` |
 | `lab` | `crates/mcp/src/lab.rs` | (interne) `defs`, `call_lab`, `TOOLS` | Phase 204 : `material_test`, `test_bench` ; tests `crates/client/tests/casse204.rs` |
 | `materials` | `crates/mcp/src/materials.rs` | (interne) `defs`, `call_materials`, `TOOLS` | Phase 23 : `material_from_text`, `effect_from_text`, `check_shader`, `write_shader` (`Command::WriteFile`, confirmation avant écrasement), `set_render_style` ; phase 74 : `layered_material_from_text`, `set_material_layers` ; phase 76 : `set_object_style` (un objet ou toute la scène, `Command::Batch`) |
@@ -1807,6 +1825,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `heat_object`, `heat_room`, `heat_spray`, `heat_state`, `heat_at`, `heat_glow` (groupe « chaleur et feu ») | `crates/mcp/src/heat.rs` | 154 |
 | `electric_device`, `electric_cable`, `electric_magnet`, `electric_strike`, `electric_state` (groupe « électricité ») | `crates/mcp/src/electric.rs` | 155 |
 | `rope_create`, `rope_set`, `rope_state`, `bridge_create`, `bridge_load` | `crates/mcp/src/ropes.rs` | 205 |
+| `machine_create`, `machine_part`, `machine_set`, `machine_snap`, `machine_state` | `crates/mcp/src/machines.rs` | 209 |
 | `layered_material_from_text`, `set_material_layers` (groupe « matériaux et effets ») | `crates/mcp/src/materials.rs` | 74 |
 | `set_object_style` (groupe « matériaux et effets ») | `crates/mcp/src/materials.rs` | 76 |
 | `light_list`, `light_add`, `light_set`, `material_set` (groupe « lumières ») | `crates/mcp/src/lights.rs` | 42, 121 |
