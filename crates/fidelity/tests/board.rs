@@ -131,6 +131,9 @@ fn a_defect_only_reddens_its_own_lines() {
         "moteur/explosions-850",
         "moteur/explosions-3000",
         "moteur/explosions-6000",
+        "moteur/explosions-1-a-16",
+        "moteur/tuyau-resonance",
+        "moteur/silencieux-chambre",
     ]);
     assert_eq!(changed(Defect::Sound), (sound.clone(), sound));
 }

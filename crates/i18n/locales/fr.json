@@ -95,6 +95,7 @@
     "engine.mechanics.silencer": "Silencieux",
     "engine.mechanics.stator": "Stator",
     "engine.mechanics.sump": "Carter d'huile",
+    "engine.mechanics.supercharger": "Compresseur mécanique",
     "engine.mechanics.timing": "Distribution",
     "engine.mechanics.turbo": "Turbo",
     "engine.mechanics.valve_ex": "Soupape d'échappement",
