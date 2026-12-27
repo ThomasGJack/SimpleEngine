@@ -1836,6 +1836,7 @@ dependencies = [
  "se_mods",
  "se_net",
  "se_patine",
+ "se_photo",
  "se_physics",
  "se_pixel",
  "se_populate",
@@ -6249,6 +6250,7 @@ dependencies = [
  "se_living",
  "se_machine",
  "se_matter",
+ "se_photo",
  "se_physics",
  "se_rope",
  "se_sea",
@@ -6594,6 +6596,7 @@ dependencies = [
  "se_mods",
  "se_nav",
  "se_patine",
+ "se_photo",
  "se_physics",
  "se_pixel",
  "se_platform",
@@ -6745,6 +6748,27 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "se_photo"
+version = "0.2.3"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "nalgebra",
+ "pollster",
+ "rayon",
+ "se_matter",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "toml",
+ "ureq",
+ "wgpu",
 ]
 
 [[package]]

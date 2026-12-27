@@ -32,6 +32,7 @@
 - [L'éditeur](Editeur)
 - [Tester son jeu](Tester-son-jeu)
 - [Objets prêts à poser](Objets-prets-a-poser)
+- [Photo en objet](Photo-en-objet)
 - [Créer des matières](Creer-des-matieres)
 - [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)
 - [Monde et génération](Monde-et-generation)

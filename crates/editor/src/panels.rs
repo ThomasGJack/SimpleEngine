@@ -96,7 +96,9 @@ pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
 mod learn;
 mod loading;
+mod photo_object;
 pub use loading::LoadingPanel;
+pub use photo_object::PhotoObjectPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod ai_link;
@@ -172,13 +174,15 @@ pub enum Tab {
     Creatures,
     /// Phase 180 : écran de chargement du jeu.
     Loading,
+    /// Phase 216 : une photo devient un objet du jeu.
+    PhotoObject,
     /// Phase 217 : l'IA joue au jeu et liste ses défauts.
     Tester,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -199,6 +203,7 @@ impl Tab {
         Self::Creatures,
         Self::Fidelity,
         Self::Loading,
+        Self::PhotoObject,
         Self::Tester,
     ];
 
@@ -244,6 +249,7 @@ impl Tab {
             Self::Workshop => "Atelier",
             Self::Creatures => "Créatures",
             Self::Loading => "Chargement",
+            Self::PhotoObject => "Photo en objet",
             Self::Tester => "Testeur",
         }
     }
@@ -278,6 +284,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Profiler,
             Tab::Fidelity,
             Tab::Loading,
+            Tab::PhotoObject,
             Tab::Tester,
         ],
     )
@@ -549,6 +556,8 @@ pub struct EditorUi {
     pub mods: ModsPanel,
     /// Panneau « Chargement » (phase 180).
     pub loading: LoadingPanel,
+    /// Panneau « Photo en objet » (phase 216).
+    pub photo_object: PhotoObjectPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -699,6 +708,7 @@ impl Default for EditorUi {
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
             loading: LoadingPanel::default(),
+            photo_object: PhotoObjectPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -750,6 +760,10 @@ impl EditorUi {
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
             self.project_changed(state);
+        }
+        if !self.welcome.open {
+            let target = viewport.orbit.unwrap_or_default().target.as_vec3();
+            self.photo_object_frame(ui.ctx(), state, target.with_y(0.0));
         }
         if self.welcome.open {
             self.welcome_ui(ui, state);
@@ -1587,6 +1601,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Workshop => self.workshop_ui(ui),
             Tab::Creatures => self.creatures_ui(ui),
             Tab::Loading => self.loading_ui(ui),
+            Tab::PhotoObject => self.photo_object_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     let u = &mut self.ui_state;

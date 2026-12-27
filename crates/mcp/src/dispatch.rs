@@ -1307,6 +1307,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_audio_space(other, args) => out,
             other if let Some(out) = self.call_sound_reference(other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
+            other if let Some(out) = self.call_photo(client, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
             other if let Some(out) = self.call_terrain(client, other, args) => out,

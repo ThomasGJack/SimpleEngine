@@ -3573,6 +3573,40 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 **Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ont été mesurés avant ces retouches, qui n'ajoutent que quelques opérations par pixel de bouche.
 
 **Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
+
+## Une photo devient un objet (phase 216) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Modèles d'IA | [TripoSR](https://huggingface.co/stabilityai/TripoSR) (forme, MIT, 1,7 Go), [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (détourage, MIT, 178 Mo), [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (matière et genre, Apache 2.0, 372 Mo, partie image seulement) | Licences du code **et** des poids lues : ni redevance, ni plafond de revenu, ni inscription. Écartés pour leur licence : SF3D, Hunyuan3D, RMBG-1.4, SAM 3D |
+| Livraison | Téléchargement facultatif depuis le site d'origine, version et empreinte SHA-256 fixées, reprise après coupure | Rien d'ajouté à l'installeur, et SimpleGames ne redistribue pas ces poids |
+| Réseaux | Réécrits en Rust, une seule fois, sur une interface `Compute` : processeur ou `wgpu` | Aucun Python. Comparés aux originaux, même résultat aux arrondis près. Sans vraie carte graphique, le processeur prend le relais |
+| Lecture des poids | Notre lecteur du format `pickle` ne connaît que des tableaux de nombres et n'exécute rien | Un fichier `pickle` peut contenir un programme |
+| Une photo ou plusieurs | Moins de 8 photos : forme devinée sur la première. De 8 à 40 : forme mesurée | En dessous de 8, les photos se recoupent trop peu |
+| Mesure | Points communs, ajustement de l'ensemble, enveloppe des silhouettes, puis profondeurs par ressemblance (PatchMatch) réunies dans une grille | Méthodes publiées, calculables sur toute machine. Une grande IA de plus n'est pas nécessaire |
+| Échelle | Mesure dite en une phrase, sinon feuille A4, sinon taille courante d'un tel objet, avec un avertissement. Pièce de monnaie : seulement avec plusieurs photos | Sur une seule photo, une pièce est trop petite pour être lue juste |
+| Feuille A4 | Lue par la droite que suit chacun de ses bords, pas par sa surface | Une ombre ou un coin caché par l'objet faussaient l'échelle de 4,5 % ; il reste 0,03 % sur le même essai |
+| Matière | Proposée avec ses concurrentes, corrigée par `material` | Une photo ne dit pas tout : cuir et tissu enduit se ressemblent |
+| Poids | Volume de matière × masse volumique. Les objets creux (boîte, bouteille) comptent une paroi | Un carton plein pèserait vingt fois trop |
+| Détourage à la main | `<photo>.masque.png` à côté de la photo | Le seul moyen simple de corriger, et il permet d'essayer la chaîne sans aucun modèle |
+| Pose | Fichiers, prefab et entité dans une seule commande | Une annulation retire tout |
+| Vidéo et HEIC | Pas lus ; le message dit quoi faire (exporter vingt images, réglage de l'iPhone) | Les décodeurs demandent du C ou des brevets |
+| Portes et tiroirs | Restent soudés, et c'est dit | Une photo d'un meuble fermé ne montre pas ce qu'il y a derrière |
+
+**Mesuré.** Vingt objets numérisés jamais vus ([Google Scanned Objects](https://research.google/blog/scanned-objects-by-google-research-a-dataset-of-3d-scanned-common-household-items/), CC BY 4.0), photographiés vingt fois dans un studio simulé, feuille A4 à côté, vrai détourage, processeur à 4 cœurs :
+
+| Quoi | Résultat | Demandé |
+|---|---|---|
+| Longueur, largeur et hauteur à 3 % | 18 objets sur 20, dont 17 à 1,5 % | 20 |
+| Volume à 10 % | 7 objets sur 20 | 20 |
+| Matière principale, avec les réseaux | 18 objets sur 20 | 15 |
+
+Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos reliées sur 20, refusé avec un message) et des gants noirs (hauteur +27 %). Le volume est juste pour les objets pleins, et trop grand quand un creux ou un dessous n'est montré par aucune photo : chaussures (+30 à +54 %), torchon (+14 %), petit autobus à trous (+111 %), chapeau posé à plat (+415 %). Pour le poids, le genre reconnu corrige ces creux ; seuls de vrais objets pesés diront de combien.
+
+Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
+
+**Limites.** BiRefNet a été entraîné sur DIS5K, un jeu d'images réservé à la recherche ; ses auteurs publient les poids sous MIT, et SimpleEngine ne les redistribue pas. Un dessous ou un creux que rien ne montre est deviné : le volume peut alors être très faux. Une table sans motif empêche de relier les photos ; le message le dit.
+
 ## Blocs moteur (phase 219) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
