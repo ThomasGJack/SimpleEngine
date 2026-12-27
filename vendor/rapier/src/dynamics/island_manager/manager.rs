@@ -406,7 +406,10 @@ impl IslandManager {
         // First update after construction or deserialization: rebuild the persistent islands
         // from the current graphs, and wake any sleeping body stranded in a mixed island
         // (deserialized partial-island-era state) to restore the whole-island invariant.
-        if !self.persistent.bootstrapped {
+        // SimpleEngine: the observations were made before this rebuild and name the old islands. After
+        // removing most of the bodies of a world that never ran, the old numbers did not even exist.
+        let renumbered = !self.persistent.bootstrapped;
+        if renumbered {
             let to_wake = self.persistent.bootstrap(
                 bodies,
                 narrow_phase.touching_pairs_with_ids(colliders),
@@ -433,7 +436,7 @@ impl IslandManager {
         // sleep-eligible long enough; one that lost constraints must split first (unless
         // single-body). Observations come from the pipeline's fused active-bodies traversal, so this never touches the body arena.
         let mut chunks: Vec<Vec<RigidBodyHandle>> = Vec::new();
-        if !sleep_observations.is_empty() {
+        if !sleep_observations.is_empty() && !renumbered {
             self.persistent.begin_sleep_scan();
             for (island_id, eligible) in sleep_observations {
                 self.persistent

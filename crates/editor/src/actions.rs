@@ -1951,6 +1951,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Instinct",
         mcp: tools(&["brain_eval"]),
     },
+    // Arbres (phase 178)
+    EditorAction {
+        label: "Un autre",
+        place: "Arbres",
+        mcp: tools(&["trees_grow"]),
+    },
+    EditorAction {
+        label: "Poser cet arbre",
+        place: "Arbres",
+        mcp: tools(&["trees_grow"]),
+    },
+    EditorAction {
+        label: "Reprendre ses réglages",
+        place: "Arbres",
+        mcp: tools(&["trees_state"]),
+    },
+    EditorAction {
+        label: "Changer l'arbre sélectionné",
+        place: "Arbres",
+        mcp: tools(&["trees_change"]),
+    },
+    EditorAction {
+        label: "Enregistrer la recette",
+        place: "Arbres",
+        mcp: tools(&["tree_export"]),
+    },
+    EditorAction {
+        label: "Exporter l'arbre en .glb",
+        place: "Arbres",
+        mcp: tools(&["tree_export"]),
+    },
     // Patine (phase 172)
     EditorAction {
         label: "Créer la matière",

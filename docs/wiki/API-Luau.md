@@ -68,7 +68,9 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
+- [trees](#trees) : Arbres : une phrase, coups de hache, chute, bûches, repousse (9)
 - [animals](#animals) : Troupeaux et animaux sauvages (6)
+- [wear](#wear) : Usure des objets : rouille, poussière, boue et rayures (6)
 - [face](#face) : Visages : émotions, paroles et muscles (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -5499,6 +5501,121 @@ for _, espece in plants.species().species do
 end
 ```
 
+## trees
+
+Arbres : une phrase, coups de hache, chute, bûches, repousse.
+
+### trees.grow
+
+`trees.grow(args: {phrase: string?, x: number?, y: number?, z: number?, yaw: number?, seed: number?, species: string?, age: number?, season: string?, health: number?, snow: number?, wind: number?, height: number?, regrows: boolean?, name: string?}?): {entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}`
+
+Fait pousser un arbre à partir d'une phrase, en français ou en anglais : « un vieux sapin enneigé », « a windswept young oak in autumn ». Espèce, âge, saison, santé, neige et vent se lisent dans la phrase ; tout ce qui manque a une valeur crédible. Même phrase et même graine : même arbre. Il bouge au vent, se coupe, tombe et repousse sans autre réglage. Arguments : phrase = ce qu'on veut, en mots ; x = place X ; y = hauteur (défaut : le sol) ; z = place Z ; yaw = orientation (degrés) ; seed = graine : une autre donne un autre arbre de la même famille ; species = espèce, à la place de celle de la phrase (liste : trees.species) ; age = âge (années) ; season = spring, summer, autumn ou winter ; health = santé, de 0 (mort) à 1 ; snow = neige sur les branches (cm, 0 à 100) ; wind = force du vent qui l'a penché, de 0 à 1 ; height = hauteur imposée (m) ; défaut : celle de l'espèce à cet âge ; regrows = la souche repousse (défaut vrai) ; name = nom de l'entité.
+
+```lua
+local arbre = trees.grow({ phrase = "un vieux sapin enneigé", x = 4, z = 2 })
+log.info(arbre.label, arbre.height, "m")
+```
+
+### trees.change
+
+`trees.change(args: {entity: EntityId, phrase: string?, seed: number?, species: string?, age: number?, season: string?, health: number?, snow: number?, wind: number?, height: number?, regrows: boolean?}): {entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}`
+
+Change un arbre déjà posé : une nouvelle phrase, ou seulement ce qui est donné (saison, neige, âge…). Il redevient entier et debout. Arguments : entity = ID de l'arbre ; phrase = ce qu'on veut, en mots ; seed = graine : une autre donne un autre arbre de la même famille ; species = espèce, à la place de celle de la phrase (liste : trees.species) ; age = âge (années) ; season = spring, summer, autumn ou winter ; health = santé, de 0 (mort) à 1 ; snow = neige sur les branches (cm, 0 à 100) ; wind = force du vent qui l'a penché, de 0 à 1 ; height = hauteur imposée (m) ; défaut : celle de l'espèce à cet âge ; regrows = la souche repousse (défaut vrai).
+
+```lua
+local arbre = trees.grow({ phrase = "un chêne" })
+trees.change({ entity = arbre.entity, season = "autumn" })
+```
+
+### trees.state
+
+`trees.state(args: {entity: EntityId?}?): {entity: EntityId?, count: number?, trees: {{entity: EntityId, species: string, stage: string, position: {number}}}?, species: string?, label: string?, age: number?, season: string?, health: number?, snow_cm: number?, seed: number?, height: number?, trunk_cm: number?, published: {height: {number}, trunk_cm: {number}, source: string}?, stage: string?, stage_label: string?, cut: number?, blows_left: number?, wood: number?, regrows_in_s: number?}`
+
+Un arbre en détail : espèce, âge, hauteur, tronc, stade (standing, falling, lying, stump, log), part déjà coupée, bois, temps avant la repousse. Sans `entity`, la liste des arbres de la scène. Arguments : entity = ID de l'arbre.
+
+```lua
+local arbre = trees.grow({ phrase = "un bouleau" })
+log.info(trees.state({ entity = arbre.entity }).stage_label)
+```
+
+### trees.species
+
+`trees.species(args: {[string]: any}?): {species: {{name: string, label: string, evergreen: boolean, sizes: {{age: number, height: {number}, trunk_cm: {number}}}, source: string}}}`
+
+Espèces connues, avec leur taille publiée à trois âges et la source.
+
+```lua
+for _, espece in trees.species().species do
+    log.info(espece.name, espece.label)
+end
+```
+
+### trees.strike
+
+`trees.strike(args: {entity: EntityId?, x: number?, z: number?, reach: number?, height: number?, damage: number?, by: EntityId?}?): {entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}`
+
+Un coup de hache. Debout, l'arbre s'entaille là où il est frappé et tombe de ce côté quand le bois cède ; couché, il se débite en bûches ; une bûche se fend et rend du bois. Sans `entity`, frappe l'arbre le plus proche de (x, z). Arguments : entity = ID de l'arbre, du tronc couché ou de la bûche ; x = où se tient celui qui frappe (X) ; z = où se tient celui qui frappe (Z) ; reach = portée sans `entity` (m, défaut 2.5) ; height = hauteur du coup (m, défaut 1) ; damage = force du coup (défaut 25, un coup de hache) ; by = ID de celui qui frappe.
+
+```lua
+local arbre = trees.grow({ phrase = "un pin" })
+local coup = trees.strike({ entity = arbre.entity, x = 3, z = 0 })
+log.info(coup.summary)
+```
+
+### trees.fell
+
+`trees.fell(args: {entity: EntityId, side: number?, height: number?}): {entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}`
+
+Abat un arbre d'un coup : entaille, chute et souche. Arguments : entity = ID de l'arbre ; side = côté où il tombe (degrés, 0 : -Z, 90 : +X ; défaut 90) ; height = hauteur de coupe (m, défaut 0.6).
+
+```lua
+local arbre = trees.grow({ phrase = "un sapin" })
+local tronc = trees.fell({ entity = arbre.entity, side = 90 }).piece
+```
+
+### trees.saw
+
+`trees.saw(args: {entity: EntityId, length: number?, all: boolean?}): {logs: {EntityId}, left: boolean}`
+
+Débite un arbre couché : une bûche par appel, ou tout le tronc avec `all`. Arguments : entity = ID du tronc couché ; length = longueur des bûches (m, défaut 2) ; all = tout débiter (défaut faux).
+
+```lua
+function on_start(self: EntityId)
+    local arbre = trees.grow({ phrase = "un jeune pin", x = 6 })
+    trees.fell({ entity = arbre.entity })
+    timer.after(15, "debiter")
+end
+-- Le temps qu'il tombe et se couche.
+function debiter(self: EntityId)
+    for _, arbre in trees.state().trees or {} do
+        if arbre.stage == "lying" then
+            trees.saw({ entity = arbre.entity, length = 2, all = true })
+        end
+    end
+end
+```
+
+### trees.shake
+
+`trees.shake(args: {entity: EntityId}): {entity: EntityId, fallen_cm: number}`
+
+Secoue un arbre : la neige de ses branches tombe. Arguments : entity = ID de l'arbre.
+
+```lua
+local arbre = trees.grow({ phrase = "un sapin enneigé" })
+trees.shake({ entity = arbre.entity })
+```
+
+### trees.forest
+
+`trees.forest(args: {phrases: {any}, count: number, x: number?, z: number?, width: number?, length: number?, variants: number?, seed: number?}): {fields: {{entity: EntityId, phrase: string, species: string}}, count: number}`
+
+Plante une forêt décorative, jusqu'à des millions d'arbres : un champ par phrase, chacun avec plusieurs arbres différents. Pour une forêt qui vit et change avec les saisons : plants.create. Arguments : phrases = arbres voulus, ex. ["un vieux sapin", "un bouleau"] ; count = nombre total d'arbres ; x = centre X ; z = centre Z ; width = taille sur X (m, défaut 200) ; length = taille sur Z (m, défaut 200) ; variants = arbres différents par phrase (défaut 8, 16 au plus) ; seed = graine des emplacements.
+
+```lua
+trees.forest({ phrases = { "un vieux sapin", "un bouleau" }, count = 20000, width = 800, length = 800 })
+```
+
 ## animals
 
 Troupeaux et animaux sauvages.
@@ -5570,6 +5687,78 @@ Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiée
 local cerfs = animals.add({ species = "deer", count = 12 })
 local essai = animals.check({ entity = cerfs.entity })
 log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
+```
+
+## wear
+
+Usure des objets : rouille, poussière, boue et rayures.
+
+### wear.age
+
+`wear.age(args: {id: EntityId?, ids: {EntityId}?, radius: number?, text: string?, years: number?, place: string?, shelter: string?, scratches: number?}): {objects: {any}}`
+
+Vieillit un objet et ce qui y est attaché ; renvoie son état avant et après.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = caisse, material = "steel" })
+wear.age({ id = caisse, text = "abandonnée depuis vingt ans au bord de la mer" })
+```
+
+### wear.scratch
+
+`wear.scratch(args: {id: EntityId?, ids: {EntityId}?, tool: string?, hardness_mpa: number?, force: number?, side: string?, height: number?, length: number?, from: {number}?, to: {number}?}): {objects: {any}}`
+
+Raye un objet avec un outil ; `mark` est absent si l'objet est trop dur.
+
+```lua
+local tole = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = tole, material = "aluminium" })
+wear.scratch({ id = tole, tool = "key", side = "left" })
+```
+
+### wear.clean
+
+`wear.clean(args: {id: EntityId?, ids: {EntityId}?, radius: number?, method: string?}): {objects: {any}}`
+
+Nettoie un objet : "jet", "rain", "cloth", "sand" ou "paint".
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.clean({ id = caisse, method = "jet" })
+```
+
+### wear.dirty
+
+`wear.dirty(args: {id: EntityId?, ids: {EntityId}?, radius: number?, with: string?, amount: number?}): {objects: {any}}`
+
+Salit un objet de boue ("mud") ou de poussière ("dust"), en g/m².
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.dirty({ id = caisse, with = "mud", amount = 300 })
+```
+
+### wear.state
+
+`wear.state(args: {id: EntityId?}): {objects: {any}, settings: {[string]: any}, time_runs: boolean}`
+
+Rouille, poussière, boue, rayures et résistance restante des objets usés.
+
+```lua
+for _, objet in wear.state({}).objects do
+    log.info(objet.id, objet.wear.tarnished, objet.wear.strength)
+end
+```
+
+### wear.settings
+
+`wear.settings(args: {on: boolean?, speed: number?, place: string?, effects: boolean?}): {on: boolean, speed: number, place: string, effects: boolean}`
+
+Lit ou change les réglages de l'usure de toute la scène.
+
+```lua
+wear.settings({ speed = 365, place = "coast" })
 ```
 
 ## face

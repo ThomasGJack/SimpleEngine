@@ -33,16 +33,16 @@ document.addEventListener("visibilitychange", () => {
 //
 // Une scène 3D demande une quarantaine de gros programmes de dessin. Créés un par un, ils occupent
 // tout le navigateur : vingt secondes et plus sous Windows, qui finit par croire la carte bloquée
-// et la coupe. Pendant une image de préparation (`seGpuBatch`), ils sont donc demandés tous
-// ensemble, sur tous les cœurs ; les ordres de dessin attendent dans `line`, puis partent dans le
-// même ordre. Hors préparation, rien n'est retenu.
+// et la coupe. Pendant la préparation (`seGpuBatch`), ils sont donc demandés tous ensemble, sur
+// tous les cœurs, les plus longs dès l'ouverture ; les ordres de dessin attendent dans `line`, puis
+// partent dans le même ordre. Hors préparation, rien n'est retenu.
 
 let batch = false;
 const line = [];
 const making = new Set();
 let made = 0;
 let sending = false;
-const held = () => batch || line.length > 0 || making.size > 0;
+const held = () => batch || line.length > 0;
 const real = (value) => (value?.taped ? value.real : value);
 // Le programme réutilise sa mémoire dès le retour de l'appel : ses données sont copiées.
 const kept = (value) => (ArrayBuffer.isView(value) ? value.slice() : value);
@@ -193,15 +193,26 @@ globalThis.seGpuBusy = () => making.size > 0 || line.length > 0;
 
 const url = (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
 
+// Compilé pendant son téléchargement, morceau par morceau.
+let program;
+const module = WebAssembly.compileStreaming(new Response(
+  new ReadableStream({ start: (stream) => { program = stream; } }),
+  { headers: { "content-type": "application/wasm" } },
+));
+module.catch(fail);
+
 addEventListener("message", async ({ data, source }) => {
-  if (source !== parent || data.kind !== "jeu") return;
+  if (source !== parent) return;
+  if (data.kind === "programme") program.enqueue(data.value);
+  if (data.kind !== "jeu") return;
   try {
+    program.close();
     const wasiUrl = url(data.wasi);
     const wasi = await import(wasiUrl);
     const engine = await import(url(data.engine.replaceAll('"./wasi.js"', JSON.stringify(wasiUrl))));
     wasi.put("/jeu/data.sepak", new Uint8Array(data.pak));
     for (const [path, content] of data.saves) wasi.put(path, new Uint8Array(content));
-    const ready = await engine.default({ module_or_path: data.wasm });
+    const ready = await engine.default({ module_or_path: await module });
     wasi.attach(ready.memory, (path, content) => {
       if (!path.includes("/cache/")) page("partie", [path, content ? content.slice() : null]);
     });

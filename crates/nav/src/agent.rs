@@ -265,6 +265,15 @@ impl NavPath {
         self.stale_ticks > INSIST_TICKS
     }
 
+    /// À la verticale du prochain point, mais à un autre étage : la foule l'a poussé hors de sa
+    /// volée d'escalier, et son chemin ne vaut plus rien.
+    fn other_floor(&self, pos: Vec2, y: f32) -> bool {
+        match (self.points.get(self.next), self.heights.get(self.next)) {
+            (Some(p), Some(h)) => p.distance(pos) < POINT_REACH && (h - y).abs() > FLOOR_GAP,
+            _ => false,
+        }
+    }
+
     fn clear(&mut self) {
         self.points.clear();
         self.heights.clear();
@@ -317,6 +326,12 @@ impl Default for AgentSize {
 /// ressource : sol plat à y = 0.
 #[derive(Resource, Clone)]
 pub struct NavGroundSource(pub Arc<dyn Ground>);
+
+/// Un point du chemin est passé à moins de cette distance (m, à plat).
+const POINT_REACH: f32 = 0.3;
+
+/// Écart de hauteur (m) au-delà duquel on n'est pas au même étage.
+const FLOOR_GAP: f32 = 1.2;
 
 /// Longueur (m, à vol d'oiseau) qui coûte une unité de plus du budget de chemins : une ville
 /// entière qui part travailler étale ses longs trajets sur plusieurs ticks.
@@ -1372,7 +1387,7 @@ fn follow_levels(
                 0.0
             };
         if reach <= 1e-3 {
-            if last || gate {
+            if last || gate || path.other_floor(p, y) {
                 break;
             }
             path.next += 1;
@@ -1700,7 +1715,10 @@ fn push_apart(
     if push == Vec2::ZERO {
         return Moved { alone, ..now };
     }
+    // Des gens déposés au même endroit (un ascenseur) s'écartent en quelques ticks, sans bond.
+    let limit = me.radius.max(now.moved);
     let push = push.clamp_length_max(me.radius);
+    let push = me.pos + (now.new + push - me.pos).clamp_length_max(limit) - now.new;
     let candidates = [
         now.new + push,
         Vec2::new(now.new.x + push.x, now.new.y),
@@ -3142,12 +3160,20 @@ impl Row<'_> {
         match &self.flow {
             FlowAnswer::None => {
                 if !path.points.is_empty() {
+                    if levels && path.other_floor(pos, snap.y) {
+                        path.clear();
+                        path.goal = None;
+                        agent.state = NavState::Waiting;
+                        self.marks.waiting = true;
+                        return Plan::Skip;
+                    }
                     // Point suivant seulement s'il est en vue : un coin frôlé ne
                     // fait pas viser le point d'après à travers un obstacle (phase 102).
                     let gate = path.links.first().map(|l| l.at);
                     while path.next + 1 < path.points.len()
                         && gate != Some(path.next)
-                        && path.points[path.next].distance(pos) < 0.3
+                        && path.points[path.next].distance(pos) < POINT_REACH
+                        && !(levels && path.other_floor(pos, snap.y))
                         && if levels {
                             mesh.walkable_from(pos, snap.y, path.points[path.next + 1])
                         } else {
@@ -3486,7 +3512,7 @@ impl Row<'_> {
         });
         if let Some(y) = y
             && let Some(end) = end
-            && (end - y).abs() > 1.2
+            && (end - y).abs() > FLOOR_GAP
         {
             // À la verticale du but, mais pas au bon étage.
             remaining = f32::INFINITY;

@@ -231,6 +231,7 @@ impl ModelData {
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         }
     }
 
@@ -255,6 +256,7 @@ impl ModelData {
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         }
     }
 }

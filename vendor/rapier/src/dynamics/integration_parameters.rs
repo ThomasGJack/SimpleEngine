@@ -249,6 +249,10 @@ pub struct IntegrationParameters {
     /// This automatically scales various internal tolerances and thresholds to work correctly
     /// with your chosen units.
     pub length_unit: Real,
+    /// SimpleEngine: solve with the engine's own solver (`se_solver`) instead of Rapier's.
+    #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+    #[cfg_attr(feature = "serde-serialize", serde(default))]
+    pub grouped_solver: bool,
 
     /// Settings shared by every soft body: tangle recovery, strained-constraint re-sweep, impact
     /// substeps, contact stiffening and FEM solver tuning (see [`SoftBodiesSettings`]).
@@ -428,6 +432,8 @@ impl Default for IntegrationParameters {
             friction_in_bias_pass: false,
             warmstart_joints: false,
             length_unit: 1.0,
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            grouped_solver: false,
             #[cfg(feature = "alloc")]
             soft_bodies: Default::default(),
             #[cfg(feature = "dim3")]

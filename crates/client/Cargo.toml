@@ -33,6 +33,7 @@ se_grains.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
 se_gas.workspace = true
+se_wear.workspace = true
 se_wind.workspace = true
 se_look = { workspace = true, features = ["rubble"] }
 se_patine.workspace = true
@@ -41,6 +42,7 @@ se_input.workspace = true
 se_access.workspace = true
 se_audio = { workspace = true, features = ["device"] }
 se_terrain.workspace = true
+se_tree.workspace = true
 se_walk.workspace = true
 se_ui = { workspace = true, features = ["render"] }
 se_loading = { workspace = true, features = ["render"] }

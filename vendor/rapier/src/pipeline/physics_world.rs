@@ -190,6 +190,8 @@ impl PhysicsWorld {
     /// after editing transforms when contacts and scene queries must be refreshed immediately.
     pub fn detect_collisions(&mut self, hooks: &dyn PhysicsHooks, events: &dyn EventHandler) {
         // SimpleEngine: this world is simulated, its islands and joints must see the changes.
+        // The next continuous pass must not sweep against a fixed collider removed here.
+        self.ccd_solver.invalidate_fixed_targets_cache();
         self.collision_pipeline.step_between_simulation_steps(
             self.integration_parameters.prediction_distance(),
             &mut self.islands,

@@ -543,6 +543,18 @@ impl Vault {
         }
     }
 
+    /// Ajoute à `jobs` les pipelines que le ciel demande dès sa deuxième image.
+    pub(crate) fn plan_next(&self, jobs: &mut Vec<Job>) {
+        for set in self.pipelines.iter().flatten() {
+            for pipeline in [&set.rays, &set.around, &set.blend] {
+                let pipeline = pipeline.clone();
+                jobs.push(Box::new(move || {
+                    let _: &wgpu::RenderPipeline = &pipeline;
+                }));
+            }
+        }
+    }
+
     /// Prépare au besoin les pipelines des rebonds dans les nuages : tout de suite avec `now`, sinon
     /// en rendant ce qu'il faut compiler à côté du jeu.
     pub(crate) fn wake_bounce(

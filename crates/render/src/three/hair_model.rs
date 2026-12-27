@@ -87,6 +87,7 @@ impl HairModel {
                 images: Vec::new(),
                 skeleton,
                 notes: Vec::new(),
+                lods: Vec::new(),
             },
             levels,
         })

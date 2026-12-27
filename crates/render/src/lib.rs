@@ -79,6 +79,7 @@ pub use sprite::{Sprite, SpriteArc, SpriteRenderer};
 pub use texture::{ImageData, TextureId, Upload, decode_hdr_file};
 pub use three::builtin_shape;
 pub use three::grains;
+pub use three::rubble;
 pub use three::{
     AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
     MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,
@@ -151,6 +152,7 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
+pub use three::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 #[cfg(not(target_arch = "wasm32"))]
 pub use three::{limit_shader_threads, use_pipeline_cache};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};

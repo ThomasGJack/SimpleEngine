@@ -77,6 +77,14 @@ const USUAL: &[(&str, &str)] = &[
         "Volume invisible : on_enter et on_exit dans le script.",
     ),
     ("Health", "Points de vie."),
+    (
+        "Wear",
+        "Rouille, poussière, boue et rayures de l'objet ; pour le vieillir, le rayer ou le nettoyer : wear_age, wear_scratch, wear_clean.",
+    ),
+    (
+        "WearSettings",
+        "Usure de toute la scène : active ou non, vitesse, air du lieu, effets sur le jeu.",
+    ),
     ("UiLabel", "Texte affiché à l'écran."),
     (
         "CinePlayback",
@@ -116,11 +124,13 @@ pub const ENGINE_COMPONENTS: [&str; 64] = [
     "ElectricState",
     "Emote",
     "Fallen",
+    "FallingSnow",
     "Fissures",
     "FlowField",
     "GasPiston",
     "Gesture",
     "GroundBed",
+    "GrownTree",
     "Held",
     "Helm",
     "HelmKeys",
@@ -199,6 +209,7 @@ pub fn starting_value(name: &str) -> Value {
         "Vehicle" => json!({"params": {"car": {}}}),
         "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
+        "LooseDebris" => json!(se_ecs::LooseDebris::default()),
         "LooseGround" => json!({"soil": "sand", "size": [20, 20], "depth": 0.4}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
         "MachinePart" => {

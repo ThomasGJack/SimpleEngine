@@ -621,6 +621,7 @@ impl CarModel {
             materials: self.data.materials.clone(),
             images: self.data.images.clone(),
             notes: Vec::new(),
+            lods: Vec::new(),
             skeleton: Skeleton::default(),
         }
     }

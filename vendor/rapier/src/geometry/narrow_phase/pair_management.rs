@@ -696,6 +696,20 @@ impl NarrowPhase {
         let hints = self.edge_hints(broad_phase_events);
         for (i, event) in broad_phase_events.iter().enumerate() {
             let hint = hints.get(i).copied().unwrap_or(EdgeHint::Unknown);
+            // SimpleEngine: the pairs come in no memory order, fetch the next ones ahead.
+            if let Some(EdgeHint::At(edge)) = hints.get(i + 6) {
+                if let Some(edge) = self.contact_graph.graph.edges.get(*edge as usize) {
+                    crate::utils::prefetch_read::<7, _>(edge);
+                }
+            }
+            if let Some(EdgeHint::At(edge)) = hints.get(i + 3) {
+                let edge = self.contact_graph.graph.edges.get(*edge as usize);
+                if let Some(manifold) =
+                    edge.and_then(|e| e.weight.rigid()?.solver_manifolds().first())
+                {
+                    crate::utils::prefetch_read::<7, _>(manifold);
+                }
+            }
             match event {
                 BroadPhasePairEvent::AddPair(pair) => {
                     self.add_pair(colliders, pair, hint);
@@ -712,6 +726,16 @@ impl NarrowPhase {
                     );
                 }
             }
+        }
+        // SimpleEngine: the retired pairs free their contacts on every thread, not one by one when
+        // they serve again.
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::*;
+            self.retired_pairs
+                .par_iter_mut()
+                .with_min_len(128)
+                .for_each(ContactPair::release);
         }
     }
 

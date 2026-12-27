@@ -52,6 +52,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 | `.seworld` | Un grand monde découpé en tuiles | JSON |
 | `.seproc` | Un graphe de génération : forêt, donjon, labyrinthe | JSON |
 | `.sepatine` | Patine : matière par graphe de nœuds et ses réglages simples (+ dossier `.patine` : ses images PNG) | JSON |
+| `.setree` | Arbre : espèce, âge, saison, santé, neige, vent, graine | JSON |
 | `.sevehicle` | Un type de véhicule | TOML |
 | `.seref` | Des valeurs de référence à comparer au moteur ([explications](Fidelite-du-moteur)) | TOML |
 | `.semat` | Des matériaux réels ajoutés par ton jeu | TOML |

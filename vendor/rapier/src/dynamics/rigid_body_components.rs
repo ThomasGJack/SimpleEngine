@@ -341,6 +341,11 @@ pub struct RigidBodyMassProps {
     /// a farthest-point speed. Updated with the mass properties; `0` for collider-less bodies.
     #[cfg_attr(feature = "serde-serialize", serde(default))]
     pub(crate) max_extent: Real,
+    /// SimpleEngine: a body made of one ball, capsule or cylinder looks the same however it turns
+    /// around this axis (body space); zero for a ball, which looks the same however it turns.
+    #[cfg(feature = "dim3")]
+    #[cfg_attr(feature = "serde-serialize", serde(default))]
+    pub(crate) round: Option<Vector>,
 }
 
 impl Default for RigidBodyMassProps {
@@ -353,6 +358,8 @@ impl Default for RigidBodyMassProps {
             effective_inv_mass: Vector::ZERO,
             effective_world_inv_inertia: AngularInertia::zero(),
             max_extent: 0.0,
+            #[cfg(feature = "dim3")]
+            round: None,
         }
     }
 }
@@ -503,6 +510,10 @@ impl RigidBodyMassProps {
         }
 
         self.recompute_max_extent(colliders, attached_colliders);
+        #[cfg(feature = "dim3")]
+        {
+            self.round = round_axis(self.local_mprops.local_com, colliders, attached_colliders);
+        }
         self.update_world_mass_properties(body_type, position);
     }
 
@@ -1641,4 +1652,38 @@ mod tests {
         assert!(creep(budget * 0.5, steps, dt).is_eligible_for_sleep());
         assert!(creep(0.0, steps, dt).is_eligible_for_sleep());
     }
+}
+
+/// SimpleEngine: the axis of [`RigidBodyMassProps::round`]. The center of mass must be on it.
+#[cfg(feature = "dim3")]
+fn round_axis(
+    local_com: Vector,
+    colliders: &ColliderSet,
+    attached_colliders: &RigidBodyColliders,
+) -> Option<Vector> {
+    use crate::parry::shape::TypedShape;
+
+    let mut enabled = attached_colliders
+        .0
+        .iter()
+        .filter_map(|handle| colliders.get(*handle))
+        .filter(|co| co.is_enabled());
+    let (co, None) = (enabled.next()?, enabled.next()) else {
+        return None;
+    };
+    let place = co.parent?.pos_wrt_parent;
+    let (center, axis, size) = match co.shape.as_typed_shape() {
+        TypedShape::Ball(ball) => (Vector::ZERO, Vector::ZERO, ball.radius),
+        TypedShape::Capsule(capsule) => (
+            capsule.segment.a.lerp(capsule.segment.b, 0.5),
+            (capsule.segment.b - capsule.segment.a).normalize_or_zero(),
+            capsule.radius,
+        ),
+        TypedShape::Cylinder(cylinder) => (Vector::ZERO, Vector::Y, cylinder.radius),
+        _ => return None,
+    };
+    let axis = place.rotation * axis;
+    let off = local_com - place * center;
+    let aside = off - axis * off.dot(axis);
+    (aside.length() <= size * 1.0e-3).then_some(axis)
 }

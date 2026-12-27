@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 8 | 0 | 7 |
+| D. Nature, gestes et machines | 10 | 0 | 5 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -571,7 +571,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** repérage des chemins trop copiés entre voisins, pour casser le grain commun ; échange réciproque entre deux pixels, moitié moins cher ; lumière directe et rebonds dans les mêmes réservoirs ; en essai séparé, petit réseau entraîné pendant le jeu qui prédit quelles lampes sont visibles, pour les zones qui viennent d'apparaître ([Neural Visibility Cache](https://arxiv.org/pdf/2506.05930)). Chaque technique s'active seule, dans `ray_tracing` et par MCP.
 - **Validé si :** sur le PC fixe, en « ultra » 1080p, le temps de la lumière est divisé par 1,5 au moins par rapport à la fin de la phase 151 dans `rue_mouillee_nuit`, `verre` et `exterieur_soleil` ; l'écart à l'image de référence n'augmente dans aucune scène d'essai, ni à l'arrêt ni en mouvement (`banc_ecart_lumiere`) ; `rue_mouillee_nuit` et `salle_lampes` passent sous 0,05.
 
-### [ ] Phase 174 — Solveur physique nouvelle génération
+### [x] Phase 174 — Solveur physique nouvelle génération
 - **Vague :** 5
 - **Pourquoi :** 20 000 corps dont 5 000 actifs coûtent 9,3 à 9,9 ms sur 16 fils, tout près de la limite de 10 ms, et un objet lourd posé sur des légers reste le cas difficile des solveurs par impulsions. La méthode [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/) (SIGGRAPH 2025) traite contacts, articulations et corps souples dans un même calcul très parallèle ; ses auteurs mesurent 3,5 ms contre 14,1 ms pour un solveur par impulsions, sur 110 000 blocs et une RTX 4090, hors détection des contacts.
 - **Livrables :** solveur maison en Rust branché sur la détection de contacts de `rapier`, au choix par monde à côté du solveur actuel ; version processeur multicœur et déterministe, qui fait foi sur le serveur ; version carte graphique pour les débris et objets de décor qui ne décident de rien ; rigides, articulations et corps souples ensemble ; réglage et comparaison des deux solveurs par MCP.
@@ -611,7 +611,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AO — Créer la nature
 
-### [ ] Phase 178 — Créateur d'arbres
+### [x] Phase 178 — Créateur d'arbres
 - **Vague :** feuille de route 3
 - **Pourquoi :** un débutant ne peut pas demander un bel arbre à SE ; ceux de nos jeux de démonstration sont modélisés dans Blender.
 - **Déjà là, à réutiliser :** `ScatterField` et Maille Sylve affichent des forêts d'un million d'arbres ; Semis (`se_proc`) et `se_populate` décident où planter ; `se_seasons` fait vivre huit arbres (chêne, hêtre, bouleau, érable, pin, épicéa, pommier, palmier), avec feuilles, fruits, sécheresse et incendies ; `se_building` a la coupe à la hache, la souche et la repousse (`tree_spawn`, `tree_chop` : chêne, pin, bouleau) ; `se_wind` donne le vent.
@@ -1450,7 +1450,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « attache la caisse à la grue avec un câble » ou « un pont suspendu sur le ravin » donne un objet stable qui porte ce qu'il doit porter ;
   - par MCP, la même phrase puis « combien de voitures avant qu'il casse ? » rend la réponse, vérifiée par l'essai.
 
-### [ ] Phase 206 — Usure : rouille, poussière, boue et rayures
+### [x] Phase 206 — Usure : rouille, poussière, boue et rayures
 - **Vague :** feuille de route 3 (après la phase 194)
 - **Pourquoi :** rouille, poussière, saleté, peinture écaillée et mouillé existent comme couches de matière, mais c'est le créateur qui les peint. Rien ne vieillit, ne se salit ni ne se raye de lui-même.
 - **Référence :** corrosion de l'acier selon les catégories de la norme ISO 9223 ([tableau](https://pmc.ncbi.nlm.nih.gov/articles/PMC8467660/table/materials-14-05219-t001)). Dépôt de poussière et rayures : aucune valeur confirmée à ce jour, à relever avant de coder.
@@ -1477,6 +1477,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** 500 objets qui s'usent autour du joueur prennent moins de 0,3 ms par image et 0,2 ms par tick sur le PC fixe, et moins de 1 Ko par objet en sauvegarde ;
   - **débutant :** l'usure est active et discrète dans un projet neuf ; « une vieille voiture rouillée » suffit ;
   - par MCP, « vieillis cette grange de vingt ans » rend avant, après et la mesure ; deux joueurs voient la même rayure.
+- **Fait (27 décembre 2026) :** les 17 lignes « usure » du tableau de fidélité sont dans leur tolérance, les cinq climats dans leur classe. 500 objets usés, sales et rayés, sur le PC fixe en 1080p : +0,24 et +0,19 ms par image en haute qualité (deux séries de cinq passages ; un passage sur cinq monte à 0,56), aucun surcoût en « ultra », 0,009 ms par tick au plus, 463 octets par objet au plus dans une sauvegarde. Choix, sources et limites : `docs/decisions.md`, « Usure ».
 
 ## Bloc AZ — Véhicules et machines
 
@@ -1741,7 +1742,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** du clic au lien, moins de 3 minutes pour un petit jeu avec 10 Mbit/s d'envoi ; chez le joueur, première image en moins de 10 s à 50 Mbit/s ; aucun coût dans le jeu ;
   - **débutant :** une personne sans connaissance publie et envoie son lien sans aide ni compte technique à créer ;
   - par MCP, « publie mon jeu en lien privé » prépare tout, attend le « oui », puis rend le lien et la vérification.
-- **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s), le modèle 2D montre sa première image en 3,5 s, puis 0,5 s à la visite suivante, à 179 images par seconde. Les modèles 3D y ont manqué la limite (19,5 s, puis rien) : programmes de dessin préparés un par un, et page qui tournait à vide. Corrigé et essayé dans Chromium sans carte graphique. **Reste :** remesurer les modèles 3D sur ce PC, puis, une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
+- **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s), le modèle 2D montre sa première image en 4,6 s, puis 0,9 s à la visite suivante ; la collecte 3D en 9,8 à 11 s, puis 7 s ; la voiture en 12,2 à 12,7 s, puis 8,3 à 8,8 s. Les trois tournent à 180 images par seconde, le plafond de l'écran. La voiture dépasse donc la limite de 10 s à la première visite. Corrigé depuis, à mesurer : un programme de dessin réservé aux personnages n'est plus attendu, et le moteur se compile pendant son téléchargement. **Reste :** cette mesure, puis, une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
 
 ### [ ] Phase 215 — Jouer entre amis par un code
 - **Vague :** feuille de route 3 (peut avancer à part du réalisme ; utile avec la phase 214)
@@ -1789,7 +1790,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** moins de 30 s pour une photo et 3 minutes pour vingt, sur le PC fixe ; l'objet final respecte le budget de triangles du projet et ne coûte pas plus qu'un objet du catalogue ;
   - **débutant :** glisser une photo dans l'éditeur suffit ; l'objet tombe, sonne et se prend en main comme il faut ;
   - par MCP, « fais-en un objet, il mesure 80 cm » rend l'objet posé, ses mesures et une capture ; annulable.
-- **État (27 décembre 2026) :** codé, case vide. Sur vingt objets jamais vus, photographiés dans un studio simulé : dimensions à 3 % pour 18, volume à 10 % pour 7 (les creux et les dessous que rien ne montre sont devinés), matière juste pour 18. Restent les temps sur le PC fixe, le poids et la prise de vue sur de vrais objets, la courte vidéo (à exporter en images) et les portes ou tiroirs séparés. Détails dans `docs/decisions.md`.
+- **État (27 décembre 2026) :** codé, case vide. Sur vingt objets jamais vus, photographiés dans un studio simulé : dimensions à 3 % pour 18, volume à 10 % pour 7 (les creux et les dessous que rien ne montre sont devinés), matière juste pour 18. Temps tenus sur le PC fixe : 8 s pour une photo, moins d'une minute pour vingt. Avec une seule photo, les dimensions ne sont à 10 % que pour 5 objets sur 20. Restent ce point, le poids et la prise de vue sur de vrais objets, la courte vidéo (à exporter en images) et les portes ou tiroirs séparés. Détails dans `docs/decisions.md`.
 
 ### [ ] Phase 217 — Testeur IA qui joue à votre jeu
 - **Vague :** feuille de route 3 (après la phase 192 ; utile avant la 214)

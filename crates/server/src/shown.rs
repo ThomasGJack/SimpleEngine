@@ -28,6 +28,7 @@ pub const SHOWN: &[&str] = &[
     "Flock",
     "GrassField",
     "LiquidTank",
+    "LooseDebris",
     "LooseGround",
     "MachineMotion",
     "MachinePart",
@@ -48,6 +49,8 @@ pub const SHOWN: &[&str] = &[
     "SoilBench",
     "TyreEffects",
     "Water",
+    "Wear",
+    "WearSettings",
     "WetFilm",
     // Personnages.
     "Character",

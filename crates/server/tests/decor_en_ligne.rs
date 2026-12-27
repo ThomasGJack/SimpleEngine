@@ -443,6 +443,8 @@ const SERVER_ONLY: &[&str] = &[
     "Environment",
     "Estate",
     "Fallen",
+    // L'arbre coupé se voit par son modèle, la neige par ses particules.
+    "FallingSnow",
     "Furniture",
     "GaitProbe",
     "GasBlast",
@@ -450,6 +452,7 @@ const SERVER_ONLY: &[&str] = &[
     "GasPiston",
     "GasVolume",
     "GroundEdit",
+    "GrownTree",
     "Hands",
     "HeatSource",
     "HeatState",

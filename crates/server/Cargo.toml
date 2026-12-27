@@ -28,6 +28,7 @@ se_grains.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
 se_gas.workspace = true
+se_wear.workspace = true
 se_wind.workspace = true
 se_physics.workspace = true
 se_terrain.workspace = true
@@ -72,6 +73,7 @@ se_assets.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+se_tree.workspace = true
 se_sky.workspace = true
 # Phase 144 : minimap de la ville vue par un client.
 se_ui.workspace = true

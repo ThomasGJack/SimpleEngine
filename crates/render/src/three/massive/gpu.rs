@@ -1137,8 +1137,12 @@ impl MassiveRenderer {
         pass.set_bind_group(0, scene, &[]);
         pass.set_bind_group(3, clouds, &[]);
         pass.set_pipeline(mesh_pipeline);
-        for (_, field) in &self.fields {
-            for (level, lod) in field.shape.lods.iter().enumerate() {
+        // Du plus proche au plus loin, tous champs confondus : ce qui est devant cache le reste.
+        for level in 0..2 {
+            for (_, field) in &self.fields {
+                let Some(lod) = field.shape.lods.get(level) else {
+                    continue;
+                };
                 pass.set_bind_group(1, &field.draw_groups[level], &[]);
                 pass.set_vertex_buffer(0, lod.vertices.slice(..));
                 pass.set_index_buffer(lod.indices.slice(..), wgpu::IndexFormat::Uint32);
