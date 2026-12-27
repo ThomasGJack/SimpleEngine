@@ -46,8 +46,12 @@ const SPARE_MB: u64 = 256;
 pub(crate) struct Order {
     /// Port UDP.
     pub port: u16,
-    /// Mot de passe d'entrée.
+    /// Mot de passe d'entrée ; vide pour une démo.
     pub password: String,
+    /// Démo : le jeu n'écoute que cette machine et parle WebSocket sur le même numéro de port.
+    /// Les joueurs arrivent par la page du serveur d'équipe, qui vérifie leur lien.
+    #[serde(default)]
+    pub web: bool,
     /// Joueurs au plus.
     pub players: usize,
     /// Mémoire au plus.
@@ -194,8 +198,8 @@ fn receive(input: &mut impl Read, game: &Path, files: &[(String, u64)]) -> Resul
     Ok(())
 }
 
-/// Réglages du serveur du jeu, ramenés à ceux d'un essai : fermé par un mot de passe, absent des
-/// listes publiques, sans redémarrage ni sauvegarde programmés.
+/// Réglages du serveur du jeu, ramenés à ceux d'un essai : fermé par un mot de passe (ou, pour
+/// une démo, joignable seulement par le serveur d'équipe), absent des listes publiques, sans redémarrage ni sauvegarde programmés.
 fn tame(text: &str, order: &Order) -> Result<String, String> {
     let bad = |e: String| format!("« {} » : {e}", order.config);
     let mut all: toml::Table = toml::from_str(text).map_err(|e| bad(e.to_string()))?;
@@ -217,10 +221,19 @@ fn tame(text: &str, order: &Order) -> Result<String, String> {
         .and_then(|n| u64::try_from(n).ok())
         .map_or(order.players as u64, |n| n.min(order.players as u64));
     all.insert("slots".to_owned(), number(slots.max(1)));
-    all.insert("bind".to_owned(), "0.0.0.0".into());
+    let bind = if order.web { "127.0.0.1" } else { "0.0.0.0" };
+    all.insert("bind".to_owned(), bind.into());
     all.insert("port".to_owned(), number(u64::from(order.port)));
     let mut lobby = toml::Table::new();
-    lobby.insert("password".to_owned(), order.password.clone().into());
+    if !order.password.is_empty() {
+        lobby.insert("password".to_owned(), order.password.clone().into());
+    }
+    if order.web {
+        let mut web = toml::Table::new();
+        web.insert("websocket_port".to_owned(), number(u64::from(order.port)));
+        web.insert("websocket_tls_proxy".to_owned(), true.into());
+        all.insert("web".to_owned(), toml::Value::Table(web));
+    }
     if let Some(old) = all.get("lobby").and_then(toml::Value::as_table)
         && let Some(queue) = old.get("queue_size")
     {
@@ -550,6 +563,16 @@ websocket_port = 80
         let small: toml::Table = toml::from_str(&tame("slots = 4", &order).unwrap()).unwrap();
         assert_eq!(small["slots"].as_integer(), Some(4));
         assert!(tame("slots = [", &order).is_err());
+        // Une démo ne s'ouvre qu'au serveur d'équipe.
+        let demo = Order {
+            web: true,
+            password: String::new(),
+            ..order
+        };
+        let new: toml::Table = toml::from_str(&tame(text, &demo).unwrap()).unwrap();
+        assert_eq!(new["bind"].as_str(), Some("127.0.0.1"));
+        assert_eq!(new["web"]["websocket_port"].as_integer(), Some(5103));
+        assert!(new["lobby"].get("password").is_none());
     }
 
     #[test]

@@ -161,7 +161,15 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
             write_ui_files(&src, &dst)?;
             count
         }
-        None => 0,
+        // Client seul (serveur d'équipe, qui le sert avec les fichiers de chaque démo) : les
+        // polices du moteur, qu'un projet n'a pas forcément.
+        None => {
+            let dst = options.out.join("assets");
+            for (file, content) in se_ui::engine_fonts() {
+                write_file(&dst.join(file), content)?;
+            }
+            0
+        }
     };
     let wasm_out = options.out.join("se_web_bg.wasm");
     let wasm_bytes = std::fs::metadata(&wasm_out)
@@ -186,18 +194,14 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
     Ok(report)
 }
 
-/// Extensions téléchargées par le navigateur : images, modèles 3D, terrains, sons, écrans et
-/// polices.
-pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
-    "png",
-    "glb",
-    "seterrain",
-    "serelief",
-    "ogg",
-    "wav",
-    "seui",
-    "ttf",
-];
+pub use se_core::WEB_ASSET_EXTENSIONS;
+
+fn write_file(path: &Path, content: &[u8]) -> Result<(), BuildError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
+    }
+    std::fs::write(path, content).map_err(|e| BuildError::io(path, &e))
+}
 
 /// Ce que l'interface demande en plus : la liste des écrans (une page ne lit pas un dossier), le
 /// thème, l'accessibilité et les polices du moteur que le projet n'a pas. Le navigateur ne
@@ -207,13 +211,7 @@ pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
 /// Écriture impossible.
 fn write_ui_files(src: &Path, dst: &Path) -> Result<(), BuildError> {
     let list = se_ui::ScreenList::of(src);
-    let write = |file: &str, content: &[u8]| {
-        let path = dst.join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
-        }
-        std::fs::write(&path, content).map_err(|e| BuildError::io(&path, &e))
-    };
+    let write = |file: &str, content: &[u8]| write_file(&dst.join(file), content);
     for file in list.theme.iter().chain(&list.accessibility) {
         let from = src.join(file);
         let content = std::fs::read(&from).map_err(|e| BuildError::io(&from, &e))?;

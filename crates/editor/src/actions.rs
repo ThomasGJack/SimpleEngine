@@ -71,8 +71,9 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Revenir au projet",
-        place: "Écran d'accueil",
-        mcp: Mcp::UiOnly("disposition : ferme l'écran d'accueil, le projet ouvert ne change pas"),
+        // Sur l'accueil, il ne fait que fermer l'écran.
+        place: "Écran d'accueil, Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
     },
     // Tutoriel (phase 109)
     EditorAction {
@@ -1578,6 +1579,77 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Cacher le journal",
         place: "Serveurs de test",
         mcp: Mcp::UiOnly("disposition : referme le journal"),
+    },
+    // Démos et bugs (phase 225)
+    EditorAction {
+        label: "Aperçus et démos",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_demos", "team_media_add", "team_demo_prepare"]),
+    },
+    EditorAction {
+        label: "Bugs signalés",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Bugs signalés…",
+        place: "Fichier",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Tous les bugs",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Ouvrir le bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Voir dans l'état actuel",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Revenir sans garder les changements",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Je m'en occupe",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Bug corrigé",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Sans suite",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Rouvrir",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Signaler un bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_report"]),
+    },
+    EditorAction {
+        label: "Envoyer le bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_report"]),
+    },
+    EditorAction {
+        label: "Ne pas l'envoyer",
+        place: "Bugs signalés",
+        mcp: Mcp::UiOnly("disposition : referme le texte"),
     },
     // Git (phase 58)
     EditorAction {

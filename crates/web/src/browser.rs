@@ -504,6 +504,13 @@ impl App {
             json["backend"] = self.renderer.backend.clone().into();
             json["render"] = serde_json::to_value(&self.renderer.report).unwrap_or_default();
             json["frames"] = self.frames.into();
+            json["view"] = serde_json::to_value(self.renderer.view).unwrap_or_default();
+            json["place"] = (scene.own())
+                .map(|e| match e.transform3d {
+                    Some(t) => serde_json::json!(t.position()),
+                    None => serde_json::json!(e.transform.translation),
+                })
+                .unwrap_or_default();
             json["widgets"] = serde_json::json!(self.screens.widgets());
             json["screens"] = self
                 .screens

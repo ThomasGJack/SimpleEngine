@@ -89,7 +89,7 @@ impl TeamTrials {
 }
 
 /// Garde les copies les plus récentes ; `keep` ne s'efface jamais.
-fn tidy(folder: &Path, keep: &Path) {
+pub(crate) fn tidy(folder: &Path, keep: &Path) {
     let mut old: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()

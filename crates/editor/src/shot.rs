@@ -235,7 +235,7 @@ pub struct Taken {
     pub held: Duration,
 }
 
-type Reply = Box<dyn FnOnce(ToolReply) + Send>;
+pub(crate) type Reply = Box<dyn FnOnce(ToolReply) + Send>;
 
 struct Order {
     size: ShotSize,
@@ -485,10 +485,21 @@ impl EditorState {
     }
 
     pub(crate) fn order_shot(&mut self, size: ShotSize, with_editor: bool, reply: Option<Reply>) {
+        self.order_shot_in(self.shots_dir(), size, with_editor, reply);
+    }
+
+    /// Comme [`Self::order_shot`], dans un autre dossier que celui des captures.
+    pub(crate) fn order_shot_in(
+        &mut self,
+        folder: PathBuf,
+        size: ShotSize,
+        with_editor: bool,
+        reply: Option<Reply>,
+    ) {
         let order = Order {
             size,
             with_editor,
-            folder: self.shots_dir(),
+            folder,
             name: local_stamp(),
             reply,
             settled: false,

@@ -13,12 +13,13 @@ use se_team::TeamError;
 use se_team::client::{Invitation, SavedConnection, ServerAddress, TeamClient, probe};
 use serde_json::{Map, Value, json};
 
+use crate::team_bugs::TeamBugs;
 use crate::team_files::{Access, TeamFiles};
 use crate::team_live::TeamLive;
 use crate::team_trials::TeamTrials;
 
 /// Outils MCP dont la réponse vient du serveur d'équipe.
-pub const ONLINE_TOOLS: [&str; 19] = [
+pub const ONLINE_TOOLS: [&str; 26] = [
     "team_status",
     "team_project_create",
     "team_project_open",
@@ -38,6 +39,13 @@ pub const ONLINE_TOOLS: [&str; 19] = [
     "team_test_restart",
     "team_test_stop",
     "team_test_join",
+    "team_media_add",
+    "team_demos",
+    "team_demo_prepare",
+    "team_bugs",
+    "team_bug_open",
+    "team_bug_state",
+    "team_bug_report",
 ];
 /// Script d'installation, joint à chaque version publiée.
 pub const INSTALL_URL: &str =
@@ -106,6 +114,8 @@ pub struct TeamLink {
     pub live: TeamLive,
     /// Serveurs de test (phase 224).
     pub trials: TeamTrials,
+    /// Démos et bugs signalés (phase 225).
+    pub bugs: TeamBugs,
 }
 
 fn this_device() -> String {
@@ -193,6 +203,7 @@ impl TeamLink {
             files: TeamFiles::default(),
             live: TeamLive::default(),
             trials: TeamTrials::default(),
+            bugs: TeamBugs::default(),
         }
     }
 

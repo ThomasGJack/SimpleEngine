@@ -36,6 +36,7 @@ pub mod selection;
 pub mod shot;
 pub mod state;
 pub mod team;
+pub mod team_bugs;
 pub mod team_files;
 pub mod team_live;
 pub mod team_trials;
