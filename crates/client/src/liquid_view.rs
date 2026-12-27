@@ -11,11 +11,11 @@ use se_ecs::change_detection::DetectChanges;
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
-use se_ecs::{LiquidTank, Wake, Water, WaterKind};
+use se_ecs::{LiquidTank, Sea, Wake, Water, WaterKind};
 use se_liquid::TankRipples;
 use se_matter::{Library, Property};
 use se_render::{
-    FlowMesh, FlowVertex, FlowingSurface, LampShape, LiquidLook, PointLight, TankLayer,
+    FlowMesh, FlowVertex, FlowingSurface, LampShape, LiquidLook, PointLight, SeaView, TankLayer,
     TankSurface, WakeField, WakeTable, WakeTrail, WaterSurface,
 };
 use se_vehicle::wake;
@@ -166,17 +166,33 @@ fn on_water(trails: &[(f32, WakeTrail)], water: &Water, center: Vec3) -> Option<
     })
 }
 
+/// Instant affiché.
+#[derive(Clone, Copy)]
+pub(crate) struct ViewClock {
+    /// Place entre les deux derniers ticks.
+    pub alpha: f32,
+    /// Horloge des vagues (s).
+    pub seconds: f64,
+    /// Temps de l'image, que lisent les shaders (s).
+    pub image: f32,
+}
+
 /// Étendues et cuves prêtes à dessiner ; les positions sont celles de l'image.
 pub(crate) fn surfaces(
     world: &mut World,
-    waters: Vec<(Water, Vec3, f32)>,
+    waters: Vec<(Entity, Water, Vec3, f32)>,
     tanks: Vec<(Entity, LiquidTank, Vec3)>,
-    alpha: f32,
+    clock: ViewClock,
     flows: Vec<FlowPicture>,
     lamps: &mut Vec<PointLight>,
 ) -> (Vec<WaterSurface>, Vec<TankSurface>) {
     if waters.is_empty() && tanks.is_empty() && flows.is_empty() {
         return (Vec::new(), Vec::new());
+    }
+    let alpha = clock.alpha;
+    let has_sea = |(e, ..): &(Entity, _, _, _)| world.get::<Sea>(*e).is_some();
+    if waters.iter().any(has_sea) {
+        se_liquid::prepare_seas(world);
     }
     let trails = if waters.is_empty() {
         Vec::new()
@@ -207,7 +223,7 @@ pub(crate) fn surfaces(
     let mut look = |world: &World, name: &str| looked(world, name).0;
     let mut waters: Vec<WaterSurface> = waters
         .into_iter()
-        .map(|(water, center, ice)| WaterSurface {
+        .map(|(entity, water, center, ice)| WaterSurface {
             ice,
             center,
             size: Vec2::from(water.size),
@@ -221,6 +237,10 @@ pub(crate) fn surfaces(
                 None => look(world, &water.liquid),
             },
             flowing: None,
+            sea: se_liquid::sea_now(world, entity, clock.seconds).map(|now| SeaView {
+                now: Arc::new(now),
+                time: clock.image,
+            }),
         })
         .collect();
     let moving = world.get_resource::<TankRipples>();
@@ -253,6 +273,7 @@ pub(crate) fn surfaces(
         }
         let (surface, depth) = flow.here.unwrap_or((flow.center.y, 0.0));
         waters.push(WaterSurface {
+            sea: None,
             wakes: None,
             ice: 0.0,
             center: flow.center.with_y(surface),

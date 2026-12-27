@@ -231,6 +231,7 @@ fn a_search_leads_to_the_guide() {
         ("un mur qui peut se casser", "destruction"),
         ("texture de briques", "matiere"),
         ("un drapeau dans le vent", "tissu"),
+        ("un moulin à eau qui fait tourner une scie", "machines"),
         ("ajouter une musique", "son"),
         ("une cinématique", "camera"),
         ("une porte qui s'ouvre", "objet"),

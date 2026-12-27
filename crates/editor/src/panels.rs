@@ -47,6 +47,7 @@ mod layers;
 mod light_meter;
 mod liquid;
 mod lives;
+mod machines;
 mod matter;
 mod particles;
 mod pixel;
@@ -60,6 +61,7 @@ mod smoke_fire;
 mod soil;
 mod structure;
 mod talk;
+mod tester;
 mod travel;
 mod wind;
 pub use blind::BlindPanel;
@@ -72,6 +74,8 @@ pub use layers::LayersPanel;
 pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
+pub use tester::TesterPanel;
+mod real_trials;
 mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
@@ -98,6 +102,7 @@ mod ai_link;
 mod assets;
 mod bar;
 mod compat;
+mod engine_block;
 mod fields;
 mod mechanics;
 mod photo;
@@ -166,11 +171,13 @@ pub enum Tab {
     Loading,
     /// Phase 216 : une photo devient un objet du jeu.
     PhotoObject,
+    /// Phase 217 : l'IA joue au jeu et liste ses défauts.
+    Tester,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -191,6 +198,7 @@ impl Tab {
         Self::Fidelity,
         Self::Loading,
         Self::PhotoObject,
+        Self::Tester,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -235,12 +243,13 @@ impl Tab {
             Self::Workshop => "Atelier",
             Self::Loading => "Chargement",
             Self::PhotoObject => "Photo en objet",
+            Self::Tester => "Testeur",
         }
     }
 }
 
 /// Disposition complète : Objets à gauche, Inspecteur à droite, Scène au centre avec Fichiers,
-/// Messages, Journal IA, Git, Profileur et Fidélité en dessous, et tous les panneaux spécialisés.
+/// Messages, Journal IA, Git, Profileur, Fidélité et Testeur en dessous, et tous les panneaux spécialisés.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
     dock_of(
@@ -269,6 +278,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Fidelity,
             Tab::Loading,
             Tab::PhotoObject,
+            Tab::Tester,
         ],
     )
 }
@@ -487,6 +497,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau « Fidélité » (phase 192).
     pub fidelity: FidelityPanel,
+    /// Panneau « Testeur » (phase 217).
+    pub tester: TesterPanel,
     /// Essai « lequel est le vrai ? » (phase 195).
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
@@ -657,6 +669,7 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             fidelity: FidelityPanel::default(),
+            tester: TesterPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
             team: team::TeamWindow::default(),
@@ -993,6 +1006,15 @@ impl EditorUi {
                 self.os_windows.clear();
                 self.dock = layout(self.prefs.simple);
                 self.dock_width = 0.0;
+            }
+            PaletteAction::TestGame => {
+                self.focus_tab(Tab::Tester);
+                let running = state.tester().progress(&state.assets_root.clone()).running;
+                if running.is_none()
+                    && let Err(e) = state.test_my_game(se_tester::Options::default())
+                {
+                    state.say(Severity::Error, e);
+                }
             }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),
@@ -1551,6 +1573,7 @@ impl TabViewer for Viewer<'_> {
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Profiler => self.profiler_ui(ui),
             Tab::Fidelity => self.fidelity_ui(ui),
+            Tab::Tester => self.tester_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
@@ -1926,6 +1949,7 @@ impl Viewer<'_> {
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                let machine = (empty || is_3d) && self.machine_create_ui(ui);
                 if liquid
                     || broken
                     || soil
@@ -1933,6 +1957,7 @@ impl Viewer<'_> {
                     || wind
                     || electric
                     || gas
+                    || machine
                     || create.is_some()
                 {
                     ui.close();
@@ -2191,6 +2216,7 @@ impl Viewer<'_> {
         self.prefab_ui(ui, id);
         self.bench_ui(ui, id, entity);
         self.soil_ui(ui, id, entity);
+        self.machine_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {
@@ -2204,7 +2230,8 @@ impl Viewer<'_> {
                     let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(
                         ui.ctx(),
                         egui::Id::unique(("composant", name)),
-                        true,
+                        // Une pièce de machine se règle au-dessus, en clair.
+                        !name.starts_with("Machine"),
                     );
                     let article = crate::guides::help::for_component(name);
                     match component_header(ui, name, &mut open, article) {

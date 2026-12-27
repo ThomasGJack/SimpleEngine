@@ -3345,6 +3345,8 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Lissage du grain plus tolérant en mouvement | Essayé, retiré | Pièce à fenêtre 0,002 plus juste, mais salle des lampes de 0,090 à 0,102 (conteneur, 320 × 180) |
 | Lissage du grain plus resserré | Essayé, retiré | Sur la RTX, noyau 0,24, 0,10, 0,045 : écart en mouvement plus haut de 0,2 à 1,2 % dans la rue, la pièce à fenêtre et le verre, et 2 à 6 % de grain en plus |
 | Bord de l'image en mouvement | Un point dont la place d'avant était hors de l'image garde d'autant moins de tirages, aucun s'il était dehors de plus d'un demi-pixel | Le bord de l'image d'avant, recopié à chaque pas, s'étirait vers l'intérieur : 18 % de lumière en trop dans le test `ultra_light_is_not_stretched_from_the_image_edge`, 0,5 % maintenant |
+| Tirages d'un pixel qui a encore du grain, vue immobile | Une image sur deux, comme à la phase 151. La règle « à chaque image » de la phase 186 est retirée | RTX, 1080p : elle assombrissait de 1 % les murs de la salle des lampes. Sans elle, écarts de 0,0418 à 0,0392 à l'arrêt et de 0,0498 à 0,0477 en mouvement, au même temps ; la rue perd 0,0004 à l'arrêt. La raison exacte de cet assombrissement n'est pas trouvée |
+| Pixel éclairé une image sur huit en mouvement | Seulement si son grain est sous 0,15 (`QUIET_GRAIN`), au lieu de 0,3 | Rue en mouvement de 0,0652 à 0,0649, l'égal de la phase 151, pour 0,4 ms de plus (0,5 dans la salle des lampes) |
 | Brume dans une pièce | Gardée telle quelle | Avant le lot 27, elle éclaircissait trop les pièces et cachait une lumière un peu faible. L'écart a monté quand elle est devenue juste |
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
@@ -3446,6 +3448,17 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 
 **Limite.** Un `.seprefab` modifié à la main hors des outils ne met pas à jour les objets déjà posés ; `prefab_revert` le fait objet par objet.
 
+## Testeur IA (phase 217) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Exploration | Une archive des endroits atteints, d'où l'on repart en refaisant les gestes ; pas de réseau de neurones | Marche dès la première minute, sur tout jeu, sans entraînement ni carte graphique |
+| Pas de pouvoir caché | Le testeur lit le monde pour reconnaître un défaut, mais n'agit que par les boutons du jeu | Un défaut trouvé est un défaut qu'un joueur peut rencontrer |
+| Preuve | Un soupçon n'est annoncé que s'il revient dans une partie neuve | Une liste pleine de fausses alertes ne serait plus lue |
+| Temps | Dix minutes au plus, arrêt quand rien de nouveau n'apparaît, un cœur laissé libre | L'éditeur reste utilisable pendant le test |
+| Correction | Toute prête quand elle est sûre, sinon une demande à donner à son IA ; toujours par `Command` | La personne accepte, et Ctrl+Z annule |
+| Rapport | Dans `.simpleengine/testeur/` | Hors du jeu exporté et du projet partagé |
+
 ## Souris pendant l'essai d'un jeu — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3523,6 +3536,62 @@ Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos re
 Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 
 **Limites.** BiRefNet a été entraîné sur DIS5K, un jeu d'images réservé à la recherche ; ses auteurs publient les poids sous MIT, et SimpleEngine ne les redistribue pas. Un dessous ou un creux que rien ne montre est deviné : le volume peut alors être très faux. Une table sans motif empêche de relier les photos ; le message le dit.
+
+## Blocs moteur (phase 219) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une seule description | `EngineSound` porte tout le moteur : cylindres, angle, ordre, pièces de l'échappement. La pièce 3D, la puissance et le poids en sont calculés | Deux descriptions finiraient par se contredire |
+| Phrase | Lue par des règles, sans modèle de langage ; `understood` rend ce qui a été compris | Même résultat partout, hors ligne, et vérifiable |
+| Puissance | Couple par litre selon le carburant, le régime, la suralimentation et le passage des gaz, calé sur les fourchettes de moteurs de série | Une simulation des cylindres demanderait des profils de cames que personne ne connaît. `power_kw` impose une valeur |
+| Poser un moteur | La démultiplication du pont suit le régime de puissance | Sinon un diesel de camion à la place d'un moteur de sport roulerait à 90 km/h en dernière |
+| Échappement | Guide d'ondes à une dimension : une section par pièce, pertes par l'écoulement | Les longueurs, diamètres et volumes agissent d'eux-mêmes, et se comparent à Munjal. Au-dessus de 1 500 Hz environ, une vraie ligne a des modes en travers qui n'y sont pas |
+| Niveau sonore | Jugé sur quatre régimes, puis à moitié ramené au niveau habituel | Un tuyau libre reste plus fort, sans saturer |
+| Moteur seul | Le chemin du modèle contient ses nombres (`@atelier/moteur-…`) | Chaque joueur le dessine lui-même : aucun fichier à envoyer |
+| Moteur dans une moto | Un objet attaché au cadre, remplacé à chaque changement | La mécanique mobile de la phase 183 ne connaît que les voitures |
+| Température | Pas de 5 °C, tenue par le serveur | Tous les joueurs entendent le même moteur, pour quelques octets par minute |
+| Enregistrements | Aucun dans le dépôt : seulement leurs niveaux par tiers d'octave (`crates/fidelity/references/timbres_reels.toml`) | Tout le son est simulé |
+| Bouffée d'échappement | Trois millisecondes pour un demi-litre au lieu de 1,9, plus vingt degrés de levée de soupape, et 60 % de plus sans charge | Au ralenti, une soupape s'ouvre lentement et les gaz n'ont plus de pression : la bouffée est douce. L'ancienne donnait trop de médium. Réglé sur le V8 seul (8,9 à 6,3 dB), vérifié sur les deux autres (16,3 à 11,6 dB, 22,4 à 18,1 dB) |
+| Coût | Dix blocs différents, échappement complet, entre trois et six mètres : 0,90 à 0,93 ms par image sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, commit edc455f4, cinq passages), dont moins de 0,01 ms sur le fil du jeu ; un seul moteur : 0,24 ms | Sous la limite de 1 ms, de 7 % seulement. Trois quarts du temps vont au calcul des cylindres et des tuyaux. Mesure : `crates/vehicle/tests/moteurs_proches.rs` |
+| Seuils de timbre | 7 dB pour le V8, 12,5 dB pour le camion, 19 dB pour l'Elantra | Fixés à la première mesure, comme le demande la phase : ils surveillent un recul, ils ne prouvent pas une ressemblance. L'enregistrement de l'Elantra, débruité par son auteur, n'est presque plus qu'une note |
+
+**Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Les trois enregistrements n'ont ni régime, ni distance, ni micro connus, et la cylindrée du camion est supposée : un moteur connu, enregistré à 1 m, jugerait mieux.
+
+## Machines : engrenages, grues, treuils et hydraulique (phase 209) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un train d'engrenages | Une seule rotation, tenue en double précision ; chaque pièce en est un multiple exact | Rien ne dérive : une horloge de vingt roues finit son heure à moins d'un millième de battement |
+| Dents | Dessinées, jamais heurtées par la physique | Le contact de vraies dents coûte cher et finit par sauter |
+| Pertes d'un moufle | Règle additive du guide de levage : poids × (1 + réas × perte) / brins | C'est l'abaque des grutiers (2,7 t pour dix tonnes) ; le produit exact des poulies donnerait 2,55 t |
+| Pertes des dents | Anderson et Loewenthal, NASA, 1981 ; elles changent de sens quand la charge entraîne la machine | Une vis sans fin tient sa charge moteur coupé, sans réglage |
+| Trop d'effort | La courroie patine ; les dents sautent, passent 30 % de leur limite, puis cassent au dixième saut | On voit et on entend le problème avant la casse |
+| Hydraulique | Débit de la pompe, soupape, fuite, huile qui chauffe et se fluidifie ; joints à 98,5 %, pompe à 92 % | Valeurs courantes des fiches de fabricants |
+| Descente d'un vérin chargé | Au débit de la pompe, comme avec une valve d'équilibrage | Une charge ne tombe pas quand on ouvre le distributeur |
+| Machines toutes faites | Une courroie avant l'outil ou le treuil | Si l'outil se bloque, elle patine et protège les dents |
+| Matière d'office | Chêne pour les roues de plus de 60 cm et les moulins, acier pour le reste | Ce qu'on voit dans un vrai moulin |
+| Modèles | Tirés des mesures de chaque pièce, sans fichier | Changer le nombre de dents change la roue tout de suite |
+| Réseau | Le serveur n'envoie que l'angle et la vitesse de chaque rotation, quand ils changent | Deux joueurs voient la même roue au même angle ; une machine lancée n'envoie presque rien |
+| Pièce lâchée à la souris | Elle se cale contre la denture la plus proche, à moins de 40 % de son rayon | Un débutant n'a pas de distance à calculer |
+| Navigateur | Les pièces de machine n'y sont pas encore dessinées, comme les cordes | Le client de la page ne tient pas de monde complet ; à faire avec les cordes |
+| `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
+| Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
+
+## Mer, houle et rouleaux (phase 196) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Hauteur des vagues | Aucun réglage : elle vient du vent de la scène, de sa durée et de l'eau libre devant lui (JONSWAP puis Pierson-Moskowitz, Shore Protection Manual, 1984) | Un débutant ne peut pas faire une mer fausse. `Water.wave_height` reste pour les étendues sans `Sea` : aucune scène existante ne change |
+| Période donnée par `sea_check` | Période d'énergie entre 0,03 et 0,5 Hz, comme une bouée de mesure | Compter les crêtes juge surtout les vaguelettes : les coques lisent les 96 vagues les plus fortes, et l'image seule porte les petites |
+| Houles lointaines | Facultatives, données comme dans un bulletin (hauteur, période, direction) | La tempête qui les a levées est hors de la carte |
+| Surface | Somme de 96 vagues tirées d'une réserve fixe de 768, fonction pure de l'heure et du vent | Le serveur, l'image et chaque joueur la refont sans rien s'envoyer. Aucune transformée de Fourier : une grille se répète, et un bateau devrait la calculer en entier pour lire un point |
+| Réseau | Le serveur envoie deux états de la mer distants de 10 s ; chacun glisse de l'un à l'autre | Quelques octets toutes les dix secondes, et rien quand le vent ne change pas |
+| Vieillissement | En heures du jeu ; 60 fois plus vite que le réel si le jour est figé. Une mer sans vent perd la moitié de sa hauteur en 8 h | Une tempête qui se lève doit se voir pendant une partie. Les 8 h sont un ordre de grandeur choisi, pas une mesure |
+| Fond | Relevé sur les objets solides et le terrain, puis trajet de 128 trains de vagues calculé dans un fil à part ; repris 2 s après un changement | Le même instant sur le serveur et chez les joueurs. Sans physique dans la scène, la mer reste celle du large |
+| Déferlement | Enveloppe et phase de la somme des vagues, limite de Battjes, forme de Ruessink et al. (2012) | Les plus grandes d'une série se brisent plus loin du bord, comme en vrai, sans état à garder |
+| Rouleau | Lèvre dessinée en avant de la crête dans la zone plongeante, près de la caméra ; pas de volume de liquide calculé | Le volume de la phase 185 coûte plusieurs millisecondes par rouleau et ne serait pas le même chez deux joueurs |
+| Vagues de moins de quelques mètres | Dessinées par des motifs de pentes, sans changer la hauteur | Un bateau ne les sent pas. La hauteur montrée reste celle que lisent les corps |
+| Bouée réelle | Station 45007 (lac Michigan), trois jours choisis avec leur vent | Un lac n'a pas de houle venue d'ailleurs : le vent mesuré suffit. Données NOAA/NDBC, domaine public ; la NOAA ne cautionne pas ce moteur |
 
 ## Pneus mesurés (phase 207) — 2026-12-26
 
@@ -3649,3 +3718,18 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Sujet | Décision | Raison |
 |---|---|---|
 | Un point qui entre dans l'image | Il garde d'autant moins d'images passées que sa place d'avant était dehors, aucune au-delà d'un pixel tracé (`Past.inside`, `denoise.wgsl`) | Même règle qu'en ultra. Le bord recopié à chaque pas s'étirait vers l'intérieur : 134,4 au lieu de 135,7 sur 255 au pied d'un muret, 135,6 après la correction |
+
+## Avions et bateaux face aux vraies données (phase 208) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vols de la NASA | Cas atmosphériques rejoués avec leurs propres modèles : boule qui tombe, boulet lancé, F-16 en palier et en virage. Seuls les tableaux du F-16 et quelques points de chaque trajectoire sont dans le dépôt | 1 % sur la position et 1° sur l'attitude ne se jugent que face au même engin. Les tableaux du F-16 s'arrêtent au vol subsonique : le cas supersonique n'est pas rejoué |
+| Profils d'aile | NACA 0012 et 2412 mesurés en soufflerie ; portance à 5 %, traînée à 15 %, décrochage à 1° | Tolérances de la feuille de route |
+| Pétrolier KVLCC2 | Comparé à l'échelle de la maquette, 1/110, avec les mesures de carène publiées | Les essais libres ont eu lieu en bassin : l'eau freine plus une petite coque. En vraie grandeur, la giration n'a pas de mesure à lui opposer |
+| Autres navires | Lois de Yasukawa et Yoshimura estimées d'après la forme de la coque ; jugées aux limites de l'OMI (giration, zigzag, arrêt) | Le cargo du catalogue n'est la copie d'aucun navire : aucune mesure ne lui correspond |
+| Résistance de vagues | Intégrale de Michell sur la carène mouillée, calculée une fois à l'assemblage. Remplace l'ancien facteur réglé à la main | Retrouve à 1 % près les valeurs publiées pour la coque de Wigley |
+| Coques larges | La part que l'intégrale ne voit pas (coque épaisse, sillage) vient de 11 carènes de Delft ; 11 autres, jamais montrées au calcul, servent de juges : 9 % d'écart médian. À très basse vitesse (Froude 0,30), un écart de moitié reste possible sur une force de quelques millièmes du poids | Michell suppose une coque mince et donne deux à quatre fois trop sur un voilier. Données : Yacht Hydrodynamics, UCI, doi:10.24432/C5XG7R, licence CC BY 4.0 |
+| Voilier de référence | Finngulf 28, certificat de jauge ORC NOR 10861, à 10 % près dans 8 et 12 nœuds de vent | Au-delà, l'écart monte à 15 % (16 nœuds) : le moteur garde sa toile entière et une mer plate, un équipage réduit et tape dans les vagues. La courbe le montre, aucune ligne ne le cache |
+| Avion léger | `avion-ecole`, aux masses et surfaces d'un Cessna 172S ; vitesses à 5 %, montée, roulement et finesse à 15 % | Le roulement et la finesse du manuel dépendent du pilote, du revêtement et de l'hélice. `avion` ne change pas : des jeux s'en servent |
+| Décollage au clavier | Tirer avant la vitesse de rotation ne lève le nez qu'une fois 5 % au-dessus du décrochage | Un débutant tire trop tôt : l'avion se cabrait et restait au sol |
+| Avions lointains | Deux points par aile, placés selon Gauss, au lieu de quatre bandes | Même portance et même roulis tant que l'effort varie comme le carré de la distance. La coque d'un bateau garde toutes ses faces : son calcul se fait déjà par paquets |

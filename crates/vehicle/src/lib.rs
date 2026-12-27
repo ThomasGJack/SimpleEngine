@@ -30,6 +30,7 @@
 //! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
+pub mod block;
 pub mod bots;
 pub mod cabin;
 pub mod collide;
@@ -80,6 +81,7 @@ pub mod wheels;
 mod wind;
 pub mod workshop;
 
+pub use block::EngineHeat;
 pub use bots::{ai_input, bot_start};
 pub use cabin::{Cabin, SeatPlace};
 pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};

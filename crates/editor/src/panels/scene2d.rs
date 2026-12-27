@@ -189,7 +189,11 @@ impl Viewer<'_> {
             GizmoTool::Rotate => "tourner",
             GizmoTool::Scale => "redimensionner",
         };
+        let ids = drag.grip.ids();
         self.state.release(drag.grip, label);
+        if let ([id], true) = (&ids[..], moved) {
+            self.state.snap_machine(*id);
+        }
     }
 
     pub(super) fn start_band(&mut self, from: Pos2, hand: Hand) {

@@ -48,6 +48,8 @@ pub struct SceneModels {
     pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Cordes, câbles et chaînes de l'image précédente (phase 205).
     ropes: crate::rope_view::RopeViews,
+    /// Phase 209 : pièces de machine de l'image précédente.
+    machines: crate::machine_view::MachineViews,
     /// Œil (depuis l'origine de l'image) imposé par une capture, à la place de la caméra de la scène.
     watched_from: Option<Vec3>,
     /// Boîtes à relever dans la prochaine image isolée, par entité (phase 186, luxmètre).
@@ -637,6 +639,7 @@ impl SceneModels {
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ropes: crate::rope_view::RopeViews::default(),
+            machines: crate::machine_view::MachineViews::default(),
             watched_from: None,
             boxes: BTreeMap::new(),
             ground: crate::ground_view::GroundViews::default(),
@@ -885,6 +888,7 @@ impl SceneModels {
             .last()
             .copied();
         let liquids = se_render::LiquidKinds {
+            seas: world.query::<&se_ecs::Sea>().iter(world).next().is_some(),
             still: world.query::<&se_ecs::Water>().iter(world).next().is_some(),
             flowing: world
                 .query::<&se_ecs::LiquidFlow>()
@@ -1312,6 +1316,16 @@ pub struct BillboardItem {
     pub rotation: glam::Quat,
     /// Teinte.
     pub tint: [f32; 4],
+}
+
+/// Le moteur sait-il dessiner ce nom réservé (`@cube`, véhicule de l'atelier, matière, tenue) ?
+#[must_use]
+pub fn is_builtin_look(name: &str) -> bool {
+    name.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX)
+        || name.starts_with(crate::patine_view::PREFIX)
+        || name.starts_with(crate::outfit_view::PREFIX)
+        || name == crate::view::BUILTIN_WHITE
+        || se_render::BUILTIN_MODELS.contains(&name)
 }
 
 /// Charge un modèle : intégré (`@sapin`, `@arbre`…), `.png` = sprite 2.5D (silhouette),
@@ -2555,7 +2569,7 @@ where
             let ice = entity_ref
                 .get::<se_ecs::IceCover>()
                 .map_or(0.0, |i| i.thickness);
-            waters.push((water.clone(), transform.translation, ice));
+            waters.push((entity, water.clone(), transform.translation, ice));
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((entity, tank.clone(), transform.translation));
@@ -2658,11 +2672,52 @@ where
             .entities
             .resize(scene.instances.len(), Entity::PLACEHOLDER);
     }
+    if crate::machine_view::any(world) {
+        let mut views = std::mem::take(&mut models.machines);
+        let mut piece = |name: &str| models.get_or_load(name, load);
+        let pieces = crate::machine_view::Pieces {
+            cord: piece("@cordon")?,
+            link: piece("@maillon")?,
+            cube: piece("@cube")?,
+        };
+        let moving = views.draw(
+            world,
+            (eye, scene.origin),
+            alpha,
+            pieces,
+            &mut piece,
+            &mut scene.instances,
+            &mut scene.entities,
+        );
+        models.machines = views;
+        for entity in moving? {
+            scene.moving.insert(entity);
+        }
+    }
     crate::tyre_view::show(world, &mut scene, eye, alpha);
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
+    let clock = crate::liquid_view::ViewClock {
+        alpha,
+        seconds: scene.instant,
+        image: scene.time,
+    };
     (scene.water, scene.tanks) =
-        crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
+        crate::liquid_view::surfaces(world, waters, tanks, clock, flows, &mut scene.point_lights);
+    if scene.water.iter().any(|w| w.sea.is_some()) {
+        let mut spray = world
+            .remove_resource::<crate::spray_view::Spray>()
+            .unwrap_or_default();
+        let wind = scene.wind.as_ref();
+        spray.show(
+            &scene.water,
+            (eye, origin),
+            |at| wind.map_or(Vec3::ZERO, |w| w.at(at)),
+            scene.instant,
+            &mut scene.particles,
+        );
+        world.insert_resource(spray);
+    }
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
