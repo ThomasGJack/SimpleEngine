@@ -1,6 +1,7 @@
 # `cargo audit` : avertissements examinés et acceptés (phase 107). Une vraie faille n'est jamais
-# mise ici : elle bloque la CI. À relire quand la dépendance concernée publie une version ; une
-# ligne devenue inutile se retire. Le détail est dans docs/decisions.md, « Audit de fiabilité ».
+# mise ici : elle bloque la CI. Seule exception : une faille déjà corrigée dans notre copie du
+# crate, avec un essai qui le garantit. À relire quand la dépendance concernée publie une version ;
+# une ligne devenue inutile se retire. Le détail est dans docs/decisions.md, « Audit de fiabilité ».
 
 [advisories]
 ignore = [
@@ -24,4 +25,9 @@ ignore = [
     # ttf-parser, par ab_glyph et winit : sans `unsafe`, abandonné sans défaut connu. La phase
     # 143 (texte) choisit la bibliothèque de polices suivante.
     "RUSTSEC-2026-0192",
+    # zbus, par accesskit_unix (lecteur d'écran sous Linux) : CORRIGÉE dans notre copie,
+    # vendor/zbus, testée là-bas. `cargo audit` ne lit que le numéro de version, il ne voit pas la
+    # correction. L'essai `the_zbus_flaw_is_ignored_only_with_our_fix` échoue si cette ligne reste
+    # sans la copie corrigée.
+    "RUSTSEC-2026-0724",
 ]
