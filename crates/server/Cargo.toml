@@ -82,6 +82,7 @@ se_input.workspace = true
 stats_alloc.workspace = true
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
 se_build.workspace = true
+se_invite.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true
 se_admin.workspace = true
