@@ -29,10 +29,22 @@ const WORDS: &[(&str, &str)] = &[
     ("avion de ligne", "avion-de-ligne"),
     ("avion-de-ligne", "avion-de-ligne"),
     ("airliner", "avion-de-ligne"),
+    ("avion de chasse", "chasseur"),
+    ("avion de combat", "chasseur"),
+    ("chasseur", "chasseur"),
+    ("f-16", "chasseur"),
+    ("fighter", "chasseur"),
+    ("petrolier", "petrolier"),
+    ("tanker", "petrolier"),
+    ("porte-conteneurs", "cargo"),
+    ("cargo", "cargo"),
     ("jet ski", "bateau"),
     ("jet-ski", "bateau"),
     ("scooter des mers", "bateau"),
     ("jet", "avion-de-ligne"),
+    ("avion d'ecole", "avion-ecole"),
+    ("avion ecole", "avion-ecole"),
+    ("cessna", "avion-ecole"),
     ("avion", "avion"),
     ("ulm", "avion"),
     ("aircraft", "avion"),
@@ -122,7 +134,7 @@ pub struct Described {
 }
 
 /// Minuscules sans accents.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .map(|c| match c {
@@ -141,7 +153,7 @@ fn plain(text: &str) -> String {
 }
 
 /// Nombres suivis de leur mot : « 1 500 kg » donne (1500, "kg").
-fn quantities(text: &str) -> Vec<(f32, String)> {
+pub(crate) fn quantities(text: &str) -> Vec<(f32, String)> {
     let mut out = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -184,7 +196,7 @@ fn quantities(text: &str) -> Vec<(f32, String)> {
     out
 }
 
-fn has(text: &str, words: &[&str]) -> bool {
+pub(crate) fn has(text: &str, words: &[&str]) -> bool {
     words.iter().any(|w| text.contains(w))
 }
 

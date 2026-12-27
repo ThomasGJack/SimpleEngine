@@ -182,6 +182,8 @@ declare liquid: {
     gate: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}) -> EntityId,
     -- Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
     pour: (args: {position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}) -> EntityId,
+    -- Crée ou modifie une vraie mer, établie sous son vent (m/s) ; la hauteur des vagues ne se règle pas, le vent la donne.
+    sea: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, depth: number?, wind: number?, toward: {number}?, fetch_km: number?, wind_hours: number?, swells: {{height: number, period: number, toward: {number}?}}?}) -> EntityId,
     -- Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
     at: (position: {number}) -> {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
@@ -196,6 +198,16 @@ declare body: {
     study: (id: EntityId, view: "skin" | "muscles" | "bones" | "strain" | "inside") -> (),
     -- Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.
     measure: (id: EntityId) -> {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?,
+}
+
+-- Créatures qui marchent : ordres, bousculades, état
+declare creature: {
+    -- Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.
+    walk: (args: {entity: EntityId, speed: number?, aside: number?, turn: number?, goal: {number}?, follow: EntityId?, stop: number?}) -> boolean,
+    -- Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.
+    push: (args: {entity: EntityId, velocity: {number}}) -> boolean,
+    -- État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.
+    state: (entity: EntityId) -> {stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?},
 }
 
 -- Gaz réels : pression, fuites, vérins, explosions
@@ -290,10 +302,14 @@ declare vehicle: {
     equip: (vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}) -> (),
     -- Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.
     equipment: (vehicle: EntityId) -> {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?},
-    -- Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
+    -- Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 16) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
     show_mechanics: (vehicle: EntityId, settings: {view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?}) -> (),
     -- État de la mécanique d'une voiture : cylindrée et ordre d'allumage, dents et démultiplications, vitesse de chaque arbre (tr/min), pannes et noms des pièces. parts : engine, gearbox, differential, exhaust, bearings ou all, donne l'état de chaque pièce (ok, removed, replaced, dead, broken) et sa vitesse.
     mechanics: (vehicle: EntityId, parts: string?) -> {engine: any, gearbox: any, rpm: {crankshaft: number, camshaft: number, input: number, countershaft: number, output: number, wheels: {number}}, health: {running: boolean, torque_percent: number, power_steering: boolean, driveline: boolean, mounts: boolean}, view: any, faults: any, removed: {string}, replaced: {[string]: string}, part_names: {[string]: {string}}?, parts: {{name: string, group: string, state: string, rpm: number?}}?},
+    -- Pose un moteur complet dans une voiture, un camion ou une moto : pièce 3D, puissance, poids et bruit. describe : une phrase, ex. « un V8 6,2 L avec double sortie sport » ; block : un moteur tout prêt (v8-sport, six-a-plat, moto-v2, camion-six…) ; change : pièce par pièce (cylinders, bank_angle, firing_order, supercharger, wear, exhaust = { muffler_l, outlets… }), la puissance est recalculée ; power_kw l'impose ; celsius : température, il chauffe en tournant.
+    set_engine: (vehicle: EntityId, settings: {describe: string?, block: string?, change: any?, power_kw: number?, celsius: number?}) -> (),
+    -- Moteur d'un véhicule : nom, puissance, couple, poids, ordre d'allumage, température, réglages et pièces de l'échappement. Mesure aussi son bruit, ce qui prend quelques dizaines de millisecondes : à appeler une fois, pas à chaque tick.
+    engine: (vehicle: EntityId) -> {engine: string, power_kw: number, power_ch: number, power_rpm: number, torque_nm: number, torque_rpm: number, engine_mass: number, firing_order: {number}?, bank_angle: number?, celsius: number, settings: any, sound: {{rpm: number, firing_hz: number, heard_hz: number, level_db: number}}, note: string?},
     -- Ce que fait chaque roue d'une voiture réaliste, dans l'ordre avant gauche, avant droite, arrière gauche, arrière droite : charge sur le sol (N, et au repos), débattement (mm), dérive et braquage (degrés), glissement (%, -100 quand elle bloque), vitesse et part de l'adhérence utilisée.
     wheels: (vehicle: EntityId) -> {{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}},
     -- Refait les essais de la vidéo de référence avec cette voiture, sans toucher à la scène, et rend le tableau : accélération, passages de rapport, freinage, braquage, virage et dos-d'âne. Quelques millisecondes : à appeler une fois, pas à chaque tick.
@@ -1070,12 +1086,28 @@ declare plants: {
 declare animals: {
     -- Ajoute un groupe d'animaux sauvages ou d'élevage. Il broute les plantations, a des petits au printemps, souffre du froid et de la faim, migre s'il a un quartier d'hiver ; les loups chassent les autres groupes. Les animaux apparaissent autour des joueurs. Arguments : species = deer, sheep, cow, horse, rabbit, wolf ou goose ; x = centre X du domaine ; y = hauteur (défaut : le sol) ; z = centre Z du domaine ; count = animaux (défaut 12) ; range = rayon du domaine (défaut 400 m) ; winter_x = quartier d'hiver, X : le groupe y passe la mauvaise saison ; winter_z = quartier d'hiver, Z ; seed = graine ; name = nom du groupe.
     add: (args: {species: string, x: number?, y: number?, z: number?, count: number?, range: number?, winter_x: number?, winter_z: number?, seed: number?, name: string?}) -> {entity: EntityId, species: string, count: number},
-    -- État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
-    state: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}},
+    -- État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+    state: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}},
     -- Tue des animaux : un animal visible (son ID), ou plusieurs d'un groupe. Rend la viande (kg). Arguments : entity = ID d'un animal visible ou d'un groupe ; count = nombre, pour un groupe (défaut 1).
     hunt: (args: {entity: EntityId, count: number?}) -> {killed: number, left: number, meat_kg: number, group: EntityId},
     -- Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
     species: (args: {[string]: any}?) -> {species: {{name: string, label: string, lifespan_years: number, young_per_year: number, food_kg_per_day: number, cold_c: number, meat_kg: number, hunts: boolean}}},
+    -- Crée des animaux depuis une phrase : espèces, nombres, humeur (craintifs, apprivoisés), lieu (à l'orée du bois, au bord de l'eau), espèce inventée par sa taille, sa masse, ses pattes et sa couleur. Ex. « un troupeau de cerfs à l'orée du bois », « une nuée de 2000 étourneaux », « des gloutons rouges de 2 m et 300 kg à six pattes ». Un troupeau broute, écoute et s'enfuit sans autre réglage. Rend aussi les mesures. Arguments : phrase = les animaux voulus, en français ou en anglais ; x = centre X ; y = hauteur (défaut : le sol, le ciel ou l'eau selon l'espèce) ; z = centre Z ; hunted = un rapace ou un gros poisson attaque les nuées et les bancs (défaut non) ; seed = graine.
+    scene: (args: {phrase: string, x: number?, y: number?, z: number?, hunted: boolean?, seed: number?}) -> {groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}},
+    -- Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiées : Froude du passage au trot et au galop, glissement des pieds posés ; pour une nuée, voisins suivis, distance au plus proche, vitesse, collisions. Prend une ou deux secondes. Arguments : entity = ID d'un groupe ou d'une nuée (défaut : tous).
+    check: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number},
+}
+
+-- Visages : émotions, paroles et muscles
+declare face: {
+    -- Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+    say: (id: EntityId, text: string, emotion: string?, lang: string?) -> number,
+    -- Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+    feel: (id: EntityId, emotions: string, seconds: number?) -> (),
+    -- Laisse retomber toutes les émotions d'un personnage.
+    calm: (id: EntityId) -> (),
+    -- Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+    set: (id: EntityId, muscles: {[string]: number}) -> (),
 }
 
 -- Classes et combat de groupe
@@ -1146,8 +1178,8 @@ declare npc: {
     memories: (args: {npc: EntityId, query: string?, limit: number?}) -> {persona: string, memories: {{text: string, importance: number, tick: number}}},
     -- Parle à un PNJ : il s'en souvient et renvoie le prompt (personnalité, activité, souvenirs) pour que l'IA rédige la réponse, à donner ensuite à npc_say. Arguments : npc = PNJ ; text = ce qu'on lui dit ; speaker = qui parle.
     talk: (args: {npc: EntityId, text: string, speaker: string?}) -> {npc: EntityId, prompt: string, memories_used: number},
-    -- Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique.
-    say: (args: {npc: EntityId, text: string}) -> {npc: EntityId, said: string},
+    -- Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
+    say: (args: {npc: EntityId, text: string, emotion: string?}) -> {npc: EntityId, said: string, seconds: number?},
 }
 
 -- Directeur d'ambiance

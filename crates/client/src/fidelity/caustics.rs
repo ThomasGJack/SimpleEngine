@@ -131,6 +131,7 @@ pub fn water(center: Vec3, size: Vec2, depth: f32, waves: f32, sigma: f32) -> Wa
         look: LiquidLook::new(WATER, |d| [(-d * sigma).exp(); 3], |_| [0.0; 3], None),
         wakes: None,
         flowing: None,
+        sea: None,
     }
 }
 

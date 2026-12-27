@@ -44,6 +44,13 @@ pub struct Animal {
     pub hunts: bool,
     /// Distance (m) à laquelle il fuit un joueur ; 0 : il reste.
     pub shy: f32,
+    /// Vitesse de fuite ou de chasse (m/s).
+    pub sprint: f32,
+    /// Masse d'un adulte (kg).
+    pub mass: f32,
+    /// Hauteur au garrot, longueur et épaisseur du corps (m), comme son modèle.
+    pub shoulder: f32,
+    pub trunk: [f32; 2],
 }
 
 const DEER: Animal = Animal {
@@ -61,6 +68,10 @@ const DEER: Animal = Animal {
     speed: 1.4,
     hunts: false,
     shy: 14.0,
+    sprint: 13.0,
+    mass: 160.0,
+    shoulder: 1.2,
+    trunk: [1.35, 0.42],
 };
 
 /// Toutes les espèces.
@@ -78,6 +89,10 @@ pub const ANIMALS: [Animal; 7] = [
         cold: -10.0,
         speed: 0.9,
         shy: 3.0,
+        sprint: 8.0,
+        mass: 65.0,
+        shoulder: 0.72,
+        trunk: [1.0, 0.56],
         ..DEER
     },
     Animal {
@@ -92,6 +107,10 @@ pub const ANIMALS: [Animal; 7] = [
         cold: -15.0,
         speed: 0.8,
         shy: 0.0,
+        sprint: 7.0,
+        mass: 650.0,
+        shoulder: 1.42,
+        trunk: [2.0, 0.8],
         ..DEER
     },
     Animal {
@@ -108,6 +127,10 @@ pub const ANIMALS: [Animal; 7] = [
         travel: 25_000.0,
         speed: 1.7,
         shy: 5.0,
+        sprint: 15.0,
+        mass: 500.0,
+        shoulder: 1.55,
+        trunk: [1.75, 0.6],
         ..DEER
     },
     Animal {
@@ -124,6 +147,10 @@ pub const ANIMALS: [Animal; 7] = [
         travel: 400.0,
         speed: 1.1,
         shy: 8.0,
+        sprint: 9.0,
+        mass: 1.8,
+        shoulder: 0.19,
+        trunk: [0.3, 0.15],
         ..DEER
     },
     Animal {
@@ -140,6 +167,10 @@ pub const ANIMALS: [Animal; 7] = [
         speed: 1.6,
         hunts: true,
         shy: 25.0,
+        sprint: 14.0,
+        mass: 40.0,
+        shoulder: 0.8,
+        trunk: [1.05, 0.32],
         ..DEER
     },
     Animal {
@@ -155,6 +186,10 @@ pub const ANIMALS: [Animal; 7] = [
         travel: 300_000.0,
         speed: 0.8,
         shy: 12.0,
+        sprint: 3.0,
+        mass: 3.5,
+        shoulder: 0.35,
+        trunk: [0.6, 0.26],
         ..DEER
     },
 ];
@@ -312,6 +347,8 @@ mod tests {
             born: 0,
             died: 0,
             seed: 3,
+            shyness: 1.0,
+            breed: None,
         }
     }
 

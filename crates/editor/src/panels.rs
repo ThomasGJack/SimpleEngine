@@ -15,10 +15,13 @@ use crate::game_mouse::{FREE_KEY, GameMouse};
 use crate::icons::{self, Icon};
 use crate::moving::Change;
 use crate::names;
-use crate::palette::{CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, TABS};
+use crate::palette::{
+    CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, SHOT, TABS,
+};
 use crate::placing::{AssetKind, matches};
 use crate::prefs::Prefs;
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
+use crate::team_bugs::Spot;
 use crate::theme::{self, color};
 use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
@@ -32,10 +35,12 @@ mod clothes;
 mod code;
 mod collab;
 mod crash;
+mod creatures;
 mod deploy;
 mod destruction;
 mod detail;
 mod electric;
+mod face;
 mod fidelity;
 mod gas;
 mod heat;
@@ -44,17 +49,21 @@ mod layers;
 mod light_meter;
 mod liquid;
 mod lives;
+mod machines;
 mod matter;
 mod particles;
 mod pixel;
 mod players;
 mod prefab;
 mod profiler;
+mod reports;
+mod shots;
 mod sky;
 mod smoke_fire;
 mod soil;
 mod structure;
 mod talk;
+mod tester;
 mod travel;
 mod wind;
 pub use blind::BlindPanel;
@@ -67,6 +76,8 @@ pub use layers::LayersPanel;
 pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
+pub use tester::TesterPanel;
+mod real_trials;
 mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
@@ -78,19 +89,23 @@ mod pantin;
 mod patine;
 mod semis;
 mod workshop;
+pub use creatures::CreaturesPanel;
 pub use pantin::PantinPanel;
 pub use patine::PatinePanel;
 pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
 mod learn;
 mod loading;
+mod photo_object;
 pub use loading::LoadingPanel;
+pub use photo_object::PhotoObjectPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod ai_link;
 mod assets;
 mod bar;
 mod compat;
+mod engine_block;
 mod fields;
 mod mechanics;
 mod photo;
@@ -98,6 +113,9 @@ mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
 pub mod team;
+pub mod team_bugs;
+pub mod team_trials;
+pub mod team_work;
 mod tutorial;
 mod unsaved;
 mod welcome;
@@ -152,13 +170,19 @@ pub enum Tab {
     Mods,
     /// Phase 166 : créer un véhicule pièce par pièce.
     Workshop,
+    /// Phase 177 : inventer une créature et la faire marcher.
+    Creatures,
     /// Phase 180 : écran de chargement du jeu.
     Loading,
+    /// Phase 216 : une photo devient un objet du jeu.
+    PhotoObject,
+    /// Phase 217 : l'IA joue au jeu et liste ses défauts.
+    Tester,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 22] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -176,8 +200,11 @@ impl Tab {
         Self::Semis,
         Self::Patine,
         Self::Workshop,
+        Self::Creatures,
         Self::Fidelity,
         Self::Loading,
+        Self::PhotoObject,
+        Self::Tester,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -220,13 +247,16 @@ impl Tab {
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
+            Self::Creatures => "Créatures",
             Self::Loading => "Chargement",
+            Self::PhotoObject => "Photo en objet",
+            Self::Tester => "Testeur",
         }
     }
 }
 
 /// Disposition complète : Objets à gauche, Inspecteur à droite, Scène au centre avec Fichiers,
-/// Messages, Journal IA, Git, Profileur et Fidélité en dessous, et tous les panneaux spécialisés.
+/// Messages, Journal IA, Git, Profileur, Fidélité et Testeur en dessous, et tous les panneaux spécialisés.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
     dock_of(
@@ -245,7 +275,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Pantin,
             Tab::Mods,
         ],
-        vec![Tab::Inspector, Tab::Workshop],
+        vec![Tab::Inspector, Tab::Workshop, Tab::Creatures],
         vec![
             Tab::Assets,
             Tab::Console,
@@ -254,6 +284,8 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Profiler,
             Tab::Fidelity,
             Tab::Loading,
+            Tab::PhotoObject,
+            Tab::Tester,
         ],
     )
 }
@@ -386,6 +418,10 @@ pub struct EditorUi {
     pub show_settings: bool,
     /// Fenêtre « Paramètres d'affichage » ouverte.
     pub show_display: bool,
+    /// Rapports de plantage et statistiques d'usage.
+    pub reports: reports::ReportsWindow,
+    /// Dernier panneau compté dans les statistiques.
+    used_tab: Option<Tab>,
     /// Préférences d'affichage.
     pub prefs: Prefs,
     prefs_loaded: bool,
@@ -451,6 +487,8 @@ pub struct EditorUi {
     pub game_focus: bool,
     /// À qui est la souris pendant la lecture.
     pub game_mouse: GameMouse,
+    /// Captures d'écran (phase 220).
+    shots: shots::ShotsUi,
     fps: f32,
     frame_times: std::collections::VecDeque<Instant>,
     want_frame_all: bool,
@@ -466,6 +504,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau « Fidélité » (phase 192).
     pub fidelity: FidelityPanel,
+    /// Panneau « Testeur » (phase 217).
+    pub tester: TesterPanel,
     /// Essai « lequel est le vrai ? » (phase 195).
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
@@ -481,6 +521,8 @@ pub struct EditorUi {
     pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub body: body::BodySection,
+    /// Section « Visage » d'un personnage (phase 200).
+    pub face: face::FaceSection,
     /// Tenue en cours de réglage.
     pub clothes: clothes::ClothesSection,
     pub brain: BrainPanel,
@@ -506,12 +548,16 @@ pub struct EditorUi {
     pub patine: PatinePanel,
     /// Panneau « Atelier » (phase 166).
     pub workshop: WorkshopPanel,
+    /// Panneau « Créatures ».
+    pub creatures: CreaturesPanel,
     /// Panneau « Pantin » (phase 80).
     pub pantin: PantinPanel,
     /// Panneau « Mods » (phase 86).
     pub mods: ModsPanel,
     /// Panneau « Chargement » (phase 180).
     pub loading: LoadingPanel,
+    /// Panneau « Photo en objet » (phase 216).
+    pub photo_object: PhotoObjectPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -581,6 +627,8 @@ impl Default for EditorUi {
             dock: default_layout(),
             show_settings: false,
             show_display: false,
+            reports: reports::ReportsWindow::default(),
+            used_tab: None,
             prefs: Prefs::default(),
             prefs_loaded: false,
             dock_width: 0.0,
@@ -632,14 +680,17 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             fidelity: FidelityPanel::default(),
+            tester: TesterPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
             team: team::TeamWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
+            shots: shots::ShotsUi::default(),
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
             body: body::BodySection::default(),
+            face: face::FaceSection::default(),
             clothes: clothes::ClothesSection::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
@@ -653,9 +704,11 @@ impl Default for EditorUi {
             semis: SemisPanel::default(),
             patine: PatinePanel::default(),
             workshop: WorkshopPanel::default(),
+            creatures: CreaturesPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
             loading: LoadingPanel::default(),
+            photo_object: PhotoObjectPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -699,11 +752,18 @@ impl EditorUi {
         self.follow_messages(ui.ctx(), state);
         let corner = ui.max_rect().right_bottom() - egui::vec2(18.0, 42.0);
         fx::toasts(ui.ctx(), &mut self.toasts, corner);
+        if !self.os_windows.contains(&Tab::Viewport) {
+            self.shot_card(ui.ctx(), state);
+        }
         self.tab_rects.clear();
         self.game_mouse.begin();
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
             self.project_changed(state);
+        }
+        if !self.welcome.open {
+            let target = viewport.orbit.unwrap_or_default().target.as_vec3();
+            self.photo_object_frame(ui.ctx(), state, target.with_y(0.0));
         }
         if self.welcome.open {
             self.welcome_ui(ui, state);
@@ -715,6 +775,7 @@ impl EditorUi {
             if self.show_settings {
                 self.settings_window(ui.ctx(), state);
             }
+            self.reports_window(ui.ctx(), state);
             return;
         }
         self.shortcuts(ui, state, viewport);
@@ -780,6 +841,12 @@ impl EditorUi {
         if self.show_display {
             self.display_window(ui.ctx(), state);
         }
+        self.reports_window(ui.ctx(), state);
+        let tab = self.dock.find_active_focused().map(|(_, tab)| *tab);
+        if let Some(tab) = tab.filter(|_| tab != self.used_tab) {
+            self.used_tab = Some(tab);
+            state.used(tab.title());
+        }
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
@@ -817,6 +884,9 @@ impl EditorUi {
         self.current_window = Some(tab);
         self.follow_prefs(ui.ctx(), state);
         self.shortcuts(ui, state, viewport);
+        if tab == Tab::Viewport {
+            self.shot_card(ui.ctx(), state);
+        }
         egui::Panel::bottom("window_status")
             .frame(
                 egui::Frame::new()
@@ -866,6 +936,11 @@ impl EditorUi {
     /// Entrées de la palette : commandes fixes, entités de la scène, fichiers ouvrables.
     fn palette_entries(&mut self, state: &mut EditorState) -> Vec<PaletteEntry> {
         let mut entries = crate::palette::base_entries();
+        for entry in &mut entries {
+            if entry.action == PaletteAction::Shot {
+                entry.shortcut = self.prefs.shot.shortcut.to_string().into();
+            }
+        }
         for crate::outline::Row { id, .. } in state.outline().rows().to_vec() {
             let name = entity_name(state, id);
             entries.push(PaletteEntry {
@@ -874,7 +949,7 @@ impl EditorUi {
                     if name.is_empty() { "(sans nom)" } else { &name }
                 ),
                 group: "Objet",
-                shortcut: "",
+                shortcut: "".into(),
                 action: PaletteAction::Select(id),
             });
         }
@@ -891,7 +966,7 @@ impl EditorUi {
                 entries.push(PaletteEntry {
                     label: format!("Ouvrir : {rel}"),
                     group: "Asset",
-                    shortcut: "",
+                    shortcut: "".into(),
                     action: PaletteAction::Open(path.clone()),
                 });
             }
@@ -901,6 +976,7 @@ impl EditorUi {
 
     /// Exécute une action de la palette ou d'un raccourci.
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
+        state.used_action(&action);
         match action {
             PaletteAction::Welcome => self.welcome.show(),
             PaletteAction::MakeMultiplayer => self.make_multiplayer(state),
@@ -944,6 +1020,15 @@ impl EditorUi {
                 self.dock = layout(self.prefs.simple);
                 self.dock_width = 0.0;
             }
+            PaletteAction::TestGame => {
+                self.focus_tab(Tab::Tester);
+                let running = state.tester().progress(&state.assets_root.clone()).running;
+                if running.is_none()
+                    && let Err(e) = state.test_my_game(se_tester::Options::default())
+                {
+                    state.say(Severity::Error, e);
+                }
+            }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),
             PaletteAction::Attach(tab) => self.attach(tab),
@@ -968,6 +1053,7 @@ impl EditorUi {
             PaletteAction::Stop => state.stop(),
             PaletteAction::Build => self.export(state, EditorState::build),
             PaletteAction::Settings => self.show_settings = true,
+            PaletteAction::Reports => self.reports.show(),
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
             }
@@ -976,6 +1062,8 @@ impl EditorUi {
             }
             PaletteAction::LightMeter => self.light_meter.toggle(),
             PaletteAction::Quality => self.want_quality = true,
+            PaletteAction::Shot => self.take_shot(state),
+            PaletteAction::ShotSettings => self.shots.want_menu = true,
             PaletteAction::WheelLoads => {
                 se_vehicle::WheelView::toggle(&mut state.engine.world);
             }
@@ -1059,6 +1147,7 @@ impl EditorUi {
 
     fn shortcuts_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_shortcuts;
+        let shot = self.prefs.shot.shortcut.to_string();
         egui::Window::new("Raccourcis clavier")
             .open(&mut open)
             .collapsible(false)
@@ -1075,9 +1164,9 @@ impl EditorUi {
                     .unwrap_or(SHORTCUTS.len());
                 let (left, right) = SHORTCUTS.split_at(middle);
                 ui.horizontal_top(|ui| {
-                    shortcut_list(ui, "shortcuts_left", left);
+                    shortcut_list(ui, "shortcuts_left", left, &shot);
                     ui.add_space(24.0);
-                    shortcut_list(ui, "shortcuts_right", right);
+                    shortcut_list(ui, "shortcuts_right", right, &shot);
                 });
             });
         self.show_shortcuts = open;
@@ -1085,6 +1174,10 @@ impl EditorUi {
 
     #[allow(clippy::too_many_lines)]
     fn shortcuts(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
+        // Même pendant une saisie ou une partie.
+        if self.shot_keys(ui, state) {
+            return;
+        }
         // Ctrl+K / Ctrl+Maj+P / Ctrl+P : palette, même pendant une saisie.
         let palette = ui.input_mut(|i| {
             i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)
@@ -1493,6 +1586,7 @@ impl TabViewer for Viewer<'_> {
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Profiler => self.profiler_ui(ui),
             Tab::Fidelity => self.fidelity_ui(ui),
+            Tab::Tester => self.tester_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
@@ -1505,7 +1599,9 @@ impl TabViewer for Viewer<'_> {
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
             Tab::Workshop => self.workshop_ui(ui),
+            Tab::Creatures => self.creatures_ui(ui),
             Tab::Loading => self.loading_ui(ui),
+            Tab::PhotoObject => self.photo_object_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     let u = &mut self.ui_state;
@@ -1622,8 +1718,23 @@ impl Viewer<'_> {
         }
         if self.viewport.is_3d {
             self.viewport_3d_ui(ui, &response, rect);
+            self.state.team.bugs.seen = self.viewport.orbit.as_ref().map(|o| {
+                let deep = Some((o.eye(), o.target, o.fov_y));
+                (Spot { deep, flat: None }, true)
+            });
             return;
         }
+        // Phase 225 : endroit d'un bug.
+        if let Some((center, height)) = self.state.team.bugs.take_look().and_then(|s| s.flat) {
+            self.viewport.camera = se_render::Camera2d::new(center, height);
+            self.ui_state.want_frame_all = false;
+            self.ui_state.want_scene_view = false;
+        }
+        let flat = Some((
+            self.viewport.camera.position,
+            self.viewport.camera.view_height,
+        ));
+        self.state.team.bugs.seen = Some((Spot { deep: None, flat }, false));
         // Phase 42 : cadrage demandé par l'IA (`focus_view`).
         if let Some(target) = self.state.focus_request.take() {
             match target.and_then(|id| self.viewport.last_sprites.iter().find(|(i, _)| *i == id)) {
@@ -1698,8 +1809,8 @@ impl Viewer<'_> {
                 self.edit_2d(ui, &response, rect);
             }
             self.draw_selection_2d(&painter, rect);
-            self.view_controls(ui, rect);
         }
+        self.view_controls(ui, rect);
 
         if self.ui_state.prefs.simple {
             return;
@@ -1852,6 +1963,7 @@ impl Viewer<'_> {
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                let machine = (empty || is_3d) && self.machine_create_ui(ui);
                 if liquid
                     || broken
                     || soil
@@ -1859,6 +1971,7 @@ impl Viewer<'_> {
                     || wind
                     || electric
                     || gas
+                    || machine
                     || create.is_some()
                 {
                     ui.close();
@@ -2117,6 +2230,7 @@ impl Viewer<'_> {
         self.prefab_ui(ui, id);
         self.bench_ui(ui, id, entity);
         self.soil_ui(ui, id, entity);
+        self.machine_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {
@@ -2130,7 +2244,8 @@ impl Viewer<'_> {
                     let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(
                         ui.ctx(),
                         egui::Id::unique(("composant", name)),
-                        true,
+                        // Une pièce de machine se règle au-dessus, en clair.
+                        !name.starts_with("Machine"),
                     );
                     let article = crate::guides::help::for_component(name);
                     match component_header(ui, name, &mut open, article) {
@@ -2154,6 +2269,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.photo_ui(ui, id, entity);
         self.body_ui(ui, id, entity);
+        self.face_ui(ui, id, entity);
         self.clothes_offer(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
@@ -2789,7 +2905,8 @@ impl Viewer<'_> {
 
 /// Poignées de l'outil courant autour de la sélection (X rouge, Y vert, comme les éditeurs 3D).
 /// Colonne de la fenêtre des raccourcis.
-fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
+/// `shot` : raccourci choisi pour les captures.
+fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)], shot: &str) {
     let mut group = "";
     egui::Grid::new(id)
         .num_columns(2)
@@ -2805,7 +2922,8 @@ fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
                     );
                     ui.end_row();
                 }
-                ui.label(RichText::new(*keys).monospace().color(color::accent()));
+                let keys = if *label == SHOT { shot } else { keys };
+                ui.label(RichText::new(keys).monospace().color(color::accent()));
                 ui.label(*label);
                 ui.end_row();
             }

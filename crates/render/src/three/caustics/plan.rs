@@ -71,7 +71,9 @@ pub(crate) struct CausticPlan {
 }
 
 fn water_raw(w: &WaterSurface) -> Option<WaterRaw> {
-    if w.flowing.is_some() || w.ice > 0.0 || !w.look.is_clear() {
+    // Les photons connaissent les rides d'une étendue, pas les vagues d'une mer réelle (phase 196) :
+    // celle-ci garde la lumière dansante de son dessin.
+    if w.flowing.is_some() || w.ice > 0.0 || w.living_sea().is_some() || !w.look.is_clear() {
         return None;
     }
     Some(WaterRaw {

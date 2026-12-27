@@ -360,6 +360,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::access::defs());
     defs.extend(crate::render::render_tool_defs());
     defs.extend(crate::crowd::defs());
+    // Phase 203 : évacuation.
+    defs.extend(crate::evacuation::defs());
     defs.extend(crate::pantin::defs());
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
@@ -379,6 +381,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::audio_space::audio_space_tool_defs());
     defs.extend(crate::sound_reference::sound_reference_tool_defs());
     defs.extend(crate::generation::defs());
+    defs.extend(crate::photo_object::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
     defs.extend(crate::terrain::terrain_tool_defs());
@@ -414,6 +417,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 77 : Figure, personnages réalistes.
     defs.extend(crate::figure::defs());
     // Phase 78 : Miroir, capture faciale locale.
+    defs.extend(crate::face::defs());
     defs.extend(crate::mirror::defs());
     // Phase 22 : environnement (heure, météo, saison, vent).
     defs.extend(crate::environment::defs());
@@ -429,6 +433,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());
     defs.extend(crate::rain::defs());
+    defs.extend(crate::tyre_bench::defs());
     defs.extend(crate::heavens::defs());
     defs.extend(crate::liquid::defs());
     defs.extend(crate::loose_ground::defs());
@@ -436,6 +441,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
     defs.extend(crate::ropes::defs());
+    defs.extend(crate::creatures::defs());
+    defs.extend(crate::machines::defs());
     defs.extend(crate::destruction::defs());
     defs.extend(crate::lab::defs());
     defs.extend(crate::detail::defs());

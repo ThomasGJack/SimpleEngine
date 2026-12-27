@@ -399,7 +399,12 @@ fn missing_light(at: vec3<f32>, raw: vec3<f32>, layer: vec4<f32>) -> f32 {
 }
 
 fn seen(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-    var hit = trace(origin, dir, FAR_IN_AIR, 40);
+    return seen_in(origin, dir, 40);
+}
+
+// Comme `seen`, en `steps` pas ; aucun : seulement ce qui est loin dans cette direction.
+fn seen_in(origin: vec3<f32>, dir: vec3<f32>, steps: i32) -> vec3<f32> {
+    var hit = trace(origin, dir, FAR_IN_AIR, steps);
     if !hit.found && !hit.hidden {
         // Une montagne est plus loin que le rayon suivi : elle est vue dans sa direction même.
         let clip = nature.view_proj * vec4<f32>(dir, 0.0);
@@ -808,9 +813,24 @@ fn shafts(eye: vec3<f32>, dir: vec3<f32>, path: f32, layer: vec4<f32>) -> f32 {
     return mix(1.0, sum / weight, calm * (1.0 - nature.params.x * 0.8));
 }
 
+// Ce qui change d'une surface à l'autre avant de l'éclairer.
+struct Skin {
+    n: vec3<f32>,
+    // L'épaisseur est connue point par point (`thick`).
+    running: bool,
+    beads: bool,
+    thick: f32,
+    // Éclat du soleil sur les rides, et force qu'elles donnent au reflet.
+    calm: f32,
+    restless: f32,
+    churned: f32,
+    // Pas des rayons suivis vers le haut et vers le bas.
+    steps_up: i32,
+    steps_down: i32,
+};
+
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {
-    let layer = liquid.layers[0];
     let pixel = length(fwidth(in.world.xz));
     var n = normalize(in.normal);
     let time = nature.camera.w;
@@ -849,6 +869,30 @@ fn fs_water(in: WaterOut) -> LiquidOut {
                 * min(wake.foam * 2.0, 1.0);
         }
     }
+    var skin: Skin;
+    skin.n = n;
+    skin.running = running;
+    skin.beads = beads;
+    skin.thick = thick;
+    skin.calm = calm;
+    skin.restless = restless;
+    skin.churned = churned;
+    skin.steps_up = 40;
+    skin.steps_down = 40;
+    return water_light(in, skin);
+}
+
+// Lumière qui vient d'une surface : reflet, fond vu à travers, écume, lave ou glace.
+fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
+    let layer = liquid.layers[0];
+    let time = nature.camera.w;
+    let running = skin.running;
+    let beads = skin.beads;
+    let thick = skin.thick;
+    let calm = skin.calm;
+    let restless = skin.restless;
+    let churned = skin.churned;
+    var n = skin.n;
     let to_camera = nature.camera.xyz - in.world;
     let v = normalize(to_camera);
     let light = illumination(in.world);
@@ -915,7 +959,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if !beads {
         r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
     }
-    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
+    color = seen_in(in.world, r, skin.steps_up) * f + glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
@@ -936,7 +980,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             ray = select(down, leaves, dot(leaves, leaves) > 0.0);
             start += down * across * thick / 1.6;
         }
-        var hit = trace(start, ray, min(bottom, FAR_UNDER_WATER), 40);
+        var hit = trace(start, ray, min(bottom, FAR_UNDER_WATER), skin.steps_down);
         let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
         if running && hit.found && !lens {
             // La grille connaît la vraie profondeur. Un rayon qui touche plus loin est passé derrière

@@ -55,6 +55,9 @@ pub struct Commit {
     /// Passe le projet à cette version du moteur (permission « membres »).
     #[serde(default)]
     pub raise_engine: bool,
+    /// Scènes ouvertes en direct que l'auteur enregistre pour tous, et jusqu'à quel changement.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub live: BTreeMap<String, u64>,
     /// Changements, par chemin.
     #[serde(default)]
     pub changes: BTreeMap<String, Change>,
@@ -152,6 +155,9 @@ pub fn ignored(path: &str) -> Option<&'static str> {
         }
         if !last && part == "dist" && lower.starts_with("dist/") {
             return Some("jeu exporté, qui se refait");
+        }
+        if !last && part == "captures" && lower.starts_with("captures/") {
+            return Some("captures d'écran, propres à chacun");
         }
         if !last && matches!(part, "target" | "node_modules" | "__pycache__") {
             return Some("dossier qui se refait tout seul");

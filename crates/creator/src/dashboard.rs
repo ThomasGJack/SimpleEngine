@@ -95,6 +95,41 @@ pub struct Dashboard {
     pub activity: Vec<Day>,
     /// Joueurs par version du jeu.
     pub versions: BTreeMap<String, usize>,
+    /// Outils, du plus utilisé au moins utilisé (éditeur du moteur seulement).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolUse>,
+}
+
+/// Un outil de l'éditeur.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ToolUse {
+    /// Nom.
+    pub name: String,
+    /// Personnes qui s'en sont servies.
+    pub players: usize,
+    /// Nombre d'utilisations.
+    pub uses: u64,
+}
+
+fn tools(sessions: &[&PlaySession]) -> Vec<ToolUse> {
+    let mut by_name: BTreeMap<&str, (BTreeSet<&str>, u64)> = BTreeMap::new();
+    for s in sessions {
+        for (name, n) in &s.tools {
+            let entry = by_name.entry(name).or_default();
+            entry.0.insert(&s.player);
+            entry.1 += u64::from(*n);
+        }
+    }
+    let mut tools: Vec<ToolUse> = by_name
+        .into_iter()
+        .map(|(name, (players, uses))| ToolUse {
+            name: name.to_owned(),
+            players: players.len(),
+            uses,
+        })
+        .collect();
+    tools.sort_by_key(|t| std::cmp::Reverse((t.players, t.uses)));
+    tools
 }
 
 fn median(mut values: Vec<f32>) -> f32 {
@@ -227,6 +262,7 @@ pub fn dashboard(sessions: &[PlaySession], now: u64, period: Period) -> Dashboar
         machines,
         activity,
         versions: versions.into_iter().map(|(v, p)| (v, p.len())).collect(),
+        tools: tools(&kept),
     }
 }
 
@@ -261,6 +297,7 @@ mod tests {
                 })
                 .collect(),
             closed: true,
+            tools: BTreeMap::from([("scene".to_owned(), player)]),
         }
     }
 

@@ -24,7 +24,7 @@ En ligne, les places sans joueur sont tenues par l'ordinateur :
 cargo run --release -p server -- --config demos/circuit-cevenne/assets/course.seserver
 ```
 
-puis « Jouer en ligne » dans le menu.
+puis « Jouer entre amis » dans le menu, l'adresse du serveur (`127.0.0.1` sur le même PC) à la place du code. Sans serveur à lancer : « Inviter des amis » dans ce même écran.
 
 ## Refaire le circuit
 

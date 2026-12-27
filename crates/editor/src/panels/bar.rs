@@ -170,6 +170,10 @@ impl EditorUi {
                     self.show_settings = true;
                     ui.close();
                 }
+                if ui.button("Rapports et statistiques…").clicked() {
+                    self.reports.show();
+                    ui.close();
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let light = self.prefs.light(ui.ctx());
@@ -295,6 +299,37 @@ impl EditorUi {
                 self.team.open = true;
                 ui.close();
             }
+            if state.team.live.board.is_some()
+                && ui
+                    .button("Qui fait quoi…")
+                    .on_hover_text(
+                        "Qui travaille sur quoi dans le projet partagé, et ce qui est réservé",
+                    )
+                    .clicked()
+            {
+                self.team.work.open = true;
+                ui.close();
+            }
+            if state.team.live.board.is_some()
+                && ui
+                    .button("Serveurs de test…")
+                    .on_hover_text("Lancer le jeu sur le serveur d'équipe et y jouer ensemble")
+                    .clicked()
+            {
+                self.team.trials.open = true;
+                ui.close();
+            }
+            if (state.team.live.board.is_some() || state.team.bugs.away.is_some())
+                && ui
+                    .button("Bugs signalés…")
+                    .on_hover_text(
+                        "Ce que les testeurs ont signalé, au bon endroit et dans la bonne version",
+                    )
+                    .clicked()
+            {
+                self.team.bugs.open = true;
+                ui.close();
+            }
             if ui.button("Collaboration…").clicked() {
                 self.collab.open = true;
                 ui.close();
@@ -354,6 +389,15 @@ impl EditorUi {
             }
             if ui.button("Qualité de l'image").clicked() {
                 self.run(PaletteAction::Quality, state);
+                ui.close();
+            }
+            let shot = format!("Capture d'écran   {}", self.prefs.shot.shortcut);
+            if ui.button(shot).clicked() {
+                self.run(PaletteAction::Shot, state);
+                ui.close();
+            }
+            if ui.button("Réglages des captures d'écran").clicked() {
+                self.run(PaletteAction::ShotSettings, state);
                 ui.close();
             }
             if ui.button("Montrer la charge des roues   F4").clicked() {
@@ -492,6 +536,7 @@ impl EditorUi {
             let start = ui.cursor().left();
             self.play_buttons(ui, state, width < 420.0);
             self.quality_menu(ui, state, tight);
+            self.shots_menu(ui, state);
             self.export_menu(ui, state);
             let used = ui.min_rect().right() - start;
             if after != Some(used) {
@@ -635,6 +680,15 @@ impl EditorUi {
         };
         let menu = ui.menu_button(label, |ui| {
             ui.set_min_width(230.0);
+            if ui
+                .button("Tester mon jeu")
+                .on_hover_text("L'IA joue seule à ton jeu et liste ce qui ne va pas")
+                .clicked()
+            {
+                self.run(PaletteAction::TestGame, state);
+                ui.close();
+            }
+            ui.separator();
             let game = ui
                 .add_enabled(!building, egui::Button::new("Jeu pour ordinateur"))
                 .on_hover_text(

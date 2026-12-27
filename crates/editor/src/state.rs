@@ -43,7 +43,7 @@ pub struct ConsoleLine {
 }
 
 /// Relève les entités de la scène, avec un message par entité illisible.
-fn saved_entities(
+pub(crate) fn saved_entities(
     world: &mut World,
     registry: &ComponentRegistry,
 ) -> (Vec<SavedEntity>, Vec<String>) {
@@ -63,7 +63,7 @@ fn saved_entities(
 }
 
 /// Recrée des entités avec leur numéro, et rend un message par entité refusée.
-fn restore_entities(
+pub(crate) fn restore_entities(
     world: &mut World,
     registry: &ComponentRegistry,
     entities: Vec<SavedEntity>,
@@ -102,7 +102,7 @@ fn clock_seed() -> u64 {
 }
 
 /// Une entité de la scène : numéro, rang et composants.
-type SavedEntity = (EntityId, Option<u64>, SerializedComponents);
+pub(crate) type SavedEntity = (EntityId, Option<u64>, SerializedComponents);
 
 /// Copie de la scène prise au lancement de la lecture, restaurée à l'arrêt.
 #[derive(Debug)]
@@ -197,6 +197,8 @@ pub struct EditorState {
     pub game: crate::game_view::GameView,
     /// Profileur CPU/GPU (phase 63), aussi ressource du monde pour les outils MCP.
     pub profiler: se_debug::ProfilerHandle,
+    /// Phase 215 : amis invités par un code.
+    pub invites: crate::invites::Invites,
     /// Phase 58 : session d'édition à plusieurs (voir [`crate::collab`]).
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
@@ -239,6 +241,10 @@ pub struct EditorState {
     /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
     /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
     pub machine: crate::guides::software::Machine,
+    /// Captures d'écran (phase 220).
+    pub shots: crate::shot::Shots,
+    /// Rapports de plantage et statistiques (phase 226) ; `None` hors de la vraie fenêtre.
+    pub reports: Option<Box<crate::reports::Reports>>,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -272,6 +278,110 @@ const UNTITLED_AUTOSAVE: &str = "nouvelle_scene";
 
 const CONSOLE_LIMIT: usize = 2_000;
 
+/// Moteur monté comme pour jouer, avec toutes ses briques, sans scène. `watch` : relit les scripts
+/// modifiés. Rend aussi les avertissements à montrer.
+///
+/// L'éditeur et le testeur de jeux (phase 217) partent du même : un défaut trouvé par l'un se
+/// voit dans l'autre.
+///
+/// # Errors
+/// Moteur ou machine Luau impossible à créer.
+pub(crate) fn game_engine(
+    assets_root: &Path,
+    profiler: &se_debug::ProfilerHandle,
+    watch: bool,
+) -> anyhow::Result<(Engine, Vec<String>)> {
+    se_core::register_asset_root(assets_root);
+    let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
+    register_script_component(&mut engine.registry)?;
+    se_physics::register_physics_components(&mut engine.registry)?;
+    se_physics::register_physics3d_components(&mut engine.registry)?;
+    se_anim::register_anim_components(&mut engine.registry)?;
+    se_pixel::register_pixel_components(&mut engine.registry)?;
+    se_audio::register_audio_components(&mut engine.registry)?;
+    // Phase 84 : objets à prendre à la main en VR.
+    se_xr::register_xr_components(&mut engine.registry)?;
+    // Jeux de voiture (phase 171) : véhicules, règles de course, compteur.
+    se_race::install(&mut engine)?;
+    se_camera::install(&mut engine);
+    // Ville habitée : l'éditeur ouvre et règle sa scène, le serveur la construit.
+    engine
+        .registry
+        .register::<se_living_city::LivingCity>("LivingCity")?;
+    // Phase 141 : objets à ramasser, armes et corps touchables.
+    se_action::register_action_components(&mut engine.registry)?;
+    se_mcp::install_populate(&mut engine)?;
+    se_terrain::register_terrain_components(&mut engine.registry)?;
+    // Phase 177 : connus avant l'hôte de scripts, pour `world.query("CreatureBody")`.
+    se_creature::register_creature_components(&mut engine.registry)?;
+    engine
+        .world
+        .insert_resource(se_pixel::AnimLibrary::new(assets_root));
+    engine.world.insert_resource(profiler.clone());
+    engine.add_fixed_systems(se_pixel::animate_sprites);
+    // Gameplay prêt à l'emploi (phases 48+) : définitions de <assets>/resources.
+    let _ = se_gameplay::install(
+        &mut engine,
+        se_gameplay::GameplayConfig::new(assets_root.join("resources")),
+    )?;
+    // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
+    se_script_api::install(&mut engine)?;
+    let scripts = assets_root.join("scripts");
+    std::fs::create_dir_all(&scripts)?;
+    let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
+    let mut warnings = Vec::new();
+    if let Err(e) = se_script::install_matter(&mut engine.world, assets_root) {
+        warnings.push(format!("matériaux du projet : {e}"));
+    }
+    if watch && let Err(e) = host.watch() {
+        warnings.push(format!("rechargement à chaud indisponible : {e}"));
+    }
+    engine.world.insert_non_send(host);
+    se_script::add_session_hooks(&mut engine.world);
+    engine.add_fixed_systems(run_scripts);
+    // Terrain solide (phase 114), avant la physique du même tick.
+    se_terrain::install_terrain_solids(&mut engine, assets_root.to_path_buf())?;
+    // Après les scripts, comme dans le client (phase 15).
+    se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
+    se_liquid::install_liquids(&mut engine);
+    se_grains::install_loose_ground(&mut engine);
+    se_gas::install_gas(&mut engine);
+    // Phase 179 : scènes des essais de référence.
+    se_trials::install(&mut engine);
+    se_wind::install_wind(&mut engine);
+    se_space::install_space(&mut engine)?;
+    se_heat::install_heat(&mut engine);
+    se_electric::install_electricity(&mut engine);
+    se_destruction::register_destruction_components(&mut engine.registry)?;
+    // Phase 119 : la casse et les corps mous entourent le pas de physique.
+    se_destruction::install_physics_with_destruction(
+        &mut engine,
+        se_physics::Physics3dConfig::default(),
+    );
+    // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
+    se_rope::install_ropes(&mut engine);
+    // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+    se_creature::install_creatures(&mut engine, assets_root.to_path_buf())?;
+    // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
+    se_machine::install_machines(&mut engine);
+    client::machine_view::install(&mut engine);
+    if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
+        detail.set_target(1000.0 / 60.0);
+    }
+    // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
+    se_anim::install_anim(&mut engine, assets_root.to_path_buf(), true)?;
+    engine
+        .world
+        .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+    // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
+    engine
+        .world
+        .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+    se_combat::install_melee(&mut engine)?;
+    se_script::share_registry(&mut engine.world, &engine.registry);
+    Ok((engine, warnings))
+}
+
 impl EditorState {
     /// Éditeur pour le projet dont les assets sont dans `assets_root`. Les scripts sont
     /// cherchés dans `<assets_root>/scripts` (créé au besoin).
@@ -286,83 +396,8 @@ impl EditorState {
         let mcp_config_path = mcp_config_path.into();
         // À côté de la configuration MCP : dans le dossier de la personne, jamais dans le projet.
         let team_file = mcp_config_path.with_file_name(crate::team::CONNECTION_FILE);
-        se_core::register_asset_root(&assets_root);
-        let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
-        register_script_component(&mut engine.registry)?;
-        se_physics::register_physics_components(&mut engine.registry)?;
-        se_physics::register_physics3d_components(&mut engine.registry)?;
-        se_anim::register_anim_components(&mut engine.registry)?;
-        se_pixel::register_pixel_components(&mut engine.registry)?;
-        se_audio::register_audio_components(&mut engine.registry)?;
-        // Phase 84 : objets à prendre à la main en VR.
-        se_xr::register_xr_components(&mut engine.registry)?;
-        // Jeux de voiture (phase 171) : véhicules, règles de course, compteur.
-        se_race::install(&mut engine)?;
-        se_camera::install(&mut engine);
-        // Ville habitée : l'éditeur ouvre et règle sa scène, le serveur la construit.
-        engine
-            .registry
-            .register::<se_living_city::LivingCity>("LivingCity")?;
-        // Phase 141 : objets à ramasser, armes et corps touchables.
-        se_action::register_action_components(&mut engine.registry)?;
-        se_mcp::install_populate(&mut engine)?;
-        se_terrain::register_terrain_components(&mut engine.registry)?;
-        engine
-            .world
-            .insert_resource(se_pixel::AnimLibrary::new(assets_root.clone()));
         let profiler = se_debug::ProfilerHandle::default();
-        engine.world.insert_resource(profiler.clone());
-        engine.add_fixed_systems(se_pixel::animate_sprites);
-        // Gameplay prêt à l'emploi (phases 48+) : définitions de <assets>/resources.
-        let _ = se_gameplay::install(
-            &mut engine,
-            se_gameplay::GameplayConfig::new(assets_root.join("resources")),
-        )?;
-        // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
-        se_script_api::install(&mut engine)?;
-        let scripts = assets_root.join("scripts");
-        std::fs::create_dir_all(&scripts)?;
-        let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
-        let watch_error = host.watch().err();
-        let matter_error = se_script::install_matter(&mut engine.world, &assets_root).err();
-        engine.world.insert_non_send(host);
-        se_script::add_session_hooks(&mut engine.world);
-        engine.add_fixed_systems(run_scripts);
-        // Terrain solide (phase 114), avant la physique du même tick.
-        se_terrain::install_terrain_solids(&mut engine, assets_root.clone())?;
-        // Après les scripts, comme dans le client (phase 15).
-        se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
-        se_liquid::install_liquids(&mut engine);
-        se_grains::install_loose_ground(&mut engine);
-        se_gas::install_gas(&mut engine);
-        // Phase 179 : scènes des essais de référence.
-        se_trials::install(&mut engine);
-        se_wind::install_wind(&mut engine);
-        se_space::install_space(&mut engine)?;
-        se_heat::install_heat(&mut engine);
-        se_electric::install_electricity(&mut engine);
-        se_destruction::register_destruction_components(&mut engine.registry)?;
-        // Phase 119 : la casse et les corps mous entourent le pas de physique.
-        se_destruction::install_physics_with_destruction(
-            &mut engine,
-            se_physics::Physics3dConfig::default(),
-        );
-        // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
-        se_rope::install_ropes(&mut engine);
-        if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
-            detail.set_target(1000.0 / 60.0);
-        }
-        // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
-        se_anim::install_anim(&mut engine, assets_root.clone(), true)?;
-        engine
-            .world
-            .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
-        // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
-        engine
-            .world
-            .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
-        se_combat::install_melee(&mut engine)?;
-        se_script::share_registry(&mut engine.world, &engine.registry);
+        let (mut engine, warnings) = game_engine(&assets_root, &profiler, true)?;
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let link_dir = mcp_config_path
             .parent()
@@ -404,6 +439,7 @@ impl EditorState {
             mcp: None,
             mcp_error: None,
             mcp_log: McpLog::default(),
+            invites: crate::invites::Invites::default(),
             collab: None,
             collab_token: None,
             team: crate::team::TeamLink::new(team_file),
@@ -424,17 +460,13 @@ impl EditorState {
             guide: None,
             machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
             link_dir,
+            shots: crate::shot::Shots::default(),
+            reports: None,
             local_match: None,
         };
         state.flush_game_messages();
-        if let Some(e) = matter_error {
-            state.say(Severity::Warn, format!("matériaux du projet : {e}"));
-        }
-        if let Some(e) = watch_error {
-            state.say(
-                Severity::Warn,
-                format!("rechargement à chaud indisponible : {e}"),
-            );
+        for warning in warnings {
+            state.say(Severity::Warn, warning);
         }
         Ok(state)
     }
@@ -478,7 +510,13 @@ impl EditorState {
         match result {
             Ok(out) => Some(out),
             Err(e) => {
-                self.say(Severity::Error, e.to_string());
+                let text = e.to_string();
+                // Glisser un objet réservé donnerait le même refus à chaque image.
+                let again = matches!(e, CommandError::Refused(_))
+                    && self.console.back().is_some_and(|l| l.text == text);
+                if !again {
+                    self.say(Severity::Error, text);
+                }
                 None
             }
         }
@@ -719,14 +757,17 @@ impl EditorState {
     /// Ouvre une scène (remplace le monde, vide l'historique).
     pub fn open_scene(&mut self, path: &Path) {
         self.stop();
+        self.live_leave();
         match self.engine.load_scene(path) {
             Ok(count) => {
                 assign_ids(&mut self.engine.world, &self.engine.registry);
                 self.forget_history();
                 self.selected = None;
                 self.scene_path = Some(path.to_path_buf());
+                self.team.live.set_stale(false);
                 self.mark_saved();
                 self.autosave_offer = newer_autosave(path);
+                self.used("scène ouverte");
                 se_debug::crash::set_scene(Some(&path.display().to_string()));
                 self.say(
                     Severity::Info,
@@ -775,7 +816,9 @@ impl EditorState {
                 // Avant de changer de nom : la sauvegarde automatique porte encore l'ancien.
                 self.clear_autosave();
                 self.scene_path = Some(path);
+                self.team.live.set_stale(false);
                 self.mark_saved();
+                self.live_ask_save();
                 // Phase 157 : le projet porte la version du moteur qui l'a enregistré.
                 if let Ok(file) = self.project_file()
                     && let Err(e) = se_build::upgrade::stamp(&file)
@@ -791,6 +834,7 @@ impl EditorState {
     /// fichier associé.
     pub fn new_scene(&mut self) {
         self.stop();
+        self.live_leave();
         let path = self.assets_root.join("scenes/empty.sescene");
         let loaded = if path.exists() {
             self.engine.load_scene(&path)
@@ -815,6 +859,7 @@ impl EditorState {
         self.scene_path = None;
         self.mark_saved();
         se_debug::crash::set_scene(None);
+        self.used("nouvelle scène");
         self.say(Severity::Info, "nouvelle scène");
     }
 
@@ -977,6 +1022,49 @@ impl EditorState {
         self.team.files.soon();
     }
 
+    /// La scène partagée et son fichier disent la même chose, sans que personne ait enregistré
+    /// ici. Pendant une partie : ce sera vrai à l'arrêt.
+    pub(crate) fn mark_file_current(&mut self) {
+        match &mut self.snapshot {
+            Some(snapshot) => snapshot.was_saved = true,
+            None => {
+                self.saved_state = self.history.state();
+                self.autosaved_revision = self.history.revision();
+            }
+        }
+    }
+
+    /// Lit ou écrit la scène d'édition, même pendant une partie.
+    pub(crate) fn with_shared_world<T>(
+        &mut self,
+        f: impl FnOnce(&mut World, &se_ecs::ComponentRegistry) -> T,
+    ) -> T {
+        let shared = self.snapshot.as_mut().and_then(|s| s.shared.as_deref_mut());
+        f(
+            shared.unwrap_or(&mut self.engine.world),
+            &self.engine.registry,
+        )
+    }
+
+    /// Scène d'un salon reçue du serveur d'équipe, à la place de celle d'ici.
+    pub(crate) fn live_opened(&mut self, entities: usize) {
+        self.forget_history();
+        let world = &mut self.engine.world;
+        self.selected = self.selected.filter(|id| entity_by_id(world, *id).is_ok());
+        if self.team.live.all_saved() {
+            self.mark_file_current();
+        } else {
+            self.changed_by_a_peer();
+        }
+        self.say(
+            Severity::Info,
+            format!(
+                "scène partagée en direct avec l'équipe : {}",
+                se_command::count(entities, "entité")
+            ),
+        );
+    }
+
     /// Fichier de sauvegarde automatique de la scène ouverte (ou de la scène sans titre).
     #[must_use]
     pub fn autosave_path(&self) -> PathBuf {
@@ -990,7 +1078,10 @@ impl EditorState {
     /// Sauvegarde automatique : toutes les [`Self::autosave_interval`], en mode édition,
     /// seulement s'il y a du nouveau. Écrit `<scène>.autosave` (jamais la scène elle-même).
     pub fn autosave_tick(&mut self) {
-        if self.mode() != PlayMode::Edit || self.history.revision() == self.autosaved_revision {
+        if self.mode() != PlayMode::Edit
+            || self.history.revision() == self.autosaved_revision
+            || self.team.live.safe()
+        {
             return;
         }
         if !self.has_unsaved_changes() {
@@ -1177,6 +1268,7 @@ impl EditorState {
 
     /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
     pub fn play(&mut self) {
+        self.used("partie lancée");
         self.remember_scene();
         se_mcp::prepare_saves(&mut self.engine.world, &self.assets_root);
         self.run.paused = false;
@@ -1267,7 +1359,11 @@ impl EditorState {
     pub fn update(&mut self, elapsed: Duration) {
         // Collaboration : envoie les modifications locales de l'image précédente, applique
         // celles des autres, puis rouvre la plage d'IDs de cet éditeur (UI + MCP).
+        // Un refus est déjà écrit dans la console.
+        let _ = self.invites_frame();
+        self.live_receive();
         self.collab_frame();
+        self.live_send();
         let profiler = self.profiler.clone();
         {
             let _s = profiler.scope("mcp");
@@ -1296,6 +1392,7 @@ impl EditorState {
         self.update_tutorial();
         self.update_guide();
         self.follow_quality();
+        self.collect_shots();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1477,10 +1574,8 @@ impl EditorState {
         let Some(server) = &self.mcp else { return };
         let requests: Vec<_> = server.requests.try_iter().collect();
         for request in requests {
-            let Some(request) = self.handle_editor_tool(request) else {
-                continue;
-            };
-            self.dispatch_tool(request);
+            self.used_tool(&request.tool);
+            self.ask_tool(request);
         }
     }
 
@@ -1506,8 +1601,32 @@ impl EditorState {
             .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
     }
 
+    /// Exécute la demande d'une IA. La réponse peut arriver quelques images plus tard.
+    pub fn ask_tool(&mut self, request: se_mcp::McpRequest) {
+        if let Some(request) = self.handle_editor_tool(request) {
+            self.dispatch_tool(request);
+        }
+    }
+
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
     /// scène enregistrée ou non.
+    /// Phase 216 : écrit et pose l'objet tiré d'une photo dès qu'il est calculé.
+    pub(crate) fn finish_photo_object(&mut self) {
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.mcp_log,
+            assets_root: &self.assets_root,
+            screenshot: None,
+            asset_server: None,
+        };
+        // Un échec est gardé dans l'état du travail, que le panneau affiche.
+        if let Ok(Some(id)) = se_mcp::finish_photo_object(&mut ctx, "editeur") {
+            self.select([EntityId(id)]);
+        }
+    }
+
     pub(crate) fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
         let tool = request.tool.clone();
         let target = request
@@ -1515,6 +1634,10 @@ impl EditorState {
             .get("path")
             .and_then(serde_json::Value::as_str)
             .map(|rel| self.assets_root.join(rel));
+        if matches!(tool.as_str(), "load_scene" | "new_scene") {
+            // Tout remplacer d'un coup viderait la scène des autres.
+            self.live_leave();
+        }
         let last = self.history.last_serial();
         let capturer = &mut self.capturer;
         let mut capture = |engine: &mut Engine, req: &ScreenshotRequest| {
@@ -1562,7 +1685,8 @@ impl EditorState {
         tool: &str,
         args: serde_json::Value,
     ) -> Result<Vec<se_mcp::ToolContent>, String> {
-        let (request, mut reply) = se_mcp::McpRequest::new("editeur", tool, args);
+        let (request, mut reply) =
+            se_mcp::McpRequest::new(se_command::CommandSource::EDITOR_CLIENT, tool, args);
         // Outils propres à l'éditeur (sélection, collaboration…) d'abord.
         let Some(request) = self.handle_editor_tool(request) else {
             let mut left = if crate::team::ONLINE_TOOLS.contains(&tool) {

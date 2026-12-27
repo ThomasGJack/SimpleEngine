@@ -37,10 +37,13 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod flocking;
 mod floors;
+mod frozen;
 mod furniture;
 mod gltf_material;
 pub mod grains;
+mod hair_model;
 mod hlod;
 mod ies;
 mod keyed;
@@ -50,7 +53,9 @@ mod lamp_lobe_table;
 mod light;
 mod lighting;
 mod lights_gpu;
+mod living;
 mod lueur;
+mod machinery;
 mod maille;
 mod maps;
 mod massive;
@@ -103,7 +108,9 @@ pub use effects::{
     MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use flocking::FLOCK_POSES;
 pub use furniture::FURNITURE;
+pub use hair_model::{HAIR_BONES, HairModel, skull};
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use ies::{IesError, LightProfile, PROFILE_ROWS, PROFILE_STEPS};
 pub use lamp::{
@@ -115,10 +122,12 @@ pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
     ProbeGrid, ReflectionProbe,
 };
+pub use living::{Folds, LivingLook, Nature};
 pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
 };
+pub use machinery::{PartView, has_fixed_side, machine_model};
 pub use maille::{
     CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
@@ -142,8 +151,8 @@ pub use myriade::{
 pub use nature::{
     FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassMap, GrassPatch, Heavens,
     LiquidKinds, LiquidLook, MAX_TANK_LAYERS, Meteor, MoonLook, NatureRenderer, OLD_SUN_RADIUS,
-    PlanetBelow, PlanetPoint, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
-    WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
+    PlanetBelow, PlanetPoint, SeaView, Sky, TankLayer, TankSurface, WakeField, WakeTable,
+    WakeTrail, WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};

@@ -30,6 +30,7 @@ use super::ies::LightProfile;
 use super::lamp::{LAMP_WGSL, RayLamps};
 use super::light::DirectionalLight;
 use super::lighting::PointLight;
+use super::living::{LIVING_WGSL, LivingLook, Nature};
 use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings, ThinLens};
 use super::raytrace::SceneTlas;
@@ -109,6 +110,8 @@ pub(crate) struct MeshSurface {
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
+    /// Peau, œil, poils ou dents (phase 193).
+    pub nature: Nature,
     /// Image du modèle utilisée comme texture de couleur.
     pub texture: Option<usize>,
 }
@@ -177,6 +180,8 @@ pub(crate) struct SceneInstance<'a> {
     pub coated: bool,
     /// Phase 212 : lumières lancées en photons à travers lui (`caustics::CASTS_SUN`…).
     pub casts: u32,
+    /// Aspect de la peau, des yeux et des cheveux (phase 193).
+    pub living: Option<LivingLook>,
     /// Rayon et centre de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
     pub center: Vec3,
@@ -437,6 +442,11 @@ fn trace_source(reuse: bool, features: Features, throws: bool) -> String {
             1,
         )
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
+        .replacen(
+            "//#living",
+            &format!("{LIVING_WGSL}\n{}", include_str!("living_trace.wgsl")),
+            1,
+        )
 }
 
 /// Empreinte FNV-1a de mots de 32 bits.
@@ -878,6 +888,12 @@ impl ReferenceTracer {
                 .collect();
             trees[1] = lights.len() as f32;
             lights.extend(tree::build(&sources).0);
+        }
+        for (raw, look) in raw.iter_mut().zip(instances.iter().map(|i| i.living)) {
+            if let Some(look) = look {
+                raw.params[2] = lights.len() as f32;
+                lights.extend(look.rows());
+            }
         }
         if lights.is_empty() {
             lights.push([0.0; 4]);
@@ -1596,7 +1612,7 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
         tint: i.tint,
         base_color: s.base_color,
         emissive: [s.emissive[0], s.emissive[1], s.emissive[2], 0.0],
-        params: [s.metallic, s.roughness, 0.0, 0.0],
+        params: [s.metallic, s.roughness, 0.0, s.nature.code()],
         mesh: [
             vertices,
             indices,
@@ -1635,6 +1651,7 @@ fn scene_features(
     out.note(Features::SNOW, params.misc[0] > 0.0);
     let glows = |light: &[f32]| light.iter().any(|c| *c > 0.0);
     for i in instances {
+        out.note(Features::LIVING, i.living.is_some());
         if let Some(maps) = &i.mesh.maps {
             let u = &maps.maps.uniform;
             out.note(Features::MAPS, true);

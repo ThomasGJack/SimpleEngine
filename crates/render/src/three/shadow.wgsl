@@ -9,6 +9,9 @@ struct ShadowUniform {
 // Matériaux remplacés, comme `overrides` de pbr.wgsl.
 @group(0) @binding(2) var<storage, read> overrides: array<vec4<f32>>;
 
+// Poids des blend shapes, comme `morph_weights` de pbr.wgsl.
+@group(0) @binding(3) var<storage, read> morph_weights: array<f32>;
+
 struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(3) model_0: vec4<f32>,
@@ -66,6 +69,42 @@ fn placed_skinned(in: VertexIn, skin: SkinIn) -> vec4<f32> {
 @vertex
 fn vs_shadow_skinned(in: VertexIn, skin: SkinIn) -> @builtin(position) vec4<f32> {
     return placed_skinned(in, skin);
+}
+
+// Blend shapes d'un maillage : mêmes données que dans pbr.wgsl. Sans elles, l'ombre d'un visage
+// était celle d'un autre visage, et le menton ou la bouche se faisaient de l'ombre à eux-mêmes.
+struct MorphInfo {
+    // x : nombre de sommets ; y : nombre de formes qui touchent ce maillage.
+    counts: vec4<u32>,
+    // Place dans `morph_deltas` de chaque forme du modèle, plus un ; 0 : elle ne touche pas ce maillage.
+    map: array<vec4<u32>, 16>,
+};
+@group(1) @binding(0) var<uniform> morph: MorphInfo;
+@group(1) @binding(1) var<storage, read> morph_deltas: array<vec4<f32>>;
+
+fn morphed(in: VertexIn, vertex: u32) -> VertexIn {
+    var out = in;
+    let base = in.joint_info.y;
+    let moving = u32(morph_weights[base]);
+    for (var k = 0u; k < moving; k++) {
+        let shape = u32(morph_weights[base + 1u + 2u * k]);
+        let place = morph.map[shape / 4u][shape % 4u];
+        if place != 0u {
+            let i = ((place - 1u) * morph.counts.x + vertex) * 2u;
+            out.position += morph_deltas[i].xyz * morph_weights[base + 2u + 2u * k];
+        }
+    }
+    return out;
+}
+
+@vertex
+fn vs_shadow_morph(in: VertexIn, @builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
+    return placed(morphed(in, vertex));
+}
+
+@vertex
+fn vs_shadow_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
+    return placed_skinned(morphed(in, vertex), skin);
 }
 
 // Matières découpées (feuilles, grilles, cheveux en cartes) : l'ombre a les mêmes trous.

@@ -4,10 +4,12 @@
 use egui::{PointerButton, Rect, Stroke, Ui};
 use glam::{DVec3, Vec2, Vec3};
 
+use se_render::Camera3d;
+
 use super::Viewer;
 use super::scene2d::{Hand, draw_grid, snapped_scale};
 use crate::moving::{Change, Place};
-use crate::orbit::on_plane;
+use crate::orbit::{Orbit, on_plane};
 use crate::palette::GizmoTool;
 use crate::placing::Around;
 use crate::theme::color;
@@ -26,6 +28,7 @@ impl Viewer<'_> {
         }
         self.frame_requests_3d(ui);
         if playing {
+            self.view_controls(ui, rect);
             return;
         }
         // Après les outils : un objet saisi à cette image ne fait pas tourner la vue.
@@ -62,6 +65,18 @@ impl Viewer<'_> {
         // À l'ouverture d'une scène, la vue reprend sa caméra ; Maj+F cadre toute la scène.
         if std::mem::take(&mut self.ui_state.want_scene_view) {
             self.viewport.orbit = None;
+            self.ui_state.want_frame_all = false;
+        } else if let Some((eye, target, fov_y)) =
+            self.state.team.bugs.take_look().and_then(|s| s.deep)
+        {
+            // Phase 225 : point de vue d'un bug.
+            let camera = Camera3d {
+                position: (eye - target).as_vec3(),
+                target: glam::Vec3::ZERO,
+                fov_y,
+                ..self.viewport.camera3d
+            };
+            self.viewport.orbit = Some(Orbit::from_camera(&camera, target));
             self.ui_state.want_frame_all = false;
         } else if self.ui_state.want_frame_all && !self.viewport.last_models.is_empty() {
             self.glide(ui, |v| v.viewport.frame_3d(|_| true, None));

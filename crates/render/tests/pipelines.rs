@@ -80,6 +80,7 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
         wakes: None,
         look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
         flowing: None,
+        sea: None,
     }];
     let tanks = [TankSurface {
         base: Vec3::ZERO,
@@ -328,6 +329,7 @@ fn a_new_kind_of_object_never_stops_the_game() {
         wakes: None,
         look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
         flowing: None,
+        sea: None,
     }];
     let mut draw = |instances, reflections: bool| {
         let mut post = start.post.clone();
@@ -515,6 +517,7 @@ fn water_that_appears_in_game_shows_up_without_stopping_it() {
         wakes: None,
         look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
         flowing: None,
+        sea: None,
     }];
     let wet = Frame3d {
         water: &pool,

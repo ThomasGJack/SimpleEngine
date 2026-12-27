@@ -173,6 +173,7 @@ pub const SKIPPED: &[&str] = &[
     "run_blender_script",
     "screenshot_path_traced",
     "test_panic",
+    "tester_play",
     "undo",
 ];
 

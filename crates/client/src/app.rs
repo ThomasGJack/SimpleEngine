@@ -733,6 +733,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         say!("matériaux du projet : {e}");
     }
     se_terrain::register_terrain_components(&mut engine.registry)?;
+    // Phase 177 : connus avant l'hôte de scripts, pour `world.query("CreatureBody")`.
+    se_creature::register_creature_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
@@ -830,6 +832,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     );
     // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
     se_rope::install_ropes(&mut engine);
+    // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+    se_creature::install_creatures(&mut engine, asset_root(options))?;
+    // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
+    se_machine::install_machines(&mut engine);
+    crate::machine_view::install(&mut engine);
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
     engine
@@ -1397,6 +1404,17 @@ impl App {
             crate::game_ui::GameUi::load(&mut engine.world, &asset_root, options.ui.as_deref());
         if let Some(game) = &options.game {
             let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
+            // Phase 215 : un jeu en ligne a l'écran « Jouer entre amis » ; il s'y ouvre s'il n'a
+            // pas de menu à lui.
+            if let Some(online) = &game.project.multiplayer {
+                if game_ui.is_none() {
+                    let (ui, more) = crate::game_ui::GameUi::attach(&mut engine.world, &asset_root);
+                    game_ui = ui;
+                    ui_messages.extend(more);
+                }
+                let first = online.friends && options.ui.is_none();
+                ui_messages.extend(crate::friends::add_home(&mut engine.world, first));
+            }
             ui_messages.extend(crate::menu_memory::open(&mut engine.world, &dir));
             crate::online_menu::OnlineMenu::show_address(&mut engine.world, Some(game));
         }
@@ -3069,7 +3087,7 @@ pub fn run_android(
     };
     let closed: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(closed);
     let multiplayer = game.project.multiplayer.as_ref();
-    if multiplayer.is_some_and(|m| !m.menu) {
+    if multiplayer.is_some_and(|m| !m.opens_alone()) {
         let session = crate::net_game::NetSession::behind_screen(crate::net_game::phone_options(
             &game,
             crate::net_game::online_args(Some(&game), None)?,

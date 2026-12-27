@@ -46,6 +46,7 @@ impl Renderer3d {
                             metallic: 0.0,
                             roughness: 0.9,
                             emissive: [0.0; 3],
+                            nature: Nature::None,
                             texture: None,
                         },
                         maps: None,
@@ -60,6 +61,7 @@ impl Renderer3d {
                     cut: false,
                     coated: false,
                     casts: 0,
+                    living: None,
                     radius: 0.0,
                     center: Vec3::ZERO,
                 });
@@ -118,6 +120,8 @@ impl Renderer3d {
                 casts: caustics.flags(placed.source, placed.mesh),
                 lamp: placed.lamp,
                 open: mesh.open,
+                living: (mesh.living && instance.material.is_none())
+                    .then(|| frame.living_look(instance).copied().unwrap_or_default()),
                 cut: mesh.cut
                     && instance
                         .material
@@ -131,10 +135,11 @@ impl Renderer3d {
                         .material
                         .as_ref()
                         .is_none_or(|m| m.keep_model_color),
+                // Peau, yeux et cheveux gardent leur rendu ordinaire en « ultra ».
                 approximate: instance
                     .material
                     .as_ref()
-                    .is_some_and(|m| !m.matches_reference()),
+                    .map_or(mesh.living, |m| !m.matches_reference()),
                 radius: model.radius
                     * placed
                         .transform
