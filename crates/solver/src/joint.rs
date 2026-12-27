@@ -101,8 +101,18 @@ struct Row {
     bounds: [f64; 2],
     /// Vitesse qui reste à rendre, corps pris tels quels.
     gap: f64,
-    /// L'effort suit la vitesse ; sinon il est à une de ses bornes.
-    active: bool,
+    /// L'effort suit la vitesse, ou il est à une de ses bornes.
+    side: Side,
+    /// Ressort calculé en début de sous-pas.
+    held: bool,
+}
+
+/// Où est un effort entre ses bornes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Low,
+    Free,
+    High,
 }
 
 /// Un corps dans le système.
@@ -137,6 +147,8 @@ pub(crate) struct Articulation {
     right: Vec<Vec6>,
     /// Changement de vitesse cherché, par corps.
     moved: Vec<Vec6>,
+    /// Impulsions au début de la recherche.
+    start: Vec<f64>,
 }
 
 const NONE: u32 = u32::MAX;
@@ -149,7 +161,7 @@ const RIGID: f64 = 1e-9;
 const PRESSED: f64 = 1e-6;
 
 /// Pas de la recherche des appuis qui portent ; quelques-uns suffisent.
-const STEPS: usize = 24;
+const STEPS: usize = 60;
 
 /// Corrections d'une étape : deux suffisent presque toujours, les butées qui s'ouvrent et les
 /// moteurs à bout de force en demandent plus.
@@ -157,6 +169,9 @@ const ROUNDS: usize = 8;
 
 /// Écart de vitesse (m/s) sous lequel une articulation est tenue pour résolue.
 const CLOSED: f64 = 1e-6;
+
+/// Écart de vitesse (m/s ou rad/s) au-delà duquel la recherche à l'arrivée a échoué.
+const LOST: f64 = 0.05;
 
 /// Durée et limites d'une étape.
 #[derive(Debug, Clone, Copy)]
@@ -374,15 +389,19 @@ impl Articulation {
                         let (impulse, side) = (old.impulse, old.bounds);
                         *old = Row {
                             impulse,
-                            active: old.active,
+                            side: old.side,
+                            // La force d'un ressort vaut pour tout le sous-pas.
+                            bias: if row.held { old.bias } else { row.bias },
+                            slack: if row.held { old.slack } else { row.slack },
                             ..row
                         };
                         if kind == Kind::Limit {
                             // Une butée atteinte tient encore, l'autre côté reste ouvert.
                             old.bounds = side;
                             let past = (value - row.goal) * if side[0] < 0.0 { 1.0 } else { -1.0 };
-                            old.active = impulse != 0.0 || past > -1e-9;
-                            if !old.active {
+                            let holds = impulse != 0.0 || past > -1e-9;
+                            old.side = if holds { Side::Free } else { Side::Low };
+                            if !holds {
                                 old.bounds = [0.0; 2];
                             }
                         }
@@ -414,7 +433,12 @@ impl Articulation {
                 let arms = p.arms.map(|a| a.as_dvec3());
                 let moved = [0, 1].map(|s| {
                     let (shift, turn) = places[s];
-                    (shift + turn * arms[s] - arms[s]).dot(n)
+                    // Un corps rond roule sans que sa surface bouge.
+                    let arm = c.round[s].map_or(arms[s], |axis| {
+                        let axis = axis.as_dvec3();
+                        axis * axis.dot(arms[s])
+                    });
+                    (shift + turn * arm - arm).dot(n)
                 });
                 let gap = f64::from(p.gap) + moved[0] - moved[1];
                 let on = |s: usize, sign: f64| {
@@ -448,7 +472,8 @@ impl Articulation {
                     slack: stiff.max(1e-12) * PRESSED,
                     impulse: 0.0,
                     bounds: [0.0, f64::INFINITY],
-                    active: false,
+                    side: Side::Low,
+                    held: false,
                 });
             }
         }
@@ -471,11 +496,19 @@ impl Articulation {
             let at = loads.list[r.joint as usize];
             r.impulse = f64::from(chunks[at.chunk as usize].load(r.axis, at.lane));
         }
-        for _ in 0..ROUNDS {
+        self.start.clear();
+        self.start.extend(self.rows.iter().map(|r| r.impulse));
+        let start: Vec<Motion> = (self.parts.iter())
+            .map(|p| motions[p.body as usize])
+            .collect();
+        let (mut first, mut straight) = (0.0, phase == Phase::Rest);
+        let mut round = 0;
+        while round < ROUNDS {
+            round += 1;
             let mut worst = 0.0f64;
             let mut readings: Option<(u32, Reading)> = None;
             for r in &mut self.rows {
-                let gap = if r.exact && phase == Phase::Move {
+                let gap = if r.exact && !straight {
                     let joint = &joints[r.joint as usize];
                     if readings.as_ref().is_none_or(|(j, _)| *j != r.joint) {
                         let places = joint.bodies.map(|id| {
@@ -505,8 +538,10 @@ impl Articulation {
                         .map(|s| dot(&r.push[s], &speed(motions, r.bodies[s])))
                         .sum();
                     speed
-                        + if r.exact {
+                        + if r.exact && phase == Phase::Rest {
                             0.0
+                        } else if r.exact {
+                            r.bias
                         } else {
                             r.bias + r.slack * r.impulse
                         }
@@ -517,7 +552,31 @@ impl Articulation {
             if worst < CLOSED {
                 break;
             }
-            self.settle();
+            if round == 1 {
+                first = worst;
+            }
+            // Un membre léger qui tourne d'un grand angle en un sous-pas : viser l'arrivée ne mène
+            // nulle part. On repart du début avec les vitesses seules, une recherche toujours
+            // stable ; le sous-pas suivant rend le petit écart qui reste.
+            let lost = worst > 2.0 * first || (round == ROUNDS && worst > LOST);
+            if !straight && lost {
+                straight = true;
+                round = 0;
+                for (part, was) in self.parts.iter().zip(&start) {
+                    motions[part.body as usize] = *was;
+                }
+                for (r, was) in self.rows.iter_mut().zip(&self.start) {
+                    r.impulse = *was;
+                }
+                self.factored = false;
+                continue;
+            }
+            if !self.settle() {
+                // Trop d'appuis hésitent : ils gardent la poussée trouvée quatre par quatre, et
+                // les articulations se ferment sans eux.
+                self.freeze();
+                self.settle();
+            }
             for r in &mut self.rows {
                 let gap = r.gap + along(r, &self.moved);
                 let impulse = r.answer(gap);
@@ -539,7 +598,10 @@ impl Articulation {
     /// Trouve le changement de vitesse des corps où chaque effort répond à la vitesse qu'il
     /// laisse, dans ses bornes. C'est le minimum d'une énergie convexe : chaque pas la fait
     /// baisser, quels que soient les appuis qui s'ouvrent ou se ferment en route.
-    fn settle(&mut self) {
+    ///
+    /// Faux s'il n'est pas trouvé : les efforts lus sur une vitesse à peu près juste seraient
+    /// sans commune mesure avec les bons, tant les appuis sont fermes.
+    fn settle(&mut self) -> bool {
         self.moved.clear();
         self.moved.resize(self.parts.len(), [0.0; 6]);
         for _ in 0..STEPS {
@@ -554,9 +616,9 @@ impl Articulation {
             for i in 0..self.rows.len() {
                 let gap = self.rows[i].gap + along(&self.rows[i], &self.moved);
                 let r = &mut self.rows[i];
-                let (answer, free) = (r.answer(gap), r.free(gap));
-                same &= free == r.active;
-                r.active = free;
+                let (answer, side) = (r.answer(gap), r.side(gap));
+                same &= side == r.side;
+                r.side = side;
                 for s in 0..2 {
                     if let Some(x) = right.get_mut(r.slots[s] as usize) {
                         for (x, p) in x.iter_mut().zip(&r.push[s]) {
@@ -581,12 +643,21 @@ impl Articulation {
             // Aucune équation n'a changé de camp : le système linéaire disait vrai.
             let settled = self.rows.iter().all(|r| {
                 let gap = r.gap + along(r, &self.moved);
-                r.free(gap) == r.active
+                r.side(gap) == r.side
             });
             if (settled && step == 1.0) || size < 1e-12 {
-                break;
+                return true;
             }
         }
+        false
+    }
+
+    /// Fige la poussée des appuis chargés.
+    fn freeze(&mut self) {
+        for r in &mut self.rows[self.held..] {
+            r.bounds = [r.impulse; 2];
+        }
+        self.factored = false;
     }
 
     /// Longueur du pas : là où l'énergie est au plus bas le long de `way`.
@@ -644,7 +715,7 @@ impl Articulation {
                 }
             }
         }
-        for r in self.rows.iter().filter(|r| r.active) {
+        for r in self.rows.iter().filter(|r| r.side == Side::Free) {
             let slots = r.slots;
             let weight = 1.0 / r.slack;
             for s in 0..2 {
@@ -669,7 +740,8 @@ impl Articulation {
     /// Impulsions du dernier sous-pas, une articulation à la fois.
     pub fn outputs(&self, count: usize) -> Vec<JointOutput> {
         let mut out = vec![JointOutput::default(); count];
-        for r in &self.rows {
+        // Les appuis chargés numérotent leur rang autrement.
+        for r in self.rows.iter().filter(|r| r.kind != Kind::Contact) {
             let o = &mut out[r.joint as usize];
             let list = match r.kind {
                 Kind::Lock => &mut o.locks,
@@ -717,9 +789,16 @@ impl Row {
         (self.impulse - gap / self.slack).clamp(self.bounds[0], self.bounds[1])
     }
 
-    fn free(&self, gap: f64) -> bool {
+    /// Où tombe cette impulsion entre les bornes.
+    fn side(&self, gap: f64) -> Side {
         let wanted = self.impulse - gap / self.slack;
-        wanted > self.bounds[0] && wanted < self.bounds[1]
+        if wanted <= self.bounds[0] {
+            Side::Low
+        } else if wanted >= self.bounds[1] {
+            Side::High
+        } else {
+            Side::Free
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -745,12 +824,18 @@ impl Row {
             push,
             exact: rigid,
             goal: 0.0,
-            bias: 0.0,
+            // Pour un axe exact, sert quand la recherche à l'arrivée échoue.
+            bias: if rigid {
+                (value / beat.h).clamp(-beat.max_push, beat.max_push)
+            } else {
+                0.0
+            },
             slack: stiff * if rigid { RIGID } else { joint.give.max(RIGID) },
             impulse: 0.0,
             bounds: [f64::NEG_INFINITY, f64::INFINITY],
             gap: 0.0,
-            active: true,
+            side: Side::Free,
+            held: false,
         };
         let rule = &joint.axes[axis];
         match (kind, rule.limits, rule.motor) {
@@ -777,8 +862,15 @@ impl Row {
                 };
                 row.bounds = bounds;
                 row.goal = goal + kept;
-                row.active = false;
-                if !rigid {
+                row.side = Side::Low;
+                if rigid {
+                    let off = if axis >= 3 {
+                        angle_between(value, row.goal)
+                    } else {
+                        value - row.goal
+                    };
+                    row.bias = off / beat.h;
+                } else {
                     row.bias = past
                         * if past * bounds[0] > 0.0 || past * bounds[1] < 0.0 {
                             joint.push
@@ -800,8 +892,18 @@ impl Row {
                         .max((min - value) / beat.h);
                 }
                 row.exact = false;
-                row.bias = off * motor.push - speed;
-                row.slack = (stiff * motor.give + motor.compliance).max(stiff * RIGID);
+                let slack = (stiff * motor.give + motor.compliance).max(stiff * RIGID);
+                // Le ressort que décrivent ces deux nombres : raideur, puis amortissement.
+                let firm = 1.0 / (beat.h * slack);
+                let spring = motor.push * firm;
+                let damper = (firm - beat.h * spring).max(0.0);
+                // Un ressort lent se calcule là où il est : il rend tout ce qu'il reçoit. Un
+                // ressort trop vif pour les sous-pas se calcule là où il va, et s'amortit.
+                let ahead = ((spring * stiff).sqrt() * beat.h * 2.0 - 1.0).clamp(0.0, 1.0);
+                let drag = (damper + ahead * beat.h * spring).max(firm * 1e-6);
+                row.held = ahead < 1.0;
+                row.bias = (off * spring - speed * firm) / drag;
+                row.slack = 1.0 / (beat.h * drag);
                 row.bounds = [-motor.max_impulse, motor.max_impulse];
             }
             _ => {

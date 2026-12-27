@@ -14,6 +14,8 @@ pub struct ContactInput {
     pub bodies: [u32; 2],
     /// Direction qui écarte le premier corps du second.
     pub normal: Vec3,
+    /// Corps ronds : axe autour duquel ils roulent sans que leur surface bouge (nul : une balle).
+    pub round: [Option<Vec3>; 2],
     /// Frottement.
     pub friction: f32,
     /// Rebond.
@@ -96,6 +98,8 @@ pub(crate) struct Chunk {
     count: u8,
     lanes: u8,
     bouncy: bool,
+    /// Un corps au moins est rond de ce côté.
+    rolls: [bool; 2],
     normal: Lane3,
     /// Déplacement donné par une poussée, par corps, et leur somme le long de la normale.
     yields: [Lane3; 2],
@@ -116,6 +120,9 @@ pub(crate) struct Chunk {
     twist_give: [Lane3; 2],
     twist_mass: Lane,
     twist: Lane,
+    /// Axe des corps ronds, et 1 pour ceux qui ne le sont pas.
+    axles: [Lane3; 2],
+    solid: [Lane; 2],
 }
 
 /// Réglages d'une passe.
@@ -173,6 +180,9 @@ impl Chunk {
             push: mix(soft[0].push, soft[1].push),
             kept: mix(soft[0].kept, soft[1].kept),
             friction: lane(&|c| c.friction),
+            rolls: [0, 1].map(|s| c.iter().any(|c| c.round[s].is_some())),
+            axles: [0, 1].map(|s| Lane3::gather(|i| c[i].round[s].unwrap_or(Vec3::ZERO))),
+            solid: [0, 1].map(|s| lane(&|c| f32::from(u8::from(c.round[s].is_none())))),
             tangents,
             tangent_yields: tangents.map(|t| inv_mass.map(|m| m.mul(t))),
             ..Default::default()
@@ -290,11 +300,16 @@ impl Chunk {
         store(motions, self.bodies[1], v2, w2);
     }
 
-    /// Ouvre ou referme les appuis. `PUSH` : rend l'enfoncement ; sinon, frotte aussi.
+    /// Ouvre ou referme les appuis. `PUSH` : rend l'enfoncement ; sinon, frotte d'abord.
     #[inline]
     pub fn solve<const PUSH: bool>(&mut self, motions: &mut [Motion], pass: &Pass) {
         let [mut v1, mut w1] = velocities(motions, self.bodies[0]);
         let [mut v2, mut w2] = velocities(motions, self.bodies[1]);
+        // Le frottement d'abord : la dernière équation résolue est la mieux tenue, et deux corps ne
+        // doivent pas s'enfoncer. Dans l'autre ordre, un éclat pincé dans un tas sautille sans fin.
+        if !PUSH {
+            self.rub(&mut v1, &mut w1, &mut v2, &mut w2);
+        }
         let n = self.normal;
         // Où en sont les surfaces : chaque point suit exactement la rotation de son corps.
         let (x1, a1, e1) = self.swing(motions, 0);
@@ -323,9 +338,6 @@ impl Chunk {
         }
         v1 = v1.push(self.yields[0], sum);
         v2 = v2.push(self.yields[1], -sum);
-        if !PUSH {
-            self.rub(&mut v1, &mut w1, &mut v2, &mut w2);
-        }
         store(motions, self.bodies[0], v1, w1);
         store(motions, self.bodies[1], v2, w2);
     }
@@ -339,7 +351,12 @@ impl Chunk {
         // Normale ramenée dans le repère de départ du corps, moins la normale.
         let two = Lane::splat(2.0);
         let t = n.cross(q).scale(two);
-        let m = t.scale(w).add(t.cross(q));
+        let mut m = t.scale(w).add(t.cross(q));
+        if self.rolls[side] {
+            // Seul compte ce qui est sur l'axe : le reste de la surface se remplace en roulant.
+            let axle = self.axles[side];
+            m = m.scale(self.solid[side]).push(axle, axle.dot(m));
+        }
         (shift, m.cross(n), m.dot(n))
     }
 

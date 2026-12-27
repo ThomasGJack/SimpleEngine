@@ -39,6 +39,7 @@ use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
 };
+use crate::three::rubble::{RubbleFrame, RubblePool, RubbleRenderer, RubbleRoom, RubbleView};
 use crate::three::grains::{
     GrainFrame, GrainMatter, GrainPool, GrainRenderer, GrainRoom, GrainView,
 };
@@ -260,6 +261,8 @@ pub struct Renderer3d {
     crowd: Option<CrowdRenderer>,
     /// Phase 176 : grains de sable, de neige et de boue près du joueur.
     grains: Option<GrainRenderer>,
+    /// Phase 174 : gravats calculés par la carte graphique.
+    rubble: Option<RubbleRenderer>,
     /// Phase 24 : ray tracing matériel (GPU compatibles seulement).
     rt: Option<RtState>,
     /// Ombres RT dans la dernière image.
@@ -670,6 +673,52 @@ impl Renderer3d {
     #[must_use]
     pub fn grains(&self, key: u64) -> Option<&GrainPool> {
         self.grains.as_ref()?.pool(key)
+    }
+
+    /// Phase 174 : avance d'une image le tas de gravats `key` et le montre jusqu'à
+    /// [`Self::drop_rubble`]. Faux si cette carte graphique ne peut pas le calculer, ou tant que
+    /// ses shaders se préparent : les naissances de `frame` sont alors à redonner.
+    pub fn advance_rubble(
+        &mut self,
+        gpu: &GpuContext,
+        key: u64,
+        room: RubbleRoom,
+        view: &RubbleView,
+        frame: &RubbleFrame<'_>,
+    ) -> bool {
+        let samples = self.prepared_msaa.unwrap_or(1);
+        let rubble = self.rubble.get_or_insert_with(|| {
+            RubbleRenderer::new(
+                &gpu.device,
+                [
+                    &self.scene_layout,
+                    &self.material_layout,
+                    &self.shadow_layout,
+                ],
+                setup::SHADOW_BIAS,
+            )
+        });
+        rubble.ensure_samples(&gpu.device, samples);
+        let wait = self.patient || self.loading_frame;
+        if !wait {
+            let mut jobs = Vec::new();
+            rubble.plan(&mut jobs);
+            self.spare.first(jobs);
+        }
+        rubble.advance(gpu, (key, wait), room, view, frame)
+    }
+
+    /// Oublie le tas de gravats `key`.
+    pub fn drop_rubble(&mut self, key: u64) {
+        if let Some(rubble) = &mut self.rubble {
+            rubble.drop_pool(key);
+        }
+    }
+
+    /// Tas de gravats `key`, pour les essais et les mesures.
+    #[must_use]
+    pub fn rubble(&self, key: u64) -> Option<&RubblePool> {
+        self.rubble.as_ref()?.pool(key)
     }
 
     /// Chemin foule (réglages, statistiques), s'il a été créé.

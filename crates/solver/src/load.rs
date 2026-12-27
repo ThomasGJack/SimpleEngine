@@ -13,6 +13,10 @@ const RATIO: f32 = 8.0;
 /// Corps légers suivis autour des objets lourds d'un groupe.
 const REACH: usize = 48;
 
+/// Appuis chargés d'un groupe, au plus. Un tas de gravats où tout pèse sur tout en a des centaines :
+/// aucun d'eux ne porte seul une charge, et le système d'un coup coûterait plus que tout le reste.
+const MOST: usize = 96;
+
 /// Un appui chargé, et sa place parmi les appuis résolus par quatre.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Load {
@@ -85,6 +89,9 @@ impl Loads {
                 }
                 contact += 1;
             }
+        }
+        if self.list.len() > MOST {
+            self.list.clear();
         }
     }
 

@@ -60,6 +60,7 @@ pub mod lamp_view;
 pub mod light_meter;
 mod liquid_view;
 pub mod loose_view;
+pub mod rubble_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 mod part_labels;

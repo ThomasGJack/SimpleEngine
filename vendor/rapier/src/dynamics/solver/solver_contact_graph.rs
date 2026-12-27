@@ -134,6 +134,13 @@ impl SolverContactGraph {
         }
     }
 
+    /// SimpleEngine: clears every bucket and keeps its memory.
+    #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+    pub(crate) fn empty(&mut self) {
+        self.buckets.resize_with(NUM_BUCKETS + 1, Vec::new);
+        self.buckets.iter_mut().for_each(Vec::clear);
+    }
+
     /// Inserts a solver-active manifold into its color bucket and returns its
     /// [`GraphPos`] back-reference (to be stored on the manifold).
     #[inline]

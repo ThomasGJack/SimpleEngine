@@ -293,6 +293,10 @@ pub enum SolverKind {
 /// Recherches de contacts par seconde du solveur maison : une par tick de 50 ms.
 const DETECTION_RATE: f32 = 20.0;
 
+/// Corps éveillés jusqu'auxquels le solveur maison cherche les contacts à chaque pas, comme
+/// `rapier3d` : objets rapides, chocs et frottements y gagnent, et le temps ne manque pas.
+const CLOSE_LOOK_BODIES: usize = 1_000;
+
 /// Corps éveillés simulés en pleine finesse, par défaut.
 const FULL_DETAIL_BODIES: usize = 10_000;
 
@@ -303,12 +307,16 @@ pub struct PhysicsBudget {
     /// Corps en mouvement simulés en pleine finesse ; au-delà, la physique fait moins de
     /// sous-pas par tick. 0 : toujours la pleine finesse.
     pub full_detail_bodies: u32,
+    /// Solveur de ce monde (phase 174) ; sans ce champ, celui du projet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solver: Option<SolverKind>,
 }
 
 impl Default for PhysicsBudget {
     fn default() -> Self {
         Self {
             full_detail_bodies: FULL_DETAIL_BODIES as u32,
+            solver: None,
         }
     }
 }
@@ -1265,7 +1273,6 @@ impl Physics3d {
         self.prepare(world, &config);
         let active = self.handles.len();
         let count = self.rhythm(dt, active, &config);
-        self.stats.substeps = count;
         self.stats.glided = self.coast(count);
         if self.stats.glided {
             self.newborn = 0;
@@ -1723,12 +1730,17 @@ impl Physics3d {
         let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
         let count = kept.max(steps(needed));
         self.stats.reduced = count < full;
+        self.stats.substeps = count;
         let firmness = config.contact_frequency * (count as f32 / full as f32).min(1.0);
         let iterations = config.solver_iterations.max(1);
         // Le solveur maison garde la même cadence de calcul avec moins de recherches de contacts.
         let own = config.solver == SolverKind::Simple;
         let (count, iterations) = if own {
-            let searches = steps(DETECTION_RATE).max(steps(needed)).min(count);
+            let searches = if busy <= CLOSE_LOOK_BODIES {
+                count
+            } else {
+                steps(DETECTION_RATE).max(steps(needed)).min(count)
+            };
             (searches, (count * iterations).div_ceil(searches))
         } else {
             (count, iterations)
@@ -2387,6 +2399,7 @@ pub fn physics3d_step(world: &mut World) {
     );
     if let Some(budget) = physics.scene_budget(world) {
         config.full_detail_bodies = budget.full_detail_bodies as usize;
+        config.solver = budget.solver.unwrap_or(config.solver);
     }
     physics.step(world, dt, config);
     std::mem::swap(

@@ -26,6 +26,7 @@ pub const SHOWN: &[&str] = &[
     "DetailSettings",
     "GrassField",
     "LiquidTank",
+    "LooseDebris",
     "LooseGround",
     "Maille",
     "ParticleEmitter",

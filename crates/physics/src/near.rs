@@ -64,6 +64,13 @@ impl NearSolid {
         (NearForm::Block(half), at, self.turn)
     }
 
+    /// Faux pour une surface sans épaisseur (terrain, modèle quelconque) : sa boîte ne la
+    /// remplacerait pas.
+    #[must_use]
+    pub fn is_solid(&self) -> bool {
+        self.shape.is_convex()
+    }
+
     /// Rotation (rad/s).
     #[must_use]
     pub fn spin(&self) -> Vec3 {

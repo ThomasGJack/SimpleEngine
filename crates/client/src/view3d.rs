@@ -1482,6 +1482,7 @@ impl Scene3d {
         crate::loose_view::draw(world, gpu, renderer, from, clock, look.capture, instances);
         let now = (self.instant, self.origin);
         crate::soil_bench_view::draw(world, gpu, renderer, now, look.capture, instances);
+        crate::rubble_view::draw(world, gpu, renderer, now, look.capture);
         self.entities
             .resize(self.instances.len(), Entity::PLACEHOLDER);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
@@ -1927,7 +1928,10 @@ pub fn has_3d(world: &mut World) -> bool {
                 se_ecs::query::With<se_ecs::Planting>,
             )>,
             se_ecs::query::With<se_ecs::ParticleEmitter>,
-            se_ecs::query::With<se_ecs::SmokeFire>,
+            se_ecs::query::Or<(
+                se_ecs::query::With<se_ecs::SmokeFire>,
+                se_ecs::query::With<se_ecs::LooseDebris>,
+            )>,
             se_ecs::query::With<se_ecs::Decal3d>,
             se_ecs::query::Or<(
                 se_ecs::query::With<se_destruction::Breakable>,

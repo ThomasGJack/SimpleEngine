@@ -40,6 +40,7 @@ mod floors;
 mod furniture;
 mod gltf_material;
 pub mod grains;
+pub mod rubble;
 mod hlod;
 mod ies;
 mod keyed;

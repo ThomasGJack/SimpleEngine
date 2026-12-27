@@ -77,6 +77,7 @@ mod render_settings;
 mod rope;
 mod scatter;
 mod seasons;
+mod loose_debris;
 mod smoke_fire;
 mod smoke_fire_text;
 mod trial;
@@ -181,6 +182,7 @@ pub use seasons::{
     BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
     Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
+pub use loose_debris::LooseDebris;
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
 };

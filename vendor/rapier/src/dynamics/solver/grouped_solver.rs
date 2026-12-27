@@ -9,7 +9,7 @@ use crate::dynamics::solver::manifold_store::ManifoldStore;
 use crate::dynamics::solver::solver_contact_graph::{ContactRef, SolverContactGraph};
 use crate::dynamics::{
     GenericJoint, ImpulseJoint, IntegrationParameters, IslandManager, JointAxesMask,
-    JointGraphEdge, JointIndex, RigidBody, RigidBodyHandle, RigidBodySet, RigidBodyType,
+    JointGraphEdge, JointIndex, MultibodyJointSet, RigidBody, RigidBodyHandle, RigidBodySet, RigidBodyType,
     RigidBodyVelocity,
 };
 use crate::geometry::{ContactManifold, is_bouncy};
@@ -26,16 +26,23 @@ use se_solver::{
 /// Contacts a group gathers before the next island opens another one.
 const GROUP_CONTACTS: u32 = 192;
 
-/// Largest rotation of one step (rad), as in the original solver.
+/// Largest rotation over [`TURN_SUBSTEPS`] substeps (rad): the original solver allows it per step,
+/// but here a step may be a whole tick, and a rolling ball would be held back.
 const MAX_ROTATION: Real = 0.25 * core::f64::consts::PI;
+const TURN_SUBSTEPS: Real = 4.0;
 
 #[derive(Default)]
 struct Job {
+    /// Substeps of the last step.
+    substeps: usize,
     group: Group,
     bodies: Vec<RigidBodyHandle>,
     contacts: Vec<ContactRef>,
     joints: Vec<JointIndex>,
 }
+
+/// Group number of an island left to the staged solver.
+const REST: u32 = u32::MAX;
 
 /// The joints, reached from several threads at once: each belongs to one group.
 #[derive(Copy, Clone)]
@@ -62,7 +69,6 @@ pub(crate) fn supports_joint(joint: &GenericJoint) -> bool {
 }
 
 /// Working memory of the grouped solver.
-#[derive(Default)]
 pub(crate) struct GroupedSolver {
     jobs: Vec<Job>,
     refs: Vec<ContactRef>,
@@ -75,36 +81,93 @@ pub(crate) struct GroupedSolver {
     contacts_per_island: Vec<u32>,
     group_of: Vec<u32>,
     jointed: Vec<bool>,
+    /// Islands of the staged solver, with their contacts and joints.
+    foreign: Vec<bool>,
+    rest_bodies: usize,
+    rest_contacts: SolverContactGraph,
+    rest_joints: Vec<JointIndex>,
+    used: usize,
+}
+
+impl Default for GroupedSolver {
+    fn default() -> Self {
+        Self {
+            jobs: Vec::new(),
+            refs: Vec::new(),
+            owners: Vec::new(),
+            island_of: Vec::new(),
+            local: Vec::new(),
+            renumbered: Vec::new(),
+            contacts_per_island: Vec::new(),
+            group_of: Vec::new(),
+            jointed: Vec::new(),
+            foreign: Vec::new(),
+            rest_bodies: 0,
+            rest_contacts: SolverContactGraph::new(),
+            rest_joints: Vec::new(),
+            used: 0,
+        }
+    }
 }
 
 impl GroupedSolver {
-    /// Solves the awake bodies; returns whether one of them moves fast enough for the continuous
-    /// collision pass.
+    /// Shares the awake bodies out, reads and solves their groups. Whole islands with something this
+    /// solver does not know (soft bodies, multibodies, cone joints) are left aside, for the staged
+    /// solver: see [`Self::rest`]. The results wait for [`Self::commit`].
     pub(crate) fn solve(
         &mut self,
         params: &IntegrationParameters,
         islands: &IslandManager,
         awake: usize,
-        bodies: &mut RigidBodySet,
+        bodies: &RigidBodySet,
         graph: &SolverContactGraph,
         store: &ManifoldStore,
-        joints: &mut [JointGraphEdge],
+        joints: &[JointGraphEdge],
         active_joints: &[JointIndex],
-    ) -> bool {
+        multibodies: &MultibodyJointSet,
+    ) {
         let awake = islands.island(awake).bodies();
-        let used = self.share_out(awake, bodies, graph, store, joints, active_joints);
+        self.used = self.share_out(
+            awake,
+            bodies,
+            graph,
+            store,
+            joints,
+            active_joints,
+            multibodies,
+        );
+        let local = &self.local;
+        self.jobs[..self.used]
+            .par_iter_mut()
+            .with_max_len(1)
+            .for_each(|job| job.solve(params, bodies, store, joints, local));
+    }
+
+    /// The contacts and joints left to the staged solver, if any body needs it.
+    pub(crate) fn rest(&self) -> Option<(&SolverContactGraph, &[JointIndex])> {
+        (self.rest_bodies > 0).then_some((&self.rest_contacts, &self.rest_joints))
+    }
+
+    /// Writes the results back; returns whether a body moves fast enough for the continuous
+    /// collision pass. Runs after the staged solver, which carries every awake body along.
+    pub(crate) fn commit(
+        &self,
+        params: &IntegrationParameters,
+        bodies: &mut RigidBodySet,
+        store: &ManifoldStore,
+        joints: &mut [JointGraphEdge],
+    ) -> bool {
         let joints = Joints(joints.as_mut_ptr(), joints.len());
         let any_fast = AtomicBool::new(false);
-        let local = &self.local;
         let bodies = AtomicPtr::new(bodies as *mut RigidBodySet);
-        self.jobs[..used]
-            .par_iter_mut()
+        self.jobs[..self.used]
+            .par_iter()
             .with_max_len(1)
             .for_each(|job| {
                 // SAFETY: a body belongs to one group, and a contact to the group of its bodies: each
-                // task reads and writes its own bodies and manifolds only.
+                // task writes its own bodies and manifolds only.
                 let bodies = unsafe { &mut *bodies.load(Ordering::Relaxed) };
-                if job.run(params, bodies, store, joints, local) {
+                if job.commit(params, bodies, store, joints) {
                     any_fast.store(true, Ordering::Relaxed);
                 }
             });
@@ -120,6 +183,7 @@ impl GroupedSolver {
         store: &ManifoldStore,
         joints: &[JointGraphEdge],
         active_joints: &[JointIndex],
+        multibodies: &MultibodyJointSet,
     ) -> usize {
         // Islands, renumbered in the order of the bodies.
         self.island_of.clear();
@@ -180,9 +244,24 @@ impl GroupedSolver {
                 .or_else(|| self.island_of.get(b as usize))
                 .copied()
         };
+        self.foreign.clear();
+        self.foreign.resize(islands as usize, false);
         for index in active_joints {
             if let Some(island) = joint_island(*index) {
                 self.jointed[island as usize] = true;
+                self.foreign[island as usize] |= !supports_joint(&joints[*index].weight.data);
+            }
+        }
+        let chained = multibodies.iter().next().is_some();
+        for (handle, island) in awake.iter().zip(&self.island_of) {
+            self.foreign[*island as usize] |= bodies[*handle].is_soft_frame()
+                || (chained && multibodies.rigid_body_link(*handle).is_some());
+        }
+        for r in graph.generic() {
+            for id in store.get(*r).data.solver_body_ids {
+                if let Some(island) = self.island_of.get(id as usize) {
+                    self.foreign[*island as usize] = true;
+                }
             }
         }
 
@@ -190,7 +269,16 @@ impl GroupedSolver {
         // A jointed one keeps its own, solved another way.
         self.group_of.clear();
         let (mut group, mut held, mut alone) = (0u32, 0u32, false);
-        for (count, jointed) in self.contacts_per_island.iter().zip(&self.jointed) {
+        for (i, (count, jointed)) in self
+            .contacts_per_island
+            .iter()
+            .zip(&self.jointed)
+            .enumerate()
+        {
+            if self.foreign[i] {
+                self.group_of.push(REST);
+                continue;
+            }
             let full = alone || *jointed || held + count > GROUP_CONTACTS;
             alone = *jointed;
             if held > 0 && full {
@@ -210,22 +298,47 @@ impl GroupedSolver {
             job.joints.clear();
         }
         self.local.clear();
+        self.rest_bodies = 0;
         for (handle, island) in awake.iter().zip(&self.island_of) {
-            let job = &mut self.jobs[self.group_of[*island as usize] as usize];
+            let Some(job) = self
+                .jobs
+                .get_mut(self.group_of[*island as usize] as usize)
+            else {
+                self.rest_bodies += 1;
+                self.local.push(0);
+                continue;
+            };
             job.bodies.push(*handle);
             // Number 0 is the world.
             self.local.push(job.bodies.len() as u32);
         }
         for (r, owner) in self.refs.iter().zip(&self.owners) {
-            self.jobs[self.group_of[*owner as usize] as usize]
-                .contacts
-                .push(*r);
+            if let Some(job) = (self.jobs).get_mut(self.group_of[*owner as usize] as usize) {
+                job.contacts.push(*r);
+            }
         }
+        self.rest_joints.clear();
         for index in active_joints {
-            if let Some(island) = joint_island(*index) {
-                self.jobs[self.group_of[island as usize] as usize]
-                    .joints
-                    .push(*index);
+            let Some(island) = joint_island(*index) else {
+                continue;
+            };
+            match (self.jobs).get_mut(self.group_of[island as usize] as usize) {
+                Some(job) => job.joints.push(*index),
+                None => self.rest_joints.push(*index),
+            }
+        }
+        if self.rest_bodies > 0 {
+            self.rest_contacts.empty();
+            let mut owners = self.owners.iter();
+            for (color, bucket) in graph.buckets() {
+                for (r, owner) in bucket.iter().zip(&mut owners) {
+                    if self.foreign[*owner as usize] {
+                        self.rest_contacts.insert(color, *r);
+                    }
+                }
+            }
+            for r in graph.generic() {
+                self.rest_contacts.insert_generic(*r);
             }
         }
         used
@@ -249,18 +362,36 @@ impl<I: IndexedParallelIterator<Item = [u32; 512]>> CollectFlat for I {
 }
 
 impl Job {
-    /// Reads, solves and writes back one group.
-    fn run(
+    /// Extra substeps asked by the bodies without joints. Those of jointed bodies make up for the
+    /// joints of the original solver; here joints are exact.
+    fn extra(&self, bodies: &RigidBodySet, joints: &[JointGraphEdge]) -> usize {
+        let asked = |h: &RigidBodyHandle| bodies[*h].additional_solver_iterations();
+        if self.bodies.iter().all(|h| asked(h) == 0) {
+            return 0;
+        }
+        let mut held: Vec<RigidBodyHandle> = Vec::with_capacity(2 * self.joints.len());
+        for index in &self.joints {
+            let joint = &joints[*index].weight;
+            held.extend([joint.body1, joint.body2]);
+        }
+        held.sort_unstable_by_key(|h| h.into_raw_parts());
+        let free = |h: &&RigidBodyHandle| {
+            held.binary_search_by_key(&h.into_raw_parts(), |h| h.into_raw_parts()).is_err()
+        };
+        self.bodies.iter().filter(free).map(asked).max().unwrap_or(0)
+    }
+
+    /// Reads and solves one group.
+    fn solve(
         &mut self,
         params: &IntegrationParameters,
-        bodies: &mut RigidBodySet,
+        bodies: &RigidBodySet,
         store: &ManifoldStore,
-        joints: Joints,
+        joints: &[JointGraphEdge],
         local: &[u32],
-    ) -> bool {
-        // The extra iterations bodies ask for make up for the joints of the original solver; here
-        // joints are exact.
-        let substeps = params.num_solver_iterations.max(1);
+    ) {
+        self.substeps = params.num_solver_iterations.max(1) + self.extra(bodies, joints);
+        let substeps = self.substeps;
         let h = params.dt / substeps as Real;
         self.group.clear();
         let jointed = !self.joints.is_empty();
@@ -276,8 +407,7 @@ impl Job {
             self.group.bodies.push(body);
         }
         for index in &self.joints {
-            // SAFETY: the joint belongs to this group alone.
-            let joint = unsafe { joints.get(*index) };
+            let joint = &joints[*index].weight;
             (self.group.joints).push(read_joint(joint, bodies, local, origin, h));
         }
         for (i, r) in self.contacts.iter().enumerate() {
@@ -305,17 +435,28 @@ impl Job {
             ],
             max_push: params.max_corrective_velocity() as f32,
             max_linear: params.max_linear_velocity().min(1.0e18) as f32,
-            max_angular: (MAX_ROTATION * params.inv_dt()) as f32,
+            max_angular: (MAX_ROTATION / (TURN_SUBSTEPS * h)) as f32,
         });
 
+    }
+
+    /// Writes one group back.
+    fn commit(
+        &self,
+        params: &IntegrationParameters,
+        bodies: &mut RigidBodySet,
+        store: &ManifoldStore,
+        joints: Joints,
+    ) -> bool {
         for (r, out) in self.contacts.iter().zip(self.group.contacts_out()) {
             // SAFETY: the contact belongs to this group alone.
             write_contact(unsafe { store.get_mut(*r) }, &out);
         }
-        if jointed {
+        if !self.joints.is_empty() {
+            let asked = params.num_solver_iterations.max(1);
             for (index, out) in self.joints.iter().zip(self.group.joints_out()) {
                 // SAFETY: the joint belongs to this group alone.
-                write_joint(unsafe { joints.get(*index) }, &out, bodies, substeps);
+                write_joint(unsafe { joints.get(*index) }, &out, bodies, (self.substeps, asked));
             }
         }
         let mut any_fast = false;
@@ -394,14 +535,14 @@ fn read_joint(
     input
 }
 
-fn write_joint(joint: &mut ImpulseJoint, out: &JointOutput, bodies: &RigidBodySet, substeps: usize) {
+fn write_joint(joint: &mut ImpulseJoint, out: &JointOutput, bodies: &RigidBodySet, (substeps, asked): (usize, usize)) {
     // Callers read an impulse as the share of one of the iterations the bodies asked for.
     let extra = [joint.body1, joint.body2]
         .map(|h| bodies[h].additional_solver_iterations())
         .into_iter()
         .max()
         .unwrap_or(0);
-    let share = substeps as Real / (substeps + extra) as Real;
+    let share = substeps as Real / (asked + extra) as Real;
     for i in 0..SPATIAL_DIM {
         joint.impulses[i] = canonicalize_zero(-out.locks[i] * share);
         joint.data.limits[i].impulse = canonicalize_zero(-out.limits[i] * share);
@@ -517,6 +658,17 @@ fn read_contact(
     let at = |s: usize, anchor: Vector| poses[s].map_or(anchor, |p| p * anchor);
     let arm = |s: usize, dp: Vector| if ids[s] == 0 { dp - origin } else { dp };
 
+    // A round side rolls without its surface coming closer or going away. The flat ends of a
+    // cylinder do tilt with it.
+    let round = [0, 1].map(|s| {
+        if ids[s] == 0 {
+            return None;
+        }
+        let rb = &bodies[handles[ids[s] as usize - 1]];
+        let axis = rb.pos.position.rotation * rb.mprops.round?;
+        (axis.dot(data.normal).abs() < 0.5).then(|| single(axis))
+    });
+
     let count = data.num_active_contacts().min(MAX_MANIFOLD_POINTS).min(POINTS);
     let share = 1.0 / count.max(1) as Real;
     let normal = -data.normal;
@@ -537,6 +689,7 @@ fn read_contact(
     ContactInput {
         bodies: ids,
         normal: single(normal),
+        round,
         friction: data.friction as f32,
         restitution: data.restitution as f32,
         count: count as u8,
