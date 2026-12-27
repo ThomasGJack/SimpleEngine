@@ -131,6 +131,8 @@ pub fn check_engine_sound(design: &EngineSound, rpm: f32, load: f32) -> EngineSo
             odd += p;
         }
     }
+    // Avec huit cylindres, le multiple voisin n'est qu'à un huitième de là.
+    let near = (0.15 * firing).min(0.45 * cycle);
     let total: f32 = power.iter().sum();
     let weighted: f32 = power
         .iter()
@@ -142,7 +144,7 @@ pub fn check_engine_sound(design: &EngineSound, rpm: f32, load: f32) -> EngineSo
         rpm,
         load,
         firing_hz: firing,
-        found: spectrum_peak(&samples, RATE, firing * 0.85, firing * 1.15),
+        found: spectrum_peak(&samples, RATE, firing - near, firing + near),
         unevenness_db: db(odd) - db(even),
         level_db: db(level),
         brightness_hz: weighted / total.max(1e-20),
@@ -700,6 +702,70 @@ mod tests {
             level(&open),
             level(&base)
         );
+    }
+
+    #[test]
+    fn no_engine_ever_blows_up() {
+        // Les gaz se calculent en boucle fermée : une onde qui grandit à chaque tour finirait en
+        // bruit assourdissant.
+        let narrow = Exhaust {
+            header_mm: 12.0,
+            header_length: 2.0,
+            pipe_mm: 12.0,
+            outlet_mm: 12.0,
+            ..EngineSound::default().exhaust_parts()
+        };
+        let wide = Exhaust {
+            header_mm: 150.0,
+            header_length: 0.08,
+            pipe_mm: 250.0,
+            outlet_mm: 250.0,
+            muffler_l: 0.0,
+            ..narrow
+        };
+        for (cylinders, displacement, redline_rpm) in [
+            (1, 0.05, 22_000.0),
+            (1, 60.0, 22_000.0),
+            (4, 0.05, 1000.0),
+            (8, 60.0, 9000.0),
+            (12, 1.0, 22_000.0),
+            (16, 60.0, 22_000.0),
+        ] {
+            for exhaust in [None, Some(narrow), Some(wide)] {
+                for (turbo, diesel) in [(0.0, 0.0), (1.0, 1.0)] {
+                    let design = EngineSound {
+                        cylinders,
+                        displacement,
+                        redline_rpm,
+                        turbo,
+                        diesel,
+                        exhaust,
+                        crackle: 1.0,
+                        roughness: 1.0,
+                        wear: 1.0,
+                        ..EngineSound::default()
+                    }
+                    .safe();
+                    let mut synth = Synth::new(&design);
+                    for rate in [48_000.0, 24_000.0] {
+                        synth.set_rate(rate);
+                        for (share, load) in [(0.0, 0.0), (0.5, 1.0), (1.05, 1.0), (0.9, 0.0)] {
+                            synth.set(MotorState {
+                                rpm: design.redline_rpm * share,
+                                load,
+                                ..MotorState::default()
+                            });
+                            let mut out = vec![0.0; 9600];
+                            synth.render(&mut out);
+                            let peak = out.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+                            let whole = out.iter().all(|v| v.is_finite());
+                            let steady = synth.calm();
+                            assert!(whole && steady && peak < 1.3, "{design:?} {share} {load}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
