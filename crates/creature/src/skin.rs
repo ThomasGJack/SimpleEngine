@@ -310,11 +310,11 @@ fn coat(plan: &CreaturePlan) -> Option<Vec<u8>> {
     Some(png.into_inner())
 }
 
-/// Modèle de la créature debout, les pieds à la hauteur 0, tourné vers −Z.
+/// Modèle de la créature debout, tourné vers −Z. Son origine est le centre du tronc, comme la place
+/// d'une créature dans le jeu.
 #[must_use]
 pub fn model(plan: &CreaturePlan) -> Model {
     let lumps = flesh(plan);
-    let lift = Vec3::Y * plan.stand_height();
     let thin = plan.legs.iter().map(|l| l.radius).fold(f32::MAX, f32::min);
     let mut skin = carve(&lumps, thin);
     let length = plan.body.z.max(0.1);
@@ -352,7 +352,6 @@ pub fn model(plan: &CreaturePlan) -> Model {
     }
     let names = bone_names(plan);
     let joints = bones(plan);
-    let place = |p: Vec3| (p + lift).to_array();
     let mut model = Model {
         name: plan.name.clone(),
         ..Model::default()
@@ -364,16 +363,13 @@ pub fn model(plan: &CreaturePlan) -> Model {
             .map(|(name, (at, parent))| Bone {
                 name,
                 parent: *parent,
-                head: place(*at),
-                tail: place(*at),
+                head: at.to_array(),
+                tail: at.to_array(),
             })
             .collect(),
         ..Skeleton::default()
     };
-    for (mut mesh, blend, material) in parts {
-        for p in &mut mesh.positions {
-            *p = place(Vec3::from(*p));
-        }
+    for (mesh, blend, material) in parts {
         skeleton.blends.push(blend);
         model.parts.push(Part {
             name: material.name.clone(),
@@ -434,7 +430,7 @@ mod tests {
             );
             assert!(edges.values().all(|n| n % 2 == 0), "{text} : peau trouée");
             // Le bout des pattes est au sol.
-            let low = model.bounds().unwrap().0[1];
+            let low = model.bounds().unwrap().0[1] + plan.stand_height();
             assert!(low.abs() < 0.12 * plan.leg_length(), "{text} : {low} m");
         }
     }

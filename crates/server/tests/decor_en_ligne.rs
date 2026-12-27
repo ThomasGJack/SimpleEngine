@@ -613,6 +613,53 @@ fn feet_and_falling_bodies_find_the_real_floor_online() {
     assert!(found, "{:?}", floor(&mut online));
 }
 
+/// Une créature marche au serveur ; le joueur la voit avancer et bouger ses pattes, sans rien
+/// calculer.
+#[test]
+fn a_creature_walks_in_front_of_a_player_online() {
+    let plan = se_creature::describe("un crabe").unwrap().plan;
+    let height = plan.stand_height();
+    let mut online = Online::start(
+        "creature",
+        &[
+            json!({"components": {
+                "Name": "sol",
+                "Transform3d": {"translation": [0.0, -0.5, 0.0], "scale": [60.0, 1.0, 60.0]},
+                "Collider3d": {"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}},
+            }}),
+            json!({"components": {
+                "Transform3d": {"translation": [2.0, height, -2.0]},
+                "Model3d": {"model": "models/caisse.glb"},
+                "CreatureBody": {"plan": plan},
+                "CreatureWalk": {"goal": [2.0, 0.0, -20.0]},
+            }}),
+        ],
+    );
+    let seen = |o: &mut Online| {
+        let world = &mut o.player.engine.world;
+        let mut query = world.query::<(&se_ecs::CreaturePose, &Transform3d)>();
+        query
+            .iter(world)
+            .next()
+            .map(|(p, t)| (p.tick, p.turns(), t.translation))
+    };
+    assert!(online.until(20, |o| seen(o).is_some()), "jamais vue");
+    let (tick, turns, start) = seen(&mut online).unwrap();
+    assert_eq!(turns.len(), 16, "deux os par patte");
+    let walked = online.until(20, |o| {
+        seen(o).is_some_and(|(_, _, at)| start.z - at.z > 0.5)
+    });
+    let (later, moved, at) = seen(&mut online).unwrap();
+    assert!(walked, "partie de {start}, arrivée en {at}");
+    assert!(later > tick);
+    let widest = turns
+        .iter()
+        .zip(&moved)
+        .map(|(a, b)| a.angle_between(*b))
+        .fold(0.0, f32::max);
+    assert!(widest > 0.02, "ses pattes ne bougent pas : {widest}");
+}
+
 /// Un éclair ne dure que 0,4 s et tombe souvent à des kilomètres : chacun le voit pendant qu'il
 /// brille.
 #[test]
