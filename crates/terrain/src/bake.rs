@@ -247,6 +247,11 @@ pub fn bake(
     }
     for (k, cave) in terrain.caves.iter().enumerate() {
         let mut tube = cave.tube_mesh(18);
+        // On la voit de dedans : ses faces aussi regardent vers l'intérieur, sinon la lumière
+        // tracée la prend pour du plein.
+        for t in tube.indices.as_chunks_mut::<3>().0 {
+            t.swap(1, 2);
+        }
         if terrain.rock_paint().is_some() {
             // Dans une paroi, le bord du tube dépasserait comme un tuyau : on le coupe au ras.
             let out: Vec<bool> = (tube.positions.iter())

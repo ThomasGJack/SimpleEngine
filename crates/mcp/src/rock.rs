@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use glam::Vec2;
-use se_terrain::rock::blocks::{Quarry, stone};
+use se_terrain::rock::blocks::Quarry;
 use se_terrain::rock::land::Landscape;
 use se_terrain::rock::surveys::{REAL_BASINS, SURVEYS, basins, measure};
 use se_terrain::{
@@ -277,19 +277,8 @@ impl ToolContext<'_> {
         let path = self.assets_root.join(&rel);
         let terrain = self.load_terrain(&rel, &path)?;
         let mut value = measures(&terrain)?;
-        // Un bloc est posé si un de ses coins touche le sol, ou s'il s'appuie sur un voisin.
+        // La physique reprend chaque bloc : celui qui flottait tombe, celui qui tremblait bouge.
         let mut floating = 0;
-        for (k, b) in terrain.rocks.iter().enumerate() {
-            let gap = (stone(b.rock, b.shape).points().iter())
-                .map(|p| b.at + b.turn * (*p * b.size))
-                .map(|p| p.y - terrain.height_at(p.x, p.z))
-                .fold(f32::MAX, f32::min);
-            let leans = || {
-                (terrain.rocks.iter().enumerate())
-                    .any(|(n, o)| n != k && o.at.distance(b.at) < (o.size + b.size) * 0.5)
-            };
-            floating += usize::from(gap > 0.05 && !leans());
-        }
         let seconds = (args.get("seconds").and_then(Value::as_f64)).unwrap_or(5.0) as f32;
         let mut moved = 0;
         let mut farthest = 0.0f32;
@@ -299,7 +288,9 @@ impl ToolContext<'_> {
             let mut quarry = Quarry::new(&terrain_colliders(&bare), &terrain.rocks)?;
             quarry.run(seconds.clamp(0.5, 60.0));
             for (k, b) in terrain.rocks.iter().enumerate() {
-                let far = (quarry.read(k)).map_or(f32::INFINITY, |(at, ..)| at.distance(b.at));
+                let now = quarry.read(k).map(|(at, ..)| at);
+                let far = now.map_or(f32::INFINITY, |at| at.distance(b.at));
+                floating += usize::from(now.is_none_or(|at| b.at.y - at.y > 0.05));
                 moved += usize::from(far > 0.02);
                 farthest = farthest.max(far);
             }
