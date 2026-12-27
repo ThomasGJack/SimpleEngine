@@ -52,15 +52,27 @@ impl Found {
     #[must_use]
     pub fn covers(&self, p: DVec2) -> bool {
         let d = p - self.at;
-        self.sides.iter().all(|s| d.dot(*s).abs() < 1.04 * s.length_squared())
+        self.sides
+            .iter()
+            .all(|s| d.dot(*s).abs() < 1.04 * s.length_squared())
     }
 }
 
 /// Pose la séance sur la table : plan `z = 0`, Z vers le haut, origine sous l'objet visé.
 /// Rend l'écart des points au plan, en part de la distance de prise de vue.
 pub fn settle(layout: &mut Layout) -> Result<f64, PhotoError> {
-    let eyes: Vec<DVec3> = layout.cameras.iter().flatten().map(|c| c.center()).collect();
-    let axes: Vec<DVec3> = layout.cameras.iter().flatten().map(|c| c.rot.row(2)).collect();
+    let eyes: Vec<DVec3> = layout
+        .cameras
+        .iter()
+        .flatten()
+        .map(|c| c.center())
+        .collect();
+    let axes: Vec<DVec3> = layout
+        .cameras
+        .iter()
+        .flatten()
+        .map(|c| c.rot.row(2))
+        .collect();
     // Point que les appareils visent.
     let (mut m, mut v) = (DMat3::ZERO, DVec3::ZERO);
     for (o, d) in eyes.iter().zip(&axes) {
@@ -73,10 +85,16 @@ pub fn settle(layout: &mut Layout) -> Result<f64, PhotoError> {
     far.sort_by(f64::total_cmp);
     let far = far[far.len() / 2];
     if !(far.is_finite() && far > 0.0) {
-        return Err(PhotoError::Photo("les photos ne visent pas un même objet".into()));
+        return Err(PhotoError::Photo(
+            "les photos ne visent pas un même objet".into(),
+        ));
     }
-    let near: Vec<DVec3> =
-        layout.points.iter().map(|p| p.at).filter(|p| p.distance(aim) < 2.5 * far).collect();
+    let near: Vec<DVec3> = layout
+        .points
+        .iter()
+        .map(|p| p.at)
+        .filter(|p| p.distance(aim) < 2.5 * far)
+        .collect();
     let band = 0.004 * far;
     let mut dice = Dice::new(11);
     let mut best = (0f64, DVec3::Z, 0f64);
@@ -85,7 +103,9 @@ pub fn settle(layout: &mut Layout) -> Result<f64, PhotoError> {
             break;
         }
         let [a, b, c] = dice.pick::<3>(near.len()).map(|i| near[i]);
-        let Some(mut n) = (b - a).cross(c - a).try_normalize() else { continue };
+        let Some(mut n) = (b - a).cross(c - a).try_normalize() else {
+            continue;
+        };
         let above = eyes.iter().filter(|e| (**e - a).dot(n) > 0.0).count();
         if above * 2 < eyes.len() {
             n = -n;
@@ -117,8 +137,11 @@ pub fn settle(layout: &mut Layout) -> Result<f64, PhotoError> {
     }
     let (mut n, mut d) = (best.1, best.2);
     for _ in 0..5 {
-        let on: Vec<DVec3> =
-            near.iter().filter(|p| (p.dot(n) - d).abs() < band).copied().collect();
+        let on: Vec<DVec3> = near
+            .iter()
+            .filter(|p| (p.dot(n) - d).abs() < band)
+            .copied()
+            .collect();
         let mid = on.iter().sum::<DVec3>() / on.len().max(1) as f64;
         let mut c = nalgebra::Matrix3::<f64>::zeros();
         for p in &on {
@@ -127,7 +150,11 @@ pub fn settle(layout: &mut Layout) -> Result<f64, PhotoError> {
         }
         let e = c.symmetric_eigen();
         let k = e.eigenvalues.imin();
-        let m = DVec3::new(e.eigenvectors[(0, k)], e.eigenvectors[(1, k)], e.eigenvectors[(2, k)]);
+        let m = DVec3::new(
+            e.eigenvectors[(0, k)],
+            e.eigenvectors[(1, k)],
+            e.eigenvectors[(2, k)],
+        );
         n = if m.dot(n) < 0.0 { -m } else { m };
         d = mid.dot(n);
     }
@@ -156,7 +183,9 @@ pub fn from_above(pictures: &[Picture], layout: &Layout, half: f64, side: usize)
             let at = DVec3::new(p(i % side), p(i / side), 0.0);
             let mut seen: [Vec<f32>; 3] = [const { Vec::new() }; 3];
             for (c, photo) in layout.cameras.iter().zip(pictures) {
-                let Some(q) = c.and_then(|c| c.project(at)) else { continue };
+                let Some(q) = c.and_then(|c| c.project(at)) else {
+                    continue;
+                };
                 let [w, h] = photo.size.map(f64::from);
                 if q.x > 1.0 && q.y > 1.0 && q.x < w - 1.0 && q.y < h - 1.0 {
                     let v = photo.sample(q.x as f32, q.y as f32);
@@ -221,7 +250,9 @@ fn rectangle(points: &[DVec2]) -> Option<([DVec2; 2], DVec2)> {
     let hull = convex_hull(points);
     let mut best: Option<(f64, [DVec2; 2], DVec2)> = None;
     for i in 0..hull.len() {
-        let Some(x) = (hull[(i + 1) % hull.len()] - hull[i]).try_normalize() else { continue };
+        let Some(x) = (hull[(i + 1) % hull.len()] - hull[i]).try_normalize() else {
+            continue;
+        };
         let y = x.perp();
         let (mut lo, mut hi) = (DVec2::MAX, DVec2::MIN);
         for p in &hull {
@@ -254,18 +285,25 @@ pub fn measure(pictures: &[Picture], layout: &Layout, what: Yardstick) -> Option
     let low = levels[levels.len() / 50];
     let high = levels[levels.len() - 1 - levels.len() / 500];
     let mut best: Option<(f64, Found)> = None;
-    let mut cuts: Vec<f32> = (1..16).map(|i| low + (high - low) * i as f32 / 16.0).collect();
+    let mut cuts: Vec<f32> = (1..16)
+        .map(|i| low + (high - low) * i as f32 / 16.0)
+        .collect();
     let mut k = 0;
     while k < cuts.len() {
         // Dernier tour : le seuil à mi-chemin entre le repère et ce qui l'entoure.
         let last = k == 15;
         for light in [true, false] {
-            let on: Vec<bool> = gray.iter().map(|v| *v >= 0.0 && (*v > cuts[k]) == light).collect();
+            let on: Vec<bool> = gray
+                .iter()
+                .map(|v| *v >= 0.0 && (*v > cuts[k]) == light)
+                .collect();
             for blob in blobs(&on, side) {
                 if blob.len() < 300 || blob.len() > side * side / 3 {
                     continue;
                 }
-                let Some((gap, found)) = judge(&blob, side, texel, half, what) else { continue };
+                let Some((gap, found)) = judge(&blob, side, texel, half, what) else {
+                    continue;
+                };
                 let same = best.as_ref().is_some_and(|b| b.1.covers(found.at));
                 if gap < 0.25 && best.as_ref().is_none_or(|b| gap < b.0 || (last && same)) {
                     if !last {
@@ -279,7 +317,11 @@ pub fn measure(pictures: &[Picture], layout: &Layout, what: Yardstick) -> Option
         k += 1;
     }
     let found = best?.1;
-    Some(if what == Yardstick::Sheet { edges(&gray, side, texel, half, found) } else { found })
+    Some(if what == Yardstick::Sheet {
+        edges(&gray, side, texel, half, found)
+    } else {
+        found
+    })
 }
 
 /// Bord d'une feuille : décalage depuis le bord supposé (texels), et part du côté qui s'y accorde.
@@ -307,10 +349,10 @@ fn edge(gray: &[f32], side: usize, mid: DVec2, along: DVec2, out: DVec2) -> Opti
         let mut o = -reach;
         while o < reach {
             // La feuille est plus claire que ce qui la borde, même là où une ombre la couvre.
-            if let (Some(a), Some(b)) = (look(p + n * (o - 1.5)), look(p + n * (o + 1.5))) {
-                if a - b > best.0 {
-                    best = (a - b, o);
-                }
+            if let (Some(a), Some(b)) = (look(p + n * (o - 1.5)), look(p + n * (o + 1.5)))
+                && a - b > best.0
+            {
+                best = (a - b, o);
             }
             o += 0.25;
         }
@@ -319,7 +361,11 @@ fn edge(gray: &[f32], side: usize, mid: DVec2, along: DVec2, out: DVec2) -> Opti
         }
     }
     let near = |a: f64, b: f64| {
-        steps.iter().filter(|q| (a + b * q.x - q.y).abs() < 1.2).copied().collect::<Vec<DVec2>>()
+        steps
+            .iter()
+            .filter(|q| (a + b * q.x - q.y).abs() < 1.2)
+            .copied()
+            .collect::<Vec<DVec2>>()
     };
     let mut best: Vec<DVec2> = Vec::new();
     for (i, p) in steps.iter().enumerate() {
@@ -354,8 +400,15 @@ fn edges(gray: &[f32], side: usize, texel: f64, half: f64, mut found: Found) -> 
     let mid = (found.at + DVec2::splat(half)) / texel;
     let sides = found.sides.map(|s| s / texel);
     let pair = |along: DVec2, out: DVec2| {
-        let (a, b) = (edge(gray, side, mid, along, out)?, edge(gray, side, mid, along, -out)?);
-        Some((2.0 * out.length() + a.0 + b.0, (a.0 - b.0) * 0.5, a.1.min(b.1)))
+        let (a, b) = (
+            edge(gray, side, mid, along, out)?,
+            edge(gray, side, mid, along, -out)?,
+        );
+        Some((
+            2.0 * out.length() + a.0 + b.0,
+            (a.0 - b.0) * 0.5,
+            a.1.min(b.1),
+        ))
     };
     let all = [pair(sides[1], sides[0]), pair(sides[0], sides[1])];
     let long = usize::from(sides[1].length() > sides[0].length());
@@ -402,7 +455,11 @@ fn halfway(gray: &[f32], side: usize, on: &[bool], blob: &[u32]) -> f32 {
     }
     let mid = |v: &mut Vec<f32>| {
         let k = v.len() / 2;
-        if v.is_empty() { 0.0 } else { *v.select_nth_unstable_by(k, f32::total_cmp).1 }
+        if v.is_empty() {
+            0.0
+        } else {
+            *v.select_nth_unstable_by(k, f32::total_cmp).1
+        }
     };
     (mid(&mut inner) + mid(&mut outer)) * 0.5
 }
@@ -427,7 +484,9 @@ fn judge(
     let (long, short) = (a.max(b), a.min(b));
     let hull = convex_hull(&points);
     let area = 0.5
-        * (0..hull.len()).map(|i| hull[i].perp_dot(hull[(i + 1) % hull.len()])).sum::<f64>();
+        * (0..hull.len())
+            .map(|i| hull[i].perp_dot(hull[(i + 1) % hull.len()]))
+            .sum::<f64>();
     let full = blob.len() as f64 / area;
     // Le contour passe par le bord extérieur des texels : sans trou, les compter est plus juste.
     let true_area = if full > 0.95 { blob.len() as f64 } else { area };

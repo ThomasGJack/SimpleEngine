@@ -3449,3 +3449,26 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Une photo devient un objet (phase 216) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Modèles d'IA | [TripoSR](https://huggingface.co/stabilityai/TripoSR) (forme, MIT, 1,7 Go), [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (détourage, MIT, 178 Mo), [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (matière et genre, Apache 2.0, 372 Mo, partie image seulement) | Licences du code **et** des poids lues : ni redevance, ni plafond de revenu, ni inscription. Écartés pour leur licence : SF3D, Hunyuan3D, RMBG-1.4, SAM 3D |
+| Livraison | Téléchargement facultatif depuis le site d'origine, version et empreinte SHA-256 fixées, reprise après coupure | Rien d'ajouté à l'installeur, et SimpleGames ne redistribue pas ces poids |
+| Réseaux | Réécrits en Rust, une seule fois, sur une interface `Compute` : processeur ou `wgpu` | Aucun Python. Comparés aux originaux, même résultat aux arrondis près. Sans vraie carte graphique, le processeur prend le relais |
+| Lecture des poids | Notre lecteur du format `pickle` ne connaît que des tableaux de nombres et n'exécute rien | Un fichier `pickle` peut contenir un programme |
+| Une photo ou plusieurs | Moins de 8 photos : forme devinée sur la première. De 8 à 40 : forme mesurée | En dessous de 8, les photos se recoupent trop peu |
+| Mesure | Points communs, ajustement de l'ensemble, enveloppe des silhouettes, puis profondeurs par ressemblance (PatchMatch) réunies dans une grille | Méthodes publiées, calculables sur toute machine. Une grande IA de plus n'est pas nécessaire |
+| Échelle | Mesure dite en une phrase, sinon feuille A4, sinon taille courante d'un tel objet, avec un avertissement. Pièce de monnaie : seulement avec plusieurs photos | Sur une seule photo, une pièce est trop petite pour être lue juste |
+| Feuille A4 | Lue par la droite que suit chacun de ses bords, pas par sa surface | Une ombre ou un coin caché par l'objet faussaient l'échelle de 4,5 % ; il reste 0,03 % sur le même essai |
+| Matière | Proposée avec ses concurrentes, corrigée par `material` | Une photo ne dit pas tout : cuir et tissu enduit se ressemblent |
+| Poids | Volume de matière × masse volumique. Les objets creux (boîte, bouteille) comptent une paroi | Un carton plein pèserait vingt fois trop |
+| Détourage à la main | `<photo>.masque.png` à côté de la photo | Le seul moyen simple de corriger, et il permet d'essayer la chaîne sans aucun modèle |
+| Pose | Fichiers, prefab et entité dans une seule commande | Une annulation retire tout |
+| Vidéo et HEIC | Pas lus ; le message dit quoi faire (exporter vingt images, réglage de l'iPhone) | Les décodeurs demandent du C ou des brevets |
+| Portes et tiroirs | Restent soudés, et c'est dit | Une photo d'un meuble fermé ne montre pas ce qu'il y a derrière |
+
+Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
+
+**Limites.** BiRefNet a été entraîné sur DIS5K, un jeu d'images réservé à la recherche ; ses auteurs publient les poids sous MIT, et SimpleEngine ne les redistribue pas. Un dessous ou un creux que rien ne montre est deviné : le volume peut alors être très faux. Une table sans motif empêche de relier les photos ; le message le dit.

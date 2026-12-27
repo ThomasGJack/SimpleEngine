@@ -21,9 +21,22 @@ fn main() -> anyhow::Result<()> {
         println!(
             "{} : {} ; {} ; {:?}",
             dir.rsplit('/').next().unwrap_or_default(),
-            seen.matters.iter().take(3).map(|(m, p)| format!("{} {:.0} %", m.name, p * 100.0)).collect::<Vec<_>>().join(", "),
-            seen.kinds.iter().take(3).map(|(m, p)| format!("{} {:.0} %", m.id, p * 100.0)).collect::<Vec<_>>().join(", "),
-            seen.warnings.iter().map(|w| w.split(' ').take(4).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>(),
+            seen.matters
+                .iter()
+                .take(3)
+                .map(|(m, p)| format!("{} {:.0} %", m.name, p * 100.0))
+                .collect::<Vec<_>>()
+                .join(", "),
+            seen.kinds
+                .iter()
+                .take(3)
+                .map(|(m, p)| format!("{} {:.0} %", m.id, p * 100.0))
+                .collect::<Vec<_>>()
+                .join(", "),
+            seen.warnings
+                .iter()
+                .map(|w| w.split(' ').take(4).collect::<Vec<_>>().join(" "))
+                .collect::<Vec<_>>(),
         );
     }
     Ok(())

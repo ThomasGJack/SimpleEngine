@@ -48,7 +48,9 @@ pub struct PhotoModels(pub Store);
 
 impl Default for PhotoModels {
     fn default() -> Self {
-        Self(Store::new(se_platform::paths::user_data_dir("modeles-photo")))
+        Self(Store::new(se_platform::paths::user_data_dir(
+            "modeles-photo",
+        )))
     }
 }
 
@@ -67,7 +69,11 @@ enum Work {
     Idle,
     Running,
     Ready(Box<Ready>),
-    Placed { report: Value, id: u64, look: [Vec3; 2] },
+    Placed {
+        report: Value,
+        id: u64,
+        look: [Vec3; 2],
+    },
     Fetched(String),
     Failed(String),
 }
@@ -142,8 +148,14 @@ impl PhotoJobs {
     pub fn state(&self) -> PhotoState {
         self.with(|j| match &j.work {
             Work::Idle => PhotoState::Idle,
-            Work::Running => PhotoState::Running { step: j.step.clone(), part: j.part },
-            Work::Ready(_) => PhotoState::Running { step: "pose dans la scène".into(), part: 1.0 },
+            Work::Running => PhotoState::Running {
+                step: j.step.clone(),
+                part: j.part,
+            },
+            Work::Ready(_) => PhotoState::Running {
+                step: "pose dans la scène".into(),
+                part: 1.0,
+            },
             Work::Placed { report, id, .. } => PhotoState::Done {
                 seq: j.seq,
                 summary: report["summary"].as_str().unwrap_or_default().to_owned(),
@@ -156,7 +168,10 @@ impl PhotoJobs {
                 notes: Vec::new(),
                 id: None,
             },
-            Work::Failed(error) => PhotoState::Failed { seq: j.seq, error: error.clone() },
+            Work::Failed(error) => PhotoState::Failed {
+                seq: j.seq,
+                error: error.clone(),
+            },
         })
     }
 
@@ -190,17 +205,19 @@ impl PhotoJobs {
             Ok(())
         })?;
         let jobs = self.clone();
-        let spawned = std::thread::Builder::new().name("se-photo".to_owned()).spawn(move || {
-            let mut tick = |step: &str, part: f32| {
-                jobs.with(|j| {
-                    step.clone_into(&mut j.step);
-                    j.part = part;
-                    !j.stop
-                })
-            };
-            let work = run(&mut tick).unwrap_or_else(Work::Failed);
-            jobs.with(|j| j.work = work);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("se-photo".to_owned())
+            .spawn(move || {
+                let mut tick = |step: &str, part: f32| {
+                    jobs.with(|j| {
+                        step.clone_into(&mut j.step);
+                        j.part = part;
+                        !j.stop
+                    })
+                };
+                let work = run(&mut tick).unwrap_or_else(Work::Failed);
+                jobs.with(|j| j.work = work);
+            });
         spawned.map(|_| ()).map_err(|e| {
             let error = format!("fil de calcul impossible à créer : {e}");
             self.with(|j| j.work = Work::Failed(error.clone()));
@@ -234,10 +251,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ToolDef {
             name: "photo_object_status",
             description: "Avancement de photo_object ou d'un téléchargement de photo_models. Une fois fini : l'objet posé (id, prefab), ses mesures, sa matière, son poids, la part devinée, les avertissements (personne, marque, œuvre) et une capture. `cancel: true` arrête.",
-            schema: object(
-                json!({ "cancel": { "type": "boolean" } }),
-                &[],
-            ),
+            schema: object(json!({ "cancel": { "type": "boolean" } }), &[]),
             permission: Permission::Scenes,
             hints: ToolHints::SET,
         },
@@ -259,7 +273,10 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 
 fn is_photo(path: &Path) -> bool {
     !path.to_string_lossy().ends_with(MASK)
-        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "png"].contains(&e.to_ascii_lowercase().as_str()))
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| ["jpg", "jpeg", "png"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Fin du nom d'un détourage fait à la main, à côté de sa photo : `vase.jpg`, `vase.masque.png`.
@@ -285,10 +302,15 @@ fn photo_files(assets: &Path, args: &Map<String, Value>) -> Result<Vec<PathBuf>,
         let path = assets.join(&one);
         if path.is_dir() {
             let list = std::fs::read_dir(&path).map_err(|e| format!("dossier « {one} » : {e}"))?;
-            let mut inside: Vec<PathBuf> =
-                list.flatten().map(|e| e.path()).filter(|p| is_photo(p)).collect();
+            let mut inside: Vec<PathBuf> = list
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| is_photo(p))
+                .collect();
             if inside.is_empty() {
-                return Err(format!("aucune photo JPEG ou PNG dans le dossier « {one} »"));
+                return Err(format!(
+                    "aucune photo JPEG ou PNG dans le dossier « {one} »"
+                ));
             }
             inside.sort();
             out.append(&mut inside);
@@ -308,9 +330,15 @@ fn photo_files(assets: &Path, args: &Map<String, Value>) -> Result<Vec<PathBuf>,
 }
 
 fn model_of(name: &str) -> Result<Model, String> {
-    Model::ALL.into_iter().find(|m| m.id() == name).ok_or_else(|| {
-        format!("modèle « {name} » inconnu ; existants : {}", Model::ALL.map(Model::id).join(", "))
-    })
+    Model::ALL
+        .into_iter()
+        .find(|m| m.id() == name)
+        .ok_or_else(|| {
+            format!(
+                "modèle « {name} » inconnu ; existants : {}",
+                Model::ALL.map(Model::id).join(", ")
+            )
+        })
 }
 
 fn models_arg(args: &Map<String, Value>, key: &str) -> Result<Vec<Model>, String> {
@@ -390,18 +418,29 @@ fn prepare(
 ) -> Result<Ready, String> {
     let (name, photos) = names;
     let o = &made.object;
-    let material = library.material(&made.material).map_err(|e| e.to_string())?;
-    let finish = library.finish(&material.finish).map_err(|e| e.to_string())?;
+    let material = library
+        .material(&made.material)
+        .map_err(|e| e.to_string())?;
+    let finish = library
+        .finish(&material.finish)
+        .map_err(|e| e.to_string())?;
     let look = library.appearance(material, finish, false);
     // Un métal peint montre sa peinture ; la texture d'un métal nu garde sa couleur.
     let bare = material.family == "metal" && material.id != "steel";
-    let looks = (look.roughness.clamp(0.08, 1.0), if bare { 1.0 } else { 0.0 });
+    let looks = (
+        look.roughness.clamp(0.08, 1.0),
+        if bare { 1.0 } else { 0.0 },
+    );
 
     let mut files = Vec::new();
     let mut lods = Vec::new();
     let mut first = None;
     for (n, level) in o.levels.iter().enumerate() {
-        let file = if n == 0 { format!("{name}.glb") } else { format!("{name}_lod{n}.glb") };
+        let file = if n == 0 {
+            format!("{name}.glb")
+        } else {
+            format!("{name}_lod{n}.glb")
+        };
         let png = level.paint.picture().png().map_err(|e| e.to_string())?;
         let mesh = level.mesh();
         let triangles = mesh.indices.len() / 3;
@@ -410,9 +449,16 @@ fn prepare(
         } else {
             // Distances de `se_gen` : l'objet ne fait plus que quelques dizaines de pixels.
             let distance = o.size.largest() as f32 * 10.0 * n as f32;
-            lods.push(LodFile { distance, file: file.clone(), triangles });
+            lods.push(LodFile {
+                distance,
+                file: file.clone(),
+                triangles,
+            });
         }
-        files.push((format!("{GENERATED_DIR}/{file}"), glb(name, mesh, png, looks)));
+        files.push((
+            format!("{GENERATED_DIR}/{file}"),
+            glb(name, mesh, png, looks),
+        ));
     }
     let mesh = first.ok_or("objet sans modèle")?;
     let points: Vec<Vec3> = mesh.positions.iter().copied().map(Vec3::from).collect();
@@ -442,10 +488,22 @@ fn prepare(
     }
     let mut components = SerializedComponents::new();
     let mut put = |name: &str, value: Value| components.insert(name.to_owned(), value);
-    put("Model3d", json!({ "model": format!("{GENERATED_DIR}/{name}.glb") }));
-    put("RigidBody3d", json!({ "kind": if moves { "dynamic" } else { "fixed" } }));
-    put("Collider3d", serde_json::to_value(&collider).map_err(|e| e.to_string())?);
-    put("RealMaterial", json!({ "material": material.id, "finish": finish.id, "wet": false }));
+    put(
+        "Model3d",
+        json!({ "model": format!("{GENERATED_DIR}/{name}.glb") }),
+    );
+    put(
+        "RigidBody3d",
+        json!({ "kind": if moves { "dynamic" } else { "fixed" } }),
+    );
+    put(
+        "Collider3d",
+        serde_json::to_value(&collider).map_err(|e| e.to_string())?,
+    );
+    put(
+        "RealMaterial",
+        json!({ "material": material.id, "finish": finish.id, "wet": false }),
+    );
     let breaks = BRITTLE.contains(&material.family.as_str());
     if breaks {
         let mut b = json!({ "anchors": if moves { "none" } else { "bottom" } });
@@ -461,7 +519,10 @@ fn prepare(
     }
     let carried = moves && made.mass <= HEAVY && size.max_element() <= WIDE;
     if carried {
-        put("Grabbable", json!({ "reach": 0.4 + 0.5 * size.max_element() }));
+        put(
+            "Grabbable",
+            json!({ "reach": 0.4 + 0.5 * size.max_element() }),
+        );
     }
 
     let mut notes = o.notes.clone();
@@ -543,7 +604,15 @@ fn prepare(
         style: style.score(&model),
         photo: Some(origin),
     };
-    Ok(Ready { name: name.to_owned(), at, files, entry, components, report, size })
+    Ok(Ready {
+        name: name.to_owned(),
+        at,
+        files,
+        entry,
+        components,
+        report,
+        size,
+    })
 }
 
 /// `true` si un objet calculé attend d'être posé.
@@ -579,7 +648,13 @@ pub fn finish_photo_object(ctx: &mut ToolContext<'_>, client: &str) -> Result<Op
             let eye = center + Vec3::new(0.6, 0.5, 0.75).normalize() * away;
             let mut report = ready.report;
             report["id"] = json!(id);
-            jobs.with(|j| j.work = Work::Placed { report, id, look: [eye, center] });
+            jobs.with(|j| {
+                j.work = Work::Placed {
+                    report,
+                    id,
+                    look: [eye, center],
+                }
+            });
             Ok(Some(id))
         }
         Err(e) => {
@@ -602,10 +677,16 @@ impl ToolContext<'_> {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut inside = known.clone();
-        inside.insert("Transform3d".into(), json!({ "translation": [0.0, 0.0, 0.0] }));
+        inside.insert(
+            "Transform3d".into(),
+            json!({ "translation": [0.0, 0.0, 0.0] }),
+        );
         let file = PrefabFile {
             version: PREFAB_VERSION,
-            description: ready.report["summary"].as_str().unwrap_or_default().to_owned(),
+            description: ready.report["summary"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
             entities: vec![PrefabEntity {
                 name: ready.name.clone(),
                 components: inside,
@@ -635,17 +716,30 @@ impl ToolContext<'_> {
         assign_ids(world, registry);
         let change = change_prefab(self.assets_root, world, registry, &rel, &file)?;
         commands.extend(change.commands);
-        let mut alloc = world.get_resource::<IdAllocator>().copied().unwrap_or_default();
+        let mut alloc = world
+            .get_resource::<IdAllocator>()
+            .copied()
+            .unwrap_or_default();
         let id: EntityId = alloc.allocate();
         let mut components = known;
         components.insert("Name".into(), json!(ready.name));
-        components.insert("Transform3d".into(), json!({ "translation": ready.at.to_array() }));
-        commands.push(Command::CreateEntity { id: Some(id), components, scene_order: None });
+        components.insert(
+            "Transform3d".into(),
+            json!({ "translation": ready.at.to_array() }),
+        );
+        commands.push(Command::CreateEntity {
+            id: Some(id),
+            components,
+            scene_order: None,
+        });
         commands.extend(link_commands(&rel, &[(id, ready.name.clone())]));
         self.execute(
             client,
             "photo_object",
-            Command::Batch { label: format!("objet photographié « {} »", ready.name), commands },
+            Command::Batch {
+                label: format!("objet photographié « {} »", ready.name),
+                commands,
+            },
         )?;
         se_core::forget_asset_index(self.assets_root);
         Ok(id.0)
@@ -668,7 +762,10 @@ impl ToolContext<'_> {
     fn photo_object(&mut self, args: &Map<String, Value>) -> Out {
         let name = arg_str(args, "name")?.to_owned();
         check_name(&name).map_err(|e| e.to_string())?;
-        for rel in [format!("{GENERATED_DIR}/{name}.glb"), format!("prefabs/{name}.seprefab")] {
+        for rel in [
+            format!("{GENERATED_DIR}/{name}.glb"),
+            format!("prefabs/{name}.seprefab"),
+        ] {
             if self.assets_root.join(&rel).exists() && !confirmed(args) {
                 return Err(format!(
                     "confirmation requise : « {rel} » existe déjà ; rappelez avec \"confirm\": \
@@ -690,7 +787,10 @@ impl ToolContext<'_> {
         };
         let moves = args.get("moves").and_then(Value::as_bool).unwrap_or(true);
         let library = Library::for_assets(self.assets_root).map_err(|e| e.to_string())?;
-        let material = args.get("material").and_then(Value::as_str).map(str::to_owned);
+        let material = args
+            .get("material")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         if let Some(m) = &material {
             library.material(m).map_err(|e| e.to_string())?;
         }
@@ -698,13 +798,15 @@ impl ToolContext<'_> {
         let triangles = args
             .get("triangles")
             .and_then(Value::as_u64)
-            .map_or(TRIANGLES.min(style.max_triangles), |t| (t as usize).clamp(200, 50_000));
+            .map_or(TRIANGLES.min(style.max_triangles), |t| {
+                (t as usize).clamp(200, 50_000)
+            });
         let hollow = args.get("hollow").and_then(Value::as_bool);
         let world = &mut self.engine.world;
         let store = world.get_resource_or_init::<PhotoModels>().0.clone();
         let several = paths.len() >= se_photo::maker::ENOUGH;
-        let traced = paths.iter().take(if several { paths.len() } else { 1 });
-        let traced = traced.fold(true, |all, p| all && mask_of(p).is_file());
+        let mut traced = paths.iter().take(if several { paths.len() } else { 1 });
+        let traced = traced.all(|p| mask_of(p).is_file());
         // Le dire tout de suite, pas après une minute de calcul.
         for model in Model::ALL {
             let needed = match model {
@@ -728,7 +830,11 @@ impl ToolContext<'_> {
         jobs.start(&name.clone(), move |tick| {
             let (mut photos, mut cutouts) = (Vec::new(), Vec::new());
             for path in paths {
-                let short = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let short = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
                 let bytes = std::fs::read(&path).map_err(|e| format!("photo « {short} » : {e}"))?;
                 photos.push((short, bytes));
                 cutouts.push(std::fs::read(mask_of(&path)).ok());
@@ -758,7 +864,11 @@ impl ToolContext<'_> {
 
     fn photo_object_status(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         finish_photo_object(self, client)?;
-        let jobs = self.engine.world.get_resource_or_init::<PhotoJobs>().clone();
+        let jobs = self
+            .engine
+            .world
+            .get_resource_or_init::<PhotoJobs>()
+            .clone();
         if args.get("cancel").and_then(Value::as_bool) == Some(true) {
             jobs.cancel();
         }
@@ -804,7 +914,12 @@ impl ToolContext<'_> {
     fn photo_models(&mut self, args: &Map<String, Value>) -> Out {
         let download = models_arg(args, "download")?;
         let remove = models_arg(args, "remove")?;
-        let store = self.engine.world.get_resource_or_init::<PhotoModels>().0.clone();
+        let store = self
+            .engine
+            .world
+            .get_resource_or_init::<PhotoModels>()
+            .0
+            .clone();
         for model in &remove {
             store.remove(*model).map_err(|e| e.to_string())?;
         }
@@ -826,6 +941,9 @@ impl ToolContext<'_> {
         } else {
             "téléchargement lancé ; suivre avec photo_object_status".to_owned()
         };
-        Ok((vec![json_text(&json!(list)), ToolContent::Text(summary.clone())], summary))
+        Ok((
+            vec![json_text(&json!(list)), ToolContent::Text(summary.clone())],
+            summary,
+        ))
     }
 }

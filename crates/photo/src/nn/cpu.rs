@@ -69,7 +69,14 @@ pub(crate) const fn by_cols(data: &[f32], rows: usize) -> View<'_> {
 }
 
 /// `out = beta·out + a·b`, avec `out [m, n]` rangé par lignes (ou par colonnes si `t`).
-pub(crate) fn product(out: &mut [f32], t: bool, [m, k, n]: [usize; 3], a: View<'_>, b: View<'_>, beta: f32) {
+pub(crate) fn product(
+    out: &mut [f32],
+    t: bool,
+    [m, k, n]: [usize; 3],
+    a: View<'_>,
+    b: View<'_>,
+    beta: f32,
+) {
     if m == 0 || n == 0 {
         return;
     }

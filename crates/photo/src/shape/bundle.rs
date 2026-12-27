@@ -36,11 +36,7 @@ fn slope(c: &Camera, p: DVec3, at: DVec2) -> Option<(DVec2, Row, Matrix2x3<f64>)
     let gap = q * bend * c.focal + c.middle() - at;
     // ∂(q·bend)/∂q
     let db = 2.0 * c.k[0] + 4.0 * r2 * c.k[1];
-    let (a, b, d) = (
-        bend + q.x * q.x * db,
-        q.x * q.y * db,
-        bend + q.y * q.y * db,
-    );
+    let (a, b, d) = (bend + q.x * q.x * db, q.x * q.y * db, bend + q.y * q.y * db);
     // ∂q/∂v
     let dq = [
         DVec3::new(1.0, 0.0, -q.x) / v.z,
@@ -123,7 +119,8 @@ pub fn adjust(
                     let mut wide = SMatrix::<f64, LENS, 3>::zeros();
                     cross.clear();
                     for s in *sights {
-                        let Some((gap, jc, jp)) = slope(&cameras[s.camera as usize], p, s.at) else {
+                        let Some((gap, jc, jp)) = slope(&cameras[s.camera as usize], p, s.at)
+                        else {
                             continue;
                         };
                         let w = huber(gap.length(), limit).1;

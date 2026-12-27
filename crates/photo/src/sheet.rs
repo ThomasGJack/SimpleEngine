@@ -43,7 +43,11 @@ fn pieces(mask: &[u8], w: usize) -> (Vec<u32>, Vec<usize>) {
 }
 
 fn area(p: &[DVec2]) -> f64 {
-    (0..p.len()).map(|i| p[i].perp_dot(p[(i + 1) % p.len()])).sum::<f64>().abs() * 0.5
+    (0..p.len())
+        .map(|i| p[i].perp_dot(p[(i + 1) % p.len()]))
+        .sum::<f64>()
+        .abs()
+        * 0.5
 }
 
 /// Réduit un contour convexe à ses quatre coins, en prolongeant les côtés voisins de celui qu'on
@@ -53,7 +57,12 @@ fn corners(mut hull: Vec<DVec2>) -> Option<[DVec2; 4]> {
         let n = hull.len();
         let (mut best, mut cost) = (None, f64::INFINITY);
         for i in 0..n {
-            let (a, b, c, d) = (hull[(i + n - 1) % n], hull[i], hull[(i + 1) % n], hull[(i + 2) % n]);
+            let (a, b, c, d) = (
+                hull[(i + n - 1) % n],
+                hull[i],
+                hull[(i + 1) % n],
+                hull[(i + 2) % n],
+            );
             let (u, v) = (b - a, c - d);
             let det = u.perp_dot(v);
             if det.abs() < 1e-9 {
@@ -103,10 +112,20 @@ fn sheet(p: &Picture, mask: &[u8]) -> Option<([DVec2; 4], Vec<u8>)> {
     if peak < 110 {
         return None;
     }
-    let bright: Vec<u8> =
-        light.iter().map(|v| if usize::from(*v) * 100 > peak * 60 { 255 } else { 0 }).collect();
+    let bright: Vec<u8> = light
+        .iter()
+        .map(|v| {
+            if usize::from(*v) * 100 > peak * 60 {
+                255
+            } else {
+                0
+            }
+        })
+        .collect();
     let (label, areas) = pieces(&bright, w);
-    let mut order: Vec<usize> = (1..areas.len()).filter(|i| areas[*i] > w * h / 200).collect();
+    let mut order: Vec<usize> = (1..areas.len())
+        .filter(|i| areas[*i] > w * h / 200)
+        .collect();
     order.sort_by_key(|i| std::cmp::Reverse(areas[*i]));
     order.into_iter().take(4).find_map(|id| {
         let mut points = Vec::new();
@@ -141,7 +160,13 @@ fn sheet(p: &Picture, mask: &[u8]) -> Option<([DVec2; 4], Vec<u8>)> {
         }
         let whole = area(&four);
         ((own + hidden) as f64 > 0.95 * whole && own as f64 > 0.6 * whole).then(|| {
-            (four, label.iter().map(|l| if *l as usize == id { 255 } else { 0 }).collect())
+            (
+                four,
+                label
+                    .iter()
+                    .map(|l| if *l as usize == id { 255 } else { 0 })
+                    .collect(),
+            )
         })
     })
 }
@@ -154,8 +179,11 @@ pub fn alone(p: &Picture, mask: &[u8]) -> (Vec<u8>, Option<[DVec2; 4]>) {
     let mut mask = mask.to_vec();
     let mut found = None;
     if let Some((four, paper)) = sheet(p, &mask) {
-        let rest: Vec<u8> =
-            mask.iter().zip(&paper).map(|(m, s)| if *s > 0 { 0 } else { *m }).collect();
+        let rest: Vec<u8> = mask
+            .iter()
+            .zip(&paper)
+            .map(|(m, s)| if *s > 0 { 0 } else { *m })
+            .collect();
         // Seul sur la photo, un livre blanc est l'objet, pas la feuille.
         if total(&rest) > mask.len() / 500 {
             (mask, found) = (rest, Some(four));

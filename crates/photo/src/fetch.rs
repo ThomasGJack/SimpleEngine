@@ -138,7 +138,10 @@ fn full(path: &Path, e: &std::io::Error, need: u64) -> PhotoError {
     if e.kind() == ErrorKind::StorageFull {
         PhotoError::io(
             path,
-            format!("disque plein : il faut encore {} Mo libres", need / 1_000_000 + 1),
+            format!(
+                "disque plein : il faut encore {} Mo libres",
+                need / 1_000_000 + 1
+            ),
         )
     } else {
         PhotoError::io(path, e)
@@ -149,7 +152,10 @@ impl Store {
     /// Modèles rangés dans `dir` (créé au premier téléchargement).
     #[must_use]
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into(), source: None }
+        Self {
+            dir: dir.into(),
+            source: None,
+        }
     }
 
     /// Télécharge depuis `source` (`<source>/<fichier publié>`) au lieu du site d'origine : copie
@@ -217,11 +223,7 @@ impl Store {
     /// # Errors
     /// Réseau coupé (rappeler reprend au même endroit), disque plein, fichier différent de celui
     /// attendu, arrêt demandé.
-    pub fn fetch(
-        &self,
-        model: Model,
-        tick: &mut dyn FnMut(u64) -> bool,
-    ) -> Result<(), PhotoError> {
+    pub fn fetch(&self, model: Model, tick: &mut dyn FnMut(u64) -> bool) -> Result<(), PhotoError> {
         if self.has(model) {
             return Ok(());
         }
@@ -239,7 +241,9 @@ impl Store {
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .build()
             .into();
-        let mut have = std::fs::metadata(&part).map_or(0, |m| m.len()).min(model.bytes());
+        let mut have = std::fs::metadata(&part)
+            .map_or(0, |m| m.len())
+            .min(model.bytes());
         let mut out = OpenOptions::new()
             .create(true)
             .append(true)
@@ -255,7 +259,11 @@ impl Store {
             std::io::copy(&mut Read::by_ref(&mut old).take(done), &mut hash)
                 .map_err(|e| PhotoError::io(&part, e))?;
             if done < piece.bytes {
-                let range = format!("bytes={}-{}", piece.from + done, piece.from + piece.bytes - 1);
+                let range = format!(
+                    "bytes={}-{}",
+                    piece.from + done,
+                    piece.from + piece.bytes - 1
+                );
                 let net = |e: &dyn std::fmt::Display| {
                     PhotoError::Request(format!(
                         "téléchargement du modèle « {} » interrompu ({e}) ; le relancer reprend où \
@@ -263,8 +271,11 @@ impl Store {
                         model.id()
                     ))
                 };
-                let answer =
-                    agent.get(&url).header("Range", &range).call().map_err(|e| net(&e))?;
+                let answer = agent
+                    .get(&url)
+                    .header("Range", &range)
+                    .call()
+                    .map_err(|e| net(&e))?;
                 let mut body = if answer.status().as_u16() == 206 {
                     answer.into_body().into_reader()
                 } else {

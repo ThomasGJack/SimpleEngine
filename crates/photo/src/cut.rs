@@ -68,7 +68,11 @@ pub fn look_at<C: Compute>(
         let a = f32::from(*m) / 255.0;
         *px = px.map(|v| (f32::from(v) * a + 255.0 * (1.0 - a)) as u8);
     }
-    let alone = Picture { size: p.size, data, focal: None };
+    let alone = Picture {
+        size: p.size,
+        data,
+        focal: None,
+    };
     let span = (hi[0] - lo[0]).max(hi[1] - lo[1]) as f32 * 1.15;
     let at = [0, 1].map(|k| (lo[k] + hi[k]) as f32 * 0.5 - span * 0.5);
     // Le carré peut dépasser de la photo : le bord, blanc, se répète.

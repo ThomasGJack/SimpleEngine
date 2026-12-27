@@ -78,13 +78,17 @@ pub fn scale_from_text(text: &str) -> Result<Scale, PhotoError> {
         return Ok(Scale::Beside(Yardstick::Sheet));
     }
     if low.contains("pièce") || low.contains("piece") || low.contains("coin") {
-        let named = COINS.iter().find(|(name, _)| low.contains(&name.to_lowercase()));
-        return named.map(|(_, d)| Scale::Beside(Yardstick::Coin(*d))).ok_or_else(|| {
-            PhotoError::Request(format!(
-                "pièce non reconnue dans « {text} » ; pièces connues : {}",
-                COINS.map(|(n, _)| n).join(", ")
-            ))
-        });
+        let named = COINS
+            .iter()
+            .find(|(name, _)| low.contains(&name.to_lowercase()));
+        return named
+            .map(|(_, d)| Scale::Beside(Yardstick::Coin(*d)))
+            .ok_or_else(|| {
+                PhotoError::Request(format!(
+                    "pièce non reconnue dans « {text} » ; pièces connues : {}",
+                    COINS.map(|(n, _)| n).join(", ")
+                ))
+            });
     }
     let bytes = low.as_bytes();
     let bad = || {
@@ -97,9 +101,15 @@ pub fn scale_from_text(text: &str) -> Result<Scale, PhotoError> {
     let end = low[start..]
         .find(|c: char| !c.is_ascii_digit() && c != '.')
         .map_or(low.len(), |n| start + n);
-    let value: f64 = low[start..end].trim_end_matches('.').parse().map_err(|_| bad())?;
+    let value: f64 = low[start..end]
+        .trim_end_matches('.')
+        .parse()
+        .map_err(|_| bad())?;
     let rest = low[end..].trim_start();
-    let word: String = rest.chars().take_while(|c| c.is_alphabetic() || *c == '"').collect();
+    let word: String = rest
+        .chars()
+        .take_while(|c| c.is_alphabetic() || *c == '"')
+        .collect();
     let unit = match word.as_str() {
         "mm" | "millimètre" | "millimètres" | "millimeters" => 0.001,
         "cm" | "centimètre" | "centimètres" | "centimeters" => 0.01,
@@ -112,8 +122,11 @@ pub fn scale_from_text(text: &str) -> Result<Scale, PhotoError> {
     // « 1 m 80 »
     let mut metres = value * unit;
     if unit == 1.0 {
-        let more: String =
-            rest[word.len()..].trim_start().chars().take_while(char::is_ascii_digit).collect();
+        let more: String = rest[word.len()..]
+            .trim_start()
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
         if more.len() == 2 {
             metres += more.parse::<f64>().unwrap_or(0.0) * 0.01;
         }
@@ -145,7 +158,12 @@ fn given_mask(bytes: &[u8], p: &Picture, name: &str) -> Result<Vec<u8>, PhotoErr
             m.size[0], m.size[1], p.size[0], p.size[1]
         )));
     }
-    Ok(m.crop([0.0; 2], a, p.size).as_chunks::<3>().0.iter().map(|c| c[0]).collect())
+    Ok(m.crop([0.0; 2], a, p.size)
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|c| c[0])
+        .collect())
 }
 
 /// Volume de matière dans l'objet : plein, creux mesuré, ou coque.
@@ -185,7 +203,9 @@ pub fn make(
         )));
     }
     if let Some(m) = &ask.material {
-        library.material(m).map_err(|e| PhotoError::Request(e.to_string()))?;
+        library
+            .material(m)
+            .map_err(|e| PhotoError::Request(e.to_string()))?;
     }
     let mut pictures = Vec::new();
     for (name, bytes) in &ask.photos {
@@ -222,18 +242,30 @@ fn run<C: Compute>(
     let mut masks = Vec::new();
     for (i, p) in pictures.iter().enumerate() {
         let given = ask.cutouts.get(i).and_then(Option::as_ref);
-        masks.push(given.map(|b| given_mask(b, p, &ask.photos[i].0)).transpose()?);
+        masks.push(
+            given
+                .map(|b| given_mask(b, p, &ask.photos[i].0))
+                .transpose()?,
+        );
     }
     let cutout = if masks.iter().any(Option::is_none) {
         Some(store.open(Model::Cutout)?)
     } else {
         None
     };
-    let shape = if several { None } else { Some(store.open(Model::Shape)?) };
+    let shape = if several {
+        None
+    } else {
+        Some(store.open(Model::Shape)?)
+    };
     let mut done = Vec::new();
     if let Some(weights) = &cutout {
         let net = Cutout::new(weights)?;
-        for (i, p) in pictures.iter().enumerate().filter(|(i, _)| masks[*i].is_none()) {
+        for (i, p) in pictures
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| masks[*i].is_none())
+        {
             if !tick("détourage", 0.3 * i as f32 / pictures.len() as f32) {
                 return Err(PhotoError::Cancelled);
             }
@@ -254,7 +286,12 @@ fn run<C: Compute>(
         let mut looks = Vec::new();
         for k in 0..count {
             let i = k * pictures.len() / count;
-            looks.push(look_at(c, &net, &pictures[i], &alone(&pictures[i], &masks[i]).0)?);
+            looks.push(look_at(
+                c,
+                &net,
+                &pictures[i],
+                &alone(&pictures[i], &masks[i]).0,
+            )?);
         }
         let mut seen = Knowledge::builtin()?.read(&looks);
         // Une personne se voit sur la photo entière, pas seulement sur l'objet détouré.
@@ -275,7 +312,11 @@ fn run<C: Compute>(
         ));
         None
     };
-    let kind = seen.as_ref().and_then(|s| s.kinds.first()).filter(|k| k.1 > 0.25).map(|k| k.0.clone());
+    let kind = seen
+        .as_ref()
+        .and_then(|s| s.kinds.first())
+        .filter(|k| k.1 > 0.25)
+        .map(|k| k.0.clone());
     let guess: Option<(Matter, f32)> = seen.as_ref().and_then(|s| s.matters.first().cloned());
     let material = match (&ask.material, &guess) {
         (Some(m), _) => m.clone(),
@@ -305,21 +346,32 @@ fn run<C: Compute>(
         triangles: ask.triangles,
         texture: ask.texture,
         lods: ask.lods,
-        hollow: ask.hollow.unwrap_or(kind.as_ref().is_some_and(|k| k.hollow)),
+        hollow: ask
+            .hollow
+            .unwrap_or(kind.as_ref().is_some_and(|k| k.hollow)),
     };
     let mut rest = |what: &str, v: f32| tick(what, 0.35 + 0.65 * v);
     let mut object = match &shape {
-        None => measured(pictures, &masks, &vec![true; pictures.len()], &order, &mut rest)?,
+        None => measured(
+            pictures,
+            &masks,
+            &vec![true; pictures.len()],
+            &order,
+            &mut rest,
+        )?,
         Some(weights) => {
             let net = Guesser::new(weights)?;
             guessed(c, &net, &pictures[0], &masks[0], &order, &mut rest)?
         }
     };
-    let known = Knowledge::builtin()?.matters().iter().find(|m| m.id == material.id);
+    let known = Knowledge::builtin()?
+        .matters()
+        .iter()
+        .find(|m| m.id == material.id);
     let volume = matter_volume(&object, kind.as_ref(), known.and_then(|m| m.wall));
-    let density = material
-        .value(Property::Density)
-        .ok_or_else(|| PhotoError::Request(format!("densité de « {} » inconnue", material.name_fr)))?;
+    let density = material.value(Property::Density).ok_or_else(|| {
+        PhotoError::Request(format!("densité de « {} » inconnue", material.name_fr))
+    })?;
     if let Some(k) = kind.as_ref().filter(|k| k.doors) {
         notes.push(format!(
             "« {} » : ses portes et tiroirs font corps avec lui, ils ne s'ouvrent pas",
@@ -348,11 +400,17 @@ mod tests {
     #[test]
     fn sizes_are_read_in_sentences() {
         let read = |t| scale_from_text(t).unwrap();
-        assert_eq!(read("fais-en un objet, il mesure 80 cm"), Scale::Largest(0.8));
+        assert_eq!(
+            read("fais-en un objet, il mesure 80 cm"),
+            Scale::Largest(0.8)
+        );
         assert_eq!(read("1,2 m de large"), Scale::Width(1.2));
         assert_eq!(read("1 m 80 de haut"), Scale::Height(1.8));
         assert_eq!(read("feuille A4"), Scale::Beside(Yardstick::Sheet));
-        assert_eq!(read("une pièce de 1 euro"), Scale::Beside(Yardstick::Coin(0.023_25)));
+        assert_eq!(
+            read("une pièce de 1 euro"),
+            Scale::Beside(Yardstick::Coin(0.023_25))
+        );
         assert_eq!(read("120mm long"), Scale::Length(0.12));
         for bad in ["grand", "80", "une pièce de 3 euros", "900 km"] {
             assert!(scale_from_text(bad).is_err(), "{bad}");

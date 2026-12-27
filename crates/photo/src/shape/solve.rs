@@ -333,9 +333,7 @@ pub fn three_points(p: &[DVec3; 3], d: &[DVec2; 3]) -> Vec<(DMat3, DVec3)> {
     let roots = quartic([
         (q - 1.0).powi(2) - 4.0 * c * ca * ca,
         4.0 * (q * (1.0 - q) * cb - (1.0 - s) * ca * cg + 2.0 * c * ca * ca * cb),
-        2.0 * (q * q - 1.0
-            + 2.0 * q * q * cb * cb
-            + 2.0 * (1.0 - c) * ca * ca
+        2.0 * (q * q - 1.0 + 2.0 * q * q * cb * cb + 2.0 * (1.0 - c) * ca * ca
             - 4.0 * s * ca * cb * cg
             + 2.0 * (1.0 - a) * cg * cg),
         4.0 * (-q * (1.0 + q) * cb + 2.0 * a * cg * cg * cb - (1.0 - s) * ca * cg),
@@ -390,12 +388,22 @@ mod tests {
                 DVec3::new(t.y, -t.x, 0.0),
             );
             let want = tx * r;
-            let want = want * (1.0 / want.to_cols_array().iter().map(|v| v * v).sum::<f64>().sqrt());
+            let want = want
+                * (1.0
+                    / want
+                        .to_cols_array()
+                        .iter()
+                        .map(|v| v * v)
+                        .sum::<f64>()
+                        .sqrt());
             let gap = |e: &DMat3| {
                 let n = e.to_cols_array().iter().map(|v| v * v).sum::<f64>().sqrt();
                 let e = *e * (1.0 / n);
                 let d = |s: f64| {
-                    (e * s - want).to_cols_array().iter().fold(0f64, |m, v| m.max(v.abs()))
+                    (e * s - want)
+                        .to_cols_array()
+                        .iter()
+                        .fold(0f64, |m, v| m.max(v.abs()))
                 };
                 d(1.0).min(d(-1.0))
             };

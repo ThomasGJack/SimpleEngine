@@ -9,8 +9,10 @@ use super::grid::Grid;
 pub(crate) fn distance(n: [usize; 3], on: impl Fn(usize) -> bool + Sync) -> Vec<f32> {
     let far = (n[0] + n[1] + n[2]).pow(2) as f32;
     let [nx, ny, nz] = n;
-    let mut d: Vec<f32> =
-        (0..nx * ny * nz).into_par_iter().map(|i| if on(i) { 0.0 } else { far }).collect();
+    let mut d: Vec<f32> = (0..nx * ny * nz)
+        .into_par_iter()
+        .map(|i| if on(i) { 0.0 } else { far })
+        .collect();
     let line = |f: &mut [f32], v: &mut Vec<usize>, z: &mut Vec<f32>, g: &mut Vec<f32>| {
         g.clear();
         g.extend_from_slice(f);
@@ -42,19 +44,20 @@ pub(crate) fn distance(n: [usize; 3], on: impl Fn(usize) -> bool + Sync) -> Vec<
         }
     };
     let fresh = || (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    d.par_chunks_mut(nx * ny).for_each_init(fresh, |(v, z, g, col), layer| {
-        for row in layer.chunks_exact_mut(nx) {
-            line(row, v, z, g);
-        }
-        for x in 0..nx {
-            col.clear();
-            col.extend((0..ny).map(|y| layer[y * nx + x]));
-            line(col, v, z, g);
-            for y in 0..ny {
-                layer[y * nx + x] = col[y];
+    d.par_chunks_mut(nx * ny)
+        .for_each_init(fresh, |(v, z, g, col), layer| {
+            for row in layer.chunks_exact_mut(nx) {
+                line(row, v, z, g);
             }
-        }
-    });
+            for x in 0..nx {
+                col.clear();
+                col.extend((0..ny).map(|y| layer[y * nx + x]));
+                line(col, v, z, g);
+                for y in 0..ny {
+                    layer[y * nx + x] = col[y];
+                }
+            }
+        });
     let columns: Vec<Vec<f32>> = (0..nx * ny)
         .into_par_iter()
         .map_init(fresh, |(v, z, g, _), i| {
@@ -63,11 +66,13 @@ pub(crate) fn distance(n: [usize; 3], on: impl Fn(usize) -> bool + Sync) -> Vec<
             col
         })
         .collect();
-    d.par_chunks_mut(nx * ny).enumerate().for_each(|(k, layer)| {
-        for (v, col) in layer.iter_mut().zip(&columns) {
-            *v = col[k].sqrt();
-        }
-    });
+    d.par_chunks_mut(nx * ny)
+        .enumerate()
+        .for_each(|(k, layer)| {
+            for (v, col) in layer.iter_mut().zip(&columns) {
+                *v = col[k].sqrt();
+            }
+        });
     d
 }
 
@@ -85,8 +90,14 @@ pub fn hollow(solid: &mut Grid, shell: &Grid, weight: &[f32]) -> Option<f32> {
     // Le couvercle : là où l'enveloppe est loin au-dessus de toute matière, et tout ce qui, à
     // côté, regarde vers le haut comme lui (des restes jamais mesurés y montent parfois).
     let open_top = |i: usize| skin(i) && to_solid[i] > 0.5 * deep;
-    let sure = (0..shell.v.len()).into_par_iter().filter(|&i| open_top(i)).count();
-    let all = (0..shell.v.len()).into_par_iter().filter(|&i| skin(i)).count();
+    let sure = (0..shell.v.len())
+        .into_par_iter()
+        .filter(|&i| open_top(i))
+        .count();
+    let all = (0..shell.v.len())
+        .into_par_iter()
+        .filter(|&i| skin(i))
+        .count();
     if sure * 25 < all {
         return None;
     }
@@ -120,9 +131,7 @@ pub fn hollow(solid: &mut Grid, shell: &Grid, weight: &[f32]) -> Option<f32> {
     // Épaisseur : distance entre la paroi intérieure mesurée et la peau de l'enveloppe.
     let mut thick: Vec<f32> = (0..solid.v.len())
         .into_par_iter()
-        .filter(|&i| {
-            weight[i] > 1.0 && wall[i] > 2.0 && wall[i] < deep && edge(i)
-        })
+        .filter(|&i| weight[i] > 1.0 && wall[i] > 2.0 && wall[i] < deep && edge(i))
         .map(|i| wall[i])
         .collect();
     let t = if thick.len() < 50 {
@@ -134,8 +143,9 @@ pub fn hollow(solid: &mut Grid, shell: &Grid, weight: &[f32]) -> Option<f32> {
     let t = t.clamp(2.5, deep);
     let outer = distance(solid.n, |i| floor(i) || (edge(i) && wall[i] < 0.6 * deep));
     // De proche en proche depuis le vide du creux, dans la matière jamais mesurée.
-    let mut open: Vec<bool> =
-        (0..solid.v.len()).map(|i| solid.v[i] >= 0.0 && shell.v[i] < -step).collect();
+    let mut open: Vec<bool> = (0..solid.v.len())
+        .map(|i| solid.v[i] >= 0.0 && shell.v[i] < -step)
+        .collect();
     let mut stack: Vec<usize> = (0..open.len()).filter(|&i| open[i]).collect();
     let mut dug = Vec::new();
     while let Some(i) = stack.pop() {
@@ -157,6 +167,20 @@ pub fn hollow(solid: &mut Grid, shell: &Grid, weight: &[f32]) -> Option<f32> {
     }
     for i in dug {
         solid.v[i] = solid.v[i].max((outer[i] - t) * step);
+    }
+    // Rien ne flotte au-dessus d'un creux ouvert : ces éclats jamais mesurés sont des erreurs.
+    let layer = nx * ny;
+    for column in 0..layer {
+        let mut empty = 0.0;
+        for i in (column..open.len()).step_by(layer) {
+            if open[i] {
+                empty += 1.0;
+            } else if solid.v[i] < 0.0 && weight[i] >= 1.5 {
+                empty = 0.0;
+            } else if solid.v[i] < 0.0 && empty > 2.0 * deep {
+                solid.v[i] = step;
+            }
+        }
     }
     Some(t * step)
 }

@@ -10,7 +10,9 @@ fn main() -> anyhow::Result<()> {
     let net = Cutout::new(&w)?;
     for dir in args {
         for i in 0.. {
-            let Ok(b) = std::fs::read(format!("{dir}/{i:02}.png")) else { break };
+            let Ok(b) = std::fs::read(format!("{dir}/{i:02}.png")) else {
+                break;
+            };
             let p = Picture::decode(&b, "photo")?;
             std::fs::write(format!("{dir}/{i:02}.cut"), cut::trim(&Cpu, &net, &p)?)?;
         }

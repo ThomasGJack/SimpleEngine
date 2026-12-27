@@ -81,7 +81,11 @@ impl Plane {
 
     fn minus(&self, other: &Self) -> Self {
         let v = self.v.iter().zip(&other.v).map(|(a, b)| a - b).collect();
-        Self { w: self.w, h: self.h, v }
+        Self {
+            w: self.w,
+            h: self.h,
+            v,
+        }
     }
 
     fn slope(&self, x: usize, y: usize) -> (f32, f32) {
@@ -103,7 +107,12 @@ struct Spot {
 }
 
 /// Affine un extremum au sous-pixel ; `None` s'il est faible ou posé sur une arête.
-fn refine(dog: &[Plane], mut l: usize, mut x: usize, mut y: usize) -> Option<(usize, f32, f32, f32, f32)> {
+fn refine(
+    dog: &[Plane],
+    mut l: usize,
+    mut x: usize,
+    mut y: usize,
+) -> Option<(usize, f32, f32, f32, f32)> {
     let (w, h) = (dog[0].w, dog[0].h);
     for _ in 0..4 {
         let at = |dl: isize, dx: isize, dy: isize| {
@@ -135,7 +144,13 @@ fn refine(dog: &[Plane], mut l: usize, mut x: usize, mut y: usize) -> Option<(us
             if force.abs() < 0.006 || det <= 0.0 || tr * tr * 10.0 >= 121.0 * det {
                 return None;
             }
-            return Some((l, x as f32 + d.x, y as f32 + d.y, l as f32 + d.z, force.abs()));
+            return Some((
+                l,
+                x as f32 + d.x,
+                y as f32 + d.y,
+                l as f32 + d.z,
+                force.abs(),
+            ));
         }
         let step = |v: usize, d: f32| v.wrapping_add_signed(d.round().clamp(-2.0, 2.0) as isize);
         (x, y, l) = (step(x, d.x), step(y, d.y), step(l, d.z));
@@ -233,8 +248,7 @@ fn describe(p: &Plane, s: &Spot, turn: f32) -> [f32; WORDS] {
             }
             let (gx, gy) = p.slope(x as usize, y as usize);
             let force = gx.hypot(gy) * (-(u * u + v * v) / 8.0).exp();
-            let o = (gy.atan2(gx) - turn).rem_euclid(std::f32::consts::TAU)
-                / std::f32::consts::TAU
+            let o = (gy.atan2(gx) - turn).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU
                 * 8.0;
             let (a0, b0, o0) = (a.floor(), b.floor(), o.floor());
             for (i, wa) in [(a0, 1.0 - (a - a0)), (a0 + 1.0, a - a0)] {
@@ -266,8 +280,12 @@ impl Features {
     /// Cherche les points d'une image en gris (0 à 1).
     #[must_use]
     pub fn find(gray: &[f32], [w, h]: [u32; 2]) -> Self {
-        let mut base = Plane { w: w as usize, h: h as usize, v: gray.to_vec() }
-            .blur((SIGMA * SIGMA - 0.25f32).sqrt());
+        let mut base = Plane {
+            w: w as usize,
+            h: h as usize,
+            v: gray.to_vec(),
+        }
+        .blur((SIGMA * SIGMA - 0.25f32).sqrt());
         let mut found = Vec::new();
         let mut octaves = Vec::new();
         for octave in 0..6 {

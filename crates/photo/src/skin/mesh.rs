@@ -51,7 +51,9 @@ impl Level {
                     .map(|g| flat[*g as usize])
                     .filter(|n| n.normalize_or_zero().dot(own) > CREASE)
                     .sum();
-                let normal = sum.try_normalize().unwrap_or(if own == Vec3::ZERO { Vec3::Z } else { own });
+                let normal =
+                    sum.try_normalize()
+                        .unwrap_or(if own == Vec3::ZERO { Vec3::Z } else { own });
                 let uv = self.uv[f][k].to_array();
                 let key = (
                     t[k],

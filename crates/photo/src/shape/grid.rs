@@ -21,8 +21,15 @@ pub struct Grid {
 impl Grid {
     /// Grille qui couvre `[low, high]`, remplie par `f`.
     pub fn fill(low: Vec3, high: Vec3, step: f32, f: impl Fn(Vec3) -> f32 + Sync) -> Self {
-        let n = ((high - low) / step).to_array().map(|v| v.ceil().max(1.0) as usize + 1);
-        let mut out = Self { low, step, n, v: Vec::new() };
+        let n = ((high - low) / step)
+            .to_array()
+            .map(|v| v.ceil().max(1.0) as usize + 1);
+        let mut out = Self {
+            low,
+            step,
+            n,
+            v: Vec::new(),
+        };
         out.v = (0..n[0] * n[1] * n[2])
             .into_par_iter()
             .with_min_len(1024)
@@ -134,11 +141,18 @@ impl Grid {
                 for y in 0..my - 1 {
                     for x in 0..mx - 1 {
                         let a = value(x, y, z) < 0.0;
-                        for (d, u, v) in
-                            [([1, 0, 0], [0, 1, 0], [0, 0, 1]), ([0, 1, 0], [0, 0, 1], [1, 0, 0]), ([0, 0, 1], [1, 0, 0], [0, 1, 0])]
-                        {
+                        for (d, u, v) in [
+                            ([1, 0, 0], [0, 1, 0], [0, 0, 1]),
+                            ([0, 1, 0], [0, 0, 1], [1, 0, 0]),
+                            ([0, 0, 1], [1, 0, 0], [0, 1, 0]),
+                        ] {
                             // Le bord est dehors : aucune arête n'y change de côté.
-                            if [x, y, z].into_iter().zip(u).zip(v).any(|((p, u), v)| p < u + v) {
+                            if [x, y, z]
+                                .into_iter()
+                                .zip(u)
+                                .zip(v)
+                                .any(|((p, u), v)| p < u + v)
+                            {
                                 continue;
                             }
                             let b = value(x + d[0], y + d[1], z + d[2]) < 0.0;
@@ -181,9 +195,7 @@ mod tests {
         // La seconde boule est coupée par le bas de la grille.
         for (z, want) in [(0.0, 4.0 / 3.0), (-1.0, 2.0 / 3.0)] {
             let low = Vec3::new(-1.3, -1.3, if z == 0.0 { -1.3 } else { 0.0 });
-            let g = Grid::fill(low, Vec3::splat(1.3), 0.05, |p| {
-                p.length() - 1.0
-            });
+            let g = Grid::fill(low, Vec3::splat(1.3), 0.05, |p| p.length() - 1.0);
             let s = g.surface();
             let mut edges = std::collections::HashMap::new();
             for f in &s.faces {
@@ -191,9 +203,17 @@ mod tests {
                     *edges.entry((f[i], f[(i + 1) % 3])).or_insert(0) += 1;
                 }
             }
-            assert!(edges.iter().all(|((a, b), n)| edges.get(&(*b, *a)) == Some(n)));
+            assert!(
+                edges
+                    .iter()
+                    .all(|((a, b), n)| edges.get(&(*b, *a)) == Some(n))
+            );
             let want = want * std::f64::consts::PI;
-            assert!((s.volume() - want).abs() < 0.02 * want, "{} {want}", s.volume());
+            assert!(
+                (s.volume() - want).abs() < 0.02 * want,
+                "{} {want}",
+                s.volume()
+            );
         }
     }
 }

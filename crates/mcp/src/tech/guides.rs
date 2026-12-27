@@ -1531,6 +1531,58 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         page: "Objets-prets-a-poser",
     },
     TechGuide {
+        topic: "scan",
+        title: "Une photo d'un objet réel devient un objet du jeu",
+        words: &[
+            "photos",
+            "photographie",
+            "picture",
+            "scan",
+            "scanner",
+            "numeriser",
+            "photogrammetrie",
+            "photogrammetry",
+            "reel",
+            "vrai objet",
+            "image vers 3d",
+        ],
+        use_first: "photo_object : forme complète, vraie taille, matière, poids, collisions, casse et niveaux de détail, calculés sur la machine. generate_model_from_image ne fait qu'épaissir une silhouette : le garder pour un logo ou un panneau.",
+        recipe: &[
+            step(
+                "photo_models",
+                "{}",
+                "Dit quels modèles d'IA facultatifs sont là. S'il en manque, demander à la personne avant de télécharger (`download`).",
+            ),
+            step(
+                "photo_object_status",
+                "{}",
+                "À relire après photo_object jusqu'à l'objet posé : mesures, matière, poids, part inventée, capture.",
+            ),
+        ],
+        realistic: &[
+            r#"L'appel : photo_object {"photos": "photos/chaise.jpg", "name": "chaise", "size": "80 cm de haut"}. Un dossier de photos convient aussi."#,
+            "Une photo devine la forme ; 8 à 40 photos prises tout autour la mesurent (20 conseillées : deux tours, puis quatre d'en haut).",
+            "Taille : une phrase, ou une feuille A4 posée à plat à côté de l'objet. Support à motif, objet immobile.",
+            "La matière est une proposition : la redire à la personne, et la corriger avec `material`, car le poids et le son en dépendent.",
+        ],
+        cost: &[],
+        not_measured: "Le temps de calcul sur une carte graphique. L'objet fini coûte ce que coûte un modèle du catalogue : `triangles` fixe son budget.",
+        lighter: "`triangles` plus bas ; trois niveaux de détail sont déjà faits.",
+        avoid: &[
+            "Ne pas envoyer les photos à un service en ligne : tout se fait sur la machine.",
+            "Ne pas se servir d'une personne, d'une marque ou d'une œuvre sans en avoir le droit : photo_object_status le signale.",
+        ],
+        check: "photo_object_status rend une capture et la part inventée ; comparer les mesures à la règle.",
+        also: &[
+            "photo_object",
+            "generate_model_from_image",
+            "matter_apply",
+            "inspect_model",
+            "prefab_edit",
+        ],
+        page: "Photo-en-objet",
+    },
+    TechGuide {
         topic: "2d",
         title: "Jeux en 2D : décors, lumière, météo et pixel art",
         words: &[

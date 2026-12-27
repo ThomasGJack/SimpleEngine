@@ -34,7 +34,11 @@ fn neighbours(views: &[View], i: usize, aim: Vec3) -> Vec<usize> {
         })
         .collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0));
-    all.into_iter().filter(|v| v.0 < 32.0).take(NEAR).map(|v| v.1).collect()
+    all.into_iter()
+        .filter(|v| v.0 < 32.0)
+        .take(NEAR)
+        .map(|v| v.1)
+        .collect()
 }
 
 struct Patch {
@@ -97,7 +101,7 @@ fn unlike(v: &View, links: &[Link<'_>], p: &Patch, x: usize, y: usize, depth: f3
     let mid = v.dir(Vec2::new(x as f32 + 0.5, y as f32 + 0.5));
     let plane = n.dot(mid) * depth;
     // Plan vu de dos ou par la tranche.
-    if n.dot(mid) > -0.12 * mid.length() || !(depth > 0.0) {
+    if n.dot(mid) > -0.12 * mid.length() || depth.is_nan() || depth <= 0.0 {
         return 2.0;
     }
     let mut costs = [2f32; NEAR];
@@ -168,7 +172,11 @@ fn search(
         .map(|&j| {
             let to = &views[j];
             let rot = to.rot * v.rot.transpose();
-            Link { to, rot, t: to.t - rot * v.t }
+            Link {
+                to,
+                rot,
+                t: to.t - rot * v.t,
+            }
         })
         .collect();
     let mut state: Vec<(f32, Vec3, f32)> = vec![(0.0, Vec3::ZERO, 2.0); w * h];
@@ -187,7 +195,9 @@ fn search(
             for t in 0..tries {
                 let z = (lo + hi + (hi - lo) * rough(k, 900 + t * 4)) * 0.5;
                 let r = |a: usize| rough(k, 901 + t * 4 + a);
-                let face = -v.dir(Vec2::new((k % w) as f32 + 0.5, (k / w) as f32 + 0.5)).normalize();
+                let face = -v
+                    .dir(Vec2::new((k % w) as f32 + 0.5, (k / w) as f32 + 0.5))
+                    .normalize();
                 let n = (face + Vec3::new(r(0), r(1), r(2)) * 0.8).normalize_or(n);
                 let c = unlike(v, &links, p, k % w, k / w, z, n);
                 if c < s.2 {
@@ -204,7 +214,9 @@ fn search(
                 if (x + y) % 2 != color {
                     return;
                 }
-                let (Some((_, lo, hi, n0)), Some(p)) = (first[k], &patches[k]) else { return };
+                let (Some((_, lo, hi, n0)), Some(p)) = (first[k], &patches[k]) else {
+                    return;
+                };
                 let mid = v.dir(Vec2::new(x as f32 + 0.5, y as f32 + 0.5));
                 let trial = |s: &mut (f32, Vec3, f32), z: f32, n: Vec3| {
                     if z > lo && z < hi {
@@ -215,8 +227,14 @@ fn search(
                     }
                 };
                 for (dx, dy) in [
-                    (-1, 0), (1, 0), (0, -1), (0, 1),
-                    (-5, 0), (5, 0), (0, -5), (0, 5),
+                    (-1, 0),
+                    (1, 0),
+                    (0, -1),
+                    (0, 1),
+                    (-5, 0),
+                    (5, 0),
+                    (0, -5),
+                    (0, 5),
                 ] {
                     let (a, b) = (x as i32 + dx, y as i32 + dy);
                     if a < 0 || b < 0 || a >= w as i32 || b >= h as i32 {
@@ -236,18 +254,31 @@ fn search(
                 let (z, n, _) = *s;
                 trial(s, z + r(3) * wide * 0.5, n);
                 let (z, n, _) = *s;
-                trial(s, z, (n + jolt * 0.6 * 0.6f32.powi(round as i32)).normalize_or(n0));
+                trial(
+                    s,
+                    z,
+                    (n + jolt * 0.6 * 0.6f32.powi(round as i32)).normalize_or(n0),
+                );
                 let (z, n, _) = *s;
                 trial(s, z + r(4) * wide * 0.05, (n + jolt * 0.1).normalize_or(n0));
             });
         }
     }
-    let mut out = (Vec::with_capacity(w * h), Vec::with_capacity(w * h), Vec::with_capacity(w * h));
+    let mut out = (
+        Vec::with_capacity(w * h),
+        Vec::with_capacity(w * h),
+        Vec::with_capacity(w * h),
+    );
     for (k, (z, n, c)) in state.into_iter().enumerate() {
         out.0.push(z);
         out.1.push(n);
         // Un carreau uni ne se reconnaît pas d'une photo à l'autre.
-        out.2.push(if patches[k].as_ref().is_some_and(|p| p.spread > 0.006) { c } else { 2.0 });
+        out.2
+            .push(if patches[k].as_ref().is_some_and(|p| p.spread > 0.006) {
+                c
+            } else {
+                2.0
+            });
     }
     out
 }
@@ -262,7 +293,9 @@ pub fn measure(
     rounds: (usize, usize),
     tick: &mut dyn FnMut(f32) -> bool,
 ) -> Option<Vec<Depths>> {
-    let near: Vec<Vec<usize>> = (0..views.len()).map(|i| neighbours(views, i, aim)).collect();
+    let near: Vec<Vec<usize>> = (0..views.len())
+        .map(|i| neighbours(views, i, aim))
+        .collect();
     let mut raw = Vec::new();
     for (i, v) in views.iter().enumerate() {
         if !tick(i as f32 / views.len() as f32) {
@@ -290,7 +323,9 @@ pub fn measure(
                             .iter()
                             .filter(|&&j| {
                                 let to = &views[j];
-                                let Some((q, far)) = to.project(p) else { return false };
+                                let Some((q, far)) = to.project(p) else {
+                                    return false;
+                                };
                                 if !to.holds(q, 1.0) {
                                     return false;
                                 }
@@ -300,7 +335,8 @@ pub fn measure(
                                     return false;
                                 }
                                 // Aller et retour : moins d'un pixel et demi.
-                                v.project(to.lift(q, z2)).is_some_and(|(b, _)| b.distance(px) < 1.5)
+                                v.project(to.lift(q, z2))
+                                    .is_some_and(|(b, _)| b.distance(px) < 1.5)
                             })
                             .count();
                         if agree >= 2 { z[k] } else { 0.0 }

@@ -101,7 +101,9 @@ impl View {
     /// photo.
     #[must_use]
     pub fn new(picture: &Picture, mask: &[u8], camera: &Camera, scale: f64) -> Self {
-        let size = picture.size.map(|v| ((f64::from(v) * scale / 4.0).round() as u32).max(2) * 4);
+        let size = picture
+            .size
+            .map(|v| ((f64::from(v) * scale / 4.0).round() as u32).max(2) * 4);
         let flat = Camera {
             focal: camera.focal * scale,
             k: [0.0; 2],
@@ -197,7 +199,10 @@ impl View {
 
     /// Oublie le détourage des pixels où `hidden` est vrai (la feuille posée à côté).
     pub fn forget(&mut self, hidden: impl Fn(&Self, usize) -> bool + Sync) {
-        let gone: Vec<bool> = (0..self.w * self.h).into_par_iter().map(|i| hidden(self, i)).collect();
+        let gone: Vec<bool> = (0..self.w * self.h)
+            .into_par_iter()
+            .map(|i| hidden(self, i))
+            .collect();
         for (i, gone) in gone.iter().enumerate() {
             if *gone && self.mask[i] >= 0.5 {
                 self.edge[i] = f32::NAN;

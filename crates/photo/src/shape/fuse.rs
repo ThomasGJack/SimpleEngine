@@ -13,9 +13,15 @@ use crate::geom::{Bvh, Surface, depth_map};
 /// Largeur de la bande où une profondeur compte, en pas de grille.
 const BAND: f32 = 4.0;
 
-/// Passes : photos fines ?, (tours, tirages au départ), profondeur fouillée (part de l'objet).
-const PASSES: [(bool, (usize, usize), f32); 3] =
-    [(false, (6, 12), 1.0), (false, (4, 4), 0.25), (true, (4, 0), 0.06)];
+/// Passes : photos réduites de combien (puissance de 2), (tours, tirages au départ), profondeur
+/// fouillée (part de l'objet). La troisième, très réduite, voit assez large pour mesurer une
+/// surface unie entre deux motifs.
+const PASSES: [(usize, (usize, usize), f32); 4] = [
+    (1, (6, 12), 1.0),
+    (1, (4, 4), 0.25),
+    (2, (6, 4), 0.12),
+    (0, (4, 0), 0.06),
+];
 
 /// Forme mesurée : la surface et, par sommet, combien de photos l'ont mesurée.
 #[derive(Debug, Clone)]
@@ -108,21 +114,31 @@ fn calm(g: &mut Grid, w: &[f32], band: f32, rounds: usize) {
     let [nx, ny, nz] = g.n;
     for _ in 0..rounds {
         let old = g.v.clone();
-        g.v.par_iter_mut().enumerate().with_min_len(4096).for_each(|(i, v)| {
-            let (x, y, z) = (i % nx, i / nx % ny, i / (nx * ny));
-            if old[i].abs() > band || x == 0 || y == 0 || x + 1 == nx || y + 1 == ny || z + 1 == nz {
-                return;
-            }
-            let low = if z == 0 { i } else { i - nx * ny };
-            let c = |j: usize| old[j].clamp(-band, band);
-            let mean = (c(i - 1) + c(i + 1) + c(i - nx) + c(i + nx) + c(low) + c(i + nx * ny)) / 6.0;
-            let k = 0.5 / (1.0 + w[i]);
-            *v = old[i] + (mean - old[i]) * k;
-        });
+        g.v.par_iter_mut()
+            .enumerate()
+            .with_min_len(4096)
+            .for_each(|(i, v)| {
+                let (x, y, z) = (i % nx, i / nx % ny, i / (nx * ny));
+                if old[i].abs() > band
+                    || x == 0
+                    || y == 0
+                    || x + 1 == nx
+                    || y + 1 == ny
+                    || z + 1 == nz
+                {
+                    return;
+                }
+                let low = if z == 0 { i } else { i - nx * ny };
+                let c = |j: usize| old[j].clamp(-band, band);
+                let mean =
+                    (c(i - 1) + c(i + 1) + c(i - nx) + c(i + nx) + c(low) + c(i + nx * ny)) / 6.0;
+                let k = 0.5 / (1.0 + w[i]);
+                *v = old[i] + (mean - old[i]) * k;
+            });
     }
 }
 
-/// Mesure la forme : enveloppe, profondeurs, réunion, trois fois. La première, sur des photos deux
+/// Mesure la forme : enveloppe, profondeurs, réunion, plusieurs fois. La première, sur des photos deux
 /// fois plus petites, cherche partout dans l'enveloppe ; les suivantes affinent autour.
 /// `hollow` : l'objet est un récipient, ses creux ouverts vont jusqu'au fond.
 ///
@@ -148,10 +164,13 @@ pub fn build(
     let mut shape = shell.surface();
     let mut out = (shell.clone(), vec![0f32; shell.v.len()]);
     let small: Vec<View> = views.iter().map(View::half).collect();
-    let mut wide: Vec<Depths> = Vec::new();
+    let tiny: Vec<View> = small.iter().map(View::half).collect();
+    let sizes = [views, &small, &tiny];
+    // Profondeurs par taille de photo, de la plus fine à la plus réduite.
+    let mut known: [Vec<Depths>; 3] = [const { Vec::new() }; 3];
     for pass in 0..PASSES.len() {
-        let (fine, rounds, back) = PASSES[pass];
-        let views = if fine { views } else { &small };
+        let (size, rounds, back) = PASSES[pass];
+        let views = sizes[size];
         let bvh = Bvh::new(&shape);
         let normals = shape.normals();
         let maps: Vec<Vec<f32>> = views.iter().map(|v| depth_map(&bvh, &v.camera)).collect();
@@ -169,20 +188,22 @@ pub fn build(
             let n = (f[0] * (1.0 - hit.uv[0] - hit.uv[1]) + f[1] * hit.uv[0] + f[2] * hit.uv[1])
                 .normalize_or(-dir);
             // Jamais tout à fait par la tranche.
-            let n = if n.dot(dir) > -0.3 { (n - dir * 0.6).normalize_or(-dir) } else { n };
+            let n = if n.dot(dir) > -0.3 {
+                (n - dir * 0.6).normalize_or(-dir)
+            } else {
+                n
+            };
             let front = if pass == 0 { 0.03 * reach } else { back };
             Some((z, z - front, z + back, n))
         };
-        let mut go = |v: f32| tick([v * 0.25, 0.25 + v * 0.15, 0.4 + v * 0.6][pass]);
-        let mut depths = stereo::measure(views, aim, &first, rounds, &mut go)
-            .ok_or(PhotoError::Cancelled)?;
-        let mut layers: Vec<Layer<'_>> = Vec::new();
-        if fine {
-            layers.push((views, &depths));
-        } else {
-            wide = std::mem::take(&mut depths);
-        }
-        layers.push((&small, &wide));
+        let mut go =
+            |v: f32| tick([v * 0.25, 0.25 + v * 0.13, 0.38 + v * 0.05, 0.43 + v * 0.57][pass]);
+        known[size] =
+            stereo::measure(views, aim, &first, rounds, &mut go).ok_or(PhotoError::Cancelled)?;
+        let layers: Vec<Layer<'_>> = (0..3)
+            .filter(|i| !known[*i].is_empty())
+            .map(|i| (sizes[i], known[i].as_slice()))
+            .collect();
         out = fuse(&layers, &shell, &thin);
         calm(&mut out.0, &out.1, BAND * shell.step, 6);
         out.0 = hull::mend(out.0, &shell);
@@ -200,6 +221,14 @@ pub fn build(
         None
     };
     let weights = Grid { v: out.1, ..shell };
-    let seen = shape.points.iter().map(|p| weights.sample(*p, 0.0)).collect();
-    Ok(Shape { surface: shape, seen, wall })
+    let seen = shape
+        .points
+        .iter()
+        .map(|p| weights.sample(*p, 0.0))
+        .collect();
+    Ok(Shape {
+        surface: shape,
+        seen,
+        wall,
+    })
 }

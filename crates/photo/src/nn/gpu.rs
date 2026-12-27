@@ -122,9 +122,7 @@ impl Gpu {
             )));
         }
         let can = adapter.limits();
-        let largest = can
-            .max_buffer_size
-            .min(u64::from(can.max_storage_buffer_binding_size));
+        let largest = can.max_buffer_size.min(can.max_storage_buffer_binding_size);
         if largest < NEEDED || can.max_compute_workgroup_storage_size < 4 * SCORES as u32 + 512 {
             return Err(PhotoError::Gpu(format!(
                 "« {} » n'accepte pas de tampon de {} Mo",

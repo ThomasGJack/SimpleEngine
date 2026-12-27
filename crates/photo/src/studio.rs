@@ -256,3 +256,106 @@ pub fn orbit(surface: &Surface, n: usize, size: [u32; 2], focal: f64, seed: u32)
         })
         .collect()
 }
+
+/// Couleurs d'un objet d'essai : taches de plusieurs tailles, comme un carton imprimé.
+fn print(seed: u32) -> Picture {
+    let side = 1024u32;
+    let data = (0..side * side)
+        .flat_map(|i| {
+            let p = Vec2::new((i % side) as f32, (i / side) as f32) / side as f32;
+            let cell = (p * 40.0).floor() + Vec2::splat(0.5);
+            [0u32, 1, 2].map(|k| {
+                let flat = noise(cell, seed + k);
+                let fine = layers(p * 90.0, seed + 10 + k);
+                ((0.18 + 0.38 * flat + 0.36 * fine) * 255.0) as u8
+            })
+        })
+        .collect();
+    Picture {
+        size: [side; 2],
+        data,
+        focal: None,
+    }
+}
+
+/// Boîte imprimée de `size` mètres (longueur, largeur, hauteur), posée sur la table.
+#[must_use]
+pub fn parcel(size: Vec3) -> Model {
+    let half = size * 0.5;
+    let points = (0..8)
+        .map(|i| {
+            let s = |b: u32| if i >> b & 1 == 1 { 1.0 } else { -1.0 };
+            Vec3::new(s(0), s(1), s(2) + 1.0) * half
+        })
+        .collect();
+    let sides = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let (mut faces, mut uvs) = (Vec::new(), Vec::new());
+    for (i, q) in sides.iter().enumerate() {
+        let base = Vec2::new((i % 3) as f32, (i / 3) as f32);
+        let c = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y].map(|d| (base + d) / Vec2::new(3.0, 2.0));
+        faces.extend([[q[0], q[1], q[2]], [q[0], q[2], q[3]]]);
+        uvs.extend([[c[0], c[1], c[2]], [c[0], c[2], c[3]]]);
+    }
+    Model {
+        surface: Surface { points, faces },
+        uvs,
+        texture: print(3),
+    }
+}
+
+/// Quille imprimée de `height` mètres : une forme ronde, avec un creux et une tête.
+#[must_use]
+pub fn skittle(height: f32) -> Model {
+    // Rayon à chaque hauteur, en part de la hauteur.
+    let shape = [
+        (0.0, 0.13),
+        (0.1, 0.17),
+        (0.25, 0.19),
+        (0.4, 0.17),
+        (0.55, 0.11),
+        (0.68, 0.075),
+        (0.78, 0.09),
+        (0.88, 0.105),
+        (0.96, 0.075),
+        (1.0, 0.0),
+    ];
+    let turns = 72u32;
+    let rings: Vec<(f32, f32)> = std::iter::once((0.0, 0.0)).chain(shape).collect();
+    let mut points = Vec::new();
+    for (z, r) in &rings {
+        for t in 0..turns {
+            let a = t as f32 / turns as f32 * std::f32::consts::TAU;
+            points.push(Vec3::new(a.cos() * r, a.sin() * r, *z) * height);
+        }
+    }
+    let (mut faces, mut uvs) = (Vec::new(), Vec::new());
+    let tall = rings.len() as u32 - 1;
+    for k in 0..tall {
+        for t in 0..turns {
+            let at = |k: u32, t: u32| k * turns + t % turns;
+            let uv = |k: u32, t: u32| Vec2::new(t as f32 / turns as f32, k as f32 / tall as f32);
+            let (a, b, c, d) = (at(k, t), at(k, t + 1), at(k + 1, t + 1), at(k + 1, t));
+            let (ua, ub, uc, ud) = (uv(k, t), uv(k, t + 1), uv(k + 1, t + 1), uv(k + 1, t));
+            if k > 0 {
+                faces.push([a, b, c]);
+                uvs.push([ua, ub, uc]);
+            }
+            if k == 0 || k + 1 < tall {
+                faces.push([a, c, d]);
+                uvs.push([ua, uc, ud]);
+            }
+        }
+    }
+    Model {
+        surface: Surface { points, faces },
+        uvs,
+        texture: print(8),
+    }
+}

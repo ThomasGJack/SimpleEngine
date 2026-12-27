@@ -365,7 +365,7 @@ impl Triplane {
             .par_chunks(POINTS)
             .flat_map_iter(|points| {
                 let mut x = vec![0f32; points.len() * 3 * CHANNELS];
-                for (p, x) in points.iter().zip(x.chunks_exact_mut(3 * CHANNELS)) {
+                for (p, x) in points.iter().zip(x.as_chunks_mut::<{ 3 * CHANNELS }>().0) {
                     self.sample(*p, x);
                 }
                 let mut h = Array::new(&[points.len(), 3 * CHANNELS], x);

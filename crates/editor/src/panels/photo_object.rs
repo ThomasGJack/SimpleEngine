@@ -40,13 +40,20 @@ pub struct PhotoObjectPanel {
 }
 
 fn is_photo(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
     ["jpg", "jpeg", "png"].contains(&ext.to_ascii_lowercase().as_str())
 }
 
 /// Nom d'objet tiré d'un nom de fichier : lettres, chiffres, `_` et `-`.
 fn plain_name(path: &Path) -> String {
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let stem = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
     let clean: String = stem
         .chars()
         .map(|c| match c {
@@ -62,12 +69,21 @@ fn plain_name(path: &Path) -> String {
         .take(40)
         .collect();
     let clean = clean.trim_matches('_').to_owned();
-    if clean.is_empty() { "objet".to_owned() } else { clean }
+    if clean.is_empty() {
+        "objet".to_owned()
+    } else {
+        clean
+    }
 }
 
 /// Modèles qui manquent pour ces photos ; la matière n'est jamais obligatoire.
 fn missing(state: &mut EditorState, photos: usize) -> Vec<Model> {
-    let store = state.engine.world.get_resource_or_init::<PhotoModels>().0.clone();
+    let store = state
+        .engine
+        .world
+        .get_resource_or_init::<PhotoModels>()
+        .0
+        .clone();
     let mut need = vec![Model::Cutout, Model::Looker];
     if photos < ENOUGH {
         need.push(Model::Shape);
@@ -98,11 +114,17 @@ impl PhotoObjectPanel {
     fn start(&mut self, state: &mut EditorState, again: bool) {
         self.dropped = None;
         self.error.clear();
-        let mut args = json!({ "photos": self.photos, "name": self.name, "confirm": again, "at": self.at });
+        let mut args =
+            json!({ "photos": self.photos, "name": self.name, "confirm": again, "at": self.at });
         if !again {
             // Un autre objet porte déjà ce nom : le suivant s'appelle vase_2.
             let base = self.name.clone();
-            let taken = |n: &str| state.assets_root.join(format!("prefabs/{n}.seprefab")).exists();
+            let taken = |n: &str| {
+                state
+                    .assets_root
+                    .join(format!("prefabs/{n}.seprefab"))
+                    .exists()
+            };
             let free = std::iter::once(base.clone())
                 .chain((2..).map(|i| format!("{base}_{i}")))
                 .find(|n| !taken(n));
@@ -129,10 +151,17 @@ impl EditorUi {
         target: glam::Vec3,
     ) {
         self.photo_object.at = target.to_array();
-        let dropped: Vec<PathBuf> =
-            ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
-        let photos: Vec<PathBuf> =
-            dropped.into_iter().filter(|p| is_photo(p) || p.is_dir()).collect();
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_owned())
+                .collect()
+        });
+        let photos: Vec<PathBuf> = dropped
+            .into_iter()
+            .filter(|p| is_photo(p) || p.is_dir())
+            .collect();
         if !photos.is_empty() {
             self.photo_object.add(photos);
             self.focus_tab(Tab::PhotoObject);
@@ -164,7 +193,12 @@ impl EditorUi {
                     state.finish_photo_object();
                 }
             }
-            PhotoState::Done { seq, summary, notes, id } if seq != panel.told => {
+            PhotoState::Done {
+                seq,
+                summary,
+                notes,
+                id,
+            } if seq != panel.told => {
                 panel.told = seq;
                 state.say(Severity::Info, summary.clone());
                 (panel.summary, panel.notes) = (summary, notes);
@@ -202,7 +236,9 @@ impl PhotoObjectPanel {
 
 impl Viewer<'_> {
     pub(super) fn photo_object_ui(&mut self, ui: &mut Ui) {
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.photo_object_form(ui));
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| self.photo_object_form(ui));
     }
 
     fn photo_object_form(&mut self, ui: &mut Ui) {
@@ -218,11 +254,15 @@ impl Viewer<'_> {
         ));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let field = TextEdit::singleline(&mut panel.typed).hint_text("Fichier ou dossier de photos");
+            let field =
+                TextEdit::singleline(&mut panel.typed).hint_text("Fichier ou dossier de photos");
             ui.add(field.desired_width(240.0));
             let path = PathBuf::from(panel.typed.trim());
             let ready = path.is_dir() || (is_photo(&path) && path.is_file());
-            if ui.add_enabled(ready, egui::Button::new("Ajouter")).clicked() {
+            if ui
+                .add_enabled(ready, egui::Button::new("Ajouter"))
+                .clicked()
+            {
                 panel.typed.clear();
                 panel.add(vec![path]);
                 // Ajouté à la main : on règle la taille avant de lancer.
@@ -237,21 +277,34 @@ impl Viewer<'_> {
             .filter(|s| matches!(s, PhotoState::Running { .. }));
         let count = panel.count();
         if count > 0 {
-            let how = if count >= ENOUGH { "forme mesurée" } else { "forme devinée" };
+            let how = if count >= ENOUGH {
+                "forme mesurée"
+            } else {
+                "forme devinée"
+            };
             ui.label(format!("{count} photo(s) : {how}"));
         }
-        egui::Grid::new("photo_object_form").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            for (label, value, hint) in [
-                ("Nom", &mut panel.name, "vase"),
-                ("Taille", &mut panel.size, "80 cm de haut (vide : feuille A4, ou taille courante)"),
-                ("Matière", &mut panel.material, "reconnue toute seule"),
-            ] {
-                let title = ui.label(label);
-                let field = TextEdit::singleline(value).hint_text(hint).desired_width(300.0);
-                ui.add(field).labelled_by(title.id);
-                ui.end_row();
-            }
-        });
+        egui::Grid::new("photo_object_form")
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                for (label, value, hint) in [
+                    ("Nom", &mut panel.name, "vase"),
+                    (
+                        "Taille",
+                        &mut panel.size,
+                        "80 cm de haut (vide : feuille A4, ou taille courante)",
+                    ),
+                    ("Matière", &mut panel.material, "reconnue toute seule"),
+                ] {
+                    let title = ui.label(label);
+                    let field = TextEdit::singleline(value)
+                        .hint_text(hint)
+                        .desired_width(300.0);
+                    ui.add(field).labelled_by(title.id);
+                    ui.end_row();
+                }
+            });
         ui.add_space(4.0);
         if let Some(PhotoState::Running { step, part }) = running {
             ui.add(egui::ProgressBar::new(part).text(step));
@@ -281,9 +334,14 @@ impl Viewer<'_> {
                     }
                 }
             }
-            let able = need.iter().all(|m| *m == Model::Looker) && count > 0 && !panel.name.is_empty();
+            let able =
+                need.iter().all(|m| *m == Model::Looker) && count > 0 && !panel.name.is_empty();
             let done = !panel.summary.is_empty();
-            let label = if done { "Refaire avec ces réglages" } else { "Faire l'objet" };
+            let label = if done {
+                "Refaire avec ces réglages"
+            } else {
+                "Faire l'objet"
+            };
             if ui.add_enabled(able, egui::Button::new(label)).clicked() {
                 panel.start(state, done);
             }
@@ -307,7 +365,10 @@ mod tests {
 
     #[test]
     fn names_come_from_files() {
-        assert_eq!(plain_name(Path::new("/a/Théière bleue (1).JPG")), "theiere_bleue__1");
+        assert_eq!(
+            plain_name(Path::new("/a/Théière bleue (1).JPG")),
+            "theiere_bleue__1"
+        );
         assert_eq!(plain_name(Path::new("???.png")), "objet");
     }
 }

@@ -28,12 +28,17 @@ pub fn unwrap(s: &Surface, side: usize) -> (Vec<[Vec2; 3]>, Vec<u32>) {
     }
     let near = |f: usize| {
         let t = s.faces[f];
-        (0..3).filter_map(move |k| Some((t[(k + 1) % 3], t[k]))).filter_map(|e| edge.get(&e))
+        (0..3)
+            .map(move |k| (t[(k + 1) % 3], t[k]))
+            .filter_map(|e| edge.get(&e))
     };
     let mut chart = vec![u32::MAX; n];
     let mut seeds: Vec<usize> = (0..n).collect();
     seeds.sort_by(|a, b| {
-        cross[*b].length_squared().total_cmp(&cross[*a].length_squared()).then(a.cmp(b))
+        cross[*b]
+            .length_squared()
+            .total_cmp(&cross[*a].length_squared())
+            .then(a.cmp(b))
     });
     // Deux tours : des morceaux bien plats, puis les miettes rejoignent un voisin plus penché.
     let mut mean: Vec<Vec3> = Vec::new();
@@ -93,12 +98,17 @@ pub fn unwrap(s: &Surface, side: usize) -> (Vec<[Vec2; 3]>, Vec<u32>) {
         let x = z.any_orthonormal_vector();
         let y = z.cross(x);
         let at = |f: usize| s.corners(f).map(|p| Vec2::new(p.dot(x), p.dot(y)));
-        let all: Vec<DVec2> =
-            members.iter().flat_map(|f| at(*f)).map(Vec2::as_dvec2).collect();
+        let all: Vec<DVec2> = members
+            .iter()
+            .flat_map(|f| at(*f))
+            .map(Vec2::as_dvec2)
+            .collect();
         let hull = convex_hull(&all);
         let mut best = (f64::MAX, DVec2::X);
         for i in 0..hull.len() {
-            let Some(u) = (hull[(i + 1) % hull.len()] - hull[i]).try_normalize() else { continue };
+            let Some(u) = (hull[(i + 1) % hull.len()] - hull[i]).try_normalize() else {
+                continue;
+            };
             let (mut lo, mut hi) = (DVec2::MAX, DVec2::MIN);
             for p in &hull {
                 let q = DVec2::new(p.dot(u), p.dot(u.perp()));
@@ -145,7 +155,11 @@ pub fn unwrap(s: &Surface, side: usize) -> (Vec<[Vec2; 3]>, Vec<u32>) {
     let mut hi = wide / area.sqrt().max(1e-12) * 1.1;
     for _ in 0..24 {
         let mid = (lo + hi) * 0.5;
-        if pack(mid).is_some() { lo = mid } else { hi = mid }
+        if pack(mid).is_some() {
+            lo = mid
+        } else {
+            hi = mid
+        }
     }
     let places = pack(lo).unwrap_or_else(|| vec![Vec2::splat(GAP); boxes.len()]);
     for ((c, low, _), at) in boxes.iter().zip(places) {

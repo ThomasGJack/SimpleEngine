@@ -19,7 +19,15 @@ struct Quadric {
 impl Quadric {
     fn plane(n: DVec3, d: f64, w: f64) -> Self {
         Self {
-            m: [n.x * n.x, n.x * n.y, n.x * n.z, n.y * n.y, n.y * n.z, n.z * n.z].map(|v| v * w),
+            m: [
+                n.x * n.x,
+                n.x * n.y,
+                n.x * n.z,
+                n.y * n.y,
+                n.y * n.z,
+                n.z * n.z,
+            ]
+            .map(|v| v * w),
             v: n * d * w,
             c: d * d * w,
         }
@@ -84,7 +92,9 @@ impl PartialOrd for Try {
 impl Ord for Try {
     fn cmp(&self, o: &Self) -> Ordering {
         // Le tas rend le plus grand : ordre inversé, puis indices pour rester déterministe.
-        o.cost.total_cmp(&self.cost).then((o.a, o.b).cmp(&(self.a, self.b)))
+        o.cost
+            .total_cmp(&self.cost)
+            .then((o.a, o.b).cmp(&(self.a, self.b)))
     }
 }
 
@@ -118,7 +128,13 @@ pub fn decimate(s: &Surface, budget: usize) -> Surface {
         let (to, cost) = q[i].plus(q[j]).best(points[i], points[j]);
         // Un rien de longueur, pour que les surfaces planes fusionnent en triangles réguliers.
         let cost = cost + 1e-9 * points[i].distance_squared(points[j]).powi(2);
-        Try { cost, a, b, age: age[i] + age[j], to }
+        Try {
+            cost,
+            a,
+            b,
+            age: age[i] + age[j],
+            to,
+        }
     };
     let mut heap = BinaryHeap::with_capacity(faces.len() * 2);
     for t in &faces {
@@ -197,8 +213,16 @@ pub fn decimate(s: &Surface, budget: usize) -> Surface {
         }
     }
     let mut out = Surface {
-        points: points.into_iter().map(|p| p.as_vec3()).collect::<Vec<Vec3>>(),
-        faces: faces.into_iter().zip(dead).filter(|(_, d)| !d).map(|(f, _)| f).collect(),
+        points: points
+            .into_iter()
+            .map(|p| p.as_vec3())
+            .collect::<Vec<Vec3>>(),
+        faces: faces
+            .into_iter()
+            .zip(dead)
+            .filter(|(_, d)| !d)
+            .map(|(f, _)| f)
+            .collect(),
     };
     out.compact();
     out
@@ -211,13 +235,18 @@ mod tests {
 
     #[test]
     fn a_ball_keeps_its_volume_and_stays_closed() {
-        let g = Grid::fill(Vec3::splat(-1.2), Vec3::splat(1.2), 0.06, |p| p.length() - 1.0);
+        let g = Grid::fill(Vec3::splat(-1.2), Vec3::splat(1.2), 0.06, |p| {
+            p.length() - 1.0
+        });
         let full = g.surface();
         let small = decimate(&full, 600);
         assert!(small.faces.len() <= 600 && small.faces.len() > 500);
         assert!((small.volume() / full.volume() - 1.0).abs() < 0.01);
-        let edges: std::collections::HashSet<_> =
-            small.faces.iter().flat_map(|f| (0..3).map(|i| (f[i], f[(i + 1) % 3]))).collect();
+        let edges: std::collections::HashSet<_> = small
+            .faces
+            .iter()
+            .flat_map(|f| (0..3).map(|i| (f[i], f[(i + 1) % 3])))
+            .collect();
         assert!(edges.iter().all(|(a, b)| edges.contains(&(*b, *a))));
     }
 }

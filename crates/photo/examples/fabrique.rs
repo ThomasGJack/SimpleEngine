@@ -29,13 +29,22 @@ fn main() -> anyhow::Result<()> {
     };
     let clock = std::time::Instant::now();
     let mut last = String::new();
-    let made = make(&ask, &store, se_matter::Library::builtin()?, &mut |what, v| {
-        if last != what {
-            eprintln!("{:6.1} s  {:3.0} %  {what}", clock.elapsed().as_secs_f32(), v * 100.0);
-            last = what.to_owned();
-        }
-        true
-    })?;
+    let made = make(
+        &ask,
+        &store,
+        se_matter::Library::builtin()?,
+        &mut |what, v| {
+            if last != what {
+                eprintln!(
+                    "{:6.1} s  {:3.0} %  {what}",
+                    clock.elapsed().as_secs_f32(),
+                    v * 100.0
+                );
+                last = what.to_owned();
+            }
+            true
+        },
+    )?;
     let s = made.object.size;
     println!(
         "{:.3} x {:.3} x {:.3} m ; {} ; {} ; {:.3} kg ; {} ; {:.0} s\n{}",

@@ -8,8 +8,8 @@ use crate::geom::{Bvh, Camera, Surface, depth_map};
 use crate::nets::{Guesser, RADIUS, SURFACE, Triplane};
 use crate::nn::Compute;
 use crate::shape::grid::Grid;
-use crate::shape::hull::biggest;
 use crate::shape::ground::Yardstick;
+use crate::shape::hull::biggest;
 use crate::shape::view::View;
 use crate::sheet::alone;
 use crate::skin::decimate::decimate;
@@ -43,10 +43,15 @@ fn cutout(p: &Picture, mask: &[u8], at: Vec2, span: f32) -> Vec<f32> {
     let n = (SIDE * SIDE) as usize;
     for (i, v) in image.iter_mut().enumerate() {
         let k = i % n;
-        let q = at + Vec2::new((k as u32 % SIDE) as f32, (k as u32 / SIDE) as f32) * span / SIDE as f32;
+        let q =
+            at + Vec2::new((k as u32 % SIDE) as f32, (k as u32 / SIDE) as f32) * span / SIDE as f32;
         // Hors de la photo, il n'y a pas d'objet.
         let inside = q.cmpge(Vec2::ZERO).all() && q.x < p.size[0] as f32 && q.y < p.size[1] as f32;
-        let a = if inside { f32::from(m[k * 3]) / 255.0 } else { 0.0 };
+        let a = if inside {
+            f32::from(m[k * 3]) / 255.0
+        } else {
+            0.0
+        };
         *v = *v * a + 0.5 * (1.0 - a);
     }
     image
@@ -56,14 +61,23 @@ fn cutout(p: &Picture, mask: &[u8], at: Vec2, span: f32) -> Vec<f32> {
 fn surface(t: &Triplane, n: usize) -> Surface {
     let value = |points: &[[f32; 3]]| -> Vec<f32> {
         // Le logarithme varie presque droit au passage de la surface.
-        t.query(points).iter().map(|v| SURFACE.ln() - v[0].max(1e-6).ln()).collect()
+        t.query(points)
+            .iter()
+            .map(|v| SURFACE.ln() - v[0].max(1e-6).ln())
+            .collect()
     };
     let low = Vec3::splat(-RADIUS);
     let step = 2.0 * RADIUS / n as f32;
-    let grid = |step: f32, n: usize| Grid { low, step, n: [n + 1; 3], v: Vec::new() };
+    let grid = |step: f32, n: usize| Grid {
+        low,
+        step,
+        n: [n + 1; 3],
+        v: Vec::new(),
+    };
     let mut coarse = grid(step * 4.0, n / 4);
-    let all: Vec<[f32; 3]> =
-        (0..coarse.n[0].pow(3)).map(|i| coarse.at(i).to_array()).collect();
+    let all: Vec<[f32; 3]> = (0..coarse.n[0].pow(3))
+        .map(|i| coarse.at(i).to_array())
+        .collect();
     coarse.v = value(&all);
     let mut fine = grid(step, n);
     fine.v = (0..fine.n[0].pow(3))
@@ -169,7 +183,9 @@ fn overlap(bvh: &Bvh, c: &Camera, mask: &[bool]) -> f64 {
 /// Cherche l'appareil dont la silhouette ressemble le plus au détourage.
 fn fit(s: &Surface, p: &Picture, mask: &[u8], focal: f64, up: f64) -> (Camera, f64) {
     let small = 120.0 / f64::from(p.size[0].max(p.size[1]));
-    let size = p.size.map(|v| ((f64::from(v) * small).round() as u32).max(16));
+    let size = p
+        .size
+        .map(|v| ((f64::from(v) * small).round() as u32).max(16));
     let (w, h) = (p.size[0] as usize, p.size[1] as usize);
     let on: Vec<bool> = (0..(size[0] * size[1]) as usize)
         .map(|i| {
@@ -185,7 +201,9 @@ fn fit(s: &Surface, p: &Picture, mask: &[u8], focal: f64, up: f64) -> (Camera, f
     let (at, span) = frame(mask, w).unwrap_or((Vec2::ZERO, Vec2::splat(w as f32)));
     let mid = (at + span * 0.5).as_dvec2() / p.size.map(f64::from)[0]
         - glam::DVec2::new(0.5, 0.5 * h as f64 / w as f64);
-    let reach = s.bounds().map_or(1.0, |(a, b)| f64::from((b - a).max_element()));
+    let reach = s
+        .bounds()
+        .map_or(1.0, |(a, b)| f64::from((b - a).max_element()));
     // Distance où l'objet a la taille du détourage.
     let far = reach * focal / f64::from(span.max_element());
     let mut best = ([0.0; 5], 0.0);
@@ -263,7 +281,11 @@ pub fn guessed<C: Compute>(
     let corner = at + span * 0.5 - square * 0.5;
     let image = cutout(picture, mask, corner, square);
     let t = net.read(c, &image, &mut |v| {
-        if tick("forme devinée", v * 0.7) { Ok(()) } else { Err(PhotoError::Cancelled) }
+        if tick("forme devinée", v * 0.7) {
+            Ok(())
+        } else {
+            Err(PhotoError::Cancelled)
+        }
     })?;
     let mut fine = surface(&t, 224);
     if fine.faces.len() < 100 {
@@ -293,7 +315,9 @@ pub fn guessed<C: Compute>(
     let invented = 1.0 - paint.share();
     paint.unlight(&low, None);
     // Le reste prend les couleurs du réseau, accordées à celles de la photo.
-    let picks: Vec<usize> = (0..paint.color.len()).filter(|i| paint.face[*i] > 0).collect();
+    let picks: Vec<usize> = (0..paint.color.len())
+        .filter(|i| paint.face[*i] > 0)
+        .collect();
     // La surface allégée s'écarte un peu de la vraie : moyenne autour, pour ne pas lire de
     // couleurs dans le vide.
     let deep = [-0.012, 0.0, 0.012];
@@ -336,11 +360,13 @@ pub fn guessed<C: Compute>(
     if !tick("niveaux de détail", 0.95) {
         return Err(PhotoError::Cancelled);
     }
-    let raw = fine.size().ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
+    let raw = fine
+        .size()
+        .ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
     // La feuille est sur la même table que le bas de l'objet.
-    let foot = fine.bounds().map_or(DVec3::ZERO, |(a, b)| {
-        ((a + b) * 0.5).with_z(a.z).as_dvec3()
-    });
+    let foot = fine
+        .bounds()
+        .map_or(DVec3::ZERO, |(a, b)| ((a + b) * 0.5).with_z(a.z).as_dvec3());
     let read = match order.scale {
         Scale::Beside(_) | Scale::Usual(_) => {
             sheet.and_then(|c| crate::sheet::scale(&c, &camera, foot))
@@ -381,9 +407,18 @@ pub fn guessed<C: Compute>(
             like * 100.0
         ));
     }
-    let size = fine.size().ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
+    let size = fine
+        .size()
+        .ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
     let volume = fine.volume();
-    let levels = levels(Level { surface: low, uv, paint }, order.lods);
+    let levels = levels(
+        Level {
+            surface: low,
+            uv,
+            paint,
+        },
+        order.lods,
+    );
     tick("terminé", 1.0);
     Ok(Object {
         levels,

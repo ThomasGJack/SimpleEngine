@@ -80,8 +80,10 @@ impl Paint {
     /// redressées.
     pub fn project(&mut self, s: &Surface, photos: &[(&Picture, Camera, &View)]) {
         let bvh = Bvh::new(s);
-        let maps: Vec<Vec<f32>> =
-            photos.iter().map(|(_, _, v)| depth_map(&bvh, &v.camera)).collect();
+        let maps: Vec<Vec<f32>> = photos
+            .iter()
+            .map(|(_, _, v)| depth_map(&bvh, &v.camera))
+            .collect();
         let all: Vec<(Vec3, f32)> = (0..self.color.len())
             .into_par_iter()
             .with_min_len(256)
@@ -111,10 +113,12 @@ impl Paint {
                         continue;
                     }
                     let edge = sample(&v.edge, v.w, v.h, q);
-                    if !(edge < -0.8) {
+                    if edge.is_nan() || edge >= -0.8 {
                         continue;
                     }
-                    let Some(px) = camera.project(p.as_dvec3()) else { continue };
+                    let Some(px) = camera.project(p.as_dvec3()) else {
+                        continue;
+                    };
                     let c = picture.sample(px.x as f32, px.y as f32) / 255.0;
                     let c = Vec3::from_array(c.to_array().map(to_linear));
                     let near = (-edge / 4.0).min(1.0);
@@ -126,9 +130,7 @@ impl Paint {
                 // Un reflet n'est vu que d'un côté : les couleurs loin de la médiane partent.
                 all.sort_unstable_by(|a, b| light(a.1).total_cmp(&light(b.1)));
                 let mid = light(all[(all.len() - 1) / 2].1);
-                let keep = |c: Vec3| {
-                    all.len() < 3 || (light(c) - mid).abs() < 0.25 * mid + 0.02
-                };
+                let keep = |c: Vec3| all.len() < 3 || (light(c) - mid).abs() < 0.25 * mid + 0.02;
                 let (mut sum, mut w, mut top) = (Vec3::ZERO, 0f32, 0f32);
                 for (k, c) in all.iter().filter(|a| keep(a.1)) {
                     // Les meilleures photos dominent : l'image reste nette.
@@ -153,7 +155,13 @@ impl Paint {
             self.color
                 .iter()
                 .zip(&self.seen)
-                .map(|(c, s)| if *s > 0.0 { c.extend(1.0) } else { glam::Vec4::ZERO })
+                .map(|(c, s)| {
+                    if *s > 0.0 {
+                        c.extend(1.0)
+                    } else {
+                        glam::Vec4::ZERO
+                    }
+                })
                 .collect::<Vec<_>>(),
         )];
         while stack[stack.len() - 1].0 > 1 {
@@ -194,7 +202,12 @@ impl Paint {
     #[must_use]
     pub fn share(&self) -> f64 {
         let all = self.face.iter().filter(|f| **f > 0).count().max(1);
-        let seen = self.face.iter().zip(&self.seen).filter(|(f, s)| **f > 0 && **s > 0.05).count();
+        let seen = self
+            .face
+            .iter()
+            .zip(&self.seen)
+            .filter(|(f, s)| **f > 0 && **s > 0.05)
+            .count();
         seen as f64 / all as f64
     }
 
@@ -212,12 +225,18 @@ impl Paint {
         if picks.len() < 200 {
             return;
         }
-        let open: Vec<f32> =
-            picks.par_iter().map(|&i| openness(&bvh, self.place[i], self.normal[i], reach)).collect();
+        let open: Vec<f32> = picks
+            .par_iter()
+            .map(|&i| openness(&bvh, self.place[i], self.normal[i], reach))
+            .collect();
         let base: Vec<[f32; 9]> = picks.iter().map(|&i| harmonics(self.normal[i])).collect();
         let shine = |k: &[SVector<f32, 9>; 3], h: &[f32; 9]| {
             Vec3::from_array(std::array::from_fn(|c| {
-                h.iter().zip(k[c].iter()).map(|(a, b)| a * b).sum::<f32>().max(0.15)
+                h.iter()
+                    .zip(k[c].iter())
+                    .map(|(a, b)| a * b)
+                    .sum::<f32>()
+                    .max(0.15)
             }))
         };
         let mean = picks.iter().map(|&i| light(self.color[i])).sum::<f32>() / picks.len() as f32;
@@ -263,7 +282,13 @@ impl Paint {
                 let n = picks.len() as f32;
                 // Rappel vers une lumière égale partout, faible au premier ordre.
                 for j in 0..9 {
-                    m[(j, j)] += n * if j == 0 { 1e-4 } else if j < 4 { 0.01 } else { 0.03 };
+                    m[(j, j)] += n * if j == 0 {
+                        1e-4
+                    } else if j < 4 {
+                        0.01
+                    } else {
+                        0.03
+                    };
                 }
                 if let Some(x) = m.lu().solve(&v) {
                     *k = x;
@@ -302,13 +327,17 @@ impl Paint {
                     .map_or(1.0, |j| openness(&bvh, place[j], normal[j], reach))
             })
             .collect();
-        self.color.par_iter_mut().enumerate().with_min_len(1024).for_each(|(i, c)| {
-            if face[i] > 0 {
-                let o = coarse[i / side / 4 * side.div_ceil(4) + i % side / 4];
-                let l = shine(&k, &harmonics(normal[i])) * o;
-                *c = (*c * scale / l).clamp(Vec3::ZERO, Vec3::splat(0.95));
-            }
-        });
+        self.color
+            .par_iter_mut()
+            .enumerate()
+            .with_min_len(1024)
+            .for_each(|(i, c)| {
+                if face[i] > 0 {
+                    let o = coarse[i / side / 4 * side.div_ceil(4) + i % side / 4];
+                    let l = shine(&k, &harmonics(normal[i])) * o;
+                    *c = (*c * scale / l).clamp(Vec3::ZERO, Vec3::splat(0.95));
+                }
+            });
     }
 
     /// Image sRGB.
@@ -319,7 +348,10 @@ impl Paint {
             data: self
                 .color
                 .iter()
-                .flat_map(|c| c.to_array().map(|v| (to_srgb(v.clamp(0.0, 1.0)) * 255.0).round() as u8))
+                .flat_map(|c| {
+                    c.to_array()
+                        .map(|v| (to_srgb(v.clamp(0.0, 1.0)) * 255.0).round() as u8)
+                })
                 .collect(),
             focal: None,
         }
@@ -328,7 +360,17 @@ impl Paint {
 
 fn harmonics(n: Vec3) -> [f32; 9] {
     let (x, y, z) = (n.x, n.y, n.z);
-    [1.0, x, y, z, x * y, y * z, 3.0 * z * z - 1.0, x * z, x * x - y * y]
+    [
+        1.0,
+        x,
+        y,
+        z,
+        x * y,
+        y * z,
+        3.0 * z * z - 1.0,
+        x * z,
+        x * x - y * y,
+    ]
 }
 
 /// Part du ciel de la pièce vue d'un point : 0,35 au fond d'un coin, 1 à découvert.
@@ -362,8 +404,11 @@ fn groups(keys: &[Vec3]) -> Vec<usize> {
     let mut of = vec![0; keys.len()];
     while mid.len() < 8 {
         // Centile 98 des distances : ni un point isolé, ni une nuance.
-        let mut far: Vec<(f32, usize)> =
-            keys.iter().enumerate().map(|(i, k)| (near(&mid, *k).1, i)).collect();
+        let mut far: Vec<(f32, usize)> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (near(&mid, *k).1, i))
+            .collect();
         let at = far.len() * 49 / 50;
         let (_, pick, _) = far.select_nth_unstable_by(at, |a, b| a.0.total_cmp(&b.0));
         if pick.0 < 0.15 * 0.15 {
@@ -389,14 +434,21 @@ fn groups(keys: &[Vec3]) -> Vec<usize> {
 
 /// Image sans éclairage d'un modèle texturé, vu par un appareil, et ses pixels couverts.
 #[must_use]
-pub fn show(s: &Surface, uv: &[[Vec2; 3]], paint: &Paint, camera: &Camera) -> (Vec<Vec3>, Vec<bool>) {
+pub fn show(
+    s: &Surface,
+    uv: &[[Vec2; 3]],
+    paint: &Paint,
+    camera: &Camera,
+) -> (Vec<Vec3>, Vec<bool>) {
     let bvh = Bvh::new(s);
     let [w, h] = camera.size.map(|v| v as usize);
     (0..w * h)
         .into_par_iter()
         .with_min_len(256)
         .map(|i| {
-            let d = camera.ray(DVec2::new((i % w) as f64 + 0.5, (i / w) as f64 + 0.5)).as_vec3();
+            let d = camera
+                .ray(DVec2::new((i % w) as f64 + 0.5, (i / w) as f64 + 0.5))
+                .as_vec3();
             let Some(hit) = bvh.cast(camera.center().as_vec3(), d, f32::INFINITY) else {
                 return (Vec3::ZERO, false);
             };
@@ -409,7 +461,65 @@ pub fn show(s: &Surface, uv: &[[Vec2; 3]], paint: &Paint, camera: &Camera) -> (V
             };
             let f = q.fract();
             let top = at(x, y).lerp(at(x + 1, y), f.x);
-            (top.lerp(at(x, y + 1).lerp(at(x + 1, y + 1), f.x), f.y), true)
+            (
+                top.lerp(at(x, y + 1).lerp(at(x + 1, y + 1), f.x), f.y),
+                true,
+            )
         })
         .unzip()
+}
+
+/// L'objet rendu sous l'angle d'une photo, face à elle.
+#[derive(Debug, Clone)]
+pub struct Beside {
+    /// Écart moyen des couleurs là où les deux montrent l'objet (0 : pareil, 1 : noir et blanc).
+    pub gap: f64,
+    /// Part commune des deux silhouettes (1 : les mêmes).
+    pub overlap: f64,
+    /// La photo, où l'objet rendu remplace le vrai.
+    pub picture: Picture,
+}
+
+/// Compare un modèle texturé à une photo (et son détourage) qui n'a pas servi à le faire. Le rendu
+/// n'a pas d'éclairage : il est d'abord ramené à la lumière moyenne de la photo. `None` si l'objet
+/// n'y est pas.
+#[must_use]
+pub fn beside(
+    (s, uv, paint): (&Surface, &[[Vec2; 3]], &Paint),
+    camera: &Camera,
+    photo: &Picture,
+    mask: &[u8],
+) -> Option<Beside> {
+    let (image, on) = show(s, uv, paint, camera);
+    let seen: Vec<Vec3> = photo
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|p| Vec3::from_array(p.map(|v| to_linear(f32::from(v) / 255.0))))
+        .collect();
+    let both: Vec<usize> = (0..on.len()).filter(|&k| on[k] && mask[k] > 127).collect();
+    let any = (0..on.len()).filter(|&k| on[k] || mask[k] > 127).count();
+    if both.is_empty() {
+        return None;
+    }
+    let sum = |of: &[Vec3]| both.iter().map(|&k| of[k]).sum::<Vec3>();
+    let light = sum(&seen) / sum(&image).max(Vec3::splat(1e-6));
+    let srgb = |c: Vec3| Vec3::from_array(c.to_array().map(|v| to_srgb(v.clamp(0.0, 1.0))));
+    let gap = both
+        .iter()
+        .map(|&k| f64::from((srgb(image[k] * light) - srgb(seen[k])).abs().element_sum() / 3.0))
+        .sum::<f64>()
+        / both.len() as f64;
+    let mut picture = photo.clone();
+    for (k, d) in picture.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        if on[k] {
+            *d = srgb(image[k] * light).to_array().map(|v| (v * 255.0) as u8);
+        }
+    }
+    Some(Beside {
+        gap,
+        overlap: both.len() as f64 / any as f64,
+        picture,
+    })
 }

@@ -156,7 +156,11 @@ impl Knowledge {
         let kind = group(b.kind.iter().map(|m| m.texts.len()).collect());
         // Le genre d'objet départage deux matières qui se ressemblent en photo.
         for (p, m) in matter.iter_mut().zip(&b.material) {
-            let used = b.kind.iter().zip(&kind).filter(|(k, _)| k.made_of.contains(&m.id));
+            let used = b
+                .kind
+                .iter()
+                .zip(&kind)
+                .filter(|(k, _)| k.made_of.contains(&m.id));
             *p *= 1.0 + (USED - 1.0) * used.map(|(_, q)| q).sum::<f32>();
         }
         let sum: f32 = matter.iter().sum();
@@ -171,7 +175,11 @@ impl Knowledge {
             .filter(|(w, p)| !w.id.is_empty() && *p > 0.3)
             .map(|(w, _)| w.say.clone())
             .collect();
-        Seen { matters, kinds, warnings }
+        Seen {
+            matters,
+            kinds,
+            warnings,
+        }
     }
 
     /// Matières connues.
@@ -198,7 +206,12 @@ mod tests {
         for m in k.matters() {
             library.material(&m.id).unwrap();
         }
-        for (kind, m) in k.book.kind.iter().flat_map(|o| o.made_of.iter().map(move |m| (o, m))) {
+        for (kind, m) in k
+            .book
+            .kind
+            .iter()
+            .flat_map(|o| o.made_of.iter().map(move |m| (o, m)))
+        {
             assert!(k.matters().iter().any(|o| o.id == *m), "{} : {m}", kind.id);
         }
         for w in k.words.as_chunks::<DIM>().0 {

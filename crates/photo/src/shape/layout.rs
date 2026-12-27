@@ -232,7 +232,9 @@ impl Work<'_> {
                     .map(|c| (p - c.center()).normalize_or_zero())
                     .collect();
                 rays.iter().enumerate().any(|(i, a)| {
-                    rays[..i].iter().any(|b| a.dot(*b) < 1.5f64.to_radians().cos())
+                    rays[..i]
+                        .iter()
+                        .any(|b| a.dot(*b) < 1.5f64.to_radians().cos())
                 })
             });
             if !near {
@@ -246,19 +248,29 @@ impl Work<'_> {
         let index: Vec<usize> = (0..self.cameras.len())
             .filter(|&i| self.cameras[i].is_some())
             .collect();
-        let slot: HashMap<u32, u32> =
-            index.iter().enumerate().map(|(i, c)| (*c as u32, i as u32)).collect();
+        let slot: HashMap<u32, u32> = index
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (*c as u32, i as u32))
+            .collect();
         let mut cams: Vec<Camera> = index.iter().filter_map(|&i| self.cameras[i]).collect();
-        let ids: Vec<usize> =
-            (0..self.tracks.len()).filter(|&t| self.solid[t].is_some()).collect();
+        let ids: Vec<usize> = (0..self.tracks.len())
+            .filter(|&t| self.solid[t].is_some())
+            .collect();
         let mut points: Vec<DVec3> = ids.iter().filter_map(|&t| self.solid[t]).collect();
         let sights: Vec<Sight> = ids
             .iter()
             .enumerate()
             .flat_map(|(i, &t)| {
-                self.sights(t).into_iter().map(move |(c, at)| (c, i as u32, at))
+                self.sights(t)
+                    .into_iter()
+                    .map(move |(c, at)| (c, i as u32, at))
             })
-            .map(|(c, point, at)| Sight { camera: slot[&c], point, at })
+            .map(|(c, point, at)| Sight {
+                camera: slot[&c],
+                point,
+                at,
+            })
             .collect();
         adjust(&mut cams, &mut points, &sights, lens, true, 1.0, rounds);
         for (i, c) in index.iter().zip(cams) {
@@ -272,8 +284,13 @@ impl Work<'_> {
     /// Cherche un écart à combler : la photo n'a pas assez de liens sûrs avec une seule autre, mais
     /// un peu avec chacune. Ses points sont comparés à tous ceux déjà placés dans l'espace.
     fn rescue(&mut self, photo: usize, limit: f64) -> bool {
-        let Some(lens) = self.cameras.iter().flatten().next().copied() else { return false };
-        let here = Camera { size: lens.size, ..lens };
+        let Some(lens) = self.cameras.iter().flatten().next().copied() else {
+            return false;
+        };
+        let here = Camera {
+            size: lens.size,
+            ..lens
+        };
         let mut votes: HashMap<(u32, u32), u32> = HashMap::new();
         let mut spots: Vec<HashMap<u32, u32>> = vec![HashMap::new(); self.cameras.len()];
         for (t, track) in self.tracks.iter().enumerate() {
@@ -302,15 +319,21 @@ impl Work<'_> {
         // Une seule place par point remarquable et par point commun : la plus souvent trouvée.
         let mut ranked: Vec<((u32, u32), u32)> = votes.into_iter().collect();
         ranked.sort_unstable_by_key(|(link, n)| (std::cmp::Reverse(*n), *link));
-        let (mut used, mut taken) =
-            (std::collections::HashSet::new(), std::collections::HashSet::new());
+        let (mut used, mut taken) = (
+            std::collections::HashSet::new(),
+            std::collections::HashSet::new(),
+        );
         ranked.retain(|((f, t), _)| {
             !used.contains(f) && !taken.contains(t) && used.insert(*f) && taken.insert(*t)
         });
-        let world: Vec<DVec3> =
-            ranked.iter().filter_map(|((_, t), _)| self.solid[*t as usize]).collect();
-        let view: Vec<DVec2> =
-            ranked.iter().map(|((f, _), _)| here.undistort(self.px(photo as u32, *f))).collect();
+        let world: Vec<DVec3> = ranked
+            .iter()
+            .filter_map(|((_, t), _)| self.solid[*t as usize])
+            .collect();
+        let view: Vec<DVec2> = ranked
+            .iter()
+            .map(|((f, _), _)| here.undistort(self.px(photo as u32, *f)))
+            .collect();
         let Some((rot, t, good)) = place(&world, &view, limit / lens.focal, photo as u64 + 500)
         else {
             return false;
@@ -354,7 +377,11 @@ impl Work<'_> {
             for (t, f, _) in &found {
                 if let Some(p) = self.solid[*t as usize] {
                     let point = points.len() as u32;
-                    sights.push(Sight { camera: 0, point, at: self.px(photo as u32, *f) });
+                    sights.push(Sight {
+                        camera: 0,
+                        point,
+                        at: self.px(photo as u32, *f),
+                    });
                     points.push(p);
                 }
             }
@@ -362,12 +389,23 @@ impl Work<'_> {
                 return false;
             }
             let mut one = [camera];
-            adjust(&mut one, &mut points.clone(), &sights, false, false, 1.0, 15);
+            adjust(
+                &mut one,
+                &mut points.clone(),
+                &sights,
+                false,
+                false,
+                1.0,
+                15,
+            );
             camera = one[0];
-            let near = |p: &DVec3, s: &Sight| {
-                camera.project(*p).is_some_and(|q| q.distance(s.at) < limit)
-            };
-            let good: Vec<bool> = points.iter().zip(&sights).map(|(p, s)| near(p, s)).collect();
+            let near =
+                |p: &DVec3, s: &Sight| camera.project(*p).is_some_and(|q| q.distance(s.at) < limit);
+            let good: Vec<bool> = points
+                .iter()
+                .zip(&sights)
+                .map(|(p, s)| near(p, s))
+                .collect();
             let count = good.iter().filter(|g| **g).count();
             if count < 14 || count * 3 < points.len() {
                 return false;
@@ -442,7 +480,13 @@ impl Layout {
         pictures: &[Picture],
         tick: &mut dyn FnMut(f32) -> bool,
     ) -> Result<Self, PhotoError> {
-        let mut go = |v: f32| if tick(v) { Ok(()) } else { Err(PhotoError::Cancelled) };
+        let mut go = |v: f32| {
+            if tick(v) {
+                Ok(())
+            } else {
+                Err(PhotoError::Cancelled)
+            }
+        };
         if pictures.len() < 3 {
             return Err(PhotoError::Photo(format!(
                 "il faut au moins trois photos pour mesurer une forme, il y en a {}",
@@ -456,18 +500,26 @@ impl Layout {
             .collect();
         go(0.2)?;
         let n = pictures.len();
-        let couples: Vec<(usize, usize)> =
-            (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b))).collect();
+        let couples: Vec<(usize, usize)> = (0..n)
+            .flat_map(|a| (a + 1..n).map(move |b| (a, b)))
+            .collect();
         let raw: Vec<Pair> = couples
             .par_iter()
-            .map(|&(a, b)| Pair { a, b, links: features[a].pair(&features[b], 0.8) })
+            .map(|&(a, b)| Pair {
+                a,
+                b,
+                links: features[a].pair(&features[b], 0.8),
+            })
             .filter(|p| p.links.len() >= 20)
             .collect();
         go(0.55)?;
         let side = |p: &Picture| f64::from(p.size[0].max(p.size[1]));
         let flat = |i: usize, f: f64, spot: u32| {
             let [x, y] = features[i].at[spot as usize];
-            let mid = DVec2::new(f64::from(pictures[i].size[0]), f64::from(pictures[i].size[1])) * 0.5;
+            let mid = DVec2::new(
+                f64::from(pictures[i].size[0]),
+                f64::from(pictures[i].size[1]),
+            ) * 0.5;
             (DVec2::new(f64::from(x), f64::from(y)) - mid) / f
         };
         let directions = |p: &Pair, f: f64| -> (Vec<DVec2>, Vec<DVec2>) {
@@ -558,7 +610,13 @@ impl Layout {
                 of[*photo as usize].push((t as u32, *spot));
             }
         }
-        let blank = |i: usize, rot, t| Camera { rot, t, focal, k: [0.0; 2], size: pictures[i].size };
+        let blank = |i: usize, rot, t| Camera {
+            rot,
+            t,
+            focal,
+            k: [0.0; 2],
+            size: pictures[i].size,
+        };
         let mut w = Work {
             features: &features,
             solid: vec![None; tracks.len()],
@@ -601,11 +659,18 @@ impl Layout {
             let lens = w.cameras.iter().flatten().next().copied();
             let Some(lens) = lens else { break };
             let links = w.known(i);
-            let world: Vec<DVec3> =
-                links.iter().filter_map(|(t, _)| w.solid[*t as usize]).collect();
-            let here = Camera { size: pictures[i].size, ..lens };
-            let view: Vec<DVec2> =
-                links.iter().map(|(_, f)| here.undistort(w.px(i as u32, *f))).collect();
+            let world: Vec<DVec3> = links
+                .iter()
+                .filter_map(|(t, _)| w.solid[*t as usize])
+                .collect();
+            let here = Camera {
+                size: pictures[i].size,
+                ..lens
+            };
+            let view: Vec<DVec2> = links
+                .iter()
+                .map(|(_, f)| here.undistort(w.px(i as u32, *f)))
+                .collect();
             match place(&world, &view, 2.0 * NEAR / lens.focal, i as u64) {
                 Some((rot, t, good)) if good >= 12 && good * 5 > many => {
                     w.cameras[i] = Some(Camera { rot, t, ..here });
@@ -656,8 +721,9 @@ impl Layout {
                 }
             }
         }
-        let lost: Vec<usize> =
-            (0..n).filter(|&i| w.cameras[i].is_some() && seen[i] < 20).collect();
+        let lost: Vec<usize> = (0..n)
+            .filter(|&i| w.cameras[i].is_some() && seen[i] < 20)
+            .collect();
         if n - lost.len() >= 3 {
             for &i in &lost {
                 w.cameras[i] = None;
@@ -674,9 +740,17 @@ impl Layout {
         w.bundle(true, 20);
         go(1.0)?;
         let points = (0..w.tracks.len())
-            .filter_map(|t| w.solid[t].map(|at| Landmark { at, seen: w.sights(t) }))
+            .filter_map(|t| {
+                w.solid[t].map(|at| Landmark {
+                    at,
+                    seen: w.sights(t),
+                })
+            })
             .collect();
-        Ok(Self { cameras: w.cameras, points })
+        Ok(Self {
+            cameras: w.cameras,
+            points,
+        })
     }
 
     /// Écart moyen (en pixels, moyenne quadratique) entre les points et leurs images.

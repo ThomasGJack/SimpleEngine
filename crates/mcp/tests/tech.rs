@@ -234,6 +234,7 @@ fn a_search_leads_to_the_guide() {
         ("ajouter une musique", "son"),
         ("une cinématique", "camera"),
         ("une porte qui s'ouvre", "objet"),
+        ("scanner un vrai objet en photos", "scan"),
         ("un jeu de plateforme en 2D", "2d"),
         ("mon jeu rame", "performance"),
     ] {

@@ -4,10 +4,10 @@ use glam::{DMat3, Vec2, Vec3};
 use rayon::prelude::*;
 
 use crate::geom::{Bvh, Camera, Size, Surface};
+use crate::shape::fuse;
 use crate::shape::ground::{Found, Yardstick, from_above, measure, settle};
 use crate::shape::layout::Layout;
 use crate::shape::view::View;
-use crate::shape::fuse;
 use crate::skin::decimate::decimate;
 use crate::skin::paint::Paint;
 use crate::skin::unwrap::unwrap;
@@ -210,8 +210,9 @@ pub fn measured(
         Scale::Beside(Yardstick::Sheet) | Scale::Usual(_) => white(pictures, &layout, &f),
         _ => None,
     });
-    let slots: Vec<usize> =
-        (0..pictures.len()).filter(|&i| kept[i] && layout.cameras[i].is_some()).collect();
+    let slots: Vec<usize> = (0..pictures.len())
+        .filter(|&i| kept[i] && layout.cameras[i].is_some())
+        .collect();
     let views: Vec<View> = slots
         .par_iter()
         .filter_map(|&i| {
@@ -253,7 +254,9 @@ pub fn measured(
     if !tick("niveaux de détail", 0.95) {
         return Err(PhotoError::Cancelled);
     }
-    let raw = fine.size().ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
+    let raw = fine
+        .size()
+        .ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
     let k = found.map_or_else(|| factor(order.scale, &raw), |f| f.scale);
     let shift = stand(&mut fine, k);
     for p in &mut low.points {
@@ -278,11 +281,28 @@ pub fn measured(
             w * 1000.0
         ));
     }
-    let size = fine.size().ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
+    let size = fine
+        .size()
+        .ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
     let volume = fine.volume();
-    let levels = levels(Level { surface: low, uv, paint }, order.lods);
+    let levels = levels(
+        Level {
+            surface: low,
+            uv,
+            paint,
+        },
+        order.lods,
+    );
     tick("terminé", 1.0);
-    Ok(Object { levels, size, volume, invented, wall, cameras: layout.cameras, notes })
+    Ok(Object {
+        levels,
+        size,
+        volume,
+        invented,
+        wall,
+        cameras: layout.cameras,
+        notes,
+    })
 }
 
 impl Paint {

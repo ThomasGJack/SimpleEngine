@@ -2,6 +2,6 @@
 //! pièce retirée.
 
 pub mod decimate;
+pub mod mesh;
 pub mod paint;
 pub mod unwrap;
-pub mod mesh;

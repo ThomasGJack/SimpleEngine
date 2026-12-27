@@ -13,14 +13,20 @@ use super::view::{View, sample};
 fn depth(views: &[View], torn: &[bool], p: Vec3, size: f32) -> Option<f32> {
     let (top, second, who) = votes(views, p)?;
     // Une seule photo contre toutes les autres, et nettement : c'est son détourage qui a un trou.
-    Some(if torn[who] && top > second + 0.06 * size { second.max(-0.01 * size) } else { top })
+    Some(if torn[who] && top > second + 0.06 * size {
+        second.max(-0.01 * size)
+    } else {
+        top
+    })
 }
 
 /// Les deux avis les plus « dehors » sur un point, et la photo qui donne le premier.
 fn votes(views: &[View], p: Vec3) -> Option<(f32, f32, usize)> {
     let (mut top, mut second, mut who, mut said, mut seen) = (f32::MIN, f32::MIN, 0, 0, 0);
     for (i, v) in views.iter().enumerate() {
-        let Some((px, z)) = v.project(p) else { continue };
+        let Some((px, z)) = v.project(p) else {
+            continue;
+        };
         if !v.holds(px, 1.0) {
             continue;
         }
@@ -68,12 +74,20 @@ fn torn(views: &[View], (lo, hi): (Vec3, Vec3), step: f32, size: f32) -> Vec<boo
             // Par pixel : 0 vide, 1 couvert, sinon 2 + la photo qui l'a retiré.
             let mut map = vec![0usize; v.w * v.h];
             for (p, who) in &all {
-                let Some((px, z)) = v.project(*p) else { continue };
+                let Some((px, z)) = v.project(*p) else {
+                    continue;
+                };
                 let r = 0.6 * step * v.focal / z + 1.0;
                 let (a, b) = ((px - r).max(glam::Vec2::ZERO), px + r);
                 for y in a.y as usize..(b.y.max(0.0) as usize).min(v.h) {
                     for m in &mut map[y * v.w..][a.x as usize..(b.x.max(0.0) as usize).min(v.w)] {
-                        *m = if *who == usize::MAX { 1 } else if *m == 0 { who + 2 } else { *m };
+                        *m = if *who == usize::MAX {
+                            1
+                        } else if *m == 0 {
+                            who + 2
+                        } else {
+                            *m
+                        };
                     }
                 }
             }
@@ -90,7 +104,9 @@ fn torn(views: &[View], (lo, hi): (Vec3, Vec3), step: f32, size: f32) -> Vec<boo
             lost.iter().map(|l| usize::from(l * 250 > area)).collect()
         })
         .collect();
-    (0..views.len()).map(|i| missing.iter().map(|m| m[i]).sum::<usize>() >= 2).collect()
+    (0..views.len())
+        .map(|i| missing.iter().map(|m| m[i]).sum::<usize>() >= 2)
+        .collect()
 }
 
 /// Enveloppe sur une grille d'au plus `cells` nœuds.
@@ -102,18 +118,27 @@ pub fn hull(views: &[View], cells: usize) -> Option<Grid> {
     let mut holes = vec![true; views.len()];
     for step in [0.02, 0.008] {
         // Gonflée d'un pas : une partie plus fine que la grille ne doit pas passer entre les mailles.
-        let g = Grid::fill(lo, hi, step, |p| depth(views, &holes, p, size).unwrap_or(1.0) - step);
+        let g = Grid::fill(lo, hi, step, |p| {
+            depth(views, &holes, p, size).unwrap_or(1.0) - step
+        });
         let g = biggest(g);
         let (a, b) = g.inside()?;
         size = (b - a).max_element().max(step);
         (lo, hi) = (a - step, b + step);
         lo.z = 0.0;
     }
-    holes = torn(views, (lo, hi), ((hi - lo).max_element() / 90.0).max(1e-4), size);
+    holes = torn(
+        views,
+        (lo, hi),
+        ((hi - lo).max_element() / 90.0).max(1e-4),
+        size,
+    );
     let step = ((hi - lo).element_product() / cells as f32)
         .cbrt()
         .max((hi - lo).max_element() / 400.0);
-    let g = Grid::fill(lo, hi, step, |p| depth(views, &holes, p, size).unwrap_or(step * 4.0));
+    let g = Grid::fill(lo, hi, step, |p| {
+        depth(views, &holes, p, size).unwrap_or(step * 4.0)
+    });
     Some(biggest(g))
 }
 
@@ -185,7 +210,9 @@ fn keep(mut g: Grid, shell: Option<&Grid>) -> Grid {
             })
             .collect();
         if real.contains(&true) {
-            let near = distance(g.n, |i| of[i] > 0 && real[of[i] as usize - 1] && g.v[i] < 0.0);
+            let near = distance(g.n, |i| {
+                of[i] > 0 && real[of[i] as usize - 1] && g.v[i] < 0.0
+            });
             for (i, v) in g.v.iter_mut().enumerate() {
                 if near[i] < 12.0 {
                     *v = v.min(shell.v[i]);
