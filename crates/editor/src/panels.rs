@@ -21,6 +21,7 @@ use crate::palette::{
 use crate::placing::{AssetKind, matches};
 use crate::prefs::Prefs;
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
+use crate::team_bugs::Spot;
 use crate::theme::{self, color};
 use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
@@ -102,6 +103,7 @@ mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
 pub mod team;
+pub mod team_bugs;
 pub mod team_trials;
 pub mod team_work;
 mod tutorial;
@@ -1664,8 +1666,23 @@ impl Viewer<'_> {
         }
         if self.viewport.is_3d {
             self.viewport_3d_ui(ui, &response, rect);
+            self.state.team.bugs.seen = self.viewport.orbit.as_ref().map(|o| {
+                let deep = Some((o.eye(), o.target, o.fov_y));
+                (Spot { deep, flat: None }, true)
+            });
             return;
         }
+        // Phase 225 : endroit d'un bug.
+        if let Some((center, height)) = self.state.team.bugs.take_look().and_then(|s| s.flat) {
+            self.viewport.camera = se_render::Camera2d::new(center, height);
+            self.ui_state.want_frame_all = false;
+            self.ui_state.want_scene_view = false;
+        }
+        let flat = Some((
+            self.viewport.camera.position,
+            self.viewport.camera.view_height,
+        ));
+        self.state.team.bugs.seen = Some((Spot { deep: None, flat }, false));
         // Phase 42 : cadrage demandé par l'IA (`focus_view`).
         if let Some(target) = self.state.focus_request.take() {
             match target.and_then(|id| self.viewport.last_sprites.iter().find(|(i, _)| *i == id)) {

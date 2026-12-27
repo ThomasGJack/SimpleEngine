@@ -21,7 +21,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | D. Nature, gestes et machines | 1 | 0 | 14 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 1 | 3 |
-| Créer en équipe | 4 | 0 | 1 |
+| Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
 
@@ -1954,7 +1954,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - un développeur sans ce droit est refusé, par le bouton comme par MCP.
 - **Fait (26 décembre 2026) :** « Le loup », déjà partagé, se rejoint moins d'une seconde après le clic (serveur et joueur sur la même machine). Trente secondes à côté d'une boucle sans fin, d'un tableau et d'un monde qui grossissent sans arrêt : la partie voisine continue, le serveur d'équipe répond en 2 ms, et le monde trop gros est arrêté à sa limite. Refus sans le droit, par la fenêtre et par MCP : `crates/server/tests/essais_equipe.rs`. Installation essayée sur un Ubuntu 24.04 neuf (conteneur) : chaque partie a son utilisateur jetable et ne voit ni les projets, ni les comptes. Pour rejoindre : un bouton dans l'éditeur, une adresse et un mot de passe à copier dans le panneau. Reste à voir : un vrai serveur sur Internet, et la limite de mémoire de l'ensemble (75 %), que le conteneur d'essai ne permettait pas de vérifier.
 
-### [ ] Phase 225 — Aperçus, démos et retours
+### [x] Phase 225 — Aperçus, démos et retours
 - **Vague :** feuille de route 3, version 0.3 (après la phase 224)
 - **Pourquoi :** un testeur doit voir et essayer le jeu sans installer l'éditeur.
 - **Déjà là, à réutiliser :** export du jeu (16), client navigateur (38), fiches de `se_creator` (164).
@@ -1964,6 +1964,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Validé si :**
   - un testeur sans SimpleEngine rejoint une démo et signale un bug en moins de 3 minutes ;
   - ce bug s'ouvre dans l'éditeur au bon endroit et dans la bonne version.
+- **Fait (26 décembre 2026) :** dans un vrai navigateur, sans compte ni SimpleEngine, un testeur ouvre le lien d'une démo du « Loup », entre dans la partie en 2 secondes et envoie son bug 22 secondes après avoir ouvert la page, avec la capture, la version et l'endroit. L'éditeur l'ouvre ensuite dans la même scène, au même endroit, objet voisin choisi ; le projet ayant changé entre-temps, il ouvre une copie de la version du testeur. Même chose par MCP, et avec un jeu 3D. Essais : `crates/server/tests/essais_equipe.rs` et `crates/team/tests/vitrine.rs`. Une IA prépare une démo, seule une personne la publie. Reste à voir : de vrais testeurs, sur leurs téléphones et par Internet.
 
 ## Ordre conseillé
 

@@ -21,6 +21,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use crate::TeamError;
 use crate::repo::{HISTORY_FILE, OBJECTS_DIR, hashes_of, move_object, object_path};
 use crate::share::{hash_file, is_hash};
+use crate::showcase::{SHOWCASE_FILE, hashes_in};
 use crate::store::{
     BACKUPS_DIR, DATA_FILE, JOURNAL_FILE, PROJECTS_DIR, SESSIONS_FILE, SETUP_FILE, TLS_DIR,
     TeamData, project_dir, read_json, write_json, write_private,
@@ -292,7 +293,9 @@ impl Team {
         self.close_halls();
         let mut inner = self.lock();
         repos.clear();
+        self.trials.close_demos(None);
         swap(&self.root)?;
+        self.forget_showcase(None);
         inner.data = data;
         inner.sessions.clear();
         Ok(archive.info)
@@ -330,7 +333,9 @@ impl Team {
         if live.exists() {
             rename(&live, &old)?;
         }
+        self.trials.close_demos(Some(id));
         rename(&fresh, &live)?;
+        self.forget_showcase(Some(id));
         let mut inner = self.lock();
         if !inner.data.projects.contains_key(id) {
             // Projet supprimé depuis : il revient avec ses membres encore présents.
@@ -357,11 +362,16 @@ impl Team {
             .flatten()
             .flatten()
         {
+            let mut cited = HashSet::new();
             let path = project.path().join(HISTORY_FILE);
-            let Ok(file) = std::fs::File::open(&path) else {
-                continue;
-            };
-            for hash in hashes_of(file).map_err(|e| TeamError::file(&path, e))? {
+            if let Ok(file) = std::fs::File::open(&path) {
+                cited.extend(hashes_of(file).map_err(|e| TeamError::file(&path, e))?);
+            }
+            let path = project.path().join(SHOWCASE_FILE);
+            if let Ok(bytes) = std::fs::read(&path) {
+                cited.extend(hashes_in(&bytes).map_err(|e| TeamError::file(&path, e))?);
+            }
+            for hash in cited {
                 if !is_hash(&hash) {
                     return Err(TeamError::file(
                         archive,
@@ -470,10 +480,14 @@ pub(crate) fn objects_of(path: &Path) -> Res<HashSet<String>> {
     let mut archive = Archive::open(path)?;
     let mut all = HashSet::new();
     for i in 0..archive.zip.len() {
-        let entry = archive.zip.by_index(i).map_err(|e| err(&e))?;
+        let mut entry = archive.zip.by_index(i).map_err(|e| err(&e))?;
         let name = entry.name().map_err(|e| err(&e))?.into_owned();
         if name.starts_with("save/") && name.ends_with(&format!("/{HISTORY_FILE}")) {
             all.extend(hashes_of(entry).map_err(|e| err(&e))?);
+        } else if name.starts_with("save/") && name.ends_with(&format!("/{SHOWCASE_FILE}")) {
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).map_err(|e| err(&e))?;
+            all.extend(hashes_in(&bytes).map_err(|e| err(&e))?);
         }
     }
     Ok(all)

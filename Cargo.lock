@@ -7504,6 +7504,7 @@ dependencies = [
  "serde_json",
  "stats_alloc",
  "tokio",
+ "ureq",
  "zstd",
 ]
 

@@ -470,6 +470,14 @@ impl TeamClient {
         self.read(self.request("POST", path, Some(("application/json", text.as_bytes())))?)
     }
 
+    /// Lit une réponse entière qui n'est pas du JSON (capture d'un bug).
+    ///
+    /// # Errors
+    /// Voir [`Self::call`].
+    pub fn get_bytes(&self, path: &str) -> Res<Vec<u8>> {
+        self.read(self.request("GET", path, None)?)
+    }
+
     /// Ouvre un gros fichier, à lire au fur et à mesure.
     ///
     /// # Errors

@@ -226,6 +226,8 @@ const pages = {
   historique: { show: historyPage },
   travail: { show: workPage },
   essais: { show: trialsPage },
+  vitrine: { show: showcasePage },
+  bugs: { show: bugsPage },
   comptes: { title: "Comptes", show: accountsPage, admin: true },
   roles: { title: "Rôles", show: rolesPage, admin: true },
   journal: { title: "Journal", show: journalPage, admin: true },
@@ -256,7 +258,7 @@ async function render() {
   const mine = ++drawing;
   const [name, ...rest] = location.hash.slice(1).split("/").map(decodeURIComponent);
   const id = pages[name] && (!pages[name].admin || me.admin) ? name : "projets";
-  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && ["projet", "fichiers", "historique", "travail", "essais"].includes(id)) ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
+  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && ["projet", "fichiers", "historique", "travail", "essais", "vitrine", "bugs"].includes(id)) ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
   let content;
   try {
     me = await api("GET", "/me");
@@ -339,7 +341,7 @@ async function projectPage(id) {
     location.hash = "projets";
   }, true);
   return [
-    heading(p.name, can("play") && h("a", { class: "button", href: "#essais/" + url(id) }, "Serveurs de test"), manages && h("button", { onclick: edit }, "Modifier la fiche"), me.admin && h("button", { class: "danger", onclick: remove }, "Supprimer")),
+    heading(p.name, can("media") && h("a", { class: "button", href: "#vitrine/" + url(id) }, "Aperçus et démos"), (can("view") || can("report")) && h("a", { class: "button", href: "#bugs/" + url(id) }, "Bugs"), can("play") && h("a", { class: "button", href: "#essais/" + url(id) }, "Serveurs de test"), manages && h("button", { onclick: edit }, "Modifier la fiche"), me.admin && h("button", { class: "danger", onclick: remove }, "Supprimer")),
     h("p", { class: "muted" }, p.description),
     state && filesCard(p, state, can),
     h("section", { class: "card" },
