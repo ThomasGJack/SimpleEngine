@@ -3,7 +3,7 @@
 use se_command::EntityId;
 use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Grip};
-use se_hands::{Act, HANDS, HandEvents, Hands, Order, Side, order};
+use se_hands::{Act, HANDS, HandEvents, Hands, Order, Side, Stage, Way, order};
 use se_script::api;
 use serde_json::{Value, json};
 
@@ -27,6 +27,22 @@ pub(crate) const FUNCTIONS: Functions = &[
             "local tasse = world.find(\"Tasse\")\nif tasse then\n    hands.take(self, tasse)\nend",
         ),
         take,
+    ),
+    (
+        api(
+            "hands",
+            "lift",
+            &[
+                ("id", "EntityId"),
+                ("item", "EntityId"),
+                ("way", "\"arms\" | \"shoulder\" | \"back\" | \"drag\" | nil"),
+                ("with", "EntityId?"),
+            ],
+            "",
+            "Soulève un objet lourd : dans les bras, sur l'épaule, dans le dos, ou tiré au sol ; `with` prend l'autre bout. Le poids penche, ralentit et fatigue le personnage. `hands.put` le pose, `hands.drop` le lâche.",
+            "local caisse = world.find(\"Caisse\")\nif caisse then\n    hands.lift(self, caisse, \"shoulder\")\nend",
+        ),
+        lift,
     ),
     (
         api(
@@ -190,6 +206,25 @@ fn take(world: &mut World, registry: &ComponentRegistry, args: &Args<'_>) -> Out
     send(world, registry, args, Act::Take { item, grip })
 }
 
+fn lift(world: &mut World, registry: &ComponentRegistry, args: &Args<'_>) -> Out {
+    let way = match args.value("way") {
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| {
+            format!("façon de porter {v} inconnue ; possibles : arms, shoulder, back, drag")
+        })?,
+        None => Way::default(),
+    };
+    let act = Act::Lift {
+        item: args.id("item")?.0,
+        way,
+        with: args
+            .value("with")
+            .map(|_| args.id("with"))
+            .transpose()?
+            .map(|id| id.0),
+    };
+    send(world, registry, args, act)
+}
+
 fn give(world: &mut World, registry: &ComponentRegistry, args: &Args<'_>) -> Out {
     let to = args.id("to")?.0;
     send(world, registry, args, Act::Give { to })
@@ -241,14 +276,17 @@ fn held(world: &mut World, _registry: &ComponentRegistry, args: &Args<'_>) -> Ou
     let hands = world.get::<Hands>(entity);
     let sides = side(args).map_or_else(|| Side::BOTH.to_vec(), |s| vec![s]);
     let item = hands.and_then(|h| sides.into_iter().find_map(|s| h.held(s)).map(|h| h.item));
+    let item = item.or_else(|| hands.and_then(Hands::hauls));
     Ok(json!(item))
 }
 
 fn busy(world: &mut World, _registry: &ComponentRegistry, args: &Args<'_>) -> Out {
     let entity = find(world, args.id("id")?)?;
-    let busy = world
-        .get::<Hands>(entity)
-        .is_some_and(|h| !h.orders.is_empty() || h.work.iter().any(Option::is_some));
+    let busy = world.get::<Hands>(entity).is_some_and(|h| {
+        !h.orders.is_empty()
+            || h.work.iter().any(Option::is_some)
+            || h.haul.is_some_and(|h| h.stage != Stage::Carry)
+    });
     Ok(json!(busy))
 }
 

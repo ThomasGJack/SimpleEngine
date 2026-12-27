@@ -5,6 +5,7 @@ mod crash;
 mod detail;
 mod engine;
 mod gait;
+mod gestures;
 mod grains;
 mod hands;
 mod lab;
@@ -24,6 +25,7 @@ pub use crash::Crashes;
 pub use detail::SoftDetail;
 pub use engine::Engines;
 pub use gait::Gait;
+pub use gestures::BodyGestures;
 pub use grains::Grains;
 pub use hands::HandGrasps;
 pub use lab::Lab;
@@ -56,6 +58,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Liquids),
         Box::new(Grains),
         Box::new(Ropes),
+        Box::new(BodyGestures),
         Box::new(HandGrasps),
         Box::new(Cloths),
         Box::new(Sounds),

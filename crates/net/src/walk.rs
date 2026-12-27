@@ -47,6 +47,8 @@ pub struct WalkState {
     pub winded: bool,
     /// Masse portée (kg) et son volume (litres), écrits par le serveur.
     pub load: [f32; 2],
+    /// Les mains prises par ce qu'il porte.
+    pub laden: bool,
     /// Depuis combien de temps ses jambes poussent pour sauter (s).
     pub push: f32,
     /// Paroi à laquelle il est accroché.
@@ -90,6 +92,7 @@ const WINDED: u8 = 4;
 const LOAD: u8 = 8;
 const PUSH: u8 = 16;
 const CLIMB: u8 = 32;
+const LADEN: u8 = 64;
 
 impl WalkState {
     /// Debout sur un sol immobile : l'état ordinaire, qui ne voyage pas.
@@ -106,6 +109,7 @@ impl WalkState {
         effort: 0.0,
         winded: false,
         load: [0.0; 2],
+        laden: false,
         push: 0.0,
         climb: None,
     };
@@ -153,6 +157,7 @@ impl WalkState {
             (self.load != [0.0; 2], LOAD),
             (self.push != 0.0, PUSH),
             (self.climb.is_some(), CLIMB),
+            (self.laden, LADEN),
         ] {
             if on {
                 run |= bit;
@@ -217,7 +222,7 @@ impl WalkState {
         }
         if let Some((&run, tail)) = rest.split_first() {
             rest = tail;
-            if run == 0 || run & !(MOVING | EFFORT | WINDED | LOAD | PUSH | CLIMB) != 0 {
+            if run == 0 || run & !(MOVING | EFFORT | WINDED | LOAD | PUSH | CLIMB | LADEN) != 0 {
                 return None;
             }
             fn number(rest: &mut &[u8]) -> Option<f32> {
@@ -252,6 +257,7 @@ impl WalkState {
                 });
             }
             state.winded = run & WINDED != 0;
+            state.laden = run & LADEN != 0;
         }
         rest.is_empty().then_some(state)
     }
@@ -443,6 +449,7 @@ mod tests {
             WalkState {
                 effort: 1.5,
                 load: [12.0, 30.0],
+                laden: true,
                 push: 0.1,
                 climb: Some(WalkClimb {
                     kind: 2,

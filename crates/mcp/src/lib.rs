@@ -58,6 +58,7 @@ mod gamegen;
 mod gameplay;
 mod gas;
 mod generation;
+mod gestures;
 mod hands;
 mod heat;
 mod heavens;

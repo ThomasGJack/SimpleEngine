@@ -8,12 +8,40 @@ use se_command::{Command, EntityId};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Model3d};
+use se_physics::CharacterController;
 use se_script::api;
 use serde_json::{Value, json};
 
 use crate::{Args, Functions, Point, find, set_component};
 
 pub(crate) const FUNCTIONS: Functions = &[
+    (
+        api(
+            "body",
+            "travel",
+            &[
+                ("id", "EntityId"),
+                ("to", "Vec3?"),
+                ("speed", "number?"),
+                ("sprint", "boolean?"),
+            ],
+            "",
+            "Mène un personnage à un point du monde : il marche, nage, saute, grimpe et se hisse selon ce qu'il rencontre. Sans point, il s'arrête.",
+            "body.travel(self, { 12, 3, -4 })",
+        ),
+        travel,
+    ),
+    (
+        api(
+            "body",
+            "state",
+            &[("id", "EntityId")],
+            "{does: string, grounded: boolean, speed: number, vertical_speed: number, load: number, loaded_pace: number, lean: number, fatigue: number, winded: boolean, travel: {status: string, distance: number, swum_seconds: number, climbed_seconds: number, jumps: number, arrived: boolean}?}?",
+            "Ce que fait le corps d'un personnage : marche, grimpe, nage ; charge portée, fatigue, trajet en cours. nil sans CharacterController.",
+            "local corps = body.state(self)\nif corps and corps.fatigue > 0.8 then\n    log.info(\"à bout de souffle\")\nend",
+        ),
+        state,
+    ),
     (
         api(
             "body",
@@ -160,6 +188,50 @@ fn set(world: &mut World, registry: &ComponentRegistry, args: &Args<'_>) -> Resu
         set_component(world, registry, id, "ActiveRagdoll", &ragdoll)?;
     }
     Ok(Value::Null)
+}
+
+fn travel(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    args: &Args<'_>,
+) -> Result<Value, String> {
+    let id = args.id("id")?;
+    let entity = find(world, id)?;
+    let to = match args.opt_point("to")? {
+        Some(Point::Space(p)) => p.as_dvec3(),
+        Some(Point::Plane(_)) => return Err("« to » : { x, y, z } attendu".to_owned()),
+        None => {
+            let mut trek = se_physics::Trek::default();
+            trek.status = se_physics::TrekStatus::Arrived;
+            set_component(world, registry, id, "Trek", &trek)?;
+            if let Some(mut c) = world.get::<CharacterController>(entity).copied() {
+                c.input = se_physics::CharacterInput::default();
+                set_component(world, registry, id, "CharacterController", &c)?;
+            }
+            return Ok(Value::Null);
+        }
+    };
+    let (trek, new) = se_physics::plan_trek(
+        world,
+        entity,
+        vec![to],
+        args.number("speed"),
+        args.flag("sprint"),
+    )?;
+    if let Some(new) = new {
+        set_component(world, registry, id, "CharacterController", &new)?;
+    }
+    set_component(world, registry, id, "Trek", &trek)?;
+    Ok(Value::Null)
+}
+
+fn state(
+    world: &mut World,
+    _registry: &ComponentRegistry,
+    args: &Args<'_>,
+) -> Result<Value, String> {
+    let entity = find(world, args.id("id")?)?;
+    Ok(se_physics::body_report(world, entity).unwrap_or(Value::Null))
 }
 
 fn study(

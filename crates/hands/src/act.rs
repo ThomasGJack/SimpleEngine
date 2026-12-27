@@ -121,18 +121,14 @@ pub fn register_hands(registry: &mut se_ecs::ComponentRegistry) -> Result<(), se
     }
     registry.register::<Hands>(HANDS)?;
     registry.link_entities(HANDS, |value, map| {
-        for path in ["/right/item", "/left/item"] {
-            if let Some(item) = value.pointer_mut(path) {
-                se_ecs::link_id(Some(item), map);
-            }
+        for path in ["/right/item", "/left/item", "/haul/item", "/haul/with"] {
+            se_ecs::link_id_or_zero(value.pointer_mut(path), map);
         }
         for list in ["orders", "work"] {
             let list = value.get_mut(list).and_then(|v| v.as_array_mut());
             for entry in list.into_iter().flatten() {
-                for path in ["/act/item", "/act/to", "/plan/item"] {
-                    if let Some(id) = entry.pointer_mut(path) {
-                        se_ecs::link_id(Some(id), map);
-                    }
+                for path in ["/act/item", "/act/to", "/act/with", "/plan/item"] {
+                    se_ecs::link_id_or_zero(entry.pointer_mut(path), map);
                 }
             }
         }

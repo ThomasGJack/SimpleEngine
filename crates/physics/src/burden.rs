@@ -10,6 +10,11 @@ use crate::character::{CharacterConfig, CharacterInput, CharacterState};
 /// Buste et tête : part de la masse du corps, et hauteur de leur centre au-dessus des hanches,
 /// rapportée à la taille (Dempster).
 const TRUNK: (f32, f32) = (0.66, 0.2);
+/// Plus en arrière que cette distance (m), une charge est dans le dos.
+const IN_BACK: f32 = -0.12;
+/// Ce qu'il passe tout seul dans son dos pour grimper (kg) : la charge conseillée au travail,
+/// ISO 11228-1.
+const SLUNG: f32 = 25.0;
 /// Le dos ne se penche pas davantage (degrés).
 const MOST: f32 = 30.0;
 
@@ -58,6 +63,14 @@ impl Burden {
         let all = self.total();
         state.load = all.mass.max(0.0);
         state.load_volume = all.volume.max(0.0);
+        state.laden = self.fills_hands();
+    }
+
+    /// `true` si la charge lui prend les mains : dans les bras, sur l'épaule ou tirée. Plus légère,
+    /// il la passe dans son dos pour grimper.
+    #[must_use]
+    pub fn fills_hands(&self) -> bool {
+        self.held[0] > SLUNG && self.held[2] > IN_BACK
     }
 
     /// Ce qu'il porte sur lui et ce que tiennent ses mains, en une seule charge.

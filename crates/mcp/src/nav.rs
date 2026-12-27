@@ -630,6 +630,7 @@ impl ToolContext<'_> {
                 NavState::Arrived => "arrived",
                 NavState::Unreachable => "unreachable",
                 NavState::Climbing => "climbing",
+                NavState::Swimming => "swimming",
                 NavState::Jumping => "jumping",
                 NavState::Queuing => "queuing",
                 NavState::Riding => "riding",

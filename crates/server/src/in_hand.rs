@@ -5,7 +5,7 @@ use glam::Vec3;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{EntityId, Model3d, Transform3d};
-use se_hands::{Act, Hands, Order};
+use se_hands::{Act, Hands, Order, liftable};
 use se_net::NetId;
 use se_xr::{ByHand, Held, HoldSlot, may_fit_hand};
 
@@ -43,7 +43,8 @@ pub(crate) fn follow(world: &mut World) {
                 let size = world
                     .get::<Transform3d>(object)
                     .map_or(Vec3::ONE, |t| t.scale);
-                let able = may_fit_hand(world.get::<Model3d>(object), size)
+                let able = (may_fit_hand(world.get::<Model3d>(object), size)
+                    || liftable(world, avatar, object))
                     && world.get::<EntityId>(avatar).is_some()
                     && world.get::<Model3d>(avatar).is_some()
                     && se_anim::hand_place(world, avatar, true).is_some();

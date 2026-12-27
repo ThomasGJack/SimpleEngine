@@ -90,7 +90,7 @@ impl Default for Trek {
             jumps: 0,
             last: None,
             held: 0.0,
-            best: f32::INFINITY,
+            best: f32::MAX,
             idle: 0.0,
             detour: 0.0,
             tries: 0,
@@ -140,7 +140,7 @@ impl Trek {
         let level = way.with_y(0.0);
         if level.length() < THERE.0 && (way.y.abs() < THERE.1 || swims) {
             self.next += 1;
-            (self.best, self.idle, self.held, self.detour) = (f32::INFINITY, 0.0, 0.0, 0.0);
+            (self.best, self.idle, self.held, self.detour) = (f32::MAX, 0.0, 0.0, 0.0);
             self.tries = 0;
             if self.next >= self.to.len() {
                 self.status = TrekStatus::Arrived;

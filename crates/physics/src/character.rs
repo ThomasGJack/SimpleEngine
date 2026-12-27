@@ -420,6 +420,9 @@ pub struct CharacterState {
     pub load: f32,
     /// Volume de ce qu'il porte (litres) : une caisse vide le porte dans l'eau.
     pub load_volume: f32,
+    /// Les mains prises par ce qu'il porte : il ne peut pas s'agripper.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub laden: bool,
     /// Paroi, échelle, tronc ou rebord auquel il est accroché.
     pub climb: Option<Climb>,
     /// Depuis combien de temps ses jambes poussent sur le sol pour sauter (s) ; 0 = non.
@@ -1085,6 +1088,7 @@ pub(crate) fn step<S: Space>(
         && reaches
         && !s.crouched
         && !s.winded
+        && !s.laden
         && let Some(climb) = climb::grab(space, config, p, &s, input.wish)
     {
         s = CharacterState {

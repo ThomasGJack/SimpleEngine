@@ -85,6 +85,7 @@ fn to_state(walk: &WalkState) -> CharacterState {
         winded: walk.winded,
         load: walk.load[0],
         load_volume: walk.load[1],
+        laden: walk.laden,
         push: walk.push,
         climb: walk.climb.map(|c| Climb {
             kind: KINDS.get(usize::from(c.kind)).copied().unwrap_or_default(),
@@ -112,6 +113,7 @@ fn from_state(state: &CharacterState, ride: Option<(u32, Vec3)>) -> WalkState {
         effort: state.effort,
         winded: state.winded,
         load: [state.load, state.load_volume],
+        laden: state.laden,
         push: state.push,
         climb: state.climb.map(|c| WalkClimb {
             kind: KINDS.iter().position(|k| *k == c.kind).unwrap_or(0) as u8,
@@ -143,8 +145,7 @@ fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
         jump: input.pressed(BUTTON_WALK_JUMP),
         crouch: input.pressed(BUTTON_WALK_CROUCH),
         sprint: input.pressed(BUTTON_WALK_SPRINT),
-        facing: None,
-        air: Vec3::ZERO,
+        ..CharacterInput::default()
     }
 }
 

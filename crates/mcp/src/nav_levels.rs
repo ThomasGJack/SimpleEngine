@@ -67,10 +67,11 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "nav_link_add",
-            description: "Relie deux endroits que la marche ne relie pas : `kind` « ladder » (échelle, barreaux visibles) ou « jump » (saut balistique, vers le haut, le bas ou par-dessus un vide). `from` et `to` [x, y, z] : pieds de l'agent au départ et à l'arrivée. `one_way` (défaut false), `speed` (m/s à l'échelle, défaut 0,6), `max_radius` (agents plus larges refusés, 0 = tous). Les chemins l'empruntent dès le tick suivant. Annulable.",
+            description: "Relie deux endroits que la marche ne relie pas : `kind` « ladder » (échelle, barreaux visibles), « jump » (saut balistique, vers le haut, le bas ou par-dessus un vide), « climb » (paroi, arbre, corde ; `over` : hauteur du mur à passer par-dessus) ou « swim » (eau à traverser à la nage, d'une berge à l'autre). Un objet `Climbable` se grimpe sans passage à poser. `from` et `to` [x, y, z] : pieds de l'agent au départ et à l'arrivée. `one_way` (défaut false), `speed` (m/s : échelle 0,6, paroi 0,17, nage 1, par défaut), `max_radius` (agents plus larges refusés, 0 = tous). Les chemins l'empruntent dès le tick suivant. Annulable.",
             schema: object(
                 json!({
-                    "kind": { "type": "string", "enum": ["ladder", "jump"] },
+                    "kind": { "type": "string", "enum": ["ladder", "jump", "climb", "swim"] },
+                    "over": { "type": "number", "minimum": 0 },
                     "from": position_schema(),
                     "to": position_schema(),
                     "one_way": { "type": "boolean" },
@@ -136,7 +137,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_goto",
-            description: "Envoie des PNJ (NavAgent) à une destination, à n'importe quel étage : `destination` [x, y, z] (y = hauteur du sol visé). Chacun reçoit sa place dans un rectangle de demi-tailles `spread` [x, z] (défaut selon le nombre). `ids` : seulement ceux-là, sinon tous. `abilities` {ladders, jumps, elevators} : ce qu'ils ont le droit d'emprunter. Ils ne se promènent plus ensuite. Suivre avec crowd_status. Annulable.",
+            description: "Envoie des PNJ (NavAgent) à une destination, à n'importe quel étage : `destination` [x, y, z] (y = hauteur du sol visé). Chacun reçoit sa place dans un rectangle de demi-tailles `spread` [x, z] (défaut selon le nombre). `ids` : seulement ceux-là, sinon tous. `abilities` {ladders, jumps, elevators, climbs, swims} : ce qu'ils ont le droit d'emprunter. Ils ne se promènent plus ensuite. Suivre avec crowd_status. Annulable.",
             schema: object(
                 json!({
                     "destination": position_schema(),
@@ -319,9 +320,11 @@ impl ToolContext<'_> {
         let kind = match text_arg(args, "kind", "") {
             "ladder" => NavLinkKind::Ladder,
             "jump" => NavLinkKind::Jump,
+            "climb" => NavLinkKind::Climb,
+            "swim" => NavLinkKind::Swim,
             other => {
                 return Err(format!(
-                    "argument « kind » : « ladder » ou « jump » attendu, reçu « {other} » (ascenseur : nav_elevator_add)"
+                    "argument « kind » : « ladder », « jump », « climb » ou « swim » attendu, reçu « {other} » (ascenseur : nav_elevator_add)"
                 ));
             }
         };
@@ -339,16 +342,26 @@ impl ToolContext<'_> {
             kind,
             to: to - from,
             bidirectional: args.get("one_way").and_then(Value::as_bool) != Some(true),
-            speed: arg_f32(args, "speed", d.speed),
+            speed: arg_f32(
+                args,
+                "speed",
+                match kind {
+                    NavLinkKind::Climb => se_physics::WALL_SPEED,
+                    NavLinkKind::Swim => 1.0,
+                    _ => d.speed,
+                },
+            ),
             max_radius: arg_f32(args, "max_radius", 0.0),
+            over: arg_f32(args, "over", 0.0),
         };
         let name = text_arg(
             args,
             "name",
-            if kind == NavLinkKind::Ladder {
-                "échelle"
-            } else {
-                "saut"
+            match kind {
+                NavLinkKind::Ladder => "échelle",
+                NavLinkKind::Climb => "escalade",
+                NavLinkKind::Swim => "nage",
+                _ => "saut",
             },
         )
         .to_owned();

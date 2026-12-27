@@ -3469,3 +3469,22 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Personnage qui se tourne | Au-delà de 25°, sauf un joueur ou un personnage à `steady` | Un joueur dirige son corps lui-même |
 
 **Limites.** La surface du liquide est dessinée parallèle au fond du verre ; son balancement compte pour ce qui déborde, pas pour l'image. En réalité virtuelle, les mains gardent leur prise d'avant. Ranger un objet dans un inventaire ne montre pas de geste. Une étoffe ou une corde tenue garde la main ouverte.
+
+## Grimper, nager, sauter, porter lourd (phase 202) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les lois | Dans le pas du contrôleur de personnage (`se_physics`), le même pour le serveur, la prédiction du joueur et les PNJ | Aucune correction à 150 ms de latence : les deux machines trouvent les mêmes prises et la même eau |
+| Prises | Relevé de rayons devant le corps : arête d'au moins 1,5 cm, barreau, tronc de moins de 60 cm. `Climbable` dit le contraire de la forme (grillage lisse pour la physique, vitrine à moulures) | Rien à poser à la main, sur n'importe quel décor |
+| Touche | Avancer et tenir le saut | Pas de touche nouvelle à apprendre ; un mur lisse ne se grimpe pas |
+| Gestes à l'écran | Un petit composant répliqué dit quoi (`Gesture`) ; chaque machine calcule où vont les mains et les pieds | Rien à envoyer par membre, et les pieds restent sur les vraies prises |
+| Vitesses | Échelle 0,26 m/s, mur 0,17 m/s, corde 0,13 m/s, nage libre environ 1,2 m/s. Un personnage nerveux grimpe 2,5 fois plus vite, `climb_speed` règle le reste | Mesures publiées (Barron 2017, Rosponi 2012, PMC9234746) pour le réaliste ; un jeu nerveux court déjà plus vite que nature |
+| Flottaison | Densité de 985 kg/m³ poumons à moitié pleins, volume par segments du corps ; habits et charge ajoutent leur poids et leur volume | Donoghue et Minnigerode (1977). Le corps flotte à peine : 5 kg de trop l'entraînent s'il ne nage pas |
+| Marche chargée | Équation de Pandolf à effort égal, jusqu'à 1,8 m/s ; au-delà, la part gardée est celle de la limite | L'équation ne vaut que pour la marche |
+| Fatigue | Une seule réserve (`stamina`), coupée par défaut | Un jeu existant ne doit pas changer tout seul ; un nombre suffit pour l'allumer |
+| Limites de charge | 50 kg dans les bras, 65 sur l'épaule ou le dos, 1,9 fois plus à deux, 350 N en tirant ; `strength` les multiplie | Choix du moteur : au-dessus des 25 kg conseillés au travail (ISO 11228-1), sous les records |
+| Grimper chargé | Jusqu'à 25 kg, il passe la charge dans son dos ; au-delà, il doit la poser ou la mettre dans le dos lui-même | On ne tient pas une paroi avec les bras pris |
+| Prendre un objet lourd | `hand_take`, et la touche E d'un joueur, deviennent un port à deux mains au-delà de 25 kg ou de 30 cm d'épaisseur ; au-delà de 50 kg, il tire | Une seule demande pour le débutant, le corps choisit |
+| PNJ de navigation | Même geste à l'écran, trajectoire donnée par le chemin, sans calcul de physique | Une foule reste légère |
+
+**Limites.** Un joueur qui tire une charge ne peut pas encore garder le corps face à elle en reculant : elle pivote avec lui. La nage avec une caisse dans les bras va aussi vite que sans, au poids près. Les vitesses d'escalade viennent d'adultes entraînés.

@@ -6,9 +6,10 @@
 
 use glam::{DVec3, Mat3, Quat, Vec3};
 use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Gesture, HandTarget, LocalTransform, Parent, Transform3d, find_entity};
 use se_physics::{
-    BodyKind, Burden, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d,
+    BodyKind, Burden, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
     RigidBody3d, effort,
 };
 use serde::{Deserialize, Serialize};
@@ -99,6 +100,32 @@ pub struct Haul {
     /// Où le poser (monde), et son lacet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put: Option<(Vec3, Option<f32>)>,
+}
+
+/// `true` si le personnage peut prendre à deux mains l'objet dynamique posé près de lui : lourd ou
+/// encombrant, à portée, pas plus grand qu'un meuble.
+#[must_use]
+pub fn liftable(world: &World, who: Entity, item: Entity) -> bool {
+    let near = || {
+        let (a, b) = (
+            world.get::<Transform3d>(who)?,
+            world.get::<Transform3d>(item)?,
+        );
+        let body = world.get::<RigidBody3d>(item)?;
+        let shape = world.get::<Collider3d>(item)?;
+        let (low, high) = shape.shape.bounds();
+        let size = (high - low) * b.scale.abs();
+        let mass = world.get_resource::<Physics3d>()?.mass_of(item)?;
+        let gap = (b.position() - a.position()).as_vec3().with_y(0.0).length();
+        Some(
+            body.kind == BodyKind::Dynamic
+                && (mass > HEAVY || size.min_element() > THICK)
+                && size.min_element() < 1.0
+                && mass < 150.0
+                && gap < REACH + 0.5 * size.x.max(size.z),
+        )
+    };
+    near().unwrap_or(false)
 }
 
 /// Rotation d'axes la plus proche de `q` : l'objet garde la face qu'il a en haut, à plat.
@@ -263,7 +290,13 @@ impl Actor<'_> {
                 if !self.bulky(entity) {
                     return None;
                 }
-                (item, Way::Arms, None)
+                // Trop lourd pour ses bras : il le tire.
+                let way = if self.mass(entity) > MOST.0 * hands.strength {
+                    Way::Drag
+                } else {
+                    Way::Arms
+                };
+                (item, way, None)
             }
             _ => return None,
         };

@@ -7,6 +7,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Grimper, nager, sauter, porter lourd (phase 202).** Un personnage trouve seul ses prises : rebords, échelles, troncs, cordes, murs d'escalade, grillages. Mains et pieds se posent dessus, et trois appuis sur quatre restent en place. Dans l'eau il fait du sur place, la brasse, le crawl, plonge et remonte. Les joueurs le font avec les touches de base, sans rien poser dans la scène.
+- **Le poids compte.** Une caisse se porte dans les bras, sur l'épaule, dans le dos, à deux ou en la tirant (`hand_lift`, `hands.lift`). Le corps se penche, ralentit comme l'équation de Pandolf le prévoit, saute moins haut et peut couler.
+- **Une seule réserve d'effort** pour courir, grimper, nager et porter. Elle se voit au souffle et à la posture ; `stamina: 0` la coupe.
+- **« Fais-lui traverser la rivière avec la caisse puis grimper sur le toit »** : outils MCP `gesture_travel`, `gesture_state`, `gesture_climbable` ; `body.travel` et `body.state` en Luau.
+- **Les PNJ passent par les clôtures et les rivières** : un objet `Climbable` se franchit sans passage à poser, et `nav_link_add` accepte « climb » et « swim ». `abilities` dit qui sait nager ou grimper.
 - **Des mains qui saisissent vraiment (phase 201).** Les doigts se ferment sur l'objet sans le traverser : la tasse par l'anse, le marteau par le manche, la clé entre le pouce et l'index. La prise est choisie toute seule d'après la forme, le poids et l'usage, pour tout modèle importé, sans point d'attache à placer.
 - **« Prends la tasse par l'anse et donne-la à l'autre personnage »** : prendre, passer d'une main à l'autre, donner, poser, lancer, pousser à deux mains, tourner une clé. Outils MCP `hand_objects`, `hand_take`, `hand_give`, `hand_put`, `hand_throw`, `hand_push`, `hand_turn`, `hand_state` ; module `hands` en Luau. En ligne, tout le monde voit l'objet changer de main au même instant.
 - **Un objet se tient par sa force.** La main serre selon le poids, l'élan et la matière. Un verre mouillé demande trois fois plus de force ; ce qui est trop lourd glisse et tombe.

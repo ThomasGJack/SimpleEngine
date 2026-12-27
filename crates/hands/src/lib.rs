@@ -22,7 +22,7 @@ pub mod trials;
 
 pub use act::{HandEvents, hands_step, install_hands, register_hands};
 pub use choice::Need;
-pub use haul::{Haul, Stage, Way};
+pub use haul::{Haul, Stage, Way, liftable};
 pub use live::{Act, Gentle, HANDS, HandEvent, Hands, Hold, Order, Side, Step, What, Work};
 pub use mesh::Mesh;
 pub use plan::{Item, Plan, Search, Touch, plans};

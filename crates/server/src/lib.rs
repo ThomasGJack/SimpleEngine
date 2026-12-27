@@ -369,7 +369,12 @@ impl GameServer {
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 115 : obstacles et terrain, pour que la prédiction des clients s'y heurte.
-        for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
+        for name in [
+            "Collider3d",
+            "Collider",
+            "Climbable",
+            se_terrain::TERRAIN_COMPONENT,
+        ] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 119 : objets cassables, brisés et mous ; leurs poses voyagent à part.

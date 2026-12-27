@@ -8,9 +8,9 @@
 
 use glam::{Quat, Vec2, Vec3};
 use se_command::EntityId;
-use se_ecs::Transform3d;
 use se_ecs::prelude::{Component, World};
-use se_physics::{BodyKind, Collider3d, RigidBody3d};
+use se_ecs::{GestureKind, Transform3d};
+use se_physics::{BodyKind, Climbable, Collider3d, Physics3d, RigidBody3d, WALL_SPEED};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{NavAgent, NavObstacle};
@@ -26,6 +26,17 @@ const CABIN_ACCELERATION: f32 = 1.0;
 const SLIDE_TRAVEL: f32 = 1.9;
 /// Angle d'une porte battante ouverte (degrés).
 const SWING_DEGREES: f32 = 90.0;
+/// Pieds d'un nageur sous la surface (m), et sous la berge si l'on ne connaît pas l'eau.
+const SWIM_DEPTH: f32 = 1.5;
+const SWIM_BANK: f32 = 1.6;
+/// Longueur d'une berge, où le corps entre dans l'eau (m).
+const SHORE: f32 = 1.2;
+/// Distance entre l'axe d'un grimpeur et la paroi (m).
+const FOOTHOLD: f32 = 0.5;
+/// Une paroi plus basse se franchit d'un pas (m).
+const LOW_WALL: f32 = 0.45;
+/// Écart entre deux voies d'une longue paroi (m), et nombre de voies par face.
+const LANES: (f32, usize) = (4.0, 6);
 /// Plafond de places d'une cabine.
 pub const MAX_CABIN: u32 = 64;
 
@@ -40,6 +51,10 @@ pub enum NavLinkKind {
     Jump,
     /// Ascenseur (créé par [`NavElevator`]).
     Elevator,
+    /// Paroi, corde, arbre ou grillage à escalader. Les objets `Climbable` en créent seuls.
+    Climb,
+    /// Eau à traverser à la nage, d'une berge à l'autre.
+    Swim,
 }
 
 /// Passages permis à un agent (masque).
@@ -48,7 +63,7 @@ pub struct LinkMask(pub u8);
 
 impl LinkMask {
     /// Tous les passages.
-    pub const ALL: Self = Self(0b111);
+    pub const ALL: Self = Self(0b1_1111);
     /// Aucun passage : à pied seulement.
     pub const NONE: Self = Self(0);
 
@@ -75,6 +90,10 @@ pub struct NavAbilities {
     pub jumps: bool,
     /// Prendre l'ascenseur.
     pub elevators: bool,
+    /// Escalader les parois, les arbres, les cordes et les grillages.
+    pub climbs: bool,
+    /// Nager.
+    pub swims: bool,
 }
 
 impl Default for NavAbilities {
@@ -83,6 +102,8 @@ impl Default for NavAbilities {
             ladders: true,
             jumps: true,
             elevators: true,
+            climbs: true,
+            swims: true,
         }
     }
 }
@@ -95,7 +116,9 @@ impl NavAbilities {
         LinkMask(
             bit(self.ladders, NavLinkKind::Ladder)
                 | bit(self.jumps, NavLinkKind::Jump)
-                | bit(self.elevators, NavLinkKind::Elevator),
+                | bit(self.elevators, NavLinkKind::Elevator)
+                | bit(self.climbs, NavLinkKind::Climb)
+                | bit(self.swims, NavLinkKind::Swim),
         )
     }
 }
@@ -119,23 +142,32 @@ pub struct NavLinkDef {
     pub speed: f32,
     /// Arrêts de départ et d'arrivée (ascenseur).
     pub stops: [u16; 2],
+    /// Hauteur à franchir : haut de la paroi, ou pieds du nageur (m, monde).
+    pub level: f32,
 }
 
-/// Échelle ou saut. L'entité est au départ (bas de l'échelle, bord du vide) ; `to` donne
+/// Échelle, saut, paroi ou nage. L'entité est au départ (pied, bord du vide, berge) ; `to` donne
 /// l'arrivée dans le repère de l'entité (tourné avec son lacet).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NavLink {
-    /// `ladder` ou `jump`.
+    /// `ladder`, `jump`, `climb` ou `swim`.
     pub kind: NavLinkKind,
     /// Arrivée, relative à l'entité (m).
     pub to: Vec3,
     /// Praticable dans les deux sens.
     pub bidirectional: bool,
-    /// Vitesse de montée d'une échelle (m/s).
+    /// Vitesse sur une échelle, une paroi ou à la nage (m/s).
     pub speed: f32,
     /// Rayon maximal des agents (0 = sans limite).
     pub max_radius: f32,
+    /// Paroi à franchir : hauteur au-dessus de l'entité, si elle dépasse les deux bouts (m).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub over: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl Default for NavLink {
@@ -146,6 +178,7 @@ impl Default for NavLink {
             bidirectional: true,
             speed: 0.6,
             max_radius: 0.0,
+            over: 0.0,
         }
     }
 }
@@ -157,12 +190,25 @@ impl NavLink {
         transform.translation + yaw_quat(transform) * self.to
     }
 
-    fn defs(&self, key: u64, transform: &Transform3d, out: &mut Vec<NavLinkDef>) {
+    fn defs(
+        &self,
+        key: u64,
+        transform: &Transform3d,
+        water: Option<f32>,
+        out: &mut Vec<NavLinkDef>,
+    ) {
         let (a, b) = (transform.translation, self.target(transform));
+        let high = a.y.max(b.y);
+        let level = match self.kind {
+            NavLinkKind::Climb => high.max(a.y + self.over),
+            NavLinkKind::Swim => water.map_or(a.y.min(b.y) - SWIM_BANK, |w| w - SWIM_DEPTH),
+            _ => high,
+        };
         let mut push = |from: Vec3, to: Vec3| {
             let seconds = match self.kind {
                 NavLinkKind::Jump => jump_flight(from, to).0 + 0.5,
-                _ => crossing_length(from, to) / self.speed.max(0.05) + 1.0,
+                NavLinkKind::Swim => from.distance(to) / self.speed.max(0.05) + 1.0,
+                _ => climb_length(from, to, level) / self.speed.max(0.05) + 1.0,
             };
             out.push(NavLinkDef {
                 key,
@@ -173,6 +219,7 @@ impl NavLink {
                 max_radius: self.max_radius,
                 speed: self.speed.max(0.05),
                 stops: [0, 0],
+                level,
             });
         };
         push(a, b);
@@ -235,6 +282,42 @@ pub fn ladder_position(from: Vec3, to: Vec3, distance: f32) -> Vec3 {
     } else {
         corner.lerp(to, ((distance - first) / second.max(1e-6)).min(1.0))
     }
+}
+
+/// Longueur d'une escalade qui passe par la hauteur `level`.
+fn climb_length(from: Vec3, to: Vec3, level: f32) -> f32 {
+    (level - from.y).max(0.0) + (level - to.y).max(0.0) + flat(to).distance(flat(from))
+}
+
+/// Position après `distance` m d'escalade : on monte jusqu'à `level`, on passe par-dessus, on
+/// descend de l'autre côté. Second résultat : l'étape, 0 (montée), 1 (passage) ou 2 (descente).
+#[must_use]
+pub fn climb_position(from: Vec3, to: Vec3, level: f32, distance: f32) -> (Vec3, u8) {
+    let level = level.max(from.y).max(to.y);
+    let (up, side) = (level - from.y, flat(to).distance(flat(from)));
+    if distance < up {
+        return (from + Vec3::Y * distance, 0);
+    }
+    let (a, b) = (from.with_y(level), to.with_y(level));
+    if distance < up + side {
+        return (a.lerp(b, (distance - up) / side.max(1e-6)), 1);
+    }
+    let down = (distance - up - side).min(level - to.y);
+    (b - Vec3::Y * down, 2)
+}
+
+/// Position après `distance` m de nage : le corps descend dans l'eau en quittant la berge et
+/// remonte en touchant l'autre.
+#[must_use]
+pub fn swim_position(from: Vec3, to: Vec3, level: f32, distance: f32) -> Vec3 {
+    let all = from.distance(to).max(1e-6);
+    let t = (distance / all).clamp(0.0, 1.0);
+    let bank = SHORE.min(all * 0.5);
+    let wet = (t * all).min((1.0 - t) * all) / bank;
+    let wet = wet.min(1.0);
+    let wet = wet * wet * (3.0 - 2.0 * wet);
+    let p = from.lerp(to, t);
+    p.with_y(p.y + (level.min(p.y) - p.y) * wet)
 }
 
 /// Mouvement d'une porte.
@@ -548,6 +631,7 @@ impl NavElevator {
                     max_radius: self.half_extents.min_element(),
                     speed,
                     stops: [a as u16, b as u16],
+                    level: 0.0,
                 });
             }
         }
@@ -707,6 +791,9 @@ pub struct NavCrossing {
     pub phase: CrossPhase,
     /// Place dans la cabine.
     pub slot: u32,
+    /// Hauteur à franchir ([`NavLinkDef::level`]).
+    #[serde(default)]
+    pub level: f32,
 }
 
 impl NavCrossing {
@@ -725,6 +812,40 @@ impl NavCrossing {
                 CrossPhase::Board
             },
             slot: 0,
+            level: link.level,
+        }
+    }
+
+    /// Ce que montre le corps, et vers où il se tourne (nul : comme il avance).
+    pub(crate) fn gesture(&self) -> (GestureKind, Vec3) {
+        if self.phase != CrossPhase::Cross {
+            return (GestureKind::None, Vec3::ZERO);
+        }
+        let across = (self.to - self.from).with_y(0.0).normalize_or_zero();
+        let distance = self.elapsed * self.speed;
+        match self.kind {
+            NavLinkKind::Swim => {
+                let end = distance.min(self.from.distance(self.to) - distance);
+                if end < SHORE * 0.6 {
+                    (GestureKind::None, across)
+                } else {
+                    (GestureKind::Crawl, across)
+                }
+            }
+            NavLinkKind::Climb | NavLinkKind::Ladder => {
+                let level = self.level.max(self.from.y).max(self.to.y);
+                let hold = if self.kind == NavLinkKind::Climb {
+                    GestureKind::ClimbWall
+                } else {
+                    GestureKind::ClimbLadder
+                };
+                match climb_position(self.from, self.to, level, distance).1 {
+                    0 => (hold, across),
+                    1 => (GestureKind::None, across),
+                    _ => (hold, -across),
+                }
+            }
+            _ => (GestureKind::None, Vec3::ZERO),
         }
     }
 
@@ -736,6 +857,18 @@ impl NavCrossing {
             (
                 jump_position(self.from, self.to, self.elapsed),
                 self.elapsed >= duration,
+            )
+        } else if self.kind == NavLinkKind::Swim {
+            let distance = self.elapsed * self.speed;
+            (
+                swim_position(self.from, self.to, self.level, distance),
+                distance >= self.from.distance(self.to),
+            )
+        } else if self.kind == NavLinkKind::Climb {
+            let distance = self.elapsed * self.speed;
+            (
+                climb_position(self.from, self.to, self.level, distance).0,
+                distance >= climb_length(self.from, self.to, self.level),
             )
         } else {
             let distance = self.elapsed * self.speed;
@@ -803,13 +936,91 @@ pub fn collect_solids(world: &mut World) -> Vec<(u64, NavSolid)> {
     out
 }
 
-/// Passages du monde : échelles, sauts et trajets d'ascenseur, dans l'ordre des entités.
+/// Voies d'un objet `Climbable` posé droit : jusqu'au dessus s'il est assez profond pour s'y
+/// tenir, sinon par-dessus (grillage, mur mince).
+fn climbs(key: u64, t: &Transform3d, solid: &Collider3d, out: &mut Vec<NavLinkDef>) {
+    let (low, high) = solid.shape.bounds();
+    let half = (high - low) * 0.5 * t.scale.abs();
+    let center = t.translation + t.quat() * ((solid.offset + (low + high) * 0.5) * t.scale);
+    let upright = (t.quat() * Vec3::Y).y > 0.99;
+    if !upright || half.y * 2.0 < LOW_WALL {
+        return;
+    }
+    let mut one = |from: Vec3, to: Vec3, level: f32| {
+        out.push(NavLinkDef {
+            key,
+            kind: NavLinkKind::Climb,
+            from,
+            to,
+            cost: (climb_length(from, to, level) / WALL_SPEED + 1.0) * WALK_SPEED,
+            max_radius: 0.0,
+            speed: WALL_SPEED,
+            stops: [0, 0],
+            level,
+        });
+    };
+    let (foot, top) = (center.y - half.y, center.y + half.y);
+    for (out_of, along, deep, wide) in [
+        (Vec3::X, Vec3::Z, half.x, half.z),
+        (Vec3::Z, Vec3::X, half.z, half.x),
+    ] {
+        if wide < 0.3 {
+            continue;
+        }
+        let (out_of, along) = (t.quat() * out_of, t.quat() * along);
+        let lanes = ((2.0 * wide / LANES.0).ceil() as usize).clamp(1, LANES.1);
+        for i in 0..lanes {
+            let side = ((i as f32 + 0.5) / lanes as f32 * 2.0 - 1.0) * wide;
+            let axis = (center + along * side).with_y(foot);
+            let (a, b) = (
+                axis + out_of * (deep + FOOTHOLD),
+                axis - out_of * (deep + FOOTHOLD),
+            );
+            if deep > 2.0 * FOOTHOLD {
+                for (from, way) in [(a, out_of), (b, -out_of)] {
+                    let on = (axis + way * (deep - FOOTHOLD)).with_y(top);
+                    one(from, on, top);
+                    one(on, from, top);
+                }
+            } else {
+                one(a, b, top);
+                one(b, a, top);
+            }
+        }
+    }
+}
+
+/// Passages du monde : échelles, sauts, nages, parois et trajets d'ascenseur, dans l'ordre des
+/// entités.
 pub fn collect_links(world: &mut World) -> Vec<NavLinkDef> {
     let mut found: Vec<(u64, Vec<NavLinkDef>)> = Vec::new();
     let mut links = world.query::<(&EntityId, &Transform3d, &NavLink)>();
+    let physics = world.get_resource::<Physics3d>();
     for (id, t, link) in links.iter(world) {
         let mut defs = Vec::new();
-        link.defs(id.0, t, &mut defs);
+        let water = physics
+            .filter(|_| link.kind == NavLinkKind::Swim)
+            .and_then(|p| {
+                let middle = t.translation.lerp(link.target(t), 0.5);
+                (0..=8).find_map(|i| p.water_at(middle - Vec3::Y * 0.25 * i as f32))
+            })
+            .map(|w| w.surface);
+        link.defs(id.0, t, water, &mut defs);
+        found.push((id.0, defs));
+    }
+    let mut walls = world.query::<(
+        &EntityId,
+        &Transform3d,
+        &Collider3d,
+        &Climbable,
+        Option<&RigidBody3d>,
+    )>();
+    for (id, t, solid, climbable, body) in walls.iter(world) {
+        if !climbable.everywhere || body.is_some_and(|b| b.kind != BodyKind::Fixed) {
+            continue;
+        }
+        let mut defs = Vec::new();
+        climbs(id.0, t, solid, &mut defs);
         found.push((id.0, defs));
     }
     let mut elevators = world.query::<(&EntityId, &Transform3d, &NavElevator)>();

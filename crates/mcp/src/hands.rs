@@ -21,6 +21,7 @@ use crate::tools::{ToolDef, object};
 pub(crate) const TOOLS: &[&str] = &[
     "hand_objects",
     "hand_take",
+    "hand_lift",
     "hand_give",
     "hand_put",
     "hand_throw",
@@ -72,6 +73,18 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             schema: object(
                 json!({ "id": who(), "item": entity("Objet à prendre"), "hand": hand(),
                         "grip": { "type": "string", "enum": grips() } }),
+                &["id", "item"],
+            ),
+            permission: Scenes,
+            hints: ToolHints::CHANGE,
+        },
+        ToolDef {
+            name: "hand_lift",
+            description: "Un personnage soulève un objet lourd ou encombrant à deux mains (caisse, planche, sac, meuble). `way` : « arms » (dans les bras), « shoulder » (sur l'épaule), « back » (dans le dos, mains libres), « drag » (au sol, tiré ou poussé en marchant). `with` : un autre personnage qui prend l'autre bout ; le premier conduit. Au-delà de 50 kg par personne, il refuse et le dit. Le poids le penche, le ralentit, le fatigue et peut le faire couler. Il pose avec hand_put, lâche avec hand_put sans `at`. Marche ensuite avec gesture_travel. Annulable.",
+            schema: object(
+                json!({ "id": who(), "item": entity("Objet à porter"),
+                        "way": { "type": "string", "enum": ["arms", "shoulder", "back", "drag"] },
+                        "with": entity("Second porteur") }),
                 &["id", "item"],
             ),
             permission: Scenes,
@@ -281,6 +294,11 @@ impl ToolContext<'_> {
                 item: need(args, "item")?,
                 grip: arg(args, "grip")?,
             },
+            "hand_lift" => Act::Lift {
+                item: need(args, "item")?,
+                way: arg(args, "way")?.unwrap_or_default(),
+                with: arg(args, "with")?,
+            },
             "hand_give" => match arg(args, "to")? {
                 Some(to) if to == id.0 => {
                     return Err("« to » est le personnage lui-même : sans « to », l'objet passe dans l'autre main".into());
@@ -435,7 +453,7 @@ impl ToolContext<'_> {
         let summary = format!("{} objets posés", made.len());
         Ok((
             vec![json_text(
-                &json!({ "objects": made, "next": "hand_take {id: personnage, item: objet}" }),
+                &json!({ "id": ids.first(), "objects": made, "next": "hand_take {id: personnage, item: objet}" }),
             )],
             summary,
         ))

@@ -22,7 +22,9 @@ use se_ecs::prelude::{
 };
 use se_ecs::query::{Changed, Has, Or, QueryState, With, Without};
 use se_ecs::schedule::IntoScheduleConfigs;
-use se_ecs::{ComponentRegistry, EcsError, HandTarget, MoveLock, Reach, Transform3d};
+use se_ecs::{
+    ComponentRegistry, EcsError, Gesture, GestureKind, HandTarget, MoveLock, Reach, Transform3d,
+};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +77,8 @@ pub enum NavState {
     Climbing,
     /// En plein saut.
     Jumping,
+    /// Traverse une eau à la nage.
+    Swimming,
     /// Attend l'ascenseur.
     Queuing,
     /// Dans l'ascenseur (ou en train d'y entrer, d'en sortir).
@@ -1871,6 +1875,10 @@ struct Passages {
     ladders: Vec<(u64, Vec3, f32)>,
     /// PNJ devant une porte : agent, porte, côté.
     hands: Vec<(Entity, Entity, f32)>,
+    /// Un PNJ grimpe ou nage.
+    acting: bool,
+    /// PNJ dont le corps montre une escalade ou une nage.
+    shown: Vec<Entity>,
 }
 
 type ElevatorQuery = QueryState<(
@@ -1888,6 +1896,7 @@ impl Passages {
         self.ladders.clear();
         self.doors.clear();
         self.hands.clear();
+        self.acting = false;
         for (_, id, t, e) in elevators.iter_mut(world) {
             self.lifts.push(Lift {
                 key: id.0,
@@ -1936,6 +1945,7 @@ impl Passages {
     /// Compte ce que fait un agent au début du tick.
     fn count(&mut self, agent: &NavAgent, path: &NavPath) {
         if let Some(c) = &agent.crossing {
+            self.acting |= !matches!(c.kind, NavLinkKind::Elevator | NavLinkKind::Jump);
             match c.kind {
                 NavLinkKind::Elevator => {
                     if let Some(lift) = self.lift(c.link) {
@@ -1950,8 +1960,10 @@ impl Passages {
                     }
                     return;
                 }
-                NavLinkKind::Ladder => self.ladders.push((c.link, c.from, c.elapsed)),
-                NavLinkKind::Jump => {}
+                NavLinkKind::Ladder | NavLinkKind::Climb => {
+                    self.ladders.push((c.link, c.from, c.elapsed));
+                }
+                NavLinkKind::Jump | NavLinkKind::Swim => {}
             }
         }
         for l in &path.links {
@@ -1968,6 +1980,11 @@ impl Passages {
         self.ladders
             .iter()
             .filter(|(key, _, _)| *key == link.key)
+            // Sur une longue paroi, chacun sa voie.
+            .filter(|(_, from, _)| {
+                link.kind == NavLinkKind::Ladder
+                    || from.with_y(0.0).distance(link.from.with_y(0.0)) < 2.5
+            })
             .all(|(_, from, elapsed)| from.distance(link.from) < 0.5 && *elapsed > 2.0)
     }
 
@@ -2085,6 +2102,46 @@ impl Passages {
             CrossPhase::Leave => {
                 let (p, done) = toward(c.to, c.to.y);
                 (Some(p), done)
+            }
+        }
+    }
+
+    /// Phase 202 : le corps grimpe ou nage pour de bon, mains et pieds sur leurs prises.
+    fn show_gestures(&mut self, world: &mut World) {
+        if !self.acting && self.shown.is_empty() {
+            return;
+        }
+        let mut agents = world.query::<(Entity, &NavAgent)>();
+        let now: Vec<(Entity, Gesture)> = agents
+            .iter(world)
+            .filter_map(|(e, a)| {
+                let (kind, facing) = a.crossing.as_ref()?.gesture();
+                (kind != GestureKind::None).then(|| {
+                    let normal = if kind == GestureKind::Crawl {
+                        Vec3::ZERO
+                    } else {
+                        -facing
+                    };
+                    let gesture = Gesture {
+                        kind,
+                        normal,
+                        ..Gesture::default()
+                    };
+                    (e, gesture)
+                })
+            })
+            .collect();
+        for e in std::mem::take(&mut self.shown) {
+            if !now.iter().any(|(n, _)| *n == e)
+                && let Ok(mut e) = world.get_entity_mut(e)
+            {
+                e.remove::<Gesture>();
+            }
+        }
+        for (e, gesture) in now {
+            self.shown.push(e);
+            if world.get::<Gesture>(e) != Some(&gesture) {
+                world.entity_mut(e).insert(gesture);
             }
         }
     }
@@ -2207,6 +2264,7 @@ impl Passages {
             }
         }
         self.reach_handles(world);
+        self.show_gestures(world);
         if self.lifts.is_empty() {
             return;
         }
@@ -3039,7 +3097,7 @@ impl Row<'_> {
                                 || !levels
                                 || mesh.walkable_from(pos, snap.y, path.points[link.at]))
                         {
-                            if link.link.kind == NavLinkKind::Ladder {
+                            if matches!(link.link.kind, NavLinkKind::Ladder | NavLinkKind::Climb) {
                                 self.marks.shared = true;
                             } else {
                                 agent.crossing = Some(NavCrossing::begin(&link.link));
@@ -3168,7 +3226,8 @@ impl Row<'_> {
         let at = Vec3::new(pos.x, snap.y, pos.y);
         let (moved, done) = passages.cross(&mut crossing, at, agent.speed, agent_dt);
         agent.state = match crossing.kind {
-            NavLinkKind::Ladder => NavState::Climbing,
+            NavLinkKind::Ladder | NavLinkKind::Climb => NavState::Climbing,
+            NavLinkKind::Swim => NavState::Swimming,
             NavLinkKind::Jump => NavState::Jumping,
             NavLinkKind::Elevator if crossing.phase == CrossPhase::Queue => NavState::Queuing,
             NavLinkKind::Elevator => NavState::Riding,
@@ -3296,10 +3355,9 @@ impl Row<'_> {
             let mut v = v;
             if let Some(c) = agent.crossing
                 && v.length_squared() < 1e-6
-                && c.kind == NavLinkKind::Ladder
             {
-                let up = if c.to.y >= c.from.y { 1.0 } else { -1.0 };
-                v = Vec2::new(c.to.x - c.from.x, c.to.z - c.from.z) * up;
+                let (_, facing) = c.gesture();
+                v = Vec2::new(facing.x, facing.z);
             }
             if v.length_squared() > 1e-6 {
                 transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();

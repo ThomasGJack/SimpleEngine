@@ -154,10 +154,13 @@ impl ServerWalker for ServerCharacters {
                 .unwrap_or_default();
             let around = (&physics, &zones, world.get_resource::<WindField>());
             for walk in moves.iter_mut() {
-                if let Some(burden) = world.get::<Burden>(walk.avatar) {
-                    let all = burden.total();
-                    walk.state.load = [all.mass.max(0.0), all.volume.max(0.0)];
-                }
+                let burden = world
+                    .get::<Burden>(walk.avatar)
+                    .copied()
+                    .unwrap_or_default();
+                let all = burden.total();
+                walk.state.load = [all.mass.max(0.0), all.volume.max(0.0)];
+                walk.state.laden = burden.fills_hands();
             }
             let walked =
                 se_core::par_map(moves, 16, |_, walk| self.walk_3d(around, walk, dt, speed));

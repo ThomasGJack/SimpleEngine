@@ -9,12 +9,11 @@ use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_physics::{
     CharacterConfig, CharacterInput, CharacterMotion, CharacterState, CharacterWater, ClimbKind,
-    Climbable, Collider3d, ColliderShape3d, Physics3d, QueryFilter3d, Trek, TrekStatus, effort,
-    float,
+    Climbable, Collider3d, ColliderShape3d, Physics3d, QueryFilter3d, Trek, TrekStatus,
+    body_trials,
 };
 
 const DT: f32 = 0.05;
-const G: f32 = 9.81;
 
 struct Scene {
     world: World,
@@ -22,8 +21,6 @@ struct Scene {
     config: CharacterConfig,
     feet: Vec3,
     state: CharacterState,
-    /// Impulsion des pieds sur le sol, poids retiré (N·s).
-    impulse: f32,
 }
 
 impl Scene {
@@ -37,7 +34,6 @@ impl Scene {
             },
             feet,
             state: CharacterState::default(),
-            impulse: 0.0,
         }
     }
 
@@ -98,29 +94,7 @@ impl Scene {
         let out =
             self.physics
                 .move_character(&self.config, self.feet, &self.state, &input, DT, None);
-        let weight = (self.config.mass + self.state.load) * G;
-        if out.ground_force > 0.0 && !out.state.grounded || out.state.push > 0.0 {
-            // Au départ du sol, le poids ne s'exerce que tant que le pied touche.
-            let contact = if out.state.grounded {
-                1.0
-            } else {
-                self.contact(&out.state)
-            };
-            self.impulse += (out.ground_force - weight * contact) * DT;
-        }
         (self.feet, self.state) = (out.position, out.state);
-    }
-
-    /// Part du pas pendant laquelle les pieds touchaient encore : le reste est du vol.
-    fn contact(&self, after: &CharacterState) -> f32 {
-        let _ = after;
-        let leap = se_physics::leap::Leap::new(
-            self.config.jump_height,
-            self.config.mass,
-            self.state.load,
-            G,
-        );
-        ((leap.seconds - self.state.push) / DT).clamp(0.0, 1.0)
     }
 
     fn go(&mut self, wish: Vec3, jump: bool, seconds: f32) {
@@ -144,65 +118,27 @@ fn un_saut_suit_la_pesanteur_et_la_poussee_des_jambes() {
         (0.36, 10.0),
         (0.36, 20.0),
     ] {
-        let mut s = Scene::new(Vec3::ZERO);
-        s.config.jump_height = height;
-        s.config.climb = false;
-        s.state.load = load;
-        s.go(Vec3::ZERO, false, 0.5);
-        s.impulse = 0.0;
-        let (mut path, mut time) = (Vec::new(), 0.0);
-        for i in 0..40 {
-            s.go(Vec3::ZERO, i < 3, DT);
-            time += DT;
-            if !s.state.grounded {
-                path.push((time, s.feet.y));
-            }
-        }
-        let start = s.impulse / (s.config.mass + load);
-        // Trois points du vol donnent la parabole, donc la vitesse de départ et le sommet.
-        let (a, b) = (path[0], path[path.len() - 2]);
-        let slope = (b.1 - a.1) / (b.0 - a.0) + 0.5 * G * (b.0 - a.0);
-        let top = a.1 + slope * slope / (2.0 * G);
-        let v = (2.0 * G * top).sqrt();
-        println!(
-            "saut {height} m, {load} kg : sommet {top:.3} m, force au sol {start:.3} m/s, vol {v:.3} m/s"
-        );
+        let jump = body_trials::jump(height, load).unwrap();
+        println!("saut {height} m, {load} kg : {jump:?}");
         if load == 0.0 {
-            assert!((top / height - 1.0).abs() < 0.03, "{top} pour {height}");
+            assert!((jump.top / height - 1.0).abs() < 0.03, "{jump:?}");
         } else {
-            assert!(top < height, "chargé, il saute moins haut");
+            assert!(jump.top < height, "chargé, il saute moins haut");
         }
-        assert!((start / v - 1.0).abs() < 0.05, "{start} et {v}");
+        assert!((jump.push / jump.flight - 1.0).abs() < 0.05, "{jump:?}");
     }
 }
 
 /// À effort égal, la charge ralentit la marche comme l'équation de Pandolf le prévoit.
 #[test]
 fn une_charge_ralentit_la_marche_comme_pandolf() {
-    let effort = effort::pandolf(75.0, 0.0, 1.34, 0.0, 1.0);
     for load in [0.0, 20.0, 40.0] {
-        let mut s = Scene::new(Vec3::ZERO);
-        s.state.load = load;
-        s.go(Vec3::X * 1.34, false, 3.0);
-        let from = s.feet.x;
-        s.go(Vec3::X * 1.34, false, 5.0);
-        let speed = (s.feet.x - from) / 5.0;
-        // Vitesse de même dépense, cherchée dans l'équation, sans passer par sa solution.
-        let expected = (0..2000)
-            .map(|i| i as f32 * 0.001)
-            .filter(|v| effort::pandolf(75.0, load, *v, 0.0, 1.0) <= effort)
-            .fold(0.0, f32::max);
+        let (speed, expected) = body_trials::loaded_walk(load);
         println!("{load} kg : {speed:.3} m/s, attendu {expected:.3}");
         assert!((speed / expected - 1.0).abs() < 0.15, "{speed} {expected}");
     }
-    let mut s = Scene::new(Vec3::ZERO);
-    s.state.load = 90.0;
-    s.go(Vec3::X * 1.34, false, 3.0);
-    assert!(
-        s.feet.x < 0.05,
-        "trop lourd, il n'avance pas : {}",
-        s.feet.x
-    );
+    let (speed, _) = body_trials::loaded_walk(90.0);
+    assert!(speed < 0.01, "trop lourd, il n'avance pas : {speed}");
 }
 
 /// Un corps qui ne nage pas flotte ou coule selon sa densité.
@@ -216,32 +152,13 @@ fn un_corps_immobile_flotte_selon_sa_densite() {
         (1000.0, 10.0, 2.0),
         (850.0, 0.0, 0.0),
     ] {
-        let mut s = Scene::empty(Vec3::new(0.0, -1.9, 0.0));
-        s.block(Vec3::new(0.0, -20.5, 0.0), Vec3::new(50.0, 1.0, 50.0));
-        s.ready();
-        s.water(0.0, density, |_| true);
-        s.config.swims = false;
-        (s.state.load, s.state.load_volume) = (load, volume);
-        s.go(Vec3::ZERO, false, 60.0);
-        let body = float::Floater {
-            mass: 75.0,
-            load,
-            load_volume: volume,
-            clothes: 0.0,
-            breathed_out: false,
-        };
-        let whole = body.volume(0.0) + volume * 1e-3;
-        let ratio = (75.0 + load) / whole / density;
-        let part = (-s.feet.y / 1.8).min(1.0);
-        println!(
-            "liquide {density}, charge {load} kg : densité relative {ratio:.3}, sous l'eau {part:.3}"
-        );
-        if ratio > 1.0 {
-            assert!(s.feet.y < -15.0, "il coule : {}", s.feet.y);
-        } else {
-            let sunk = (float::volume_below(part) * body.volume(0.0) + volume * 1e-3) / whole;
-            assert!((sunk - ratio).abs() < 0.02, "{sunk} et {ratio}");
+        let (sunk, ratio) = body_trials::floating(density, load, volume);
+        println!("liquide {density}, charge {load} kg : densité {ratio:.3}, sous l'eau {sunk:?}");
+        match sunk {
+            Some(sunk) => assert!((sunk - ratio).abs() < 0.02, "{sunk} et {ratio}"),
+            None => assert!(ratio > 1.0, "il coule à {ratio}"),
         }
+        assert_eq!(sunk.is_none(), ratio > 1.0);
     }
 }
 
