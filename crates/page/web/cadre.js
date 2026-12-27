@@ -181,8 +181,9 @@ if (globalThis.GPUDevice) {
   GPUAdapter.prototype.requestDevice = async function (wanted) {
     const opened = await requestDevice.call(this, wanted);
     opened.lost.then(({ reason, message }) => {
+      if (reason === "destroyed") return;
       console.error(`carte graphique perdue (${reason}) : ${message}`);
-      if (reason !== "destroyed") fail("la carte graphique ne répond plus. Rechargez la page pour reprendre.");
+      fail("la carte graphique ne répond plus. Rechargez la page pour reprendre.");
     });
     return opened;
   };
