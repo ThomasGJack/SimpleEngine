@@ -683,7 +683,7 @@ impl Renderer3d {
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
         msaa: u32,
-        (late, has_glass): (bool, bool),
+        (late, has_glass, lasting): (bool, bool, bool),
     ) {
         let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
             return;
@@ -729,6 +729,7 @@ impl Renderer3d {
                     depth: &targets.depth,
                     attachments: &attachments,
                     msaa,
+                    before: self.post.last_image().filter(|_| lasting),
                 },
             );
         }

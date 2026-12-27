@@ -73,6 +73,8 @@ pub(crate) struct LightsUniform {
     pub pool_center: [f32; 4],
     /// Sa largeur, sa profondeur et sa longueur.
     pub pool_size: [f32; 4],
+    /// Absorption de l'eau, par mètre.
+    pub pool_sigma: [f32; 4],
 }
 
 /// Tableau de textures de profondeur (cartes d'ombre) avec une vue par couche.
@@ -409,7 +411,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11632);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11648);
     }
 
     #[test]

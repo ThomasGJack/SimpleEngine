@@ -25,6 +25,8 @@ struct Liquid {
     // Liquide qui coule : y : retard de l'image (s), z : 1 s'il mousse.
     count: vec4<f32>,
     // Du fond vers la surface : haut (altitude), indice, 1 pour un métal, ligne de la table.
+    // Étendue : une seule couche ; la deuxième porte son absorption par mètre et, dans w, 1 si
+    // l'éclairage « ultra » a déjà suivi la lumière dans cette eau.
     layers: array<vec4<f32>, 8>,
     // Trois lignes par sillage : début, sens de marche ; courbure, vitesse, hauteur, couche ;
     // longueur formée, longueur et largeur de la coque, resserrement des couches rapides.
@@ -51,6 +53,8 @@ struct Liquid {
 @group(2) @binding(9) var smooth_edge: sampler;
 // Ce qui entoure l'eau, vu de la sonde de réflexion : objets seuls, l'alpha dit s'il y en a un.
 @group(2) @binding(10) var surroundings_cube: texture_cube<f32>;
+// Image précédente, complète ; noire s'il n'y en a pas.
+@group(2) @binding(11) var last_image: texture_2d<f32>;
 
 // --- Lois ---------------------------------------------------------------------------------
 
@@ -91,6 +95,32 @@ fn transmission(layer: vec4<f32>, d: f32) -> vec3<f32> {
         return exp(-table(row, 0.0) * d / 1e-5);
     }
     return exp(-table(row, thickness_entry(d)));
+}
+
+// La même loi pour un œil sous la surface d'une étendue : son absorption est celle que suit déjà la
+// lumière venue du ciel et du soleil, sinon le fond change de teinte selon la façon de l'éclairer.
+fn left_inside(d: f32) -> vec3<f32> {
+    return exp(-liquid.layers[1].xyz * d);
+}
+
+// « Ultra » : la lumière du fond a déjà traversé l'eau, il ne reste que le chemin jusqu'à l'œil.
+fn traced() -> bool {
+    return liquid.center.w < 1.5 && liquid.layers[1].w > 0.5;
+}
+
+// Ce que l'œil reçoit d'une surface éclairée `deep` mètres sous l'eau, avant le chemin jusqu'à lui. La
+// luminance d'un rayon est divisée par n² en quittant l'eau (Snell) : à éclairement égal, un objet
+// mouillé paraît plus sombre, vu du bord comme à travers un masque de plongée.
+fn lit_below(at: vec3<f32>, deep: f32) -> vec3<f32> {
+    if traced() {
+        return vec3<f32>(1.0);
+    }
+    return left_inside(deep) * dancing(at, deep) / (liquid.layers[0].y * liquid.layers[0].y);
+}
+
+// Chemin dans l'eau d'une lumière qui remonte `up` mètres jusqu'à l'œil depuis `deep` mètres de fond.
+fn wet_path(up: f32, deep: f32) -> f32 {
+    return up + select(deep, 0.0, traced());
 }
 
 // Part de lumière diffuse renvoyée par une épaisseur de liquide (Kubelka-Munk).
@@ -330,6 +360,42 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
         before = t;
     }
     return miss;
+}
+
+// Rayon qui sort de l'image avant de toucher : ce que l'on voit là où il la quitte. Dans l'eau, les
+// parois hors champ ressemblent à celles du bord.
+fn at_the_edge(origin: vec3<f32>, dir: vec3<f32>) -> Hit {
+    let start = nature.view_proj * vec4<f32>(origin, 1.0);
+    let slope = nature.view_proj * vec4<f32>(dir, 0.0);
+    let clip = start + slope * (0.99 * on_screen(start, slope, FAR_UNDER_WATER));
+    let uv = clamp(to_uv(clip), vec2<f32>(0.002), vec2<f32>(0.998));
+    var hit: Hit;
+    hit.found = clip.w > 1e-4 && drawn_at(uv) < 1e29;
+    if hit.found {
+        hit.color = textureSampleLevel(background, linear_sampler, uv, 0.0).rgb;
+        hit.distance = distance(origin, drawn_point(uv, load_depth(uv)));
+        hit.sure = 0.0;
+    }
+    return hit;
+}
+
+// De combien un point sous l'eau, vu ailleurs dans l'image, est plus clair que `background` : les
+// rebonds suivis pixel par pixel et les reflets ne s'ajoutent qu'après l'eau. L'image précédente, prise
+// à travers la même eau, les a déjà.
+fn missing_light(at: vec3<f32>, raw: vec3<f32>, layer: vec4<f32>) -> f32 {
+    if traced() {
+        return 1.0;
+    }
+    let uv = to_uv(nature.view_proj * vec4<f32>(at, 1.0));
+    let path = distance(at, nature.camera.xyz);
+    let veil = glow(layer, path) * illumination(nature.camera.xyz) / (layer.y * layer.y);
+    let whole = textureSampleLevel(last_image, linear_sampler, uv, 0.0).rgb - veil;
+    let known = raw * lit_below(at, max(liquid.center.y - at.y, 0.0)) * left_inside(path);
+    let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
+    if dot(whole, weights) <= 0.0 || dot(known, weights) <= 1e-6 {
+        return 1.0;
+    }
+    return clamp(dot(whole, weights) / dot(known, weights), 0.6, 2.0);
 }
 
 fn seen(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
@@ -659,6 +725,14 @@ fn soaking(at: vec3<f32>, seen: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
     return 0.52 / (1.0 - 0.47 * bare);
 }
 
+// Le même assombrissement sous une étendue, sauf si la lumière y a déjà été suivie.
+fn soaked_bed(at: vec3<f32>, seen: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
+    if traced() {
+        return vec3<f32>(1.0);
+    }
+    return soaking(at, seen, light);
+}
+
 // --- Phase 212 : lumière au fond de l'eau, sans rayons --------------------------------------
 
 // Agitation des rides, comme dans `vs_water` et les photons ; 0 : miroir, rien ne danse.
@@ -790,18 +864,25 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         let down = -n;
         let cosine = max(dot(down, v), 0.0);
         let f = fresnel(layer.y, 1.0, cosine);
-        let deep = glow(layer, 1e4) * light;
+        let deep = glow(layer, 1e4) * light / (layer.y * layer.y);
         color = deep * f;
-        let under = trace(in.world, reflect(-v, down), FAR_UNDER_WATER, 40);
+        var under = trace(in.world, reflect(-v, down), FAR_UNDER_WATER, 40);
+        if !under.found {
+            under = at_the_edge(in.world, reflect(-v, down));
+        }
         if under.found {
-            color = (under.color * transmission(layer, 2.0 * under.distance) + deep) * f;
+            let below = max(-reflect(-v, down).y, 0.0) * under.distance;
+            let at = in.world + reflect(-v, down) * under.distance;
+            // Sorti de l'image, le point exact n'y est pas : rien à relire.
+            let more = select(1.0, missing_light(at, under.color, layer), under.sure > 0.0);
+            color = (under.color * more * lit_below(at, below) * left_inside(under.distance) + deep) * f;
         }
         if f < 1.0 {
             color += seen(in.world, refract(-v, down, layer.y)) * (1.0 - f);
         }
         let path = length(to_camera);
-        color = color * transmission(layer, path)
-            + glow(layer, path) * light * shafts(nature.camera.xyz, -v, path, layer);
+        color = color * left_inside(path)
+            + glow(layer, path) * light / (layer.y * layer.y) * shafts(nature.camera.xyz, -v, path, layer);
         out.color = vec4<f32>(tonemap(color), UNDER_WATER);
         return out;
     }
@@ -901,8 +982,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
                 // Comme le fond touché par le rayon : mouillé, sans son reflet du ciel. Sinon une bande
                 // d'une autre couleur longe le quai qui cache le rayon.
                 let bed = bank.rgb * min(bank.a, 1.0);
-                let shallow = bed * soaking(in.world, bed, light)
-                    * transmission(layer, max(gap, 0.0) + drowned)
+                let shallow = bed * soaked_bed(in.world, bed, light)
+                    * transmission(layer, wet_path(max(gap, 0.0), drowned))
                     + glow(layer, drowned) * light;
                 let reach = 2.0 * path;
                 unseen = mix(shallow, unseen, max(smoothstep(0.5 * reach, reach, gap), step(gap, 0.0)));
@@ -912,8 +993,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
                 let under = hit.distance * -down.y;
                 // Mouillé, il ne reflète presque plus le ciel.
                 let bed = hit.color * hit.matte;
-                let ground = bed * select(vec3<f32>(1.0), soaking(in.world, bed, light), running);
-                body = ground * transmission(layer, hit.distance + under) * dancing(in.world + down * hit.distance, under)
+                let ground = bed * select(vec3<f32>(1.0), soaked_bed(in.world, bed, light), running);
+                body = ground * transmission(layer, wet_path(hit.distance, under)) * dancing(in.world + down * hit.distance, under)
                     + glow(layer, under) * light;
             }
             if !running {
@@ -930,8 +1011,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0);
             let bed = ground.rgb * min(ground.a, 1.0);
             // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
-            let path = thick / max(-down.y, 0.05) + thick;
-            body = bed * soaking(in.world, bed, light) * transmission(layer, path)
+            let path = wet_path(thick / max(-down.y, 0.05), thick);
+            body = bed * soaked_bed(in.world, bed, light) * transmission(layer, path)
                 + glow(layer, thick) * light;
         }
         color += body * (1.0 - f);
@@ -1008,7 +1089,7 @@ fn ray_box(origin: vec3<f32>, dir: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> v
 
 struct InsideOut {
     @location(0) color: vec4<f32>,
-    // Alpha : part de l'image d'origine cachée par le liquide.
+    // Ce que le liquide laisse de la lumière du fond : les rayons s'ajoutent après lui.
     @location(2) indirect: vec4<f32>,
     @location(3) specular: vec4<f32>,
 };
@@ -1026,30 +1107,30 @@ fn fs_inside(in: ScreenOut) -> InsideOut {
     let exit = ray_box(eye, dir, lo, liquid.center.xyz + half).y;
     let depth = load_depth(in.uv);
     var path = exit;
-    var color = textureSampleLevel(background, linear_sampler, in.uv, 0.0).rgb;
+    let seen_color = textureSampleLevel(background, linear_sampler, in.uv, 0.0).rgb;
+    var arrives = vec3<f32>(1.0);
     if depth < 1.0 {
         let p = drawn_point(in.uv, depth);
         let there = distance(p, eye);
         if there < exit {
             path = there;
             let deep = max(liquid.center.y - p.y, 0.0);
-            color *= transmission(layer, deep) * dancing(p, deep);
+            arrives = lit_below(p, deep);
         }
     } else if dir.y < 0.0 {
-        color = vec3<f32>(0.0);
+        arrives = vec3<f32>(0.0);
         path = 1e4;
     }
-    let kept = transmission(layer, path);
-    var haze = glow(layer, path) * illumination(eye);
+    let kept = arrives * left_inside(path);
+    var haze = glow(layer, path) * illumination(eye) / (layer.y * layer.y);
     if max(haze.r, max(haze.g, haze.b)) > 1e-4 {
         haze *= shafts(eye, dir, path, layer);
     }
-    color = color * kept + haze;
     var out: InsideOut;
-    out.color = vec4<f32>(tonemap(color), 1.0);
-    let hidden = vec4<f32>(0.0, 0.0, 0.0, 1.0 - dot(kept, vec3<f32>(1.0 / 3.0)));
-    out.indirect = hidden;
-    out.specular = hidden;
+    out.color = vec4<f32>(tonemap(seen_color * kept + haze), 1.0);
+    let filtered = vec4<f32>(kept, dot(kept, vec3<f32>(1.0 / 3.0)));
+    out.indirect = filtered;
+    out.specular = filtered;
     return out;
 }
 
@@ -1305,6 +1386,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
             var seen_color = hit.color;
             if medium < count {
                 let layer = liquid.layers[medium];
+                seen_color *= soaking(at, seen_color, light);
                 seen_color = seen_color * transmission(layer, hit.distance + max(surface - at.y, 0.0))
                     + glow(layer, hit.distance) * light;
             }

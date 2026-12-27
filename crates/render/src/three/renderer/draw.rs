@@ -1003,11 +1003,21 @@ impl Renderer3d {
             );
             self.mark_pass(gpu, encoder, "éclairage ultra : écriture");
         }
+        let traced = lit_by_rays.is_some();
+        if traced && let Some(liquid) = &self.liquid {
+            liquid.lit_by_rays(gpu, frame.water, |w| caustics.follows(w));
+        }
         let concentrated =
             tlas_built && !rt_path && !caustics.is_empty() && self.reference_error.is_none() && {
                 self.post.copy_depth(&gpu.device, encoder);
                 let waves = caustics.moves();
-                self.run_caustics(gpu, encoder, rts.caustic_photons, &rt_frame, waves)
+                self.run_caustics(
+                    gpu,
+                    encoder,
+                    rts.caustic_photons,
+                    &rt_frame,
+                    (waves, traced),
+                )
             };
         if concentrated {
             self.mark_pass(gpu, encoder, "caustiques");
@@ -1024,7 +1034,7 @@ impl Renderer3d {
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
-            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
+            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass, taa));
             self.mark_pass(gpu, encoder, "liquides");
         }
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).

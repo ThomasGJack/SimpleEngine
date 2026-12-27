@@ -95,11 +95,54 @@ Les formules de matériau sont **les mêmes** que celles du temps réel : un seu
 ### Limites de la référence
 
 - Personnages animés par un squelette ou des formes : absents (`skipped` les compte).
-- Eau, herbe, particules, brouillard et foule : absents.
+- Herbe, particules, brouillard et foule : absents. L'eau et les cuves y sont depuis la phase 212 ; leur trouble absorbe la lumière sans la diffuser.
 - Peau, tissu, cheveux, shader personnalisé, couches Alliage, styles Trait et aplats : rendus avec le matériau standard (`simplified` les compte).
-- Lumière du soleil et des lampes ponctuelles à travers le verre : en ligne droite. Exact pour une vitre ; une boule de verre ne concentre pas la lumière (pas de caustique).
+- Lumière concentrée par le verre, l'eau et le métal poli : voir la section suivante et ses limites. Une vitre plate garde le calcul en ligne droite, exact pour elle.
 - Reflet d'une lampe ou du soleil vu après un rebond mat : flouté (rugosité 0,35 au moins), sans perte d'énergie. Sans cela, l'image se couvre de points blancs.
 - Objets Maille : maillage simplifié utilisé pour les rayons, avec une couleur moyenne.
+
+## Verre, eau et métal poli (phase 212)
+
+Une piscine au soleil, un verre plein ou une bague concentrent la lumière sans aucun réglage, en « haute » et en « ultra ». Dans les réglages de rendu, `ray_tracing.caustics` les coupe et `ray_tracing.caustic_photons` règle leur finesse. `get_ray_tracing` dit s'ils servent à l'image en cours.
+
+**Le calcul.** Des photons partent du soleil et des lampes, seulement vers les surfaces qui concentrent et que l'on peut voir. Ils se plient selon Snell, se partagent selon Fresnel, s'affaiblissent dans l'eau et le verre teinté, et se posent sur les surfaces mates. Chacun a sa longueur d'onde : l'indice du verre change avec elle (loi de Cauchy, d'après l'indice et la dispersion des verres courants), ce qui donne l'arc-en-ciel du prisme. L'image de référence les range dans une grille du monde ; le temps réel les compte par pixel, en fait la moyenne d'une image à l'autre et les lisse. Rien ne part si aucune de ces surfaces n'est visible.
+
+**Sous l'eau**, le ciel tient dans un cercle de 48,6° et le reste de la surface est un miroir. La luminance d'un rayon est divisée par n² en quittant l'eau : un objet éclairé sous l'eau paraît 1,8 fois plus sombre qu'à sec, sauf la part que le dessous de la surface lui rend (un objet blanc reste presque blanc). L'eau suit une seule absorption par couleur, à l'aller du soleil comme au retour vers l'œil.
+
+**Sans ray tracing**, l'eau dessine elle-même un réseau de lumière qui suit ses vagues, sans changer la lumière moyenne du fond. Verre et métal ne concentrent alors rien. Dans les deux cas, une eau trouble laisse voir des rayons.
+
+Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité, dans l'image de référence (rendu logiciel, 27 décembre 2026) :
+
+| Essai | Attendu | Mesuré |
+|---|---|---|
+| Cercle de ciel sous l'eau, demi-angle | 48,61° | 48,60° |
+| Loupe, distance focale, écran avant puis après le foyer | 0,9681 m | 0,9682 et 0,9654 m |
+| Prisme, distance du rouge au bleu sur un mur à 2 m | 3,893 cm | 3,905 cm |
+| Fond d'une eau trouble, soleil à 40° | 0,5306 | 0,5355 |
+| Fond sous un ciel uniforme, part de la lumière qui arrive | 0,934 | 0,934 |
+| Fond d'une piscine calme, vu de dessus | 0,0891 | 0,0889 |
+| Fond d'une piscine agitée, vu de dessus | 0,0891 | 0,0887 |
+
+Écart du temps réel à la référence, en 320 × 180, caméra immobile :
+
+| Scène | Haute | Ultra |
+|---|---|---|
+| Piscine grise vue du fond | 0,071 | 0,071 |
+| Verre plein | 0,018 | 0,021 |
+| Bague | 0,025 | 0,013 |
+| Prisme | 0,022 | 0,014 |
+
+**Limites.**
+
+- La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.
+- Concentrent : l'eau, les cuves, le verre et le métal poli de moins de 1,5 m de rayon, sur des modèles immobiles ou déplacés d'un bloc. Pas les personnages, les objets déformés, ni les parois trop fines pour dévier la lumière.
+- Lampes : 8 au plus en référence et en ultra, 2 en haute. Au-delà, aucune ne concentre.
+- Un verre posé dans l'eau, ou un liquide dans un verre, n'emboîte pas les deux indices ; dans une cuve, seul le liquide du dessus plie la lumière.
+- Les vagues sont une hauteur : une vague qui se brise ne concentre pas comme la vraie.
+- Lumière du ciel sous l'eau, en haute : calculée pour l'étendue la plus proche, rivières exclues.
+- Reflet sous la surface, en haute : ce qu'il montre hors de l'image n'a que l'éclairage des sondes ; le reste reprend celui de l'image précédente.
+- L'absorption est une seule valeur par couleur : dans plus de 5 m d'une eau pure, le rouge restant est un peu trop fort. Le voile bleu de l'eau n'est pas dans l'image de référence.
+- Repli sans ray tracing : le dessin apparaît aussi à l'ombre.
 
 ## Lampes et unités
 
@@ -122,7 +165,7 @@ Mesuré par `crates/render/tests/lampes.rs` : projecteur à 1,9 % de la référe
 
 ## Scènes d'essai
 
-Neuf scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type), `piece_fenetre` (une pièce que seul le soleil entré par la fenêtre éclaire). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière.
+Onze scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type), `piece_fenetre` (une pièce que seul le soleil entré par la fenêtre éclaire). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière. `piscine` (vue du fond, au soleil) et `verres_soleil` (boule et cylindre de verre, métal poli) jugent la lumière concentrée.
 
 ### Route éclairée par ses propres phares
 

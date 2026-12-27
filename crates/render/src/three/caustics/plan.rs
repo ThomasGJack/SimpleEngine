@@ -81,7 +81,7 @@ fn water_raw(w: &WaterSurface) -> Option<WaterRaw> {
             w.wave_height.max(0.0),
             f32::from(u8::from(w.river)),
         ],
-        sigma: sigma_row(w.look.absorption()),
+        sigma: sigma_row(w.look.absorption(w.depth)),
     })
 }
 
@@ -98,7 +98,7 @@ fn tank_raw(t: &TankSurface) -> Option<WaterRaw> {
             .to_array(),
         size: [t.size.x, height, t.size.z, 1.0],
         flow: [0.0; 4],
-        sigma: sigma_row(top.look.absorption()),
+        sigma: sigma_row(top.look.absorption(height)),
     })
 }
 
@@ -214,6 +214,12 @@ impl CausticPlan {
         self.waters
             .iter()
             .any(|w| w.flow[..3].iter().any(|v| *v != 0.0))
+    }
+
+    /// Les rayons connaissent cette étendue d'eau (voir [`Self::rows`]).
+    pub(crate) fn follows(&self, water: &WaterSurface) -> bool {
+        water_raw(water)
+            .is_some_and(|w| (self.waters.iter()).any(|k| k.center == w.center && k.size == w.size))
     }
 
     /// Drapeaux d'un maillage d'un objet.

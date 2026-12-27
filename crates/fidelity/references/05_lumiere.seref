@@ -273,3 +273,146 @@ tolerance = "5 %"
 source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
 probe = "room"
 measure = "piece_reference_nuit/sous_la_table_sol/lux"
+
+[[line]]
+id = "piscine-immobile"
+title = "Piscine au soleil, vue du fond, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.10"
+source = "tracé de chemins et photons du moteur (phase 212), écart FLIP"
+probe = "light"
+measure = "piscine/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "piscine-mouvement"
+title = "Piscine au soleil, vue du fond, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.10"
+source = "tracé de chemins et photons du moteur (phase 212), écart FLIP"
+probe = "light"
+measure = "piscine/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "verres-soleil-immobile"
+title = "Verre et métal poli au soleil, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.10"
+source = "tracé de chemins et photons du moteur (phase 212), écart FLIP"
+probe = "light"
+measure = "verres_soleil/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "verres-soleil-mouvement"
+title = "Verre et métal poli au soleil, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.10"
+source = "tracé de chemins et photons du moteur (phase 212), écart FLIP"
+probe = "light"
+measure = "verres_soleil/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "ciel-sous-eau"
+title = "Cercle de ciel vu sous l'eau : demi-angle"
+expected = 48.61
+unit = "°"
+tolerance = "0.5"
+source = "angle limite, arcsin(1 / 1,333)"
+probe = "caustics"
+measure = "ciel/bord"
+
+[[line]]
+id = "ciel-sous-eau-10"
+title = "Ciel vu sous l'eau à 10° : part transmise"
+expected = 0.9796
+tolerance = "0.01"
+source = "Fresnel, eau vers air"
+probe = "caustics"
+measure = "ciel/10"
+
+[[line]]
+id = "ciel-sous-eau-30"
+title = "Ciel vu sous l'eau à 30° : part transmise"
+expected = 0.9745
+tolerance = "0.01"
+source = "Fresnel, eau vers air"
+probe = "caustics"
+measure = "ciel/30"
+
+[[line]]
+id = "loupe-avant"
+title = "Loupe : distance focale, écran avant le foyer"
+expected = 0.9681
+unit = "m"
+tolerance = "3 %"
+source = "formule des opticiens, verre BK7, rayon 1 m"
+probe = "caustics"
+measure = "loupe/avant"
+
+[[line]]
+id = "loupe-apres"
+title = "Loupe : distance focale, écran après le foyer"
+expected = 0.9681
+unit = "m"
+tolerance = "3 %"
+source = "formule des opticiens, verre BK7, rayon 1 m"
+probe = "caustics"
+measure = "loupe/apres"
+
+[[line]]
+id = "loupe-ombre"
+title = "Loupe : lumière restée dans l'ombre du bord"
+expected = 0.0
+tolerance = "0.05"
+source = "toute la lumière va au foyer"
+probe = "caustics"
+measure = "loupe/ombre"
+
+[[line]]
+id = "prisme-couleurs"
+title = "Prisme : distance du rouge au bleu sur un mur à 2 m"
+expected = -0.03893
+unit = "m"
+tolerance = "5 %"
+source = "Snell, formule de Sellmeier du BK7 (Schott)"
+probe = "caustics"
+measure = "prisme/couleurs"
+
+[[line]]
+id = "piscine-trouble"
+title = "Fond d'une eau trouble, soleil à 40° : lumière reçue"
+expected = 0.5306
+tolerance = "2 %"
+source = "Fresnel, Snell et Beer-Lambert"
+probe = "caustics"
+measure = "piscine/trouble"
+
+[[line]]
+id = "piscine-ciel"
+title = "Fond d'une piscine sous un ciel uniforme : part de la lumière qui arrive"
+expected = 0.9337
+tolerance = "2 %"
+source = "Fresnel, moyenne sur le ciel"
+probe = "caustics"
+measure = "piscine/ciel"
+
+[[line]]
+id = "piscine-calme"
+title = "Fond d'une piscine calme : lumière renvoyée"
+expected = 0.08907
+tolerance = "2 %"
+source = "Fresnel, soleil au zénith, luminance divisée par n² en quittant l'eau"
+probe = "caustics"
+measure = "piscine/calme"
+
+[[line]]
+id = "piscine-agitee"
+title = "Fond d'une piscine agitée : même lumière en moyenne"
+expected = 0.08907
+tolerance = "2 %"
+source = "les vagues déplacent la lumière sans en perdre"
+probe = "caustics"
+measure = "piscine/agitee"

@@ -628,6 +628,26 @@ fn water_fades(p: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     return vec3<f32>(1.0);
 }
 
+// Lumière directe renvoyée par une surface en `p`, comparée à l'air. Les rayons comptent la luminance
+// divisée par n², qui ne change pas en passant la surface : le ciel suivi depuis le fond y arrive déjà
+// resserré, le soleil et les lampes, comptés en éclairement, doivent l'être ici.
+fn water_dims(p: vec3<f32>) -> f32 {
+    if HAS_CAUSTICS {
+        return water_thins(p);
+    }
+    if HAS_WATER {
+        for (var i = 0u; i < u32(water_row(0u).w); i++) {
+            let center = water_row(1u + 2u * i);
+            let half = water_row(2u + 2u * i).xyz * 0.5;
+            let away = abs(p - (center.xyz - vec3<f32>(0.0, half.y, 0.0)));
+            if center.w < 0.5 && all(away <= half + vec3<f32>(0.0, 0.02, 0.0)) {
+                return 1.0 / (1.333 * 1.333);
+            }
+        }
+    }
+    return 1.0;
+}
+
 // Sortie d'un rayon par la surface d'une étendue d'eau, supposée plate.
 fn water_leaves(p: vec3<f32>, dir: vec3<f32>) -> WaterOut {
     var out = WaterOut(-1.0, true, 1.0, dir);
@@ -675,7 +695,7 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     if HAS_CAUSTICS {
         through = water_straight(origin, dir, t_max);
     } else if HAS_WATER && photon_bit != 0u {
-        through *= water_lets(origin, dir, t_max);
+        through *= water_lets(origin, dir, t_max) * water_fades(origin, dir, t_max);
     }
     if (HAS_CAUSTICS || HAS_WATER) && all(through <= vec3<f32>(0.0)) {
         return through;
@@ -1529,14 +1549,13 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 let out = water_leaves(origin, dir);
                 if out.t > 0.0 {
                     crossings += 1u;
-                    if !out.refracts {
+                    if !out.refracts || rand() >= out.kept {
                         origin += dir * out.t - vec3<f32>(0.0, 2e-3, 0.0);
                         dir.y = -dir.y;
                         last_pdf = 0.0;
                         aim_gain = 0.0;
                         continue;
                     }
-                    through *= out.kept;
                     dir = out.dir;
                 }
             }
@@ -1633,7 +1652,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                         wave = wave_of(rand());
                         through *= wave_color(wave);
                     }
-                    ior = glass_ior(hit.instance, s.ior, wave);
+                    ior = glass_ior(s.ior, wave);
                 }
                 let eta = select(1.0 / ior, ior, s.front);
                 let f = fresnel_dielectric(clamp(dot(v, h), 0.0, 1.0), eta);
@@ -1804,6 +1823,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             if HAS_CAUSTICS {
                 struck += photon_light(s.position, s.geometric) * photon_albedo(m) / PI;
             }
+            struck *= water_dims(s.position);
             radiance += through * struck;
             splitting = false;
             if split_here {
@@ -2053,7 +2073,8 @@ fn light_received(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     start_bounce = 1u;
     start_pdf = max(dot(n, l), 1e-6) / PI;
     start_normal = n;
-    sum += path(leave(at, n), l);
+    // L'appareil baigne dans l'eau : il reçoit tout l'éclairement (voir `water_dims`).
+    sum += path(leave(at, n), l) / water_dims(at);
     return sum;
 }
 

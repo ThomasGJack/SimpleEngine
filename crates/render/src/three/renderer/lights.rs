@@ -816,6 +816,11 @@ impl Renderer3d {
             brdf_table: crate::three::brdf::table_rows(),
             pool_center: pool.map_or([0.0; 4], |w| w.center.extend(1.0).to_array()),
             pool_size: pool.map_or([0.0; 4], |w| [w.size.x, w.depth, w.size.y, 0.0]),
+            pool_sigma: pool.map_or([0.0; 4], |w| {
+                Vec3::from(w.look.absorption(w.depth))
+                    .extend(0.0)
+                    .to_array()
+            }),
         };
         LightingPlan {
             uniform,

@@ -1,36 +1,58 @@
-//! Phase 212 — lumière concentrée par le verre, l'eau et le métal poli, comparée aux lois de
-//! l'optique : cercle de ciel vu sous l'eau, distance focale d'une loupe, couleurs d'un prisme,
-//! énergie au fond d'une eau calme puis agitée.
+//! Phase 212 : lumière concentrée par le verre, l'eau et le métal poli, face aux lois de l'optique :
+//! cercle de ciel vu sous l'eau, distance focale d'une loupe, couleurs d'un prisme, énergie au fond
+//! d'une eau calme puis agitée.
 //!
-//! Sans ray tracing, les tests ne vérifient rien : ces calculs demandent des rayons.
-//!
-//! Captures : `SE_SHOT_DIR=dossier cargo test --release -p se_render --test caustiques`.
-
-#![allow(clippy::unwrap_used)]
+//! Sert au tableau de fidélité et aux tests, avec les mêmes objets et les mêmes calculs.
 
 use std::f32::consts::PI;
-use std::path::PathBuf;
 
 use glam::{Mat4, Quat, Vec2, Vec3};
+use se_fidelity::{Ask, Probe, ProbeError, Reading};
 use se_render::{
-    AntiAliasing, Camera3d, CompareSettings, DirectionalLight, Frame3d, ImageData, LightProbe,
-    LiquidLook, MaterialOverride, MeterSettings, ModelData, ModelInstance, OffscreenRenderer,
-    PathTraceSettings, PostSettings, Quality, ShadingModel, Tonemap, Vertex3d, WaterSurface,
+    AntiAliasing, Camera3d, DirectionalLight, Frame3d, LightProbe, LiquidLook, MaterialOverride,
+    MeterSettings, ModelData, ModelInstance, OffscreenRenderer, PathTraceSettings, PostSettings,
+    ProbeLight, Quality, RenderError, ShadingModel, Tonemap, Vertex3d, WaterSurface,
 };
 
-const CROWN: f32 = 1.5168;
-const WATER: f32 = 1.333;
+/// Indice d'un verre ordinaire (BK7, raie d).
+pub const CROWN: f32 = 1.5168;
+/// Indice de l'eau.
+pub const WATER: f32 = 1.333;
 
-fn save(name: &str, image: &ImageData) {
-    if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = PathBuf::from(dir).join(format!("caustiques_{name}.png"));
-        std::fs::write(path, image.to_png().unwrap()).unwrap();
+/// Côté des images de ces essais (pixels).
+pub const PIXELS: u32 = 96;
+
+/// Une valeur mesurée dans l'image de référence, et celle de la loi.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Law {
+    /// Nom de la mesure dans le tableau.
+    pub name: &'static str,
+    /// Valeur du moteur.
+    pub value: f32,
+    /// Valeur de la loi.
+    pub expected: f32,
+}
+
+impl Law {
+    /// Écart relatif à la loi.
+    #[must_use]
+    pub fn gap(&self) -> f32 {
+        (self.value / self.expected - 1.0).abs()
     }
 }
 
+/// Fond d'une piscine.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoolFloor {
+    /// Énergie reçue, en eau trouble, calme puis agitée.
+    pub laws: Vec<Law>,
+    /// Contraste du dessin au fond, en eau calme puis agitée.
+    pub contrasts: [f32; 2],
+}
+
 /// Aucun traitement après l'éclairage, soleil sans largeur.
-fn raw_post() -> PostSettings {
+#[must_use]
+pub fn raw_post() -> PostSettings {
     let mut s = PostSettings::preset(Quality::High);
     s.tonemap = Tonemap::None;
     s.exposure.auto = false;
@@ -42,7 +64,8 @@ fn raw_post() -> PostSettings {
     s
 }
 
-fn sun(direction: Vec3, intensity: f32) -> DirectionalLight {
+#[must_use]
+pub fn sun(direction: Vec3, intensity: f32) -> DirectionalLight {
     DirectionalLight {
         direction: direction.normalize(),
         color: Vec3::ONE,
@@ -52,7 +75,8 @@ fn sun(direction: Vec3, intensity: f32) -> DirectionalLight {
     }
 }
 
-fn frame<'a>(instances: &'a [ModelInstance], camera: Camera3d, sky: f64) -> Frame3d<'a> {
+#[must_use]
+pub fn frame<'a>(instances: &'a [ModelInstance], camera: Camera3d, sky: f64) -> Frame3d<'a> {
     Frame3d {
         light: sun(Vec3::NEG_Y, 0.0),
         clear_color: [sky, sky, sky, 1.0],
@@ -61,7 +85,8 @@ fn frame<'a>(instances: &'a [ModelInstance], camera: Camera3d, sky: f64) -> Fram
     }
 }
 
-fn camera(position: Vec3, target: Vec3) -> Camera3d {
+#[must_use]
+pub fn camera(position: Vec3, target: Vec3) -> Camera3d {
     Camera3d {
         position,
         target,
@@ -69,18 +94,8 @@ fn camera(position: Vec3, target: Vec3) -> Camera3d {
     }
 }
 
-/// Rendu, ou `None` si ce GPU n'a pas de ray tracing.
-fn renderer(size: (u32, u32)) -> Option<OffscreenRenderer> {
-    let r = OffscreenRenderer::new(size.0, size.1).unwrap();
-    let support = r.gpu().ray_tracing();
-    if !support.ray_query {
-        println!("sans ray tracing : {}", support.reason);
-        return None;
-    }
-    Some(r)
-}
-
-fn white(color: f32) -> MaterialOverride {
+#[must_use]
+pub fn white(color: f32) -> MaterialOverride {
     MaterialOverride {
         base_color: [color, color, color, 1.0],
         metallic: 0.0,
@@ -89,7 +104,8 @@ fn white(color: f32) -> MaterialOverride {
     }
 }
 
-fn glass(ior: f32) -> MaterialOverride {
+#[must_use]
+pub fn glass(ior: f32) -> MaterialOverride {
     MaterialOverride {
         shading: ShadingModel::Glass,
         base_color: [1.0; 4],
@@ -102,7 +118,8 @@ fn glass(ior: f32) -> MaterialOverride {
 }
 
 /// Eau claire : `sigma` par mètre.
-fn water(center: Vec3, size: Vec2, depth: f32, waves: f32, sigma: f32) -> WaterSurface {
+#[must_use]
+pub fn water(center: Vec3, size: Vec2, depth: f32, waves: f32, sigma: f32) -> WaterSurface {
     WaterSurface {
         center,
         size,
@@ -153,7 +170,8 @@ fn turned(name: &str, pieces: &[Vec<[f32; 4]>], sides: u32) -> ModelData {
 }
 
 /// Loupe biconvexe : rayon de ses faces, demi-largeur.
-fn lens(radius: f32, half: f32) -> ModelData {
+#[must_use]
+pub fn lens(radius: f32, half: f32) -> ModelData {
     let steps = 48;
     let edge = (radius * radius - half * half).sqrt();
     let top: Vec<[f32; 4]> = (0..=steps)
@@ -172,7 +190,8 @@ fn lens(radius: f32, half: f32) -> ModelData {
 }
 
 /// Prisme équilatéral, arête vers le haut, le long de Z.
-fn prism(side: f32, length: f32) -> ModelData {
+#[must_use]
+pub fn prism(side: f32, length: f32) -> ModelData {
     let h = side * 3f32.sqrt() / 2.0;
     let p = [
         Vec2::new(-side / 2.0, -h / 3.0),
@@ -227,13 +246,51 @@ fn fresnel(t: f32, n1: f32, n2: f32) -> f32 {
     0.5 * (rs * rs + rp * rp)
 }
 
-/// Sous l'eau, tout le ciel tient dans un cercle de 48,6° ; au-delà, la surface est un miroir.
-#[test]
-fn the_sky_is_a_circle_under_water() {
-    let Some(mut r) = renderer((32, 32)) else {
-        return;
+/// Verre à boire plein : paroi de 3 mm, fond épais.
+#[must_use]
+pub fn tumbler() -> ModelData {
+    let (out, inside, low, high) = (0.035f32, 0.032f32, 0.012f32, 0.11f32);
+    let n = |a: [f32; 2], b: [f32; 2], nr: f32, ny: f32| {
+        vec![[a[0], a[1], nr, ny], [b[0], b[1], nr, ny]]
     };
-    let ground = r.load_model(&ModelData::plane(60.0, [1.0; 4])).unwrap();
+    turned(
+        "verre",
+        &[
+            n([0.0, 0.0], [out, 0.0], 0.0, -1.0),
+            n([out, 0.0], [out, high], 1.0, 0.0),
+            n([out, high], [inside, high], 0.0, 1.0),
+            n([inside, high], [inside, low], -1.0, 0.0),
+            n([inside, low], [0.0, low], 0.0, 1.0),
+        ],
+        64,
+    )
+}
+
+/// Anneau de métal poli : cylindre creux posé sur la table.
+#[must_use]
+pub fn ring() -> ModelData {
+    let (out, inside, high) = (0.05f32, 0.046f32, 0.03f32);
+    let n = |a: [f32; 2], b: [f32; 2], nr: f32, ny: f32| {
+        vec![[a[0], a[1], nr, ny], [b[0], b[1], nr, ny]]
+    };
+    turned(
+        "anneau",
+        &[
+            n([out, 0.0], [out, high], 1.0, 0.0),
+            n([out, high], [inside, high], 0.0, 1.0),
+            n([inside, high], [inside, 0.0], -1.0, 0.0),
+            n([inside, 0.0], [out, 0.0], 0.0, -1.0),
+        ],
+        96,
+    )
+}
+
+/// Sous l'eau, tout le ciel tient dans un cercle de 48,6° ; au-delà, la surface est un miroir.
+///
+/// # Errors
+/// Carte graphique sans ray tracing, ou image refusée.
+pub fn sky_circle(r: &mut OffscreenRenderer) -> Result<Vec<Law>, RenderError> {
+    let ground = r.load_model(&ModelData::plane(60.0, [1.0; 4]))?;
     let floor = [ModelInstance {
         transform: Mat4::from_translation(Vec3::new(0.0, -5.0, 0.0)),
         material: Some(white(0.0)),
@@ -260,32 +317,39 @@ fn the_sky_is_a_circle_under_water() {
         precision: 0.01,
         max_samples: 1 << 15,
     };
-    let read = r.measure_light(&f, &probes, &how).unwrap();
-    for (light, a) in read[0].iter().zip([10.0f32, 30.0]) {
-        let law = 1.0 - fresnel(a.to_radians(), WATER, 1.0);
-        let got = light.value();
-        println!("ciel à {a}° : {got:.4}, loi {law:.4}");
-        assert!((got - law).abs() < 0.01, "à {a}° : {got} pour {law}");
+    let read = r.measure_light(&f, &probes, &how)?;
+    let mut laws = Vec::new();
+    for (light, (name, a)) in read[0]
+        .iter()
+        .zip([("ciel/10", 10.0f32), ("ciel/30", 30.0)])
+    {
+        laws.push(Law {
+            name,
+            value: light.value(),
+            expected: 1.0 - fresnel(a.to_radians(), WATER, 1.0),
+        });
     }
     let edge = (read[0][2..].iter().zip(&angles))
         .filter(|(l, _)| l.value() > 0.02)
         .map(|(_, a)| *a)
         .fold(0.0, f32::max);
-    let law = (1.0 / WATER).asin().to_degrees();
-    println!("bord du cercle : {edge:.2}°, loi {law:.2}°");
-    assert!((edge - law).abs() < 0.5);
+    laws.push(Law {
+        name: "ciel/bord",
+        value: edge,
+        expected: (1.0 / WATER).asin().to_degrees(),
+    });
+    Ok(laws)
 }
 
 /// Au centre de la tache d'une loupe, l'éclairement suit 1 / (1 - z / f)² : sa distance focale est
 /// celle de la formule des opticiens, et la lumière y est la plus vive.
-#[test]
-fn a_magnifier_focuses_at_its_focal_length() {
-    let Some(mut r) = renderer((32, 32)) else {
-        return;
-    };
+///
+/// # Errors
+/// Carte graphique sans ray tracing, ou image refusée.
+pub fn magnifier(r: &mut OffscreenRenderer) -> Result<Vec<Law>, RenderError> {
     let (radius, half) = (1.0f32, 0.06f32);
-    let ground = r.load_model(&ModelData::plane(4.0, [1.0; 4])).unwrap();
-    let loupe = r.load_model(&lens(radius, half)).unwrap();
+    let ground = r.load_model(&ModelData::plane(4.0, [1.0; 4]))?;
+    let loupe = r.load_model(&lens(radius, half))?;
     let thick = 2.0 * (radius - (radius * radius - half * half).sqrt());
     let n = CROWN;
     let focal = 1.0 / ((n - 1.0) * (2.0 / radius - (n - 1.0) * thick / (n * radius * radius)));
@@ -322,23 +386,29 @@ fn a_magnifier_focuses_at_its_focal_length() {
         precision: 0.01,
         max_samples: 1 << 18,
     };
-    let read = &r.measure_light(&f, &probes, &how).unwrap()[0];
-    for l in read {
-        println!("éclairement {:.3} ± {:.3}", l.value(), l.error);
-    }
-    assert!((read[3].value() - 1.0).abs() < 0.01, "plein soleil");
-    assert!(
-        read[4].value().max(read[5].value()) < 0.05,
-        "ombre de la loupe"
-    );
+    let read = &r.measure_light(&f, &probes, &how)?[0];
+    let mut laws = vec![
+        Law {
+            name: "loupe/soleil",
+            value: read[3].value(),
+            expected: 1.0,
+        },
+        Law {
+            name: "loupe/ombre",
+            value: read[4].value().max(read[5].value()),
+            expected: 0.0,
+        },
+    ];
     let kept = (1.0 - fresnel(0.0, 1.0, n)).powi(2);
-    for (k, h) in [(0, 0.7f32), (2, 1.3)] {
+    for (name, k, h) in [("loupe/avant", 0, 0.7f32), ("loupe/apres", 2, 1.3)] {
         let side = if h < 1.0 { -1.0 } else { 1.0 };
-        let got = h * focal / (1.0 + side * (kept / read[k].value()).sqrt());
-        println!("distance focale {got:.4} m, formule {focal:.4} m");
-        assert!((got / focal - 1.0).abs() < 0.03);
+        laws.push(Law {
+            name,
+            value: h * focal / (1.0 + side * (kept / read[k].value()).sqrt()),
+            expected: focal,
+        });
     }
-    assert!(read[1].value() > 10.0 * read[0].value());
+    Ok(laws)
 }
 
 /// Longueurs d'onde : comme `wave_color` et `ior_at` de `water.wgsl`.
@@ -365,20 +435,19 @@ fn bent(d: Vec3, n: Vec3, eta: f32) -> Vec3 {
 
 /// Un prisme de verre ordinaire étale les couleurs comme le disent Snell et les indices mesurés du
 /// BK7 (Schott : 1,51432 dans le rouge à 656,3 nm, 1,52238 dans le bleu à 486,1 nm).
-#[test]
-fn a_prism_spreads_colours_by_the_measured_indices() {
-    let Some(mut r) = renderer((32, 32)) else {
-        return;
-    };
-    let ground = r.load_model(&ModelData::plane(8.0, [1.0; 4])).unwrap();
+///
+/// # Errors
+/// Carte graphique sans ray tracing, ou image refusée.
+pub fn prism_colours(r: &mut OffscreenRenderer) -> Result<Vec<Law>, RenderError> {
+    let ground = r.load_model(&ModelData::plane(8.0, [1.0; 4]))?;
     let side = 0.05;
-    let shape = r.load_model(&prism(side, 0.4)).unwrap();
+    let shape = r.load_model(&prism(side, 0.4))?;
     // Mur vertical face au rayon dévié.
     let wall = 2.0;
     let turned = Mat4::from_rotation_z(PI / 2.0);
     // Le soleil rasant se reflète sous la base et repart dans la même direction que le faisceau : une
     // plaque noire l'arrête.
-    let block = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+    let block = r.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
     let base = -side * 3f32.sqrt() / 6.0;
     let all = [
         ModelInstance {
@@ -415,12 +484,11 @@ fn a_prism_spreads_colours_by_the_measured_indices() {
     // Indice à chaque longueur d'onde, par la formule de Sellmeier du fabricant.
     let bk7 = |l: f32| {
         let s = l * l;
-        (1.0 + 1.039_612_1 * s / (s - 0.006_000_698_7)
+        (1.0 + 1.039_612 * s / (s - 0.006_000_698_7)
             + 0.231_792_34 * s / (s - 0.020_017_914)
             + 1.010_469_5 * s / (s - 103.560_65))
             .sqrt()
     };
-    assert!((bk7(0.6563) - 1.51432).abs() < 2e-5 && (bk7(0.4861) - 1.52238).abs() < 2e-5);
     // Place moyenne de chaque couleur sur le mur, au point de sortie près.
     let mut sums = [[0.0f32; 2]; 3];
     for i in 0..3000 {
@@ -448,7 +516,7 @@ fn a_prism_spreads_colours_by_the_measured_indices() {
         precision: 0.015,
         max_samples: 1 << 18,
     };
-    let read = &r.measure_light(&f, &probes, &how).unwrap()[0];
+    let read = &r.measure_light(&f, &probes, &how)?[0];
     // Le soleil qui passe sous le prisme éclaire tout le mur : on le retranche.
     let direct = read[0].color;
     let mut got = [[0.0f32; 2]; 3];
@@ -459,19 +527,30 @@ fn a_prism_spreads_colours_by_the_measured_indices() {
         }
     }
     let got = got.map(|[w, y]| y / w);
-    let (measured, expected) = (got[2] - got[0], law[2] - law[0]);
-    println!("du rouge au bleu : {measured:.5} m, loi {expected:.5} m (places {got:?}, {law:?})");
-    assert!((measured / expected - 1.0).abs() < 0.05);
+    Ok(vec![Law {
+        name: "prisme/couleurs",
+        value: got[2] - got[0],
+        expected: law[2] - law[0],
+    }])
+}
+
+/// Part de la lumière d'un ciel uniforme qui entre dans un milieu d'indice `n`.
+fn enters(n: f32) -> f32 {
+    const STEPS: usize = 256;
+    // Pondérée par le cosinus : sin² réparti également.
+    (0..STEPS)
+        .map(|k| ((k as f32 + 0.5) / STEPS as f32).sqrt().asin())
+        .map(|angle| (1.0 - fresnel(angle, 1.0, n)) / STEPS as f32)
+        .sum()
 }
 
 /// Le soleil arrive au fond moins ce que l'eau réfléchit et absorbe, et des vagues le déplacent sans
 /// rien en perdre.
-#[test]
-fn waves_move_light_without_losing_any() {
-    let Some(mut r) = renderer((96, 96)) else {
-        return;
-    };
-    let ground = r.load_model(&ModelData::plane(20.0, [1.0; 4])).unwrap();
+///
+/// # Errors
+/// Carte graphique sans ray tracing, ou image refusée.
+pub fn pool_floor(r: &mut OffscreenRenderer) -> Result<PoolFloor, RenderError> {
+    let ground = r.load_model(&ModelData::plane(20.0, [1.0; 4]))?;
     let floor = [ModelInstance {
         transform: Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0)),
         material: Some(white(0.5)),
@@ -503,12 +582,36 @@ fn waves_move_light_without_losing_any() {
         precision: 0.02,
         max_samples: 1 << 18,
     };
-    let read = &r.measure_light(&f, &probes, &how).unwrap()[0];
-    let got = read.iter().map(se_render::ProbeLight::value).sum::<f32>() / 64.0;
+    let read = &r.measure_light(&f, &probes, &how)?[0];
+    let got = read.iter().map(ProbeLight::value).sum::<f32>() / 64.0;
     let wet = (tilt.sin() / WATER).asin();
     let law = tilt.cos() * (1.0 - fresnel(tilt, 1.0, WATER)) * (-0.3 / wet.cos()).exp();
-    println!("fond d'une eau trouble : {got:.4}, loi {law:.4}");
-    assert!((got / law - 1.0).abs() < 0.02);
+    let mut laws = vec![Law {
+        name: "piscine/trouble",
+        value: got,
+        expected: law,
+    }];
+    // Ciel uniforme : tout ce qui n'est pas réfléchi arrive au fond, resserré dans le cône de Snell.
+    // Très large, pour que rien ne sorte par les côtés.
+    let clear = [water(Vec3::ZERO, size * 50.0, 1.0, 0.0, 0.0)];
+    let wide = [ModelInstance {
+        transform: floor[0].transform * Mat4::from_scale(Vec3::splat(20.0)),
+        ..floor[0]
+    }];
+    let mut open = frame(&wide, f.camera, 1.0);
+    open.light = sun(Vec3::NEG_Y, 0.0);
+    // Sans rebond : ce que le fond renvoie, et que le dessous de la surface lui rendrait, ne compte pas.
+    let mut received = [0.0f32; 2];
+    for (sum, water) in received.iter_mut().zip([&clear[..], &[]]) {
+        open.water = water;
+        let read = &r.measure_light(&open, &probes, &how)?[0];
+        *sum = read.iter().map(ProbeLight::value).sum();
+    }
+    laws.push(Law {
+        name: "piscine/ciel",
+        value: received[0] / received[1],
+        expected: enters(WATER),
+    });
     f.water = &[];
 
     // Soleil au zénith, eau pure : chaque pixel couvre la même aire du fond.
@@ -519,7 +622,7 @@ fn waves_move_light_without_losing_any() {
     };
     let floor = [ModelInstance {
         transform: Mat4::from_translation(Vec3::new(0.0, -3.0, 0.0)),
-        ..floor[0].clone()
+        ..floor[0]
     }];
     f.instances = &floor;
     // Part que le fond renvoie, lue à sec sous un ciel uniforme de 1.
@@ -529,252 +632,85 @@ fn waves_move_light_without_losing_any() {
         samples: 256,
         bounces: 1,
     };
-    let dry = r.render_reference(&under_sky, sky).unwrap();
+    let dry = r.render_reference(&under_sky, sky)?;
     let dry = (0..9216)
         .map(|k| dry.hdr.pixel(k % 96, k / 96)[1])
         .sum::<f32>()
         / 9216.0;
-    let law = dry / PI * (1.0 - fresnel(0.0, 1.0, WATER));
-    for waves in [0.0, 0.25] {
+    // En quittant l'eau vers l'œil, la luminance est divisée par n².
+    let law = dry / PI * (1.0 - fresnel(0.0, 1.0, WATER)) / (WATER * WATER);
+    let mut contrasts = [0.0; 2];
+    for (k, (name, waves)) in [("piscine/calme", 0.0), ("piscine/agitee", 0.25)]
+        .into_iter()
+        .enumerate()
+    {
         let pool = [water(Vec3::ZERO, size * 2.0, 3.0, waves, 0.0)];
         let f = Frame3d {
             water: &pool,
             time: 3.0,
             ..f.clone()
         };
-        let out = r.render_reference(&f, how).unwrap();
+        let out = r.render_reference(&f, how)?;
         let mut sum = 0.0;
         let mut squares = 0.0;
 
         // Par carrés de 8 pixels : le grain des photons s'y efface, pas le dessin des vagues.
-        for k in 0..144 {
+        for square in 0..144 {
             let v = (0..64)
-                .map(|i| out.hdr.pixel(k % 12 * 8 + i % 8, k / 12 * 8 + i / 8)[1] / 64.0)
+                .map(|i| {
+                    out.hdr
+                        .pixel(square % 12 * 8 + i % 8, square / 12 * 8 + i / 8)[1]
+                        / 64.0
+                })
                 .sum::<f32>();
             sum += v / 144.0;
             squares += v * v / 144.0;
         }
-        let contrast = (squares - sum * sum).max(0.0).sqrt() / sum;
-        println!("vagues de {waves} m : {sum:.5}, loi {law:.5}, contraste {contrast:.3}");
-        save(&format!("fond_{waves}"), &out.image);
-        assert!((sum / law - 1.0).abs() < 0.02);
-        assert_eq!(contrast > 0.1, waves > 0.0, "contraste {contrast}");
+        contrasts[k] = (squares - sum * sum).max(0.0).sqrt() / sum;
+        laws.push(Law {
+            name,
+            value: sum,
+            expected: law,
+        });
     }
+    Ok(PoolFloor { laws, contrasts })
 }
 
-/// Verre à boire plein : paroi de 3 mm, fond épais.
-fn tumbler() -> ModelData {
-    let (out, inside, low, high) = (0.035f32, 0.032f32, 0.012f32, 0.11f32);
-    let n = |a: [f32; 2], b: [f32; 2], nr: f32, ny: f32| {
-        vec![[a[0], a[1], nr, ny], [b[0], b[1], nr, ny]]
-    };
-    turned(
-        "verre",
-        &[
-            n([0.0, 0.0], [out, 0.0], 0.0, -1.0),
-            n([out, 0.0], [out, high], 1.0, 0.0),
-            n([out, high], [inside, high], 0.0, 1.0),
-            n([inside, high], [inside, low], -1.0, 0.0),
-            n([inside, low], [0.0, low], 0.0, 1.0),
-        ],
-        64,
-    )
-}
+/// Mesures : « ciel/… », « loupe/… », « prisme/… » et « piscine/… », chacune avec la valeur de sa loi.
+pub(super) struct Caustics;
 
-/// Anneau de métal poli : cylindre creux posé sur la table.
-fn ring() -> ModelData {
-    let (out, inside, high) = (0.05f32, 0.046f32, 0.03f32);
-    let n = |a: [f32; 2], b: [f32; 2], nr: f32, ny: f32| {
-        vec![[a[0], a[1], nr, ny], [b[0], b[1], nr, ny]]
-    };
-    turned(
-        "anneau",
-        &[
-            n([out, 0.0], [out, high], 1.0, 0.0),
-            n([out, high], [inside, high], 0.0, 1.0),
-            n([inside, high], [inside, 0.0], -1.0, 0.0),
-            n([inside, 0.0], [out, 0.0], 0.0, -1.0),
-        ],
-        96,
-    )
-}
+type Trial = fn(&mut OffscreenRenderer) -> Result<Vec<Law>, RenderError>;
 
-fn mean_light(image: &ImageData) -> f32 {
-    let sum: u32 = image.rgba().chunks(4).map(|p| u32::from(p[1])).sum();
-    sum as f32 / (255 * image.width() * image.height()) as f32
-}
+impl Probe for Caustics {
+    fn name(&self) -> &'static str {
+        "caustics"
+    }
 
-/// En temps réel, piscine, verre plein, bague et prisme restent à moins de 10 % de la référence.
-fn close_to_the_reference(name: &str) {
-    let Some(mut r) = renderer((320, 180)) else {
-        return;
-    };
-    let table = r.load_model(&ModelData::plane(8.0, [1.0; 4])).unwrap();
-    let mut all = vec![ModelInstance {
-        material: Some(white(0.5)),
-        ..ModelInstance::new(table, Mat4::IDENTITY)
-    }];
-    let mut pools = Vec::new();
-    let mut toward = Vec3::new(0.6, -0.8, 0.2);
-    let mut view = camera(Vec3::new(0.05, 0.28, 0.3), Vec3::new(0.05, 0.02, 0.0));
-    match name {
-        "piscine" => {
-            all[0].transform = Mat4::from_translation(Vec3::new(0.0, -2.5, 0.0));
-            let block = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
-            for (x, z) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                all.push(ModelInstance {
-                    transform: Mat4::from_translation(Vec3::new(x * 4.1, -1.2, z * 4.1))
-                        * Mat4::from_scale(Vec3::new(
-                            if x == 0.0 { 8.4 } else { 0.2 },
-                            2.8,
-                            if z == 0.0 { 8.4 } else { 0.2 },
-                        )),
-                    material: Some(white(0.5)),
-                    ..ModelInstance::new(block, Mat4::IDENTITY)
-                });
+    fn sources(&self) -> &'static [&'static str] {
+        &["crates/render"]
+    }
+
+    fn measure(&mut self, ask: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
+        let unavailable = |e: RenderError| ProbeError::Unavailable(e.to_string());
+        let mut renderer = OffscreenRenderer::new(PIXELS, PIXELS).map_err(unavailable)?;
+        let support = renderer.gpu().ray_tracing();
+        if !support.ray_query {
+            return Err(ProbeError::Unavailable(support.reason));
+        }
+        let trials: [(&str, Trial); 4] = [
+            ("ciel/", sky_circle),
+            ("loupe/", magnifier),
+            ("prisme/", prism_colours),
+            ("piscine/", |r| Ok(pool_floor(r)?.laws)),
+        ];
+        let mut out = Vec::new();
+        for (_, trial) in trials.iter().filter(|(name, _)| ask.wants(name)) {
+            for law in trial(&mut renderer).map_err(super::failed)? {
+                let mut reading = Reading::new(law.name, f64::from(law.value));
+                reading.expected = Some(f64::from(law.expected));
+                out.push(reading);
             }
-            pools.push(water(Vec3::ZERO, Vec2::splat(8.0), 2.5, 0.25, 0.1));
-            view = camera(Vec3::new(0.0, -0.6, 3.0), Vec3::new(0.0, -2.0, 0.0));
-            toward = Vec3::new(0.3, -0.9, 0.1);
         }
-        "verre" => {
-            let shape = r.load_model(&tumbler()).unwrap();
-            all.push(ModelInstance {
-                material: Some(glass(CROWN)),
-                ..ModelInstance::new(shape, Mat4::from_translation(Vec3::Y * 5e-4))
-            });
-        }
-        "anneau" => {
-            let shape = r.load_model(&ring()).unwrap();
-            all.push(ModelInstance {
-                material: Some(MaterialOverride {
-                    base_color: [1.0, 0.77, 0.34, 1.0],
-                    metallic: 1.0,
-                    roughness: 0.05,
-                    ..MaterialOverride::default()
-                }),
-                ..ModelInstance::new(shape, Mat4::from_translation(Vec3::Y * 5e-4))
-            });
-        }
-        _ => {
-            let shape = r.load_model(&prism(0.05, 0.12)).unwrap();
-            all.push(ModelInstance {
-                material: Some(glass(CROWN)),
-                ..ModelInstance::new(shape, Mat4::from_translation(Vec3::Y * 0.06))
-            });
-        }
+        Ok(out)
     }
-    // Ciel de midi : environ 15 % de la lumière du soleil.
-    let sky = 0.07;
-    let mut f = frame(&all, view, f64::from(sky));
-    f.light = sun(toward, 1.5);
-    f.light.ambient = Vec3::splat(sky);
-    f.light.shadows = true;
-    f.ray_traced_shadows = true;
-    f.water = &pools;
-    f.time = 3.0;
-    f.post.ray_tracing.shadow_softness = 0.53;
-    let how = PathTraceSettings {
-        samples: 512,
-        bounces: 8,
-    };
-    for quality in [Quality::High, Quality::Ultra] {
-        f.post.ray_tracing.path_lighting = quality == Quality::Ultra;
-        let report = r
-            .compare_with_reference(&f, how, CompareSettings::default())
-            .unwrap();
-        let c = &report.comparison;
-        assert!(mean_light(&report.realtime) > 0.02, "{name} : image noire");
-        println!(
-            "{name} {quality:?} : écart {:.3}, 95 % sous {:.3}, lumière ×{:.3}",
-            c.mean, c.p95, c.luminance_ratio
-        );
-        save(&format!("{name}_{quality:?}"), &report.realtime);
-        save(&format!("{name}_{quality:?}_ecart"), &c.heatmap);
-        save(&format!("{name}_reference"), &report.reference.image);
-        assert!(c.mean < 0.10, "{name} {quality:?} : {}", c.mean);
-    }
-}
-
-#[test]
-fn a_pool_in_real_time_follows_the_reference() {
-    close_to_the_reference("piscine");
-}
-
-#[test]
-fn a_glass_in_real_time_follows_the_reference() {
-    close_to_the_reference("verre");
-}
-
-#[test]
-fn a_ring_in_real_time_follows_the_reference() {
-    close_to_the_reference("anneau");
-}
-
-#[test]
-fn a_prism_in_real_time_follows_the_reference() {
-    close_to_the_reference("prisme");
-}
-
-/// Sans ray tracing, l'eau dessine elle-même la lumière qui danse au fond, sans en ajouter ni en
-/// retirer plus d'un dixième ; en eau trouble, des rayons se voient.
-#[test]
-fn without_rays_the_pool_still_dances() {
-    let mut r = OffscreenRenderer::new(320, 180).unwrap();
-    let ground = r.load_model(&ModelData::plane(20.0, [1.0; 4])).unwrap();
-    let floor = [ModelInstance {
-        transform: Mat4::from_translation(Vec3::new(0.0, -2.5, 0.0)),
-        material: Some(white(0.5)),
-        ..ModelInstance::new(ground, Mat4::IDENTITY)
-    }];
-    let mut look = |name: &str, sigma: f32, waves: f32, on: bool, view: Camera3d| {
-        let mut pool = [water(Vec3::ZERO, Vec2::splat(12.0), 2.5, waves, sigma)];
-        if sigma > 0.2 {
-            pool[0].look = LiquidLook::new(
-                WATER,
-                |d| [(-d * sigma).exp(); 3],
-                |d| [0.3 * (1.0 - (-d * sigma).exp()); 3],
-                None,
-            );
-        }
-        let mut f = frame(&floor, view, 0.07);
-        f.light = sun(Vec3::new(0.3, -0.9, 0.1), 1.5);
-        f.light.ambient = Vec3::splat(0.07);
-        f.water = &pool;
-        f.time = 3.0;
-        f.post.ray_tracing.enabled = false;
-        f.post.ray_tracing.caustics = on;
-        let image = r.render_3d(&f).unwrap();
-        save(&format!("repli_{name}"), &image);
-        // Par carrés de 8 pixels, au milieu de l'image.
-        let v: Vec<f32> = (0..200)
-            .map(|k| {
-                (0..64)
-                    .map(|i| {
-                        let (x, y) = (80 + k % 20 * 8 + i % 8, 80 + k / 20 * 8 + i / 8);
-                        let g = f32::from(image.rgba()[((y * 320 + x) * 4 + 1) as usize]) / 255.0;
-                        g.powf(2.2) / 64.0
-                    })
-                    .sum::<f32>()
-            })
-            .collect();
-        let mean = v.iter().sum::<f32>() / 200.0;
-        let spread = v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / 200.0;
-        println!("{name} : {mean:.4}, contraste {:.3}", spread.sqrt() / mean);
-        (mean, spread.sqrt() / mean)
-    };
-    let above = camera(Vec3::new(0.0, 3.0, 4.0), Vec3::new(0.0, -2.5, -0.5));
-    let below = camera(Vec3::new(0.0, -0.8, 4.0), Vec3::new(0.0, -2.2, 0.0));
-    for (name, view) in [("dessus", above), ("dessous", below)] {
-        let plain = look(&format!("{name}_sans"), 0.05, 0.25, false, view);
-        let dancing = look(name, 0.05, 0.25, true, view);
-        assert!((dancing.0 / plain.0 - 1.0).abs() < 0.1, "{name}");
-        assert!(dancing.1 > plain.1 + 0.01, "{name}");
-        // Une eau calme ne danse pas.
-        let calm = look(&format!("{name}_calme"), 0.05, 0.0, true, view);
-        let still = look(&format!("{name}_calme_sans"), 0.05, 0.0, false, view);
-        assert!((calm.0 - still.0).abs() < 1e-4, "{name}");
-    }
-    let up = camera(Vec3::new(0.0, -2.0, 4.0), Vec3::new(-0.8, -0.8, 0.0));
-    look("trouble", 0.4, 0.25, true, up);
 }

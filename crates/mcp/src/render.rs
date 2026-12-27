@@ -699,6 +699,7 @@ impl ToolContext<'_> {
             ("shadows", "ombres"),
             ("reflections", "reflets"),
             ("ao", "occlusion"),
+            ("caustics", "lumière à travers le verre et l'eau"),
             ("path_tracing", "path tracing"),
         ]
         .into_iter()

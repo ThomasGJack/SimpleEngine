@@ -2,6 +2,7 @@
 //! besoin du rendu : lumière, images gardées et vitesse.
 
 pub mod camera;
+pub mod caustics;
 pub mod images;
 pub mod keys;
 pub mod light;
@@ -411,6 +412,7 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
     board.add_probe(Box::new(Room {
         assets: assets.to_path_buf(),
     }));
+    board.add_probe(Box::new(caustics::Caustics));
     board.add_probe(Box::new(Images {
         assets: assets.to_path_buf(),
     }));

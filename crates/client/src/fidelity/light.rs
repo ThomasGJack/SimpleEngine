@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::view3d::{SceneModels, with_offscreen_frame};
 
 /// Scènes du banc.
-pub const SCENES: [&str; 10] = [
+pub const SCENES: [&str; 12] = [
     "piece_noire",
     "piece_fermee",
     "piece_fenetre",
@@ -31,6 +31,8 @@ pub const SCENES: [&str; 10] = [
     "salle_lampes",
     "rue_mouillee_nuit",
     "marche_de_nuit",
+    "piscine",
+    "verres_soleil",
 ];
 /// Images d'un trajet, et images avant de juger une caméra immobile.
 const PATH_FRAMES: u32 = 32;

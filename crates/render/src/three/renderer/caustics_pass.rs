@@ -154,7 +154,7 @@ impl Renderer3d {
         encoder: &mut wgpu::CommandEncoder,
         photons: u32,
         f: &RtFrame,
-        waves: bool,
+        (waves, traced): (bool, bool),
     ) -> bool {
         let Some(rt) = self.rt.as_mut() else {
             return false;
@@ -198,6 +198,7 @@ impl Renderer3d {
             view_proj: f.view_proj,
             eye: f.camera,
             size: g.size,
+            traced,
         };
         let units = reference.throw_to_screen(gpu, encoder, tlas, &launch, (&buffer, g.depth));
         self.timer.mark(encoder, "caustiques : photons");

@@ -99,6 +99,8 @@ pub(crate) enum Launch {
         view_proj: Mat4,
         eye: Vec3,
         size: (u32, u32),
+        /// « Ultra » éclaire cette image.
+        traced: bool,
     },
 }
 
@@ -202,8 +204,9 @@ pub(crate) fn launch(scene: &CausticScene, what: &Launch) -> (CausticsRaw, u32) 
             view_proj,
             eye,
             size,
+            traced,
         } => {
-            raw.grid[2] = 1.0;
+            raw.grid[2] = if traced { 2.0 } else { 1.0 };
             raw.grid[3] = 0.5 * pixel_size(view_proj, eye, size.1);
             raw.screen = [size.0, size.1, frame, 0];
             raw.view_proj = view_proj.to_cols_array_2d();

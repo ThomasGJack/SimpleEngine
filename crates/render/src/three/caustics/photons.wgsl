@@ -296,7 +296,7 @@ fn cs_photons(@builtin(global_invocation_id) id: vec3<u32>) {
         // millimètres par mètre : une surface qui y est vaut parfaitement lisse.
         let alpha = select(s.roughness * s.roughness, 0.0, s.roughness <= BRDF_MIN_ROUGHNESS * 1.001);
         if is_glass(s) && rand() >= s.opacity {
-            let ior = glass_ior(hit.instance, s.ior, wave);
+            let ior = glass_ior(s.ior, wave);
             let eta = select(1.0 / ior, ior, s.front);
             let h = visible_normal(n, v, alpha, vec2<f32>(rand(), rand()));
             bounces += 1u;
@@ -344,7 +344,12 @@ fn cs_photons(@builtin(global_invocation_id) id: vec3<u32>) {
             if around < MOST_WATERS {
                 let w = caustics.waters[around];
                 if w.size.w < 0.5 {
-                    flux *= min(exp(w.sigma.rgb * max(w.center.y - s.position.y, 0.0)), vec3<f32>(1e3));
+                    if caustics.grid.z > 1.5 {
+                        // « Ultra » : l'eau n'assombrit plus que le chemin jusqu'à l'œil.
+                        flux /= w.center.w * w.center.w;
+                    } else {
+                        flux *= min(exp(w.sigma.rgb * max(w.center.y - s.position.y, 0.0)), vec3<f32>(1e3));
+                    }
                 }
             }
             let m = brdf_view(s.base, s.metallic, s.roughness, max(dot(n, normalize(caustics.camera.xyz - s.position)), 1e-3));

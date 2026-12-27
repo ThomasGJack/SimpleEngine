@@ -12,6 +12,9 @@ fn water_meet(origin: vec3<f32>, dir: vec3<f32>, reach: f32) -> WaterMeet {
 fn water_ior(i: u32) -> f32 {
     return 1.0;
 }
+fn water_thins(p: vec3<f32>) -> f32 {
+    return 1.0;
+}
 fn water_kept(p: vec3<f32>, d: f32) -> vec3<f32> {
     return vec3<f32>(1.0);
 }
@@ -24,7 +27,7 @@ fn wave_of(u: f32) -> f32 {
 fn wave_color(wave: f32) -> vec3<f32> {
     return vec3<f32>(1.0);
 }
-fn glass_ior(instance: u32, ior: f32, wave: f32) -> f32 {
+fn glass_ior(ior: f32, wave: f32) -> f32 {
     return ior;
 }
 fn photon_albedo(m: BrdfView) -> vec3<f32> {

@@ -30,7 +30,7 @@ const JOB_WATER: u32 = 0x80000000u;
 
 struct Caustics {
     // x : côté d'une case (m) ; y : unités entières par unité de lumière ; z : 1 si les photons sont
-    // rangés par pixel de l'écran ; w : tangente du demi-angle d'un pixel.
+    // rangés par pixel de l'écran, 2 si « ultra » éclaire cette image ; w : tangente du demi-angle d'un pixel.
     grid: vec4<f32>,
     // xyz : décalage de la grille, w : celui de l'épaisseur des tranches ; différents à chaque lancer.
     shift: vec4<f32>,
@@ -183,6 +183,16 @@ fn water_around(p: vec3<f32>) -> u32 {
     return MOST_WATERS;
 }
 
+// 1/n² sous l'eau, 1 dans l'air (voir `water_dims`).
+fn water_thins(p: vec3<f32>) -> f32 {
+    let i = water_around(p);
+    if i >= MOST_WATERS {
+        return 1.0;
+    }
+    let n = max(caustics.waters[i].center.w, 1.0);
+    return 1.0 / (n * n);
+}
+
 // Ce que l'eau laisse d'une lumière qui y fait `d` mètres depuis `p`.
 fn water_kept(p: vec3<f32>, d: f32) -> vec3<f32> {
     let i = water_around(p);
@@ -251,9 +261,8 @@ fn ior_at(ior: f32, abbe: f32, wave: f32) -> f32 {
     return ior + (ior - 1.0) / (abbe * 1.9103) * (1.0 / (wave * wave) - 2.8963);
 }
 
-fn glass_ior(instance: u32, ior: f32, wave: f32) -> f32 {
-    let own = instances[instance].material.outline.w;
-    return ior_at(ior, select(abbe_of(ior), own, own > 1.0), wave);
+fn glass_ior(ior: f32, wave: f32) -> f32 {
+    return ior_at(ior, abbe_of(ior), wave);
 }
 
 const WATER_ABBE: f32 = 55.7;
