@@ -1382,6 +1382,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other if let Some(out) = self.call_inputs(client, other, args) => out,
             other if let Some(out) = self.call_creator(client, other, args) => out,
+            other if let Some(out) = self.call_publish(other, args) => out,
             other if let Some(out) = self.call_mobile(client, other, args) => out,
             other if let Some(out) = self.call_loading(other, args) => out,
             other

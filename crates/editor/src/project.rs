@@ -89,6 +89,10 @@ impl EditorState {
         if let Some(jobs) = self.engine.world.remove_resource::<BuildJobs>() {
             next.engine.world.insert_resource(jobs);
         }
+        // Une publication commencée aussi ; le service d'essai reste ouvert.
+        if let Some(desk) = self.engine.world.remove_resource::<se_mcp::PublishDesk>() {
+            next.engine.world.insert_resource(desk);
+        }
         next.keep_job_counters(self);
         *self = next;
         self.set_project(project);
