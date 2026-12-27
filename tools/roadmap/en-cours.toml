@@ -76,7 +76,7 @@ reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
 
 [220]
 etat = "mesure"
-reste = "Mesurer une capture 4K pendant une partie."
+reste = "Mesurer de nouveau une capture 4K dans une partie très lourde : la vraie 4K y fige le jeu plus de 100 ms."
 
 [226]
 etat = "mesure"

@@ -210,6 +210,26 @@ impl<'de> Deserialize<'de> for Shortcut {
     }
 }
 
+/// Image demandée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Wanted {
+    /// Taille.
+    pub size: ShotSize,
+    /// Toute la fenêtre de l'éditeur, à sa taille.
+    pub with_editor: bool,
+    /// Calculer tous les pixels même si une partie lourde se fige un instant.
+    pub all_pixels: bool,
+}
+
+impl From<ShotSize> for Wanted {
+    fn from(size: ShotSize) -> Self {
+        Self {
+            size,
+            ..Self::default()
+        }
+    }
+}
+
 /// Réglages des captures, gardés dans les préférences de la personne.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -218,6 +238,8 @@ pub struct ShotPrefs {
     pub size: ShotSize,
     /// Garder la grille, les poignées et les panneaux : toute la fenêtre de l'éditeur.
     pub with_editor: bool,
+    /// Calculer tous les pixels même si une partie lourde se fige un instant.
+    pub all_pixels: bool,
     /// Raccourci.
     pub shortcut: Shortcut,
 }
@@ -240,8 +262,7 @@ pub struct Taken {
 type Reply = Box<dyn FnOnce(ToolReply) + Send>;
 
 struct Order {
-    size: ShotSize,
-    with_editor: bool,
+    wanted: Wanted,
     folder: PathBuf,
     /// Nom du fichier, sans extension : l'heure de la demande.
     name: String,
@@ -320,7 +341,7 @@ impl Shots {
     pub fn wants_window(&self) -> bool {
         self.waiting
             .front()
-            .is_some_and(|o| o.with_editor && o.settled)
+            .is_some_and(|o| o.wanted.with_editor && o.settled)
     }
 
     fn read(
@@ -507,14 +528,13 @@ impl EditorState {
     }
 
     /// Prend une capture à la prochaine image. Le résultat va dans [`Shots::last`].
-    pub fn take_shot(&mut self, size: ShotSize, with_editor: bool) {
-        self.order_shot(size, with_editor, None);
+    pub fn take_shot(&mut self, wanted: impl Into<Wanted>) {
+        self.order_shot(wanted.into(), None);
     }
 
-    pub(crate) fn order_shot(&mut self, size: ShotSize, with_editor: bool, reply: Option<Reply>) {
+    pub(crate) fn order_shot(&mut self, wanted: Wanted, reply: Option<Reply>) {
         let order = Order {
-            size,
-            with_editor,
+            wanted,
             folder: self.shots_dir(),
             name: local_stamp(),
             reply,
@@ -587,14 +607,16 @@ pub fn render_view(
     }
     if state.shots.growing.is_none()
         && let Some(order) = state.shots.waiting.pop_front_if(|o| {
-            !o.with_editor && o.size.pixels().is_some_and(|wanted| wanted != size)
+            !o.wanted.with_editor && o.wanted.size.pixels().is_some_and(|wanted| wanted != size)
         })
-        && let Some((width, height)) = order.size.pixels()
+        && let Some((width, height)) = order.wanted.size.pixels()
     {
         let more = f64::from(width) * f64::from(height)
             / (f64::from(size.0.max(1)) * f64::from(size.1.max(1)));
         let scale = match viewport.image_cost_ms() {
-            Some(ms) if playing && viewport.is_3d => scale_for(ms, more),
+            Some(ms) if playing && viewport.is_3d && !order.wanted.all_pixels => {
+                scale_for(ms, more)
+            }
             _ => 1.0,
         };
         state.shots.growing = Some(Growing {
@@ -637,11 +659,9 @@ pub fn render_view(
     }
     let ui = state.game.ui.as_mut();
     viewport.render(gpu, egui_renderer, &mut state.engine, size, playing, ui)?;
-    while let Some(order) = state
-        .shots
-        .waiting
-        .pop_front_if(|o| !o.with_editor && o.size.pixels().is_none_or(|wanted| wanted == size))
-    {
+    while let Some(order) = state.shots.waiting.pop_front_if(|o| {
+        !o.wanted.with_editor && o.wanted.size.pixels().is_none_or(|wanted| wanted == size)
+    }) {
         if let Some(texture) = viewport.texture() {
             state.shots.read(gpu, texture, order, (Duration::ZERO, 1.0));
         }

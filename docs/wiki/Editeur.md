@@ -145,7 +145,7 @@ Clique sur l'appareil photo, en haut à droite de la vue, ou appuie sur **F12**.
 
 Un aperçu s'affiche avec **Ouvrir le dossier** et **Copier l'image**. Les captures sont datées et rangées dans le dossier `captures/` du projet. Elles n'entrent pas dans le jeu exporté.
 
-Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci. Pendant une partie très lourde, l'image 4K est calculée plus petite puis agrandie, pour que le jeu ne se fige pas ; l'aperçu le dit.
+Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci. Pendant une partie très lourde, l'image 4K est calculée plus petite puis agrandie, pour que le jeu ne se fige pas ; l'aperçu le dit. Pour une vraie 4K dans tous les cas, coche « Toujours calculer tous les pixels » : la partie se fige alors un court instant.
 
 ### Jouer à plusieurs
 
