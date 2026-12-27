@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("attendu : FICHIER.f32 \"phrase\" DEBUT FIN [tr/min]".into());
     };
     let bytes = std::fs::read(file)?;
-    let samples: Vec<f32> = (bytes.chunks_exact(4))
+    let samples: Vec<f32> = (bytes.as_chunks::<4>().0.iter())
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
     let at = |s: &str| -> Result<usize, std::num::ParseFloatError> {
