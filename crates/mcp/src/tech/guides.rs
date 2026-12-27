@@ -561,8 +561,14 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "`assist` de 0 (tout à la main) à 1 (facile).",
             "Pour débuter en vol : le modèle `avion-ecole`, assist à 1. `cargo` et `petrolier` manœuvrent comme de vrais navires.",
         ],
-        cost: &[],
-        not_measured: "Le coût de ces engins n'est pas chiffré dans la documentation. Un essai en réseau tient 100 aéronefs à 150 ms de latence sans image figée.",
+        cost: &[cost(
+            "Cent avions en vol et cinquante bateaux dans la houle",
+            "0,657 ms par tick",
+            FIXED_CPU,
+            DECISIONS,
+            "0,657 ms par tick pour cent avions et cinquante bateaux",
+        )],
+        not_measured: "Les motos, trains, pelleteuses et sous-marins ne sont pas chiffrés à part. Un essai en réseau tient 100 aéronefs à 150 ms de latence sans image figée.",
         lighter: "Mesurer avec get_tick_profile ; éloigner ou garer les engins dont personne ne se sert.",
         avoid: &[
             "Une remorque traverse les murs, et le godet d'une pelleteuse ne creuse pas le sol.",
