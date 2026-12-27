@@ -57,7 +57,13 @@ fn a_sentence_makes_a_country_of_rock_and_undoes_in_one_go() {
         log: McpLog::default(),
         assets: assets.clone(),
     };
-    let count = |rig: &Rig| rig.engine.world.entities().len();
+    // Objets de la scène seulement : le monde range aussi ses ressources dans des entités.
+    let count = |rig: &Rig| {
+        let world = &rig.engine.world;
+        (world.iter_entities())
+            .filter(|e| rig.engine.registry.has_any(world, e.id()))
+            .count()
+    };
     let empty = count(&rig);
 
     let vague = rig
