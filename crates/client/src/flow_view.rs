@@ -265,6 +265,10 @@ fn rebuild(
     }
 }
 
+/// Lumière arrêtée par mètre d'eau (1/m) pour une eau faite tout entière de grains : `3 / d`,
+/// divisé par six parce que les grains renvoient surtout la lumière vers l'avant. `d` = 50 µm : le
+/// limon qui part avec le sable colore l'eau bien plus que lui.
+const MURK: f32 = 3.0 / 50e-6 / 6.0;
 /// Les quatre cases voisines.
 const SIDES: [(i64, i64); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
@@ -277,6 +281,8 @@ struct Corner {
     depth: f32,
     /// Vitesse de montée de la surface (m/s).
     rise: f32,
+    /// Part de grains dans l'eau.
+    murk: f32,
 }
 
 impl Corner {
@@ -288,6 +294,7 @@ impl Corner {
             flow: self.flow.lerp(other.flow, t),
             depth: f(self.depth, other.depth),
             rise: f(self.rise, other.rise),
+            murk: f(self.murk, other.murk),
         }
     }
 }
@@ -396,6 +403,7 @@ fn corner(
     if wet > 0.0 {
         out.flow /= wet;
         out.depth /= wet;
+        out.murk = sheet.murk(level, x, z);
     }
     for (axis, pairs) in [[(0, 1), (2, 3)], [(0, 2), (1, 3)]].into_iter().enumerate() {
         let steps: Vec<(f32, f32)> = pairs
@@ -477,6 +485,7 @@ fn mesh(
             depth: c.depth,
             rise: c.rise,
             foam: white,
+            murk: MURK * c.murk,
         });
         Some(rank)
     };
@@ -570,6 +579,7 @@ mod tests {
                 bed: vec![0.0; count],
                 flow: vec![[0.0; 2]; count],
                 wet: vec![Wet::Wet; count],
+                murk: [0; 16],
             };
             for i in 0..count {
                 let across = if turned {
@@ -638,6 +648,7 @@ mod tests {
                 .collect(),
             flow: vec![[0.3, 0.0]; count],
             wet: vec![Wet::Wet; count],
+            murk: [0; 16],
         };
         let mut sheet = FlowSheet::default();
         sheet.cell = 0.05;

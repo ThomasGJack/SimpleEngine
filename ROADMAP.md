@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 12 | 0 | 3 |
+| D. Nature, gestes et machines | 13 | 0 | 2 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1207,8 +1207,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « une plage avec du vent » donne une mer juste ; seul le vent change la mer, sans régler de hauteur de vague ;
   - par MCP, « mets une tempête et vérifie la mer » rend le tableau et une capture ; deux joueurs voient la même vague au même instant.
 
-### [ ] Phase 197 — Rivières et érosion vérifiées
+### [x] Phase 197 — Rivières et érosion vérifiées
 - **Vague :** feuille de route 3 (après les phases 185 et 192)
+- **Fait (27 décembre 2026) :** une phrase donne montagne, sources, cascades, méandres et delta ; méandres, courbure, loi de Hack et bilan de matière dans les tolérances (tableau de fidélité) ; berge emportée vue pareille par deux joueurs, à 5 mm près ; outils MCP et captures. Mesuré sur le PC fixe en « haute » 1080p : une rivière de 1 km en crue prend 0,44 ms par tick et 0,93 ms par image, une rivière calme 0,60 ms par image, mille ans passent en 2,8 s. La loi de Hack est tenue par les montagnes basses (300 m, 0,52) ; les hautes suivent les vraies Écrins (0,39 à 0,46), hors de la fourchette de 0,50 à 0,57. Non fait : le tri des galets par taille.
 - **Pourquoi :** l'eau du moteur creuse, transporte et dépose déjà (phase 161), mais une rivière dessinée reste une courbe creusée dans le sol, et rien ne vérifie ni ses méandres ni ses dépôts.
 - **Référence :** méandres de [Leopold et Wolman (1960)](https://bpb-us-e1.wpmucdn.com/blogs.uoregon.edu/dist/5/10896/files/2015/04/Leopold_Wolman_1960-1wypmnk.pdf), sur 50 rivières ; [forme des bassins](https://pmc.ncbi.nlm.nih.gov/articles/PMC6141598) (loi de Hack), sur plusieurs dizaines de milliers de bassins.
 - **Déjà là, à réutiliser :** `flow::silt`, `flow::erode` et leurs sols ; `TerrainWear` ; érosion à la création du terrain ; rivières par courbes (phase 26) ; crues, fonte des neiges.
@@ -1235,6 +1236,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 198 — Roches et terrains d'une phrase
 - **Vague :** feuille de route 3 (après la phase 197)
+- **État (27 décembre 2026) :** codée, non cochée pour un seul critère : le prix à l'image de près. Tenu : dix phrases, relevés réels, 10 911 blocs au repos une minute, même pays sous Windows et sous Linux, outils MCP, 4 km créés en 17 à 23 s sur le PC fixe. En « haute » 1080p, un terrain ajoute 1,8 ms (vallée) et 1,6 ms (canyon) au pied d'une paroi, 1,0 ms à 100 m et 0,2 ms de loin, pour 2 ms visées. Reste : devant un bloc isolé en plein relief, 2,7 ms (vallée) et 3,0 ms (canyon) avant que le sol caché ne soit retiré du dessin, pas remesuré depuis. Le sol nu du canyon y ajoute 2,2 ms à lui seul : les rayons de la lumière rencontrent du relief tout autour. Les bassins des hautes montagnes suivent les vraies Écrins (0,39 à 0,46) et non la moyenne des rivières (voir docs/decisions.md).
 - **Pourquoi :** le terrain se crée déjà d'une phrase, mais ses falaises sont des bosses lisses, ses rochers des formes simples et sa roche une seule couche peinte.
 - **Référence :** la même loi de Hack que la phase 197 pour les vallées ; relevés d'altitude publics pour comparer pentes et rugosité, à choisir avec leur licence au début de la phase ; pentes d'éboulis à relever dans une publication, aucune valeur n'étant confirmée à ce jour.
 - **Déjà là, à réutiliser :** `se_terrain` (recette par le texte, érosion, couches), Relief (surplombs, arches, falaises, phase 83), Patine (phase 172), Semis (82), `ScatterField`, Maille, matériaux réels (phase 152).

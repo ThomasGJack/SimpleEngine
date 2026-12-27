@@ -91,7 +91,8 @@ fn box2_sdf(q: Vec2, half: Vec2) -> f32 {
 /// Point exprimé dans le repère local d'une forme tournée de `yaw` degrés autour de Y.
 fn to_local(p: Vec3, center: Vec3, yaw_degrees: f32) -> Vec3 {
     let d = p - center;
-    let (s, c) = yaw_degrees.to_radians().sin_cos();
+    let yaw = yaw_degrees.to_radians();
+    let (s, c) = (crate::exact::sin(yaw), crate::exact::cos(yaw));
     Vec3::new(c * d.x - s * d.z, d.y, s * d.x + c * d.z)
 }
 
@@ -167,7 +168,8 @@ impl Shape {
                 half_size,
                 yaw_degrees,
             } => {
-                let (s, c) = yaw_degrees.to_radians().sin_cos();
+                let yaw = yaw_degrees.to_radians();
+                let (s, c) = (crate::exact::sin(yaw), crate::exact::cos(yaw));
                 let h = Vec3::from(*half_size);
                 let ext = Vec3::new(
                     c.abs() * h.x + s.abs() * h.z,

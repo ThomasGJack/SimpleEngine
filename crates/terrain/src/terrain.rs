@@ -6,8 +6,12 @@ use serde::Serialize;
 
 use crate::brush::{Brush, Falloff};
 use crate::layers::PaintRules;
+use crate::river::net::{Ledger, LiveWater, RiverWish, Rivers, Role};
+use crate::rock::blocks::Boulder;
+use crate::rock::paint::Paint;
+use crate::rock::{Rock, SCREE, Subsoil};
 use crate::spline::{SplineKind, TerrainSpline, cumulative_lengths};
-use crate::{Cave, Heightmap, Layers, TerrainError, TerrainRecipe};
+use crate::{Cave, Heightmap, Layers, TerrainError, TerrainRecipe, TerrainWear};
 
 /// Coordonnées d'un morceau (chunk) de terrain : (0, 0) = coin nord-ouest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -58,8 +62,12 @@ pub struct Terrain {
     pub splines: Vec<TerrainSpline>,
     /// Grottes.
     pub caves: Vec<Cave>,
+    /// Blocs tombés des falaises, posés sur le sol.
+    pub rocks: Vec<Boulder>,
     /// Recette d'origine (si le terrain a été généré).
     pub recipe: Option<TerrainRecipe>,
+    /// Eau calculée en jeu : elle n'est plus dans le maillage du terrain.
+    pub live: Option<LiveWater>,
     /// Compteur de modifications (incrémenté à chaque sauvegarde).
     pub revision: u64,
 }
@@ -81,7 +89,9 @@ impl Terrain {
             rules: PaintRules::default(),
             splines: Vec::new(),
             caves: Vec::new(),
+            rocks: Vec::new(),
             recipe: None,
+            live: None,
             revision: 0,
         })
     }
@@ -148,9 +158,31 @@ impl Terrain {
     #[must_use]
     pub fn water_surface_at(&self, x: f32, z: f32) -> Option<f32> {
         let ground = self.height_at(x, z);
-        let mut surface = (ground < self.water_level).then_some(self.water_level);
+        let sea = Some(self.water_level);
+        [sea, self.bed_water_at(x, z), self.still_water_at(x, z)]
+            .into_iter()
+            .flatten()
+            .filter(|level| *level > ground)
+            .reduce(f32::max)
+    }
+
+    /// Niveau ordinaire des rivières nées du relief au-dessus de (x, z), même si le sol dépasse.
+    #[must_use]
+    pub fn bed_water_at(&self, x: f32, z: f32) -> Option<f32> {
+        (self.splines.iter())
+            .filter_map(|s| s.bed.as_ref()?.water_at(&s.points, Vec2::new(x, z)))
+            .reduce(f32::max)
+    }
+
+    /// Niveau des rivières tracées à la main au-dessus de (x, z), même si le sol dépasse.
+    #[must_use]
+    pub fn still_water_at(&self, x: f32, z: f32) -> Option<f32> {
+        let mut surface = None;
         let p = Vec2::new(x, z);
         for s in self.splines.iter().filter(|s| s.kind == SplineKind::River) {
+            if s.bed.is_some() {
+                continue;
+            }
             if s.distance_to(p) > s.width * 0.5 + 1.0 {
                 continue;
             }
@@ -161,9 +193,7 @@ impl Terrain {
                 .enumerate()
                 .min_by(|a, b| a.1.distance(p).total_cmp(&b.1.distance(p)))
                 .map_or(0, |(k, _)| k);
-            if let Some(level) = s.water_level_at(lengths[k])
-                && level > ground
-            {
+            if let Some(level) = s.water_level_at(lengths[k]) {
                 surface = Some(surface.map_or(level, |w: f32| w.max(level)));
             }
         }
@@ -190,7 +220,10 @@ impl Terrain {
     /// # Errors
     /// Pinceau invalide.
     pub fn sculpt(&mut self, brush: &Brush, x: f32, z: f32) -> Result<usize, TerrainError> {
-        brush.apply(&mut self.heights, x, z)
+        let under = self.under_rocks();
+        let changed = brush.apply(&mut self.heights, x, z)?;
+        self.carry_rocks(&under);
+        Ok(changed)
     }
 
     /// Peint la couche `layer` dans un disque.
@@ -220,12 +253,93 @@ impl Terrain {
     /// rivières par-dessus.
     pub fn auto_paint(&mut self) {
         let seed = self.recipe.as_ref().map_or(1, |r| r.seed);
+        // Les éboulis viennent d'une chute, pas d'une règle : on les garde.
+        let (n, scree) = (self.layers.defs().len(), self.layers.index(SCREE).ok());
+        let kept: Option<Vec<u8>> = scree.map(|k| {
+            self.layers
+                .raw()
+                .iter()
+                .skip(k)
+                .step_by(n)
+                .copied()
+                .collect()
+        });
         self.layers
             .auto_paint(&self.heights, &self.rules, self.water_level, seed);
+        if let Some((subsoil, wet)) = self
+            .recipe
+            .as_ref()
+            .and_then(|r| Some((r.rockland()?.subsoil.clone(), r.rock_climate()?.0)))
+        {
+            self.dress(&subsoil, wet);
+        }
+        if let Some(kept) = kept {
+            let _ = (self.layers).set_share(SCREE, |at| f32::from(kept[at]) / 255.0);
+        }
         for s in &self.splines {
             // Les couches par défaut existent toujours après une génération ; sinon on ignore.
             let _ = s.paint(&self.heights, &mut self.layers);
         }
+    }
+
+    /// Couleurs et sol nu d'un pays de roche : la terre a la couleur de la pierre dont elle vient,
+    /// un pays sec n'a presque pas d'herbe.
+    fn dress(&mut self, subsoil: &Subsoil, wet: f32) {
+        let stone = Vec3::from(subsoil.main_rock().color());
+        let earth = Vec3::new(0.43, 0.33, 0.22);
+        self.layers.set_color("rock", stone.to_array());
+        self.layers.set_color(SCREE, (stone * 0.93).to_array());
+        self.layers
+            .set_color("dirt", earth.lerp(stone * 0.9, 1.0 - wet * 0.8).to_array());
+        let grass = Vec3::new(0.62, 0.55, 0.32).lerp(Vec3::new(0.30, 0.47, 0.17), wet);
+        self.layers.set_color("grass", grass.to_array());
+        let all_sand = subsoil.beds.iter().all(|b| b.rock == Rock::Sand);
+        if all_sand {
+            let sand = Rock::Sand.color();
+            self.layers.set_color("sand", sand);
+            let _ = self.layers.set_share("sand", |_| 1.0);
+        } else if wet < 0.45 {
+            // Herbe rase et rare : la terre se voit.
+            let _ = self.layers.swap_part("grass", "dirt", 1.0 - wet / 0.45);
+        }
+    }
+
+    /// Peintre de la roche, si le terrain vient d'un pays de roche.
+    #[must_use]
+    pub fn rock_paint(&self) -> Option<Paint<'_>> {
+        let recipe = self.recipe.as_ref()?;
+        let (wet, _) = recipe.rock_climate()?;
+        let subsoil = recipe.rockland()?.subsoil;
+        Some(Paint::new(
+            subsoil,
+            wet,
+            self.rules.snow_line,
+            self.water_level,
+            recipe.seed,
+        ))
+    }
+
+    /// Enlève les blocs tombés sur une route.
+    pub(crate) fn clear_roads(&mut self) {
+        let (map, layers) = (&self.heights, &self.layers);
+        self.rocks
+            .retain(|b| layers.dominant_at(map, b.at.x, b.at.z) != "road");
+    }
+
+    /// Après un changement du sol : chaque bloc suit le sol sous lui.
+    /// (`before` : [`Self::under_rocks`] d'avant le changement).
+    fn carry_rocks(&mut self, before: &[f32]) {
+        for (b, before) in self.rocks.iter_mut().zip(before) {
+            b.at.y += self.heights.height_at(b.at.x, b.at.z) - before;
+        }
+        self.clear_roads();
+    }
+
+    /// Hauteur du sol sous chaque bloc.
+    fn under_rocks(&self) -> Vec<f32> {
+        (self.rocks.iter())
+            .map(|b| self.heights.height_at(b.at.x, b.at.z))
+            .collect()
     }
 
     /// Ajoute une route ou une rivière (appliquée aussitôt au terrain).
@@ -233,9 +347,173 @@ impl Terrain {
     /// # Errors
     /// Spline invalide ou couche `road` / `sand` absente.
     pub fn add_spline(&mut self, mut spline: TerrainSpline) -> Result<usize, TerrainError> {
+        let under = self.under_rocks();
         let changed = spline.apply(&mut self.heights, Some(&mut self.layers), self.water_level)?;
+        self.carry_rocks(&under);
         self.splines.push(spline);
         Ok(changed)
+    }
+
+    /// Trouve la rivière et ses affluents sur le relief, fait naître ses méandres, creuse son lit
+    /// et bâtit son delta. Remplace le réseau précédent.
+    ///
+    /// # Errors
+    /// Terrain trop petit ou trop plat pour porter une rivière.
+    pub fn add_rivers(&mut self, wish: &RiverWish) -> Result<Rivers, TerrainError> {
+        let rivers = self.dig_rivers(wish)?;
+        self.set_rivers(&rivers);
+        Ok(rivers)
+    }
+
+    /// Comme [`Self::add_rivers`], le relief seul.
+    pub(crate) fn dig_rivers(&mut self, wish: &RiverWish) -> Result<Rivers, TerrainError> {
+        let seed = wish.seed;
+        let mut rivers =
+            Rivers::found(&self.heights, self.water_level, wish.rain, wish.width, seed)?;
+        rivers.ripen(&self.heights, wish.age, seed);
+        rivers.add_falls(wish.falls as usize, wish.fall_height);
+        rivers.carve(&mut self.heights);
+        Ok(rivers)
+    }
+
+    /// Réseau de rivières du terrain, s'il en a un né du relief.
+    #[must_use]
+    pub fn rivers(&self) -> Option<Rivers> {
+        Rivers::from_splines(&self.splines, self.water_level)
+    }
+
+    /// Range `rivers` dans le terrain et repeint le sol.
+    pub fn set_rivers(&mut self, rivers: &Rivers) {
+        self.live = None;
+        self.splines.retain(|s| s.bed.is_none());
+        self.splines.splice(0..0, rivers.to_splines());
+        self.auto_paint();
+    }
+
+    /// Confie au calcul en jeu la rivière principale et ses bras, dès que son lit fait trois
+    /// cases de `cell` mètres. Renvoie le rectangle à couvrir et le point de départ.
+    ///
+    /// # Errors
+    /// Pas de rivière née du relief, ou lit trop étroit pour cette case.
+    pub fn make_live(&mut self, cell: f32) -> Result<(LiveWater, u32), TerrainError> {
+        let (low, high) = (
+            self.heights.origin(),
+            self.heights.origin() + self.heights.size(),
+        );
+        let mut from = None;
+        let (mut min, mut max) = (Vec2::MAX, Vec2::MIN);
+        let mut margin = 0.0f32;
+        for spline in &mut self.splines {
+            let Some(bed) = &mut spline.bed else { continue };
+            let start = match bed.role {
+                Role::Main => (0..bed.flows.len()).find(|k| bed.half_width(*k) * 2.0 >= cell * 3.0),
+                Role::Arm => Some(0),
+                _ => continue,
+            };
+            bed.live_from = start.map(|k| k as u32);
+            let Some(start) = start else { continue };
+            if bed.role == Role::Main {
+                from = bed.live_from;
+                // Place pour la crue, et pour les virages qui se déplacent.
+                margin = (spline.width * 6.0).max(cell * 16.0);
+            }
+            for p in &spline.points[start..] {
+                min = min.min(Vec2::from(*p));
+                max = max.max(Vec2::from(*p));
+            }
+        }
+        let from = from.ok_or_else(|| {
+            TerrainError::Invalid(format!(
+                "aucune rivière née du relief de plus de {:.1} m de large (trois cases de {cell} m) \
+                 : créer la rivière d'abord, ou prendre une case plus petite",
+                cell * 3.0
+            ))
+        })?;
+        // Calé sur les points de la carte : le sol de l'eau est celui du terrain.
+        let snap = |v: Vec2| ((v - low) / cell).round() * cell + low;
+        let live = LiveWater {
+            min: snap((min - margin).max(low + cell)).to_array(),
+            max: snap((max + margin).min(high - cell)).to_array(),
+        };
+        self.live = Some(live);
+        Ok((live, from))
+    }
+
+    /// Niveau de l'eau à verser au départ dans l'étendue calculée en jeu, par case : `size` cases
+    /// de `cell` mètres depuis `origin`. `NEG_INFINITY` au sec.
+    #[must_use]
+    pub fn live_water(&self, origin: Vec2, size: [u32; 2], cell: f32) -> Vec<f32> {
+        let [w, h] = size.map(|s| s as usize);
+        let sea = self.live.map_or(f32::NEG_INFINITY, |_| self.water_level);
+        let mut out = vec![sea; w * h];
+        let mut near = vec![f32::INFINITY; w * h];
+        for spline in &self.splines {
+            let Some(bed) = &spline.bed else { continue };
+            let Some(start) = bed.live_from else { continue };
+            for k in start as usize..spline.points.len().saturating_sub(1) {
+                let (a, b) = (
+                    Vec2::from(spline.points[k]),
+                    Vec2::from(spline.points[k + 1]),
+                );
+                let reach = bed.half_width(k) + cell;
+                let low = ((a.min(b) - reach - origin) / cell).max(Vec2::ZERO);
+                let high = ((a.max(b) + reach - origin) / cell).max(Vec2::ZERO);
+                for z in low.y as usize..(high.y as usize + 1).min(h) {
+                    for x in low.x as usize..(high.x as usize + 1).min(w) {
+                        let p = origin + Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * cell;
+                        let ab = b - a;
+                        let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                        let far = p.distance(a + ab * t);
+                        let at = z * w + x;
+                        if far <= reach && far < near[at] {
+                            near[at] = far;
+                            let level = bed.water[k] + (bed.water[k + 1] - bed.water[k]) * t;
+                            out[at] = level.max(sea);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Fait entrer l'usure du jeu dans le relief : c'est désormais le sol de départ.
+    pub fn keep_wear(&mut self, wear: &TerrainWear) {
+        if wear.is_empty() {
+            return;
+        }
+        for j in 0..self.heights.rows() {
+            for i in 0..self.heights.cols() {
+                let at = self.heights.sample_pos(i, j);
+                let rise = wear.at(at.x, at.y);
+                if rise != 0.0 {
+                    self.heights
+                        .set(i, j, self.heights.get(i as isize, j as isize) + rise);
+                }
+            }
+        }
+    }
+
+    /// Laisse passer `years` années sur les rivières et les versants.
+    ///
+    /// # Errors
+    /// Terrain sans rivière née du relief, durée hors de 1 à 100 000 ans.
+    pub fn age(&mut self, years: f32) -> Result<Ledger, TerrainError> {
+        if !(1.0..=100_000.0).contains(&years) {
+            return Err(TerrainError::Invalid(format!(
+                "durée de {years} ans invalide (de 1 à 100 000)"
+            )));
+        }
+        let Some(mut rivers) = self.rivers() else {
+            return Err(TerrainError::Invalid(
+                "ce terrain n'a pas de rivière née du relief : en créer une d'abord \
+                 (outil river_create ou relief « watershed »)"
+                    .into(),
+            ));
+        };
+        let ledger = rivers.advance(&mut self.heights, years);
+        self.set_rivers(&rivers);
+        Ok(ledger)
     }
 
     /// Ajoute une grotte et perce l'entrée dans le maillage. Renvoie le nombre

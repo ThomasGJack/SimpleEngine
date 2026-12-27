@@ -9,6 +9,8 @@ use image::{DynamicImage, ImageBuffer, ImageFormat, Luma, Rgba};
 use serde::{Deserialize, Serialize};
 
 use crate::layers::{LayerDef, PaintRules};
+use crate::river::net::LiveWater;
+use crate::rock::blocks::Boulder;
 use crate::{Cave, Heightmap, Layers, Terrain, TerrainError, TerrainRecipe, TerrainSpline};
 
 /// Version du format `.seterrain`.
@@ -56,9 +58,15 @@ pub struct TerrainFile {
     /// Grottes.
     #[serde(default)]
     pub caves: Vec<Cave>,
+    /// Blocs posés, une ligne chacun.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rocks: Vec<Boulder>,
     /// Recette d'origine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipe: Option<TerrainRecipe>,
+    /// Eau calculée en jeu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveWater>,
 }
 
 fn encode_png(image: &DynamicImage, what: &str) -> Result<Vec<u8>, TerrainError> {
@@ -165,7 +173,9 @@ impl Terrain {
             rules: self.rules,
             splines: self.splines.clone(),
             caves: self.caves.clone(),
+            rocks: self.rocks.clone(),
             recipe: self.recipe.clone(),
+            live: self.live,
         };
         let json =
             serde_json::to_string_pretty(&file).map_err(|e| TerrainError::format(&json_name, e))?;
@@ -269,7 +279,9 @@ impl Terrain {
             rules: file.rules,
             splines: file.splines,
             caves: file.caves,
+            rocks: file.rocks,
             recipe: file.recipe,
+            live: file.live,
             revision: file.revision,
         })
     }

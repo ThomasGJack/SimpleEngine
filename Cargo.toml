@@ -231,10 +231,11 @@ xkbcommon-dl = { version = "0.4.2", features = ["x11"] }
 # Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
 accesskit = "0.25"
 accesskit_winit = "0.34"
-libm = "0.2"
 # Une page n'a qu'un fil : ses objets de la carte graphique peuvent se dire partageables, comme ailleurs.
 wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm"] }
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
+# Phase 197 : sinus, puissances… au bit près partout (déjà présent par `parry`), Rust pur.
+libm = "0.2"
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
 texture2ddecoder = "0.1.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }

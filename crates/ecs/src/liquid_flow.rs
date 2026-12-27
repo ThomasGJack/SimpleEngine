@@ -101,6 +101,10 @@ pub struct LiquidFlow {
     /// couche peinte du terrain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soil: Option<String>,
+    /// L'étendue porte les rivières du terrain : elles sont pleines au départ, et l'eau devenue
+    /// régulière ne coûte plus que son dessin jusqu'à ce que quelque chose la dérange.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub river: bool,
 }
 
 impl LiquidFlow {
@@ -129,6 +133,7 @@ impl LiquidFlow {
             absorption: 0.0,
             erosion: 0.0,
             soil: None,
+            river: false,
         }
     }
 }
@@ -187,6 +192,74 @@ impl LiquidSource {
     }
     fn default_open() -> bool {
         true
+    }
+}
+
+/// Crue d'une source ([`LiquidSource`]) : son débit monte, tient, puis redescend. Retirée quand
+/// elle est finie.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiquidSurge {
+    /// Débit au plus fort (m³/s).
+    pub peak: f32,
+    /// Montée (s).
+    #[serde(default = "LiquidSurge::default_rise")]
+    pub rise: f32,
+    /// Plus fort de la crue (s).
+    #[serde(default = "LiquidSurge::default_hold")]
+    pub hold: f32,
+    /// Décrue (s).
+    #[serde(default = "LiquidSurge::default_fall")]
+    pub fall: f32,
+    /// Combien de fois plus vite que nature la crue creuse et dépose : quelques minutes de jeu
+    /// valent les heures d'une vraie crue.
+    #[serde(default = "LiquidSurge::default_wear")]
+    pub wear: f32,
+    /// Temps passé depuis le début (s).
+    #[serde(default)]
+    pub age: f32,
+}
+
+impl LiquidSurge {
+    fn default_rise() -> f32 {
+        20.0
+    }
+    fn default_hold() -> f32 {
+        60.0
+    }
+    fn default_fall() -> f32 {
+        60.0
+    }
+    fn default_wear() -> f32 {
+        60.0
+    }
+
+    /// Crue de `peak` m³/s, à la durée ordinaire.
+    #[must_use]
+    pub fn new(peak: f32) -> Self {
+        Self {
+            peak,
+            rise: Self::default_rise(),
+            hold: Self::default_hold(),
+            fall: Self::default_fall(),
+            wear: Self::default_wear(),
+            age: 0.0,
+        }
+    }
+
+    /// Débit du moment, pour une source qui donne `usual` d'habitude.
+    #[must_use]
+    pub fn rate(&self, usual: f32) -> f32 {
+        let up = (self.age / self.rise.max(0.1)).min(1.0);
+        let past = self.age - self.rise.max(0.1) - self.hold.max(0.0);
+        let down = 1.0 - (past / self.fall.max(0.1)).clamp(0.0, 1.0);
+        usual + (self.peak - usual) * up.min(down).max(0.0)
+    }
+
+    /// `true` quand la décrue est finie.
+    #[must_use]
+    pub fn is_over(&self) -> bool {
+        self.age >= self.rise.max(0.1) + self.hold.max(0.0) + self.fall.max(0.1)
     }
 }
 

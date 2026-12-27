@@ -10,6 +10,7 @@ Cette page explique comment obtenir un décor sans tout poser à la main : terra
 |---|---|---|
 | Un paysage précis | « Une vallée avec une rivière et des montagnes au nord » | `terrain_create` |
 | Une île, un canyon, vite fait | « Génère une île, graine 42 » | `proc_terrain` |
+| Une falaise, un canyon, des dunes, des orgues de basalte | « Une falaise de calcaire sur la mer » | `rock_create` |
 | Un donjon ou un labyrinthe | « Un donjon avec huit salles » | `proc_dungeon`, `proc_maze` |
 | Des arbres autour du village | « Plante une forêt claire ici » | `vegetation_scatter` |
 | Une ville | « Une ville de 300 m en briques » | `city_generate` |
@@ -50,6 +51,15 @@ Les éléments possibles sont `mountain`, `hill`, `plateau`, `valley`, `lake`, `
 | `terrain_height_at` | Donne l'altitude d'un point, pratique pour y poser un objet |
 
 <p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/monde_terrain.jpg" alt="Un terrain généré, avec ses montagnes et ses couches de sol" width="760"></p>
+
+### Roches : falaises, canyons, éboulis
+
+Une phrase suffit : « orgues de basalte », « éboulis sous un sommet de granite », « une vallée de montagne avec une falaise en strates ». `rock_create` met la roche dessous, en couches, puis laisse l'eau, le gel, la mer ou le vent lui donner sa forme. On peut y marcher et y rouler aussitôt.
+
+- **Formes** : montagnes, canyon, buttes, falaise, côte à falaises, orgues, dômes, dunes.
+- **Roches** : granite, basalte, calcaire, craie, grès, schiste. Ajoute « en strates » pour voir les couches.
+- **Blocs** : tombés de la falaise voisine, ils ont sa couleur, tiennent en équilibre et arrêtent joueurs et véhicules.
+- **Vérifier** : `rock_check` compare pentes et creux aux relevés réels des Écrins, du Grand Canyon et du Namib, et cherche les blocs qui flottent ou qui bougent.
 
 ### Arches et surplombs : Relief
 

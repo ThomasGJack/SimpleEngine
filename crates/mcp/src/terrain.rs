@@ -29,7 +29,7 @@ use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Terrains déjà chargés : chemin → (JSON du `.seterrain` lu, terrain).
 #[derive(Resource, Default)]
-pub struct TerrainCache(HashMap<PathBuf, (String, Terrain)>);
+pub struct TerrainCache(pub(crate) HashMap<PathBuf, (String, Terrain)>);
 
 /// Modification d'un terrain chargé : (résumé, détails JSON).
 type TerrainEdit = fn(&mut Terrain, &Map<String, Value>) -> Result<(String, Value), String>;
@@ -273,7 +273,10 @@ impl ToolContext<'_> {
         })
     }
 
-    fn terrain_path(&self, args: &Map<String, Value>) -> Result<(String, PathBuf), String> {
+    pub(crate) fn terrain_path(
+        &self,
+        args: &Map<String, Value>,
+    ) -> Result<(String, PathBuf), String> {
         let rel = arg_str(args, "path")?.to_owned();
         let path = safe_path(self.assets_root, &rel, se_terrain::TERRAIN_EXTENSION)?;
         Ok((rel, path))
@@ -564,7 +567,9 @@ impl ToolContext<'_> {
             ));
         }
         register_terrain_components(&mut self.engine.registry).map_err(|e| e.to_string())?;
-        let commands = bake_commands(self.assets_root, &rel, &prefix, &out, &options, lod, &old);
+        let mut commands =
+            bake_commands(self.assets_root, &rel, &prefix, &out, &options, lod, &old);
+        commands.extend(river_commands(&terrain, &prefix)?);
         let bytes: usize = out.files.iter().map(|(_, b)| b.len()).sum();
         let triangles: usize = out.chunks.iter().map(|c| c.triangles).sum();
         self.execute(
@@ -598,6 +603,8 @@ impl ToolContext<'_> {
             "chunks": out.chunks,
             "water": out.water,
             "caves": out.caves,
+            "rocks": out.rocks,
+            "rock_triangles": out.rock_triangles,
             "overview": out.overview,
             "files": out.files.len(),
             "bytes": bytes,
@@ -690,14 +697,34 @@ pub(crate) fn bake_commands(
     for (k, cave) in out.caves.iter().enumerate() {
         commands.push(entity(format!("{prefix} / grotte {k}"), cave, [0.0; 3]));
     }
+    for (k, rocks) in out.rocks.iter().enumerate() {
+        commands.push(entity(format!("{prefix} / roches {k}"), rocks, [0.0; 3]));
+    }
     commands
+}
+
+/// Entités de la rivière calculée en jeu, si le terrain lui en confie une.
+pub(crate) fn river_commands(terrain: &Terrain, prefix: &str) -> Result<Vec<Command>, String> {
+    if terrain.live.is_none() {
+        return Ok(Vec::new());
+    }
+    let pieces = se_liquid::river_pieces(terrain)?;
+    let commands = pieces.into_iter().map(|(name, mut components)| {
+        components.insert("Name".to_owned(), json!(format!("{prefix} / {name}")));
+        Command::CreateEntity {
+            id: None,
+            components,
+            scene_order: None,
+        }
+    });
+    Ok(commands.collect())
 }
 
 /// Écart de niveau (m) sous lequel une mer et l'eau d'un terrain sont la même eau.
 const SAME_WATER: f32 = 2.0;
 
 /// Vrai si la scène a une vraie mer au niveau `level`.
-fn sea_at(world: &mut World, level: f32) -> bool {
+pub(crate) fn sea_at(world: &mut World, level: f32) -> bool {
     let mut seas = world.query_filtered::<&Transform3d, With<Sea>>();
     (seas.iter(world)).any(|t| (t.translation.y - level).abs() < SAME_WATER)
 }
@@ -852,6 +879,7 @@ fn add_spline(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Val
         width: req_f32(args, "width")?,
         depth,
         water_levels: Vec::new(),
+        bed: None,
     };
     let changed = t.add_spline(spline).map_err(|e| e.to_string())?;
     let name = if kind == SplineKind::Road {

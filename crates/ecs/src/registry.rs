@@ -334,6 +334,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::LiquidFlow>("LiquidFlow");
         let _ = registry.register::<crate::LiquidSource>("LiquidSource");
         let _ = registry.register::<crate::LiquidGate>("LiquidGate");
+        let _ = registry.register::<crate::LiquidSurge>("LiquidSurge");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
         // Phase 176 : sable, neige et boue.
         let _ = registry.register::<crate::LooseGround>("LooseGround");

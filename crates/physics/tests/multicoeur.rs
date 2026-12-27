@@ -11,6 +11,7 @@ use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, scene_to_string};
 use se_ecs::Transform3d;
+use se_ecs::prelude::World;
 use se_physics::load::{LoadScene, run};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, Joint3d, JointKind, Joints3d, Physics3d,
@@ -304,4 +305,76 @@ fn stacks_still_fall_asleep_over_budget() {
         ..Physics3dConfig::default()
     };
     assert_eq!(run(&scene, &config).active_bodies, 0);
+}
+
+/// Des milliers de pierres anguleuses qui roulent sur un sol, dans quatre mondes à
+/// la fois : le cas des pays de roche, où deux créations se figeaient l'une l'autre.
+#[test]
+fn stony_worlds_side_by_side_never_freeze() {
+    let live = |seed: u32| {
+        let mut world = World::new();
+        let mut physics = Physics3d::default();
+        for k in 0..6000_u32 {
+            let at = Vec3::new(
+                (k % 40) as f32,
+                1.0 + (k / 1600) as f32,
+                (k / 40 % 40) as f32,
+            ) * 1.3;
+            let points = (0..12_u32)
+                .map(|p| {
+                    let turn = (p * 7 + k * 3 + seed) as f32;
+                    Vec3::new(turn.sin(), (turn * 1.7).cos() * 0.7, (turn * 2.3).sin()) * 0.5
+                })
+                .collect();
+            world.spawn((
+                Transform3d::from_xyz(at.x, at.y, at.z),
+                RigidBody3d::new(BodyKind::Dynamic),
+                Collider3d::new(ColliderShape3d::Convex { points }),
+            ));
+        }
+        world.spawn((
+            Transform3d::from_xyz(26.0, -1.0, 26.0),
+            RigidBody3d::new(BodyKind::Fixed),
+            Collider3d::new(ColliderShape3d::Box {
+                half_extents: Vec3::new(40.0, 1.0, 40.0),
+            }),
+        ));
+        for _ in 0..60 {
+            physics.step(&mut world, 0.05, threads(4));
+        }
+    };
+    let (done, wait) = std::sync::mpsc::channel();
+    for seed in 0..4 {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            live(seed);
+            let _ = done.send(());
+        });
+    }
+    for _ in 0..4 {
+        wait.recv_timeout(std::time::Duration::from_secs(120))
+            .expect("un monde s'est figé");
+    }
+}
+
+/// Les mêmes mondes lancés depuis les fils de calcul du moteur, plus nombreux que ces fils.
+#[test]
+fn worlds_stepped_from_the_engine_threads_never_freeze() {
+    let scene = LoadScene {
+        bodies: 900,
+        active: 800,
+        warmup: 5,
+        ticks: 20,
+        sounds: false,
+    };
+    let alone = run(&scene, &threads(1)).fingerprint;
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let seen = se_core::par_map(&[(); 24], 1, |_, ()| run(&scene, &threads(4)).fingerprint);
+        let _ = done.send(seen);
+    });
+    let seen = wait
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .expect("un monde s'est figé");
+    assert!(seen.iter().all(|s| *s == alone), "{seen:?} pour {alone}");
 }

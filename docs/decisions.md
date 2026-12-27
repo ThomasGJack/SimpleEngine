@@ -1631,6 +1631,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Modèle réexporté pendant le jeu | Clip et os retrouvés par leur nom | Les courbes ne sont plus en mémoire : leur place dans le fichier a pu changer |
 | Navigateur | Clips compressés dès le chargement du modèle | Il n'a pas de fichier à relire |
 | Poses sur plusieurs cœurs | Calcul en lecture seule, résultats appliqués dans l'ordre des entités | Même résultat, quel que soit le nombre de cœurs |
+
 ## Vie privée des programmes distribués
 
 | Sujet | Décision | Pourquoi |
@@ -1949,6 +1950,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
 | Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent | Une rafale de travers déporte une moto bien avant un camion |
 | Vent sur les remorques et les trains | L'air de la marche et le vent s'ajoutent, et poussent au milieu du flanc : la remorque penche, se met de biais, puis se couche ; un wagon verse quand vent et force centrifuge l'emportent sur son poids fois la demi-voie. Vent moyen du lieu, sans rafales, comme pour les autres véhicules. `vehicle_trailers` annonce le vent qui les couche (`overturn_wind_kmh`) | Un fourgon vide se couche par un vent qu'un fourgon chargé ne sent pas ; la formule annoncée et la simulation concordent à 4 % près pour les trains |
+
 ## Lumière optimisée à fond (phase 151) — 2026-12-22
 
 | Sujet | Choix | Raison |
@@ -2325,6 +2327,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vignettes | Dessinées par le processeur, sur un fil à part | Le GPU reste à la scène, et l'image est la même partout |
 | Préférences | `affichage.json`, à côté des projets récents | Ouvrir le projet d'un autre ne change pas votre éditeur |
 | Animations | Courtes (0,1 à 0,3 s), coupées d'un seul réglage | Elles montrent ce qui change sans faire attendre |
+
 ## Brancher une IA et guides de l'éditeur — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -3014,6 +3017,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Rayon vers une lampe | Son globe est cherché d'abord, sur 30 cm ; le long trajet n'est parcouru qu'une fois | 119 lampes ont presque toutes un globe : le long trajet l'était deux fois. 2,2 ms de moins, image identique |
 | Objets mobiles et rayons | La deuxième TLAS n'est pas interrogée quand elle est vide ; sous 20 000 objets, un carré fusionné rejoint le décor après 60 images | Dès que la caméra avance, des carrés changent sans cesse : tous restaient à part, et chaque rayon fouillait deux structures superposées |
 | Fond vu sous l'eau | L'alpha de l'image relue dit quelle part de la couleur est un reflet ; elle est retirée du fond, sauf pour un métal, signalé par un alpha entre 1 et 1,0098 | Mouillée, une surface mate ne reflète presque plus le ciel. Le fond gardait son reflet rasant du soir : tache cyan sur le lac |
+
 ## Dérapages : son, fumée et traces selon le sol
 
 | Sujet | Choix | Pourquoi |
@@ -3513,6 +3517,44 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Rivières et érosion vérifiées (phase 197) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Montagne | Soulèvement et creusement par la puissance du courant, résolus ensemble (Braun et Willett 2013), 70 pas | Vallées, crêtes et ruisseaux sortent du calcul ; la loi de Hack (exposant 0,50 à 0,57) se vérifie dessus |
+| Taille du lit | Hey et Thorne 1986 pour la largeur et la profondeur, 1,5 m³/s par km² à pleins bords (Dunne et Leopold 1978), Manning 0,040 (Chow 1959) | Mesures publiées ; le débit fait la rivière, rien n'est réglé pour l'image |
+| Eau brune en crue | La vase descendue des versants suit le débit au carré (5 millionièmes à l'ordinaire, un millième au plus) et reste en suspension ; elle ne compte pas dans le bilan du lit | Un lit de gravier ne trouble presque pas l'eau : c'est la pluie sur les versants qui la rend brune |
+| Méandres | Ikeda, Parker et Sawai 1981 ; recul le plus rapide à 2,5 largeurs de rayon (Hickin et Nanson 1975) ; vitesse moyenne de Hooke 1980 | La longueur des méandres n'est écrite nulle part. Le rayon, lui, est guidé par le relevé de Hickin et Nanson : ce n'est pas une prédiction pure |
+| Temps long | Même cause que le jeu (le courant pousse le sable vers l'intérieur du virage), sous sa forme moyennée dans le temps : pente en travers de Johannesson et Parker, 4,82 × profondeur ÷ rayon | Calculer l'eau pendant mille ans prendrait des jours. Les deux donnent un lit creux dehors et un banc dedans, mais ce n'est pas le même programme |
+| En jeu | L'eau de la phase 161, plus la dérive des grains dans un virage : 11 × profondeur ÷ rayon (Rozovskii 1957), selon la part des grains qui roulent au fond | Partie d'un fond plat, la rivière creuse dehors et dépose dedans toute seule |
+| Crue | `LiquidSurge` : montée, plein, décrue. Le sol y change 60 fois plus vite que nature (`wear`), et un grain dans l'eau compte pour 60 au sol | Une vraie berge recule en heures ou en jours. Le compte de matière reste exact : ce qui part, ce qui flotte et ce qui se dépose s'annulent |
+| Prix d'une crue | Quatre ticks se partagent le travail : eau, grains, eau, berges, chacun avec un pas plus long. Le sol refait ses collisions morceau par morceau, toutes les 2 s | L'eau, les grains et les berges au même tick faisaient des pointes de 11 ms ; la berge recule en secondes, pas en ticks |
+| Rivière calme | Après trois examens de 5 s sans changement, elle est figée : elle coule à l'écran sans être recalculée. Une crue, un corps ou un réglage la réveille | Une rivière stable ne doit coûter que son dessin |
+| Jeunesse | Tant qu'elle n'a pas trouvé son cours (10 minutes au plus), la rivière n'use pas son lit | Sinon l'eau versée au départ se trouble et creuse sans raison |
+| Eau trouble | Une part de grains par quart de carreau, sur une échelle logarithmique d'un octet, envoyée avec l'eau | Une crue brunit chez tout le monde pour 16 octets par carré |
+| Calcul pareil partout | `libm` pour les puissances, sinus et exponentielles de `se_terrain` (déjà présente dans l'arbre, tout en Rust) | Celles du système changent au dernier chiffre d'une machine à l'autre : le même pays doit naître sur Windows et sur Linux |
+| Rotations | `se_ecs::quat_from_degrees` et `degrees_from_quat`, avec les sinus de `libm`, partout où une rotation en degrés entre ou sort du monde | `glam` prend les sinus du système : un bloc posé sous Windows différait au dernier bit, puis de quelques millimètres après sa chute |
+
+**Limites.** Les galets ne sont pas encore triés par taille : un sol garde une seule grosseur de grain (à reprendre avec les roches de la phase 198). Un ruisseau de moins de trois cases de large reste dessiné, sans être calculé. Une berge cède en s'éboulant à son angle, sans bloc qui bascule. Après mille ans, les cascades se sont usées : aucune couche de roche dure ne les retient encore.
+
+## Roches et terrains d'une phrase (phase 198) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Relevés de comparaison | SRTM de la NASA (domaine public) : Écrins, Grand Canyon, Namib ; du 5e au 95e centile des carrés de 4 km | Libre, mondial, et un paysage réel varie : une seule valeur ne voudrait rien dire |
+| Sous-sol | Couches, plis et failles décrits dans la recette ; la roche d'un point se calcule, elle n'est pas stockée | Quelques octets, et une paroi creusée montre la bonne couche partout |
+| Forme | Même calcul de l'eau que la phase 197 pour montagnes et canyons ; recul en strates, éboulis au talus propre à chaque roche (Wegner et al. 2021) | Ce qui résiste fait la falaise, ce qui cède fait la pente |
+| Bassins d'une haute montagne | Exposant de Hack de 0,46 en moyenne, pas 0,50 à 0,57 ; une montagne de 300 m donne 0,52 | Mesurés de la même façon, les carrés de 4 km des vraies Écrins donnent 0,385 à 0,464 : une montagne raide s'éboule et ses bassins sont ramassés. La forme réelle passe avant la moyenne des rivières |
+| Calcaire et grès | Jamais d'un seul bloc : de minces lits de marne les coupent | Une falaise sans bancs ne ressemble à aucune vraie |
+| Falaise d'une phrase | Tournée vers l'est quand la phrase ne dit rien | Le soleil du matin l'éclaire ; vers le sud, elle restait à l'ombre toute la journée dans le ciel ordinaire du moteur |
+| Paroi | Triangles posés sur les pentes de plus de 45° environ, par carrés de 512 m, avec le grain du sol ; le détail baisse avec la distance comme tout modèle | Une grille de hauteurs étire une paroi ; `Maille` n'a pas encore le grain du sol |
+| Sol sous une paroi | Retiré du dessin là où la peau le cache en entier | Il était dessiné et fouillé par les rayons pour rien. À 5 km, une crête change sur 0,04 % des pixels ; à 100 m, l'image est la même |
+| Orgues | Colonnes à six pans de 1,1 m (Goehring et Morris 2008) | Taille ordinaire des colonnes de coulées |
+| Blocs | Solides convexes tombés avec la physique du moteur ; ceux qui bougent encore sont retirés, et l'essai recommence à zéro jusqu'à ce que tous dorment sans avoir bougé de plus de 8 mm. Autour d'un bloc retiré, ses voisins seuls sont d'abord réessayés | Un seuil de distance seul laissait passer un bloc qui glissait d'un millimètre par seconde. Le surplus au-delà de `blocks` part avant les vérifications : retiré après, il laissait tomber ses voisins. Aucun ne flotte ni ne tremble, et rien n'est calculé en jeu |
+| Cailloux de moins de 0,5 m | Dessinés, pas solides | Un joueur les enjambe ; ils coûteraient plus que tout le reste |
+
+**Limites.** Un bloc posé est fixe : il ne roule pas si on le pousse. Un même sol garde une seule grosseur de grain : les galets d'une rivière ne sont pas triés par taille. Une paroi de `terrain_sculpt` se redessine à la cuisson suivante.
 
 ## Verre, eau et lumière concentrée (phase 212) — 2026-12-27
 

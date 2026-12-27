@@ -7,6 +7,8 @@
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::river::net::{RiverBed, Role};
+use crate::river::regime;
 use crate::{Heightmap, Layers, TerrainError};
 
 /// Type de spline.
@@ -18,6 +20,9 @@ pub enum SplineKind {
     /// Rivière : creuse un lit, rempli d'eau au rendu.
     River,
 }
+
+/// Couleur des galets.
+const GRAVEL: [f32; 3] = [0.50, 0.48, 0.44];
 
 /// Pas (m) entre deux niveaux d'eau enregistrés d'une rivière.
 pub const RIVER_LEVEL_STEP: f32 = 10.0;
@@ -39,6 +44,10 @@ pub struct TerrainSpline {
     /// (calculé au creusement, sert au maillage de l'eau).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub water_levels: Vec<f32>,
+    /// Lit calculé d'une rivière née du relief : débit, niveaux et histoire en chaque point.
+    /// Sans lui, la rivière est un simple tracé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed: Option<RiverBed>,
 }
 
 /// Longueur maximale d'une route ou d'une rivière (m) : un peu plus que le plus grand terrain.
@@ -141,7 +150,7 @@ fn moving_average(values: &[f32], radius: usize) -> Vec<f32> {
 
 /// Pour chaque échantillon proche de la courbe : distance minimale et indice du point de la
 /// polyligne le plus proche. Les autres restent à `f32::INFINITY`.
-fn stamp_distances(map: &Heightmap, line: &[Vec2], reach: f32) -> (Vec<f32>, Vec<u32>) {
+pub(crate) fn stamp_distances(map: &Heightmap, line: &[Vec2], reach: f32) -> (Vec<f32>, Vec<u32>) {
     let mut dist = vec![f32::INFINITY; map.cols() * map.rows()];
     let mut nearest = vec![0u32; map.cols() * map.rows()];
     for k in 0..line.len() {
@@ -209,6 +218,9 @@ impl TerrainSpline {
                 self.depth
             )));
         }
+        if let Some(bed) = &self.bed {
+            bed.validate(self.points.len())?;
+        }
         let points = self.points.iter().map(|[x, z]| Vec3::new(*x, 0.0, *z));
         check_length("spline", points, MAX_LENGTH)
     }
@@ -258,6 +270,9 @@ impl TerrainSpline {
     /// # Errors
     /// Couche `road` ou `sand` absente.
     pub fn paint(&self, map: &Heightmap, layers: &mut Layers) -> Result<(), TerrainError> {
+        if let Some(bed) = &self.bed {
+            return self.paint_bed(bed, map, layers);
+        }
         let half = self.width * 0.5;
         let (layer, reach, edge) = match self.kind {
             SplineKind::Road => (layers.index("road")?, half + 1.5, half - 1.0),
@@ -280,6 +295,61 @@ impl TerrainSpline {
                 } else {
                     cur * (1.0 - a)
                 };
+            }
+            layers.set_sample(i, j, &w);
+        }
+        Ok(())
+    }
+
+    /// Le lit d'une rivière née du relief : blocs dans les torrents, galets puis sable vers
+    /// l'aval, terre nue sur la berge.
+    fn paint_bed(
+        &self,
+        bed: &RiverBed,
+        map: &Heightmap,
+        layers: &mut Layers,
+    ) -> Result<(), TerrainError> {
+        let line: Vec<Vec2> = self.points.iter().map(|p| Vec2::from(*p)).collect();
+        let (rock, sand, dirt) = (
+            layers.index("rock")?,
+            layers.index("sand")?,
+            layers.index("dirt")?,
+        );
+        let gravel = layers.ensure("gravel", GRAVEL)?;
+        let half = |k: usize| bed.half_width(k).max(map.spacing() * 0.6);
+        let widest = (0..line.len()).map(half).fold(0.0f32, f32::max);
+        let bank = map.spacing().max(1.0) * 1.2;
+        let matter: Vec<usize> = (0..line.len())
+            .map(|k| {
+                let (a, b) = (k.saturating_sub(8), (k + 8).min(line.len() - 1));
+                let far: f32 = line[a..=b].windows(2).map(|w| w[0].distance(w[1])).sum();
+                let slope = (bed.levels[a] - bed.levels[b]).max(0.0) / far.max(1.0);
+                let size = regime::pebble(bed.flows[k], slope);
+                match bed.role {
+                    Role::Oxbow => dirt,
+                    _ if size > 0.2 => rock,
+                    _ if size > 0.004 => gravel,
+                    _ => sand,
+                }
+            })
+            .collect();
+        let (dist, near) = stamp_distances(map, &line, widest + bank);
+        let cols = map.cols();
+        let mut w = vec![0.0; layers.defs().len()];
+        for (idx, d) in dist.iter().enumerate() {
+            let k = near[idx] as usize;
+            if *d > half(k) + bank {
+                continue;
+            }
+            let (layer, share) = if *d <= half(k) {
+                (matter[k], 1.0)
+            } else {
+                (dirt, 0.8 * (1.0 - (d - half(k)) / bank))
+            };
+            let (i, j) = (idx % cols, idx / cols);
+            for (q, slot) in w.iter_mut().enumerate() {
+                let cur = f32::from(layers.weight(i, j, q)) / 255.0;
+                *slot = cur * (1.0 - share) + if q == layer { share } else { 0.0 };
             }
             layers.set_sample(i, j, &w);
         }
@@ -431,6 +501,7 @@ mod tests {
             width: 8.0,
             depth: 0.0,
             water_levels: Vec::new(),
+            bed: None,
         };
         assert!(road.apply(&mut m, Some(&mut layers), 0.0).unwrap() > 1000);
         // En travers : plat (moins de 0,3 m sur la largeur).
@@ -456,6 +527,7 @@ mod tests {
             width: 12.0,
             depth: 2.0,
             water_levels: Vec::new(),
+            bed: None,
         };
         river.apply(&mut m, None, 0.0).unwrap();
         assert!(river.water_levels.len() > 30);

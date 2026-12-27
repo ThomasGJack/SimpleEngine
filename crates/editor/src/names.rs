@@ -251,6 +251,7 @@ pub const COMPONENTS: &[Named] = &[
     n("SeaState", "État de la mer", Icon::Drop, Nature),
     n("LiquidTank", "Liquide", Icon::Drop, Nature),
     n("LiquidSource", "Source de liquide", Icon::Drop, Nature),
+    n("LiquidSurge", "Crue", Icon::Drop, Nature),
     n("LiquidFlow", "Eau qui coule", Icon::Drop, Nature),
     n("SoilBench", "Banc de sol", Icon::Drop, Nature),
     n("LooseDebris", "Gravats de décor", Icon::Cube, Nature),
