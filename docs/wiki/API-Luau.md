@@ -13,13 +13,15 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [clothes](#clothes) : Vêtements taillés sur un personnage (4)
+- [hands](#hands) : Prendre, donner, lancer, pousser (12)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
-- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
-- [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (10)
+- [body](#body) : Corps humain : chair, muscles, chutes de référence (6)
+- [creature](#creature) : Créatures qui marchent : ordres, bousculades, état (3)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (26)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (28)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [soil](#soil) : Sable, neige et boue : sols, dunes, traces, force du sol, essais (6)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
@@ -62,11 +64,14 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [police](#police) : Police (4)
 - [medic](#medic) : Médecins (2)
 - [life](#life) : Simulation de vie (10)
-- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
+- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (15)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
-- [animals](#animals) : Troupeaux et animaux sauvages (4)
+- [trees](#trees) : Arbres : une phrase, coups de hache, chute, bûches, repousse (9)
+- [animals](#animals) : Troupeaux et animaux sauvages (6)
+- [wear](#wear) : Usure des objets : rouille, poussière, boue et rayures (6)
+- [face](#face) : Visages : émotions, paroles et muscles (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
 - [dungeon](#dungeon) : Donjons (3)
@@ -886,6 +891,153 @@ for _, etoffe in clothes.catalog().fabrics do
 end
 ```
 
+## hands
+
+Prendre, donner, lancer, pousser.
+
+### hands.take
+
+`hands.take(id: EntityId, item: EntityId, hand: "right" | "left" | nil, grip: string?)`
+
+Le personnage prend un objet à portée de bras ; la prise est choisie d'après sa forme, son poids et son nom. Les ordres d'un même personnage s'enchaînent.
+
+```lua
+local tasse = world.find("Tasse")
+if tasse then
+    hands.take(self, tasse)
+end
+```
+
+### hands.lift
+
+`hands.lift(id: EntityId, item: EntityId, way: "arms" | "shoulder" | "back" | "drag" | nil, with: EntityId?)`
+
+Soulève un objet lourd : dans les bras, sur l'épaule, dans le dos, ou tiré au sol ; `with` prend l'autre bout. Le poids penche, ralentit et fatigue le personnage. `hands.put` le pose, `hands.drop` le lâche.
+
+```lua
+local caisse = world.find("Caisse")
+if caisse then
+    hands.lift(self, caisse, "shoulder")
+end
+```
+
+### hands.give
+
+`hands.give(id: EntityId, to: EntityId, hand: "right" | "left" | nil)`
+
+Donne l'objet tenu à un autre personnage, à moins de 1,35 m.
+
+```lua
+local ami = world.find("Ami")
+if ami then
+    hands.give(self, ami)
+end
+```
+
+### hands.pass
+
+`hands.pass(id: EntityId)`
+
+Passe l'objet tenu dans l'autre main.
+
+```lua
+hands.pass(self)
+```
+
+### hands.put
+
+`hands.put(id: EntityId, at: Vec3, yaw: number?, hand: "right" | "left" | nil)`
+
+Pose l'objet tenu : son origine arrive au point `at` du monde, tournée de `yaw` degrés.
+
+```lua
+hands.put(self, { 0, 0.8, -0.5 })
+```
+
+### hands.throw
+
+`hands.throw(id: EntityId, at: Vec3?, hand: "right" | "left" | nil)`
+
+Lance l'objet tenu vers un point du monde, ou droit devant. La vitesse dépend du poids de l'objet.
+
+```lua
+hands.throw(self, { 0, 0, -8 })
+```
+
+### hands.drop
+
+`hands.drop(id: EntityId, hand: "right" | "left" | nil)`
+
+Lâche l'objet tenu.
+
+```lua
+hands.drop(self)
+```
+
+### hands.push
+
+`hands.push(id: EntityId, item: EntityId, force: number?, seconds: number?)`
+
+Pousse des deux mains l'objet placé devant le personnage : force en newtons (250), durée en secondes (1).
+
+```lua
+local caisse = world.find("Caisse")
+if caisse then
+    hands.push(self, caisse, 400, 2)
+end
+```
+
+### hands.turn
+
+`hands.turn(id: EntityId, item: EntityId, degrees: number, axis: Vec3?, seconds: number?, hand: "right" | "left" | nil)`
+
+Tourne sur place un objet fixe (clé dans une serrure, levier, vanne) autour de son origine ; axe Z de l'objet par défaut.
+
+```lua
+local vanne = world.find("Vanne")
+if vanne then
+    hands.turn(self, vanne, 90)
+end
+```
+
+### hands.held
+
+`hands.held(id: EntityId, hand: "right" | "left" | nil): EntityId?`
+
+Objet tenu par une main, ou par l'une des deux ; nil si elles sont vides.
+
+```lua
+local objet = hands.held(self)
+if objet then
+    log.info("en main :", objet)
+end
+```
+
+### hands.busy
+
+`hands.busy(id: EntityId): boolean`
+
+Vrai tant qu'un geste est en cours ou attend.
+
+```lua
+if not hands.busy(self) then
+    hands.drop(self)
+end
+```
+
+### hands.last_event
+
+`hands.last_event(id: EntityId): {what: string, item: EntityId, tick: number, detail: string}?`
+
+Dernier événement des mains du personnage : taken, given, put, thrown, dropped, slipped, pushed, turned, ou failed avec la raison.
+
+```lua
+local e = hands.last_event(self)
+if e and e.what == "slipped" then
+    log.info("tombé :", e.detail)
+end
+```
+
 ## material
 
 Matériaux réels : poids, frottement, son, aspect.
@@ -1038,6 +1190,17 @@ Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
 liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
 ```
 
+### liquid.sea
+
+`liquid.sea(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, depth: number?, wind: number?, toward: {number}?, fetch_km: number?, wind_hours: number?, swells: {{height: number, period: number, toward: {number}?}}?}): EntityId`
+
+Crée ou modifie une vraie mer, établie sous son vent (m/s) ; la hauteur des vagues ne se règle pas, le vent la donne.
+
+```lua
+local mer = liquid.sea({ wind = 9, toward = { 1, 0 } })
+liquid.sea({ id = mer, wind = 20 })
+```
+
 ### liquid.at
 
 `liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
@@ -1053,6 +1216,30 @@ end
 ## body
 
 Corps humain : chair, muscles, chutes de référence.
+
+### body.travel
+
+`body.travel(id: EntityId, to: Vec3?, speed: number?, sprint: boolean?)`
+
+Mène un personnage à un point du monde : il marche, nage, saute, grimpe et se hisse selon ce qu'il rencontre. Sans point, il s'arrête.
+
+```lua
+body.travel(self, { 12, 3, -4 })
+```
+
+### body.state
+
+`body.state(id: EntityId): {position: Vec3?, does: string, grounded: boolean, speed: number, vertical_speed: number, load: number, loaded_pace: number, lean: number, fatigue: number, winded: boolean, travel: {status: string, next: number, points: number, seconds: number, distance: number, swum_seconds: number, climbed_seconds: number, jumps: number, arrived: boolean}?}?`
+
+Ce que fait le corps d'un personnage : marche, grimpe, nage ; charge portée, fatigue, trajet en cours. nil sans CharacterController.
+
+```lua
+body.travel(self, { 12, 3, -4 })
+local corps = body.state(self)
+if corps and corps.fatigue > 0.8 then
+    log.info("à bout de souffle")
+end
+```
 
 ### body.fall
 
@@ -1105,6 +1292,40 @@ function on_tick(self: EntityId, dt: number)
         log.info("force au sol", m.ground_force, "N")
     end
 end
+```
+
+## creature
+
+Créatures qui marchent : ordres, bousculades, état.
+
+### creature.walk
+
+`creature.walk(args: {entity: EntityId, speed: number?, aside: number?, turn: number?, goal: {number}?, follow: EntityId?, stop: number?}): boolean`
+
+Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.walk({ entity = id, goal = { 10, 0, -5 } }) end
+```
+
+### creature.push
+
+`creature.push(args: {entity: EntityId, velocity: {number}}): boolean`
+
+Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.push({ entity = id, velocity = { 0.8, 0, 0 } }) end
+```
+
+### creature.state
+
+`creature.state(entity: EntityId): {stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?}`
+
+État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.
+
+```lua
+for _, id in world.query("CreatureBody") do log.info(creature.state(id).stance) end
 ```
 
 ## gas
@@ -1601,7 +1822,7 @@ log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "bo
 
 `vehicle.show_mechanics(vehicle: EntityId, settings: {view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?})`
 
-Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
+Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 16) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
@@ -1624,6 +1845,30 @@ for _, piece in etat.parts or {} do
         log.info(piece.name, piece.state)
     end
 end
+```
+
+### vehicle.set_engine
+
+`vehicle.set_engine(vehicle: EntityId, settings: {describe: string?, block: string?, change: any?, power_kw: number?, celsius: number?})`
+
+Pose un moteur complet dans une voiture, un camion ou une moto : pièce 3D, puissance, poids et bruit. describe : une phrase, ex. « un V8 6,2 L avec double sortie sport » ; block : un moteur tout prêt (v8-sport, six-a-plat, moto-v2, camion-six…) ; change : pièce par pièce (cylinders, bank_angle, firing_order, supercharger, wear, exhaust = { muffler_l, outlets… }), la puissance est recalculée ; power_kw l'impose ; celsius : température, il chauffe en tournant.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.set_engine(auto, { describe = "un V8 6,2 L avec double sortie sport" })
+vehicle.set_engine(auto, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })
+```
+
+### vehicle.engine
+
+`vehicle.engine(vehicle: EntityId): {engine: string, power_kw: number, power_ch: number, power_rpm: number, torque_nm: number, torque_rpm: number, engine_mass: number, firing_order: {number}?, bank_angle: number?, celsius: number, settings: any, sound: {{rpm: number, firing_hz: number, heard_hz: number, level_db: number}}, note: string?}`
+
+Moteur d'un véhicule : nom, puissance, couple, poids, ordre d'allumage, température, réglages et pièces de l'échappement. Mesure aussi son bruit, ce qui prend quelques dizaines de millisecondes : à appeler une fois, pas à chaque tick.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+local moteur = vehicle.engine(auto)
+log.info(moteur.engine, moteur.power_ch, "ch")
 ```
 
 ### vehicle.wheels
@@ -4810,6 +5055,76 @@ Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument :
 crowd.style({ keep_side = -1 }) -- on se croise par la gauche
 ```
 
+### crowd.venue
+
+`crowd.venue(args: {kind: string?, x: number?, z: number?, width: number?, depth: number?, rows: number?, exits: number?, exit_width: number?}?): {kind: string, exits: {EntityId}, blocks: number, min: {number}, max: {number}}`
+
+Construit un lieu à remplir : une salle fermée (`room`) ou un stade avec ses gradins (`stadium`), sol, murs et sorties compris. Ensuite : crowd.fill, puis crowd.alarm. Arguments : kind = « room » (défaut) ou « stadium » ; x = centre X ; z = centre Z ; width = largeur de la salle, ou du terrain du stade (m, défaut 25 ou 40) ; depth = profondeur (m, défaut 25 ou 24) ; rows = rangées de gradins (stade, défaut 10) ; exits = sorties, réparties sur les côtés (défaut 4) ; exit_width = largeur d'une sortie (m, défaut 1,2).
+
+```lua
+local salle = crowd.venue({ kind = "room", width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm()
+```
+
+### crowd.exit
+
+`crowd.exit(args: {exit: EntityId?, x: number?, y: number?, z: number?, yaw: number?, width: number?, state: string?, main: boolean?, rally: {any}?}?): {exit: EntityId, width: number, state: string, main: boolean}`
+
+Pose une sortie au milieu d'une ouverture, ou change une sortie : largeur, ouverte, fermée (tout le monde le sait) ou bloquée (on le découvre en arrivant devant). Arguments : exit = ID d'une sortie à changer ; x = position X du milieu de l'ouverture ; y = hauteur du sol ; z = position Z ; yaw = degrés ; 0 : le passage s'étend le long de X ; width = largeur du passage (m) ; state = « open », « closed » ou « blocked » ; main = connue de tous (l'entrée principale) ; rally = [x, y, z] où vont les gens une fois dehors.
+
+```lua
+local porte = crowd.exit({ x = 6, z = 0, yaw = 90, width = 1.6 }).exit
+crowd.exit({ exit = porte, state = "blocked" }) -- on le découvre en arrivant devant
+```
+
+### crowd.fill
+
+`crowd.fill(args: {count: number?, min: {any}?, max: {any}?, guides: number?, seed: number?}?): {people: number, asked: number, guides: number, tiers: boolean, first: EntityId?, last: EntityId?}`
+
+Remplit un lieu de gens qui prennent de la place, se touchent et se poussent. Sans zone : entre les sorties, les gradins d'abord. Chacun connaît une sortie, le plus souvent la plus proche. Arguments : count = nombre de personnes (défaut 500, au plus 5000) ; min = [x, z] un coin de la zone ; max = [x, z] l'autre coin ; guides = guides en orange : ils montrent la bonne sortie (défaut 0) ; seed = tirage (défaut 1).
+
+```lua
+crowd.venue({ width = 12, depth = 12, exits = 2 })
+local foule = crowd.fill({ count = 40, guides = 1 })
+log.info("installés", foule.people)
+```
+
+### crowd.alarm
+
+`crowd.alarm(args: {active: boolean?, hurry: number?, reaction: number?}?): {alarm: EntityId, active: boolean, people: number}`
+
+Déclenche l'alarme : chacun réagit, choisit une sortie et y va. Rien d'autre à régler. `active = false` l'arrête. Arguments : active = défaut vrai ; hurry = empressement : 0 calme, 0,3 pressé (défaut), 1 panique ; reaction = temps de réaction moyen (s, défaut 4).
+
+```lua
+crowd.venue({ width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm({ hurry = 0.3 }) -- 0 calme, 1 panique
+```
+
+### crowd.evacuation
+
+`crowd.evacuation(args: {[string]: any}?): {active: boolean, elapsed_s: number, people: number, inside: number, out: number, half_s: number?, most_s: number?, total_s: number?, falls: number, hurt: number, exits: {{exit: EntityId, width: number, state: string, out: number}}, densest: {[string]: any}?, hardest: {[string]: any}?, dense_m2: number, risky_m2: number, harmful_m2: number, note: string}`
+
+Où en est l'évacuation : temps écoulé, gens dehors, temps de sortie de la moitié, de 95 % et de tous, débit de chaque sortie, chutes, blessés, endroit le plus serré. Repère de jeu, pas une étude de sécurité.
+
+```lua
+local bilan = crowd.evacuation()
+if bilan.total_s then log.info("tout le monde est dehors en", bilan.total_s, "secondes") end
+```
+
+### crowd.map
+
+`crowd.map(args: {level: string?, limit: number?}?): {cells: {{position: Vec3, density: number, pressure: number, peak_density: number, peak_pressure: number, level: string}}, total: number, note: string}`
+
+Carte de la foule, mètre carré par mètre carré : densité et pression, maintenant et au pire, des plus dangereux aux moins serrés. Arguments : level = niveau minimal : « dense » (défaut), « risky », « harmful » ou « free » ; limit = cases au plus (défaut 100).
+
+```lua
+for _, case in crowd.map({ level = "risky", limit = 10 }).cells do
+    log.info("dangereux", case.position[1], case.position[3], case.peak_density)
+end
+```
+
 ## lives
 
 Vies des habitants : logement, travail, souvenirs, rumeurs, alertes.
@@ -5186,6 +5501,121 @@ for _, espece in plants.species().species do
 end
 ```
 
+## trees
+
+Arbres : une phrase, coups de hache, chute, bûches, repousse.
+
+### trees.grow
+
+`trees.grow(args: {phrase: string?, x: number?, y: number?, z: number?, yaw: number?, seed: number?, species: string?, age: number?, season: string?, health: number?, snow: number?, wind: number?, height: number?, regrows: boolean?, name: string?}?): {entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}`
+
+Fait pousser un arbre à partir d'une phrase, en français ou en anglais : « un vieux sapin enneigé », « a windswept young oak in autumn ». Espèce, âge, saison, santé, neige et vent se lisent dans la phrase ; tout ce qui manque a une valeur crédible. Même phrase et même graine : même arbre. Il bouge au vent, se coupe, tombe et repousse sans autre réglage. Arguments : phrase = ce qu'on veut, en mots ; x = place X ; y = hauteur (défaut : le sol) ; z = place Z ; yaw = orientation (degrés) ; seed = graine : une autre donne un autre arbre de la même famille ; species = espèce, à la place de celle de la phrase (liste : trees.species) ; age = âge (années) ; season = spring, summer, autumn ou winter ; health = santé, de 0 (mort) à 1 ; snow = neige sur les branches (cm, 0 à 100) ; wind = force du vent qui l'a penché, de 0 à 1 ; height = hauteur imposée (m) ; défaut : celle de l'espèce à cet âge ; regrows = la souche repousse (défaut vrai) ; name = nom de l'entité.
+
+```lua
+local arbre = trees.grow({ phrase = "un vieux sapin enneigé", x = 4, z = 2 })
+log.info(arbre.label, arbre.height, "m")
+```
+
+### trees.change
+
+`trees.change(args: {entity: EntityId, phrase: string?, seed: number?, species: string?, age: number?, season: string?, health: number?, snow: number?, wind: number?, height: number?, regrows: boolean?}): {entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}`
+
+Change un arbre déjà posé : une nouvelle phrase, ou seulement ce qui est donné (saison, neige, âge…). Il redevient entier et debout. Arguments : entity = ID de l'arbre ; phrase = ce qu'on veut, en mots ; seed = graine : une autre donne un autre arbre de la même famille ; species = espèce, à la place de celle de la phrase (liste : trees.species) ; age = âge (années) ; season = spring, summer, autumn ou winter ; health = santé, de 0 (mort) à 1 ; snow = neige sur les branches (cm, 0 à 100) ; wind = force du vent qui l'a penché, de 0 à 1 ; height = hauteur imposée (m) ; défaut : celle de l'espèce à cet âge ; regrows = la souche repousse (défaut vrai).
+
+```lua
+local arbre = trees.grow({ phrase = "un chêne" })
+trees.change({ entity = arbre.entity, season = "autumn" })
+```
+
+### trees.state
+
+`trees.state(args: {entity: EntityId?}?): {entity: EntityId?, count: number?, trees: {{entity: EntityId, species: string, stage: string, position: {number}}}?, species: string?, label: string?, age: number?, season: string?, health: number?, snow_cm: number?, seed: number?, height: number?, trunk_cm: number?, published: {height: {number}, trunk_cm: {number}, source: string}?, stage: string?, stage_label: string?, cut: number?, blows_left: number?, wood: number?, regrows_in_s: number?}`
+
+Un arbre en détail : espèce, âge, hauteur, tronc, stade (standing, falling, lying, stump, log), part déjà coupée, bois, temps avant la repousse. Sans `entity`, la liste des arbres de la scène. Arguments : entity = ID de l'arbre.
+
+```lua
+local arbre = trees.grow({ phrase = "un bouleau" })
+log.info(trees.state({ entity = arbre.entity }).stage_label)
+```
+
+### trees.species
+
+`trees.species(args: {[string]: any}?): {species: {{name: string, label: string, evergreen: boolean, sizes: {{age: number, height: {number}, trunk_cm: {number}}}, source: string}}}`
+
+Espèces connues, avec leur taille publiée à trois âges et la source.
+
+```lua
+for _, espece in trees.species().species do
+    log.info(espece.name, espece.label)
+end
+```
+
+### trees.strike
+
+`trees.strike(args: {entity: EntityId?, x: number?, z: number?, reach: number?, height: number?, damage: number?, by: EntityId?}?): {entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}`
+
+Un coup de hache. Debout, l'arbre s'entaille là où il est frappé et tombe de ce côté quand le bois cède ; couché, il se débite en bûches ; une bûche se fend et rend du bois. Sans `entity`, frappe l'arbre le plus proche de (x, z). Arguments : entity = ID de l'arbre, du tronc couché ou de la bûche ; x = où se tient celui qui frappe (X) ; z = où se tient celui qui frappe (Z) ; reach = portée sans `entity` (m, défaut 2.5) ; height = hauteur du coup (m, défaut 1) ; damage = force du coup (défaut 25, un coup de hache) ; by = ID de celui qui frappe.
+
+```lua
+local arbre = trees.grow({ phrase = "un pin" })
+local coup = trees.strike({ entity = arbre.entity, x = 3, z = 0 })
+log.info(coup.summary)
+```
+
+### trees.fell
+
+`trees.fell(args: {entity: EntityId, side: number?, height: number?}): {entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}`
+
+Abat un arbre d'un coup : entaille, chute et souche. Arguments : entity = ID de l'arbre ; side = côté où il tombe (degrés, 0 : -Z, 90 : +X ; défaut 90) ; height = hauteur de coupe (m, défaut 0.6).
+
+```lua
+local arbre = trees.grow({ phrase = "un sapin" })
+local tronc = trees.fell({ entity = arbre.entity, side = 90 }).piece
+```
+
+### trees.saw
+
+`trees.saw(args: {entity: EntityId, length: number?, all: boolean?}): {logs: {EntityId}, left: boolean}`
+
+Débite un arbre couché : une bûche par appel, ou tout le tronc avec `all`. Arguments : entity = ID du tronc couché ; length = longueur des bûches (m, défaut 2) ; all = tout débiter (défaut faux).
+
+```lua
+function on_start(self: EntityId)
+    local arbre = trees.grow({ phrase = "un jeune pin", x = 6 })
+    trees.fell({ entity = arbre.entity })
+    timer.after(15, "debiter")
+end
+-- Le temps qu'il tombe et se couche.
+function debiter(self: EntityId)
+    for _, arbre in trees.state().trees or {} do
+        if arbre.stage == "lying" then
+            trees.saw({ entity = arbre.entity, length = 2, all = true })
+        end
+    end
+end
+```
+
+### trees.shake
+
+`trees.shake(args: {entity: EntityId}): {entity: EntityId, fallen_cm: number}`
+
+Secoue un arbre : la neige de ses branches tombe. Arguments : entity = ID de l'arbre.
+
+```lua
+local arbre = trees.grow({ phrase = "un sapin enneigé" })
+trees.shake({ entity = arbre.entity })
+```
+
+### trees.forest
+
+`trees.forest(args: {phrases: {any}, count: number, x: number?, z: number?, width: number?, length: number?, variants: number?, seed: number?}): {fields: {{entity: EntityId, phrase: string, species: string}}, count: number}`
+
+Plante une forêt décorative, jusqu'à des millions d'arbres : un champ par phrase, chacun avec plusieurs arbres différents. Pour une forêt qui vit et change avec les saisons : plants.create. Arguments : phrases = arbres voulus, ex. ["un vieux sapin", "un bouleau"] ; count = nombre total d'arbres ; x = centre X ; z = centre Z ; width = taille sur X (m, défaut 200) ; length = taille sur Z (m, défaut 200) ; variants = arbres différents par phrase (défaut 8, 16 au plus) ; seed = graine des emplacements.
+
+```lua
+trees.forest({ phrases = { "un vieux sapin", "un bouleau" }, count = 20000, width = 800, length = 800 })
+```
+
 ## animals
 
 Troupeaux et animaux sauvages.
@@ -5202,9 +5632,9 @@ animals.add({ species = "deer", count = 12 })
 
 ### animals.state
 
-`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
+`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
 
-État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
 
 ```lua
 animals.add({ species = "sheep", count = 20 })
@@ -5234,6 +5664,145 @@ Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
 for _, espece in animals.species().species do
     log.info(espece.name, espece.label)
 end
+```
+
+### animals.scene
+
+`animals.scene(args: {phrase: string, x: number?, y: number?, z: number?, hunted: boolean?, seed: number?}): {groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}}`
+
+Crée des animaux depuis une phrase : espèces, nombres, humeur (craintifs, apprivoisés), lieu (à l'orée du bois, au bord de l'eau), espèce inventée par sa taille, sa masse, ses pattes et sa couleur. Ex. « un troupeau de cerfs à l'orée du bois », « une nuée de 2000 étourneaux », « des gloutons rouges de 2 m et 300 kg à six pattes ». Un troupeau broute, écoute et s'enfuit sans autre réglage. Rend aussi les mesures. Arguments : phrase = les animaux voulus, en français ou en anglais ; x = centre X ; y = hauteur (défaut : le sol, le ciel ou l'eau selon l'espèce) ; z = centre Z ; hunted = un rapace ou un gros poisson attaque les nuées et les bancs (défaut non) ; seed = graine.
+
+```lua
+local scene = animals.scene({ phrase = "douze moutons au bord de l'eau" })
+log.info(scene.groups[1].label, scene.groups[1].count)
+```
+
+### animals.check
+
+`animals.check(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number}`
+
+Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiées : Froude du passage au trot et au galop, glissement des pieds posés ; pour une nuée, voisins suivis, distance au plus proche, vitesse, collisions. Prend une ou deux secondes. Arguments : entity = ID d'un groupe ou d'une nuée (défaut : tous).
+
+```lua
+local cerfs = animals.add({ species = "deer", count = 12 })
+local essai = animals.check({ entity = cerfs.entity })
+log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
+```
+
+## wear
+
+Usure des objets : rouille, poussière, boue et rayures.
+
+### wear.age
+
+`wear.age(args: {id: EntityId?, ids: {EntityId}?, radius: number?, text: string?, years: number?, place: string?, shelter: string?, scratches: number?}): {objects: {any}}`
+
+Vieillit un objet et ce qui y est attaché ; renvoie son état avant et après.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = caisse, material = "steel" })
+wear.age({ id = caisse, text = "abandonnée depuis vingt ans au bord de la mer" })
+```
+
+### wear.scratch
+
+`wear.scratch(args: {id: EntityId?, ids: {EntityId}?, tool: string?, hardness_mpa: number?, force: number?, side: string?, height: number?, length: number?, from: {number}?, to: {number}?}): {objects: {any}}`
+
+Raye un objet avec un outil ; `mark` est absent si l'objet est trop dur.
+
+```lua
+local tole = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = tole, material = "aluminium" })
+wear.scratch({ id = tole, tool = "key", side = "left" })
+```
+
+### wear.clean
+
+`wear.clean(args: {id: EntityId?, ids: {EntityId}?, radius: number?, method: string?}): {objects: {any}}`
+
+Nettoie un objet : "jet", "rain", "cloth", "sand" ou "paint".
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.clean({ id = caisse, method = "jet" })
+```
+
+### wear.dirty
+
+`wear.dirty(args: {id: EntityId?, ids: {EntityId}?, radius: number?, with: string?, amount: number?}): {objects: {any}}`
+
+Salit un objet de boue ("mud") ou de poussière ("dust"), en g/m².
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.dirty({ id = caisse, with = "mud", amount = 300 })
+```
+
+### wear.state
+
+`wear.state(args: {id: EntityId?}): {objects: {any}, settings: {[string]: any}, time_runs: boolean}`
+
+Rouille, poussière, boue, rayures et résistance restante des objets usés.
+
+```lua
+for _, objet in wear.state({}).objects do
+    log.info(objet.id, objet.wear.tarnished, objet.wear.strength)
+end
+```
+
+### wear.settings
+
+`wear.settings(args: {on: boolean?, speed: number?, place: string?, effects: boolean?}): {on: boolean, speed: number, place: string, effects: boolean}`
+
+Lit ou change les réglages de l'usure de toute la scène.
+
+```lua
+wear.settings({ speed = 365, place = "coast" })
+```
+
+## face
+
+Visages : émotions, paroles et muscles.
+
+### face.say
+
+`face.say(id: EntityId, text: string, emotion: string?, lang: string?): number`
+
+Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+
+```lua
+local seconds = face.say(self, "Je n'aurais jamais dû partir.", "avec colère puis regrette")
+```
+
+### face.feel
+
+`face.feel(id: EntityId, emotions: string, seconds: number?)`
+
+Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+
+```lua
+face.feel(self, "surprise puis joie", 5)
+```
+
+### face.calm
+
+`face.calm(id: EntityId)`
+
+Laisse retomber toutes les émotions d'un personnage.
+
+```lua
+face.calm(self)
+```
+
+### face.set
+
+`face.set(id: EntityId, muscles: {[string]: number})`
+
+Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+
+```lua
+face.set(self, { sourire_g = 0.6 })
 ```
 
 ## mmo
@@ -5574,9 +6143,9 @@ log.info(demande.prompt)
 
 ### npc.say
 
-`npc.say(args: {npc: EntityId, text: string}): {npc: EntityId, said: string}`
+`npc.say(args: {npc: EntityId, text: string, emotion: string?}): {npc: EntityId, said: string, seconds: number?}`
 
-Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique.
+Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
 
 ```lua
 npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })

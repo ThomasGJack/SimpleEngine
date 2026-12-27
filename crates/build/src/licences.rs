@@ -35,9 +35,11 @@ pub enum Program {
     Server(DistPlatform),
     /// Jeu dans le navigateur.
     Web,
+    /// Phase 214 : jeu solo publié, joué dans une page sans serveur.
+    Page,
     /// Page des démos du site.
     Demos,
-    /// Serveur d'équipe (Linux).
+    /// Serveur d'équipe (Linux), avec le serveur de jeu des parties d'essai.
     Team,
     /// Moteur installé : éditeur, client, serveur, installeur et runtimes des jeux.
     Editor(DistPlatform),
@@ -56,6 +58,7 @@ impl Program {
             Self::Server(platform) => ("serveur", platform),
             Self::Editor(platform) => ("editeur", platform),
             Self::Web => return "web".to_owned(),
+            Self::Page => return "page".to_owned(),
             Self::Demos => return "demos".to_owned(),
             Self::Team => return "equipe".to_owned(),
         };
@@ -113,9 +116,12 @@ impl ThirdParty {
     /// Briques embarquées dans `program`.
     pub fn of(&self, program: Program) -> impl Iterator<Item = &Component> {
         let id = program.id();
-        self.components
-            .iter()
-            .filter(move |c| c.programs.split(' ').any(|p| p == id))
+        // Le serveur d'équipe est livré avec le serveur de jeu, pour les parties d'essai.
+        let game = (program == Program::Team).then(|| Program::Server(DistPlatform::Linux).id());
+        self.components.iter().filter(move |c| {
+            let mut all = c.programs.split(' ');
+            all.any(|p| p == id || Some(p) == game.as_deref())
+        })
     }
 }
 
@@ -220,7 +226,7 @@ mod tests {
     #[test]
     fn every_program_has_its_list() {
         let list = ThirdParty::load().unwrap();
-        let mut programs = vec![Program::Web, Program::Demos];
+        let mut programs = vec![Program::Web, Program::Page, Program::Demos];
         for platform in DistPlatform::ALL {
             programs.push(Program::Game {
                 platform,

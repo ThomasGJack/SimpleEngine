@@ -1,18 +1,24 @@
 //! Banc de charge de la physique (phase 117) :
 //! `cargo run --release -p se_physics --example banc_physique -- [corps] [actifs] [fils…]`.
-//! Avec le mot `sons` n'importe où, les chocs et les frottements sont relevés aussi.
+//! Avec le mot `sons` n'importe où, les chocs et les frottements sont relevés aussi ; avec
+//! `simple`, le solveur maison (phase 174) remplace celui de Rapier.
 //!
 //! Sans liste de fils : 1, 2, 4… jusqu'au nombre de cœurs. Échoue si l'état final dépend du
 //! nombre de fils.
 
-use se_physics::Physics3dConfig;
 use se_physics::load::{LoadScene, run};
+use se_physics::{Physics3dConfig, SolverKind};
 
 fn main() -> anyhow::Result<()> {
     let sounds = std::env::args().any(|a| a == "sons");
+    let solver = if std::env::args().any(|a| a == "simple") {
+        SolverKind::Simple
+    } else {
+        SolverKind::Rapier
+    };
     let args = std::env::args()
         .skip(1)
-        .filter(|a| a != "sons")
+        .filter(|a| a != "sons" && a != "simple")
         .map(|a| a.parse::<usize>())
         .collect::<Result<Vec<_>, _>>()?;
     let mut scene = LoadScene {
@@ -38,6 +44,7 @@ fn main() -> anyhow::Result<()> {
             &scene,
             &Physics3dConfig {
                 threads: n,
+                solver,
                 ..Physics3dConfig::default()
             },
         );

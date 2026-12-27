@@ -4,7 +4,7 @@
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_anim::gait::{GaitRecorder, GaitReport};
-use se_anim::{Stride, evaluate_entity, install_anim};
+use se_anim::{Stride, evaluate_entity, install_anim, torso_place};
 use se_core::Engine;
 use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
@@ -333,4 +333,30 @@ fn cost_of_a_hundred() {
     tick(&mut e);
     let without: f64 = (0..100).map(|_| tick(&mut e)).sum::<f64>() / 100.0;
     println!("tick : {with:.3} ms avec, {without:.3} ms sans");
+}
+
+/// Le buste garde ses épaules de niveau, debout comme en marche, sur les deux corps du moteur.
+#[test]
+fn the_bust_does_not_lean_to_one_side() {
+    for model in ["models/personnage.glb", "models/corps_reference.glb"] {
+        let mut engine = engine();
+        slab(&mut engine, Vec3::new(0.0, -0.5, 0.0), [20.0, 0.5, 20.0]);
+        let who = walker(&mut engine, Vec3::ZERO);
+        engine.world.get_mut::<Model3d>(who).unwrap().model = model.into();
+        let step = engine.step().as_secs_f32();
+        for tick in 0..60 {
+            if tick > 20 {
+                engine
+                    .world
+                    .get_mut::<Transform3d>(who)
+                    .unwrap()
+                    .translation
+                    .z -= 1.3 * step;
+            }
+            engine.tick();
+            let right = torso_place(&engine.world, who).unwrap().turn * Vec3::X;
+            let lean = right.y.asin().to_degrees().abs();
+            assert!(lean < 8.0, "{model}, tick {tick} : {lean}°");
+        }
+    }
 }

@@ -81,7 +81,7 @@ fn un_ecart_connu_est_retrouve() {
 fn un_moteur_se_compare_rapport_par_rapport() {
     let dir = folder("moteur");
     let card = "kind = \"engine\"\npreset = \"PRESET\"\nrpm = 3000.0\nload = 1.0\n"
-        .replace("PRESET", se_audio::ENGINE_SOUND_PRESETS[0].0);
+        .replace("PRESET", "gt");
     let same = record(&dir, "moteur", &card, |_| {});
     let (check, _) = check_recording(&same).unwrap();
     assert!(!check.orders.is_empty());
@@ -96,7 +96,7 @@ fn un_moteur_se_compare_rapport_par_rapport() {
         }
     });
     let (check, _) = check_recording(&muffled).unwrap();
-    assert!(check.orders_db.unwrap() > 1.5, "{:?}", check.orders_db);
+    assert!(check.orders_db.unwrap() > 1.5, "{:?}", check.orders);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -6,6 +6,7 @@ fn material_of(hit: RayIntersection) -> u32 {
 // Phase 121 : part de chaque couleur laissée par les objets transparents entre un point et une
 // lampe : le verre teinte la lumière. Demande `mask_blocked(origin, dir, t_max, mask) -> bool`,
 // `meets_moving(origin, dir, t_max) -> bool` (le rayon peut toucher `tlas_moving`), `tlas`, `tlas_moving` et `materials`.
+// Demande aussi `let_by(i) -> vec3<f32>`, part laissée par chaque face du matériau `i`.
 //
 // Ici, un objet transparent est déjà connu sur le chemin. Le parcours s'arrête quand il ne reste
 // plus un millième de la lumière.
@@ -15,7 +16,7 @@ fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     var rq: ray_query;
     rayQueryInitialize(&rq, tlas, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
     for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&rq); i++) {
-        through *= materials[material_of(rayQueryGetCandidateIntersection(&rq))].through;
+        through *= let_by(material_of(rayQueryGetCandidateIntersection(&rq)));
     }
     if !meets_moving(origin, dir, t_max) {
         return through;
@@ -23,7 +24,7 @@ fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     var moving: ray_query;
     rayQueryInitialize(&moving, tlas_moving, RayDesc(2u, 0x02u, 0.001, t_max, origin, dir));
     for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&moving); i++) {
-        through *= materials[material_of(rayQueryGetCandidateIntersection(&moving))].through;
+        through *= let_by(material_of(rayQueryGetCandidateIntersection(&moving)));
     }
     return through;
 }
@@ -38,7 +39,7 @@ fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     rayQueryProceed(&any);
     let hit = rayQueryGetCommittedIntersection(&any);
     var found = hit.kind != RAY_QUERY_INTERSECTION_NONE;
-    if found && all(materials[material_of(hit)].through <= vec3<f32>(0.0)) {
+    if found && all(let_by(material_of(hit)) <= vec3<f32>(0.0)) {
         return vec3<f32>(0.0);
     }
     if !found && meets_moving(origin, dir, t_max) {
@@ -47,7 +48,7 @@ fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
         rayQueryProceed(&moving);
         let other = rayQueryGetCommittedIntersection(&moving);
         found = other.kind != RAY_QUERY_INTERSECTION_NONE;
-        if found && all(materials[material_of(other)].through <= vec3<f32>(0.0)) {
+        if found && all(let_by(material_of(other)) <= vec3<f32>(0.0)) {
             return vec3<f32>(0.0);
         }
     }

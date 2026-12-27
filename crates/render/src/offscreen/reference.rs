@@ -241,6 +241,7 @@ impl OffscreenRenderer {
             LightProbe::Received { .. } => std::f64::consts::PI,
             _ => 1.0,
         };
+        let photons = self.three.as_ref().is_some_and(|t| t.measures_photons());
         let mut tallies = vec![meter::Tally::default(); probes.len()];
         // Une mesure déjà assez sûre laisse sa place : le calcul va aux points difficiles.
         let mut left: Vec<usize> = (0..probes.len()).collect();
@@ -272,6 +273,7 @@ impl OffscreenRenderer {
             left.retain(|probe| {
                 let light = tallies[*probe].light(1.0);
                 light.error > light.value() * settings.precision
+                    || (photons && !tallies[*probe].repeated())
             });
             if !left.is_empty() && left.len() < count as usize {
                 let some: Vec<LightProbe> = left.iter().map(|probe| probes[*probe]).collect();

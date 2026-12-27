@@ -116,6 +116,8 @@ pub struct EngineDrive {
     pub contact: f32,
     /// Pannes de la mécanique.
     pub faults: MotorFaults,
+    /// Température du moteur (0 : froid, 1 : chaud).
+    pub warmth: f32,
     /// Demi-longueur, demi-largeur et demi-hauteur de l'habitacle (m) : dedans, le son change.
     pub cabin: glam::Vec3,
 }
@@ -139,6 +141,7 @@ impl EngineDrive {
             wet: 0.0,
             contact: 1.0,
             faults: MotorFaults::default(),
+            warmth: 1.0,
             cabin: glam::Vec3::new(0.8, 0.7, 1.2),
         }
     }

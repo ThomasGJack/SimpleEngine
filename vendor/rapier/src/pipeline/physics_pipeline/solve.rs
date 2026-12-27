@@ -408,31 +408,78 @@ impl PhysicsPipeline {
             #[cfg(not(feature = "parallel"))]
             let num_threads = 1;
 
+            // SimpleEngine: the engine's own solver. Whatever it does not know is left to the staged
+            // solver, whole islands at a time.
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            let grouped = integration_parameters.grouped_solver;
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            if grouped {
+                self.grouped_solver.solve(
+                    integration_parameters,
+                    islands,
+                    island_id,
+                    bodies,
+                    narrow_phase.solver_graph(),
+                    &manifold_store,
+                    impulse_joints.joints_mut(),
+                    &self.joint_constraint_indices,
+                    multibody_joints,
+                );
+            }
+
             let joint_assembly_epoch = impulse_joints.assembly_epoch;
-            self.staged_solver.init_and_solve(
-                num_threads,
-                island_id,
-                &mut self.counters,
-                gravity,
-                integration_parameters,
-                islands,
-                bodies,
+            let everything = (
                 narrow_phase.solver_graph(),
-                &manifold_store,
-                impulse_joints.joints_mut(),
-                &self.joint_constraint_indices,
-                joint_assembly_epoch,
-                multibody_joints,
-                soft_bodies,
-                narrow_phase,
-                colliders,
-                unsafe { contact_color_masks.as_slice() },
+                self.joint_constraint_indices.as_slice(),
             );
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            let left = if grouped {
+                self.grouped_solver.rest()
+            } else {
+                Some(everything)
+            };
+            #[cfg(not(all(feature = "grouped-solver", feature = "dim3")))]
+            let left = Some(everything);
+
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            let staged = left.is_some();
+            if let Some((graph, joints)) = left {
+                self.staged_solver.init_and_solve(
+                    num_threads,
+                    island_id,
+                    &mut self.counters,
+                    gravity,
+                    integration_parameters,
+                    islands,
+                    bodies,
+                    graph,
+                    &manifold_store,
+                    impulse_joints.joints_mut(),
+                    joints,
+                    joint_assembly_epoch,
+                    multibody_joints,
+                    soft_bodies,
+                    narrow_phase,
+                    colliders,
+                    unsafe { contact_color_masks.as_slice() },
+                );
             // The soft-body surface contacts live outside the solver contact graph: write their
             // impulses back to the manifolds (contact-force events, warm start) here.
-            self.staged_solver
-                .soft_constraints
-                .writeback_contacts(narrow_phase);
+                self.staged_solver
+                    .soft_constraints
+                    .writeback_contacts(narrow_phase);
+            }
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            if grouped {
+                let fast = self.grouped_solver.commit(
+                    integration_parameters,
+                    bodies,
+                    &manifold_store,
+                    impulse_joints.joints_mut(),
+                );
+                let others = staged && self.staged_solver.post_solve_ccd_active != Some(false);
+                self.staged_solver.post_solve_ccd_active = Some(fast || others);
+            }
         }
 
         // Generate contact force events if needed, and update each pair's

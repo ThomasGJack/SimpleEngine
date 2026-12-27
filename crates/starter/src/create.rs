@@ -112,7 +112,7 @@ fn project_text(name: &str, template: &Template) -> String {
     );
     if !template.extra.is_empty() {
         text.push('\n');
-        text.push_str(template.extra);
+        text.push_str(&crate::with_public_relay(template.extra));
     }
     text
 }
@@ -148,7 +148,10 @@ pub fn create_project(
         write(&dir.join(file.path), file.content)?;
     }
     write(&dir.join("assets/render.toml"), RENDER_SETTINGS)?;
-    write(&dir.join(".gitignore"), b".simpleengine/\ndist/\n")?;
+    write(
+        &dir.join(".gitignore"),
+        b".simpleengine/\ncaptures/\ndist/\n",
+    )?;
     let file = dir.join(format!("{}.seproj", folder_name(name)?));
     // Écrit en dernier : un projet interrompu en route n'est pas pris pour un projet complet.
     write(&file, project_text(name, template).as_bytes())?;

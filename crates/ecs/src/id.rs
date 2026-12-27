@@ -57,19 +57,34 @@ impl std::fmt::Display for EntityId {
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IdAllocator {
     next: u64,
+    /// Premier ID d'un autre éditeur : au-delà, rien n'est à nous.
+    end: u64,
 }
 
 impl Default for IdAllocator {
     fn default() -> Self {
-        Self { next: 1 }
+        Self {
+            next: 1,
+            end: u64::MAX,
+        }
     }
 }
 
 impl IdAllocator {
-    /// Allocateur dont le prochain ID sera `next` (plages d'IDs par éditeur, phase 58).
+    /// Allocateur dont le prochain ID sera `next`.
     #[must_use]
     pub fn starting_at(next: u64) -> Self {
-        Self { next: next.max(1) }
+        Self::within(next, u64::MAX)
+    }
+
+    /// Allocateur dont le prochain ID sera `next`, tenu dans une plage qui finit avant `end`
+    /// (une plage par éditeur, phase 58) : les IDs des autres ne le font pas avancer.
+    #[must_use]
+    pub fn within(next: u64, end: u64) -> Self {
+        Self {
+            next: next.max(1),
+            end,
+        }
     }
 
     /// Prochain ID qui sera distribué.
@@ -87,7 +102,9 @@ impl IdAllocator {
 
     /// Garantit que `id` ne sera jamais redistribué.
     pub fn reserve(&mut self, id: EntityId) {
-        self.next = self.next.max(id.0.saturating_add(1));
+        if id.0 < self.end {
+            self.next = self.next.max(id.0.saturating_add(1));
+        }
     }
 }
 

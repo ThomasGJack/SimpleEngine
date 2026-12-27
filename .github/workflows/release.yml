@@ -105,8 +105,32 @@ jobs:
           if-no-files-found: error
           path: target/android-runtime
 
+  # Phase 214 : le jeu pour une page web, le même pour tous. Livré dans les installeurs, il permet de
+  # publier sans rien compiler.
+  navigateur:
+    needs: meta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - name: Rust, cible WASI et compilateur C++ pour navigateur
+        run: |
+          rustup show active-toolchain && rustup target add wasm32-wasip1
+          sudo apt-get update && sudo apt-get install -y clang-18 llvm-18 lld-18 wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32
+          version="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')"
+          cargo install --locked wasm-bindgen-cli --version "$version"
+      - name: Moteur pour navigateur
+        run: ./scripts/moteur-navigateur.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moteur-navigateur
+          if-no-files-found: error
+          path: target/moteur-navigateur
+
   windows:
-    needs: [meta, android]
+    needs: [meta, android, navigateur]
     if: ${{ !inputs.linux_seulement }}
     runs-on: ${{ inputs.runner_windows || vars.SE_RUNNER || 'windows-latest' }}
     # Chez GitHub, 96 minutes sans cache pour la 0.2.2.
@@ -132,6 +156,10 @@ jobs:
         with:
           name: android-runtime
           path: target/android-runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: moteur-navigateur
+          path: target/moteur-navigateur
       - name: Installeur Windows
         run: scripts/ci-installeur-windows.sh "${{ needs.meta.outputs.version }}"
       - uses: actions/upload-artifact@v4
@@ -176,7 +204,7 @@ jobs:
           retention-days: 7
 
   linux:
-    needs: [meta, android]
+    needs: [meta, android, navigateur]
     # Un programme Linux exige au moins la glibc de la machine qui l'a compilé : « latest » le rendait
     # impossible à lancer sur Ubuntu 24.04 et Debian 13.
     runs-on: ubuntu-22.04
@@ -198,12 +226,21 @@ jobs:
         with:
           name: android-runtime
           path: target/android-runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: moteur-navigateur
+          path: target/moteur-navigateur
       - name: Installeur Linux
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
       - name: Serveur d'équipe
         run: |
-          sudo apt-get install -y musl-tools && rustup target add x86_64-unknown-linux-musl
-          ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl wasm32-unknown-unknown
+          # Même version que la bibliothèque : wasm-bindgen refuse les autres.
+          v="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')"
+          command -v wasm-bindgen >/dev/null && wasm-bindgen --version | grep -qF "$v" \
+            || cargo install wasm-bindgen-cli --version "$v" --locked
+          SE_SERVEUR_JEU=target/release/server ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
       - name: Se lance sur les Linux courants
         run: |
           for f in target/release/{editor,client,server,simpleengine-setup} target/dist/client; do
@@ -235,7 +272,7 @@ jobs:
           ref: ${{ needs.meta.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
-          # Pas « android-runtime », déjà dans les installeurs.
+          # Ni « android-runtime » ni « moteur-navigateur », déjà dans les installeurs.
           pattern: "{sources,windows,linux}"
           path: files
           merge-multiple: true

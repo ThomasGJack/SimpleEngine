@@ -99,8 +99,7 @@ impl Wardrobe {
                 let cut = cut(&root, &figure, &clothes).map_err(|e| format!("{e:#}"));
                 let _ = sender.send(cut);
             };
-            let thread = std::thread::Builder::new().name("tailleur".to_owned());
-            let order = match thread.spawn(work) {
+            let order = match se_core::beside::spawn("tailleur", work) {
                 Ok(_) => Order::Working(receiver),
                 Err(e) => Order::Failed(format!("le tailleur n'a pas pu démarrer : {e}")),
             };
@@ -220,6 +219,7 @@ fn look(wear: &Wear, garment: &Garment, (skeleton, sets): (&Skeleton, usize)) ->
             }],
             images: vec![weave(fabric)?],
             notes: Vec::new(),
+            lods: Vec::new(),
             skeleton: Skeleton {
                 nodes: skeleton.nodes.clone(),
                 skins,

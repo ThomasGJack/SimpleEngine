@@ -21,7 +21,7 @@ use crate::GameServer;
 type Out = Result<(Vec<ToolContent>, String), String>;
 
 /// Réglages de l'allure ; la taille du corps, elle, se règle avant de lancer le serveur.
-const FIELDS: [&str; 8] = [
+const FIELDS: [&str; 12] = [
     "motion",
     "sprint_speed",
     "acceleration",
@@ -30,6 +30,10 @@ const FIELDS: [&str; 8] = [
     "stamina_recovery",
     "crouch_speed",
     "jump_height",
+    "climb",
+    "climb_speed",
+    "swims",
+    "buoyancy",
 ];
 
 /// Outils de ce module.
@@ -38,14 +42,16 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let positive = json!({ "type": "number", "minimum": 0 });
     vec![ToolDef {
         name: "walk_settings",
-        description: "Lit ou règle la marche et la course des joueurs. Sans argument : réglages en vigueur. `motion` : `nervous` (défaut, obéit tout de suite) ou `realistic` (élan, arrêt en plusieurs pas, ralentit avant de tourner et dans un escalier ; `acceleration` et `braking` ne servent alors pas) ; `sprint_speed` : vitesse en tenant Maj, en multiple de la marche (défaut 1 = on ne court pas ; 2 à 3 pour une course réaliste) ; `acceleration` et `braking` : élan et freinage en m/s² (défaut 0 = immédiat ; 8 et 12 pour un corps qui a du poids) ; `stamina` : secondes de course avant l'essoufflement (défaut 0 = sans limite) ; `stamina_recovery` : secondes pour récupérer ; `crouch_speed` : part de la vitesse gardée accroupi ; `jump_height` en mètres. Appliqué tout de suite à tous les joueurs ; `previous` donne les valeurs d'avant, à renvoyer pour annuler. Pour garder un réglage après un redémarrage : section [character] du .seserver.",
+        description: "Lit ou règle la marche et la course des joueurs. Sans argument : réglages en vigueur. `motion` : `nervous` (défaut, obéit tout de suite) ou `realistic` (élan, arrêt en plusieurs pas, ralentit avant de tourner et dans un escalier ; `acceleration` et `braking` ne servent alors pas) ; `sprint_speed` : vitesse en tenant Maj, en multiple de la marche (défaut 1 = on ne court pas ; 2 à 3 pour une course réaliste) ; `acceleration` et `braking` : élan et freinage en m/s² (défaut 0 = immédiat ; 8 et 12 pour un corps qui a du poids) ; `stamina` : secondes de course avant l'essoufflement (défaut 0 = sans limite) ; `stamina_recovery` : secondes pour récupérer ; `crouch_speed` : part de la vitesse gardée accroupi ; `jump_height` en mètres ; `climb` et `swims` : grimper et nager (défaut oui) ; `climb_speed` : vitesse d'escalade, en multiple d'une personne ; `buoyancy` : flottaison des habits en litres (15 : gilet de sauvetage, négatif : armure). La même réserve `stamina` sert à courir, grimper, nager et porter : 0 coupe la fatigue. Appliqué tout de suite à tous les joueurs ; `previous` donne les valeurs d'avant, à renvoyer pour annuler. Pour garder un réglage après un redémarrage : section [character] du .seserver.",
         schema: json!({ "type": "object", "properties": {
             "motion": { "type": "string", "enum": ["nervous", "realistic"] },
             "sprint_speed": { "type": "number", "minimum": 1, "maximum": 10 },
             "acceleration": positive, "braking": positive,
             "stamina": positive, "stamina_recovery": positive,
             "crouch_speed": { "type": "number", "minimum": 0, "maximum": 1 },
-            "jump_height": positive
+            "jump_height": positive,
+            "climb": { "type": "boolean" }, "swims": { "type": "boolean" },
+            "climb_speed": positive, "buoyancy": { "type": "number", "minimum": -200, "maximum": 200 }
         } }),
         permission: Permission::Run,
         hints: ToolHints::SET,

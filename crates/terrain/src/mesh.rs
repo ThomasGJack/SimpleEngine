@@ -167,6 +167,21 @@ pub fn chunk_mesh_skirted(
 /// bas (lacs, mer), et rubans qui suivent le niveau de chaque rivière.
 #[must_use]
 pub fn water_mesh(terrain: &Terrain) -> TerrainMesh {
+    let mut mesh = still_water(terrain);
+    river_ribbons(terrain, &mut mesh);
+    mesh
+}
+
+/// Rivières seules, pour un terrain qu'une vraie mer recouvre : une dalle plate au même niveau
+/// cacherait le creux de ses vagues.
+#[must_use]
+pub fn river_mesh(terrain: &Terrain) -> TerrainMesh {
+    let mut mesh = TerrainMesh::default();
+    river_ribbons(terrain, &mut mesh);
+    mesh
+}
+
+fn still_water(terrain: &Terrain) -> TerrainMesh {
     let h = &terrain.heights;
     let mut mesh = TerrainMesh::default();
     let cell = 64.0f32;
@@ -222,6 +237,11 @@ pub fn water_mesh(terrain: &Terrain) -> TerrainMesh {
             ]);
         }
     }
+    mesh
+}
+
+fn river_ribbons(terrain: &Terrain, mesh: &mut TerrainMesh) {
+    let wl = terrain.water_level;
     for river in terrain
         .splines
         .iter()
@@ -260,7 +280,6 @@ pub fn water_mesh(terrain: &Terrain) -> TerrainMesh {
             prev = Some(a);
         }
     }
-    mesh
 }
 
 #[cfg(test)]
@@ -313,5 +332,10 @@ mod tests {
         assert_eq!(water_mesh(&t).triangle_count(), 0);
         t.heights.set(10, 10, -3.0);
         assert_eq!(water_mesh(&t).triangle_count(), 2);
+        assert_eq!(
+            river_mesh(&t).triangle_count(),
+            0,
+            "la mer est dessinée à part"
+        );
     }
 }

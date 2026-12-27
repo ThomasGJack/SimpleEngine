@@ -2,6 +2,8 @@
 //! (coefficients et profondeurs de racines : FAO-56, tableaux 12 et 22 ; degrés-jours et
 //! rendements : fiches agronomiques courantes).
 
+use se_tree::{TREES as KINDS, TreeKind};
+
 /// Façon de vivre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Growth {
@@ -22,7 +24,7 @@ pub struct Species {
     pub label: &'static str,
     /// Façon de vivre.
     pub growth: Growth,
-    /// Modèle affiché.
+    /// Modèle affiché ; vide pour un arbre, que `se_tree` fait pousser.
     pub model: &'static str,
     /// Hauteur du modèle (m).
     pub model_height: f32,
@@ -66,13 +68,33 @@ pub struct Species {
     pub fire: f32,
 }
 
+/// Nom, taille, feuillage et couleur d'automne viennent de la liste commune des arbres
+/// ([`se_tree::TREES`]) ; `plant` dit comment il vit.
+const fn tree(rank: usize, height: f32, plant: Species) -> Species {
+    let kind: &TreeKind = &KINDS[rank];
+    Species {
+        name: kind.name,
+        label: kind.label,
+        growth: if kind.evergreen {
+            Growth::Evergreen
+        } else {
+            Growth::Deciduous
+        },
+        model: "",
+        model_height: height,
+        height,
+        autumn: kind.autumn[0],
+        ..plant
+    }
+}
+
 const TREE: Species = Species {
-    name: "oak",
-    label: "chêne",
+    name: "",
+    label: "",
     growth: Growth::Deciduous,
-    model: "@feuillu",
-    model_height: 8.0,
-    height: 24.0,
+    model: "",
+    model_height: 0.0,
+    height: 0.0,
     mature_years: 60.0,
     lifespan: 5.0,
     density: 0.02,
@@ -121,118 +143,126 @@ const CROP: Species = Species {
 };
 
 /// Toutes les espèces.
-pub const SPECIES: [Species; 16] = [
-    TREE,
-    Species {
-        name: "beech",
-        label: "hêtre",
-        height: 28.0,
-        mature_years: 70.0,
-        lifespan: 4.0,
-        leaf_at: 150.0,
-        flower_at: 190.0,
-        drought_days: 60.0,
-        shade: 0.04,
-        product: "",
-        autumn: [0.60, 0.22, 0.03],
-        fire: 0.1,
-        ..TREE
-    },
-    Species {
-        name: "birch",
-        label: "bouleau",
-        model: "@bouleau",
-        model_height: 8.0,
-        height: 18.0,
-        mature_years: 25.0,
-        lifespan: 3.2,
-        density: 0.04,
-        leaf_area: 3.5,
-        leaf_at: 75.0,
-        flower_at: 90.0,
-        frost: -45.0,
-        drought_days: 60.0,
-        shade: 0.3,
-        product: "",
-        autumn: [0.78, 0.50, 0.04],
-        fire: 0.05,
-        ..TREE
-    },
-    Species {
-        name: "maple",
-        label: "érable",
-        height: 22.0,
-        mature_years: 40.0,
-        leaf_at: 100.0,
-        shade: 0.08,
-        product: "",
-        autumn: [0.70, 0.09, 0.02],
-        ..TREE
-    },
-    Species {
-        name: "pine",
-        label: "pin",
-        growth: Growth::Evergreen,
-        model: "@sapin",
-        model_height: 7.9,
-        height: 25.0,
-        mature_years: 45.0,
-        lifespan: 4.5,
-        density: 0.03,
-        leaf_area: 4.0,
-        leaf_at: 0.0,
-        flower_at: 250.0,
-        frost: -48.0,
-        drought_days: 150.0,
-        shade: 0.25,
-        product: "",
-        autumn: [0.35, 0.18, 0.05],
-        fire: 0.45,
-        ..TREE
-    },
-    Species {
-        name: "spruce",
-        label: "épicéa",
-        growth: Growth::Evergreen,
-        model: "@sapin",
-        model_height: 7.9,
-        height: 30.0,
-        mature_years: 50.0,
-        lifespan: 4.0,
-        density: 0.035,
-        leaf_area: 6.5,
-        leaf_at: 0.0,
-        flower_at: 250.0,
-        frost: -50.0,
-        drought_days: 55.0,
-        shade: 0.08,
-        product: "",
-        autumn: [0.35, 0.18, 0.05],
-        fire: 0.05,
-        ..TREE
-    },
-    Species {
-        name: "apple",
-        label: "pommier",
-        model: "@pommier",
-        model_height: 4.2,
-        height: 4.5,
-        mature_years: 7.0,
-        lifespan: 6.0,
-        density: 0.06,
-        leaf_area: 3.0,
-        leaf_at: 130.0,
-        flower_at: 200.0,
-        ripe_at: 1650.0,
-        roots: 1.2,
-        drought_days: 45.0,
-        shade: 0.3,
-        harvest: 0.5,
-        product: "apple",
-        autumn: [0.60, 0.38, 0.05],
-        fire: 0.1,
-        ..TREE
-    },
+pub const SPECIES: [Species; 17] = [
+    tree(0, 24.0, TREE),
+    tree(
+        1,
+        28.0,
+        Species {
+            mature_years: 70.0,
+            lifespan: 4.0,
+            leaf_at: 150.0,
+            flower_at: 190.0,
+            drought_days: 60.0,
+            shade: 0.04,
+            product: "",
+            fire: 0.1,
+            ..TREE
+        },
+    ),
+    tree(
+        2,
+        18.0,
+        Species {
+            mature_years: 25.0,
+            lifespan: 3.2,
+            density: 0.04,
+            leaf_area: 3.5,
+            leaf_at: 75.0,
+            flower_at: 90.0,
+            frost: -45.0,
+            drought_days: 60.0,
+            shade: 0.3,
+            product: "",
+            fire: 0.05,
+            ..TREE
+        },
+    ),
+    tree(
+        3,
+        22.0,
+        Species {
+            mature_years: 40.0,
+            leaf_at: 100.0,
+            shade: 0.08,
+            product: "",
+            ..TREE
+        },
+    ),
+    tree(
+        4,
+        25.0,
+        Species {
+            mature_years: 45.0,
+            lifespan: 4.5,
+            density: 0.03,
+            leaf_area: 4.0,
+            leaf_at: 0.0,
+            flower_at: 250.0,
+            frost: -48.0,
+            drought_days: 150.0,
+            shade: 0.25,
+            product: "",
+            fire: 0.45,
+            ..TREE
+        },
+    ),
+    tree(
+        5,
+        30.0,
+        Species {
+            mature_years: 50.0,
+            lifespan: 4.0,
+            density: 0.035,
+            leaf_area: 6.5,
+            leaf_at: 0.0,
+            flower_at: 250.0,
+            frost: -50.0,
+            drought_days: 55.0,
+            shade: 0.08,
+            product: "",
+            fire: 0.05,
+            ..TREE
+        },
+    ),
+    tree(
+        6,
+        30.0,
+        Species {
+            mature_years: 60.0,
+            lifespan: 4.0,
+            density: 0.035,
+            leaf_area: 6.5,
+            leaf_at: 0.0,
+            flower_at: 250.0,
+            frost: -35.0,
+            drought_days: 70.0,
+            shade: 0.03,
+            product: "",
+            fire: 0.05,
+            ..TREE
+        },
+    ),
+    tree(
+        7,
+        4.5,
+        Species {
+            mature_years: 7.0,
+            lifespan: 6.0,
+            density: 0.06,
+            leaf_area: 3.0,
+            leaf_at: 130.0,
+            flower_at: 200.0,
+            ripe_at: 1650.0,
+            roots: 1.2,
+            drought_days: 45.0,
+            shade: 0.3,
+            harvest: 0.5,
+            product: "apple",
+            fire: 0.1,
+            ..TREE
+        },
+    ),
     Species {
         name: "bush",
         label: "buisson",
@@ -387,31 +417,28 @@ pub const SPECIES: [Species; 16] = [
         autumn: [0.50, 0.40, 0.16],
         fire: 0.7,
     },
-    Species {
-        name: "palm",
-        label: "palmier",
-        growth: Growth::Evergreen,
-        model: "@palmier",
-        model_height: 7.0,
-        height: 14.0,
-        mature_years: 20.0,
-        lifespan: 4.0,
-        density: 0.03,
-        leaf_area: 3.0,
-        base: 14.0,
-        leaf_at: 0.0,
-        flower_at: 900.0,
-        ripe_at: 3000.0,
-        frost: -4.0,
-        roots: 1.2,
-        drought_days: 110.0,
-        shade: 0.2,
-        harvest: 0.2,
-        product: "coconut",
-        autumn: [0.45, 0.32, 0.10],
-        fire: 0.5,
-        ..TREE
-    },
+    tree(
+        8,
+        14.0,
+        Species {
+            mature_years: 20.0,
+            lifespan: 4.0,
+            density: 0.03,
+            leaf_area: 3.0,
+            base: 14.0,
+            leaf_at: 0.0,
+            flower_at: 900.0,
+            ripe_at: 3000.0,
+            frost: -4.0,
+            roots: 1.2,
+            drought_days: 110.0,
+            shade: 0.2,
+            harvest: 0.2,
+            product: "coconut",
+            fire: 0.5,
+            ..TREE
+        },
+    ),
 ];
 
 /// Espèce nommée `name` ; l'erreur liste les noms.

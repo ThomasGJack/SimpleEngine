@@ -10,7 +10,7 @@
 //! squelette de l'entité (reciblé si le clip a été écrit pour un autre modèle) et relu à
 //! chaud quand le fichier change.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
@@ -26,13 +26,16 @@ use crate::retarget::{BoneMap, retarget_clip};
 use crate::skeleton::{AnimationClip, Skeleton, load_skeleton_glb};
 
 type GraphEntry = (Option<SystemTime>, Result<Arc<AnimGraphAsset>, AnimError>);
+type SkeletonCache = HashMap<String, Result<Arc<Skeleton>, AnimError>>;
 type ClipCache = HashMap<(String, String), Result<Arc<AnimationClip>, AnimError>>;
 
 /// Cache des données d'animation (chemins relatifs au dossier d'assets).
 #[derive(Resource, Default)]
 pub struct AnimAssets {
     root: PathBuf,
-    skeletons: RwLock<HashMap<String, Result<Arc<Skeleton>, AnimError>>>,
+    skeletons: Arc<RwLock<SkeletonCache>>,
+    /// Modèles déjà demandés à [`Self::read_ahead`].
+    ahead: RwLock<HashSet<String>>,
     clips: RwLock<ClipCache>,
     soles: RwLock<HashMap<String, Option<Sole>>>,
     graphs: RwLock<HashMap<String, GraphEntry>>,
@@ -41,6 +44,15 @@ pub struct AnimAssets {
 
 fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// Un animal intégré ou inventé n'a pas de fichier : ses os viennent de ses mesures.
+fn read_skeleton(root: &Path, model: &str) -> Result<Arc<Skeleton>, AnimError> {
+    match crate::beast::BeastShape::of(model) {
+        Some(shape) => Ok(crate::beast::BeastBones::new(shape).skeleton()),
+        None => load_skeleton_glb(&se_core::asset_path(root, model)),
+    }
+    .map(Arc::new)
 }
 
 impl AnimAssets {
@@ -89,11 +101,32 @@ impl AnimAssets {
         {
             return found;
         }
-        let loaded = load_skeleton_glb(&se_core::asset_path(&self.root, model)).map(Arc::new);
+        let loaded = read_skeleton(&self.root, model);
         if let Ok(mut map) = self.skeletons.write() {
             map.insert(model.to_owned(), loaded.clone());
         }
         loaded
+    }
+
+    /// Lit le squelette de `model` dans un fil à part, pour que [`Self::skeleton`] le trouve prêt.
+    /// Sans effet s'il est déjà lu ou demandé, et dans un navigateur, qui n'a pas de fils.
+    pub fn read_ahead(&self, model: &str) {
+        let known = |m: &SkeletonCache| m.contains_key(model);
+        let asked = self.ahead.read().is_ok_and(|a| a.contains(model));
+        if cfg!(target_arch = "wasm32") || asked || self.skeletons.read().is_ok_and(|m| known(&m)) {
+            return;
+        }
+        if let Ok(mut ahead) = self.ahead.write() {
+            ahead.insert(model.to_owned());
+        }
+        let (skeletons, root) = (self.skeletons.clone(), self.root.clone());
+        let model = model.to_owned();
+        std::thread::spawn(move || {
+            let loaded = read_skeleton(&root, &model);
+            if let Ok(mut map) = skeletons.write() {
+                map.entry(model).or_insert(loaded);
+            }
+        });
     }
 
     /// Semelle mesurée sur le modèle `model` (phase 190), lue une fois ; `None` sans pieds

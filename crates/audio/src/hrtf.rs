@@ -336,13 +336,18 @@ impl Filters {
             && !building.contains(&rate)
         {
             building.push(rate);
-            std::thread::spawn(move || {
+            let build = move || {
                 Self::get(rate);
                 BUILDING
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .retain(|r| *r != rate);
-            });
+            };
+            // Sans fil (navigateur) : le son attend ses filtres une fois.
+            if std::thread::Builder::new().spawn(build).is_err() {
+                drop(building);
+                build();
+            }
         }
         None
     }

@@ -5,8 +5,8 @@
 //! `character_save` écrit le `.secharacter` par `Command::WriteFile`.
 
 use se_character::{
-    CHARACTER_EXTENSION, COLOR_KEYS, Catalog, Character, CharacterPreviewer, Cloth, LipSync,
-    PROPORTION_RANGE, REQUIRED_SLOTS, SLOTS,
+    CHARACTER_EXTENSION, COLOR_KEYS, Catalog, Character, CharacterPortraitist, CharacterPreviewer,
+    Cloth, Figure, PORTRAIT_LIGHTS, PROPORTION_RANGE, PortraitAsk, REQUIRED_SLOTS, SLOTS,
 };
 use se_command::{Command, EntityId, entity_by_id};
 use serde_json::{Map, Value, json};
@@ -14,6 +14,21 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContent, ToolContext, ToolHints};
+
+const NO_GPU: &str =
+    "aperçu indisponible : ce moteur n'a pas de GPU (lancer le client ou l'éditeur avec --mcp)";
+
+/// Côté d'une image demandée, en pixels.
+fn side(args: &Map<String, Value>, name: &str, default: u32) -> Result<u32, String> {
+    match args.get(name) {
+        None => Ok(default),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| (64..=1024).contains(n))
+            .ok_or_else(|| format!("« {name} » doit être un entier entre 64 et 1024")),
+    }
+}
 
 fn id_schema() -> Value {
     json!({ "type": "integer", "minimum": 1, "description": "ID de l'entité personnage" })
@@ -108,6 +123,24 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             Read,
         ),
         def(
+            "character_portrait",
+            ToolHints::READ,
+            "Portrait d'un personnage (`id` d'une entité ou `path` d'un .secharacter), dessiné par le jeu et par l'image de référence qui suit la lumière sans raccourci. Renvoie les deux images côte à côte (jeu à gauche) et le tableau des écarts : front, joues, nez, lèvres, menton, oreilles, puis tout le visage. `light` : contre-jour (défaut), soleil, ombre, lampe. `turn` : angle de l'œil en degrés (défaut 25). `samples` : tirages par pixel de la référence (défaut 128 ; 0 : image du jeu seule). `width`/`height` : 64 à 1024 (défaut 480×600).",
+            object(
+                json!({
+                    "id": id_schema(),
+                    "path": { "type": "string" },
+                    "light": { "type": "string", "enum": PORTRAIT_LIGHTS },
+                    "turn": { "type": "number", "minimum": -180, "maximum": 180 },
+                    "samples": { "type": "integer", "minimum": 0, "maximum": 4096 },
+                    "width": { "type": "integer" },
+                    "height": { "type": "integer" }
+                }),
+                &[],
+            ),
+            Read,
+        ),
+        def(
             "cloth_attach",
             ToolHints::SET,
             "Simule en tissu un habit du modèle de catalogue, déjà porté (pour de vrais vêtements taillés sur le corps : `clothes_dress`) (NeDO sur GPU si des poids sont présents, sinon solveur classique ; purement visuel, calculé par chaque client). `garment` : emplacement porté (ex. \"cape\", \"bas\"). Options : `iterations` (5 par défaut), `solver` (auto, nedo, classique). Annulable.",
@@ -142,21 +175,6 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             ),
             Scenes,
         ),
-        def(
-            "lipsync_say",
-            ToolHints::CHANGE,
-            "Fait parler un personnage : `text` en français (visèmes par règles graphème → phonème, `speed` = débit) ou `sound` (chemin d'un .ogg/.wav : bouche pilotée par l'amplitude). Annulable.",
-            object(
-                json!({
-                    "id": id_schema(),
-                    "text": { "type": "string" },
-                    "sound": { "type": "string" },
-                    "speed": { "type": "number" }
-                }),
-                &["id"],
-            ),
-            Scenes,
-        ),
     ]
 }
 
@@ -165,12 +183,12 @@ fn invalid(e: impl std::fmt::Display) -> String {
 }
 
 impl ToolContext<'_> {
-    fn catalog(&self) -> Result<Catalog, String> {
+    pub(crate) fn catalog(&self) -> Result<Catalog, String> {
         crate::dispatch::bring(self.assets_root, "characters")?;
         Catalog::load(self.assets_root).map_err(invalid)
     }
 
-    fn entity_id(args: &Map<String, Value>) -> Result<EntityId, String> {
+    pub(crate) fn entity_id(args: &Map<String, Value>) -> Result<EntityId, String> {
         args.get("id")
             .and_then(Value::as_u64)
             .filter(|id| *id >= 1)
@@ -178,7 +196,7 @@ impl ToolContext<'_> {
             .ok_or_else(|| "argument « id » manquant (entier ≥ 1 attendu)".to_owned())
     }
 
-    fn component<T: se_ecs::component::Component + Clone>(
+    pub(crate) fn component<T: se_ecs::component::Component + Clone>(
         &mut self,
         id: EntityId,
         name: &str,
@@ -193,7 +211,14 @@ impl ToolContext<'_> {
         })
     }
 
-    fn set(&mut self, client: &str, tool: &str, id: EntityId, name: &str, value: Value) -> Out {
+    pub(crate) fn set(
+        &mut self,
+        client: &str,
+        tool: &str,
+        id: EntityId,
+        name: &str,
+        value: Value,
+    ) -> Out {
         let out = self.execute(
             client,
             tool,
@@ -331,36 +356,102 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
-    fn character_preview(&mut self, args: &Map<String, Value>) -> Out {
-        let character = match (args.get("path").and_then(Value::as_str), args.get("id")) {
+    /// Personnage d'un outil d'image : `path` d'un fichier, ou `id` d'une entité avec sa Figure.
+    fn sitter(&mut self, args: &Map<String, Value>) -> Result<(Character, Option<Figure>), String> {
+        match (args.get("path").and_then(Value::as_str), args.get("id")) {
             (Some(rel), _) => {
                 let path = safe_path(self.assets_root, rel, CHARACTER_EXTENSION)?;
-                Character::from_file(&path).map_err(invalid)?
+                Ok((Character::from_file(&path).map_err(invalid)?, None))
             }
-            (None, Some(_)) => self.component(Self::entity_id(args)?, "Character")?,
-            (None, None) => return Err("donner « id » (entité) ou « path » (.secharacter)".into()),
-        };
-        let dim = |name: &str, default: u32| -> Result<u32, String> {
-            match args.get(name) {
-                None => Ok(default),
-                Some(v) => v
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .filter(|n| (64..=1024).contains(n))
-                    .ok_or_else(|| format!("« {name} » doit être un entier entre 64 et 1024")),
+            (None, Some(_)) => {
+                let id = Self::entity_id(args)?;
+                let character = self.component(id, "Character")?;
+                Ok((character, self.component(id, "Figure").ok()))
             }
-        };
-        let (w, h) = (dim("width", 256)?, dim("height", 384)?);
+            (None, None) => Err("donner « id » (entité) ou « path » (.secharacter)".into()),
+        }
+    }
+
+    fn character_preview(&mut self, args: &Map<String, Value>) -> Out {
+        let (character, figure) = self.sitter(args)?;
+        let (w, h) = (side(args, "width", 256)?, side(args, "height", 384)?);
         let world = &mut self.engine.world;
         let Some(mut previewer) = world.remove_non_send::<CharacterPreviewer>() else {
-            return Err("aperçu indisponible : ce moteur n'a pas de GPU (lancer le client ou l'éditeur avec --mcp)".into());
+            return Err(NO_GPU.into());
         };
-        let png = (previewer.0)(&character, w, h);
+        let png = (previewer.0)(&character, figure.as_ref(), w, h);
         world.insert_non_send(previewer);
         let png = png?;
         let summary = format!("aperçu de « {} » ({w}×{h})", character.name);
         Ok((
             vec![ToolContent::Png(png), ToolContent::Text(summary.clone())],
+            summary,
+        ))
+    }
+
+    fn character_portrait(&mut self, args: &Map<String, Value>) -> Out {
+        let (character, figure) = self.sitter(args)?;
+        let light = args.get("light").and_then(Value::as_str);
+        let light = light.unwrap_or(PORTRAIT_LIGHTS[0]).to_owned();
+        if !PORTRAIT_LIGHTS.contains(&light.as_str()) {
+            return Err(format!(
+                "lumière « {light} » inconnue ; lumières : {}",
+                PORTRAIT_LIGHTS.join(", ")
+            ));
+        }
+        let turn = args.get("turn").and_then(Value::as_f64).unwrap_or(25.0);
+        let samples = args.get("samples").and_then(Value::as_u64).unwrap_or(128);
+        let ask = PortraitAsk {
+            light,
+            turn: turn.clamp(-180.0, 180.0) as f32,
+            size: (side(args, "width", 480)?, side(args, "height", 600)?),
+            samples: samples.min(4096) as u32,
+        };
+        let world = &mut self.engine.world;
+        let Some(mut maker) = world.remove_non_send::<CharacterPortraitist>() else {
+            return Err(NO_GPU.into());
+        };
+        let portrait = (maker.0)(&character, figure.as_ref(), &ask);
+        world.insert_non_send(maker);
+        let portrait = portrait?;
+        let percent = |gap: f32| f64::from((gap * 1000.0).round()) / 10.0;
+        let round = |c: [f32; 3]| c.map(|v| (f64::from(v) * 1e4).round() / 1e4);
+        let zones: Vec<Value> = (portrait.zones.iter())
+            .map(|z| {
+                json!({
+                    "zone": z.name,
+                    "jeu": round(z.realtime),
+                    "reference": round(z.reference),
+                    "ecart_pourcent": percent(z.gap),
+                })
+            })
+            .collect();
+        let summary = match portrait.gap {
+            Some(gap) => format!(
+                "portrait de « {} » ({}) : {} % d'écart moyen avec la référence sur le visage",
+                character.name,
+                ask.light,
+                percent(gap)
+            ),
+            None => format!(
+                "portrait de « {} » ({}) : {}",
+                character.name,
+                ask.light,
+                portrait.note.as_deref().unwrap_or("référence absente")
+            ),
+        };
+        let table = json!({
+            "lumiere": ask.light,
+            "ecart_visage_pourcent": portrait.gap.map(percent),
+            "zones": zones,
+            "note": portrait.note,
+        });
+        Ok((
+            vec![
+                ToolContent::Png(portrait.png),
+                json_text(&table),
+                ToolContent::Text(summary.clone()),
+            ],
             summary,
         ))
     }
@@ -417,40 +508,6 @@ impl ToolContext<'_> {
         self.set(client, "cloth_set_params", id, "Cloth", value)
     }
 
-    fn lipsync_say(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let id = Self::entity_id(args)?;
-        let _: Character = self.component(id, "Character")?;
-        let lip = match (
-            args.get("text").and_then(Value::as_str),
-            args.get("sound").and_then(Value::as_str),
-        ) {
-            (Some(text), _) => {
-                #[allow(clippy::cast_possible_truncation)]
-                let speed = args.get("speed").and_then(Value::as_f64).unwrap_or(1.0) as f32;
-                LipSync::from_text(text, speed)
-            }
-            (None, Some(rel)) => {
-                let path = safe_path(
-                    self.assets_root,
-                    rel,
-                    rel.rsplit('.').next().unwrap_or("ogg"),
-                )?;
-                let rate = 30.0;
-                let envelope = se_audio::sound_envelope(&path, rate).map_err(invalid)?;
-                LipSync::from_amplitude(&envelope, rate)
-            }
-            (None, None) => {
-                return Err("donner « text » (français) ou « sound » (.ogg/.wav)".into());
-            }
-        };
-        let value = serde_json::to_value(&lip).map_err(invalid)?;
-        let duration = lip.duration();
-        let (mut content, _) = self.set(client, "lipsync_say", id, "LipSync", value)?;
-        let summary = format!("le personnage {} parle pendant {duration:.2} s", id.0);
-        content.push(ToolContent::Text(summary.clone()));
-        Ok((content, summary))
-    }
-
     /// Outils de la phase 32 ; `None` si `tool` n'en fait pas partie.
     pub(crate) fn call_character(
         &mut self,
@@ -458,8 +515,7 @@ impl ToolContext<'_> {
         tool: &str,
         args: &Map<String, Value>,
     ) -> Option<Out> {
-        if !(tool.starts_with("character_") || tool.starts_with("cloth_") || tool == "lipsync_say")
-        {
+        if !(tool.starts_with("character_") || tool.starts_with("cloth_")) {
             return None;
         }
         // Hôte qui n'a pas appelé `se_character::install_character` : composants enregistrés
@@ -494,9 +550,9 @@ impl ToolContext<'_> {
             "character_randomize" => self.character_randomize(client, args),
             "character_save" => self.character_save(client, args),
             "character_preview" => self.character_preview(args),
+            "character_portrait" => self.character_portrait(args),
             "cloth_attach" => self.cloth_attach(client, args),
             "cloth_set_params" => self.cloth_set_params(client, args),
-            "lipsync_say" => self.lipsync_say(client, args),
             _ => return None,
         })
     }

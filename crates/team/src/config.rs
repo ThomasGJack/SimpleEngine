@@ -36,6 +36,10 @@ pub struct TeamConfig {
     pub port: u16,
     /// Port vu de l'extérieur, s'il est redirigé (0 : le même).
     pub public_port: u16,
+    /// Un serveur web de cette machine (Caddy, nginx) tient le port 443 et transmet les demandes :
+    /// l'adresse de chaque personne est alors celle qu'il donne (`X-Forwarded-For`), et le
+    /// certificat public est le sien.
+    pub behind_proxy: bool,
     /// Chiffrement.
     pub tls: TlsMode,
     /// Autorité de certification (ACME).
@@ -43,6 +47,15 @@ pub struct TeamConfig {
     /// Certificat racine de cette autorité (essais).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acme_root: Option<String>,
+    /// Ports UDP des serveurs de test, du premier au dernier ; `[0, 0]` : aucun.
+    pub trial_ports: (u16, u16),
+    /// Serveur de jeu à lancer, s'il n'est pas à côté du serveur d'équipe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_server: Option<std::path::PathBuf>,
+    /// Dossier du client navigateur des démos, s'il n'est pas dans `web/` à côté du serveur
+    /// d'équipe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_client: Option<std::path::PathBuf>,
 }
 
 impl Default for TeamConfig {
@@ -53,9 +66,13 @@ impl Default for TeamConfig {
             bind: IpAddr::from([0, 0, 0, 0]),
             port: DEFAULT_PORT,
             public_port: 0,
+            behind_proxy: false,
             tls: TlsMode::Auto,
             acme_directory: "https://acme-v02.api.letsencrypt.org/directory".to_owned(),
             acme_root: None,
+            trial_ports: (27100, 27109),
+            game_server: None,
+            web_client: None,
         }
     }
 }
@@ -143,7 +160,10 @@ impl TeamConfig {
             Ok(IpAddr::V6(v6)) => v6.segments()[0] & 0xe000 == 0x2000,
             Err(_) => self.address.contains('.') && !self.address.ends_with(".local"),
         };
-        self.tls == TlsMode::Auto && port == 443 && (public || self.acme_root.is_some())
+        self.tls == TlsMode::Auto
+            && !self.behind_proxy
+            && port == 443
+            && (public || self.acme_root.is_some())
     }
 }
 

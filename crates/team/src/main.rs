@@ -71,7 +71,7 @@ fn run() -> Result<(), TeamError> {
             println!(
                 "  {}/#invitation={code}&empreinte={}",
                 config.url(),
-                se_team::fingerprint(&root, &config.address)?
+                se_team::fingerprint(&root, &config)?
             );
             Ok(())
         }
@@ -99,6 +99,11 @@ fn run() -> Result<(), TeamError> {
                 b.accounts,
                 b.projects.len()
             );
+            Ok(())
+        }
+        // Lancé par systemd pour chaque serveur de test, sans accès aux données.
+        ["essai"] => {
+            se_team::serve_trial();
             Ok(())
         }
         ["version" | "--version"] => {

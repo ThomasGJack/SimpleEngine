@@ -367,19 +367,35 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
       const pos = (s) => s.entities.find((e) => e.net_id === pcId)?.position;
       const before = pos(first);
       const ownBefore = first.entities.find((e) => e.own).position;
-      // Flèche droite tenue jusqu'à ce que les deux joueurs aient bougé (au plus 8 s : le
-      // rendu 3D logiciel de Chromium sans GPU tourne à quelques images par seconde).
-      if (walk) await page.keyboard.down("ArrowRight");
-      let after, moved = 0, advanced = 0;
+      // Flèche droite tenue une seconde et demie, puis relâchée : sans carte graphique, la page
+      // ne donne son état que toutes les dix images, et un joueur qui court sans arrêt sort de la
+      // carte entre deux nouvelles. On recommence seulement si l'état suivant n'a pas bougé.
+      let after, moved = 0, advanced = 0, seen = -1;
       const start = Date.now();
       while (Date.now() - start < 8000 * patience) {
-        await sleep(300);
         after = await status(page);
-        moved = Math.hypot(pos(after)[0] - before[0], pos(after)[1] - before[1]);
+        if (pos(after)) moved = Math.hypot(pos(after)[0] - before[0], pos(after)[1] - before[1]);
         advanced = after.entities.find((e) => e.own).position[0] - ownBefore[0];
         if (moved >= 0.5 && (advanced >= 1 || !walk) && Date.now() - start >= 1500) break;
+        if (walk && advanced < 1 && after.frames !== seen) {
+          seen = after.frames;
+          // Une touche tenue se répète, comme sur un vrai clavier : le premier appui peut tomber
+          // pendant l'écran de chargement, qui le garde pour lui.
+          // Tenue au moins une image entière : sans carte graphique, une image peut durer plus que
+          // l'appui, et une touche enfoncée puis relâchée entre deux images ne compte pas.
+          await page.evaluate(() => {
+            window.seImages = 0;
+            const count = () => { if (++window.seImages < 2) requestAnimationFrame(count); };
+            requestAnimationFrame(count);
+          });
+          for (let i = 0; i < 5 || (i < 60 && await page.evaluate(() => window.seImages) < 2); i++) {
+            await page.keyboard.down("ArrowRight");
+            await sleep(300);
+          }
+          await page.keyboard.up("ArrowRight");
+        }
+        await sleep(300);
       }
-      await page.keyboard.up("ArrowRight");
       if (moved < 0.5) throw new Error(`${transport} : le joueur PC ne bouge pas dans le navigateur ` + JSON.stringify({...after, entities: undefined}));
       if (walk && advanced < 1) throw new Error(`${transport} : le joueur navigateur n'avance pas ` + JSON.stringify({...after, entities: undefined}));
       // Rendu : les vrais sprites / modèles, une fois les fichiers téléchargés.

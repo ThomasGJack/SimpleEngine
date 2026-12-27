@@ -23,6 +23,8 @@ pub use self::rigid_body_handle::RigidBodyHandle;
 pub(crate) use self::rigid_body_set::ModifiedRigidBodies;
 #[cfg(feature = "alloc")]
 pub(crate) use self::solver::StagedIslandSolver;
+#[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+pub(crate) use self::solver::GroupedSolver;
 pub use parry::mass_properties::MassProperties;
 
 #[cfg(feature = "alloc")]

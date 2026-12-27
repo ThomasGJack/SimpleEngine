@@ -761,9 +761,9 @@ impl ScriptHost {
 
     #[allow(clippy::unused_self)]
     fn apply_native(&self, on: bool) {
-        #[cfg(feature = "luau-native")]
+        #[cfg(all(feature = "luau-native", not(target_arch = "wasm32")))]
         self.lua.enable_jit(on);
-        #[cfg(not(feature = "luau-native"))]
+        #[cfg(not(all(feature = "luau-native", not(target_arch = "wasm32"))))]
         let _ = on;
     }
 
@@ -772,7 +772,7 @@ impl ScriptHost {
     #[must_use]
     pub fn native_enabled(&self) -> bool {
         self.native
-            && cfg!(feature = "luau-native")
+            && cfg!(all(feature = "luau-native", not(target_arch = "wasm32")))
             && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
     }
 

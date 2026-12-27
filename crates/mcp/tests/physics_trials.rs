@@ -82,6 +82,28 @@ fn the_ten_trials_are_readable_and_right() {
     assert_eq!(existing_ids(&mut ai.engine.world).len(), before);
 }
 
+/// Les deux solveurs de la scène se comparent en un seul appel, dans la même séance.
+#[test]
+fn both_solvers_are_compared_in_one_call() {
+    let mut ai = Ai::new();
+    let both = ai
+        .call("physics_trials", json!({"solver": "both", "rate": 20}))
+        .unwrap();
+    let solvers = both["solvers"].as_array().unwrap();
+    assert_eq!(solvers.len(), 2);
+    for (one, name) in solvers.iter().zip(["rapier", "simple"]) {
+        assert_eq!(one["solver"], json!(name));
+        assert_eq!(one["ok"], json!(true), "{name}\n{}", one["table"]);
+    }
+    let scene = json!({"scene": "heavy_load", "solver": "simple"});
+    let load = ai.call("physics_reference", scene).unwrap();
+    assert_eq!(load["solver"], json!("simple"), "{load}");
+    let error = ai
+        .call("physics_trials", json!({"solver": "havok"}))
+        .unwrap_err();
+    assert!(error.contains("rapier, simple, both"), "{error}");
+}
+
 #[test]
 fn one_trial_can_be_asked_and_a_mistake_is_explained() {
     let mut ai = Ai::new();

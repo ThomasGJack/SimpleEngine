@@ -126,6 +126,10 @@ fn depth_at(uv: vec2<f32>) -> f32 {
     return textureLoad(depth_tex, p, 0).r;
 }
 
+// Rugosité rangée par les liquides (`liquid.wgsl`) : au-dessus, le pixel n'est que de l'eau, qui a
+// déjà son reflet et à laquelle ces effets n'ajoutent rien.
+const WATER: f32 = 1.99;
+
 // Normale monde (xyz) et rugosité (w).
 fn normal_at(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(normal_tex, point_sampler, uv, 0.0);

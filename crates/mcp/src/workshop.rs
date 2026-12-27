@@ -358,7 +358,9 @@ impl ToolContext<'_> {
             "vehicle_convert" => self.vehicle_convert(client, args),
             "vehicle_leak" => self.vehicle_leak(client, args),
             "vehicle_sonar" => self.vehicle_sonar(args),
+            "vehicle_engine" => self.vehicle_engine(client, args),
             "vehicle_sound" => self.vehicle_sound(client, args),
+            "vehicle_compare" => self.vehicle_compare(args),
             "vehicle_tyres" => self.vehicle_tyres(client, args),
             "vehicle_trailers" => self.vehicle_trailers(client, args),
             "vehicle_arm" => self.vehicle_arm(client, args),
@@ -472,6 +474,9 @@ impl ToolContext<'_> {
                 let placed: Value = serde_json::from_str(text).unwrap_or_default();
                 value["id"] = placed["id"].clone();
                 value["position"] = placed["position"].clone();
+                if let Some(wear) = placed.get("wear") {
+                    value["wear"] = wear.clone();
+                }
             }
         } else {
             self.execute(

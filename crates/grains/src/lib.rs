@@ -16,7 +16,7 @@ pub mod laws;
 mod matter;
 pub mod soil;
 mod solid;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), target_os = "wasi"))]
 pub mod stream;
 pub mod trials;
 

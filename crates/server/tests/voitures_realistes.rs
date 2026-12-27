@@ -202,6 +202,76 @@ fn two_players_crash_the_same_way_on_both_screens() {
     assert!((damage(0) - damage(1)).abs() < 15.0);
 }
 
+/// Phase 207 : le conducteur prédit la chaleur et l'usure de ses pneus mesurés comme le serveur.
+#[test]
+fn a_driver_online_feels_the_same_measured_tyres() {
+    let (mut game, mcp, token, scratch) = game();
+    let mut options = ClientOptions::new(game.net.local_addr().unwrap(), "Alice");
+    options.lag = LagSettings {
+        latency: Duration::from_millis(50),
+        jitter: Duration::from_millis(5),
+        loss: 0.0,
+    };
+    let mut player = NetClient::connect(options).unwrap();
+    let mut wheels = VehicleClient::new();
+    let ground = SimpleGround::flat();
+    let (tx, rx) = mpsc::channel::<()>();
+    let ai = thread::spawn(move || {
+        let mut ai = Ai::new(mcp, token);
+        let start = Instant::now();
+        let passenger = loop {
+            let list = ai.call("list_players", json!({}));
+            if list["total"] == 1 {
+                break list["players"][0]["entity_id"].clone();
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "joueur absent");
+            thread::sleep(Duration::from_millis(100));
+        };
+        let car = ai.call("vehicle_spawn", json!({ "preset": "berline" }))["id"].clone();
+        ai.call("vehicle_tyre", json!({ "id": car, "measured": true }));
+        ai.call(
+            "vehicle_enter",
+            json!({ "id": car, "passenger": passenger }),
+        );
+        tx.send(()).unwrap();
+    });
+    let (mut last, mut ready) = (Instant::now(), None);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        game.poll();
+        let now = Instant::now();
+        let dt = now - last;
+        last = now;
+        if rx.try_recv().is_ok() {
+            ready = Some(now);
+        }
+        let since = ready.map_or(0.0, |r: Instant| (now - r).as_secs_f32());
+        // Une seconde pour monter, puis des virages à pleins gaz.
+        let input = match since {
+            s if s < 1.0 => MoveInput::default(),
+            s if s < 4.0 => drive_input(1, 0, 0),
+            s if s < 5.5 => drive_input(1, 1, 0),
+            _ => drive_input(1, -1, 0),
+        };
+        player.update(dt, input);
+        wheels.update(&player, &ground, dt.as_secs_f32());
+        if since > 7.0 {
+            break;
+        }
+        assert!(now < deadline, "test trop long");
+        thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
+    }
+    ai.join().unwrap();
+    let _ = std::fs::remove_dir_all(&scratch);
+    let car = wheels.predicted_state().unwrap();
+    let rubber = car.car.rubber;
+    println!("{:?} {} m/s {rubber:?}", wheels.stats(), car.ground_speed());
+    assert!(car.ground_speed() > 12.0, "la voiture a roulé");
+    assert!(rubber.core[0] > rubber.ambient + 0.2 && rubber.lost_mm(0)[1] > 0.0);
+    // La même gomme des deux côtés : quelques millimètres, comme avec les pneus d'origine.
+    assert!(wheels.stats().max_correction < 0.02, "{:?}", wheels.stats());
+}
+
 #[test]
 fn a_hundred_realistic_cars_fit_in_a_tick() {
     let (game, _, _, scratch) = game();

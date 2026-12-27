@@ -224,6 +224,10 @@ const pages = {
   projet: { show: projectPage },
   fichiers: { show: filesPage },
   historique: { show: historyPage },
+  travail: { show: workPage },
+  essais: { show: trialsPage },
+  vitrine: { show: showcasePage },
+  bugs: { show: bugsPage },
   comptes: { title: "Comptes", show: accountsPage, admin: true },
   roles: { title: "Rôles", show: rolesPage, admin: true },
   journal: { title: "Journal", show: journalPage, admin: true },
@@ -254,7 +258,7 @@ async function render() {
   const mine = ++drawing;
   const [name, ...rest] = location.hash.slice(1).split("/").map(decodeURIComponent);
   const id = pages[name] && (!pages[name].admin || me.admin) ? name : "projets";
-  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && ["projet", "fichiers", "historique"].includes(id)) ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
+  const link = (k) => h("a", { href: "#" + k, class: k === id || (k === "projets" && ["projet", "fichiers", "historique", "travail", "essais", "vitrine", "bugs"].includes(id)) ? "on" : "", "aria-current": k === id ? "page" : null }, pages[k].title);
   let content;
   try {
     me = await api("GET", "/me");
@@ -327,7 +331,8 @@ async function projectPage(id) {
   const edit = () => ask("Fiche du projet", [
     field("name", "Nom", { value: p.name, required: true, maxlength: 60 }),
     field("description", "Description", { long: true, value: p.description, maxlength: 300 }),
-  ], "Enregistrer", async (d) => { await api("PATCH", base, Object.fromEntries(d)); render(); });
+    field("hold_minutes", "Réservation oubliée", { type: "number", min: 5, max: 1440, required: true, value: p.hold_minutes }, "Minutes sans activité avant qu'elle se libère toute seule."),
+  ], "Enregistrer", async (d) => { await api("PATCH", base, { ...Object.fromEntries(d), hold_minutes: Number(d.get("hold_minutes")) }); render(); });
   const remove = () => ask("Supprimer ce projet ?", [
     h("p", {}, "Tous ses fichiers partagés et leur historique sont retirés du serveur. Les copies sur les PC de l'équipe restent. Une sauvegarde est faite juste avant ; elle est gardée 14 jours."),
     field("name", "Écrivez le nom du projet pour confirmer : " + p.name, { required: true }),
@@ -336,7 +341,7 @@ async function projectPage(id) {
     location.hash = "projets";
   }, true);
   return [
-    heading(p.name, manages && h("button", { onclick: edit }, "Modifier la fiche"), me.admin && h("button", { class: "danger", onclick: remove }, "Supprimer")),
+    heading(p.name, can("media") && h("a", { class: "button", href: "#vitrine/" + url(id) }, "Aperçus et démos"), (can("view") || can("report")) && h("a", { class: "button", href: "#bugs/" + url(id) }, "Bugs"), can("play") && h("a", { class: "button", href: "#essais/" + url(id) }, "Serveurs de test"), manages && h("button", { onclick: edit }, "Modifier la fiche"), me.admin && h("button", { class: "danger", onclick: remove }, "Supprimer")),
     h("p", { class: "muted" }, p.description),
     state && filesCard(p, state, can),
     h("section", { class: "card" },
@@ -463,8 +468,8 @@ async function serverPage() {
       h("section", { class: "card" }, h("h2", {}, "Connexion"),
         h("p", {}, h("span", { class: "muted" }, "Adresse"), h("br"), h("span", { class: "mono" }, s.address)),
         h("p", {}, h("span", { class: "muted" }, "Certificat"), h("br"),
-          s.public_certificate ? badge("Public, renouvelé tout seul", "ok") : badge("Propre à ce serveur", "warn")),
-        !s.public_certificate && h("p", { class: "muted small" }, s.can_have_public_certificate
+          s.behind_proxy ? badge("Celui du serveur web de cette machine", "ok") : s.public_certificate ? badge("Public, renouvelé tout seul", "ok") : badge("Propre à ce serveur", "warn")),
+        !s.public_certificate && !s.behind_proxy && h("p", { class: "muted small" }, s.can_have_public_certificate
           ? "Le certificat public est demandé automatiquement. En attendant, le navigateur affiche un avertissement ; l'éditeur, lui, vérifie l'empreinte."
           : "La connexion est chiffrée, mais le navigateur affiche un avertissement. Un certificat public demande une adresse visible d'Internet sur le port 443."),
         h("p", {}, h("span", { class: "muted" }, "Empreinte"), h("br"), h("span", { class: "mono" }, s.fingerprint.match(/.{4}/g).join(" ")))),

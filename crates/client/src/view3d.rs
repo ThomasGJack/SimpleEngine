@@ -48,6 +48,11 @@ pub struct SceneModels {
     pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Cordes, câbles et chaînes de l'image précédente (phase 205).
     ropes: crate::rope_view::RopeViews,
+    flocks: crate::flock_view::FlockViews,
+    /// Regards et paroles en cours (phase 200).
+    faces: crate::face_view::Faces,
+    /// Phase 209 : pièces de machine de l'image précédente.
+    machines: crate::machine_view::MachineViews,
     /// Œil (depuis l'origine de l'image) imposé par une capture, à la place de la caméra de la scène.
     watched_from: Option<Vec3>,
     /// Boîtes à relever dans la prochaine image isolée, par entité (phase 186, luxmètre).
@@ -59,7 +64,7 @@ pub struct SceneModels {
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
-    fields: HashMap<Entity, (String, FieldId)>,
+    fields: HashMap<Entity, (String, Vec<FieldId>)>,
     /// Phase 72 : modèles découpés pour Maille, par chemin.
     maille_meshes: HashMap<String, std::sync::Arc<se_render::MailleMesh>>,
     /// Phase 72 : lots Maille envoyés au moteur 3D : (modèle, seuil, logiciel) → (lot,
@@ -71,6 +76,8 @@ pub struct SceneModels {
     shaders: crate::effects3d::ShaderCache,
     /// Profils IES des lampes (phase 121), relus à chaud.
     lamps: crate::lamp_view::ProfileCache,
+    /// Cartes d'usure des objets (phase 206).
+    wear: crate::wear_view::WearAtlas,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
@@ -101,6 +108,8 @@ pub struct SceneModels {
     rain: crate::rain_view::RainView,
     /// Phase 162 : plantations affichées.
     plants: crate::plants_view::PlantsView,
+    /// Phase 178 : arbres qui bougent au vent.
+    trees: crate::tree_view::TreeView,
     /// Phase 144 : images des écrans posés dans la scène.
     pub(crate) panels: crate::world_panels::PanelImages,
     /// Noms des pièces de mécanique (phase 183).
@@ -218,6 +227,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    models.wear.update(world, three);
     sync_ground(world, models, gpu, three)?;
     let origin = models.origin;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
@@ -408,6 +418,34 @@ pub fn forest_maille_distance(field: &ScatterField) -> f32 {
     field.impostor_distance.unwrap_or(60.0)
 }
 
+/// Modèles d'un champ : un seul, ou les arbres différents d'une même famille (phase 178).
+fn field_models(path: &Path, variants: u32) -> Result<Vec<ModelData>, RenderError> {
+    let text = path.to_string_lossy();
+    match se_look::tree_shape(&text, || std::fs::read_to_string(path)) {
+        Some(shape) => {
+            let count = if variants == 0 {
+                se_look::TREE_VARIANTS
+            } else {
+                variants
+            };
+            se_look::tree_family(&shape?, count, false)
+        }
+        None => Ok(vec![load_model_data(path)?]),
+    }
+}
+
+/// Répartit des occurrences entre `count` modèles, sans motif visible.
+fn share_out(instances: Vec<ScatterInstance>, count: usize) -> Vec<Vec<ScatterInstance>> {
+    if count <= 1 {
+        return vec![instances];
+    }
+    let mut out = vec![Vec::with_capacity(instances.len() / count + 1); count];
+    for (i, instance) in instances.into_iter().enumerate() {
+        out[se_tree::pick(i as u64, count)].push(instance);
+    }
+    out
+}
+
 /// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
 /// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
 ///
@@ -437,7 +475,7 @@ pub fn sync_fields(
         .copied()
         .collect();
     for entity in gone {
-        if let Some((_, id)) = models.fields.remove(&entity) {
+        for id in models.fields.remove(&entity).map_or(Vec::new(), |f| f.1) {
             host.remove_field(id);
         }
     }
@@ -454,7 +492,7 @@ pub fn sync_fields(
         if models.fields.get(&entity).is_some_and(|(k, _)| *k == key) {
             continue;
         }
-        if let Some((_, old)) = models.fields.remove(&entity) {
+        for old in models.fields.remove(&entity).map_or(Vec::new(), |f| f.1) {
             host.remove_field(old);
         }
         field
@@ -465,7 +503,7 @@ pub fn sync_fields(
         } else {
             se_core::asset_path(&models.asset_root, &field.model)
         };
-        let model = load_model_data(&path).with_context(|| {
+        let family = field_models(&path, field.variants).with_context(|| {
             format!(
                 "ScatterField de l'entité {entity} : modèle « {} » (dossier d'assets : « {} »)",
                 field.model,
@@ -493,8 +531,26 @@ pub fn sync_fields(
             settings.impostor_distance = Some(cutoff);
             settings.near_cutoff = cutoff;
         }
-        let id = host.add_field(&model, instances, settings)?;
-        models.fields.insert(entity, (key, id));
+        if se_look::is_tree(&field.model)
+            && let Some(first) = family.first()
+        {
+            let top = (first.meshes.iter().flat_map(|m| &m.vertices))
+                .fold(0.0f32, |top, v| top.max(v.position[1]));
+            let (simple, picture, thinner) = se_look::tree_distances(top * field.scale[1]);
+            settings.lod1_distance = settings.lod1_distance.or(Some(simple));
+            if settings.impostor_distance.is_none() {
+                settings.impostor_distance = Some(picture);
+                settings.thin_distance = Some(thinner);
+            }
+        }
+        // Autant de champs que d'arbres différents, dans des cellules plus grandes : chacune garde
+        // assez d'occurrences pour remplir ses pages.
+        settings.cell_size *= (family.len() as f32).sqrt();
+        let mut ids = Vec::with_capacity(family.len());
+        for (model, instances) in family.iter().zip(share_out(instances, family.len())) {
+            ids.push(host.add_field(model, instances, settings)?);
+        }
+        models.fields.insert(entity, (key, ids));
     }
     Ok(models.fields.len())
 }
@@ -561,7 +617,9 @@ impl Delivery {
 
     pub(crate) fn send(mut self, gpu: &GpuContext, three: &mut Renderer3d) -> Vec<Sent> {
         if let Some((post, liquids)) = &self.shaders {
+            crate::warmup::page::batch(true);
             three.begin_pipelines(gpu, post, *liquids);
+            crate::warmup::page::batch(false);
         }
         let start = std::time::Instant::now();
         let mut sent = Vec::new();
@@ -632,11 +690,15 @@ impl SceneModels {
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
+            wear: crate::wear_view::WearAtlas::default(),
             rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ropes: crate::rope_view::RopeViews::default(),
+            flocks: crate::flock_view::FlockViews::default(),
+            faces: crate::face_view::Faces::default(),
+            machines: crate::machine_view::MachineViews::default(),
             watched_from: None,
             boxes: BTreeMap::new(),
             ground: crate::ground_view::GroundViews::default(),
@@ -667,6 +729,7 @@ impl SceneModels {
             living: se_look::LivingView::default(),
             rain: crate::rain_view::RainView::default(),
             plants: crate::plants_view::PlantsView::default(),
+            trees: crate::tree_view::TreeView::default(),
             panels: crate::world_panels::PanelImages::default(),
             part_labels: crate::part_labels::LabelImages::default(),
         }
@@ -706,6 +769,12 @@ impl SceneModels {
         }
         let root = &self.asset_root;
         self.arrivals.as_mut().is_some_and(|arrivals| {
+            // Un arbre entaillé va tomber : sa souche et son houppier poussent d'avance.
+            for name in crate::tree_view::next_pieces(path) {
+                if !self.by_path.contains_key(&name) {
+                    arrivals.expect(&name, || PathBuf::from(&name));
+                }
+            }
             arrivals.expect(path, || {
                 if path.starts_with('@') {
                     PathBuf::from(path)
@@ -730,6 +799,13 @@ impl SceneModels {
         }
     }
 
+    /// Lit un modèle sans attendre l'image suivante ; `true` s'il en reste à lire.
+    #[cfg(target_os = "wasi")]
+    pub(crate) fn read_next(&mut self, world: &mut World) -> bool {
+        self.look_ahead(world, true);
+        self.arrivals.as_ref().is_some_and(|a| a.can_read())
+    }
+
     /// Envoie au GPU des modèles préparés à côté du jeu, pendant `time` environ ; `hurry` : voir
     /// [`Self::look_ahead`].
     fn receive(
@@ -752,6 +828,7 @@ impl SceneModels {
                 // En échec, le chargement ordinaire réessaiera et dira pourquoi.
                 if let Ok(id) = three.load_prepared_model(gpu, &model, prep) {
                     self.dates.loaded(&arrival.name, &arrival.file);
+                    self.trees.loaded(&arrival.name, &arrival.file, id);
                     self.by_path.insert(arrival.name, id);
                 }
             }
@@ -794,6 +871,7 @@ impl SceneModels {
             }
             if let Some(id) = id {
                 self.dates.loaded(&name, &file);
+                self.trees.loaded(&name, &file, id);
                 self.by_path.insert(name, id);
             }
         }
@@ -885,6 +963,7 @@ impl SceneModels {
             .last()
             .copied();
         let liquids = se_render::LiquidKinds {
+            seas: world.query::<&se_ecs::Sea>().iter(world).next().is_some(),
             still: world.query::<&se_ecs::Water>().iter(world).next().is_some(),
             flowing: world
                 .query::<&se_ecs::LiquidFlow>()
@@ -968,6 +1047,7 @@ impl SceneModels {
             match model.ok().map(|m| upload(&m)) {
                 Some(Ok(id)) => {
                     self.dates.loaded(&path, full);
+                    self.trees.loaded(&path, full, id);
                     self.by_path.insert(path, id);
                     report.loaded += 1;
                 }
@@ -1159,6 +1239,7 @@ impl SceneModels {
                 drawn
             }
         };
+        self.trees.loaded(path, &full, id);
         self.by_path.insert(path.to_owned(), id);
         Ok(id)
     }
@@ -1190,6 +1271,8 @@ pub struct Scene3d {
     pub crowd_bounds: Option<(Vec3, Vec3)>,
     /// Personnages modulaires (phase 32) : instances à relier à leur palette d'os.
     pub characters: Vec<crate::character_view::CharacterSlot>,
+    /// Peau, yeux et cheveux de ces personnages (`Frame3d::living`, phase 193).
+    pub people: Vec<se_render::LivingLook>,
     /// Palette d'os partagée par les pièces d'un même personnage (`Frame3d::joint_palette`).
     pub joint_palette: Vec<glam::Mat4>,
     /// Chair des personnages (phase 181).
@@ -1264,7 +1347,7 @@ pub struct Scene3d {
 pub struct MovingSet(Vec<u64>);
 
 impl MovingSet {
-    fn insert(&mut self, entity: Entity) {
+    pub(crate) fn insert(&mut self, entity: Entity) {
         let index = entity.index_u32() as usize;
         if self.0.len() <= index / 64 {
             self.0.resize(index / 64 + 1, 0);
@@ -1312,6 +1395,16 @@ pub struct BillboardItem {
     pub tint: [f32; 4],
 }
 
+/// Le moteur sait-il dessiner ce nom réservé (`@cube`, véhicule de l'atelier, matière, tenue) ?
+#[must_use]
+pub fn is_builtin_look(name: &str) -> bool {
+    name.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX)
+        || name.starts_with(crate::patine_view::PREFIX)
+        || name.starts_with(crate::outfit_view::PREFIX)
+        || name == crate::view::BUILTIN_WHITE
+        || se_render::BUILTIN_MODELS.contains(&name)
+}
+
 /// Charge un modèle : intégré (`@sapin`, `@arbre`…), `.png` = sprite 2.5D (silhouette),
 /// sinon fichier `.glb`.
 ///
@@ -1334,6 +1427,10 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
     }
     if text.starts_with(crate::outfit_view::PREFIX) {
         return crate::outfit_view::load(&text);
+    }
+    if let Some(shape) = se_look::tree_shape(&text, || std::fs::read_to_string(path)) {
+        // Arbre de la phase 178 : il pousse ici, à partir de sa recette.
+        return se_look::tree_model(&shape?, se_tree::Detail::Near, &text);
     }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
@@ -1411,16 +1508,63 @@ impl Scene3d {
         self.morph_weights.clear();
         errors.extend(crate::character_view::resolve_characters(
             renderer,
-            &self.characters,
+            &mut self.characters,
             &mut self.instances,
             &mut self.joint_palette,
             &mut self.morph_weights,
+            self.instant,
         ));
         if errors.is_empty() {
             Ok(())
         } else {
             anyhow::bail!("Animator : {}", errors.join(" ; "))
         }
+    }
+
+    /// Phase 193 : donne aux personnages leurs mèches et leurs pupilles, après
+    /// [`Self::apply_animations`]. `wait` : attendre que les cheveux aient poussé (capture).
+    pub fn dress_people(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+        wait: bool,
+    ) {
+        if self.characters.is_empty() {
+            return;
+        }
+        let mut system = world
+            .remove_non_send::<crate::people_view::PeopleSystem>()
+            .unwrap_or_default();
+        let around = crate::people_view::Around {
+            eye: self.camera.as_ref().map(|c| c.position),
+            origin: self.origin,
+            instant: self.instant,
+            wind: self.wind.as_ref(),
+            wait,
+        };
+        system.dress(
+            (gpu, renderer),
+            &self.characters,
+            (&mut self.instances, &mut self.entities),
+            &mut self.joint_palette,
+            &around,
+        );
+        let physics = world.get_resource::<se_physics::Physics3d>();
+        let lit = crate::people_view::FaceLight {
+            sun: self.sky.map_or(self.light, |s| s.light()),
+            lamps: &self.point_lights,
+            origin: self.origin,
+            physics,
+        };
+        system.adapt(
+            &self.characters,
+            &self.instances,
+            &mut self.people,
+            (self.instant, around.eye),
+            &|at, ahead, entity| lit.luminance(at, ahead, entity),
+        );
+        world.insert_non_send(system);
     }
 
     /// Échantillonne le vent autour de `eye` : tout ce qui plie dans l'image lit cette grille.
@@ -1482,6 +1626,7 @@ impl Scene3d {
         crate::loose_view::draw(world, gpu, renderer, from, clock, look.capture, instances);
         let now = (self.instant, self.origin);
         crate::soil_bench_view::draw(world, gpu, renderer, now, look.capture, instances);
+        crate::rubble_view::draw(world, gpu, renderer, now, look.capture);
         self.entities
             .resize(self.instances.len(), Entity::PLACEHOLDER);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
@@ -1628,6 +1773,10 @@ impl Scene3d {
                 continue;
             };
             for part in &slot.parts {
+                // Les mèches suivent le vent d'elles-mêmes.
+                if part.slot == "cheveux" && slot.hairdo.is_some() {
+                    continue;
+                }
                 // Un « Cloth » posé à la main garde le dernier mot, même éteint.
                 let chosen = slot.cloth.as_ref().is_some_and(|c| c.garment == part.slot);
                 if let Some(soft) = part.soft.as_ref().filter(|_| !chosen)
@@ -1737,6 +1886,7 @@ impl Scene3d {
             material: None,
             morph_weights: None,
             flesh: None,
+            living: None,
         }));
         out.into()
     }
@@ -1875,6 +2025,7 @@ impl Scene3d {
                         joint_palette: &self.joint_palette,
                         flesh: self.flesh.cells(),
                         morph_weights: &self.morph_weights,
+                        living: &self.people,
                         sky: self.sky,
                         clouds: self.clouds.as_ref(),
                         wind_map: self.wind_map.as_ref(),
@@ -1927,7 +2078,10 @@ pub fn has_3d(world: &mut World) -> bool {
                 se_ecs::query::With<se_ecs::Planting>,
             )>,
             se_ecs::query::With<se_ecs::ParticleEmitter>,
-            se_ecs::query::With<se_ecs::SmokeFire>,
+            se_ecs::query::Or<(
+                se_ecs::query::With<se_ecs::SmokeFire>,
+                se_ecs::query::With<se_ecs::LooseDebris>,
+            )>,
             se_ecs::query::With<se_ecs::Decal3d>,
             se_ecs::query::Or<(
                 se_ecs::query::With<se_destruction::Breakable>,
@@ -2023,6 +2177,7 @@ where
         crowd_bounds: None,
         origin,
         characters: Vec::new(),
+        people: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
         part_labels: Vec::new(),
@@ -2136,6 +2291,7 @@ where
                 Option<&'static se_physics::Collider3d>,
             )>,
             Option<&'static se_ecs::CrowdLook>,
+            Option<&'static crate::wear_view::WornLook>,
         );
         let mut still = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
         let mut animated = world.query_filtered::<Row, se_ecs::query::With<Animator>>();
@@ -2159,6 +2315,7 @@ where
             animator,
             heat,
             look,
+            worn,
         ) in listed.chain(animated.iter(world))
         {
             if hidden == Some(entity) {
@@ -2197,20 +2354,28 @@ where
                     Some(id) => *id,
                     None => {
                         if models.arriving(&model.model) {
-                            continue;
+                            // Un arbre entaillé garde son ancienne forme le temps que la
+                            // nouvelle pousse.
+                            let Some(id) = models.trees.meanwhile(entity) else {
+                                continue;
+                            };
+                            id
+                        } else {
+                            let id = models.get_or_load(&model.model, load)?;
+                            ids.insert(model.model.as_str(), id);
+                            id
                         }
-                        let id = models.get_or_load(&model.model, load)?;
-                        ids.insert(model.model.as_str(), id);
-                        id
                     }
                 },
             };
             let heat = heat.and_then(|(heat, collider)| {
                 crate::effects3d::heat_look(&transform, collider, heat)
             });
-            let extra = if material.is_some() || animator.is_some() || heat.is_some() {
+            let worn = worn.map(|w| w.skin);
+            let some = material.is_some() || heat.is_some() || worn.is_some();
+            let extra = if some || animator.is_some() {
                 extras.push(ModelExtras {
-                    material: crate::effects3d::hot_material(material, heat),
+                    material: crate::effects3d::hot_material(material, heat, worn),
                     animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
                 });
                 (extras.len() - 1) as u32
@@ -2256,6 +2421,10 @@ where
             (r.0, place)
         })
         .collect();
+    // Phase 199 : les bêtes posent leurs pas d'après la place qu'elles ont à cette image.
+    let watcher =
+        (models.watched_from.map(|p| p.as_dvec3() + origin)).or_else(|| scene_eye(world, alpha));
+    se_anim::beast::step_beasts(world, &posed, watcher, scene.instant);
     let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
     for (_, row) in order {
         let (entity, id, transform, tint, extra) = rows[row as usize];
@@ -2297,6 +2466,7 @@ where
             material,
             morph_weights: None,
             flesh: None,
+            living: None,
         });
         scene.entities.push(entity);
         // Sans palette CPU, le GPU échantillonne l'`Animator`.
@@ -2314,6 +2484,7 @@ where
         // Un shader change l'image sans changer de composant.
         let reusable = !posed_alone && scene.shader_requests.iter().all(|r| r.0 >= still);
         models.kept.remember(still, moving, reusable);
+        models.trees.refresh();
     }
     scene.revision = models.kept.revision();
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
@@ -2341,6 +2512,10 @@ where
             ..ModelInstance::new(id, seen_matrix(extra.transform, origin))
         });
         scene.entities.push(Entity::PLACEHOLDER);
+    }
+    if let Some(eye) = models.eye.or_else(|| scene_eye(world, alpha)) {
+        let eye = (eye - origin).as_vec3();
+        models.trees.animate(&mut scene, &mut models.kept, eye);
     }
     // Phase 155 : une lampe éclaire selon sa tension.
     for (entity, part) in crate::electric_view::lamps(world) {
@@ -2384,6 +2559,7 @@ where
             let Some(catalog) = models.catalog_or_missing() else {
                 continue;
             };
+            let asset_root = models.asset_root.clone();
             let mut load_part = |path: &str| models.get_or_load(path, load);
             let character = match entity_ref.get::<se_ecs::Clothes>() {
                 Some(clothes) => std::borrow::Cow::Owned(undressed(character, clothes)),
@@ -2399,7 +2575,11 @@ where
                     })
                     .unwrap_or(glam::Mat4::IDENTITY)
                     * transform.matrix(),
-                entity_ref.get::<se_character::LipSync>(),
+                (
+                    entity_ref.get::<se_character::Figure>(),
+                    entity_ref.get::<se_character::LipSync>(),
+                ),
+                (&mut scene.people, &asset_root),
                 &mut load_part,
             )?;
             scene.moving.insert(entity);
@@ -2494,7 +2674,7 @@ where
             let ice = entity_ref
                 .get::<se_ecs::IceCover>()
                 .map_or(0.0, |i| i.thickness);
-            waters.push((water.clone(), transform.translation, ice));
+            waters.push((entity, water.clone(), transform.translation, ice));
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((entity, tank.clone(), transform.translation));
@@ -2568,6 +2748,27 @@ where
             scene.light = se_look::sun(light);
         }
     }
+    if !scene.characters.is_empty() {
+        let online = world.contains_resource::<crate::flag_view::DisplayClock>();
+        let targets = crate::face_view::looked_at(world, &scene.characters, origin, online);
+        let bodies: Vec<glam::Mat4> = (scene.characters.iter())
+            .map(|s| {
+                scene
+                    .instances
+                    .get(s.first)
+                    .map_or(glam::Mat4::IDENTITY, |i| i.transform)
+            })
+            .collect();
+        let moment = crate::face_view::Moment {
+            now: scene.instant,
+            ahead: alpha.clamp(0.0, 1.0) * step,
+            eye: (models.watched_from).or(scene.camera.map(|c| c.position)),
+            online,
+        };
+        models
+            .faces
+            .animate(world, (&mut scene.characters, &bodies), &targets, moment);
+    }
     // L'œil n'est connu qu'une fois la caméra trouvée, sauf si une capture impose le sien.
     let eye = (models.watched_from)
         .or(scene.camera.map(|c| c.position))
@@ -2597,11 +2798,73 @@ where
             .entities
             .resize(scene.instances.len(), Entity::PLACEHOLDER);
     }
+    if crate::flock_view::any(world) {
+        // Sorties le temps du dessin : charger une pose emprunte aussi les modèles.
+        let mut flocks = std::mem::take(&mut models.flocks);
+        let mut piece = |name: &str| models.get_or_load(name, load);
+        let drawn = flocks.draw(
+            world,
+            (eye, scene.origin),
+            scene.instant,
+            &mut piece,
+            &mut scene.instances,
+        );
+        models.flocks = flocks;
+        drawn?;
+        scene
+            .entities
+            .resize(scene.instances.len(), Entity::PLACEHOLDER);
+    }
+    if crate::machine_view::any(world) {
+        let mut views = std::mem::take(&mut models.machines);
+        let mut piece = |name: &str| models.get_or_load(name, load);
+        let pieces = crate::machine_view::Pieces {
+            cord: piece("@cordon")?,
+            link: piece("@maillon")?,
+            cube: piece("@cube")?,
+        };
+        let moving = views.draw(
+            world,
+            (eye, scene.origin),
+            alpha,
+            pieces,
+            &mut piece,
+            &mut scene.instances,
+            &mut scene.entities,
+        );
+        models.machines = views;
+        for entity in moving? {
+            scene.moving.insert(entity);
+        }
+    }
     crate::tyre_view::show(world, &mut scene, eye, alpha);
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
+    let clock = crate::liquid_view::ViewClock {
+        alpha,
+        seconds: scene.instant,
+        image: scene.time,
+    };
     (scene.water, scene.tanks) =
-        crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
+        crate::liquid_view::surfaces(world, waters, tanks, clock, flows, &mut scene.point_lights);
+    if scene.water.iter().any(|w| w.sea.is_some()) {
+        let mut spray = world
+            .remove_resource::<crate::spray_view::Spray>()
+            .unwrap_or_default();
+        let wind = scene.wind.as_ref();
+        // Un casque ou un écran partagé regarde de plusieurs côtés à la fois.
+        let alone = models.watched_from.is_none() && scene.views.is_empty();
+        let gaze = (scene.camera.filter(|_| alone))
+            .and_then(|c| crate::spray_view::Gaze::new(c.target - c.position, c.fov_y));
+        spray.show(
+            &scene.water,
+            (eye, origin, gaze),
+            |at| wind.map_or(Vec3::ZERO, |w| w.at(at)),
+            scene.instant,
+            &mut scene.particles,
+        );
+        world.insert_resource(spray);
+    }
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
@@ -3178,6 +3441,7 @@ impl WindowFrame {
             .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
+        next.dress_people(world, gpu, three, false);
         models.flesh.look_ahead(&next, world, three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         self.blend = crate::frame_blend::Blend3d::new(
@@ -3317,6 +3581,8 @@ pub fn extract_window(
     }
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.dress_people(world, gpu, three, false);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -3819,7 +4085,8 @@ fn offscreen_frame<T>(
     if strict {
         animated?;
     }
-    let three = renderer.renderer_3d()?;
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.dress_people(&mut engine.world, gpu, three, true);
     for (entity, found) in &mut models.boxes {
         let parts = se_ecs::descendants_of(&engine.world, *entity);
         let mine = |e: &Entity| e == entity || parts.contains(e);

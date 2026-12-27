@@ -99,6 +99,8 @@ Par défaut, la zone d'herbe est plate et pleine. Pour la poser sur une colline 
 
 L'image couvre toute la zone. Le rouge et le vert donnent la hauteur du sol, de `low` à `high` mètres, le bleu la quantité d'herbe. Le script `demos/circuit-cevenne/circuit/habiller.py` en fabrique une à partir d'un terrain. Le navigateur ne montre pas encore cette herbe.
 
+Pour des arbres tous différents, à la taille de leur espèce, dis « plante cent mille épicéas et bouleaux » (`trees_forest`) ; la page [Créer des arbres](Creer-des-arbres) montre comment les régler. Dans Semis, `trees` choisit ceux d'une forêt.
+
 Ces arbres sont un décor : ils ne poussent pas et n'arrêtent personne.
 Pour une nature qui pousse, sèche et se récolte, vois [Saisons et nature](Saisons-et-nature).
 
@@ -128,7 +130,8 @@ Dans un jeu de survie, le joueur pose ses propres murs. Les pièces s'alignent s
 |---|---|
 | Meubler | `furniture_place` |
 | Creuser, jardiner | `ground_dig`, `plant_seed`, `plant_harvest` |
-| Faire pousser et couper un arbre | `tree_spawn`, `tree_chop` |
+| Planter et couper un arbre chez un joueur | `tree_spawn`, `tree_chop` |
+| Un arbre qui s'entaille, tombe et repousse | `trees_grow`, `trees_strike` |
 | Donner une maison à un joueur | `property_create`, `property_set_owner`, `key_give` |
 
 Le serveur décide de tout : un joueur ne peut pas bâtir chez un autre. Les constructions sont enregistrées avec le monde.

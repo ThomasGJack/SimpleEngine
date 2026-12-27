@@ -16,6 +16,7 @@ use se_render::{
 #[must_use]
 pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
     MaterialOverride {
+        wear: None,
         shading: match m.shading {
             Shading::Standard => ShadingModel::Standard,
             Shading::Subsurface => ShadingModel::Subsurface,

@@ -649,7 +649,7 @@ fn run_node(
         ProcOp::Forest => {
             let p: ForestParams = params(
                 node,
-                "min, max, essence (broadleaf, conifer, mixed), density, clearings, clearing_radius, edge, shore, max_altitude",
+                "min, max, essence (broadleaf, conifer, mixed), trees (phrases), density, clearings, clearing_radius, edge, shore, max_altitude",
             )?;
             let flat = FlatGround::new(0.0);
             let (bounds, water, snow) = match &world.terrain {

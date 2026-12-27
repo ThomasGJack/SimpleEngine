@@ -1,5 +1,7 @@
 //! Enregistrement des passes : ombres, sondes, environnement, scène et transparence.
 
+use super::skin_pass::skin_of;
+use super::strands_pass::strands_of;
 use super::*;
 use crate::three::pipelines::RenderPipeline;
 
@@ -40,14 +42,14 @@ const GI_BOUNCES: u32 = 3;
 impl Renderer3d {
     /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
     /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
-    /// cartes d'ombre et les captures. `cut` : pipelines des ombres découpées ; sans eux, un
-    /// maillage découpé n'est pas dessiné (occulteurs).
+    /// cartes d'ombre et les captures. `shadows` : pipelines des ombres découpées et de celles
+    /// des visages à expressions ; sans eux, un maillage découpé n'est pas dessiné (occulteurs).
     pub(super) fn draw_models(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         groups: &[DrawGroup],
         [pipeline, skinned]: [&RenderPipeline; 2],
-        cut: Option<&[RenderPipeline; 2]>,
+        shadows: Option<(Option<&[RenderPipeline; 2]>, &[RenderPipeline; 2])>,
         materials: bool,
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -58,9 +60,11 @@ impl Renderer3d {
             for mesh in model.level(g.lod).iter().filter(|m| !m.see_through) {
                 // Une matière découpée n'a sa vraie forme que si sa texture est lue.
                 if mesh.cut && !materials {
-                    if let (Some([plain, skinned]), Some(material), Some(detail)) =
-                        (cut, model.materials.get(mesh.material), &mesh.detail)
-                    {
+                    if let (Some([plain, skinned]), Some(material), Some(detail)) = (
+                        shadows.and_then(|s| s.0),
+                        model.materials.get(mesh.material),
+                        &mesh.detail,
+                    ) {
                         pass.set_pipeline(if mesh.skin.is_some() { skinned } else { plain });
                         if let Some(skin) = &mesh.skin {
                             pass.set_vertex_buffer(2, skin.slice(..));
@@ -79,6 +83,10 @@ impl Renderer3d {
                         pass.set_vertex_buffer(2, skin.slice(..));
                     }
                     None => pass.set_pipeline(pipeline),
+                }
+                if let (Some(group), Some((_, morphs))) = (&mesh.morph, shadows) {
+                    pass.set_pipeline(&morphs[usize::from(mesh.skin.is_some())]);
+                    pass.set_bind_group(1, group, &[]);
                 }
                 if materials {
                     let Some(material) = model.materials.get(mesh.material) else {
@@ -208,6 +216,7 @@ impl Renderer3d {
             });
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
             let pipelines = [&self.shadow_pipeline, &self.skinned_shadow_pipeline];
+            let shadows = Some((self.cut_shadow.as_ref(), &self.morph_shadow_pipelines));
             let groups = culled.shadow(slot);
             if let (false, Some(rt)) = (all, animated) {
                 let unseen: Vec<DrawGroup> = groups
@@ -219,21 +228,9 @@ impl Renderer3d {
                     })
                     .cloned()
                     .collect();
-                self.draw_models(
-                    &mut pass,
-                    &unseen,
-                    pipelines,
-                    self.cut_shadow.as_ref(),
-                    false,
-                );
+                self.draw_models(&mut pass, &unseen, pipelines, shadows, false);
             } else {
-                self.draw_models(
-                    &mut pass,
-                    groups,
-                    pipelines,
-                    self.cut_shadow.as_ref(),
-                    false,
-                );
+                self.draw_models(&mut pass, groups, pipelines, shadows, false);
             }
             if is_sun
                 && crowd_shadows
@@ -244,6 +241,9 @@ impl Renderer3d {
             if is_sun && all {
                 self.maille
                     .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+                if let Some(rubble) = &self.rubble {
+                    rubble.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+                }
             }
         }
     }
@@ -291,7 +291,15 @@ impl Renderer3d {
         });
         pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
         let [pipeline, skinned] = &self.capture_pipelines;
-        let pipelines = [pipeline.get(), skinned.get()];
+        let plain = pipeline.get();
+        // Le programme des personnages est long à compiler : seulement s'il y en a un.
+        let folk = groups.iter().any(|g| {
+            let model = self.models.get(g.model.0 as usize);
+            !g.transparent
+                && !g.lamp
+                && model.is_some_and(|m| m.level(g.lod).iter().any(|m| m.skin.is_some()))
+        });
+        let pipelines = [plain, if folk { skinned.get() } else { plain }];
         self.draw_models(&mut pass, groups, pipelines, None, true);
     }
 
@@ -560,12 +568,18 @@ impl Renderer3d {
         (device, encoder): (&wgpu::Device, &mut wgpu::CommandEncoder),
         frame: &Frame3d<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        empty: bool,
+        (empty, strands, skin): (bool, bool, bool),
         (msaa, keep, depth_first): (u32, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
     ) {
-        let depth_first =
-            depth_first && !empty && self.depth_prepass(encoder, (groups, indirect), msaa);
+        let depth_first = depth_first
+            && !empty
+            && self.depth_prepass(encoder, (groups, indirect), (msaa, strands));
+        // Mèches rangées ici, éclairées après les autres objets.
+        let strands = strands && depth_first;
+        if strands {
+            self.store_strands(encoder, (groups, indirect));
+        }
         let Some(targets) = self.post.targets.as_ref() else {
             return;
         };
@@ -606,12 +620,26 @@ impl Renderer3d {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
         if !empty {
-            self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
+            self.draw_groups(
+                &mut pass,
+                (groups, indirect),
+                (false, strands, skin),
+                rt_group,
+                msaa,
+            );
+        }
+        if strands {
+            self.light_strands(&mut pass, rt_group);
         }
         if let Some(grains) = &self.grains {
             let material = |look: ModelId| self.models.get(look.0 as usize)?.materials.first();
             let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
             grains.draw(&mut pass, scene, material, msaa);
+        }
+        if let Some(rubble) = &self.rubble {
+            let material = |look: ModelId| self.models.get(look.0 as usize)?.materials.first();
+            let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
+            rubble.draw(&mut pass, scene, material, msaa);
         }
         if frame.sky.is_some() {
             let lights = (
@@ -665,7 +693,13 @@ impl Renderer3d {
             pass.set_bind_group(2, group, &[]);
             if transparent > 0 {
                 let groups = (culled.main.as_slice(), None);
-                self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+                self.draw_groups(
+                    &mut pass,
+                    groups,
+                    (true, false, false),
+                    rt_group.as_ref(),
+                    msaa,
+                );
             }
             if smoke {
                 pass.set_bind_group(2, group, &[]);
@@ -678,12 +712,12 @@ impl Renderer3d {
     /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où les
     /// précédents sont déjà dessinés, pour voir une cuve à travers une autre.
     pub(super) fn draw_liquids(
-        &self,
+        &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
         msaa: u32,
-        (late, has_glass): (bool, bool),
+        (late, has_glass, lasting): (bool, bool, bool),
     ) {
         let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
             return;
@@ -711,6 +745,7 @@ impl Renderer3d {
             if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
                 self.vitrail.composite(&mut pass, 1);
             }
+            self.timer.mark(encoder, "liquides (copie de l'image)");
             // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
             let Some(attachments) = self.scene_attachments(None, late || i < last) else {
                 return;
@@ -729,6 +764,7 @@ impl Renderer3d {
                     depth: &targets.depth,
                     attachments: &attachments,
                     msaa,
+                    before: self.post.last_image().filter(|_| lasting),
                 },
             );
         }
@@ -823,12 +859,12 @@ impl Renderer3d {
 
     /// Profondeur des objets opaques, avant la scène : celle-ci n'éclaire plus que les pixels
     /// visibles. Un maillage qui se déforme, se découpe ou laisse voir à travers attend la scène.
-    /// Renvoie `false` si rien n'est dessiné.
+    /// Avec `strands`, les mèches attendent `store_strands`. Renvoie `false` si rien n'est dessiné.
     pub(super) fn depth_prepass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        msaa: u32,
+        (msaa, strands): (u32, bool),
     ) -> bool {
         let hides = |g: &DrawGroup, mesh: &GpuMesh| {
             mesh.opaque
@@ -836,7 +872,7 @@ impl Renderer3d {
                 && mesh.skin.is_none()
                 && mesh.morph.is_none()
         };
-        let (Some(targets), Some([pipeline, cut])) = (
+        let (Some(targets), Some(pipelines)) = (
             self.post.targets.as_ref(),
             for_samples(&self.depth_pipelines, msaa),
         ) else {
@@ -857,11 +893,14 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(pipeline);
+        let [plain, ..] = pipelines;
+        pass.set_pipeline(plain);
         pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
-        let mut cutting = false;
+        // Pipeline en place : 0 plein, 1 découpé, 2 mèches et corps, 3 visage à expressions,
+        // 4 vêtement d'un personnage.
+        let mut current = 0;
         for (index, g) in groups.iter().enumerate() {
             // Un shader de matériau peut jeter des pixels.
             if g.transparent || !g.opaque || g.shader.is_some() {
@@ -872,24 +911,46 @@ impl Renderer3d {
             };
             let sorted = self.group_source(&mut pass, (index, g), indirect, &mut compacted);
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
+                if strands && strands_of(g, mesh) {
+                    continue;
+                }
                 let holes = mesh.cut
                     && !mesh.see_through
                     && !g.layers_and_style
                     && mesh.skin.is_none()
                     && mesh.morph.is_none();
-                let holed = mesh
+                // Peau, mèches et vêtements d'un personnage : mêmes sommets que dans la scène.
+                let solid = mesh.living || (mesh.opaque && mesh.opaque_texture);
+                let bones =
+                    (mesh.skin.as_ref()).filter(|_| model.living && solid && !g.layers_and_style);
+                let kind = match (bones, &mesh.detail, &mesh.morph) {
+                    _ if holes => 1,
+                    (Some(_), Some(_), None) => 2,
+                    (Some(_), Some(_), Some(_)) => 3,
+                    (Some(_), None, None) => 4,
+                    _ => 0,
+                };
+                let own = mesh
                     .detail
                     .as_ref()
-                    .filter(|_| holes)
+                    .filter(|_| kind > 0)
                     .zip(model.materials.get(mesh.material));
-                if holed.is_some() || hides(g, mesh) {
-                    if cutting != holed.is_some() {
-                        cutting = holed.is_some();
-                        pass.set_pipeline(if cutting { cut } else { pipeline });
+                if own.is_some() || kind == 4 || (kind == 0 && hides(g, mesh)) {
+                    if current != kind {
+                        current = kind;
+                        if let Some(pipeline) = pipelines.get(kind) {
+                            pass.set_pipeline(pipeline);
+                        }
                     }
-                    if let Some((detail, material)) = holed {
+                    if let Some((detail, material)) = own {
                         pass.set_bind_group(1, material, &[]);
                         pass.set_vertex_buffer(3, detail.slice(..));
+                    }
+                    if let Some(skin) = bones {
+                        pass.set_vertex_buffer(2, skin.slice(..));
+                    }
+                    if let Some(morph) = mesh.morph.as_ref().filter(|_| kind == 3) {
+                        pass.set_bind_group(2, morph, &[]);
                     }
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -902,13 +963,15 @@ impl Renderer3d {
 
     /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
     /// de contour des groupes opaques.
+    /// `strands` : les mèches sont déjà rangées par `store_strands`. `skin` : la peau proche est
+    /// laissée à `spread_skin`.
     /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
     /// les pipelines à ombres ray tracées (phase 24).
     pub(super) fn draw_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        transparent: bool,
+        (transparent, strands, skin): (bool, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
         msaa: u32,
     ) {
@@ -940,6 +1003,7 @@ impl Renderer3d {
                 samples: msaa,
                 layers_and_style: g.layers_and_style,
                 detail: false,
+                living: false,
                 relief: false,
             };
             let sets = |variant: PbrVariant| {
@@ -965,8 +1029,15 @@ impl Renderer3d {
                 detail: true,
                 ..variant
             });
+            let living = sets(PbrVariant {
+                detail: true,
+                living: true,
+                relief: false,
+                ..variant
+            });
             let hollowed = sets(PbrVariant {
                 detail: true,
+                living: false,
                 relief: true,
                 ..variant
             })
@@ -980,9 +1051,10 @@ impl Renderer3d {
                     .detail
                     .as_ref()
                     .filter(|_| detailed.is_some() && !g.veil);
+                let alive = living.filter(|_| mesh.living);
                 // Le verre ne se creuse pas : il n'a pas ces pipelines.
                 let relief = hollowed.filter(|_| mesh.relief && !transparent);
-                let Some((rt, set)) = detail.and(relief.or(detailed)).or(plain) else {
+                let Some((rt, set)) = detail.and(alive.or(relief).or(detailed)).or(plain) else {
                     continue;
                 };
                 if let Some(detail) = detail {
@@ -1009,7 +1081,9 @@ impl Renderer3d {
                 } else {
                     set.get(transparent, skinned, morph.is_some())
                 });
-                self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
+                if !(strands && strands_of(g, mesh) || skin && skin_of(g, mesh)) {
+                    self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
+                }
                 if g.outline && !transparent {
                     bind_scene(pass, None);
                     pass.set_pipeline(if skinned { outline_skinned } else { outline });

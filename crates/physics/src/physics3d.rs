@@ -211,6 +211,19 @@ impl Collider3d {
             .map_or(1.0, |s| (s / self.friction.max(1e-6)).min(1.0))
     }
 
+    /// Règle la densité pour que la forme pèse `mass` kg à l'échelle 1.
+    ///
+    /// # Errors
+    /// Forme sans volume (surface `mesh`) ou masse invalide.
+    pub fn weigh(&mut self, mass: f32) -> Result<(), String> {
+        let volume = single(self.shape.build(Vec3::ONE)?.mass_properties(1.0).mass());
+        if !(volume > 0.0 && mass.is_finite() && mass > 0.0) {
+            return Err(format!("forme sans volume, ou masse {mass} kg invalide"));
+        }
+        self.density = mass / volume;
+        Ok(())
+    }
+
     /// Masse et inertie d'un objet creux.
     fn hollow_mass(&self, shape: &rp::SharedShape) -> rp::MassProperties {
         let full = shape.mass_properties(self.density.into());
@@ -255,6 +268,8 @@ pub struct Physics3dConfig {
     pub sleep_angular_threshold: f32,
     /// Temps (s) passé sous les seuils avant de s'endormir.
     pub time_until_sleep: f32,
+    /// Solveur qui sépare les objets et tient les articulations (phase 174).
+    pub solver: SolverKind,
     /// Itérations du solveur par sous-pas (précision des piles contre coût).
     pub solver_iterations: usize,
     /// Fréquence minimale des sous-pas (Hz) : un tick de 50 ms à 60 Hz fait trois pas de
@@ -276,6 +291,25 @@ pub struct Physics3dConfig {
     pub full_detail_bodies: usize,
 }
 
+/// Solveur d'un monde 3D.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SolverKind {
+    /// Celui de Rapier : contacts recherchés à chaque sous-pas, une couleur à la fois.
+    #[default]
+    Rapier,
+    /// Celui de SimpleEngine (`se_solver`) : un groupe d'objets à la fois, articulations
+    /// et charges lourdes résolues d'un coup ; dans une foule, contacts recherchés une fois par tick.
+    Simple,
+}
+
+/// Recherches de contacts par seconde du solveur maison : une par tick de 50 ms.
+const DETECTION_RATE: f32 = 20.0;
+
+/// Corps éveillés jusqu'auxquels le solveur maison cherche les contacts à chaque pas, comme
+/// `rapier3d` : objets rapides, chocs et frottements y gagnent, et le temps ne manque pas.
+const CLOSE_LOOK_BODIES: usize = 1_000;
+
 /// Corps éveillés simulés en pleine finesse, par défaut.
 const FULL_DETAIL_BODIES: usize = 10_000;
 
@@ -286,12 +320,16 @@ pub struct PhysicsBudget {
     /// Corps en mouvement simulés en pleine finesse ; au-delà, la physique fait moins de
     /// sous-pas par tick. 0 : toujours la pleine finesse.
     pub full_detail_bodies: u32,
+    /// Solveur de ce monde (phase 174) ; sans ce champ, celui du projet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solver: Option<SolverKind>,
 }
 
 impl Default for PhysicsBudget {
     fn default() -> Self {
         Self {
             full_detail_bodies: FULL_DETAIL_BODIES as u32,
+            solver: None,
         }
     }
 }
@@ -322,6 +360,7 @@ impl Default for Physics3dConfig {
             sleep_angular_threshold: single(rp::RigidBodyActivation::default_angular_threshold()),
             // Une demi-seconde figeait un objet qui commence à glisser doucement.
             time_until_sleep: 1.0,
+            solver: SolverKind::default(),
             solver_iterations: 4,
             substep_rate: 60.0,
             // Choisis d'après le banc de référence (phase 150, `docs/decisions.md`).
@@ -816,6 +855,10 @@ pub struct Physics3d {
     family_changes: Vec<Entity>,
     material_changes: Vec<Entity>,
     fast: Vec<rp::RigidBodyHandle>,
+    /// Corps à réécrire, un bit chacun, à leur rang.
+    marks: Vec<u64>,
+    /// Ceux dont la surveillance change.
+    turns: Vec<bool>,
     handles: Vec<rp::RigidBodyHandle>,
     /// Corps qui ont reçu au dernier tick la pesanteur d'une zone.
     weighed: Vec<rp::RigidBodyHandle>,
@@ -842,7 +885,9 @@ pub struct Physics3d {
     /// Durée du tick en cours (s).
     tick_dt: f32,
     /// Objets attachés les uns aux autres.
-    families: Families,
+    pub(crate) families: Families,
+    /// Objets marqués [`crate::Climbable`] : grimpables partout, ou nulle part.
+    pub(crate) climbables: HashMap<Entity, bool>,
     /// Vrais matériaux des objets (phase 116).
     pairs: Pairs,
     /// Articulations (phase 116).
@@ -919,6 +964,8 @@ impl Default for Physics3d {
             family_changes: Default::default(),
             material_changes: Default::default(),
             fast: Default::default(),
+            turns: Default::default(),
+            marks: Default::default(),
             handles: Default::default(),
             weighed: Default::default(),
             unweighed: 0,
@@ -934,6 +981,7 @@ impl Default for Physics3d {
             glides: Vec::new(),
             tick_dt: Default::default(),
             families: Default::default(),
+            climbables: HashMap::new(),
             pairs: Default::default(),
             joints: Default::default(),
             lines: Default::default(),
@@ -1247,7 +1295,6 @@ impl Physics3d {
         self.prepare(world, &config);
         let active = self.handles.len();
         let count = self.rhythm(dt, active, &config);
-        self.stats.substeps = count;
         self.stats.glided = self.coast(count);
         if self.stats.glided {
             self.newborn = 0;
@@ -1349,6 +1396,37 @@ impl Physics3d {
         self.joints.states(&self.world, entity)
     }
 
+    /// Une machine (phase 209) mène la charnière ou la glissière `index` de `entity` à `speed`
+    /// (rad/s ou m/s), sans dépasser `most` (N·m ou N). `None` : l'articulation reprend son propre
+    /// moteur. Rend `false` si elle n'existe pas encore.
+    pub fn lead_joint(&mut self, entity: EntityId, index: usize, lead: Option<[f32; 2]>) -> bool {
+        self.joints.lead(&mut self.world, (entity, index), lead)
+    }
+
+    /// Place (rad ou m) d'une articulation menée, et effort moyen qu'elle a demandé au dernier tick
+    /// (N·m ou N), positif quand il pousse dans le sens des places croissantes.
+    #[must_use]
+    pub fn led_joint(&mut self, entity: EntityId, index: usize) -> Option<[f32; 2]> {
+        self.joints.felt(&self.world, entity, index)
+    }
+
+    /// Masse (kg) du corps de `entity`, et inertie (kg·m²) autour de l'axe `axis` passant par
+    /// `point` (monde).
+    #[must_use]
+    pub fn heft(&self, entity: Entity, point: glam::DVec3, axis: Vec3) -> Option<[f32; 2]> {
+        let body = self
+            .collider_of(entity)
+            .and_then(|c| self.world.colliders.get(c)?.parent())
+            .and_then(|b| self.world.bodies.get(b))?;
+        let mass = body.mass();
+        let own = body.mass_properties().local_mprops.principal_inertia();
+        let c = body.center_of_mass();
+        let off = glam::DVec3::new(c.x, c.y, c.z) - point;
+        let off = off.reject_from_normalized(axis.as_dvec3());
+        let spin = (own.x + own.y + own.z) / 3.0;
+        Some([mass as f32, (spin + mass * off.length_squared()) as f32])
+    }
+
     fn list_warnings(&mut self) {
         let mut list: Vec<&(SortKey, PhysicsError)> =
             self.skipped.values().chain(&self.joints.errors).collect();
@@ -1367,6 +1445,12 @@ impl Physics3d {
         self.kinematic_moves.clear();
         self.tick_dt = dt;
         self.drop_orphan_statics(world);
+        self.climbables.clear();
+        if world.component_id::<crate::Climbable>().is_some() {
+            let mut query = world.query::<(Entity, &crate::Climbable)>();
+            self.climbables
+                .extend(query.iter(world).map(|(e, c)| (e, c.everywhere)));
+        }
         let mut since = if config.incremental_sync {
             self.since
         } else {
@@ -1593,11 +1677,34 @@ impl Physics3d {
         }
     }
 
+    /// Range `handles` dans l'ordre de la mémoire, chaque corps une fois. Un corps disparu n'y
+    /// est plus.
+    fn line_up(&mut self) {
+        self.marks.clear();
+        for handle in &self.handles {
+            let rank = handle.into_raw_parts().0 as usize;
+            if self.marks.len() <= rank / 64 {
+                self.marks.resize(rank / 64 + 1, 0);
+            }
+            self.marks[rank / 64] |= 1 << (rank % 64);
+        }
+        self.handles.clear();
+        for (word, bits) in (0u32..).zip(&self.marks) {
+            let mut bits = *bits;
+            while bits != 0 {
+                let rank = word * 64 + bits.trailing_zeros();
+                bits &= bits - 1;
+                if let Some((_, handle)) = self.world.bodies.get_unknown_gen(rank) {
+                    self.handles.push(handle);
+                }
+            }
+        }
+    }
+
     /// `rapier3d` → ECS, corps éveillés avant ou après le pas. Renvoie leur nombre.
     fn write_back_all(&mut self, world: &mut World) -> usize {
         self.handles.extend(self.world.islands.active_bodies());
-        self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
-        self.handles.dedup();
+        self.line_up();
         let mut moved = std::mem::take(&mut self.moved);
         moved.clear();
         moved.resize(self.handles.len(), None);
@@ -1661,25 +1768,23 @@ impl Physics3d {
     /// corps ainsi surveillés s'ignorent, seuls les plus rapides doivent l'être.
     fn watch_fast_bodies(&mut self, h: f32) {
         self.fast.clear();
-        for handle in self.world.islands.active_bodies() {
-            let Some(body) = self.world.bodies.get(handle) else {
-                continue;
+        self.fast.extend(self.world.islands.active_bodies());
+        self.turns.clear();
+        self.turns.resize(self.fast.len(), false);
+        let (bodies, links) = (&self.world.bodies, &self.links);
+        se_core::par_fill(&self.fast, &mut self.turns, MOVED_CHUNK, |_, handle| {
+            let Some(body) = bodies.get(*handle).filter(|b| b.is_dynamic()) else {
+                return false;
             };
-            if !body.is_dynamic() {
-                continue;
-            }
             let speed = single(body.linvel().length());
             let fast = speed > FAST
-                && self
-                    .links
+                && links
                     .get(&Entity::from_bits(body.user_data as u64))
                     .is_some_and(|l| too_fast(speed, h, l.thickness));
-            if fast != body.is_ccd_enabled() {
-                self.fast.push(handle);
-            }
-        }
-        for handle in self.fast.drain(..) {
-            if let Some(body) = self.world.bodies.get_mut(handle) {
+            fast != body.is_ccd_enabled()
+        });
+        for (handle, turns) in self.fast.iter().zip(&self.turns) {
+            if *turns && let Some(body) = self.world.bodies.get_mut(*handle) {
                 body.enable_ccd(!body.is_ccd_enabled());
             }
         }
@@ -1705,12 +1810,32 @@ impl Physics3d {
         let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
         let count = kept.max(steps(needed));
         self.stats.reduced = count < full;
+        self.stats.substeps = count;
+        let firmness = config.contact_frequency * (count as f32 / full as f32).min(1.0);
+        let iterations = config.solver_iterations.max(1);
+        // Le solveur maison garde la même cadence de calcul avec moins de recherches de contacts.
+        // Il calcule sur plusieurs cœurs : le navigateur, qui n'a qu'un fil, garde Rapier.
+        let own = config.solver == SolverKind::Simple && cfg!(not(target_arch = "wasm32"));
+        let (count, iterations) = if own {
+            let searches = if busy <= CLOSE_LOOK_BODIES {
+                count
+            } else {
+                steps(DETECTION_RATE).max(steps(needed)).min(count)
+            };
+            (searches, (count * iterations).div_ceil(searches))
+        } else {
+            (count, iterations)
+        };
         let h = dt / count as f32;
         let p = &mut self.world.integration_parameters;
         p.dt = h.into();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            p.grouped_solver = own;
+        }
         // Des contacts trop fermes pour des sous-pas longs font trembler les piles : elles ne
         // s'endormiraient jamais et la scène resterait au-dessus de son budget.
-        let firmness = config.contact_frequency * (count as f32 / full as f32).min(1.0);
+        p.num_solver_iterations = iterations;
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
@@ -2358,6 +2483,7 @@ pub fn physics3d_step(world: &mut World) {
     );
     if let Some(budget) = physics.scene_budget(world) {
         config.full_detail_bodies = budget.full_detail_bodies as usize;
+        config.solver = budget.solver.unwrap_or(config.solver);
     }
     physics.step(world, dt, config);
     std::mem::swap(

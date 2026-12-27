@@ -219,6 +219,9 @@ fn fs_ssr(in: FsIn) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
     let nr = normal_at(in.uv);
+    if nr.w > WATER {
+        return vec4<f32>(0.0);
+    }
     return ssr(in.uv, depth, nr.xyz, nr.w);
 }
 
@@ -230,8 +233,11 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     if depth >= 1.0 {
         return base;
     }
-    let z = -view_z(in.uv, depth);
     let nr = normal_at(in.uv);
+    if nr.w > WATER {
+        return base;
+    }
+    let z = -view_z(in.uv, depth);
     let n_world = normalize(nr.xyz);
     let pixel = vec2<i32>(in.pos.xy);
     // Lumière indirecte et reflet compris dans l'image : seules parts que ces effets touchent.

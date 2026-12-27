@@ -1,0 +1,84 @@
+# Frottement de la peau des doigts et force des mains, relevés dans des mesures publiées.
+version = 1
+
+[sources]
+buchholz1988 = "Buchholz, Frederick, Armstrong (1988), pulpe des doigts, sèche et humide ; https://stacks.cdc.gov/view/cdc/185560"
+peau-verre = "Pulpe de l'index sur verre lisse et polypropylène, sec et mouillé, tableau 3 ; https://pmc.ncbi.nlm.nih.gov/articles/PMC3565724"
+mathiowetz1985 = "Mathiowetz et al. (1985), force de préhension de l'adulte ; https://www.umich.edu/~tja/strength"
+estimation = "Pas de mesure trouvée : valeur de la matière mesurée la plus proche"
+
+# Statique de la peau contre une famille de matières. `wet` : film d'eau.
+[[skin]]
+families = ["glass", "ceramic"]
+dry = 1.6
+wet = 0.50
+source = "peau-verre"
+
+[[skin]]
+families = ["plastic"]
+dry = 0.56
+wet = 0.28
+source = "buchholz1988, peau-verre"
+
+[[skin]]
+families = ["rubber"]
+dry = 0.56
+wet = 0.49
+source = "buchholz1988"
+
+[[skin]]
+families = ["metal"]
+dry = 0.33
+wet = 0.28
+source = "buchholz1988, estimation"
+
+[[skin]]
+families = ["paper"]
+dry = 0.27
+wet = 0.42
+source = "buchholz1988"
+
+[[skin]]
+families = ["leather", "textile", "tissue"]
+dry = 0.39
+wet = 0.66
+source = "buchholz1988"
+
+[[skin]]
+families = ["stone", "concrete", "soil"]
+dry = 0.66
+wet = 0.57
+source = "buchholz1988"
+
+[[skin]]
+families = ["wood"]
+dry = 0.49
+wet = 0.49
+source = "buchholz1988, estimation"
+
+[[skin]]
+families = ["ice"]
+dry = 0.28
+wet = 0.28
+source = "estimation"
+
+# Moyenne des sept matières de Buchholz, pour un objet sans matière.
+[default]
+dry = 0.49
+wet = 0.28
+source = "buchholz1988, peau-verre"
+
+# Force la plus grande (N), moyenne d'un homme et d'une femme de trente ans.
+[strength]
+power = 446.0
+pinch = 66.0
+three_fingers = 98.0
+# Entre deux doigts, sans le pouce : pas de mesure trouvée.
+between = 10.0
+source = "mathiowetz1985, estimation"
+
+# Réflexe de l'adulte : la force se règle en un dixième de seconde, avec une petite réserve
+# (Johansson et Westling, 1984, https://link.springer.com/article/10.1007/BF00237997).
+[reflex]
+delay = 0.1
+margin = 1.4

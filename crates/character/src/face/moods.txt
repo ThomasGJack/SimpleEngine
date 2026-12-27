@@ -1,0 +1,120 @@
+# Mots qui donnent le ton d'une réplique : « langue émotion : débuts de mots » (sans accents pour les
+# écritures latines) ; « _ » à la fin : le mot entier ; « + » : deux mots de suite. « non » : les
+# négations.
+fr joie : content heureu ravi_ ravie_ genial super_ joie joyeu merveil magnifi parfait bravo felicit merci formidabl adore excellent youpi hourra gagne j'aime_ plaisir rigol ahah haha chouette bienvenue enchante
+fr tristesse : trist malheur pleur chagrin perdu_ perdue_ mort_ morte_ seul_ seule_ helas manque_ adieu desespoir deuil regret desole pardon_ excuse sanglot
+fr peur : peur effray terrifi horreur danger attention_ fuyez fuis_ secours cache-toi menac trembl panique crains monstre aide-moi
+fr colere : colere furieu deteste hais_ enerv idiot imbecile menteur menteuse traitre assez_ dehors_ degage voleur insupportable honteux ose_ osez_ scandal jamais_+plus_ ca_+suffit_ tais-toi
+fr surprise : quoi_ incroyable impossible vraiment_ oh_ ah_ bon_+sang_ surpri etonn inattendu mince_ comment_+ca_
+fr degout : degout degueul beurk berk_ immonde repugn pourri infect puant pue_ ecoeur nausee
+fr gene : gene_ genee_ honte embarras euh_ confus maladroit rougi timide intimid
+fr fatigue : fatigu epuis sommeil dormir creve_ endormi bailler reposer
+fr non : pas_ jamais_ plus_ aucun aucune rien_ sans_
+en joie : happy glad great_ wonderful love_ awesome amazing thank perfect congrat bravo excellent delight joy fantastic enjoy fun_ hooray welcome haha
+en tristesse : sad_ sadly cry_ cried crying tears lost_ dead_ died alone_ sorry_ miss_ farewell grief regret unhappy heartbroken alas apolog
+en peur : afraid scared fear danger terrif horror help_ careful run_ hide_ monster panic threat beware
+en colere : angry furious hate_ stupid idiot liar traitor enough_ shut_+up_ get_+out_ thief how_+dare_ annoy outrage damn rage_
+en surprise : what_ incredible impossible really_ oh_ wow_ unbeliev surpris unexpected no_+way_ whoa
+en degout : disgust gross_ yuck ew_ eww filthy rotten nasty stink revolting vomit nausea
+en gene : embarrass asham awkward shy_ blush um_ uh_ clumsy
+en fatigue : tired exhausted sleepy sleep_ weary yawn rest_
+en non : not_ never_ no_ don't_ isn't_ without_ can't_ didn't_ doesn't_ wasn't_
+es joie : feliz content alegr genial gracias maravill perfecto encanta excelente estupend bravo bienvenid felicid
+es tristesse : trist llor perdido muert solo_ sola_ siento_ adios pena_ perdon lament
+es peur : miedo peligro terror horror socorro ayuda_ cuidado monstruo asust corre_
+es colere : enfad furios odio_ idiota mentiros traidor basta_ fuera_ ladron estupid callate
+es surprise : que_ increible imposible verdad_ sorpres vaya_ oh_
+es degout : asco_ asqueros repugn podrido puaj
+es gene : vergüenza verguenza avergonz timid ehm_
+es fatigue : cansad agotad sueno_ dormir
+es non : no_ nunca_ jamas_ sin_ ningun
+it joie : felic content grazie meravigli perfett adoro ottimo bravo brava benvenut evviva fantastic
+it tristesse : trist piang pers morto_ morta_ solo_ sola_ dispiace addio dolore scusa
+it peur : paura pericolo terror orror aiuto_ attenzion mostro scappa
+it colere : arrabbi furios odio_ idiota bugiard traditor basta_ fuori_ ladro stupid zitto
+it surprise : cosa_ incredibil impossibil davvero_ sorpres oh_
+it degout : schifo disgust marcio bleah
+it gene : vergogn imbarazz timid ehm_
+it fatigue : stanc esaust sonno_ dormire
+it non : non_ mai_ senza_ nessun
+pt joie : feliz content alegr obrigad maravilh perfeit adoro otimo parabens bem-vind excelente
+pt tristesse : trist chor perdi mort sozinh desculp adeus saudade lament
+pt peur : medo_ perigo terror horror socorro ajuda_ cuidado monstro corra_
+pt colere : raiva furios odeio odio_ idiota mentiros traidor basta_ fora_ ladrao estupid
+pt surprise : incrivel impossivel serio_ surpres nossa_ oh_
+pt degout : nojo_ nojent podre_ repugn eca_
+pt gene : vergonha envergonh timid
+pt fatigue : cansad exaust sono_ dormir
+pt non : nao_ nunca_ sem_ nenhum
+de joie : glucklich froh freu toll_ wunderbar danke perfekt liebe_ super_ herrlich willkommen ausgezeichnet bravo
+de tristesse : traurig wein verloren tot_ allein leid_ lebewohl entschuldig schade_ bedauer
+de peur : angst gefahr hilfe_ schreck vorsicht monster furcht lauf_
+de colere : wutend hasse idiot lugner verrater genug_ raus_ dieb dumm unverschamt schweig
+de surprise : was_ unglaublich unmoglich wirklich_ uberrasch oh_ wahnsinn
+de degout : ekel widerlich pfui igitt verfault
+de gene : peinlich scham verlegen schuchtern ahm_
+de fatigue : mude erschopft schlaf
+de non : nicht_ nie_ kein ohne_
+pl joie : szczesliw ciesz dziekuj wspanial swietn kocham super_ brawo witaj doskonal
+pl tristesse : smutn placz stracil umarl sam_ sama_ przepraszam zegnaj zal_ przykro
+pl peur : boje_ strach niebezpiecz pomoc ratun uwaga_ potwor uciekaj
+pl colere : zly_ wsciek nienawidz idiot klamc zdrajc dosc_ wynos zlodziej glupi
+pl surprise : co_ niesamowit niemozliw naprawde_ och_ zaskocz
+pl degout : obrzydliw fuj_ zgnil ohyd
+pl gene : wstyd zawstydz niesmial
+pl fatigue : zmecz wyczerp spac_ senn
+pl non : nie_ nigdy_ bez_
+ru joie : рад_ рада_ счаст спасибо отлично прекрасн люблю_ ура_ замечательн весел поздравля
+ru tristesse : груст печаль плач потерял умер один_ одна_ прости_ извини жаль_ прощай
+ru peur : боюсь страх опасн помогите ужас осторожно монстр беги
+ru colere : злой зл ненавижу идиот лжец предатель хватит_ убирайся вор_ дурак бесит
+ru surprise : что_ невероятн невозможн правда_ ого_ удивительн неужели
+ru degout : отвратительн фу_ мерзк гнил гадость
+ru gene : стыд неловк смущ стесня
+ru fatigue : устал спать_ сонн измучен
+ru non : не_ никогда_ без_
+ar joie : سعيد شكرا رائع أحب ممتاز فرح مرحبا مبروك
+ar tristesse : حزين أبكي مات وحيد آسف وداعا للأسف
+ar peur : خائف خطر النجدة احذر وحش رعب ساعد
+ar colere : غاضب أكره كاذب خائن كفى اخرج لص غبي
+ar surprise : ماذا مستحيل حقا مفاجأة لا_+يصدق
+ar degout : مقرف قذر عفن
+ar gene : خجل محرج
+ar fatigue : متعب نعسان مرهق
+ar non : ليس لا_ لم_ لن_
+he joie : שמח תודה נהדר אוהב מצוין נפלא ברוך מושלם
+he tristesse : עצוב בוכה מת_ לבד סליחה מצטער להתראות
+he peur : מפחד סכנה הצילו זהירות מפלצת אימה
+he colere : כועס שונא שקרן בוגד מספיק צא_ גנב טיפש
+he surprise : מה_ מדהים בלתי באמת וואו הפתעה
+he degout : מגעיל דוחה רקוב איכס
+he gene : נבוך בושה מתבייש
+he fatigue : עייף מותש לישון
+he non : לא_ אין_ בלי_
+hi joie : खुश धन्यवाद शानदार प्यार बहुत+अच्छा बढ़िया स्वागत बधाई
+hi tristesse : दुखी रो_ रोना खो_ मर_ अकेला माफ अलविदा अफसोस
+hi peur : डर खतरा बचाओ सावधान राक्षस भागो
+hi colere : गुस्सा नफरत झूठा गद्दार बस_ निकल चोर बेवकूफ
+hi surprise : क्या_ अविश्वसनीय असंभव सच_ अरे_ वाह
+hi degout : घिन गंदा सड़ा छी_
+hi gene : शर्म शर्मिंदा
+hi fatigue : थका थक_ नींद
+hi non : नहीं मत_ बिना
+ja joie : 嬉し うれし 楽し たのし 幸せ しあわせ ありがとう 最高 素晴らし 大好き おめでとう やった
+ja tristesse : 悲し かなし 寂し さびし 泣 死んだ 失 ごめん さようなら 残念 申し訳
+ja peur : 怖 こわ 恐 危な あぶな 助けて たすけて 逃げ 化け物
+ja colere : 怒 許さ ゆるさ 嫌い きらい 馬鹿 ばか うるさい 出て行け 裏切 嘘つき
+ja surprise : まさか 本当 ほんと 信じられな 驚 びっくり えっ なんだって
+ja degout : 気持ち悪 きもち悪 汚い 臭い くさい 腐
+ja gene : 恥ずかし はずかし 照れ
+ja fatigue : 疲れ つかれ 眠 ねむ だるい
+ja non : くない じゃない ではない
+zh joie : 高兴 开心 快乐 谢谢 太好了 喜欢 棒 完美 恭喜 欢迎 幸福
+zh tristesse : 难过 伤心 哭 死了 孤独 对不起 再见 遗憾 抱歉 失去
+zh peur : 害怕 可怕 危险 救命 小心 怪物 快跑 恐怖
+zh colere : 生气 愤怒 讨厌 恨 笨蛋 骗子 叛徒 够了 滚 小偷 混蛋
+zh surprise : 什么 不可能 真的 天啊 惊讶 不会吧 竟然
+zh degout : 恶心 脏 臭 腐烂
+zh gene : 害羞 尴尬 丢脸 不好意思
+zh fatigue : 累 困 疲惫 想睡
+zh non : 不

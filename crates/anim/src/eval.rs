@@ -1,5 +1,5 @@
 //! Pose finale d'une entité, dans cet ordre : animation de base (interaction, Allure, graphe
-//! ou `Animator`) → couche d'émote → IK des mains (interaction) → place assise → IK des pieds → ragdoll
+//! ou `Animator`) → couche d'émote → IK des mains (interaction) → place assise ou geste du corps → IK des pieds → ragdoll
 //! (remplace tout). Même calcul pour le pas fixe, le rendu, les tests et les outils MCP.
 
 use std::sync::Arc;
@@ -7,14 +7,18 @@ use std::sync::Arc;
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::world::{EntityRef, World};
-use se_ecs::{Animator, Model3d, SeatStyle, Sitting, Transform3d};
+use se_ecs::{
+    Animator, CreatureTrail, Gesture, Model3d, SeatStyle, ShownTick, Sitting, Transform3d,
+};
 
 use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::allure::Allure;
 use crate::assets::AnimAssets;
+use crate::beast::{BeastGait, Beasts};
 use crate::body::{BodyState, apply_body};
 use crate::emote::Emote;
 use crate::foot_ik::{self, FootIk};
+use crate::gesture::{GestureState, apply_gesture, off_its_feet};
 use crate::graph::AnimGraph;
 use crate::interaction::{self, Interaction};
 use crate::pose::{BoneMask, LocalPose, palette};
@@ -86,8 +90,11 @@ pub fn has_told_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<Ragdoll>()
         || entity.contains::<Interaction>()
         || entity.contains::<ActiveRagdoll>()
+        || entity.contains::<CreatureTrail>()
+        || entity.contains::<BeastGait>()
         || entity.contains::<BodyState>()
         || entity.contains::<Sitting>()
+        || entity.contains::<GestureState>()
         || entity
             .get::<Animator>()
             .is_some_and(|a| is_authored_clip(&a.clip))
@@ -117,9 +124,10 @@ pub fn advanced_anim_entities(
             With<FootIk>,
             With<Ragdoll>,
             With<Interaction>,
-            With<ActiveRagdoll>,
+            Or<(With<ActiveRagdoll>, With<CreatureTrail>, With<BeastGait>)>,
             With<BodyState>,
             With<Sitting>,
+            With<GestureState>,
         )>>()
         .iter(world)
         .collect();
@@ -246,6 +254,31 @@ pub(crate) fn base_pose(
     pose
 }
 
+/// Pose d'une créature portée par la physique (phase 177), à l'instant montré.
+fn creature_pose(
+    world: &World,
+    trail: &CreatureTrail,
+    skeleton: &Skeleton,
+    alpha: Option<f32>,
+) -> LocalPose {
+    let tick = world.get_resource::<ShownTick>().map_or_else(
+        || {
+            let last = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+            last as f64 - 1.0 + f64::from(alpha.unwrap_or(1.0))
+        },
+        |t| t.0,
+    );
+    let mut pose = LocalPose::rest(skeleton);
+    let bones = skeleton.skins.first().map(|s| s.joints.as_slice());
+    // Le premier os est le tronc : `Transform3d` le place.
+    for (bone, turn) in bones.into_iter().flatten().skip(1).zip(trail.at(tick)) {
+        if let Some(node) = pose.nodes.get_mut(*bone) {
+            node.rotation = turn;
+        }
+    }
+    pose
+}
+
 /// Pose finale de `entity`. `extra` : avance en secondes depuis le dernier tick ; `root` :
 /// place affichée du modèle (défaut : son `Transform3d`).
 #[must_use]
@@ -294,6 +327,25 @@ pub fn evaluate_entity(
             globals: bring(globals, rag.origin, origin),
         });
     }
+    if let Some(trail) = entity.get::<CreatureTrail>() {
+        let globals = creature_pose(world, trail, &skeleton, alpha).globals(&skeleton, root);
+        return Some(PoseResult {
+            skeleton,
+            origin,
+            root,
+            globals,
+        });
+    }
+    if entity.get::<BeastGait>().is_some_and(|g| g.enabled) {
+        // Trop loin pour qu'on voie ses pattes : son modèle glisse, sans pose.
+        let state = world.get_resource::<Beasts>()?.get(entity.id())?;
+        return Some(PoseResult {
+            skeleton,
+            origin,
+            root,
+            globals: state.pose(origin),
+        });
+    }
     // Un client avance la foulée à chaque image : elle est déjà à l'instant affiché.
     let part = alpha
         .filter(|_| {
@@ -318,6 +370,8 @@ pub fn evaluate_entity(
     let sitting = entity.get::<Sitting>();
     if let Some(sitting) = sitting {
         apply_sitting(sitting, &skeleton, &mut pose, (origin, root), extra);
+    } else if let Some(gesture) = entity.get::<GestureState>() {
+        apply_gesture(gesture, &skeleton, &mut pose, (origin, root), extra);
     }
     if let Some(body) = entity.get::<BodyState>() {
         apply_body(
@@ -331,7 +385,8 @@ pub fn evaluate_entity(
         );
     }
     // Un corps assis a déjà ses pieds au plancher, à l'abri du vent.
-    let afoot = sitting.is_none_or(|s| s.space.style == SeatStyle::Free);
+    let afoot = sitting.is_none_or(|s| s.space.style == SeatStyle::Free)
+        && !off_its_feet(entity.get::<Gesture>());
     let animated = afoot && !strides(&entity);
     if let Some(allure) = entity.get::<Allure>().filter(|_| animated) {
         let clips = |name: &str| assets.clip(&model.model, name).ok();

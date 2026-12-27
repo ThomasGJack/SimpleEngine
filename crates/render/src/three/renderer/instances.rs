@@ -127,6 +127,28 @@ impl Renderer3d {
         let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
         let mut lists: Vec<(Vec<u32>, ViewCounts)> =
             self.cull_grid.query_many(spheres, &queries, cull);
+        // Phase 199 : une nuée lointaine se voit par le nombre, chaque oiseau fût-il minuscule.
+        if cull && self.models.iter().any(|m| m.swarm) {
+            for ((list, counts), v) in lists.iter_mut().zip(views) {
+                if v.kind != ViewKind::Main {
+                    continue;
+                }
+                let before = list.len();
+                list.extend((0..order.len() as u32).filter(|&i| {
+                    let s = &spheres[i as usize];
+                    (self.models.get(order[i as usize].model.0 as usize)).is_some_and(|m| m.swarm)
+                        && s.radius >= 0.0
+                        && !v.size.keeps(s)
+                        && v.frustum.sphere(s.center, s.radius) != Side::Outside
+                }));
+                let added = (list.len() - before) as u32;
+                counts.kept += added;
+                counts.small -= added.min(counts.small);
+                if added > 0 {
+                    list.sort_unstable();
+                }
+            }
+        }
         if let Some(k) = views
             .iter()
             .position(|v| v.slot == COVER_SLOT && v.kind == ViewKind::Shadow)
@@ -172,8 +194,8 @@ impl Renderer3d {
             }
         }
         let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
-        let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
-        weights.extend_from_slice(frame.morph_weights);
+        // Place 0 : aucune forme active.
+        let mut weights: Vec<f32> = vec![0.0];
         let needed: Vec<u32> = par_chunks(&slot_of, |part, start| {
             (start as u32..)
                 .zip(part)
@@ -211,15 +233,21 @@ impl Renderer3d {
                         (lo, hi)
                     };
                     r.joints[2] = 1 + recent.place(material, extent, overrides);
+                } else if models
+                    .get(instance.model.0 as usize)
+                    .is_some_and(|m| m.living)
+                {
+                    let look = frame.living_look(instance).copied().unwrap_or_default();
+                    r.joints[2] = 1 + look.push(overrides);
                 }
             }
         });
-        // Entrée 0 : aucun matériau ; puis les blocs.
+        // Entrée 0 : aucun matériau ; puis les cartes d'usure (phase 206) ; puis les blocs.
         let mut materials = MaterialBlocks {
             chunk,
             first: Vec::with_capacity(blocks),
         };
-        let mut override_count = 1;
+        let mut override_count = 1 + self.wear.entries();
         for block in &overrides[..blocks] {
             materials.first.push(override_count - 1);
             override_count += block.len() as u32;
@@ -249,7 +277,7 @@ impl Renderer3d {
                     r,
                     instance,
                     frame,
-                    (&mut pose, &mut poses),
+                    (&mut pose, &mut poses, &mut weights),
                     ready.is_some(),
                 );
                 if ready.is_some() || (skin.known() && r.joints[3] != 0) {
@@ -285,7 +313,9 @@ impl Renderer3d {
                 r.joints[3] = self.flesh.mark(place);
             }
         }
+        let mut fresh_overrides = false;
         if override_count as usize > self.override_capacity {
+            fresh_overrides = true;
             self.override_capacity = (override_count as usize).next_power_of_two();
             self.overrides = override_buffer(&gpu.device, self.override_capacity);
             regroup = true;
@@ -305,6 +335,10 @@ impl Renderer3d {
             .write_buffer(&self.joints, 0, bytemuck::cast_slice(&pose_cols));
         gpu.queue
             .write_buffer(&self.overrides, 0, bytemuck::bytes_of(&OverrideGpu::none()));
+        if let Some((at, bytes)) = self.wear.upload(fresh_overrides) {
+            let first = std::mem::size_of::<OverrideGpu>() as u64;
+            gpu.queue.write_buffer(&self.overrides, first + at, bytes);
+        }
         for (block, &first) in overrides.iter().zip(&materials.first) {
             if !block.is_empty() {
                 let offset = u64::from(first + 1) * std::mem::size_of::<OverrideGpu>() as u64;
@@ -491,16 +525,31 @@ impl Renderer3d {
         r: &mut InstanceRaw,
         instance: &ModelInstance,
         frame: &Frame3d<'_>,
-        (pose, poses): (&mut Vec<Mat4>, &mut PoseCache),
+        (pose, poses, weights): (&mut Vec<Mat4>, &mut PoseCache, &mut Vec<f32>),
         skin_ready: bool,
     ) {
         let model = self.models.get(instance.model.0 as usize);
         let morph_count = model.map_or(0, |m| m.morph_names.len());
         if let Some([start, n]) = instance.morph_weights
             && n as usize == morph_count
-            && (start + n) as usize <= frame.morph_weights.len()
+            && let Some(all) = frame
+                .morph_weights
+                .get(start as usize..(start + n) as usize)
         {
-            r.joints[1] = MAX_MORPH_TARGETS as u32 + start;
+            // Seules les formes actives partent au GPU : un visage en a une cinquantaine, dont une
+            // dizaine bougent à la fois.
+            let place = weights.len();
+            weights.push(0.0);
+            for (k, w) in all.iter().enumerate().filter(|(_, w)| w.abs() > 1e-3) {
+                weights.extend([k as f32, *w]);
+            }
+            let active = (weights.len() - place - 1) / 2;
+            if active > 0 {
+                weights[place] = active as f32;
+                r.joints[1] = place as u32;
+            } else {
+                weights.truncate(place);
+            }
         }
         if let Some(skeleton) = model.and_then(|m| m.skeleton.as_ref()) {
             r.joints[0] = pose.len() as u32;

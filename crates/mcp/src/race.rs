@@ -789,7 +789,7 @@ impl ToolContext<'_> {
         let (path, text) = match found.as_slice() {
             [] => (
                 root.join("jeu.seproj"),
-                project::project_text(&brief.game.title, &assets),
+                se_starter::with_public_relay(&project::project_text(&brief.game.title, &assets)),
             ),
             [only] => {
                 let mut file = se_build::ProjectFile::load(only).map_err(|e| e.to_string())?;
@@ -799,13 +799,21 @@ impl ToolContext<'_> {
                         file.pipeline.keep.push(keep.to_owned());
                     }
                 }
+                let known = file.multiplayer.take();
                 file.multiplayer = Some(se_build::MultiplayerSettings {
                     names: true,
                     server: SERVER_FILE.to_owned(),
-                    address: file
-                        .multiplayer
-                        .map_or_else(|| "127.0.0.1:5000".to_owned(), |m| m.address),
+                    address: known
+                        .as_ref()
+                        .map_or_else(|| "127.0.0.1:5000".to_owned(), |m| m.address.clone()),
                     menu: true,
+                    friends: false,
+                    // Un jeu déjà en ligne garde son choix, y compris celui de ne pas en avoir.
+                    relay: known.as_ref().map_or_else(
+                        || Some(se_starter::PUBLIC_RELAY.to_owned()),
+                        |m| m.relay.clone(),
+                    ),
+                    page: known.and_then(|m| m.page),
                 });
                 (only.clone(), file.to_toml().map_err(|e| e.to_string())?)
             }

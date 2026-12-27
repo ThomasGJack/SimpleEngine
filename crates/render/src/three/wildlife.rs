@@ -5,9 +5,10 @@
 use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec3};
+use se_anim::beast::{BeastBones, BeastPart, BeastShape};
 
 use super::maille::{TreeSettings, tree_mesh};
-use super::{MaterialData, MeshData, ModelData, Vertex3d};
+use super::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 
 /// Nom, libellé et rangement des plantes et des animaux.
 pub const WILDLIFE: [(&str, &str, &str); 18] = [
@@ -45,14 +46,8 @@ pub(super) fn wildlife(name: &str) -> Option<ModelData> {
         "@fleur" => poppy(),
         "@herbe" => tall_grass(),
         "@feuilles_mortes" => dead_leaves(),
-        "@cerf" => beast(name, &DEER),
-        "@mouton" => beast(name, &SHEEP),
-        "@vache" => beast(name, &COW),
-        "@cheval" => beast(name, &HORSE),
-        "@lapin" => beast(name, &RABBIT),
-        "@loup" => beast(name, &WOLF),
         "@oie" => goose(),
-        _ => return None,
+        _ => return BeastShape::of(name).map(|shape| beast(name, shape)),
     })
 }
 
@@ -78,6 +73,7 @@ fn model(origin: &str, parts: Vec<(MeshData, &str, [f32; 3])>) -> ModelData {
         .collect();
     ModelData {
         notes: Vec::new(),
+        lods: Vec::new(),
         origin: origin.to_owned(),
         materials: parts
             .iter()
@@ -592,102 +588,6 @@ fn bush() -> ModelData {
     )
 }
 
-/// Mesures d'un animal à quatre pattes (m) ; il regarde vers −Z.
-struct Beast {
-    /// Hauteur au garrot.
-    shoulder: f32,
-    /// Longueur du corps.
-    length: f32,
-    /// Épaisseur du corps.
-    girth: f32,
-    /// Longueur du cou, et sa pente (0 à plat, 1 dressé).
-    neck: (f32, f32),
-    /// Longueur de la tête.
-    head: f32,
-    /// Longueur des oreilles.
-    ears: f32,
-    /// Longueur de la queue.
-    tail: f32,
-    /// Bois ou cornes (longueur).
-    horns: f32,
-    /// Couleurs : robe, dessous.
-    coat: [f32; 3],
-    belly: [f32; 3],
-}
-
-const DEER: Beast = Beast {
-    shoulder: 1.2,
-    length: 1.35,
-    girth: 0.42,
-    neck: (0.62, 0.8),
-    head: 0.36,
-    ears: 0.16,
-    tail: 0.12,
-    horns: 0.7,
-    coat: [0.30, 0.15, 0.065],
-    belly: [0.52, 0.40, 0.27],
-};
-const SHEEP: Beast = Beast {
-    shoulder: 0.72,
-    length: 1.0,
-    girth: 0.56,
-    neck: (0.25, 0.6),
-    head: 0.27,
-    ears: 0.11,
-    tail: 0.1,
-    horns: 0.0,
-    coat: [0.70, 0.66, 0.56],
-    belly: [0.10, 0.085, 0.07],
-};
-const COW: Beast = Beast {
-    shoulder: 1.42,
-    length: 2.0,
-    girth: 0.8,
-    neck: (0.6, 0.35),
-    head: 0.52,
-    ears: 0.18,
-    tail: 0.7,
-    horns: 0.16,
-    coat: [0.27, 0.11, 0.05],
-    belly: [0.74, 0.69, 0.60],
-};
-const HORSE: Beast = Beast {
-    shoulder: 1.55,
-    length: 1.75,
-    girth: 0.6,
-    neck: (0.85, 0.75),
-    head: 0.55,
-    ears: 0.13,
-    tail: 0.75,
-    horns: 0.0,
-    coat: [0.19, 0.075, 0.03],
-    belly: [0.05, 0.03, 0.02],
-};
-const RABBIT: Beast = Beast {
-    shoulder: 0.19,
-    length: 0.3,
-    girth: 0.15,
-    neck: (0.06, 0.7),
-    head: 0.1,
-    ears: 0.1,
-    tail: 0.04,
-    horns: 0.0,
-    coat: [0.32, 0.24, 0.16],
-    belly: [0.62, 0.57, 0.50],
-};
-const WOLF: Beast = Beast {
-    shoulder: 0.8,
-    length: 1.05,
-    girth: 0.32,
-    neck: (0.36, 0.5),
-    head: 0.3,
-    ears: 0.11,
-    tail: 0.42,
-    horns: 0.0,
-    coat: [0.24, 0.22, 0.20],
-    belly: [0.55, 0.51, 0.45],
-};
-
 /// Volume lisse le long d'un chemin du plan YZ : à chaque point, demi-largeur (X) et
 /// demi-hauteur (en travers du chemin).
 fn loft(m: &mut MeshData, path: &[(Vec3, f32, f32)], sides: u32) {
@@ -758,7 +658,17 @@ fn loft(m: &mut MeshData, path: &[(Vec3, f32, f32)], sides: u32) {
     }
 }
 
-fn beast(name: &str, b: &Beast) -> ModelData {
+/// Attache aux os les sommets ajoutés depuis le dernier appel.
+fn attach(mesh: &mut MeshData, bones: &BeastBones, part: BeastPart) {
+    for v in &mesh.vertices[mesh.skin.len()..] {
+        let (joints, weights) = bones.weights(part, Vec3::from(v.position));
+        mesh.skin.push(SkinVertex { joints, weights });
+    }
+}
+
+fn beast(name: &str, shape: BeastShape) -> ModelData {
+    let bones = BeastBones::new(shape);
+    let b = &shape;
     let (mut coat, mut belly, mut dark) = (mesh("robe"), mesh("dessous"), mesh("sabots"));
     let (half, r) = (b.length / 2.0, b.girth / 2.0);
     let back = b.shoulder - r;
@@ -791,11 +701,10 @@ fn beast(name: &str, b: &Beast) -> ModelData {
     })
     .collect();
     loft(&mut belly, &under, 14);
+    attach(&mut coat, &bones, BeastPart::Body);
+    attach(&mut belly, &bones, BeastPart::Body);
     // Cou et tête.
-    let slope = b.neck.1 * PI / 2.0;
-    let dir = Vec3::new(0.0, slope.sin(), -slope.cos());
-    let from = Vec3::new(0.0, back + r * 0.3, -half * 0.72);
-    let top = from + dir * b.neck.0;
+    let (from, dir, top) = b.neck_line();
     let throat = b.head * 0.24;
     loft(
         &mut coat,
@@ -811,6 +720,7 @@ fn beast(name: &str, b: &Beast) -> ModelData {
         ],
         12,
     );
+    attach(&mut coat, &bones, BeastPart::Neck);
     let snout = Vec3::new(0.0, -0.5, -1.0).normalize();
     let head = |t: f32| top + snout * b.head * t;
     loft(
@@ -833,7 +743,8 @@ fn beast(name: &str, b: &Beast) -> ModelData {
         ],
         10,
     );
-    for s in [-1.0f32, 1.0] {
+    attach(&mut coat, &bones, BeastPart::Head);
+    for (side, s) in [-1.0f32, 1.0].into_iter().enumerate() {
         let root = top + Vec3::new(s * b.head * 0.13, b.head * 0.15, b.head * 0.08);
         dark.add_blob(
             head(0.14) + Vec3::new(s * b.head * 0.185, b.head * 0.09, 0.0),
@@ -854,6 +765,7 @@ fn beast(name: &str, b: &Beast) -> ModelData {
             ],
             ear.cross(Vec3::Z).normalize_or(Vec3::X),
         );
+        attach(&mut coat, &bones, BeastPart::Ear(side));
         if b.horns > 0.0 {
             // Un merrain courbe, et des andouillers pour les longs bois.
             let up = |t: f32| {
@@ -882,8 +794,10 @@ fn beast(name: &str, b: &Beast) -> ModelData {
                 }
             }
         }
+        attach(&mut dark, &bones, BeastPart::Head);
+        attach(&mut belly, &bones, BeastPart::Head);
         // Pattes : épaule ou cuisse, genou ou jarret, canon, sabot.
-        for (z, hind) in [(-half * 0.62, 0.0f32), (half * 0.72, 1.0)] {
+        for (pair, (z, hind)) in b.pairs().enumerate() {
             let x = s * r * 0.5;
             let at = |y: f32, dz: f32| Vec3::new(x, y, z + dz * b.shoulder);
             let thin = r * 0.13;
@@ -915,6 +829,9 @@ fn beast(name: &str, b: &Beast) -> ModelData {
                 thin * 1.5,
                 8,
             );
+            let part = BeastPart::Leg(2 * pair + side);
+            attach(&mut coat, &bones, part);
+            attach(&mut dark, &bones, part);
         }
     }
     let rump = Vec3::new(0.0, back + r * 0.62, half * 0.96);
@@ -934,14 +851,17 @@ fn beast(name: &str, b: &Beast) -> ModelData {
         ],
         8,
     );
-    model(
+    attach(&mut coat, &bones, BeastPart::Tail);
+    let mut made = model(
         name,
         vec![
             (coat, "robe", b.coat),
             (belly, "ventre", b.belly),
             (dark, "corne", [0.03, 0.025, 0.02]),
         ],
-    )
+    );
+    made.skeleton = bones.skeleton();
+    made
 }
 
 fn goose() -> ModelData {

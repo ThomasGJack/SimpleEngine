@@ -1,0 +1,33 @@
+[Unit]
+Description=SimpleEngine : jeux publiés depuis l'éditeur (phase 214)
+After=network.target
+
+[Service]
+User=se-jeux
+Group=se-jeux
+EnvironmentFile=/etc/se-jeux.env
+ExecStart=/opt/se-jeux/se_publish --root /var/lib/se-jeux --bind 127.0.0.1:7960 --adresse ${ADRESSE}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+Nice=5
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/se-jeux
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=128
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

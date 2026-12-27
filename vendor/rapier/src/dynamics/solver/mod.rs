@@ -8,6 +8,10 @@ use solver_body::SolverVel;
 
 mod categorization;
 mod contact_constraint;
+#[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+mod grouped_solver;
+#[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+pub(crate) use grouped_solver::GroupedSolver;
 mod interaction_groups;
 mod joint_constraint;
 pub(crate) mod manifold_store;
