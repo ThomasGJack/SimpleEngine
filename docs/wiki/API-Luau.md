@@ -14,13 +14,13 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [clothes](#clothes) : Vêtements taillés sur un personnage (4)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
-- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (10)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
 - [creature](#creature) : Créatures qui marchent : ordres, bousculades, état (3)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (26)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (28)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [soil](#soil) : Sable, neige et boue : sols, dunes, traces, force du sol, essais (6)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
@@ -1039,6 +1039,17 @@ Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
 liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
 ```
 
+### liquid.sea
+
+`liquid.sea(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, depth: number?, wind: number?, toward: {number}?, fetch_km: number?, wind_hours: number?, swells: {{height: number, period: number, toward: {number}?}}?}): EntityId`
+
+Crée ou modifie une vraie mer, établie sous son vent (m/s) ; la hauteur des vagues ne se règle pas, le vent la donne.
+
+```lua
+local mer = liquid.sea({ wind = 9, toward = { 1, 0 } })
+liquid.sea({ id = mer, wind = 20 })
+```
+
 ### liquid.at
 
 `liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
@@ -1636,7 +1647,7 @@ log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "bo
 
 `vehicle.show_mechanics(vehicle: EntityId, settings: {view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?})`
 
-Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
+Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 16) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
@@ -1659,6 +1670,30 @@ for _, piece in etat.parts or {} do
         log.info(piece.name, piece.state)
     end
 end
+```
+
+### vehicle.set_engine
+
+`vehicle.set_engine(vehicle: EntityId, settings: {describe: string?, block: string?, change: any?, power_kw: number?, celsius: number?})`
+
+Pose un moteur complet dans une voiture, un camion ou une moto : pièce 3D, puissance, poids et bruit. describe : une phrase, ex. « un V8 6,2 L avec double sortie sport » ; block : un moteur tout prêt (v8-sport, six-a-plat, moto-v2, camion-six…) ; change : pièce par pièce (cylinders, bank_angle, firing_order, supercharger, wear, exhaust = { muffler_l, outlets… }), la puissance est recalculée ; power_kw l'impose ; celsius : température, il chauffe en tournant.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.set_engine(auto, { describe = "un V8 6,2 L avec double sortie sport" })
+vehicle.set_engine(auto, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })
+```
+
+### vehicle.engine
+
+`vehicle.engine(vehicle: EntityId): {engine: string, power_kw: number, power_ch: number, power_rpm: number, torque_nm: number, torque_rpm: number, engine_mass: number, firing_order: {number}?, bank_angle: number?, celsius: number, settings: any, sound: {{rpm: number, firing_hz: number, heard_hz: number, level_db: number}}, note: string?}`
+
+Moteur d'un véhicule : nom, puissance, couple, poids, ordre d'allumage, température, réglages et pièces de l'échappement. Mesure aussi son bruit, ce qui prend quelques dizaines de millisecondes : à appeler une fois, pas à chaque tick.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+local moteur = vehicle.engine(auto)
+log.info(moteur.engine, moteur.power_ch, "ch")
 ```
 
 ### vehicle.wheels

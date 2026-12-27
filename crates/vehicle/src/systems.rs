@@ -558,6 +558,7 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         });
     engine.add_fixed_systems(vehicle_step_system);
     engine.add_fixed_systems(crate::wake::wake_system);
+    engine.add_fixed_systems(crate::block::warm_engines);
     Ok(())
 }
 
@@ -587,6 +588,7 @@ pub const REPLICATED_COMPONENTS: &[&str] = &[
     "VehicleEquipment",
     "VehicleMechanics",
     "VehicleGears",
+    "EngineHeat",
     "RailTrack",
     "VehicleDamage",
     "VehicleDebris",

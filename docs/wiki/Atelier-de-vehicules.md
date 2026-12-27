@@ -39,7 +39,10 @@ Une couleur et des places se disent aussi : « une voiture rouge 7 places ». Po
 | `train`, `train-marchandises` | une locomotive et ses wagons, avec leur voie |
 | `pelleteuse`, `chargeuse`, `bulldozer` | engins de chantier |
 | `bateau`, `voilier` | vedette de 6 m ; voilier poussé par le vent |
+| `cargo`, `petrolier` | grands navires : longs à lancer, longs à arrêter |
+| `avion-ecole` | le plus facile pour débuter : il décolle, vire et se pose au clavier |
 | `avion`, `avion-de-ligne`, `planeur` | avion léger à hélice, biréacteur à train rentrant, voilier de 15 m |
+| `chasseur` | avion de combat à réaction |
 | `montgolfiere`, `parachute` | portés par l'air chaud, ou freinés par lui |
 | `helicoptere`, `drone` | rotor principal et anticouple, ou quatre rotors |
 | `sous-marin` | plonge avec ses ballasts, avec un sonar |
@@ -164,6 +167,7 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 | `vehicle_switch` | manœuvre un aiguillage |
 | `vehicle_cabin` | lit ou règle les places à bord : sièges, volant, toit, éjection |
 | `vehicle_bench` | banc d'essai, avec courbes |
+| `vehicle_compare` | avion ou bateau face aux essais réels : écarts et trajectoires superposées |
 | `vehicle_leak` | perce, bouche ou remplit une coque |
 | `vehicle_sonar` | écoute sous l'eau |
 | `vehicle_repair` | répare une pièce, la carrosserie ou tout le véhicule |

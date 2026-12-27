@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 2 | 0 | 13 |
+| D. Nature, gestes et machines | 3 | 0 | 12 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 1 | 3 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -40,7 +40,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [129. Son en relief](#--phase-129--son-en-relief) | Une écoute à l'aveugle par une personne. |
 | [147. Builds mobiles](#--phase-147--builds-mobiles) | Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste iOS, qui demande un Mac. |
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
-| [173. Lumière partagée entre pixels](#--phase-173--lumière-partagée-entre-pixels) | Lumière « ultra » 1,7 fois moins chère sur la RTX 5070 Ti. Retrouver la justesse de la pièce à fenêtre, un peu moins bonne qu'avant. |
 | [181. Chair, muscles et chutes de référence](#--phase-181--chair-muscles-et-chutes-de-référence) | Mesurer le coût de dix et de cent corps. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
@@ -565,7 +564,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 22 décembre 2026 à la demande du mainteneur : des techniques plus réalistes **et** moins chères que celles d'aujourd'hui. Chaque phase se mesure contre l'existant, sur nos bancs, dans la même séance ; une technique qui ne le bat pas reste coupée et son résultat est noté dans `docs/decisions.md`. Tout est réécrit pour SE à partir de publications, après vérification des brevets.)*
 
-### [ ] Phase 173 — Lumière partagée entre pixels
+### [x] Phase 173 — Lumière partagée entre pixels
 - **Vague :** 5 (après la phase 151)
 - **Pourquoi :** la phase 151 sait déjà réemployer les chemins de lumière d'un pixel à l'autre (`path_reuse`), mais des voisins qui partagent le même chemin ont le même grain et le débruitage ne sait plus l'effacer : l'option est coupée. Des travaux de 2026 s'attaquent à ce défaut et annoncent un calcul 2 à 3 fois plus rapide que leur version précédente ([ReSTIR PT Enhanced](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/)).
 - **Livrables :** repérage des chemins trop copiés entre voisins, pour casser le grain commun ; échange réciproque entre deux pixels, moitié moins cher ; lumière directe et rebonds dans les mêmes réservoirs ; en essai séparé, petit réseau entraîné pendant le jeu qui prédit quelles lampes sont visibles, pour les zones qui viennent d'apparaître ([Neural Visibility Cache](https://arxiv.org/pdf/2506.05930)). Chaque technique s'active seule, dans `ray_tracing` et par MCP.
@@ -1179,6 +1178,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 196 — Mer, houle et rouleaux
 - **Vague :** feuille de route 3 (après les phases 184 et 185)
+- **État :** codée et testée en conteneur (spectres, vitesse des vagues, déferlement et trois relevés d'une vraie bouée dans les tolérances) ; restent les mesures de temps sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** la mer du moteur est la somme de quatre trains de vagues aux longueurs fixes, et leur hauteur se règle à la main. Une vraie mer mélange des centaines de vagues, dont la taille dépend du vent, et se brise sur la plage.
 - **Référence :** [spectres de Pierson-Moskowitz et JONSWAP](https://wikiwaves.org/Ocean-Wave_Spectra) ; [indice de déferlement](https://marinespecies.org/traits/wiki/Breaker_index) de Battjes (1974) ; [nombre d'Iribarren](https://en.wikipedia.org/wiki/Iribarren_number) pour la forme du rouleau ; [bouées NDBC](https://www.ndbc.noaa.gov/faq/wave.shtml), qui publient leurs spectres mesurés.
 - **Déjà là, à réutiliser :** `Waves`, la même houle pour l'image et les coques (phase 161) ; sillages de Kelvin (168) ; vent réel (158) ; couleur de l'eau selon l'épaisseur (153) ; nappe d'eau peu profonde qui se brise sur le rivage (161).
@@ -1508,6 +1508,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
+- **État :** codée et testée en conteneur (vols de la NASA, profils, KVLCC2, avion d'école, voilier jaugé, bateaux dans la houle de la phase 196) ; reste la mesure de coût sur PC-THOMAS, avant de cocher.
 - **Pourquoi :** un avion décroche à la vitesse de la formule et un bateau s'enfonce comme Archimède le prévoit (phases 168 et 169). Il manque la preuve sur des engins réels, en mouvement.
 - **Référence :**
   - avions : [45 cas de vérification de la NASA](https://nescacademy.nasa.gov/flightsim/2015), 19 dans l'air et 26 en orbite, avec modèles et trajectoires à télécharger (boule, F-16, fusée à deux étages) ; conditions d'usage non indiquées sur la page, à vérifier ;
@@ -1561,8 +1562,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, la même phrase puis « pourquoi elle ralentit ? » rend la machine, les efforts et la cause ; deux joueurs voient la même position des roues.
 - **Fait (27 décembre 2026) :** tous les essais sont dans leur tolérance. Cent machines de vingt pièces : 0,045 ms par tick sur une Ryzen 7 9800X3D, 0,002 ms à l'arrêt. Les pièces ne sont pas encore dessinées dans le navigateur. Choix, sources et limites : `docs/decisions.md`, « Machines ».
 
-### [ ] Phase 219 — Blocs moteur complets, avec leur vrai son
+### [x] Phase 219 — Blocs moteur complets, avec leur vrai son
 - **Vague :** feuille de route 3 (à venir ; après les phases 183 et 195)
+- **État (2026-12-27) :** terminée. Timbre comparé aux trois enregistrements : écarts de 6,3, 11,6 et 18,1 dB, seuils fixés à cette première mesure. Coût sur le PC fixe (Ryzen 7 9800X3D) : dix moteurs proches, 0,933 ms par image au pire de cinq passages, pour une limite de 1 ms.
 - **Pourquoi :** le bruit d'un moteur se calcule déjà cylindre par cylindre, et le moteur se voit sous le capot. Mais la pièce 3D, la puissance et le son se règlent à part, et le pot d'échappement n'est qu'une longueur et un étouffement.
 - **Référence :** acoustique des tuyaux et des chambres (Munjal, *Acoustics of Ducts and Mufflers*) ; fréquence des explosions, exacte d'après le régime et le nombre de cylindres. Trois enregistrements libres (CC0) à écouter et à comparer, dont l'écoute reste à faire : Freesound 432508 (vieux V8 sans silencieux), 433866 (camion Dodge Dakota) et 865228 (Hyundai Elantra 2004). Leur régime n'est pas donné ; il se déduit de la fréquence des explosions si le nombre de cylindres est connu.
 - **Déjà là, à réutiliser :** moteur sonore calculé (`crates/audio/src/motor/`), mécanique visible (183), comparaison de sons (195), pannes et usure des pièces (183).

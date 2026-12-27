@@ -210,6 +210,12 @@ impl PartKind {
                         (0.02, 2.5),
                         "coefficient de traînée vu de côté et de dessus",
                     ),
+                    set(
+                        "tunnel",
+                        0.0,
+                        (0.0, 99.0),
+                        "avion entier mesuré en soufflerie : 16 = F-16 ; ses tables remplacent la traînée de la pièce et l'effet des ailes, qui ne servent plus qu'à l'image. 0 = calcul pièce par pièce",
+                    ),
                 ];
                 S
             }
@@ -231,7 +237,7 @@ impl PartKind {
                     set(
                         "redline_rpm",
                         6500.0,
-                        (300.0, 25_000.0),
+                        (60.0, 25_000.0),
                         "régime maximal (tr/min)",
                     ),
                     set(
@@ -338,6 +344,18 @@ impl PartKind {
                         "volets : part de la corde, sur la moitié proche du fuselage",
                     ),
                     set("stall", 15.0, (5.0, 40.0), "angle de décrochage (degrés)"),
+                    set(
+                        "travel",
+                        24.0,
+                        (0.0, 45.0),
+                        "braquage maximal de la part mobile (degrés) ; 35 pour le gouvernail d'un navire",
+                    ),
+                    set(
+                        "profile",
+                        0.0,
+                        (0.0, 9999.0),
+                        "profil mesuré en soufflerie : 2412 ou 12 (NACA 0012) ; 0 = quelconque, réglé par camber et stall",
+                    ),
                 ];
                 S
             }
@@ -379,6 +397,12 @@ impl PartKind {
             }
             Self::Hull => {
                 const S: &[Setting] = &[
+                    set(
+                        "tank",
+                        0.0,
+                        (0.0, 99.0),
+                        "carène mesurée en bassin : 2 = pétrolier KVLCC2 ; 0 = lois publiées, d'après la forme",
+                    ),
                     set(
                         "fullness",
                         0.6,
@@ -765,6 +789,13 @@ impl Part {
         self
     }
 
+    /// Coque sur mesure, voir [`Self::sections`].
+    #[must_use]
+    pub fn shaped(mut self, sections: &[[f32; 5]]) -> Self {
+        self.sections = sections.iter().copied().map(Section::from).collect();
+        self
+    }
+
     /// Orientation (degrés).
     #[must_use]
     pub fn turned(mut self, rotation: [f32; 3]) -> Self {
@@ -823,20 +854,20 @@ impl Part {
         if self.name.trim().is_empty() {
             return Err(format!("une pièce ({}) n'a pas de nom", self.kind.name()));
         }
-        if !self.size.iter().all(|v| (0.001..=200.0).contains(v)) {
+        if !self.size.iter().all(|v| (0.001..=500.0).contains(v)) {
             return Err(format!(
-                "{who} : dimensions {:?} hors limites (0,001 à 200 m chacune)",
+                "{who} : dimensions {:?} hors limites (0,001 à 500 m chacune)",
                 self.size
             ));
         }
-        if !self.position.iter().all(|v| v.abs() <= 200.0)
+        if !self.position.iter().all(|v| v.abs() <= 500.0)
             || !self.rotation.iter().all(|v| v.is_finite())
         {
             return Err(format!("{who} : position ou orientation hors limites"));
         }
-        if let Some(mass) = self.mass.filter(|m| !(0.0..=1.0e7).contains(m)) {
+        if let Some(mass) = self.mass.filter(|m| !(0.0..=5.0e8).contains(m)) {
             return Err(format!(
-                "{who} : masse {mass} kg hors limites (0 à 10 000 000)"
+                "{who} : masse {mass} kg hors limites (0 à 500 000 000)"
             ));
         }
         if let Some(solid) = self.solid.filter(|s| !(0.0..=1.0).contains(s)) {

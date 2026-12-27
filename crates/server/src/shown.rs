@@ -41,6 +41,8 @@ pub const SHOWN: &[&str] = &[
     "RenderStyle",
     "RopeLine",
     "ScatterField",
+    "Sea",
+    "SeaState",
     "SmokeFire",
     "SoilBench",
     "TyreEffects",
