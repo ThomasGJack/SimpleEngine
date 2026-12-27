@@ -1364,6 +1364,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Plantes vivantes : forêts, champs, arrosage, récolte, coupe",
     ),
     ("animals", "Troupeaux et animaux sauvages"),
+    ("face", "Visages : émotions, paroles et muscles"),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

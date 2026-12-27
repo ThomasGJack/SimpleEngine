@@ -132,6 +132,7 @@ impl Fixture {
         se_wind::install_wind(&mut engine);
         se_anim::register_anim_components(&mut engine.registry).unwrap();
         se_creature::register_creature_components(&mut engine.registry).unwrap();
+        se_character::register_character_components(&mut engine.registry).unwrap();
         se_nav::install_nav(&mut engine).unwrap();
         se_script_api::install(&mut engine).unwrap();
         let mut player = se_script_api::creator::PlayerData::default();
@@ -201,6 +202,8 @@ impl Fixture {
             &json!({
                 "Name": "Héros", "Transform3d": { "translation": [0, 0.4, 0] },
                 "Model3d": { "model": "models/personnage.glb" },
+                // Un visage, pour `face.*`.
+                "Character": { "parts": {} },
                 "RigidBody3d": {}, "Collider3d": { "shape": { "capsule": { "radius": 0.4, "half_height": 0.5 } } },
                 "Zone": { "radius": 3.0 }, "Data": { "vie": 100 },
                 "PrefabLink": { "path": "prefabs/heros.seprefab", "part": "héros" },

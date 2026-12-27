@@ -556,10 +556,13 @@ fn walk(
     caught
 }
 
+/// Place et vitesse au sol d'un animal.
+type Moving = (Vec2, Vec2);
+
 fn step_one(
     (world, physics, pack): (&World, Option<&Physics3d>, &Pack),
     (k, beast): (usize, &mut Beast),
-    (others, middle, chase): (&[(Vec2, Vec2)], Vec2, Option<(Vec2, Vec2)>),
+    (others, middle, chase): (&[Moving], Vec2, Option<Moving>),
     (tick, dt): (u64, f32),
 ) {
     let kind = pack.kind;
