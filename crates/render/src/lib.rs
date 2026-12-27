@@ -49,7 +49,9 @@ mod window;
 pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
-pub use compare::{CompareSettings, Comparison, DiffRegion, HdrImage, compare_images};
+pub use compare::{
+    CompareSettings, CompareTarget, Comparison, DiffRegion, HdrImage, compare_images,
+};
 pub use error::RenderError;
 pub use eye::EyeImage;
 pub use filter::TextureFilter;
@@ -90,7 +92,7 @@ pub use three::{
     AlphaMode, AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing,
     AverageMaterial, BUILTIN_MODELS, Bloom, CABLE_LAY, Camera3d, ColorGrading, ContactShadows,
     DecalInstance, DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES,
-    EffectsRenderer, EmitterKind, Exposure, FLOCK_POSES, FURNITURE, FieldId, FieldLook, FieldModel,
+    EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel,
     FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, Folds,
     FoliageParams, Frame3d, Gi, GrassMap, GrassPatch, HAIR_BONES, HEAT_POINTS, HairModel, HeatLook,
     Heavens, Interpolation, KTX2_MIME, LINK_PITCH, LiquidKinds, LiquidLook, LivingLook, LodChain,
@@ -105,9 +107,10 @@ pub use three::{
     ScatterInstance, ScatterSettings, SeaView, ShaderId, ShadingModel, ShadowFilter, Shadows,
     SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode,
     StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
-    SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette,
-    WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, has_fixed_side,
-    heat_glow, machine_model, skull, sky_radiance_cpu, sun_transmittance,
+    SurfacePlacement, SwarmBody, SwarmKind, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace,
+    Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap,
+    fold_normal, has_fixed_side, heat_glow, machine_model, skull, sky_radiance_cpu,
+    sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent,

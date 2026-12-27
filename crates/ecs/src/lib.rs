@@ -42,6 +42,7 @@
 extern crate self as se_ecs;
 
 mod aim_target;
+mod auto_tune;
 mod body;
 mod clock;
 mod clothes;
@@ -97,6 +98,7 @@ mod wear;
 mod wind;
 
 pub use aim_target::AimTarget;
+pub use auto_tune::{AutoTune, TuneProgress, TuneRequest, TuneView};
 pub use body::{
     BoneSocket, GRASP, Grasp, Grip, HandGrip, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach,
     SeatSpace, SeatStyle, Sitting, Thrown, map_body_targets,

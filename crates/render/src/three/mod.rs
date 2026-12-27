@@ -77,6 +77,7 @@ mod residency;
 pub mod rubble;
 mod shadow_cache;
 mod simplify;
+mod swarm;
 mod upscale;
 mod vault;
 mod vitrail;
@@ -110,7 +111,6 @@ pub use effects::{
     MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
     StyleMode, StyleSettings,
 };
-pub use flocking::FLOCK_POSES;
 pub use furniture::FURNITURE;
 pub use hair_model::{HAIR_BONES, HairModel, skull};
 pub use hlod::{HLOD_CELL, hlod_cell};
@@ -185,6 +185,7 @@ pub use residency::{
     StreamingStats, half_image, image_pyramid,
 };
 pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
+pub use swarm::{SwarmBody, SwarmKind};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;
 pub use volume::{

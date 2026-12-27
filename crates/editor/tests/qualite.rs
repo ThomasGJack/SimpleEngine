@@ -148,3 +148,42 @@ fn an_ai_reads_and_changes_it_and_captures_the_real_game() {
     assert_eq!(Prefs::load(&file).quality, PreviewQuality::default());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Phase 175 : le réglage automatique se lance du menu, puis sert à l'essai seulement.
+#[test]
+fn the_machine_is_tuned_from_the_menu_and_only_the_trial_changes() {
+    let (mut editor, dir) = open("reglage");
+    editor.state.save_scene();
+    editor.state.tune_size = Some((96, 54));
+    click(&mut editor, "Qualité de l'image", 0);
+    click(&mut editor, "120 images/s", 0);
+    let world = &editor.state.engine.world;
+    assert!(se_ecs::AutoTune::active(world), "la recherche a commencé");
+    click(&mut editor, "Arrêter le réglage", 0);
+    assert!(!se_ecs::AutoTune::active(&editor.state.engine.world));
+
+    let ask = json!({ "fps": 500, "seconds": 5, "width": 96, "height": 54 });
+    tool(&mut editor, "auto_tune", ask).unwrap();
+    for _ in 0..3000 {
+        editor.state.update(std::time::Duration::from_millis(1));
+        if !se_ecs::AutoTune::active(&editor.state.engine.world) {
+            break;
+        }
+    }
+    let status = tool(&mut editor, "auto_tune_status", json!({})).unwrap();
+    let status: Value = serde_json::from_str(&status).unwrap();
+    let found = &status["report"]["scenes"][0];
+    assert_eq!(found["presets"].as_object().unwrap().len(), 4, "{status}");
+    let quality = found["settings"]["quality"].as_str().unwrap().to_owned();
+    editor.frames(3).unwrap();
+    shoot(&mut editor, "reglage-fini");
+    assert_eq!(drawn(&editor), "medium", "la scène garde la qualité du jeu");
+    editor.state.play();
+    editor.frames(3).unwrap();
+    assert_eq!(drawn(&editor), quality);
+    editor.state.stop();
+    editor.frames(2).unwrap();
+    assert_eq!(drawn(&editor), "medium");
+    assert!(!editor.state.has_unsaved_changes());
+    let _ = std::fs::remove_dir_all(dir);
+}

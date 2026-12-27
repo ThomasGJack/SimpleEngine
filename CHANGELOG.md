@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Les graphismes se règlent tout seuls (phase 175).** « Régler pour mon PC » dans les options du jeu essaie chaque réglage sur la machine du joueur et garde la plus belle image qui tient la cadence choisie, avec l'explication de ce qui coûtait cher. Le résultat reste dans un fichier lisible et se refait quand le jeu ou le pilote change. Dans l'éditeur, le même réglage est dans le menu de la qualité de l'image. Pour une IA : « fais tourner mon jeu à 60 images par seconde » (`auto_tune`, `auto_tune_status`, `auto_tune_stop`).
 - **« Une rivière qui descend de la montagne à la mer » (phase 197).** Une phrase donne tout le pays : montagne creusée par la pluie, ruisseaux, cascades, méandres, bras morts et delta. Le lit a la largeur de son débit. Méandres et bassins sont comparés aux relevés de vraies rivières, dans le tableau de fidélité.
 - **« Fais une crue »** : l'eau monte, se trouble, déborde et emporte la berge à l'extérieur des virages ; un banc se forme à l'intérieur. Les chemins des personnages, les roues et les plantes suivent le nouveau sol, et tous les joueurs voient la même berge partie. Une rivière calme ne se recalcule plus.
 - **« Avance de mille ans »** : les méandres se déplacent, se coupent en bras morts, et le delta avance, en quelques secondes. Outils MCP `river_create`, `river_flood`, `river_age` et `river_check`, annulables.
@@ -34,7 +35,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une porte qui débite comme dans l'expérience** : 60 personnes par une porte de 0,8, 1 et 1,2 m, comparées aux mesures publiées dans le tableau de fidélité.
 - **Des animaux qui marchent vraiment (phase 199).** Cerfs, moutons, vaches, chevaux, lapins et loups passent du pas au trot puis au galop selon leur vitesse et leur taille, posent leurs sabots sans glisser, bougent la tête, les oreilles et la queue, et sautent les petits obstacles. Aucune animation à fournir.
 - **« Un troupeau de cerfs à l'orée du bois »** : une phrase place les animaux, plante le bois s'il n'y en a pas, et le troupeau broute, lève la tête quand on approche, puis s'enfuit d'un même élan. Il entend les bruits, sent l'odeur portée par le vent et craint le feu ; une meute de loups le chasse. Outil MCP `animals_scene`, `animals.scene` en Luau.
-- **Nuées d'étourneaux, mouettes, vols d'oies en V et bancs de sardines**, jusqu'à 20 000 individus, qui se referment après le passage d'un rapace. Composant `Flock`.
+- **Nuées d'étourneaux, mouettes, vols d'oies en V et bancs de sardines**, jusqu'à 20 000 individus, qui se referment après le passage d'un rapace. Composant `Flock`. Toute une nuée se dessine d'un seul coup : elle ne pèse presque plus sur le processeur.
 - **Une espèce inventée** par sa taille, sa masse, ses pattes et sa couleur : « des gloutons rouges de 2 m et 300 kg à six pattes ».
 - **`animals_check`** mesure allures, glissement des pieds, voisins suivis et distances, face aux valeurs publiées par les biologistes.
 - **Invente une créature, elle marche (phase 177).** « Une araignée à six pattes, lourde devant » devient un corps avec ses os, son poids et ses muscles. Elle avance, tourne, suit quelqu'un, passe les bosses et encaisse les bousculades par la physique, sans animation enregistrée. Une créature à deux pattes qui tombe ne sait pas encore se relever.
@@ -234,6 +235,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un terrain usé par l'eau puis refait se redessine.** Après une crue puis `river_age`, ou une nouvelle cuisson, l'écran gardait le sol d'avant autour de la nouvelle eau.
 - **Plus de son qui continue après l'essai.** Quitter la partie dans l'éditeur coupe tous les sons, « Pause » les fige, et passer à une autre scène (retour au menu) éteint ceux de la scène quittée. Un son lancé par `audio.play` allait jusqu'au bout quoi qu'il arrive.
 - **Un buste droit à la marche.** Avec la foulée automatique, les corps dont le buste porte la tête et les deux bras marchaient penchés de côté : les mouvements humains suivent maintenant la tête et la ligne des épaules.
 - **Deux foules qui se croisent : plus personne n'abandonne.** Un piéton pris entre ceux qui arrivent et ceux qui repartent attend son tour, et laisse passer s'il est seul face à plusieurs.

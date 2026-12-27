@@ -3518,6 +3518,41 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Réglage automatique par la mesure (phase 175) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où l'on mesure | Dans un second moteur de rendu, hors écran, à la taille de la fenêtre ; la partie est en pause | L'interface du jeu et la synchronisation verticale ne faussent rien. Prix : la mémoire des modèles est prise deux fois pendant la recherche |
+| Une mesure | La caméra marche 24 images puis s'arrête 12 images, dans la vue de la scène et une autre tournée d'un tiers de tour. Temps : la vue la plus lourde, sans les 10 % d'images les plus longues. Écart : FLIP à l'image « ultra », moyenne du mouvement et de l'arrêt | Un réglage peut être juste à l'arrêt et laisser des traînées. L'ultra est prise après le même nombre d'images : seule la différence de réglage compte |
+| La recherche | Les quatre préréglages, puis chaque réglage changé seul autour du meilleur qui tient, puis le meilleur ensemble calculé d'un coup et mesuré en vrai, et ainsi de suite | Le résultat n'est jamais moins bon que le meilleur préréglage. Deux économies ne s'ajoutent pas toujours : l'ensemble est toujours vérifié |
+| Marge | 7 % du temps d'une image pendant la recherche, 3 % à la vérification de 120 images | L'interface et les moments chargés doivent y tenir |
+| Le créateur | Ce qu'il a réglé lui-même ne change pas, sauf le préréglage | L'allure du jeu est son choix |
+| Le joueur | Son préréglage passe devant les réglages trouvés. Lancer le réglage automatique oublie ses choix de préréglage, d'échelle, d'ombres et de distance ; « Rétablir par défaut » oublie les réglages trouvés | Le dernier geste gagne |
+| Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
+| Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
+| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 au lieu de 120 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
+| Grandes images | L'écart se lit sur une soixantaine de carreaux de 128 pixels répartis dans l'image, à pleine finesse, dès que l'image en compte deux fois plus | En 4K, comparer chaque pixel prenait plus de temps que dessiner : la recherche s'arrêtait après trop peu d'essais |
+| Programme de lumière taillé pour la scène (phase 173) | Si le jeu ne s'en sert pas encore, tous les essais gardent le programme général | Compilé à côté, il arrivait au milieu de la recherche : la même ultra passait de 92 à 44 ms |
+| MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
+| Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
+| Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
+| Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
+| Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
+
+**Mesures du 2026-12-27**, RTX 5070 Ti, pilote 621.40, commit `e5b4e0e95`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), et écart en moins par rapport au meilleur préréglage qui tient.
+
+| Scène | 60 i/s en 4K | 144 i/s en 1440p |
+|---|---|---|
+| monde3d | 5,65 ms, 0 (l'ultra tient) | 2,46 ms, 0 (l'ultra tient) |
+| forêt | 9,01 ms, 0,015, −47 % | 6,87 ms, 0,013, −51 % |
+| rue mouillée de nuit | 14,73 ms, 0,081, −69 % | 5,07 ms, 0,085, −67 % |
+| marché de nuit | 14,19 ms, 0,056, −21 % | 5,79 ms, 0,061, −47 % |
+| pièce à fenêtre | 14,77 ms, 0,047, −74 % | 4,69 ms, 0,043, −74 % |
+
+La cadence est tenue 10 fois sur 10 et la recherche dure 5 à 95 s. **Critère manqué :** deux recherches de suite donnent des temps à 5 % près dans 5 cas sur 10 seulement ; les autres s'écartent de 6 à 49 %, pour une image presque aussi fidèle. **Non vérifié :** la Radeon 780M. Les caustiques (phase 212) ont rejoint les réglages essayés après ces mesures.
+
+**Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.
+
 ## Rivières et érosion vérifiées (phase 197) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3690,8 +3725,22 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 | Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
 | Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
 | En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
-| Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
-| Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, 8 cœurs) :
+
+| Corps | Leçon | 20 m de bosses sans tomber | Choc de côté | Promenade | Relevé |
+|---|---|---|---|---|---|
+| Autruche, 2 pattes | 5 min 14 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 0 sur 10 |
+| Chien à trois pattes | 38 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Chien, 4 pattes | 1 s, déjà reçu | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Insecte, 6 pattes | 1 min 23 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 5 sur 10 |
+| Araignée, 8 pattes | 45 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 8 sur 10 |
+
+- 50 créatures : 0,19 ms de cerveau par tick sur un fil, pour une limite de 1 ms. Le tick entier prend 7,5 ms, soit 0,15 ms par créature : presque tout est dans la physique de leurs articulations.
+- Les leçons partent des cerveaux de famille. Avant la leçon, les cinq corps finissaient déjà les 20 m ; elle apprend surtout la promenade à l'autruche et le relevé aux autres.
+- Sans cerveau de famille, en partant du seul réflexe de marche, les cinq corps sont reçus aussi : autruche en 5 min 14 s, chien à trois pattes en 3 min, insecte en 1 min 24 s, araignée en 48 s, chien en 40 s.
+- Le même parcours fait par une IA, avec une phrase par créature et les outils `creature_create` et `creature_train`, a tourné dans un conteneur sans optimisation, plus lent que le PC fixe : les cinq créatures sont prêtes en moins de 4 min 40 s chacune, avec 10 traversées sur 10, et au moins 9 chocs sur 10 encaissés (`crates/mcp/tests/creature_tools.rs`, essai à lancer à la main).
+- **Limite :** se relever n'est pas acquis pour tous. L'insecte réussit ses contrôles pendant la leçon, puis une fois sur deux sur les terrains neufs de l'examen.
 
 ## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
 
@@ -3708,7 +3757,10 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 | Hauteur du dos | Elle suit les appuis à venir, pas seulement ceux du moment : une patte prépare son lever et sa pose | Sans cela le dos sautait d'un cran à chaque pas (jusqu'à 12 % de la hauteur des pattes au galop). Il reste au plus 3,5 % entre deux images, 5 % pour un lapin |
 | Première image | Une bête découverte en pleine course rejoue deux secondes de pas avant d'être montrée | Sinon elle apparaissait debout au repos, en jeu comme sur une capture demandée par une IA |
 | Oiseau plus petit qu'un pixel ou deux | Toujours dessiné, à l'inverse des autres objets | C'est le nombre qui se voit : en qualité basse, une nuée entière disparaissait à 150 m |
-| Oiseaux et poissons | Huit poses toutes faites par espèce, dessinées par lots | Aucun os à calculer pour cinq mille ailes |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, que la carte graphique mélange selon le battement de chacun | Aucun os à calculer pour cinq mille ailes |
+| Dessin d'une nuée | Un seul dessin par nuée, 32 octets par individu (`three::swarm`), à côté des objets de la scène | Cinq mille objets ordinaires coûtaient 2 ms de processeur par image en « haut » et 7 ms en « ultra », surtout pour les trier, les cacher et les donner aux rayons. Un essai compare un oiseau au modèle ordinaire, pixel par pixel |
+| Ombre et reflet d'une nuée | Aucun | Le soleil fait un disque d'un demi-degré : l'ombre d'un oiseau de 20 cm se dissout au-delà d'une vingtaine de mètres de haut. **Limite :** un oiseau ou un poisson tout près d'un sol ou d'un mur n'y fait pas d'ombre, et un miroir ne montre pas la nuée |
+| Animal au loin | Deux modèles plus simples par espèce, choisis quand leur écart passe sous un pixel | Un cerf à 26 m avait des facettes plus petites qu'un pixel, que la carte graphique calcule plusieurs fois chacune |
 | Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
 | Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
 

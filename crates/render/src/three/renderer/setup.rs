@@ -602,6 +602,7 @@ impl Renderer3d {
             instance_capacity,
             models: Vec::new(),
             crowd: None,
+            swarm: None,
             grains: None,
             rubble: None,
             rt,
@@ -831,6 +832,9 @@ impl Renderer3d {
         }
         if let Some(crowd) = &self.crowd {
             crowd.plan(&mut jobs);
+        }
+        if let Some(swarm) = &self.swarm {
+            swarm.plan(&mut jobs);
         }
         if let Some(grains) = &self.grains {
             grains.plan(&mut jobs);
@@ -1133,7 +1137,7 @@ impl Renderer3d {
         let (effects, volumes) = (&mut self.effects, &mut self.volumes);
         let (massive, maille) = (&mut self.massive, &mut self.maille);
         let (crowd, grains) = (&mut self.crowd, &mut self.grains);
-        let rubble = &mut self.rubble;
+        let (rubble, swarm) = (&mut self.rubble, &mut self.swarm);
         both(
             || {
                 both(
@@ -1150,6 +1154,9 @@ impl Renderer3d {
                             || {
                                 if let Some(crowd) = crowd {
                                     crowd.ensure_samples(device, samples);
+                                }
+                                if let Some(swarm) = swarm {
+                                    swarm.ensure_samples(device, samples);
                                 }
                                 if let Some(grains) = grains {
                                     grains.ensure_samples(device, samples);
