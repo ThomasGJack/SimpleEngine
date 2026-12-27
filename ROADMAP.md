@@ -19,7 +19,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 13 | 0 | 2 |
-| E. Petite IA qui allège le calcul | 0 | 0 | 1 |
+| E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
@@ -582,6 +582,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Pourquoi :** les quatre préréglages sont les mêmes pour tous les jeux et choisis d'après le seul type de carte graphique (intégrée ou dédiée). Or SE sait déjà mesurer le temps de chaque passe et l'écart d'une image à une référence : il peut chercher seul où chaque milliseconde se voit le plus.
 - **Livrables :** essai, sur les scènes du jeu et la machine présente, de chaque réglage de rendu ; mesure de son gain en temps et de sa perte à l'image, à l'arrêt et en mouvement ; choix de la meilleure image qui tient la cadence demandée ; résultat gardé par machine dans un fichier lisible, refait quand le jeu ou le pilote change ; explication en clair (« les ombres lointaines coûtaient 1,2 ms pour un écart invisible ») ; bouton chez le joueur, dans l'éditeur, et outil MCP « fais tourner mon jeu à 60 images par seconde ».
 - **Validé si :** sur 5 scènes et sur les deux machines d'essai (RTX 5070 Ti et Radeon 780M), le réglage trouvé tient la cadence demandée quand un préréglage la tient, avec un écart à l'image « ultra » plus faible d'au moins 20 % que celui du meilleur préréglage qui la tient aussi ; la recherche dure moins de 2 minutes ; deux recherches de suite donnent la même cadence à 5 % près.
+- **État (2026-12-27) :** livré. Sur RTX 5070 Ti, cadence, image et durée tiennent dans les 10 mesures. Restent deux recherches à 5 % près (5 cas sur 10) et la Radeon 780M, non vérifiée. Tableau dans `docs/decisions.md`.
 
 ### [x] Phase 176 — Sable, neige et boue en volume
 - **Vague :** 5 (après la phase 174)
@@ -1686,7 +1687,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc BB — Alléger sans tricher
 
-### [ ] Phase 213 — Petite IA à la place d'un calcul lourd
+### [x] Phase 213 — Petite IA à la place d'un calcul lourd
 - **Vague :** feuille de route 3 (après les phases 181, 189 et 192 ; le troisième essai après la 173)
 - **Pourquoi :** une petite IA gagne quand un calcul est lourd, répété des milliers de fois, et qu'une petite erreur ne se voit pas. Trois essais choisis par le mainteneur diront si l'idée tient dans SE ; les autres candidats attendent leurs résultats.
 - **Référence :** notre propre calcul exact, lui-même comparé aux références des phases 181, 189 et 186. Point de départ publié : [Subspace Neural Physics](https://theorangeduck.com/page/subspace-neural-physics-fast-data-driven-interactive-simulation) (Holden et al., 2019), qui annonce 300 à 4 000 fois plus vite sur des tissus et des objets déformables.
@@ -1719,6 +1720,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** chaque réseau tient en moins de 20 Mo de mémoire graphique, et le contrôle « est-ce connu ? » prend moins de 5 % de son temps ;
   - **débutant :** rien à activer ni à entraîner ; les réseaux gardés sont livrés avec le moteur ;
   - par MCP, « compare la chair exacte et la chair apprise » rend l'écart, le temps de chacune et deux captures.
+- **État (2026-12-27) :** fait, trois verdicts négatifs mesurés sur le PC fixe ; aucun réseau n'entre dans le moteur. La chair apprise est juste (1,64 mm sur 95 % de la peau), mais à 100 personnages le calcul exact est déjà presque partout à sa finesse la plus légère. Les plis restent à 22 mm du calcul exact pour 5 mm demandés. Pour la lumière, moins de rayons ne fait gagner que 1,21 fois au mieux pour 1,5 demandé. Chiffres et raisons : `docs/decisions.md`.
 
 ## Bloc BC — Créer et partager sans rien connaître
 
@@ -2020,7 +2022,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Pour une feuille de route 3.1 ou 3.2
 
-*Autres calculs que la petite IA de la phase 213 pourrait remplacer. Rien n'est décidé : le choix se fera d'après les résultats des trois essais, avec les mêmes garde-fous.*
+*Autres calculs que la petite IA de la phase 213 pourrait remplacer. Rien n'est décidé, et les trois essais de la 213 ont été négatifs : avant tout réseau, mesurer sur le PC fixe que le calcul allégé seul est assez rapide.*
 
 - **Fumée, feu et mer :** un calcul grossier donne le mouvement, le réseau ajoute les détails fins.
 - **Nuages :** il devine l'éclairage intérieur, très long à calculer.

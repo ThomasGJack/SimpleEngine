@@ -3518,6 +3518,41 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Réglage automatique par la mesure (phase 175) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où l'on mesure | Dans un second moteur de rendu, hors écran, à la taille de la fenêtre ; la partie est en pause | L'interface du jeu et la synchronisation verticale ne faussent rien. Prix : la mémoire des modèles est prise deux fois pendant la recherche |
+| Une mesure | La caméra marche 24 images puis s'arrête 12 images, dans la vue de la scène et une autre tournée d'un tiers de tour. Temps : la vue la plus lourde, sans les 10 % d'images les plus longues. Écart : FLIP à l'image « ultra », moyenne du mouvement et de l'arrêt | Un réglage peut être juste à l'arrêt et laisser des traînées. L'ultra est prise après le même nombre d'images : seule la différence de réglage compte |
+| La recherche | Les quatre préréglages, puis chaque réglage changé seul autour du meilleur qui tient, puis le meilleur ensemble calculé d'un coup et mesuré en vrai, et ainsi de suite | Le résultat n'est jamais moins bon que le meilleur préréglage. Deux économies ne s'ajoutent pas toujours : l'ensemble est toujours vérifié |
+| Marge | 7 % du temps d'une image pendant la recherche, 3 % à la vérification de 120 images | L'interface et les moments chargés doivent y tenir |
+| Le créateur | Ce qu'il a réglé lui-même ne change pas, sauf le préréglage | L'allure du jeu est son choix |
+| Le joueur | Son préréglage passe devant les réglages trouvés. Lancer le réglage automatique oublie ses choix de préréglage, d'échelle, d'ombres et de distance ; « Rétablir par défaut » oublie les réglages trouvés | Le dernier geste gagne |
+| Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
+| Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
+| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 au lieu de 120 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
+| Grandes images | L'écart se lit sur une soixantaine de carreaux de 128 pixels répartis dans l'image, à pleine finesse, dès que l'image en compte deux fois plus | En 4K, comparer chaque pixel prenait plus de temps que dessiner : la recherche s'arrêtait après trop peu d'essais |
+| Programme de lumière taillé pour la scène (phase 173) | Si le jeu ne s'en sert pas encore, tous les essais gardent le programme général | Compilé à côté, il arrivait au milieu de la recherche : la même ultra passait de 92 à 44 ms |
+| MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
+| Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
+| Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
+| Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
+| Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
+
+**Mesures du 2026-12-27**, RTX 5070 Ti, pilote 621.40, commit `e5b4e0e95`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), et écart en moins par rapport au meilleur préréglage qui tient.
+
+| Scène | 60 i/s en 4K | 144 i/s en 1440p |
+|---|---|---|
+| monde3d | 5,65 ms, 0 (l'ultra tient) | 2,46 ms, 0 (l'ultra tient) |
+| forêt | 9,01 ms, 0,015, −47 % | 6,87 ms, 0,013, −51 % |
+| rue mouillée de nuit | 14,73 ms, 0,081, −69 % | 5,07 ms, 0,085, −67 % |
+| marché de nuit | 14,19 ms, 0,056, −21 % | 5,79 ms, 0,061, −47 % |
+| pièce à fenêtre | 14,77 ms, 0,047, −74 % | 4,69 ms, 0,043, −74 % |
+
+La cadence est tenue 10 fois sur 10 et la recherche dure 5 à 95 s. **Critère manqué :** deux recherches de suite donnent des temps à 5 % près dans 5 cas sur 10 seulement ; les autres s'écartent de 6 à 49 %, pour une image presque aussi fidèle. **Non vérifié :** la Radeon 780M. Les caustiques (phase 212) ont rejoint les réglages essayés après ces mesures.
+
+**Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.
+
 ## Rivières et érosion vérifiées (phase 197) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -4117,3 +4152,41 @@ Le mainteneur a accepté ces propositions le 27 décembre 2026 : le service s'in
 | Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, d352f9ba, cinq tours de `banc_gestes` avec cinquante personnages : 0,092 ms par tick et 0,185 à 0,196 ms par image, sans le dessin par la carte graphique | Limites de la feuille de route : 1 ms chacune. Les mêmes personnages qui marchent coûtent 0,098 et 0,16 ms |
 
 **Limites.** Un joueur qui tire une charge ne peut pas encore garder le corps face à elle en reculant : elle pivote avec lui. La nage avec une caisse dans les bras va aussi vite que sans, au poids près. Les vitesses d'escalade viennent d'adultes entraînés.
+
+## Petite IA à la place d'un calcul lourd (phase 213) — 2026-12-27
+
+Trois essais, trois verdicts négatifs : aucun réseau n'entre dans le moteur, et le calcul exact reste partout.
+
+| Essai | Verdict | Pourquoi |
+|---|---|---|
+| Chair et muscles | Retiré | Le réseau est juste, mais dans une foule il n'a presque rien à accélérer (tableau « Chair ») |
+| Plis des vêtements | Retiré | Sur trois vêtements jamais appris, l'écart moyen passe de 25 à 22 mm, pour un but de 5 mm. Le mouvement grossier s'éloigne du mouvement fin, et aucun ajout de petits plis ne le ramène |
+| Nettoyage de la lumière | Retiré | Le réseau compense bien des rayons en moins, mais ces rayons ôtés ne font presque rien gagner (tableau « Lumière ») |
+| Outillage commun | Retiré aussi | Apprentissage sur la carte graphique, domaine connu et fichiers `.selearned` marchaient, mais plus rien ne s'en servirait. Le code est dans l'historique de la branche, au commit `2e56d512c` |
+| Autres calculs envisagés (fumée, nuages, personnages lointains) | Commencer par le gain, pas par le réseau | Deux essais sur trois sont tombés sur le temps, pas sur l'écart. Avant d'apprendre quoi que ce soit, mesurer sur le PC fixe ce que coûte le calcul allégé seul : si lui n'est pas assez rapide, aucun réseau ne le sera |
+
+**Chair.** Une nappe de 48 cellules porte le mouvement, et un réseau de 11 Ko rend la forme de la nappe de 384 cellules. Entraîné sur 280 chutes (77 s sur RTX 5070 Ti), il laisse 1,64 mm d'écart sur 95 % de la peau et 3,61 mm sur 99 %, au pire de deux corps jamais appris. Mais le détail variable allège déjà le calcul exact, tant que l'écart reste sous un pixel. Cellules calculées par image en chute, 1080p :
+
+| Personnages | Calcul exact, tel qu'il tourne | Nappe la plus légère partout, le mieux qu'un réseau permette | Gain possible, réseau non compté |
+|---|---|---|---|
+| 2 | 5 004 | 1 440 | 3,5 fois |
+| 4 | 10 596 | 2 880 | 3,7 fois |
+| 8 | 18 468 | 5 760 | 3,2 fois |
+| 16 | 13 860 | 11 520 | 1,2 fois |
+| 32 | 23 700 | 23 040 | 1,03 fois |
+| 100 | 71 712 | 68 352 | 1,05 fois |
+
+Il fallait diviser par 2 pour 100 personnages. Sur la RTX 5070 Ti, l'essai était même plus lent : à 100 corps, 2,9 à 3,2 ms contre 0,8 à 0,9 ms. Le contrôle « est-ce connu ? » y rendait 43 % des membres à la nappe la plus fine ; le corriger ramène le travail au niveau du calcul exact, pas en dessous. Pour 8 corps ou moins, la chair exacte coûte 0,3 à 0,6 ms de processeur et le réseau ajoute environ 0,1 ms de carte graphique : le gain resterait de quelques dixièmes de milliseconde.
+
+**Plis.** Le calcul exact relancé avec un départ décalé de 0,1 mm s'écarte de lui-même de 8 mm (pantalon) à 68 mm (cape) en moyenne, sur les dix vêtements du catalogue. Un tissu qui court est chaotique : 5 mm point par point sont hors d'atteinte pour toute méthode, seul l'aspect des plis peut se comparer. Le temps, lui, aurait suivi : tissu grossier contre tissu fin, 0,98 contre 1,92 ms pour 10 corps et 3,29 contre 9,61 ms pour 71, le plus que la carte accepte dans ce banc.
+
+**Lumière.** Un réseau de 11 entrées règle la tolérance du filtre classique. Sur huit scènes jamais apprises, l'écart moyen égale celui du filtre actuel avec tous ses rayons (4 % de plus dans la pièce à fenêtre, 1 % dans la rue mouillée). Lumière « ultra » en 1080p, caméra en mouvement, RTX 5070 Ti, même séance, en ms (débruitage compris ; bruit d'un passage à l'autre : 0,03 ms). « Prudent » : un pixel en mouvement encore granuleux sur quatre, sauf les reflets nets ; « quart » : un pixel sur quatre partout.
+
+| Scène | Tous les rayons | Prudent | Quart | Débruitage seul |
+|---|---|---|---|---|
+| Rue mouillée, la nuit | 6,07 | 5,51 | 5,02 | 1,42 |
+| Salle aux lampes | 4,71 | 4,49 | 5,06 | 1,43 |
+| Extérieur au soleil | 1,66 | 1,66 | 1,77 | 0,93 |
+| Verre | 4,37 | 4,38 | 4,78 | 1,33 |
+
+Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue), et trois scènes sur quatre ralentissent. Dehors, le but est presque hors d'atteinte par principe : sans aucun rayon, il resterait 1,09 ms sur 1,66.
