@@ -63,7 +63,7 @@ pub struct Naval {
 
 fn hulled(built: &Built) -> Option<&Machine> {
     match &built.core {
-        Core::Machine(m) => m.hull_bounds().map(|_| m),
+        Core::Machine(m) => m.hull_bounds().map(|_| &**m),
         Core::Car(_) => None,
     }
 }

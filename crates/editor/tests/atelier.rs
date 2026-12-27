@@ -147,6 +147,16 @@ fn a_beginner_builds_tunes_and_drives_a_car() {
     assert!(desk.ui.workshop.trial.as_ref().unwrap().passed());
     assert!(!desk.ui.workshop.trial.as_ref().unwrap().curves.is_empty());
 
+    // Un moteur d'une phrase : celle proposée suffit.
+    let quiet = car.clone();
+    desk.click("Poser le moteur");
+    assert!(desk.sees("V8 6,2 L"), "{}", desk.ui.workshop.message);
+    let strong = desk.vehicle().0;
+    assert_ne!(strong, quiet, "{}", desk.ui.workshop.message);
+    desk.click("Double sortie");
+    assert!(desk.sees("V8 6,2 L"), "{}", desk.ui.workshop.message);
+    let car = desk.vehicle().0;
+
     // Une pièce de plus, puis de moins.
     desk.click("Ajouter la pièce");
     assert_ne!(desk.vehicle().0, car, "{}", desk.ui.workshop.message);

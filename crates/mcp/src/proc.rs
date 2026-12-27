@@ -111,12 +111,13 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         tool(
             "proc_forest",
             concat!(
-                "Semis : forêt. `essence` broadleaf (feuillus), conifer (sapins) ou mixed ; `density` 0-1 ; `clearings` (nombre de clairières) et `clearing_radius` (m) ; `edge` (m) : lisière où les arbres s'éclaircissent au profit des buissons (bords, clairières, rivage, labyrinthes, villages, routes) ; `min`/`max` [x, z] (défaut : tout le terrain) ; `shore` (m au-dessus de l'eau), `max_altitude`. Évite tout ce que les nœuds précédents ont posé.",
+                "Semis : forêt. `essence` broadleaf (feuillus), conifer (sapins) ou mixed, ou `trees` : les arbres voulus en mots, ex. [\"un vieux chêne en automne\", \"un jeune bouleau\"] ; `density` 0-1 ; `clearings` (nombre de clairières) et `clearing_radius` (m) ; `edge` (m) : lisière où les arbres s'éclaircissent au profit des buissons (bords, clairières, rivage, labyrinthes, villages, routes) ; `min`/`max` [x, z] (défaut : tout le terrain) ; `shore` (m au-dessus de l'eau), `max_altitude`. Évite tout ce que les nœuds précédents ont posé.",
                 " ",
                 after!()
             ),
             json!({
                 "essence": { "type": "string", "enum": ["broadleaf", "conifer", "mixed"] },
+                "trees": { "type": "array", "items": { "type": "string" }, "description": "arbres voulus, en mots ; à la place de `essence`" },
                 "density": { "type": "number", "minimum": 0, "maximum": 1 },
                 "clearings": { "type": "integer", "minimum": 0, "maximum": 30 },
                 "clearing_radius": { "type": "number" },
@@ -304,7 +305,8 @@ fn plant(prefix: &str, i: usize, p: &Instance, species: &[Species]) -> Serialize
         }),
     );
     if let Some(s) = species.iter().find(|s| s.name == p.species) {
-        c.insert("Model3d".into(), json!({ "model": s.model }));
+        let model = crate::tree::in_family(&s.model, i);
+        c.insert("Model3d".into(), json!({ "model": model }));
         if let Some(r) = s.obstacle_radius {
             c.insert(
                 "NavObstacle".into(),

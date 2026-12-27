@@ -8,6 +8,9 @@
   <title>{{TITLE}}</title>
   <!-- Serveur par défaut du build (si l'adresse de la page n'en donne pas), lu par main.js. -->
   <meta name="se-server" content="{{DEFAULT_SERVER}}">
+  <!-- Parties entre amis par un code ([multiplayer] relay du projet), lues par main.js. -->
+  <meta name="se-relay" content="{{RELAY}}">
+  <meta name="se-app" content="{{APP}}">
   <style>
     html, body { margin: 0; height: 100%; background: #18191c; color: #e6e7ea;
                  font-family: system-ui, sans-serif; overflow: hidden; }
@@ -23,6 +26,14 @@
     /* Sans clavier, la ligne reste à portée de doigt ; sinon Entrée l'ouvre. */
     #chat:not(:focus) { opacity: 0; pointer-events: none; }
     @media (pointer: coarse) { #chat:not(:focus) { opacity: 0.75; pointer-events: auto; width: 90px; } }
+    #code { position: fixed; inset: 0; margin: auto; width: min(86vw, 340px); height: fit-content; padding: 22px;
+            border-radius: 14px; background: #232428; display: grid;
+            grid-template-columns: minmax(0, 1fr); gap: 12px; box-sizing: border-box; font-size: 16px; }
+    #code[hidden] { display: none; }
+    #code input, #code button { font: inherit; padding: 12px; border: 0; border-radius: 10px; box-sizing: border-box; width: 100%; }
+    #code input { background: #18191c; color: inherit; font-size: 24px; letter-spacing: 4px; text-align: center;
+                  text-transform: uppercase; }
+    #code button { background: #f08a2c; color: #18191c; font-weight: 600; cursor: pointer; }
     #hud b { color: #f08a2c; }
   </style>
 </head>
@@ -30,6 +41,11 @@
   <canvas id="toile" tabindex="0"></canvas>
   <div id="messages" role="log" aria-live="polite"></div>
   <input id="chat" type="text" maxlength="200" autocomplete="off" placeholder="Message" aria-label="Message aux autres joueurs">
+  <form id="code" hidden>
+    <label for="code-value">Code donné par un ami</label>
+    <input id="code-value" name="code" required maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button>Rejoindre la partie</button>
+  </form>
   <div id="hud" role="status"><b>{{TITLE}}</b> · chargement…</div>
   <!-- Pas de script en ligne : la page marche avec une CSP « script-src 'self' 'wasm-unsafe-eval' ». -->
   <script type="module" src="./main.js"></script>

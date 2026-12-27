@@ -1,0 +1,216 @@
+# Pneus comparés aux mesures (phase 207).
+version = 1
+id = "pneu"
+title = "Pneu seul et usure sur route"
+order = 35
+
+[[line]]
+id = "usure-reference"
+title = "Usure du pneu de référence, par tonne"
+expected = 50.0
+unit = "mg/km/t"
+tolerance = "5 %"
+probe = "tyre"
+measure = "wear/reference"
+source = "essai européen du pneu de référence, 56/44, Vehicles 2025, 7, 91 ; seul essai qui règle l'usure"
+
+[[line]]
+id = "usure-moyenne"
+title = "Usure moyenne de six routes ramenée à 20 °C"
+expected = 60.0
+unit = "mg/km"
+tolerance = "25 %"
+probe = "tyre"
+measure = "wear/mean"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217) ; ne règle rien"
+
+[[line]]
+id = "usure-espagne-ville"
+title = "Usure en ville, Espagne, 24 °C"
+unit = "mg/km"
+accept = [22.0, 123.0]
+probe = "tyre"
+measure = "wear/espagne/ville"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217) : fourchette des six routes"
+
+[[line]]
+id = "usure-espagne-campagne"
+title = "Usure à la campagne, Espagne, 22 °C"
+unit = "mg/km"
+accept = [22.0, 123.0]
+probe = "tyre"
+measure = "wear/espagne/campagne"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217) : fourchette des six routes"
+
+[[line]]
+id = "usure-espagne-autoroute"
+title = "Usure sur autoroute, Espagne, 27 °C"
+unit = "mg/km"
+accept = [22.0, 123.0]
+probe = "tyre"
+measure = "wear/espagne/autoroute"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217) : fourchette des six routes"
+
+[[line]]
+id = "usure-chine-ville"
+title = "Usure en ville, Chine, 14 °C"
+unit = "mg/km"
+accept = [22.0, 123.0]
+probe = "tyre"
+measure = "wear/chine/ville"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217) : fourchette des six routes"
+
+[[line]]
+id = "usure-chine-campagne"
+title = "Usure à la campagne, Chine, 13 °C"
+unit = "mg/km"
+accept = [22.0, 123.0]
+probe = "tyre"
+measure = "wear/chine/campagne"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217) : fourchette des six routes"
+
+[[line]]
+id = "usure-chine-autoroute"
+title = "Usure sur autoroute, Chine, 16 °C"
+unit = "mg/km"
+accept = [22.0, 123.0]
+probe = "tyre"
+measure = "wear/chine/autoroute"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217) : fourchette des six routes"
+
+[[line]]
+id = "profondeur-avant"
+title = "Sculpture perdue à l'avant en 10 000 km"
+unit = "mm"
+accept = [0.8, 1.4]
+probe = "tyre"
+measure = "depth/front"
+source = "Giechaskiel et al., Lubricants 2024, 12, 338 (JRC139217)"
+
+[[line]]
+id = "profondeur-arriere"
+title = "Sculpture perdue à l'arrière en 10 000 km"
+expected = 0.64
+unit = "mm"
+tolerance = "15 %"
+probe = "tyre"
+measure = "depth/rear"
+source = "essai européen du pneu de référence, 56/44, Vehicles 2025, 7, 91"
+
+[[line]]
+id = "part-avant"
+title = "Part de la gomme perdue par l'essieu avant"
+unit = "%"
+accept = [60.0, 75.0]
+probe = "tyre"
+measure = "front/reference"
+source = "65 % : Lubricants 2024, 12, 338 ; 70 % : Vehicles 2025, 7, 91"
+
+[[line]]
+id = "flotte-1-6"
+title = "Vitesse où un pneu à 1,6 bar flotte, lue sur ses efforts"
+expected = 80.2
+unit = "km/h"
+tolerance = "5 %"
+probe = "tyre"
+measure = "float/1.6"
+source = "63,4 √p : Horne (1963)"
+
+[[line]]
+id = "flotte-2-3"
+title = "Vitesse où un pneu à 2,3 bar flotte, lue sur ses efforts"
+expected = 96.2
+unit = "km/h"
+tolerance = "5 %"
+probe = "tyre"
+measure = "float/2.3"
+source = "63,4 √p : Horne (1963)"
+
+[[line]]
+id = "flotte-3-0"
+title = "Vitesse où un pneu à 3,0 bar flotte, lue sur ses efforts"
+expected = 109.8
+unit = "km/h"
+tolerance = "5 %"
+probe = "tyre"
+measure = "float/3"
+source = "63,4 √p : Horne (1963)"
+
+[[line]]
+id = "tambour-surface"
+title = "Surface d'un pneu en régime à 80 km/h sur tambour, air à 25 °C"
+expected = 30.0
+unit = "°C"
+tolerance = "4 °C"
+probe = "tyre"
+measure = "drum/skin"
+source = "essai normalisé ISO 28580, KTH 2023 (diva2:1671793)"
+
+[[line]]
+id = "tambour-coeur"
+title = "Cœur du même pneu"
+expected = 44.0
+unit = "°C"
+tolerance = "4 °C"
+probe = "tyre"
+measure = "drum/core"
+source = "essai normalisé ISO 28580, KTH 2023 (diva2:1671793)"
+
+[[line]]
+id = "raideur-2000"
+title = "Raideur de dérive sous 2000 N, 205/65 R15"
+expected = 28701
+unit = "N/rad"
+tolerance = "5 %"
+probe = "tyre"
+measure = "stiffness/2000"
+source = "52 000 sin(2,7 atan(0,00011 F)) : Sensors 2022, 22, 6380, équation 7"
+
+[[line]]
+id = "raideur-4000"
+title = "Raideur de dérive sous 4000 N, 205/65 R15"
+expected = 46786
+unit = "N/rad"
+tolerance = "5 %"
+probe = "tyre"
+measure = "stiffness/4000"
+source = "52 000 sin(2,7 atan(0,00011 F)) : Sensors 2022, 22, 6380, équation 7"
+
+[[line]]
+id = "raideur-6000"
+title = "Raideur de dérive sous 6000 N, 205/65 R15"
+expected = 52000
+unit = "N/rad"
+tolerance = "5 %"
+probe = "tyre"
+measure = "stiffness/6000"
+source = "52 000 sin(2,7 atan(0,00011 F)) : Sensors 2022, 22, 6380, équation 7"
+
+[[line]]
+id = "adherence-65"
+title = "Adhérence à 65 °C, rapportée à la meilleure"
+expected = 0.902
+unit = ""
+tolerance = "3 %"
+probe = "tyre"
+measure = "grip/65"
+source = "2,1 − cosh((T − 88) / 50), sur 1,1 : Sensors 2022, 22, 6380, équation 8"
+
+[[line]]
+id = "adherence-110"
+title = "Adhérence à 110 °C, rapportée à la meilleure"
+expected = 0.911
+unit = ""
+tolerance = "3 %"
+probe = "tyre"
+measure = "grip/110"
+source = "2,1 − cosh((T − 88) / 50), sur 1,1 : Sensors 2022, 22, 6380, équation 8"
+
+[[line]]
+id = "adherence-courbe"
+title = "Plus grand écart entre les deux courbes d'adhérence, de 58 à 118 °C"
+unit = ""
+accept = [0.0, 0.03]
+probe = "tyre"
+measure = "grip/courbe"
+source = "Sensors 2022, 22, 6380, équation 8"

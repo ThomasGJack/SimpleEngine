@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScatterField {
-    /// Modèle : chemin d'un `.glb` (relatif au dossier d'assets) ou modèle intégré
+    /// Modèle : chemin d'un `.glb` ou d'un `.setree` (relatif au dossier d'assets), arbre décrit
+    /// par une phrase (`@pousse:un vieux chêne`) ou modèle intégré
     /// (`@sapin`, `@arbre`, `@cube`, `@plan`).
     pub model: String,
     /// Nombre d'occurrences (jusqu'à plusieurs millions).
@@ -41,9 +42,21 @@ pub struct ScatterField {
     /// GPU le permet (sinon repli automatique sur la phase 21).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub maille: bool,
+    /// Phase 178 : arbres différents d'une même famille, si le modèle est un arbre (`.setree` ou
+    /// `@pousse:un vieux chêne`) ; 0 : 8.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub variants: u32,
+}
+
+// `serde` donne une référence.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl ScatterField {
+    /// Arbres différents dans un champ, au plus.
+    pub const MAX_VARIANTS: u32 = 16;
     /// Nombre maximal d'occurrences accepté par champ.
     pub const MAX_COUNT: u32 = 16_000_000;
 
@@ -71,6 +84,7 @@ impl ScatterField {
             lod1_distance: None,
             impostor_distance: None,
             maille: false,
+            variants: 0,
         }
     }
 
@@ -85,6 +99,13 @@ impl ScatterField {
                  (découper en plusieurs champs)",
                 self.count,
                 Self::MAX_COUNT
+            ));
+        }
+        if self.variants > Self::MAX_VARIANTS {
+            return Err(format!(
+                "ScatterField.variants = {} : de 1 à {} arbres différents, ou 0 pour le choix du moteur",
+                self.variants,
+                Self::MAX_VARIANTS
             ));
         }
         if !(self.area[0] > 0.0 && self.area[1] > 0.0) {

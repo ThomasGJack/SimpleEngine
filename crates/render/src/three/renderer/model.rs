@@ -54,7 +54,14 @@ impl MaterialUniform {
         let [n0, n1] = place(maps.normal);
         let [s0, s1] = place(maps.surface);
         let [e0, e1] = place(maps.emissive);
-        let textured = f32::from(u8::from(m.base_color_texture.is_some()));
+        // Vitre, pneu, cuir : ni rouille ni peinture qui lâche, seulement de la saleté. Le shader
+        // lit alors −1 (sans image) ou 2 (avec) au lieu de 0 ou 1.
+        let textured = match (m.base_color_texture.is_some(), only_soils(m)) {
+            (false, false) => 0.0,
+            (true, false) => 1.0,
+            (false, true) => -1.0,
+            (true, true) => 2.0,
+        };
         Self {
             base_color: m.base_color,
             emissive: [
@@ -68,7 +75,16 @@ impl MaterialUniform {
                     maps.hollow()
                 },
             ],
-            params: [average.metallic, average.roughness, textured, maps.ground],
+            params: [
+                average.metallic,
+                average.roughness,
+                textured,
+                // Un sol n'est pas vivant : la même place, en négatif, porte la nature.
+                match maps.nature {
+                    Nature::None => maps.ground,
+                    nature => -nature.code(),
+                },
+            ],
             factors: [
                 m.metallic,
                 m.roughness,
@@ -90,6 +106,39 @@ impl MaterialUniform {
             places: [c0, c1, n0, n1, s0, s1, e0, e1],
         }
     }
+}
+
+/// Matières qui se salissent sans s'user comme la tôle ou le bois d'un objet, reconnues à leur
+/// transparence ou à leur nom dans le modèle.
+fn only_soils(m: &MaterialData) -> bool {
+    const WORDS: [&str; 22] = [
+        "vitre",
+        "verre",
+        "glass",
+        "pare-brise",
+        "window",
+        "phare",
+        "headlight",
+        "lampe",
+        "pneu",
+        "tyre",
+        "tire",
+        "rubber",
+        "caoutchouc",
+        "gomme",
+        "plasti",
+        "cuir",
+        "leather",
+        "tissu",
+        "fabric",
+        "moquette",
+        "interior",
+        "interieur",
+    ];
+    let name = m.name.to_lowercase();
+    m.maps.transmission > 0.0
+        || matches!(m.maps.alpha, AlphaMode::Blend)
+        || WORDS.iter().any(|w| name.contains(w))
 }
 
 #[repr(C)]
@@ -162,6 +211,12 @@ pub(super) struct GpuMesh {
     pub(super) skin: Option<wgpu::Buffer>,
     /// Tangentes et couleurs des sommets ; `None` : matière simple.
     pub(super) detail: Option<wgpu::Buffer>,
+    /// Peau, œil, poils ou dents (phase 193).
+    pub(super) living: bool,
+    /// Peau, où la lumière s'étale.
+    pub(super) skin_deep: bool,
+    /// Cheveux ou poils (`strands_pass.rs`).
+    pub(super) hair: bool,
     /// Matière au relief creusé ([`MaterialMaps::hollow`]).
     pub(super) relief: bool,
     /// Dessiné avec les transparents (verre ou matière mélangée du modèle).
@@ -199,8 +254,13 @@ pub(super) struct GpuModel {
     /// Phase 105 : rang de dessin, tiré du nom du modèle et non de son ordre de chargement
     /// (voir [`Renderer3d::rank_models`]).
     pub(super) rank: u32,
+    /// Un maillage a de la peau, des yeux ou des cheveux (phase 193).
+    pub(super) living: bool,
     /// Carré de décor lointain fusionné (HLOD).
     pub(super) merged: bool,
+    /// Oiseau ou poisson d'une nuée (phase 199) : dessiné même plus petit qu'un pixel ou deux,
+    /// car c'est l'ensemble qui se voit.
+    pub(super) swarm: bool,
     pub(super) origin: String,
     /// Change quand la géométrie change sous le même numéro (phase 119) : les ombres gardées
     /// en cache sont alors redessinées.
@@ -263,6 +323,17 @@ pub(super) fn mesh_buffers(device: &wgpu::Device, mesh: &MeshData, rays: bool) -
     )
 }
 
+/// Os et poids des sommets, numérotés à partir de `first` ; `None` : maillage sans os.
+fn skin_buffer(device: &wgpu::Device, skin: &[SkinVertex], first: u32) -> Option<wgpu::Buffer> {
+    (!skin.is_empty()).then(|| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.mesh_skin"),
+            contents: bytemuck::cast_slice(&flesh_cache::numbered(skin, first)),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
+        })
+    })
+}
+
 /// Tangentes et couleurs des sommets d'une matière à cartes.
 fn detail_buffer(device: &wgpu::Device, mesh: &MeshData) -> Option<wgpu::Buffer> {
     // Autant d'entrées que de sommets, sinon le GPU lirait au-delà.
@@ -319,6 +390,8 @@ pub(super) enum UploadKind {
     /// Pièce d'un objet découpé, avec ses niveaux de détail déjà calculés, et le modèle
     /// dynamique dont elle prend les matériaux.
     Part(Vec<LodLevel>, Option<ModelId>),
+    /// Chevelure (phase 193), dans l'emplacement donné s'il y en a un.
+    Hair(Vec<LodLevel>, Option<ModelId>),
     /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
     Dressed(Option<ModelId>, ModelId),
 }
@@ -335,6 +408,15 @@ impl GpuModel {
         skins
             .map(|s| s.size() as usize / std::mem::size_of::<SkinVertex>())
             .sum()
+    }
+
+    /// Marge de la sphère englobante : os et blend shapes peuvent sortir de la boîte de repos.
+    pub(super) fn slack(&self) -> f32 {
+        if self.is_animated() || !self.morph_names.is_empty() {
+            1.5
+        } else {
+            1.0
+        }
     }
 
     /// Maillages du niveau `lod` (0 = modèle complet).
@@ -602,9 +684,7 @@ pub(super) fn instance_bounds(
     if !(lo.cmple(hi).all() && lo.is_finite() && hi.is_finite()) {
         return (Sphere::unknown(), None);
     }
-    // Os et blend shapes peuvent sortir de la boîte de repos.
-    let deformable = model.is_animated() || !model.morph_names.is_empty();
-    let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
+    let sphere = Sphere::of_box(&i.transform, (lo, hi), model.slack());
     (sphere, Some(world_box(&i.transform, (lo, hi))))
 }
 
@@ -628,9 +708,9 @@ pub const MAX_MORPH_TARGETS: usize = 64;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct MorphInfo {
-    /// x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    /// x : nombre de sommets ; y : nombre de formes qui touchent ce maillage.
     pub(super) counts: [u32; 4],
-    /// Indice, dans les poids du modèle, de chaque blend shape du maillage.
+    /// Place dans les décalages de chaque forme du modèle, plus un ; 0 : elle ne touche pas ce maillage.
     pub(super) map: [[u32; 4]; MAX_MORPH_TARGETS / 4],
 }
 
@@ -786,6 +866,9 @@ impl RaySurfaces {
             material: mesh.material,
             skin: None,
             detail: detail_buffer(device, mesh),
+            living: maps.nature != Nature::None,
+            skin_deep: maps.nature == Nature::Skin,
+            hair: maps.nature == Nature::Hair,
             relief: maps.hollow() > 0.0,
             see_through,
             cut,
@@ -800,6 +883,8 @@ impl RaySurfaces {
                 metallic: average.map_or(m.metallic, |a| a.metallic),
                 roughness: average.map_or(m.roughness, |a| a.roughness),
                 emissive: average.map_or(m.emissive, |a| a.emissive),
+                nature: maps.nature,
+                only_soils: only_soils(m),
                 texture: m
                     .base_color_texture
                     .map(|i| self.uses.slot(i, MapRole::Color)),
@@ -923,6 +1008,67 @@ impl Renderer3d {
         Ok((textures, materials))
     }
 
+    /// Blend shapes d'un maillage, `None` s'il n'en a pas.
+    fn morph_group(
+        &self,
+        device: &wgpu::Device,
+        mesh: &MeshData,
+        morph_names: &[String],
+    ) -> Option<wgpu::BindGroup> {
+        if mesh.morph_targets.is_empty() {
+            return None;
+        }
+
+        let mut info = MorphInfo {
+            counts: [mesh.vertices.len() as u32, 0, 0, 0],
+            map: [[0; 4]; MAX_MORPH_TARGETS / 4],
+        };
+        let still = |v: &[f32; 3]| v.iter().all(|c| *c == 0.0);
+        let mut deltas: Vec<[f32; 4]> = Vec::new();
+        for target in &mesh.morph_targets {
+            let Some(global) = morph_names.iter().position(|n| *n == target.name) else {
+                continue;
+            };
+            // Une forme qui ne touche pas ce maillage (un sourire sur les cils) ne coûte rien.
+            if target.positions.iter().chain(&target.normals).all(still) {
+                continue;
+            }
+            info.counts[1] += 1;
+            info.map[global / 4][global % 4] = info.counts[1];
+            for (p, n) in target.positions.iter().zip(&target.normals) {
+                deltas.push([p[0], p[1], p[2], 0.0]);
+                deltas.push([n[0], n[1], n[2], 0.0]);
+            }
+        }
+        if deltas.is_empty() {
+            deltas.push([0.0; 4]);
+        }
+        let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.morph_info"),
+            contents: bytemuck::bytes_of(&info),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let delta_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.morph_deltas"),
+            contents: bytemuck::cast_slice(&deltas),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.morph_group"),
+            layout: &self.morph_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: info_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: delta_buffer.as_entire_binding(),
+                },
+            ],
+        }))
+    }
+
     /// Envoie les maillages d'un modèle (sommets, indices, peau, blend shapes).
     pub(super) fn upload_meshes(
         &self,
@@ -941,54 +1087,7 @@ impl Renderer3d {
             if mesh.indices.is_empty() {
                 continue;
             }
-            let morph = (!mesh.morph_targets.is_empty()).then(|| {
-                let mut info = MorphInfo {
-                    counts: [
-                        mesh.vertices.len() as u32,
-                        mesh.morph_targets.len() as u32,
-                        0,
-                        0,
-                    ],
-                    map: [[0; 4]; MAX_MORPH_TARGETS / 4],
-                };
-                let mut deltas: Vec<[f32; 4]> =
-                    Vec::with_capacity(mesh.morph_targets.len() * mesh.vertices.len() * 2);
-                for (t, target) in mesh.morph_targets.iter().enumerate() {
-                    let global = morph_names
-                        .iter()
-                        .position(|n| *n == target.name)
-                        .unwrap_or_default();
-                    info.map[t / 4][t % 4] = global as u32;
-                    for (p, n) in target.positions.iter().zip(&target.normals) {
-                        deltas.push([p[0], p[1], p[2], 0.0]);
-                        deltas.push([n[0], n[1], n[2], 0.0]);
-                    }
-                }
-                let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("se_render.morph_info"),
-                    contents: bytemuck::bytes_of(&info),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-                let delta_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("se_render.morph_deltas"),
-                    contents: bytemuck::cast_slice(&deltas),
-                    usage: wgpu::BufferUsages::STORAGE,
-                });
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("se_render.morph_group"),
-                    layout: &self.morph_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: info_buffer.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: delta_buffer.as_entire_binding(),
-                        },
-                    ],
-                })
-            });
+            let morph = self.morph_group(device, mesh, morph_names);
             if mesh.material >= material_count {
                 return Err(RenderError::Model {
                     origin: model.origin.clone(),
@@ -1007,13 +1106,7 @@ impl Renderer3d {
             let first = skinned;
             skinned += mesh.skin.len() as u32;
             meshes.push(GpuMesh {
-                skin: (!mesh.skin.is_empty()).then(|| {
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("se_render.mesh_skin"),
-                        contents: bytemuck::cast_slice(&flesh_cache::numbered(&mesh.skin, first)),
-                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
-                    })
-                }),
+                skin: skin_buffer(device, &mesh.skin, first),
                 morph,
                 ..surfaces.mesh(device, model, mesh, buffers)
             });
@@ -1099,6 +1192,23 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Part(lods, like))
     }
 
+    /// Chevelure ou barbe (phase 193) ; `slot` : ancienne chevelure qui ne sert plus, remplacée.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_model`].
+    pub fn load_hair(
+        &mut self,
+        gpu: &GpuContext,
+        hair: &crate::HairModel,
+        slot: Option<ModelId>,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(
+            gpu,
+            &hair.model,
+            UploadKind::Hair(hair.levels.clone(), slot),
+        )
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -1126,6 +1236,10 @@ impl Renderer3d {
                 levels = lods;
                 (None, None, Vec::new(), None)
             }
+            UploadKind::Hair(lods, slot) => {
+                levels = lods;
+                (slot, None, Vec::new(), None)
+            }
             UploadKind::Dynamic(slot) | UploadKind::Dressed(slot, _) => {
                 (slot, None, Vec::new(), None)
             }
@@ -1135,6 +1249,10 @@ impl Renderer3d {
         };
         let device = &gpu.device;
         self.detail_used |= model.meshes.iter().any(|m| !m.detail.is_empty());
+        self.living_used |= model
+            .materials
+            .iter()
+            .any(|m| m.maps.nature != Nature::None);
         self.relief_used |= model.materials.iter().any(|m| m.maps.hollow() > 0.0);
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
@@ -1257,7 +1375,11 @@ impl Renderer3d {
                                 wgpu::BufferUsages::INDEX,
                             ),
                         );
-                        surfaces.mesh(device, model, mesh, buffers)
+                        GpuMesh {
+                            skin: skin_buffer(device, &mesh.skin, 0),
+                            morph: self.morph_group(device, mesh, &morph_names),
+                            ..surfaces.mesh(device, model, mesh, buffers)
+                        }
                     })
                     .collect(),
                 error: level.error,
@@ -1275,12 +1397,14 @@ impl Renderer3d {
         }
         let every = meshes.iter().chain(lods.iter().flat_map(|l| &l.meshes));
         let gpu_model = GpuModel {
+            living: meshes.iter().any(|m| m.living),
             kinds: readiness::mesh_kinds(every),
             revision,
             reshaped: false,
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
             merged: merged.is_some(),
+            swarm: crate::three::flocking::is_swarm(&model.origin),
             origin: if normal {
                 model.origin.clone()
             } else {
@@ -1534,6 +1658,7 @@ mod tests {
             images: vec![ImageData::from_rgba(1, 1, vec![255; 4]).unwrap()],
             skeleton: Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         };
         assert!(MapUses::new(&model).first.is_empty());
         model.materials[0].maps.fine = true;

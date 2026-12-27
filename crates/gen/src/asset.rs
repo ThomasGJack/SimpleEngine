@@ -71,6 +71,30 @@ pub struct GeneratedModel {
     pub bones: usize,
     /// Respect du guide de style.
     pub style: StyleScore,
+    /// Objet tiré de photos : d'où il vient et ce qui est mesuré.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<PhotoOrigin>,
+}
+
+/// Origine d'un objet tiré de photos (phase 216).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhotoOrigin {
+    /// Noms des photos ; elles-mêmes ne sont pas copiées.
+    pub photos: Vec<String>,
+    /// Forme mesurée sur plusieurs photos ; `false` : devinée d'après une seule.
+    pub measured: bool,
+    /// Part de la surface qu'aucune photo ne montre (0 à 1).
+    pub invented: f64,
+    /// Matière, identifiant de la bibliothèque.
+    pub material: String,
+    /// Masse (kg).
+    pub mass_kg: f64,
+    /// Volume de matière (m³).
+    pub volume_m3: f64,
+    /// Modèles d'IA utilisés, avec leur licence.
+    pub made_with: Vec<String>,
+    /// Ce qu'il faut savoir : taille supposée, parties devinées, droits à vérifier.
+    pub notes: Vec<String>,
 }
 
 /// Fichier audio ou texture généré.
@@ -253,6 +277,7 @@ fn finish_model(
         lods,
         bones: model.skeleton.as_ref().map_or(0, |s| s.bones.len()),
         style: style.score(&model),
+        photo: None,
     };
     let mut manifest = GeneratedManifest::load_or_new(out_dir, style)?;
     manifest.record_model(entry.clone());

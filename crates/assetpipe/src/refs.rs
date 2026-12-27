@@ -181,7 +181,7 @@ fn extension(path: &str) -> String {
 /// Extensions d'assets connues (pour repérer les références cassées).
 const ASSET_EXTENSIONS: &[&str] = &[
     "png", "hdr", "ktx2", "ogg", "wav", "glb", "sescene", "seprefab", "seanim", "sesprite", "luau",
-    "json", "toml", "seres", "seserver", "ttf", "secine", "setrail",
+    "json", "toml", "seres", "seserver", "ttf", "secine", "setrail", "setree",
 ];
 
 /// Normalise `a/./b/../c` → `a/c` ; `None` si le chemin sort du dossier.

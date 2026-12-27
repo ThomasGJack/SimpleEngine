@@ -165,6 +165,56 @@ entity.set(id, "Rope", corde)
 
 Le pont se creuse sous les charges et se balance sous les pas et le vent. Trop chargé, ses câbles lâchent et le tablier tombe. Essaie le projet `demos/pont-suspendu`.
 
+## Usure : rouille, saleté et rayures
+
+Demande simplement : « vieillis cette grange de vingt ans », « une vieille voiture rouillée », « lave cette voiture ».
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `wear_age` | Vieillit un objet et ce qui y est attaché, d'après une phrase ou un nombre d'années, et montre l'avant et l'après |
+| `wear_scratch` | Raye avec une clé, un clou, un caillou… si l'objet est assez tendre |
+| `wear_clean` | Lave au jet, essuie, ponce ou repeint |
+| `wear_dirty` | Ajoute de la boue ou de la poussière |
+| `wear_state` | Donne la part rouillée, l'épaisseur perdue, la saleté et la résistance restante |
+| `wear_settings` | Arrête l'usure, l'accélère, choisit l'air du lieu |
+| `wear_trial` | Compare la rouille du moteur à la norme ISO 9223 |
+
+Pendant le jeu, l'usure vit seule. Le calendrier fait rouiller ce qui est dehors, les chocs et les frottements rayent, les roues lèvent la boue, la pluie lave. L'air change tout : un acier nu perd quelques microns par an à la campagne, dix fois plus au bord de la mer, presque rien dans une pièce.
+
+```lua
+wear.age({ id = grange, text = "abandonnée depuis vingt ans au bord de la mer" })
+wear.clean({ id = voiture, method = "jet" })
+wear.settings({ speed = 365 }) -- un an d'usure par jour de jeu
+```
+
+Une matière réelle (`matter_apply`) dit comment l'objet s'use. Sans elle, le moteur devine d'après son nom : « tracteur » est une tôle peinte, « cabane » est en bois. Dans un modèle, les matières dont le nom contient « vitre », « glass », « pneu », « rubber » ou « cuir » se salissent sans rouiller.
+
+## Machines : engrenages, treuils, grues et vérins
+
+Demande simplement : « un moulin à eau qui fait tourner une scie », « une grue », puis « pourquoi elle ralentit ? ». Dans l'éditeur, **Autres > Machine** pose la même chose à la souris.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `machine_create` | Construit une machine entière d'après une phrase, avec les bons rapports |
+| `machine_part` | Ajoute une pièce ; donnée contre une autre (`to`), elle se pose à la bonne distance et se relie |
+| `machine_set` | Règle, remplace ou répare une pièce ; ses voisines s'écartent si elle grandit |
+| `machine_snap` | Recale les pièces mal posées |
+| `machine_state` | Donne vitesses, efforts, énergie, et la phrase qui dit ce qui freine la machine |
+
+Trente pièces : moteurs, manivelle, roue à eau, ailes de moulin, ressort, engrenages droits, coniques, à vis et planétaires, courroies, chaînes, bielles, cames, cliquets, freins, tambour de treuil, pompe, distributeur, vérin, scie, meule, ventilateur, dynamo.
+
+Une machine a des limites. Une courroie trop chargée patine, des dents trop chargées sautent puis cassent, un vérin s'arrête quand la soupape s'ouvre, une grue trop chargée bascule. Un montage impossible s'explique : « ces deux roues tournent dans le même sens et se bloquent ».
+
+Pour faire suivre une porte ou un bras, donne son numéro à `moves` : sa charnière ou sa glissière tourne avec la pièce. Pour lever une charge, un tambour enroule une vraie corde (`rope`). Depuis un script, tout passe par le composant `MachinePart` :
+
+```lua
+local moteur = entity.get(id, "MachinePart")
+moteur.part.motor.on = -1 -- marche arrière
+entity.set(id, "MachinePart", moteur)
+```
+
+Essaie le projet `demos/moulin-et-grue`.
+
 ## Gaz et pression
 
 `gas_volume` crée l'air d'une pièce (`room`), un réservoir (`tank`), un ballon d'hélium (`balloon`) ou une cabine (`cabin`). `gas_link` les relie par une vanne, `gas_piston` pousse un vérin.
@@ -186,6 +236,26 @@ gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
 `structure_state` montre les éléments les plus chargés, `structure_push` en pousse un, `debris_clear` déblaie. Avec `"kind": "pieces"`, les maisons bâties par les joueurs deviennent porteuses à leur tour.
 
 Dans l'éditeur, ces objets sont dans le menu **Autres** du panneau Objets. Leurs réglages apparaissent dans l'inspecteur : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**.
+
+## Des tas de gravats
+
+Dis à ton IA « verse un tas de gravats ici », ou donne le composant `LooseDebris` à un objet. Des milliers de morceaux tombent, s'empilent et roulent quand quelque chose les pousse.
+
+| Réglage | Rôle | Par défaut |
+|---|---|---|
+| `count` | nombre de morceaux, 60 000 au plus | 2 000 |
+| `area` | zone de chute, en mètres | 3 × 3 |
+| `size` | côté du plus petit et du plus grand, en mètres | 0,06 à 0,22 |
+| `pour` | morceaux versés par seconde ; 0 : tous à la fois | 0 |
+| `settled` | le tas est déjà posé quand on arrive | oui |
+| `broken` | coins cassés, de 0 (caisses) à 1 (pierres) | 1 |
+| `color` | couleur | gris pierre |
+
+C'est du décor : chaque joueur calcule son tas sur sa carte graphique. Il ne bloque personne et ne ralentit pas le serveur. Pour des morceaux qui comptent dans la partie, casse un vrai objet.
+
+## Choisir le solveur
+
+Le **solveur** calcule comment les objets se poussent. Celui de départ convient presque toujours. L'autre tient mieux les charges très lourdes posées sur des objets légers : pose `PhysicsBudget` sur un objet de la scène, avec `"solver": "simple"`. Pour comparer, demande à ton IA « compare les deux solveurs ».
 
 ## Limites
 

@@ -618,7 +618,7 @@ log.info(demande.prompt)"#,
     ),
     (
         "npc_say",
-        "{npc: EntityId, said: string}",
+        "{npc: EntityId, said: string, seconds: number?}",
         r#"npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
 npc.say({ npc = self, text = "Il sort du four !" })"#,
     ),
@@ -1038,6 +1038,46 @@ crowd.leave({ entities = { self } })"#,
         r#"crowd.style({ keep_side = -1 }) -- on se croise par la gauche"#,
     ),
     (
+        "crowd_venue",
+        "{kind: string, exits: {EntityId}, blocks: number, min: {number}, max: {number}}",
+        r#"local salle = crowd.venue({ kind = "room", width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm()"#,
+    ),
+    (
+        "crowd_exit",
+        "{exit: EntityId, width: number, state: string, main: boolean}",
+        r#"local porte = crowd.exit({ x = 6, z = 0, yaw = 90, width = 1.6 }).exit
+crowd.exit({ exit = porte, state = "blocked" }) -- on le découvre en arrivant devant"#,
+    ),
+    (
+        "crowd_fill",
+        "{people: number, asked: number, guides: number, tiers: boolean, first: EntityId?, last: EntityId?}",
+        r#"crowd.venue({ width = 12, depth = 12, exits = 2 })
+local foule = crowd.fill({ count = 40, guides = 1 })
+log.info("installés", foule.people)"#,
+    ),
+    (
+        "crowd_alarm",
+        "{alarm: EntityId, active: boolean, people: number}",
+        r#"crowd.venue({ width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm({ hurry = 0.3 }) -- 0 calme, 1 panique"#,
+    ),
+    (
+        "crowd_evacuation",
+        "{active: boolean, elapsed_s: number, people: number, inside: number, out: number, half_s: number?, most_s: number?, total_s: number?, falls: number, hurt: number, exits: {{exit: EntityId, width: number, state: string, out: number}}, densest: {[string]: any}?, hardest: {[string]: any}?, dense_m2: number, risky_m2: number, harmful_m2: number, note: string}",
+        r#"local bilan = crowd.evacuation()
+if bilan.total_s then log.info("tout le monde est dehors en", bilan.total_s, "secondes") end"#,
+    ),
+    (
+        "crowd_map",
+        "{cells: {{position: Vec3, density: number, pressure: number, peak_density: number, peak_pressure: number, level: string}}, total: number, note: string}",
+        r#"for _, case in crowd.map({ level = "risky", limit = 10 }).cells do
+    log.info("dangereux", case.position[1], case.position[3], case.peak_density)
+end"#,
+    ),
+    (
         "lives_town",
         "{town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number}",
         r#"local ville = lives.town({ residents = 12, seed = 7, name = "Valbrume" })
@@ -1253,11 +1293,24 @@ end"#,
     ),
     (
         "animals_state",
-        "{groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}",
+        "{groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}",
         r#"animals.add({ species = "sheep", count = 20 })
 for _, groupe in animals.state().groups do
     log.info(groupe.species, groupe.count)
 end"#,
+    ),
+    (
+        "animals_scene",
+        "{groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}}",
+        r#"local scene = animals.scene({ phrase = "douze moutons au bord de l'eau" })
+log.info(scene.groups[1].label, scene.groups[1].count)"#,
+    ),
+    (
+        "animals_check",
+        "{groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number}",
+        r#"local cerfs = animals.add({ species = "deer", count = 12 })
+local essai = animals.check({ entity = cerfs.entity })
+log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")"#,
     ),
     (
         "animals_hunt",
@@ -1271,6 +1324,72 @@ log.info("viande :", animals.hunt({ entity = cerfs.entity }).meat_kg, "kg")"#,
         r#"for _, espece in animals.species().species do
     log.info(espece.name, espece.label)
 end"#,
+    ),
+    (
+        "trees_grow",
+        "{entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}",
+        r#"local arbre = trees.grow({ phrase = "un vieux sapin enneigé", x = 4, z = 2 })
+log.info(arbre.label, arbre.height, "m")"#,
+    ),
+    (
+        "trees_change",
+        "{entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}",
+        r#"local arbre = trees.grow({ phrase = "un chêne" })
+trees.change({ entity = arbre.entity, season = "autumn" })"#,
+    ),
+    (
+        "trees_state",
+        "{entity: EntityId?, count: number?, trees: {{entity: EntityId, species: string, stage: string, position: {number}}}?, species: string?, label: string?, age: number?, season: string?, health: number?, snow_cm: number?, seed: number?, height: number?, trunk_cm: number?, published: {height: {number}, trunk_cm: {number}, source: string}?, stage: string?, stage_label: string?, cut: number?, blows_left: number?, wood: number?, regrows_in_s: number?}",
+        r#"local arbre = trees.grow({ phrase = "un bouleau" })
+log.info(trees.state({ entity = arbre.entity }).stage_label)"#,
+    ),
+    (
+        "trees_species",
+        "{species: {{name: string, label: string, evergreen: boolean, sizes: {{age: number, height: {number}, trunk_cm: {number}}}, source: string}}}",
+        r#"for _, espece in trees.species().species do
+    log.info(espece.name, espece.label)
+end"#,
+    ),
+    (
+        "trees_strike",
+        "{entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}",
+        r#"local arbre = trees.grow({ phrase = "un pin" })
+local coup = trees.strike({ entity = arbre.entity, x = 3, z = 0 })
+log.info(coup.summary)"#,
+    ),
+    (
+        "trees_fell",
+        "{entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}",
+        r#"local arbre = trees.grow({ phrase = "un sapin" })
+local tronc = trees.fell({ entity = arbre.entity, side = 90 }).piece"#,
+    ),
+    (
+        "trees_saw",
+        "{logs: {EntityId}, left: boolean}",
+        r#"function on_start(self: EntityId)
+    local arbre = trees.grow({ phrase = "un jeune pin", x = 6 })
+    trees.fell({ entity = arbre.entity })
+    timer.after(15, "debiter")
+end
+-- Le temps qu'il tombe et se couche.
+function debiter(self: EntityId)
+    for _, arbre in trees.state().trees or {} do
+        if arbre.stage == "lying" then
+            trees.saw({ entity = arbre.entity, length = 2, all = true })
+        end
+    end
+end"#,
+    ),
+    (
+        "trees_shake",
+        "{entity: EntityId, fallen_cm: number}",
+        r#"local arbre = trees.grow({ phrase = "un sapin enneigé" })
+trees.shake({ entity = arbre.entity })"#,
+    ),
+    (
+        "trees_forest",
+        "{fields: {{entity: EntityId, phrase: string, species: string}}, count: number}",
+        r#"trees.forest({ phrases = { "un vieux sapin", "un bouleau" }, count = 20000, width = 800, length = 800 })"#,
     ),
 ];
 

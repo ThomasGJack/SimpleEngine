@@ -313,6 +313,7 @@ pub(crate) fn model(vertices: Vec<Vertex3d>) -> ModelData {
         materials: vec![MaterialData::default()],
         images: Vec::new(),
         notes: Vec::new(),
+        lods: Vec::new(),
         skeleton: se_render::Skeleton::default(),
     }
 }

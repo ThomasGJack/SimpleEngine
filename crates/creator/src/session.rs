@@ -1,5 +1,7 @@
 //! Une partie jouée, telle qu'elle est envoyée au créateur.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Version du format d'une partie.
@@ -67,11 +69,15 @@ pub struct PlaySession {
     /// Le jeu s'est fermé normalement.
     #[serde(default)]
     pub closed: bool,
+    /// Outils utilisés et combien de fois (éditeur du moteur seulement).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, u32>,
 }
 
 /// Bornes d'une partie reçue.
 const MAX_LEVELS: usize = 1000;
 const MAX_TEXT: usize = 120;
+pub(crate) const MAX_TOOLS: usize = 500;
 
 impl PlaySession {
     /// Vérifie une partie reçue par le réseau.
@@ -93,10 +99,14 @@ impl PlaySession {
         if self.levels.len() > MAX_LEVELS {
             return Err(format!("trop de niveaux ({MAX_LEVELS} au plus)"));
         }
+        if self.tools.len() > MAX_TOOLS {
+            return Err(format!("trop d'outils ({MAX_TOOLS} au plus)"));
+        }
         let texts = [&self.game_version, &self.machine.os, &self.machine.gpu];
         if texts
             .into_iter()
             .chain(self.levels.iter().map(|l| &l.name))
+            .chain(self.tools.keys())
             .any(|t| t.chars().count() > MAX_TEXT)
         {
             return Err(format!("texte trop long ({MAX_TEXT} caractères au plus)"));

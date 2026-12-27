@@ -22,10 +22,6 @@ reste = "Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste 
 etat = "mesure"
 reste = "Un essai par une personne non voyante, au lecteur d'écran."
 
-[173]
-etat = "mesure"
-reste = "Lumière « ultra » 1,7 fois moins chère sur la RTX 5070 Ti. Retrouver la justesse de la pièce à fenêtre, un peu moins bonne qu'avant."
-
 [181]
 etat = "mesure"
 reste = "Mesurer le coût de dix et de cent corps."
@@ -50,10 +46,6 @@ reste = "Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro dem
 etat = "mesure"
 reste = "Mesurer le feu allégé, de près et par dix."
 
-[193]
-etat = "cours"
-reste = "Alléger les visages, de près et dans une foule de cinquante."
-
 [194]
 etat = "mesure"
 reste = "Mesurer le coût d'une averse complète."
@@ -70,6 +62,14 @@ reste = "Mesurer une vitre qui casse : moins de 2 ms."
 etat = "mesure"
 reste = "Mesurer cent cordes actives et le pont de 200 m."
 
+[217]
+etat = "mesure"
+reste = "Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones visitées."
+
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
+
+[215]
+etat = "mesure"
+reste = "Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais."

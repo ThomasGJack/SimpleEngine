@@ -79,6 +79,9 @@ pub struct PhysicsPipeline {
     /// staged workers. On a non-parallel (or wasm) build it runs with one worker
     /// inline on the calling thread.
     staged_solver: crate::dynamics::StagedIslandSolver,
+    /// SimpleEngine: the engine's own solver, used when the parameters ask for it.
+    #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+    grouped_solver: crate::dynamics::GroupedSolver,
     /// Handle on the BVH optimization pass running concurrently with the narrow
     /// phase and solver (the `Mutex` only exists to keep the pipeline `Sync`; it is
     /// never contended).
@@ -122,6 +125,8 @@ impl PhysicsPipeline {
             active_body_handles: vec![],
             sleep_observations: Vec::new(),
             staged_solver: crate::dynamics::StagedIslandSolver::new(),
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            grouped_solver: Default::default(),
             #[cfg(feature = "parallel")]
             deferred_bvh: std::sync::Mutex::new(None),
             #[cfg(feature = "parallel")]

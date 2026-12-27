@@ -104,7 +104,12 @@ fn write_entry(dir: &Path, path: &Path, image: &ImageData) {
     // Deux fils peuvent préparer la même image en même temps : chacun son brouillon.
     static DRAFT: AtomicU64 = AtomicU64::new(0);
     let draft = DRAFT.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_extension(format!("tmp{}-{draft}", std::process::id()));
+    // Une page web n'a pas de numéro de programme.
+    #[cfg(target_arch = "wasm32")]
+    let process = 0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let process = std::process::id();
+    let tmp = path.with_extension(format!("tmp{process}-{draft}"));
     // Disque plein ou fichier occupé : le brouillon ne reste pas.
     if std::fs::write(&tmp, &out)
         .and_then(|()| std::fs::rename(&tmp, path))

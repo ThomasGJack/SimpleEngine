@@ -89,7 +89,12 @@ impl AnimAssets {
         {
             return found;
         }
-        let loaded = load_skeleton_glb(&se_core::asset_path(&self.root, model)).map(Arc::new);
+        // Un animal intégré ou inventé n'a pas de fichier : ses os viennent de ses mesures.
+        let loaded = match crate::beast::BeastShape::of(model) {
+            Some(shape) => Ok(crate::beast::BeastBones::new(shape).skeleton()),
+            None => load_skeleton_glb(&se_core::asset_path(&self.root, model)),
+        }
+        .map(Arc::new);
         if let Ok(mut map) = self.skeletons.write() {
             map.insert(model.to_owned(), loaded.clone());
         }

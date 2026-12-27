@@ -67,6 +67,7 @@ fn every_kind_of_object_survives_a_restart() {
             "LiquidTank" => json!({
                 "size": [1.0, 1.0, 1.0], "layers": [{"liquid": "water", "volume": 0.5}]
             }),
+            "MachinePart" => json!({"part": {"motor": {"watts": 500.0, "rpm": 300.0}}}),
             "Maille" | "Model3d" => json!({"model": "@cube"}),
             "MusicTrigger" => json!({"state": "calme", "radius": 5.0}),
             "NavSurface" => json!({"half_extents": [3.0, 0.1, 3.0]}),

@@ -15,4 +15,4 @@ pub mod trials;
 pub mod web;
 
 pub use spans::{BridgeReport, Bridges};
-pub use system::{RopeReport, Ropes, install_ropes, law_of};
+pub use system::{Reel, RopeReport, Ropes, install_ropes, law_of, ropes_before_physics};

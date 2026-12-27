@@ -34,10 +34,12 @@ Un mot t'échappe ? Le [glossaire](Glossaire) l'explique. Quelque chose bloque ?
 | construire le décor | [Éditeur](Editeur), [Monde et génération](Monde-et-generation), [Lumière](Lumiere), [Rendu](Rendu-2D-et-3D) |
 | faire bouger et casser des choses | [Physique et matières](Physique-et-matieres), [Eau et liquides](Eau-et-liquides), [Sable, neige et boue](Sable-neige-et-boue), [Voitures](Voitures-realistes) |
 | construire un véhicule ou partir dans l'espace | [Atelier de véhicules](Atelier-de-vehicules), [Vaisseaux spatiaux](Vaisseaux-spatiaux) |
+| planter, couper et faire repousser des arbres | [Créer des arbres](Creer-des-arbres) |
 | suivre le rythme des saisons | [Saisons et nature](Saisons-et-nature) |
 | peupler le monde | [Personnages](Personnages-et-animation), [PNJ et foules](PNJ-et-foules), [Mini IA](Creer-sa-premiere-mini-IA) |
 | ajouter un inventaire, des quêtes, une économie | [Systèmes de jeu](Systemes-de-jeu) |
 | soigner les menus, le son et les commandes | [Interface](Interface-en-jeu), [Son](Son-et-musique), [Commandes et manettes](Commandes-et-manettes) |
+| trouver ce qui ne va pas | [Tester son jeu](Tester-son-jeu) |
 | le rendre jouable par tous | [Accessibilité](Accessibilite) |
 | raconter ou filmer | [Cinématiques et replays](Cinematiques-et-replays) |
 | jouer avec un casque | [Réalité virtuelle](Realite-virtuelle) |

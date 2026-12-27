@@ -422,7 +422,7 @@ fn chosen(a: &Args<'_>, kind: &str, climate: &Climate) -> GameResult<Vec<Sown>> 
         .collect()
 }
 
-fn s_create(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
+pub(super) fn s_create(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let kind = a.opt_str("kind")?.unwrap_or("forest");
     // Côtés, maturité, écart entre les rangs, repousse.
     let (side, maturity, rows, regrows) = match kind {

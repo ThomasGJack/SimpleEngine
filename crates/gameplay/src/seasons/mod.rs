@@ -3,6 +3,8 @@
 //! `se_seasons` ; ici, ce qu'on peut demander et les animaux visibles.
 
 mod animals;
+mod fauna;
+mod herd;
 mod ice;
 mod plants;
 
@@ -11,15 +13,15 @@ use se_command::EntityId;
 use se_ecs::prelude::{Query, Res, ResMut, With};
 use se_ecs::world::World;
 use se_ecs::{
-    Climate, ComponentRegistry, Environment, Herd, HerdMember, IceCover, PlantLife, PlantView,
-    Planting, Transform3d, Wildfire, WildfireView, YearClock,
+    Climate, ComponentRegistry, Environment, Flock, Herd, HerdMember, IceCover, PlantLife,
+    PlantView, Planting, Transform3d, Wildfire, WildfireView, YearClock,
 };
 use se_script::Player;
 use se_seasons::system::{Forecast, scene_climate};
 use se_seasons::{SeasonStats, SeasonViewers};
 use serde_json::{Value, json};
 
-pub use animals::herd_members_system;
+pub use herd::{HerdAlarm, herd_members_system};
 pub use ice::{ice_collider, ice_system};
 
 use crate::service::{Args, ServiceDef, opt, req};
@@ -49,6 +51,9 @@ impl GameComponent for WildfireView {
 }
 impl GameComponent for Herd {
     const NAME: &'static str = "Herd";
+}
+impl GameComponent for Flock {
+    const NAME: &'static str = "Flock";
 }
 impl GameComponent for HerdMember {
     const NAME: &'static str = "HerdMember";
@@ -156,6 +161,7 @@ pub fn services() -> Vec<ServiceDef> {
     ];
     all.extend(plants::services());
     all.extend(animals::services());
+    all.extend(fauna::services());
     all
 }
 
@@ -198,7 +204,7 @@ fn between(a: &Args<'_>, name: &str, default: f32, low: f32, high: f32) -> GameR
 }
 
 /// Position demandée ; sans `y`, celle du sol.
-fn place(tx: &Tx<'_>, a: &Args<'_>) -> GameResult<Vec3> {
+pub(crate) fn place(tx: &Tx<'_>, a: &Args<'_>) -> GameResult<Vec3> {
     let (x, z) = (a.f64_or("x", 0.0)? as f32, a.f64_or("z", 0.0)? as f32);
     let y = match a.value("y") {
         Some(v) if !v.is_null() => a.f64_or("y", 0.0)? as f32,

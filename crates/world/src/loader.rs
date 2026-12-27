@@ -6,7 +6,7 @@
 //! (fragment `.sescene`) ; un autre système (ex. le terrain de la phase 26) ajoute son propre
 //! chargeur qui produit des [`TilePiece`] pour la même tuile, dans le même fil d'arrière-plan.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
@@ -290,6 +290,9 @@ pub(crate) struct WorkerPool {
     jobs: Option<Sender<LoadJob>>,
     results: Mutex<Receiver<LoadResult>>,
     handles: Vec<JoinHandle<()>>,
+    /// Tuiles à lire sur place, dans une page web qui n'a qu'un fil.
+    here: Mutex<VecDeque<LoadJob>>,
+    registry: Arc<ComponentRegistry>,
 }
 
 impl WorkerPool {
@@ -324,17 +327,7 @@ impl WorkerPool {
                                 }
                                 Err(TryRecvError::Disconnected) => break,
                             };
-                            let start = Instant::now();
-                            let pieces = run_job(&job, &registry, &mut scratch);
-                            let result = LoadResult {
-                                space: job.space,
-                                cell: job.cell,
-                                generation: job.generation,
-                                pieces,
-                                micros: u64::try_from(start.elapsed().as_micros())
-                                    .unwrap_or(u64::MAX),
-                            };
-                            if result_tx.send(result).is_err() {
+                            if result_tx.send(load(&job, &registry, &mut scratch)).is_err() {
                                 break;
                             }
                         }
@@ -346,6 +339,8 @@ impl WorkerPool {
             jobs: Some(job_tx),
             results: Mutex::new(result_rx),
             handles,
+            here: Mutex::default(),
+            registry,
         }
     }
 
@@ -359,6 +354,12 @@ impl WorkerPool {
             Some(tx) if !self.handles.is_empty() => tx
                 .send(job)
                 .map_err(|_| "fils de chargement arrêtés".to_owned()),
+            // Une page n'a qu'un fil : une tuile est lue à chaque [`Self::drain`].
+            _ if cfg!(target_arch = "wasm32") => {
+                let mut here = self.here.lock().unwrap_or_else(PoisonError::into_inner);
+                here.push_back(job);
+                Ok(())
+            }
             _ => Err("aucun fil de chargement n'a pu démarrer".to_owned()),
         }
     }
@@ -370,7 +371,23 @@ impl WorkerPool {
         while let Ok(r) = rx.try_recv() {
             out.push(r);
         }
+        let mut here = self.here.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(job) = here.pop_front() {
+            out.push(load(&job, &self.registry, &mut World::new()));
+        }
         out
+    }
+}
+
+fn load(job: &LoadJob, registry: &ComponentRegistry, scratch: &mut World) -> LoadResult {
+    let start = Instant::now();
+    let pieces = run_job(job, registry, scratch);
+    LoadResult {
+        space: job.space,
+        cell: job.cell,
+        generation: job.generation,
+        pieces,
+        micros: u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),
     }
 }
 

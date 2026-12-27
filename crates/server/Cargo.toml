@@ -20,11 +20,14 @@ se_combat.workspace = true
 se_lobby.workspace = true
 se_heat.workspace = true
 se_electric.workspace = true
+se_creature.workspace = true
 se_rope.workspace = true
+se_machine.workspace = true
 se_grains.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
 se_gas.workspace = true
+se_wear.workspace = true
 se_wind.workspace = true
 se_physics.workspace = true
 se_terrain.workspace = true
@@ -69,6 +72,7 @@ se_assets.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+se_tree.workspace = true
 se_sky.workspace = true
 # Phase 144 : minimap de la ville vue par un client.
 se_ui.workspace = true
@@ -86,6 +90,10 @@ client = { path = "../client" }
 se_web = { path = "../web" }
 renet2_netcode.workspace = true
 editor = { path = "../editor" }
+ureq.workspace = true
+# Phase 224 : serveurs de test lancés par le serveur d'équipe (test essais_equipe).
+se_team = { workspace = true, features = ["server"] }
+egui.workspace = true
 se_compat.workspace = true
 se_render.workspace = true
 # Phase 100 : entraînement du dictionnaire zstd (exemple train_net_dictionary).

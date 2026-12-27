@@ -1031,6 +1031,7 @@ dependencies = [
  "bytemuck",
  "glam 0.34.3",
  "image 0.25.9",
+ "js-sys",
  "mlua",
  "rayon",
  "se_access",
@@ -1051,6 +1052,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_creator",
+ "se_creature",
  "se_debug",
  "se_destruction",
  "se_detail",
@@ -1063,10 +1065,13 @@ dependencies = [
  "se_heat",
  "se_i18n",
  "se_input",
+ "se_invite",
  "se_liquid",
+ "se_living",
  "se_living_city",
  "se_loading",
  "se_look",
+ "se_machine",
  "se_matter",
  "se_mcp",
  "se_mods",
@@ -1078,6 +1083,7 @@ dependencies = [
  "se_pixel",
  "se_platform",
  "se_populate",
+ "se_publish",
  "se_race",
  "se_render",
  "se_render2d",
@@ -1093,17 +1099,20 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vehicle",
  "se_voice",
  "se_walk",
+ "se_wear",
  "se_wind",
  "se_xr",
  "serde",
  "serde_json",
  "taffy",
  "toml",
+ "wasm-bindgen-futures",
  "wgpu",
  "winit",
 ]
@@ -1788,6 +1797,7 @@ dependencies = [
  "egui_dock",
  "glam 0.34.3",
  "image 0.25.9",
+ "jiff",
  "pollster",
  "se_access",
  "se_action",
@@ -1808,6 +1818,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_creator",
+ "se_creature",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -1820,18 +1831,23 @@ dependencies = [
  "se_grains",
  "se_heat",
  "se_input",
+ "se_invite",
  "se_liquid",
  "se_living_city",
  "se_loading",
+ "se_look",
+ "se_machine",
  "se_matter",
  "se_mcp",
  "se_mods",
  "se_net",
  "se_patine",
+ "se_photo",
  "se_physics",
  "se_pixel",
  "se_populate",
  "se_proc",
+ "se_publish",
  "se_race",
  "se_render",
  "se_render2d",
@@ -1845,12 +1861,15 @@ dependencies = [
  "se_store",
  "se_team",
  "se_terrain",
+ "se_tester",
  "se_tilemap",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vcs",
  "se_vehicle",
+ "se_wear",
  "se_wind",
  "se_world",
  "se_xr",
@@ -3198,10 +3217,12 @@ checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb-platform",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -3223,6 +3244,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
 ]
 
 [[package]]
@@ -5134,6 +5170,7 @@ dependencies = [
  "parry3d-f64",
  "profiling",
  "rayon",
+ "se_solver",
  "serde",
  "simba",
  "static_assertions",
@@ -5827,6 +5864,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "se_character",
  "se_command",
  "se_core",
  "se_detail",
@@ -5878,6 +5916,7 @@ dependencies = [
  "se_physics",
  "se_render",
  "se_terrain",
+ "se_tree",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5903,6 +5942,7 @@ version = "0.2.3"
 dependencies = [
  "se_core",
  "se_ecs",
+ "se_living",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6052,6 +6092,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_creature"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "image 0.25.9",
+ "rapier3d-f64",
+ "se_brain",
+ "se_core",
+ "se_ecs",
+ "se_gen",
+ "se_physics",
+ "se_script",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "web-time",
+]
+
+[[package]]
 name = "se_debug"
 version = "0.2.3"
 dependencies = [
@@ -6190,6 +6249,7 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_audio",
+ "se_character",
  "se_cloth",
  "se_command",
  "se_core",
@@ -6198,13 +6258,19 @@ dependencies = [
  "se_ecs",
  "se_grains",
  "se_liquid",
+ "se_living",
+ "se_machine",
  "se_matter",
+ "se_nav",
+ "se_photo",
  "se_physics",
  "se_rope",
+ "se_sea",
  "se_sky",
  "se_trials",
  "se_vcs",
  "se_vehicle",
+ "se_wear",
  "se_wind",
  "serde",
  "serde_json",
@@ -6238,7 +6304,9 @@ name = "se_gameplay"
 version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
+ "se_anim",
  "se_brain",
+ "se_character",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6248,6 +6316,8 @@ dependencies = [
  "se_seasons",
  "se_senses",
  "se_sky",
+ "se_tree",
+ "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6347,6 +6417,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_invite"
+version = "0.2.3"
+dependencies = [
+ "chacha20poly1305",
+ "curve25519-dalek",
+ "futures-util",
+ "qrcodegen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tungstenite",
+ "webpki-roots",
+ "zstd",
+]
+
+[[package]]
 name = "se_liquid"
 version = "0.2.3"
 dependencies = [
@@ -6359,12 +6450,20 @@ dependencies = [
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sea",
  "se_sky",
  "se_terrain",
  "serde",
  "serde_json",
  "tracing",
  "zstd",
+]
+
+[[package]]
+name = "se_living"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
 ]
 
 [[package]]
@@ -6421,6 +6520,7 @@ dependencies = [
 name = "se_look"
 version = "0.2.3"
 dependencies = [
+ "anyhow",
  "glam 0.34.3",
  "se_astro",
  "se_core",
@@ -6429,6 +6529,27 @@ dependencies = [
  "se_physics",
  "se_render",
  "se_sky",
+ "se_tree",
+ "serde_json",
+]
+
+[[package]]
+name = "se_machine"
+version = "0.2.3"
+dependencies = [
+ "anyhow",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "se_rope",
+ "se_wind",
+ "serde",
+ "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -6469,6 +6590,7 @@ dependencies = [
  "se_compat",
  "se_core",
  "se_creator",
+ "se_creature",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -6486,15 +6608,19 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_loading",
+ "se_look",
+ "se_machine",
  "se_matter",
  "se_mods",
  "se_nav",
  "se_patine",
+ "se_photo",
  "se_physics",
  "se_pixel",
  "se_platform",
  "se_populate",
  "se_proc",
+ "se_publish",
  "se_race",
  "se_render",
  "se_resources",
@@ -6510,10 +6636,12 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vcs",
  "se_vehicle",
+ "se_wear",
  "se_wind",
  "se_world",
  "se_xr",
@@ -6644,6 +6772,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_photo"
+version = "0.2.3"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "nalgebra",
+ "pollster",
+ "rayon",
+ "se_matter",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "toml",
+ "ureq",
+ "wgpu",
+]
+
+[[package]]
 name = "se_physics"
 version = "0.2.3"
 dependencies = [
@@ -6731,9 +6880,35 @@ dependencies = [
  "se_nav",
  "se_populate",
  "se_terrain",
+ "se_tree",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_publish"
+version = "0.2.3"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "qrcodegen",
+ "se_access",
+ "se_assetpipe",
+ "se_build",
+ "se_core",
+ "se_creator",
+ "se_input",
+ "se_starter",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "ureq",
+ "zip",
 ]
 
 [[package]]
@@ -6774,9 +6949,13 @@ dependencies = [
  "se_astro",
  "se_color",
  "se_ecs",
+ "se_living",
+ "se_look",
  "se_physics",
+ "se_sea",
  "se_shader",
  "se_sky",
+ "se_tree",
  "serde",
  "serde_json",
  "texture2ddecoder",
@@ -6855,6 +7034,7 @@ dependencies = [
  "se_matter",
  "se_physics",
  "se_space",
+ "se_wear",
  "se_wind",
  "serde",
  "serde_json",
@@ -6869,6 +7049,7 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_building",
+ "se_character",
  "se_cine",
  "se_command",
  "se_core",
@@ -6888,6 +7069,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_sea"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+]
+
+[[package]]
 name = "se_seasons"
 version = "0.2.3"
 dependencies = [
@@ -6897,6 +7085,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_sky",
+ "se_tree",
  "serde",
  "serde_json",
 ]
@@ -6945,6 +7134,14 @@ dependencies = [
  "se_ecs",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "se_solver"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "wide",
 ]
 
 [[package]]
@@ -7034,6 +7231,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_tester"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_core",
+ "se_ecs",
+ "se_input",
+ "se_script",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_tilemap"
 version = "0.2.3"
 dependencies = [
@@ -7055,6 +7268,17 @@ dependencies = [
  "se_ecs",
  "se_net",
  "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_tree"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "libm",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -7122,6 +7346,7 @@ dependencies = [
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sea",
  "se_sky",
  "se_terrain",
  "se_wind",
@@ -7161,6 +7386,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_wear"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "se_character",
+ "se_command",
+ "se_core",
+ "se_destruction",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "se_seasons",
+ "se_sky",
+ "se_vehicle",
+ "serde",
+ "serde_json",
+ "web-time",
+]
+
+[[package]]
 name = "se_web"
 version = "0.2.3"
 dependencies = [
@@ -7172,6 +7417,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_invite",
  "se_living_city",
  "se_loading",
  "se_look",
@@ -7179,6 +7425,7 @@ dependencies = [
  "se_render",
  "se_sky",
  "se_terrain",
+ "se_tree",
  "se_ui",
  "se_walk",
  "se_wind",
@@ -7387,6 +7634,7 @@ dependencies = [
  "anyhow",
  "client",
  "editor",
+ "egui",
  "glam 0.34.3",
  "image 0.25.9",
  "renet2_netcode",
@@ -7404,6 +7652,7 @@ dependencies = [
  "se_command",
  "se_compat",
  "se_core",
+ "se_creature",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -7417,6 +7666,7 @@ dependencies = [
  "se_liquid",
  "se_living_city",
  "se_lobby",
+ "se_machine",
  "se_mcp",
  "se_mods",
  "se_nav",
@@ -7435,13 +7685,16 @@ dependencies = [
  "se_sky",
  "se_space",
  "se_starter",
+ "se_team",
  "se_terrain",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vehicle",
  "se_voice",
  "se_walk",
+ "se_wear",
  "se_web",
  "se_wind",
  "se_xr",
@@ -7449,6 +7702,7 @@ dependencies = [
  "serde_json",
  "stats_alloc",
  "tokio",
+ "ureq",
  "zstd",
 ]
 

@@ -1,6 +1,7 @@
 //! Poser des assets dans la scène (phase 145) : la surface sous la souris, l'aimantation, et les
 //! composants de l'objet créé. Le glisser-déposer et l'outil MCP `place_assets` passent par ici.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use client::view3d_texture::ModelBox;
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator, assign_ids};
 use se_ecs::entity::Entity;
-use se_ecs::{Model3d, SerializedComponents, Transform3d, local_origin};
+use se_ecs::{MachinePart, Model3d, SerializedComponents, Transform3d, local_origin};
 use se_render::{BUILTIN_MODELS, FURNITURE, WILDLIFE};
 use serde_json::{Value, json};
 
@@ -267,7 +268,7 @@ impl AssetKind {
         }
         let (_, extension) = asset.rsplit_once('.')?;
         Some(match extension.to_ascii_lowercase().as_str() {
-            "glb" => Self::Model,
+            "glb" | "setree" => Self::Model,
             "png" => Self::Image,
             "seprefab" => Self::Prefab,
             "ogg" | "wav" => Self::Sound,
@@ -392,6 +393,20 @@ pub fn matches(text: &str, query: &str) -> bool {
         .all(|word| text.contains(word))
 }
 
+/// Modèle montré pour un objet : le sien, ou celui d'une pièce de machine d'après ses mesures.
+fn drawn_model<'a>(model: Option<&'a Model3d>, part: Option<&MachinePart>) -> Option<Cow<'a, str>> {
+    if let Some(model) = model {
+        return Some(Cow::Borrowed(&model.model));
+    }
+    let part = &part?.part;
+    let view = if se_render::has_fixed_side(part) {
+        se_render::PartView::Fixed
+    } else {
+        se_render::PartView::Moving
+    };
+    Some(Cow::Owned(se_render::machine_model(part, view, false)))
+}
+
 impl EditorState {
     /// Forme d'un modèle ; `None` s'il est illisible.
     pub fn shape(&mut self, model: &str) -> Option<Arc<Shape>> {
@@ -450,10 +465,19 @@ impl EditorState {
     /// dessiner.
     pub fn scene_boxes(&mut self, origin: DVec3) -> Vec<(EntityId, ModelBox)> {
         let world = &mut self.engine.world;
-        let mut query = world.query::<(Entity, &EntityId, &Model3d, Option<&Transform3d>)>();
+        let mut query = world.query::<(
+            Entity,
+            &EntityId,
+            Option<&Model3d>,
+            Option<&MachinePart>,
+            Option<&Transform3d>,
+        )>();
         let mut boxes = Vec::new();
-        for (entity, id, model, place) in query.iter(world) {
-            if let Some(shape) = self.shapes.get(&self.assets_root, &model.model) {
+        for (entity, id, model, part, place) in query.iter(world) {
+            let Some(model) = drawn_model(model, part) else {
+                continue;
+            };
+            if let Some(shape) = self.shapes.get(&self.assets_root, &model) {
                 let transform = place.copied().unwrap_or_default();
                 let transform = transform.seen_from(origin).matrix();
                 let (min, max) = (shape.min, shape.max);
@@ -498,8 +522,9 @@ impl EditorState {
             if around.skip.contains(id) || found.hit(origin, direction).is_none() {
                 continue;
             }
-            let model = self.engine.world.get::<Model3d>(found.entity);
-            if let Some(model) = model.map(|m| m.model.clone())
+            let world = &self.engine.world;
+            let part = world.get::<MachinePart>(found.entity);
+            if let Some(model) = drawn_model(world.get::<Model3d>(found.entity), part)
                 && let Some(shape) = self.shapes.get(&self.assets_root, &model)
             {
                 keep(Some(*id), found.transform, &shape);

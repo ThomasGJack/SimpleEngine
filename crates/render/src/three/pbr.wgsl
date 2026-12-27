@@ -91,14 +91,15 @@ struct Material {
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 // Matrices des os de toutes les instances animées (une pose par instance, à la suite).
 @group(0) @binding(3) var<storage, read> joints: array<mat4x4<f32>>;
-// Poids des blend shapes de toutes les instances (phase 32) ; `joint_info.y` = premier poids.
+// Formes actives de chaque instance (phases 32 et 200) : `joint_info.y` désigne leur nombre, suivi du
+// numéro et du poids de chacune.
 @group(0) @binding(4) var<storage, read> morph_weights: array<f32>;
 
 // Blend shapes d'un maillage (pipelines « morph » seulement).
 struct MorphInfo {
-    // x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    // x : nombre de sommets ; y : nombre de formes qui touchent ce maillage.
     counts: vec4<u32>,
-    // Indice du poids (dans les poids du modèle) de chaque blend shape du maillage.
+    // Place dans `morph_deltas` de chaque forme du modèle, plus un ; 0 : elle ne touche pas ce maillage.
     map: array<vec4<u32>, 16>,
 };
 @group(2) @binding(0) var<uniform> morph: MorphInfo;
@@ -498,6 +499,8 @@ fn vs_detail_morph_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
     let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
     var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    // Les pores et les plis d'un visage restent sur sa peau quand la tête tourne.
+    out.local_pos = morphed.position;
     out.tint = flesh_tint(f, out.tint);
     return out;
 }
@@ -543,10 +546,14 @@ fn apply_morphs(in: VertexIn, vertex: u32) -> Morphed {
     out.normal = in.normal;
     let base = in.joint_info.y;
     let count = morph.counts.x;
-    for (var t = 0u; t < morph.counts.y; t++) {
-        let w = morph_weights[base + morph.map[t / 4u][t % 4u]];
-        if w != 0.0 {
-            let i = (t * count + vertex) * 2u;
+    // Liste des formes actives : leur nombre, puis numéro et poids de chacune.
+    let moving = u32(morph_weights[base]);
+    for (var k = 0u; k < moving; k++) {
+        let shape = u32(morph_weights[base + 1u + 2u * k]);
+        let place = morph.map[shape / 4u][shape % 4u];
+        if place != 0u {
+            let w = morph_weights[base + 2u + 2u * k];
+            let i = ((place - 1u) * count + vertex) * 2u;
             out.position += morph_deltas[i].xyz * w;
             out.normal += morph_deltas[i + 1u].xyz * w;
         }
@@ -647,6 +654,9 @@ fn sun_share(sunlight: vec3<f32>, color: vec3<f32>) -> f32 {
 fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
     return sun_shadow_over(world_pos, n, n_dot_l, pixel, mat2x3<f32>(dpdx(world_pos), dpdy(world_pos)));
 }
+
+// Départ des rayons d'ombre, en part du décalage habituel : un visage garde l'ombre de ses paupières.
+var<private> ray_start: f32 = 1.0;
 
 // `footprint` : dérivées de `world_pos` à l'écran, à calculer avant toute condition.
 fn sun_shadow_over(
@@ -758,7 +768,8 @@ fn cascade_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<
     // monde). En fraction de profondeur, l'ombre d'un personnage disparaissait dans une ville.
     let m = lights.cascade_vp[index];
     let range = 1.0 / max(length(vec3<f32>(m[0].z, m[1].z, m[2].z)), 1e-6);
-    let depth = ndc.z - 0.01 / range;
+    // Une carte serrée sur un visage est assez fine pour l'ombre d'une paupière (phase 193).
+    let depth = ndc.z - min(0.01, 0.0012 + 6.0 * texel) / range;
     // Plan de la surface vu du soleil : profondeur gagnée par texel vers la droite et vers le
     // bas de la carte.
     let right = normalize(vec3<f32>(m[0].x, m[1].x, m[2].x));
@@ -787,7 +798,10 @@ fn point_shadow(slot: i32, light_pos: vec3<f32>, world_pos: vec3<f32>, n: vec3<f
         face = select(5, 4, d.z > 0.0);
     }
     let layer = slot * 6 + face;
-    let offset = world_pos + n * 0.03 * max(length(d), 1.0);
+    // Sur un visage, trois centimètres effaceraient l'ombre du nez : un texel et demi suffit.
+    let far = max(length(d), 1.0);
+    let away = select(0.03 * far, 0.001 + 3.0 * length(d) * lights.shadow.w, ray_start < 1.0);
+    let offset = world_pos + n * away;
     let p = lights.point_vp[layer] * vec4<f32>(offset, 1.0);
     let ndc = p.xyz / p.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -898,6 +912,9 @@ struct FragmentOut {
     @location(3) specular: vec4<f32>,
 };
 
+// Matières vivantes : part du diffus et du reflet que comptent les lampes (`living_pbr.wgsl`).
+var<private> living_parts: vec2<f32> = vec2<f32>(1.0);
+
 // Lampe (phases 20 et 121) : matériau × couleur × éclairement en 1/d² (phase 149), selon sa forme.
 fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let to_light = pos_range.xyz - p;
@@ -913,6 +930,9 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
         if lamp.kind >= LAMP_PANEL {
             let area = lamp_area_light(lamp, pos_range.xyz, color, p, n, v, m);
             let shown = select(1.0, 1.0 - lamp_seen_share(m.roughness), lamp.seen);
+            if LIVING {
+                return (area.diffuse * living_parts.x + area.specular * (shown * living_parts.y)) * lamp_window(dist2, range);
+            }
             return (area.diffuse + area.specular * shown) * lamp_window(dist2, range);
         }
         beam = lamp_beam(lamp, -pl);
@@ -921,6 +941,9 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
         return vec3<f32>(0.0);
     }
     let parts = brdf_eval(m, n, v, pl);
+    if LIVING {
+        return (parts.diffuse * living_parts.x + parts.specular * living_parts.y) * color * (light_falloff(dist2, range) * beam);
+    }
     return (parts.diffuse + parts.specular) * color * (light_falloff(dist2, range) * beam);
 }
 
@@ -1251,7 +1274,8 @@ fn glass_mirror(in: VertexOut, env: vec3<f32>, roughness: f32) -> vec3<f32> {
 fn fs_glass_front(in: VertexOut) -> @location(0) vec4<f32> {
     var roughness = material.params.y;
     var glass = material.finish.w > -1.5 && material.finish.z > 0.0;
-    if in.material_index > 0u {
+    // 32 : l'entrée porte un aspect vivant (`living.rs`), le matériau du modèle reste.
+    if in.material_index > 0u && overrides[7u * in.material_index + 6u].w < 31.5 {
         let o = load_override(in.material_index);
         roughness = o.params.y;
         glass = u32(o.emissive.w + 0.5) == 4u;
@@ -1287,6 +1311,10 @@ fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, glow: vec3<f32
     let light = base.rgb * (sky + scene.light_color.rgb * sun) + sky * edge + glow;
     return scene_out(light, base.a, n, roughness);
 }
+
+// Part de lumière réfléchie sous laquelle une matière vivante ne cherche pas son reflet par un rayon
+// (`living_pbr.wgsl`) ; 0 : elle le cherche toujours.
+var<private> mirror_least: f32;
 
 fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
@@ -1333,26 +1361,16 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 {
         // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache
         // monde au point touché (le SSR de l'écran passe par-dessus).
-        let hit = lueur_reflection(world_pos, n, reflected);
-        env = mix(env, hit.rgb, hit.a * (1.0 - roughness / 0.6));
+        var part = 1.0 - roughness / 0.6;
+        if LIVING && mirror_least > 0.0 {
+            part *= smoothstep(mirror_least, 1.4 * mirror_least, part * m.specular_albedo.x);
+        }
+        if part > 0.0 {
+            let hit = lueur_reflection(world_pos, n, reflected);
+            env = mix(env, hit.rgb, hit.a * part);
+        }
     }
     return Indirect(ambient_diffuse, env);
-}
-
-// Gouttes d'une éclaboussure : au plus une par case de `1 / cells` mètre, à bord net, présente avec
-// la chance `chance` (0 à 1). Chacune tient dans sa case : une seule lecture suffit.
-fn splash_drops(p: vec3<f32>, cells: f32, chance: f32) -> f32 {
-    // Le contour ondule un peu : une goutte de boue n'est pas un disque.
-    let q = p * cells + 0.35 * (vec3<f32>(se_noise(p * cells * 1.7), se_noise(p * cells * 1.7 + vec3<f32>(5.3)), se_noise(p * cells * 1.7 + vec3<f32>(9.7))) - vec3<f32>(0.5));
-    let cell = floor(q);
-    let pick = se_hash(cell);
-    // Beaucoup de petites gouttes, peu de grosses.
-    let size = se_hash(cell + vec3<f32>(17.0, 3.0, 29.0));
-    let radius = mix(0.13, 0.42, size * size * size);
-    let room = 0.48 - radius;
-    let center = vec3<f32>(0.5) + room * (2.0 * vec3<f32>(se_hash(cell + vec3<f32>(1.0, 7.0, 13.0)), se_hash(cell + vec3<f32>(23.0, 5.0, 2.0)), se_hash(cell + vec3<f32>(11.0, 31.0, 19.0))) - vec3<f32>(1.0));
-    let d = distance(fract(q), center);
-    return step(pick, chance) * (1.0 - smoothstep(radius * 0.72, radius, d));
 }
 
 // Masque d'une couche (phase 74) : 0 = absente, 1 = pleine. `p` en coordonnées du modèle,
@@ -1444,23 +1462,6 @@ fn apply_heat(s: ptr<function, Surface>, index: u32, p: vec3<f32>) {
     (*s).emissive += heat_glow(mix(a, b, at - f32(i)));
 }
 
-// Pose une matière mate sur la part `k` d'une surface. Le reflet coloré d'un métal et la couleur
-// mate de la couche s'ajoutent, chacun selon sa part : mélanger couleur et métal séparément
-// donnerait à une boue mince sur une peinture métallisée la couleur de la rouille.
-// Un verre propre n'a pas de couleur mate : seule compte sa part déjà opaque.
-fn cover_matte(s: ptr<function, Surface>, color: vec3<f32>, roughness: f32, k: f32) {
-    let old = (*s).base_color.rgb;
-    let shiny = old * (*s).metallic * (1.0 - k);
-    let solid = clamp((*s).opacity, 0.0, 1.0) * (1.0 - k);
-    let matte = (old * (1.0 - (*s).metallic) * solid + color * k) / max(solid + k, 1e-4);
-    let sum = shiny + matte;
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-    (*s).base_color = vec4<f32>(sum, (*s).base_color.a);
-    (*s).metallic = clamp(dot(shiny, luma) / max(dot(sum, luma), 1e-5), 0.0, 1.0);
-    (*s).roughness = mix((*s).roughness, roughness, k);
-    (*s).opacity = solid + k;
-}
-
 // Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
 // quantité. `below` : vernis du modèle, sous la pile. Renvoie la force du vernis (clear coat)
 // qui reste visible en haut : la boue ou la poussière cachent aussi celui du modèle.
@@ -1550,6 +1551,13 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
     return clamp(coat, 0.0, 1.0);
 }
 
+// Ligne `row` des cartes d'usure, rangées après l'entrée 0.
+fn wear_row(row: u32) -> vec4<f32> {
+    return overrides[7u + row];
+}
+
+//#wear
+
 // Phase 76 (Trait) : rendu stylisé par objet, appliqué à la couleur éclairée. `lit` :
 // couleur PBR, `base` : couleur de base, `px` : pixel, `n_dot_v` : bords (silhouettes).
 // Le résultat reste dans l'échelle HDR de la scène (un objet bien éclairé ≈ base × 1,5).
@@ -1638,6 +1646,9 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
 
 @fragment
 fn fs_detail(in: DetailOut, @builtin(front_facing) front: bool) -> FragmentOut {
+    if LIVING {
+        return living_shade(in, front);
+    }
     let hollow = relief_hollow(in, front);
     return shade(plain_vertex(in), front, detail_color(in, hollow), read_detail(in, front, hollow));
 }
@@ -1654,6 +1665,7 @@ fn fs_cut(in: DetailOut) {
         discard;
     }
 }
+//#living
 
 // Phase 75 (Vitrail) : transparence sans tri. Les objets transparents passent par
 // `fs_oit` : profondeur opaque testée à la main (pas d'attache de profondeur), puis le
@@ -1792,6 +1804,9 @@ override LAYERS_AND_STYLE: bool = true;
 /// Cartes des modèles glTF : relief, surface, émission, couleurs de sommets, vernis, verre.
 /// À `false`, ce code disparaît aussi du shader.
 override DETAIL: bool = false;
+
+/// Peau, yeux, dents et cheveux (phase 193). À `false`, ce code disparaît aussi du shader.
+override LIVING: bool = false;
 
 // Ce que les cartes disent du pixel.
 struct Detail {
@@ -2001,6 +2016,20 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
             coat = top;
             s.opacity = select(clear, s.opacity, shading == 4u);
             // Entre les gouttes, le verre reste poli.
+            s.roughness = select(s.roughness, polish, shading == 4u);
+        }
+        if LAYERS_AND_STYLE && extras >= 32u {
+            let clear = s.opacity;
+            let polish = s.roughness;
+            s.opacity = select(1.0, clear, shading == 4u);
+            let seen = cross(footprint[0], footprint[1]);
+            let side = cross(own_step[0], own_step[1]) * select(-1.0, 1.0, dot(seen, in.normal) > 0.0);
+            let top = apply_wear(
+                &s, (extras >> 5u) - 1u, in.local_pos, side / max(length(side), 1e-20), n.y,
+                sqrt(max(length(seen), 1e-12)), curv, coat, abs(material.params.z - 0.5) > 1.0,
+            );
+            coat = top;
+            s.opacity = select(clear, s.opacity, shading == 4u);
             s.roughness = select(s.roughness, polish, shading == 4u);
         }
         if (extras & 16u) != 0u {

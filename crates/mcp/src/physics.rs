@@ -16,10 +16,10 @@ use se_ecs::Name;
 use se_ecs::world::Mut;
 use se_matter::Surface;
 use se_physics::load::{self, LoadScene};
-use se_physics::reference::{self, ReferenceMatter, SCENES};
+use se_physics::reference::{self, HEAVY_LOAD, ReferenceMatter, SCENES};
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, CollisionView, Physics3d, Physics3dConfig,
-    QueryFilter3d, RayQuery3d,
+    PhysicsBudget, QueryFilter3d, RayQuery3d, SolverKind,
 };
 use se_trials::{GAME_RATE, REFERENCE_RATE, TRIALS};
 use serde_json::{Map, Value, json};
@@ -30,6 +30,8 @@ use crate::{Permission, ToolDef, ToolHints};
 
 /// Portée (m) d'un rayon donné par une direction, sans `max_distance`.
 const DEFAULT_REACH: f32 = 1000.0;
+/// Valeurs de l'argument `solver` (phase 174).
+const SOLVERS: [&str; 3] = ["rapier", "simple", "both"];
 /// Corps au plus dans `physics_load`.
 const MAX_LOAD: usize = 20_000;
 
@@ -48,6 +50,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     let fixed = json!({ "type": "boolean", "description": "Seulement le décor immobile" });
     let ignore =
         json!({ "type": "integer", "minimum": 1, "description": "ID d'une entité ignorée" });
+    let solver = json!({ "type": "string", "enum": SOLVERS,
+        "description": "Solveur à essayer : `rapier`, `simple` (celui de SimpleEngine : objets lourds sur objets légers, articulations fermes, grandes foules d'objets), ou `both` pour les comparer dans la même séance. Sans ce champ : celui du projet" });
     vec![
         ToolDef {
             name: "physics_raycast",
@@ -82,7 +86,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "physics_world",
-            description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles. `reduced: true` : trop de corps bougent (plus que `full_detail_bodies`), la physique fait moins de sous-pas pour tenir la cadence ; ce seuil se règle avec le composant PhysicsBudget {\"full_detail_bodies\": 10000} posé sur une entité de la scène (0 : jamais).",
+            description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles. `reduced: true` : trop de corps bougent (plus que `full_detail_bodies`), la physique fait moins de sous-pas pour tenir la cadence ; ce seuil se règle avec le composant PhysicsBudget {\"full_detail_bodies\": 10000} posé sur une entité de la scène (0 : jamais). `solver` : le solveur de cette scène, `rapier` ou `simple` ; il se choisit avec le même composant, PhysicsBudget {\"solver\": \"simple\"}, et se compare avec `physics_reference`, `physics_trials` et `physics_load`.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
             hints: ToolHints::READ,
@@ -93,8 +97,9 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             schema: object(
                 json!({
                     "scene": { "type": "string",
-                        "enum": std::iter::once("all").chain(SCENES).collect::<Vec<_>>(),
-                        "description": "Une scène, ou `all` (par défaut)" },
+                        "enum": std::iter::once("all").chain(SCENES).chain([HEAVY_LOAD]).collect::<Vec<_>>(),
+                        "description": "Une scène, ou `all` (par défaut). `heavy_load`, une tonne sur cinq caisses d'un kilo, n'est dans `all` que pour le solveur `simple`" },
+                    "solver": solver.clone(),
                     "object": { "type": "string", "description": "Matériau de l'objet : « chêne », « acier », id…" },
                     "support": { "type": "string", "description": "Matériau du sol ou de la pente ; celui de l'objet par défaut" },
                     "surface": { "type": "string", "enum": ["dry", "wet", "lubricated"] }
@@ -113,7 +118,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                         "enum": std::iter::once("all").chain(TRIALS.iter().map(|t| t.id)).collect::<Vec<_>>(),
                         "description": "Un essai, ou `all` (par défaut)" },
                     "rate": { "type": "integer", "enum": [REFERENCE_RATE, GAME_RATE],
-                        "description": "Ticks par seconde : 60, comme la référence (par défaut), ou 20, comme un jeu" }
+                        "description": "Ticks par seconde : 60, comme la référence (par défaut), ou 20, comme un jeu" },
+                    "solver": solver.clone()
                 }),
                 &[],
             ),
@@ -128,7 +134,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "bodies": { "type": "integer", "minimum": 1, "maximum": MAX_LOAD, "description": "Corps en tout (4000 par défaut)" },
                     "active": { "type": "integer", "minimum": 0, "maximum": MAX_LOAD, "description": "Dont en mouvement (le quart par défaut)" },
                     "threads": { "type": "integer", "minimum": 0, "maximum": 256, "description": "Fils du second essai (0, par défaut : automatique)" },
-                    "sounds": { "type": "boolean", "description": "Relever aussi les chocs et les frottements, comme dans un jeu qui a du son (défaut : false)" }
+                    "sounds": { "type": "boolean", "description": "Relever aussi les chocs et les frottements, comme dans un jeu qui a du son (défaut : false)" },
+                    "solver": solver
                 }),
                 &[],
             ),
@@ -293,9 +300,17 @@ impl ToolContext<'_> {
             .get_resource::<se_terrain::TerrainSolids>()
             .map(|t| t.errors().to_vec())
             .unwrap_or_default();
+        let project = self.physics_config().solver;
+        let chosen = self
+            .engine
+            .world
+            .query::<&PhysicsBudget>()
+            .iter(&self.engine.world)
+            .find_map(|b| b.solver);
         let value = self.with_physics(|p| {
             let s = p.stats();
             json!({
+                "solver": chosen.unwrap_or(project),
                 "bodies": p.body_count(),
                 "active_bodies": p.active_body_count(),
                 "static_parts": p.static_count(),
@@ -313,6 +328,53 @@ impl ToolContext<'_> {
             value["bodies"], value["static_parts"]
         );
         Ok((vec![json_text(&value)], summary))
+    }
+
+    fn physics_config(&self) -> Physics3dConfig {
+        let config = self.engine.world.get_resource::<Physics3dConfig>();
+        config.copied().unwrap_or_default()
+    }
+
+    /// Réglages à essayer, un par solveur demandé.
+    fn solvers(&self, args: &Map<String, Value>) -> Result<Vec<Physics3dConfig>, String> {
+        let config = self.physics_config();
+        let with = |solver| Physics3dConfig { solver, ..config };
+        match args.get("solver").filter(|v| !v.is_null()) {
+            None => Ok(vec![config]),
+            Some(v) => match v.as_str() {
+                Some("rapier") => Ok(vec![with(SolverKind::Rapier)]),
+                Some("simple") => Ok(vec![with(SolverKind::Simple)]),
+                Some("both") => Ok([SolverKind::Rapier, SolverKind::Simple].map(with).to_vec()),
+                _ => Err(format!(
+                    "« solver » : {v} inconnu ; possibles : {}",
+                    SOLVERS.join(", ")
+                )),
+            },
+        }
+    }
+
+    /// Lance `try_one` pour chaque solveur demandé et range les résultats côte à côte.
+    fn compare(
+        &self,
+        args: &Map<String, Value>,
+        try_one: impl Fn(&Physics3dConfig) -> Result<(Value, String), String>,
+    ) -> Out {
+        let configs = self.solvers(args)?;
+        let mut tried = Vec::new();
+        for config in &configs {
+            let (mut value, summary) = try_one(config)?;
+            value["solver"] = json!(config.solver);
+            tried.push((value, summary));
+        }
+        if let [(value, summary)] = tried.as_slice() {
+            return Ok((vec![json_text(value)], summary.clone()));
+        }
+        let summary = (tried.iter().zip(SOLVERS))
+            .map(|((_, summary), name)| format!("{name} : {summary}"))
+            .collect::<Vec<_>>()
+            .join(" ; ");
+        let values: Vec<Value> = tried.into_iter().map(|(value, _)| value).collect();
+        Ok((vec![json_text(&json!({ "solvers": values }))], summary))
     }
 
     fn physics_reference(&mut self, args: &Map<String, Value>) -> Out {
@@ -336,23 +398,23 @@ impl ToolContext<'_> {
             friction: contact.static_friction.value as f32,
             restitution: contact.restitution.value as f32,
         };
-        let config = self.engine.world.get_resource::<Physics3dConfig>();
-        let config = config.copied().unwrap_or_default();
-        let measures = reference::run(text("scene").unwrap_or("all"), &matter, &config)?;
-        let good = measures.iter().filter(|m| m.ok).count();
-        let summary = format!(
-            "{} sur {} : {good} mesures justes sur {}",
-            object.name_fr,
-            support.name_fr,
-            measures.len()
-        );
-        let value = json!({
-            "object": object.id, "support": support.id,
-            "density": density, "friction": contact.static_friction,
-            "restitution": contact.restitution,
-            "ok": good == measures.len(), "measures": measures,
-        });
-        Ok((vec![json_text(&value)], summary))
+        self.compare(args, |config| {
+            let measures = reference::run(text("scene").unwrap_or("all"), &matter, config)?;
+            let good = measures.iter().filter(|m| m.ok).count();
+            let summary = format!(
+                "{} sur {} : {good} mesures justes sur {}",
+                object.name_fr,
+                support.name_fr,
+                measures.len()
+            );
+            let value = json!({
+                "object": object.id, "support": support.id,
+                "density": density, "friction": contact.static_friction,
+                "restitution": contact.restitution,
+                "ok": good == measures.len(), "measures": measures,
+            });
+            Ok((value, summary))
+        })
     }
 
     fn physics_trials(&mut self, args: &Map<String, Value>) -> Out {
@@ -366,17 +428,17 @@ impl ToolContext<'_> {
                 })?,
         };
         let trial = args.get("trial").and_then(Value::as_str).unwrap_or("all");
-        let config = self.engine.world.get_resource::<Physics3dConfig>();
-        let config = config.copied().unwrap_or_default();
-        let reports = se_trials::run(trial, rate, &config)?;
-        let good = reports.iter().filter(|r| r.ok).count();
-        let summary = format!("{good} essais justes sur {}", reports.len());
-        let value = json!({
-            "ok": good == reports.len(),
-            "table": se_trials::table(&reports),
-            "trials": reports,
-        });
-        Ok((vec![json_text(&value)], summary))
+        self.compare(args, |config| {
+            let reports = se_trials::run(trial, rate, config)?;
+            let good = reports.iter().filter(|r| r.ok).count();
+            let summary = format!("{good} essais justes sur {}", reports.len());
+            let value = json!({
+                "ok": good == reports.len(),
+                "table": se_trials::table(&reports),
+                "trials": reports,
+            });
+            Ok((value, summary))
+        })
     }
 
     fn physics_load(&mut self, args: &Map<String, Value>) -> Out {
@@ -411,35 +473,32 @@ impl ToolContext<'_> {
             ticks: 20,
             sounds: args.get("sounds").and_then(Value::as_bool).unwrap_or(false),
         };
-        let config = self.engine.world.get_resource::<Physics3dConfig>();
-        let config = config.copied().unwrap_or_default();
-        let one = load::run(
-            &scene,
-            &Physics3dConfig {
-                threads: 1,
-                ..config
-            },
-        );
-        let many = load::run(&scene, &Physics3dConfig { threads, ..config });
-        let gain = one.median_ms / many.median_ms.max(1e-3);
-        let identical = one.fingerprint == many.fingerprint;
-        let summary = format!(
-            "{} corps dont {} en mouvement : {:.1} ms par tick sur un fil, {:.1} ms sur {} (× {gain:.1}), {}",
-            one.bodies,
-            one.active_bodies,
-            one.median_ms,
-            many.median_ms,
-            many.threads_used,
-            if identical {
-                "même résultat"
-            } else {
-                "RÉSULTAT DIFFÉRENT"
-            }
-        );
-        let value = json!({
-            "one_thread": one, "many_threads": many, "gain": gain, "identical": identical,
-        });
-        Ok((vec![json_text(&value)], summary))
+        self.compare(args, |config| {
+            let run = |threads| {
+                let config = Physics3dConfig { threads, ..*config };
+                load::run(&scene, &config)
+            };
+            let (one, many) = (run(1), run(threads));
+            let gain = one.median_ms / many.median_ms.max(1e-3);
+            let identical = one.fingerprint == many.fingerprint;
+            let summary = format!(
+                "{} corps dont {} en mouvement : {:.1} ms par tick sur un fil, {:.1} ms sur {} (× {gain:.1}), {}",
+                one.bodies,
+                one.active_bodies,
+                one.median_ms,
+                many.median_ms,
+                many.threads_used,
+                if identical {
+                    "même résultat"
+                } else {
+                    "RÉSULTAT DIFFÉRENT"
+                }
+            );
+            let value = json!({
+                "one_thread": one, "many_threads": many, "gain": gain, "identical": identical,
+            });
+            Ok((value, summary))
+        })
     }
 
     fn physics_show(&mut self, args: &Map<String, Value>) -> Out {
