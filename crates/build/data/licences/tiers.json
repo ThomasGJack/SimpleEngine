@@ -6496,7 +6496,7 @@
       "name": "zbus",
       "version": "5.19.0",
       "licence": "MIT",
-      "source": "https://crates.io/crates/zbus/5.19.0",
+      "source": "https://github.com/ThomasGJack/SimpleEngine/tree/main/vendor (copie modifiée pour SimpleEngine)",
       "programs": "editeur-linux jeu-linux steam-linux",
       "texts": [
         328
