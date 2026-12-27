@@ -28,7 +28,7 @@ pub const SHOTS_DIR: &str = "captures";
 const FRAMES: u32 = 16;
 
 /// Pendant une partie, la vue ne reste pas figée plus longtemps.
-const HOLD: Duration = Duration::from_millis(50);
+const HOLD: Duration = Duration::from_millis(70);
 
 /// Largeur de l'aperçu montré après la capture.
 const THUMB: u32 = 480;
@@ -210,6 +210,26 @@ impl<'de> Deserialize<'de> for Shortcut {
     }
 }
 
+/// Image demandée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Wanted {
+    /// Taille.
+    pub size: ShotSize,
+    /// Toute la fenêtre de l'éditeur, à sa taille.
+    pub with_editor: bool,
+    /// Calculer tous les pixels même si une partie lourde se fige un instant.
+    pub all_pixels: bool,
+}
+
+impl From<ShotSize> for Wanted {
+    fn from(size: ShotSize) -> Self {
+        Self {
+            size,
+            ..Self::default()
+        }
+    }
+}
+
 /// Réglages des captures, gardés dans les préférences de la personne.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -218,6 +238,8 @@ pub struct ShotPrefs {
     pub size: ShotSize,
     /// Garder la grille, les poignées et les panneaux : toute la fenêtre de l'éditeur.
     pub with_editor: bool,
+    /// Calculer tous les pixels même si une partie lourde se fige un instant.
+    pub all_pixels: bool,
     /// Raccourci.
     pub shortcut: Shortcut,
 }
@@ -231,15 +253,16 @@ pub struct Taken {
     pub size: (u32, u32),
     /// Aperçu.
     pub thumb: Arc<egui::ColorImage>,
-    /// Temps pendant lequel la vue a gardé la même image.
+    /// Temps pendant lequel la vue a gardé la même image, carte graphique comprise.
     pub held: Duration,
+    /// Part de la largeur calculée avant l'agrandissement (1 : tous les pixels).
+    pub scale: f32,
 }
 
 pub(crate) type Reply = Box<dyn FnOnce(ToolReply) + Send>;
 
 struct Order {
-    size: ShotSize,
-    with_editor: bool,
+    wanted: Wanted,
     folder: PathBuf,
     /// Nom du fichier, sans extension : l'heure de la demande.
     name: String,
@@ -254,12 +277,14 @@ struct Growing {
     target: wgpu::Texture,
     frames: u32,
     since: Instant,
+    scale: f32,
 }
 
 struct Reading {
     order: Order,
     copy: TextureCopy,
     held: Duration,
+    scale: f32,
 }
 
 /// Fin d'une capture : le résultat, et l'IA qui l'attend avec l'image à lui rendre.
@@ -305,17 +330,34 @@ impl Shots {
             || self.writing > 0
     }
 
+    /// Une grande image se calcule : la vue garde la dernière.
+    #[must_use]
+    pub fn holds_view(&self) -> bool {
+        self.growing.is_some()
+    }
+
     /// Une capture de toute la fenêtre attend la prochaine image de l'interface.
     #[must_use]
     pub fn wants_window(&self) -> bool {
         self.waiting
             .front()
-            .is_some_and(|o| o.with_editor && o.settled)
+            .is_some_and(|o| o.wanted.with_editor && o.settled)
     }
 
-    fn read(&mut self, gpu: &GpuContext, texture: &wgpu::Texture, order: Order, held: Duration) {
+    fn read(
+        &mut self,
+        gpu: &GpuContext,
+        texture: &wgpu::Texture,
+        order: Order,
+        (held, scale): (Duration, f32),
+    ) {
         let copy = TextureCopy::start(gpu, texture);
-        self.reading.push(Reading { order, copy, held });
+        self.reading.push(Reading {
+            order,
+            copy,
+            held,
+            scale,
+        });
     }
 
     /// Donne l'image de toute la fenêtre à la capture qui l'attend. `texture` : 8 bits par
@@ -324,7 +366,7 @@ impl Shots {
         if self.wants_window()
             && let Some(order) = self.waiting.pop_front()
         {
-            self.read(gpu, texture, order, Duration::ZERO);
+            self.read(gpu, texture, order, (Duration::ZERO, 1.0));
         }
     }
 
@@ -353,7 +395,12 @@ impl Shots {
 
     fn write(&mut self, reading: Reading) {
         let sender = self.sender.clone();
-        let Reading { order, copy, held } = reading;
+        let Reading {
+            order,
+            copy,
+            held,
+            scale,
+        } = reading;
         self.writing += 1;
         let job = move || {
             let Order {
@@ -362,7 +409,7 @@ impl Shots {
                 mut reply,
                 ..
             } = order;
-            let result = store(copy, &folder, &name, held, reply.is_some());
+            let result = store(copy, &folder, &name, (held, scale), reply.is_some());
             let finished = match result {
                 Ok((taken, png)) => (Ok(taken), reply.take().map(|r| (r, png))),
                 Err(e) => (Err(e), reply.take().map(|r| (r, Vec::new()))),
@@ -390,7 +437,7 @@ fn store(
     copy: TextureCopy,
     folder: &Path,
     name: &str,
-    held: Duration,
+    (held, scale): (Duration, f32),
     answer: bool,
 ) -> Result<(Taken, Vec<u8>), String> {
     /// Deux captures de la même seconde ne prennent pas le même nom.
@@ -438,6 +485,7 @@ fn store(
         size,
         thumb: Arc::new(thumb),
         held,
+        scale,
     };
     Ok((taken, sent))
 }
@@ -480,25 +528,18 @@ impl EditorState {
     }
 
     /// Prend une capture à la prochaine image. Le résultat va dans [`Shots::last`].
-    pub fn take_shot(&mut self, size: ShotSize, with_editor: bool) {
-        self.order_shot(size, with_editor, None);
+    pub fn take_shot(&mut self, wanted: impl Into<Wanted>) {
+        self.order_shot(wanted.into(), None);
     }
 
-    pub(crate) fn order_shot(&mut self, size: ShotSize, with_editor: bool, reply: Option<Reply>) {
-        self.order_shot_in(self.shots_dir(), size, with_editor, reply);
+    pub(crate) fn order_shot(&mut self, wanted: Wanted, reply: Option<Reply>) {
+        self.order_shot_in(self.shots_dir(), wanted, reply);
     }
 
     /// Comme [`Self::order_shot`], dans un autre dossier que celui des captures.
-    pub(crate) fn order_shot_in(
-        &mut self,
-        folder: PathBuf,
-        size: ShotSize,
-        with_editor: bool,
-        reply: Option<Reply>,
-    ) {
+    pub(crate) fn order_shot_in(&mut self, folder: PathBuf, wanted: Wanted, reply: Option<Reply>) {
         let order = Order {
-            size,
-            with_editor,
+            wanted,
             folder,
             name: local_stamp(),
             reply,
@@ -517,6 +558,7 @@ impl EditorState {
                     "width": taken.size.0,
                     "height": taken.size.1,
                     "view_held_ms": taken.held.as_millis() as u64,
+                    "render_scale": taken.scale,
                 })),
                 Err(e) => Err(format!("capture impossible : {e}")),
             };
@@ -540,6 +582,17 @@ impl EditorState {
     }
 }
 
+/// Échelle de rendu d'une grande image pendant une partie, pour que deux images tiennent dans
+/// [`HOLD`]. `ms` : temps GPU d'une image de la vue ; `more` : fois plus de pixels que la vue.
+fn scale_for(ms: f64, more: f64) -> f32 {
+    /// Part d'une image qui ne dépend pas de sa taille (ombres, lumière de la scène).
+    const FIXED: f64 = 0.3;
+    let each = HOLD.as_secs_f64() * 1000.0 / 2.0;
+    let pixels = (each / ms.max(0.01) - FIXED) / ((1.0 - FIXED) * more.max(1.0));
+    // Une image 4K part au moins d'une image 720p.
+    pixels.clamp(1.0 / 9.0, 1.0).sqrt() as f32
+}
+
 /// Dessine la vue à `size` pixels et avance les captures demandées : la boucle de la fenêtre et
 /// l'éditeur sans fenêtre passent tous deux par ici.
 ///
@@ -559,31 +612,51 @@ pub fn render_view(
     }
     if state.shots.growing.is_none()
         && let Some(order) = state.shots.waiting.pop_front_if(|o| {
-            !o.with_editor && o.size.pixels().is_some_and(|wanted| wanted != size)
+            !o.wanted.with_editor && o.wanted.size.pixels().is_some_and(|wanted| wanted != size)
         })
-        && let Some((width, height)) = order.size.pixels()
+        && let Some((width, height)) = order.wanted.size.pixels()
     {
+        let more = f64::from(width) * f64::from(height)
+            / (f64::from(size.0.max(1)) * f64::from(size.1.max(1)));
+        let scale = match viewport.image_cost_ms() {
+            Some(ms) if playing && viewport.is_3d && !order.wanted.all_pixels => {
+                scale_for(ms, more)
+            }
+            _ => 1.0,
+        };
         state.shots.growing = Some(Growing {
             order,
             target: Viewport::target_texture(gpu, (width, height)),
             frames: 0,
             since: Instant::now(),
+            scale,
         });
     }
     if let Some(mut growing) = state.shots.growing.take() {
         let ui = state.game.ui.as_mut();
+        let start = Instant::now();
+        viewport.cap_scale((growing.scale < 1.0).then_some(growing.scale));
         let drawn = viewport.render_to(gpu, &mut state.engine, &growing.target, playing, ui);
+        viewport.cap_scale(None);
         if let Err(e) = drawn {
             fail(&state.shots.sender, growing.order, &e);
             return Ok(());
+        }
+        // Sans attendre, plusieurs grandes images s'empileraient avant la prochaine vue.
+        if playing {
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|e| e.to_string())?;
         }
         growing.frames += 1;
         let held = growing.since.elapsed();
         let enough = !viewport.is_3d
             || growing.frames >= FRAMES
-            || playing && growing.frames >= 2 && held >= HOLD;
+            || playing && growing.frames >= 2 && held + start.elapsed() > HOLD;
         if enough {
-            state.shots.read(gpu, &growing.target, growing.order, held);
+            state
+                .shots
+                .read(gpu, &growing.target, growing.order, (held, growing.scale));
         } else {
             state.shots.growing = Some(growing);
         }
@@ -591,13 +664,11 @@ pub fn render_view(
     }
     let ui = state.game.ui.as_mut();
     viewport.render(gpu, egui_renderer, &mut state.engine, size, playing, ui)?;
-    while let Some(order) = state
-        .shots
-        .waiting
-        .pop_front_if(|o| !o.with_editor && o.size.pixels().is_none_or(|wanted| wanted == size))
-    {
+    while let Some(order) = state.shots.waiting.pop_front_if(|o| {
+        !o.wanted.with_editor && o.wanted.size.pixels().is_none_or(|wanted| wanted == size)
+    }) {
         if let Some(texture) = viewport.texture() {
-            state.shots.read(gpu, texture, order, Duration::ZERO);
+            state.shots.read(gpu, texture, order, (Duration::ZERO, 1.0));
         }
     }
     Ok(())
@@ -634,6 +705,16 @@ mod tests {
         assert!(!chosen.is(Modifiers::CTRL | Modifiers::SHIFT, Key::J));
         let kept: Shortcut = serde_json::from_str("\"n'importe quoi\"").unwrap();
         assert_eq!(kept, Shortcut::default());
+    }
+
+    #[test]
+    fn a_heavy_game_draws_fewer_pixels_during_play() {
+        // Un petit jeu garde tous ses pixels ; une scène lourde, non, sans tomber trop bas.
+        assert_eq!(scale_for(1.0, 17.0), 1.0);
+        let heavy = scale_for(12.0, 17.0);
+        assert!((0.35..0.6).contains(&heavy), "{heavy}");
+        assert!(scale_for(17.0, 17.0) < heavy);
+        assert!((scale_for(500.0, 17.0) - 1.0 / 3.0).abs() < 1e-6);
     }
 
     #[test]

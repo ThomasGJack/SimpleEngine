@@ -437,3 +437,123 @@ fn a_car_is_compared_with_the_reference_wheel_by_wheel() {
         .count();
     assert!(seen > 300, "{seen} pixels");
 }
+
+/// Phase 207 : « fais chauffer ce pneu puis donne sa courbe ».
+#[test]
+fn a_tyre_is_warmed_then_drawn_by_mcp() {
+    let mut rig = Rig::new("banc_pneu");
+    let out = rig.ok("tyre_bench", json!({ "test": "angle", "heat_seconds": 15 }));
+    let warm = &out["setting"]["warmth"];
+    assert!(
+        num(&warm["skin"]) > 60.0 && num(&warm["core"]) < 40.0,
+        "{warm}"
+    );
+    assert!(out["heating"].as_array().unwrap().len() >= 15);
+    assert!(out["curve"]["engine"].as_array().unwrap().len() > 15);
+    let png = rig.png.take().unwrap();
+    assert!(ImageData::from_png_bytes(&png, "banc").unwrap().width() > 600);
+    if let Ok(folder) = std::env::var("SE_SHOT_DIR") {
+        std::fs::write(PathBuf::from(folder).join("banc_pneu.png"), &png).unwrap();
+    }
+    for test in ["temperature", "load", "pressure", "heat", "slip"] {
+        rig.ok("tyre_bench", json!({ "test": test, "preset": "sportive" }));
+        assert!(rig.png.take().is_some(), "{test}");
+    }
+    let road = rig.ok("tyre_bench", json!({ "test": "road" }));
+    assert_eq!(road["routes"].as_array().unwrap().len(), 6);
+    let err = rig
+        .call("tyre_bench", json!({ "test": "vent" }))
+        .unwrap_err();
+    assert!(err.contains("temperature") && err.contains("road"), "{err}");
+}
+
+/// Phase 207 : pneu mesuré monté en un geste, usé, blessé, et vu à l'écran.
+#[test]
+fn a_measured_tyre_is_fitted_marked_and_seen() {
+    let mut rig = Rig::new("pneu_mesure");
+    let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demos/piste-essais/assets");
+    for file in ["models/voitures/cevenne.glb", "vehicles/cevenne.sevehicle"] {
+        let to = rig.assets.join(file);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(demo.join(file), to).unwrap();
+    }
+    let car = rig.ok(
+        "vehicle_spawn",
+        json!({ "type": "vehicles/cevenne.sevehicle", "position": [0, 0, 0] }),
+    )["id"]
+        .clone();
+    let err = rig
+        .call("vehicle_tyre", json!({ "id": car, "bulge": 0.5 }))
+        .unwrap_err();
+    assert!(err.contains("measured: true"), "{err}");
+    let before = rig.ok("vehicle_status", json!({ "id": car }));
+    assert_eq!(before["car"]["measured_tyres"], Value::Null);
+    rig.ok("step", json!({ "n": 30 }));
+    let fitted = rig.ok("vehicle_tyre", json!({ "id": car, "measured": true }));
+    assert_eq!(fitted["car"]["burst_tyres"], json!([]));
+    rig.ok("step", json!({ "n": 30 }));
+    let status = rig.ok("vehicle_status", json!({ "id": car }));
+    assert!(
+        status["car"]["measured_tyres"]["core_c"].is_array(),
+        "{status}"
+    );
+
+    let draws = OffscreenRenderer::new(16, 16).is_ok();
+    if !draws {
+        assert!(std::env::var("SE_REQUIRE_GPU").is_err(), "pas de GPU");
+    } else {
+        rig.ok(
+            "create_entity",
+            json!({ "components": { "Name": "Soleil", "Transform3d": { "translation": [0, 10, 0], "rotation": [-40, -60, 0] },
+                    "DirectionalLight": { "intensity": 3.0 } } }),
+        );
+    }
+    let at: Vec<f64> = status["position"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(num)
+        .collect();
+    let shot = |rig: &mut Rig, name: &str| {
+        if !draws {
+            return None;
+        }
+        rig.ok(
+            "screenshot",
+            json!({
+                "eye": [at[0] - 2.2, 0.3, at[2] - 1.9], "look_at": [at[0] - 0.8, 0.27, at[2] - 1.35],
+                "width": 960, "height": 540,
+            }),
+        );
+        let png = rig.png.take().unwrap();
+        if let Ok(folder) = std::env::var("SE_SHOT_DIR") {
+            std::fs::write(PathBuf::from(folder).join(name), &png).unwrap();
+        }
+        Some(ImageData::from_png_bytes(&png, name).unwrap())
+    };
+    let gap = |a: &Option<ImageData>, b: &Option<ImageData>| {
+        let (Some(a), Some(b)) = (a, b) else {
+            return usize::MAX;
+        };
+        let pairs = a.rgba().iter().zip(b.rgba());
+        pairs.filter(|(p, q)| p.abs_diff(**q) > 20).count()
+    };
+    rig.ok("vehicle_tyre", json!({ "id": car, "measured": false }));
+    let plain = shot(&mut rig, "pneu_origine.png");
+    rig.ok("vehicle_tyre", json!({ "id": car, "measured": true }));
+    let round = shot(&mut rig, "pneu_mesure.png");
+    assert!(gap(&plain, &round) > 100, "le flanc ne s'écrase pas");
+    rig.ok(
+        "vehicle_tyre",
+        json!({ "id": car, "wheel": "avant gauche", "bulge": 0.9, "flat_mm": 6, "wear": 1 }),
+    );
+    let hurt = shot(&mut rig, "pneu_hernie.png");
+    assert!(gap(&round, &hurt) > 300, "la hernie ne se voit pas");
+    rig.ok(
+        "vehicle_tyre",
+        json!({ "id": car, "wheel": "avant gauche", "repair": true, "pressure": 0.0 }),
+    );
+    rig.ok("step", json!({ "n": 20 }));
+    let flat = shot(&mut rig, "pneu_plat.png");
+    assert!(gap(&round, &flat) > 300, "le pneu à plat ne se voit pas");
+}

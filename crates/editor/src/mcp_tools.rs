@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::journey::{BUILTIN, Journey, Step};
 use crate::orbit::Side;
 use crate::placing::{Around, AssetKind, Placing, Shape, asset_label, fold, library, matches};
-use crate::shot::ShotSize;
+use crate::shot::{ShotSize, Wanted};
 use crate::state::{EditorState, PlayMode, Severity};
 
 fn object(properties: Value) -> Value {
@@ -531,10 +531,11 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "capture_view",
-            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée) et l'image (réduite à 1920 pixels de large au plus).",
+            description: "Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon. `size` : view (défaut), 1080p ou 4k. `with_editor` true : toute la fenêtre de l'éditeur, à sa taille. `all_pixels` true : une vraie image 1080p ou 4K même dans une partie très lourde, qui se fige alors un court instant. Enregistre un PNG daté dans le dossier captures/ du projet, hors du jeu exporté, et renvoie `file`, `width`, `height`, `view_held_ms` (temps où la vue est restée figée), `render_scale` (part de la largeur vraiment calculée : sous 1 pendant une partie trop lourde pour la carte graphique, le reste est agrandi) et l'image (réduite à 1920 pixels de large au plus).",
             schema: object(json!({
                 "size": { "type": "string", "enum": ["view", "1080p", "4k"] },
-                "with_editor": { "type": "boolean" }
+                "with_editor": { "type": "boolean" },
+                "all_pixels": { "type": "boolean" }
             })),
             permission: Permission::Scenes,
             hints: ToolHints::CHANGE,
@@ -748,8 +749,8 @@ fn vector(args: &Map<String, Value>, key: &str) -> Result<Option<glam::DVec3>, S
     }
 }
 
-/// Taille demandée à `capture_view`, et toute la fenêtre ou non.
-fn asked_shot(args: &Map<String, Value>) -> Result<(ShotSize, bool), String> {
+/// Image demandée à `capture_view`.
+fn asked_shot(args: &Map<String, Value>) -> Result<Wanted, String> {
     let with_editor = args.get("with_editor").and_then(Value::as_bool) == Some(true);
     let size = match text(args, "size")? {
         Some(size) => ShotSize::parse(size)?,
@@ -761,7 +762,11 @@ fn asked_shot(args: &Map<String, Value>) -> Result<(ShotSize, bool), String> {
                 .to_owned(),
         );
     }
-    Ok((size, with_editor))
+    Ok(Wanted {
+        size,
+        with_editor,
+        all_pixels: args.get("all_pixels").and_then(Value::as_bool) == Some(true),
+    })
 }
 
 /// Un parcours demandé par `run_journey` est en cours.
@@ -1630,11 +1635,11 @@ impl EditorState {
             // La réponse part quand l'image est sur le disque.
             let asked = understood.and_then(|()| asked_shot(&args));
             let logged = match asked {
-                Ok((size, with_editor)) => {
+                Ok(wanted) => {
                     let send = move |result| {
                         let _ = reply.send(result);
                     };
-                    self.order_shot(size, with_editor, Some(Box::new(send)));
+                    self.order_shot(wanted, Some(Box::new(send)));
                     Ok("capture demandée".to_owned())
                 }
                 Err(e) => {

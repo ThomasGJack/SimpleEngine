@@ -3491,6 +3491,26 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Pneus mesurés (phase 207) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Pneu d'origine | Il ne change pas : le pneu mesuré se choisit (`tyre_measured`, ou `vehicle_tyre` avec `measured: true`) | Les voitures déjà réglées gardent leur conduite. Rien à régler ensuite : charge, largeur et raideur viennent du poids et de la roue |
+| Usure | Gomme perdue proportionnelle au travail du glissement. Un seul nombre est réglé, sur l'essai européen du pneu de référence (50 mg/km par tonne à 20 °C, Vehicles 2025, 7, 91) | Les routes de la Commission européenne (Lubricants 2024, 12, 338, JRC139217) ne règlent rien : elles jugent |
+| Usure et chaleur | +2,7 % par degré, comme sur les six routes | Le pneu de référence de l'autre essai s'use moins quand il fait chaud : les deux sources ne vont pas dans le même sens. Celle qui mesure des voitures sur route l'emporte |
+| Adhérence et chaleur | Courbe de Sensors 2022, 22, 6380, équation 8, jamais sous 0,9 à froid | L'essai, sur tapis roulant, part de 0,7. Prolongé tel quel, il fait freiner en 61 m depuis 100 km/h ; avec 0,9, haut de la fourchette de Wong pour le bitume sec, on trouve 48 m à froid et 41 m tiède |
+| Raideur en virage | Équation 7 de la même étude, remplacée par un polynôme à moins de 0,4 % près | Même courbe, sans sinus ni arc tangente dans le calcul |
+| Raideur en long | 27 fois la charge, presque la même sur sol glissant | Mesures de Hällered (Svendenius, université de Lund, TFRT-7616) : 25 à 28 pour un 215/55 R16, 36 à 45 pour un pneu d'été plus large |
+| Chaleur | Trois températures : surface, carcasse, air. Jugées sur l'essai au tambour ISO 28580 (KTH, diva2:1671793) | Une seule température ne peut pas dire qu'un pneu est brûlant dehors et froid dedans |
+| Aquaplanage | 63,4 √p (Horne), comme sous la pluie de la phase 194 | Une seule loi pour les deux |
+| Réseau | 104 octets de plus dans l'état de la voiture que l'on conduit, seulement sur pneus mesurés (protocole 36) | La prédiction du conducteur doit partir du même pneu que le serveur |
+| Coût | Jugé sur cent voitures qui ne se touchent pas (cas « au large » de `banc_cent_voitures`). Les anciens cas restent affichés, avec leur nombre de chocs | Sur les cercles serrés de la phase 182, les pneus mesurés tournent plus large : 388 chocs au lieu de 54. Les 24 % de plus relevés sur PC-THOMAS (sol plat, tous les cœurs) mêlent le pneu et ces chocs. Sans choc : de +1,7 à +8,3 % |
+| Image | Flanc tenu par 48 rayons que la carte graphique déplace, jusqu'à 14 m de l'œil | Le modèle n'est envoyé qu'une fois. Plus loin, l'écrasement fait à peine plus d'un pixel |
+
+**Choix sans mesure.** Roue bloquée : dix fois plus de gomme perdue par joule qu'en roulant. Répartition entre centre et bords selon la pression. Hernie : elle naît d'un choc d'au moins deux fois la charge au repos qui pince le flanc. Jante nue : adhérence de 0,3. Au-dessus de 150 °C, la gomme qui part emporte la chaleur en fumée. Place du méplat et de la hernie sur la roue, taille de la hernie à l'écran, force de la vibration.
+
+**Limites.** Les voitures des autres joueurs n'envoient pas l'état de leurs pneus : on voit leur flanc s'écraser, pas leurs hernies. Le jeu de mesures de Karlsruhe (KIT) interdit l'usage commercial : il n'a pas servi.
+
 ## Travail en direct et réservations (phase 223) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3546,7 +3566,8 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 |---|---|---|
 | Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
 | 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
-| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Scène lourde pendant une partie | Le temps de la vue sur la carte graphique dit combien de pixels tiennent dans 70 ms, pour deux images. S'il en faut moins, l'image est calculée plus petite puis agrandie, jamais sous le tiers de la largeur. L'aperçu le dit, et une case « Toujours calculer tous les pixels » (`all_pixels` par MCP) donne la vraie image au prix d'une courte pause | Le lac de montagne en 4K demande plus de 100 ms par image à une RTX 5070 Ti. Hors d'une partie, tous les pixels sont calculés |
+| Pendant une partie | On s'arrête d'affiner après 70 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
 | Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
 | Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
 | Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
@@ -3559,7 +3580,8 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Réception | Le serveur de `se_creator` (phase 164), où l'éditeur est un jeu nommé `simpleengine`. Pas de nouveau crate | Accord, file d'envoi, regroupement et effacement y sont déjà, avec leurs essais |
-| Adresse | `ENGINE_REPORTS_URL` est vide : tant que le serveur n'est pas installé, l'éditeur ne pose pas la question et n'envoie rien. `SE_RAPPORTS_URL` sert aux essais de l'équipe | Installer la réception sur le serveur du projet demande l'accord du mainteneur |
+| Adresse | `https://se.simplegames.fr/rapports`, sur le serveur du projet (`site/deploy/rapports`), avec l'accord du mainteneur du 27 décembre 2026. Caddy n'ouvre que les adresses utiles et ne note pas ces appels. `SE_RAPPORTS_URL` sert aux essais ; vide, l'éditeur ne demande et n'envoie rien | Un seul certificat et un seul nom, déjà en place ; aucune adresse IP n'est écrite |
+| Sauvegarde du serveur | Le dossier des rapports n'est pas dans la sauvegarde de nuit | Elle garde six mois : l'effacement annoncé en 14 jours ne tiendrait pas |
 | Accord | Deux cases, dans une seule fenêtre. Un accord vaut pour une seule adresse. Aucun outil MCP ne le change, et un éditeur sans fenêtre n'a pas de lien | Une IA ne répond pas à la place de la personne |
 | Journal joint | Une liste d'étapes dont chaque texte est écrit dans le code du moteur (`step(&'static str)`), et non la console | La console cite des noms, des chemins et ce qu'affichent les scripts. Un texte fixe ne peut rien contenir de privé, et le compilateur le garantit |
 | Message d'erreur | Textes cités, chemins, fichiers, adresses, clés et noms connus (session, ordinateur, projets récents) effacés ; dans le doute, on efface. La pile d'appels est récrite avec les seules lignes du moteur | Un message moins clair vaut mieux qu'un nom envoyé |

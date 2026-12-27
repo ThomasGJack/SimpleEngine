@@ -530,7 +530,7 @@ impl EditorState {
             let _ = send.send(file);
         });
         let folder = dir.join(".simpleengine/bugs");
-        self.order_shot_in(folder, ShotSize::View, false, Some(done));
+        self.order_shot_in(folder, ShotSize::View.into(), Some(done));
         self.team.bugs.error = None;
         self.team.bugs.sent = None;
         self.team.bugs.report = Some(Report {
