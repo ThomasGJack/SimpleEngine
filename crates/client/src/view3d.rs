@@ -1166,6 +1166,7 @@ impl SceneModels {
     pub(crate) fn notice_new_files(&mut self, every: bool) {
         for path in self.dates.changed(&self.asset_root, every) {
             self.by_path.remove(&path);
+            self.ground.forget(&path);
             self.kept.forget();
         }
     }

@@ -29,6 +29,8 @@ struct Piece {
     shown: ModelId,
     /// Révision de l'usure dessinée.
     seen: u64,
+    /// Le fichier de l'auteur a changé depuis : `base` est à relire.
+    stale: bool,
 }
 
 /// Morceaux de terrain déformés, par chemin de modèle.
@@ -40,6 +42,14 @@ pub(crate) struct GroundViews {
 }
 
 impl GroundViews {
+    /// Le fichier du morceau `path` a changé : il sera relu, puis usé de nouveau.
+    pub fn forget(&mut self, path: &str) {
+        if let Some(piece) = self.pieces.get_mut(path) {
+            piece.stale = true;
+            self.seen.clear();
+        }
+    }
+
     /// Refait ce que l'usure a changé. Renvoie les chemins dont le modèle est remplacé.
     pub fn sync(
         &mut self,
@@ -56,7 +66,8 @@ impl GroundViews {
         let mut out = Vec::new();
         if lands.is_empty() {
             // Usure effacée : les modèles de l'auteur reviennent.
-            out.extend(self.pieces.drain().map(|(path, p)| (path, p.first)));
+            let old = self.pieces.drain().filter(|(_, p)| !p.stale);
+            out.extend(old.map(|(path, p)| (path, p.first)));
             self.seen.clear();
             return Ok(out);
         }
@@ -68,6 +79,7 @@ impl GroundViews {
         if seen == self.seen {
             return Ok(out);
         }
+        let mut waiting = false;
         for (entity, path, wear) in &lands {
             let mut names: Vec<&str> = (models.iter(world))
                 .map(|m| m.model.as_str())
@@ -77,13 +89,20 @@ impl GroundViews {
             names.dedup();
             let solids = world.get_resource::<TerrainSolids>();
             for name in names {
-                if !self.pieces.contains_key(name) {
-                    let Some(first) = known(name) else { continue };
+                let old = self.pieces.get(name);
+                if old.is_none_or(|p| p.stale) {
+                    // Place du modèle déformé, à reprendre.
+                    let slot = old.filter(|p| p.shown != p.first).map(|p| p.shown);
+                    let Some(first) = known(name) else {
+                        waiting |= old.is_some();
+                        continue;
+                    };
                     let Some((low, high)) = three.model_bounds(first) else {
                         continue;
                     };
                     let (low, high) = (Vec2::new(low.x, low.z), Vec2::new(high.x, high.z));
                     if newest(wear, low, high) == 0 {
+                        self.pieces.remove(name);
                         continue;
                     }
                     let base = ModelData::from_glb_file(se_core::asset_path(root, name))?;
@@ -92,8 +111,9 @@ impl GroundViews {
                         first,
                         low,
                         high,
-                        shown: first,
+                        shown: slot.unwrap_or(first),
                         seen: 0,
+                        stale: false,
                     };
                     self.pieces.insert(name.to_owned(), piece);
                 }
@@ -112,7 +132,9 @@ impl GroundViews {
                 out.push((name.to_owned(), piece.shown));
             }
         }
-        self.seen = seen;
+        if !waiting {
+            self.seen = seen;
+        }
         Ok(out)
     }
 }
@@ -193,5 +215,86 @@ fn paint(image: &mut ImageData, wear: &TerrainWear, low: Vec2, high: Vec2) {
     }
     if let Ok(painted) = ImageData::from_rgba(image.width(), image.height(), pixels) {
         *image = painted;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use se_ecs::Transform3d;
+
+    /// Un terrain usé puis recuit (`river_age`) montre son nouveau sol, pas celui d'avant.
+    #[test]
+    fn worn_ground_baked_again_is_read_again() {
+        let Ok(mut renderer) = se_render::OffscreenRenderer::new(64, 36) else {
+            eprintln!("pas de carte graphique : essai sauté");
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("se_ground_{}", std::process::id()));
+        let name = "terrains/pays_baked/chunk_0_0_lod0.glb";
+        let write = |rise: f32| {
+            let mut land = se_terrain::TerrainRecipe {
+                size: [64.0, 64.0],
+                resolution: 4.0,
+                ..Default::default()
+            }
+            .generate()
+            .unwrap();
+            for h in land.heights.data_mut() {
+                *h = rise;
+            }
+            let options = se_terrain::BakeOptions {
+                chunk_size: 64.0,
+                texture_size: 16,
+                lods: 1,
+                ..Default::default()
+            };
+            for (path, bytes) in se_terrain::bake(&land, "terrains/pays_baked", &options)
+                .unwrap()
+                .files
+            {
+                let file = root.join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, bytes).unwrap();
+            }
+        };
+        let mut world = World::new();
+        let mut wear = TerrainWear::new(1.0, Vec2::ZERO);
+        wear.raise(4, 4, -1.0);
+        world.spawn((
+            TerrainComponent {
+                path: "terrains/pays.seterrain".into(),
+                chunk_size: 64.0,
+                lod: 0,
+            },
+            wear,
+        ));
+        world.spawn((Model3d::new(name), Transform3d::default()));
+        let mut views = GroundViews::default();
+        let mut shown = |views: &mut GroundViews, known: bool| {
+            let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
+            let id = known.then(|| {
+                let model = ModelData::from_glb_file(root.join(name)).unwrap();
+                three.load_model(gpu, &model).unwrap()
+            });
+            let changed = views.sync(&mut world, (gpu, three), &root, |_| id).unwrap();
+            changed
+                .first()
+                .map(|(_, id)| three.model_bounds(*id).unwrap())
+        };
+        write(20.0);
+        let (low, high) = shown(&mut views, true).unwrap();
+        assert!((low.y, high.y) == (19.0, 20.0), "{low} {high}");
+        assert!(shown(&mut views, true).is_none(), "refait pour rien");
+
+        write(50.0);
+        views.forget(name);
+        // Le nouveau fichier se lit à côté de l'image : rien ne change en attendant.
+        assert!(shown(&mut views, false).is_none());
+        let (low, high) = shown(&mut views, true).unwrap();
+        assert!((low.y, high.y) == (49.0, 50.0), "{low} {high}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
