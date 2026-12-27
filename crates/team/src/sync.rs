@@ -947,6 +947,18 @@ impl Shared {
         Ok(copy)
     }
 
+    /// Le dossier est-il exactement la version `n`, sans rien de changé ici ?
+    ///
+    /// # Errors
+    /// Dossier illisible, demande arrêtée.
+    pub fn is_exactly(&mut self, n: u64, options: &Options<'_>) -> Res<bool> {
+        if self.link.version != n || !self.link.late.is_empty() {
+            return Ok(false);
+        }
+        let here = scan(&self.root, &self.link.seen, options.stop, options.progress)?;
+        Ok(here.files == self.link.remote)
+    }
+
     /// Pose dans `to` une copie exacte de la version `n`, sans toucher au projet : les fichiers
     /// déjà sur ce PC servent, les autres viennent du serveur. `to` ne contient que cette copie ;
     /// rappelée avec une autre version, elle ne change que ce qui diffère.
@@ -1342,6 +1354,40 @@ impl Shared {
         (options.progress)(Progress { step, done, total });
         changes.retain(|_, c| c.to.as_ref().is_none_or(|f| !lost.contains(f)));
         Ok(())
+    }
+
+    /// Envoie un fichier qui ne fait pas partie du projet : image, vidéo ou jeu exporté pour la
+    /// page des démos.
+    ///
+    /// # Errors
+    /// Fichier illisible ou changé pendant l'envoi, serveur injoignable, envoi refusé.
+    pub fn send_file(
+        &self,
+        client: &TeamClient,
+        options: &Options<'_>,
+        from: &Path,
+    ) -> Res<FileRef> {
+        let f = hash_file(from)?.0;
+        let names = json!({ "names": [f.hash] });
+        let there = retry(options.stop, || {
+            client.call("POST", &self.api("uploads"), Some(&names))
+        })?;
+        let state = &there[&f.hash];
+        if state["hash"].is_string() {
+            return Ok(f);
+        }
+        let have = state["have"].as_u64().unwrap_or(0);
+        let (step, total) = (Step::Sending, f.size);
+        let sent = self.send_big(client, options, &f, from, have, |done| {
+            (options.progress)(Progress { step, done, total });
+        })?;
+        if !sent {
+            return Err(TeamError::Conflict(format!(
+                "« {} » a changé pendant l'envoi : réessayer",
+                from.display()
+            )));
+        }
+        Ok(f)
     }
 
     /// Envoie un gros fichier par morceaux à partir de `have`. `false` s'il a changé entre-temps.

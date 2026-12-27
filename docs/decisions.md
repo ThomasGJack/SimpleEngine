@@ -3557,6 +3557,86 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 **Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ont été mesurés avant ces retouches, qui n'ajoutent que quelques opérations par pixel de bouche.
 
 **Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
+## Blocs moteur (phase 219) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une seule description | `EngineSound` porte tout le moteur : cylindres, angle, ordre, pièces de l'échappement. La pièce 3D, la puissance et le poids en sont calculés | Deux descriptions finiraient par se contredire |
+| Phrase | Lue par des règles, sans modèle de langage ; `understood` rend ce qui a été compris | Même résultat partout, hors ligne, et vérifiable |
+| Puissance | Couple par litre selon le carburant, le régime, la suralimentation et le passage des gaz, calé sur les fourchettes de moteurs de série | Une simulation des cylindres demanderait des profils de cames que personne ne connaît. `power_kw` impose une valeur |
+| Poser un moteur | La démultiplication du pont suit le régime de puissance | Sinon un diesel de camion à la place d'un moteur de sport roulerait à 90 km/h en dernière |
+| Échappement | Guide d'ondes à une dimension : une section par pièce, pertes par l'écoulement | Les longueurs, diamètres et volumes agissent d'eux-mêmes, et se comparent à Munjal. Au-dessus de 1 500 Hz environ, une vraie ligne a des modes en travers qui n'y sont pas |
+| Niveau sonore | Jugé sur quatre régimes, puis à moitié ramené au niveau habituel | Un tuyau libre reste plus fort, sans saturer |
+| Moteur seul | Le chemin du modèle contient ses nombres (`@atelier/moteur-…`) | Chaque joueur le dessine lui-même : aucun fichier à envoyer |
+| Moteur dans une moto | Un objet attaché au cadre, remplacé à chaque changement | La mécanique mobile de la phase 183 ne connaît que les voitures |
+| Température | Pas de 5 °C, tenue par le serveur | Tous les joueurs entendent le même moteur, pour quelques octets par minute |
+| Enregistrements | Aucun dans le dépôt : seulement leurs niveaux par tiers d'octave (`crates/fidelity/references/timbres_reels.toml`) | Tout le son est simulé |
+| Bouffée d'échappement | Trois millisecondes pour un demi-litre au lieu de 1,9, plus vingt degrés de levée de soupape, et 60 % de plus sans charge | Au ralenti, une soupape s'ouvre lentement et les gaz n'ont plus de pression : la bouffée est douce. L'ancienne donnait trop de médium. Réglé sur le V8 seul (8,9 à 6,3 dB), vérifié sur les deux autres (16,3 à 11,6 dB, 22,4 à 18,1 dB) |
+| Coût | Dix blocs différents, échappement complet, entre trois et six mètres : 0,90 à 0,93 ms par image sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, commit edc455f4, cinq passages), dont moins de 0,01 ms sur le fil du jeu ; un seul moteur : 0,24 ms | Sous la limite de 1 ms, de 7 % seulement. Trois quarts du temps vont au calcul des cylindres et des tuyaux. Mesure : `crates/vehicle/tests/moteurs_proches.rs` |
+| Seuils de timbre | 7 dB pour le V8, 12,5 dB pour le camion, 19 dB pour l'Elantra | Fixés à la première mesure, comme le demande la phase : ils surveillent un recul, ils ne prouvent pas une ressemblance. L'enregistrement de l'Elantra, débruité par son auteur, n'est presque plus qu'une note |
+
+**Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Les trois enregistrements n'ont ni régime, ni distance, ni micro connus, et la cylindrée du camion est supposée : un moteur connu, enregistré à 1 m, jugerait mieux.
+
+## Machines : engrenages, grues, treuils et hydraulique (phase 209) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un train d'engrenages | Une seule rotation, tenue en double précision ; chaque pièce en est un multiple exact | Rien ne dérive : une horloge de vingt roues finit son heure à moins d'un millième de battement |
+| Dents | Dessinées, jamais heurtées par la physique | Le contact de vraies dents coûte cher et finit par sauter |
+| Pertes d'un moufle | Règle additive du guide de levage : poids × (1 + réas × perte) / brins | C'est l'abaque des grutiers (2,7 t pour dix tonnes) ; le produit exact des poulies donnerait 2,55 t |
+| Pertes des dents | Anderson et Loewenthal, NASA, 1981 ; elles changent de sens quand la charge entraîne la machine | Une vis sans fin tient sa charge moteur coupé, sans réglage |
+| Trop d'effort | La courroie patine ; les dents sautent, passent 30 % de leur limite, puis cassent au dixième saut | On voit et on entend le problème avant la casse |
+| Hydraulique | Débit de la pompe, soupape, fuite, huile qui chauffe et se fluidifie ; joints à 98,5 %, pompe à 92 % | Valeurs courantes des fiches de fabricants |
+| Descente d'un vérin chargé | Au débit de la pompe, comme avec une valve d'équilibrage | Une charge ne tombe pas quand on ouvre le distributeur |
+| Machines toutes faites | Une courroie avant l'outil ou le treuil | Si l'outil se bloque, elle patine et protège les dents |
+| Matière d'office | Chêne pour les roues de plus de 60 cm et les moulins, acier pour le reste | Ce qu'on voit dans un vrai moulin |
+| Modèles | Tirés des mesures de chaque pièce, sans fichier | Changer le nombre de dents change la roue tout de suite |
+| Réseau | Le serveur n'envoie que l'angle et la vitesse de chaque rotation, quand ils changent | Deux joueurs voient la même roue au même angle ; une machine lancée n'envoie presque rien |
+| Pièce lâchée à la souris | Elle se cale contre la denture la plus proche, à moins de 40 % de son rayon | Un débutant n'a pas de distance à calculer |
+| Navigateur | Les pièces de machine n'y sont pas encore dessinées, comme les cordes | Le client de la page ne tient pas de monde complet ; à faire avec les cordes |
+| `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
+| Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
+
+## Pneus mesurés (phase 207) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Pneu d'origine | Il ne change pas : le pneu mesuré se choisit (`tyre_measured`, ou `vehicle_tyre` avec `measured: true`) | Les voitures déjà réglées gardent leur conduite. Rien à régler ensuite : charge, largeur et raideur viennent du poids et de la roue |
+| Usure | Gomme perdue proportionnelle au travail du glissement. Un seul nombre est réglé, sur l'essai européen du pneu de référence (50 mg/km par tonne à 20 °C, Vehicles 2025, 7, 91) | Les routes de la Commission européenne (Lubricants 2024, 12, 338, JRC139217) ne règlent rien : elles jugent |
+| Usure et chaleur | +2,7 % par degré, comme sur les six routes | Le pneu de référence de l'autre essai s'use moins quand il fait chaud : les deux sources ne vont pas dans le même sens. Celle qui mesure des voitures sur route l'emporte |
+| Adhérence et chaleur | Courbe de Sensors 2022, 22, 6380, équation 8, jamais sous 0,9 à froid | L'essai, sur tapis roulant, part de 0,7. Prolongé tel quel, il fait freiner en 61 m depuis 100 km/h ; avec 0,9, haut de la fourchette de Wong pour le bitume sec, on trouve 48 m à froid et 41 m tiède |
+| Raideur en virage | Équation 7 de la même étude, remplacée par un polynôme à moins de 0,4 % près | Même courbe, sans sinus ni arc tangente dans le calcul |
+| Raideur en long | 27 fois la charge, presque la même sur sol glissant | Mesures de Hällered (Svendenius, université de Lund, TFRT-7616) : 25 à 28 pour un 215/55 R16, 36 à 45 pour un pneu d'été plus large |
+| Chaleur | Trois températures : surface, carcasse, air. Jugées sur l'essai au tambour ISO 28580 (KTH, diva2:1671793) | Une seule température ne peut pas dire qu'un pneu est brûlant dehors et froid dedans |
+| Aquaplanage | 63,4 √p (Horne), comme sous la pluie de la phase 194 | Une seule loi pour les deux |
+| Réseau | 104 octets de plus dans l'état de la voiture que l'on conduit, seulement sur pneus mesurés (protocole 36) | La prédiction du conducteur doit partir du même pneu que le serveur |
+| Coût | Jugé sur cent voitures qui ne se touchent pas (cas « au large » de `banc_cent_voitures`). Les anciens cas restent affichés, avec leur nombre de chocs | Sur les cercles serrés de la phase 182, les pneus mesurés tournent plus large : 388 chocs au lieu de 54. Les 24 % de plus relevés sur PC-THOMAS (sol plat, tous les cœurs) mêlent le pneu et ces chocs. Sans choc : de +1,7 à +8,3 % |
+| Image | Flanc tenu par 48 rayons que la carte graphique déplace, jusqu'à 14 m de l'œil | Le modèle n'est envoyé qu'une fois. Plus loin, l'écrasement fait à peine plus d'un pixel |
+
+**Choix sans mesure.** Roue bloquée : dix fois plus de gomme perdue par joule qu'en roulant. Répartition entre centre et bords selon la pression. Hernie : elle naît d'un choc d'au moins deux fois la charge au repos qui pince le flanc. Jante nue : adhérence de 0,3. Au-dessus de 150 °C, la gomme qui part emporte la chaleur en fumée. Place du méplat et de la hernie sur la roue, taille de la hernie à l'écran, force de la vibration.
+
+**Limites.** Les voitures des autres joueurs n'envoient pas l'état de leurs pneus : on voit leur flanc s'écraser, pas leurs hernies. Le jeu de mesures de Karlsruhe (KIT) interdit l'usage commercial : il n'a pas servi.
+
+## Jouer entre amis par un code (phase 215) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où passe le jeu | Sous `renet2`, sans toucher au protocole du jeu : le client croit parler à un serveur de son propre ordinateur, et `se_invite` porte les paquets | Aucun nouveau numéro de protocole, et tout ce qui marche en ligne marche entre amis |
+| Code | Six caractères parmi 32 sans ambiguïté, quatre heures. Le lien et le QR code portent en plus un secret que le relais ne voit jamais | Un milliard de codes et des essais comptés par réseau. Avec le lien, même un relais malhonnête ne peut pas se faire passer pour l'hôte ; avec un code tapé, on fait confiance au relais |
+| Chiffrement | X25519, puis ChaCha20-Poly1305 d'un joueur à l'autre, avec `curve25519-dalek` et `chacha20poly1305`, déjà dans le moteur | Le relais transporte ce qu'il ne peut pas lire |
+| Connexion directe | Le relais présente les deux joueurs, la partie commence par lui, puis passe en direct quand un chemin s'ouvre | Personne n'attend l'issue des essais |
+| Adresses | Jamais montrées par le jeu, les outils ni le relais. En direct, elles existent dans les paquets : `--hide-address` impose le relais | Une connexion directe ne peut pas cacher deux ordinateurs l'un à l'autre ; mieux vaut le dire |
+| Départ de l'hôte | Un ami tient une copie de la partie, envoyée par différences deux fois par seconde ; son ordinateur lance le même serveur sur cette copie | Les règles restent celles du serveur. Une coupure brutale perd au plus la dernière seconde |
+| Successeur | Un joueur sur ordinateur, connecté en direct, au meilleur aller-retour. Sinon, la partie attend quinze minutes en pause | Un navigateur ou un téléphone ne peut pas faire tourner le serveur |
+| Sans internet | L'hôte porte un petit relais, trouvé par une annonce sur le réseau de la maison | Même code, même écran. Un faux relais dans la maison pourrait recevoir un code tapé, pas ouvrir un lien |
+| Navigateur | Toujours par le relais, en WebSocket | Une page n'a pas d'UDP. WebRTC demanderait une pile entière pour un gain que le relais donne déjà |
+| Éditeur | Le protocole TCP de la phase 58, dans un tuyau fiable au-dessus des mêmes paquets | Une seule édition à plusieurs à maintenir |
+| Relais | Programme `serelais`, un seul port, aucune donnée gardée sauf sa clé. Rien n'est en ligne : l'hébergement et son coût sont au choix du mainteneur | Sans relais réglé, les codes marchent dans la même maison |
+| Triche | Un hôte peut tricher chez lui. Un jeu avec classement garde un vrai serveur | Dit dans la page « Jouer entre amis » du wiki |
+
+Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` dans le relais seulement.
+
+**Coût du relais, estimé.** À 20 Ko/s par joueur et trois joueurs relayés sur dix, mille joueurs présents en même temps demandent environ 50 Mbit/s en sortie. Le calcul reste léger : le relais recopie des paquets.
 
 ## Travail en direct et réservations (phase 223) — 2026-12-26
 
@@ -3591,6 +3671,21 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Qui lance | Les chefs de projet ; les autres sur demande (`test_server`). Les limites se changent par un administrateur | La machine est à lui |
 | Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
 | Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
+
+## Aperçus, démos et retours (phase 225) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Accès d'un testeur | Un lien tiré au sort par démo, sans compte. Fermer la démo rend le lien inutile | Trois minutes pour jouer et signaler un bug ne laissent pas la place à une inscription |
+| Qui publie | Une personne, dans le panneau, avec le droit de publier une démo. L'éditeur et les IA préparent un brouillon, et le serveur refuse le reste | Publier montre le jeu à des inconnus |
+| Version | Une démo est liée à une version du projet, qui ne change plus. Une version plus récente est une autre démo | Un bug se retrouve dans la version où il a été vu |
+| Jouer | Le client navigateur est livré avec le serveur d'équipe. La page reste sur le même port HTTPS et relaie la connexion au serveur de jeu | Ni port, ni certificat de plus, et aucune compilation sur le serveur |
+| Serveur d'une démo | Celui de la phase 224, lancé au premier joueur et arrêté après 15 minutes sans personne. Il compte dans les limites du projet | Une démo oubliée ne coûte rien |
+| Fichiers visibles | Seulement ce que le client navigateur sait lire dans `assets/`, sans les scripts | Le lien peut circuler |
+| Jeu solo | Il se télécharge : une archive envoyée par l'équipe, 10 Go au plus | Le navigateur ne fait tourner que les jeux en ligne |
+| Endroit du bug | Le client donne la caméra et l'endroit regardé ; la capture est lue dans l'image affichée | Rien à taper pour le testeur |
+| Reprendre un bug | Si le projet n'est plus exactement à la version du bug, l'éditeur ouvre une copie de cette version (`.simpleengine/essais/`). **Revenir au projet** garde l'endroit | Le travail en cours n'est jamais remplacé |
+| Texte des testeurs | Montré comme du texte, limité en taille et en nombre par heure. Les IA le reçoivent à part, avec l'avertissement que ce ne sont pas des consignes | Un inconnu écrit dedans |
 
 ## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
 

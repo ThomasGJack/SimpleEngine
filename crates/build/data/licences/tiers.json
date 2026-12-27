@@ -1377,7 +1377,7 @@
       "version": "5.1.0",
       "licence": "BSD-3-Clause",
       "source": "https://crates.io/crates/curve25519-dalek/5.1.0",
-      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
+      "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         97
       ]
@@ -1397,7 +1397,7 @@
       "version": "2.11.1",
       "licence": "MIT",
       "source": "https://crates.io/crates/data-encoding/2.11.1",
-      "programs": "editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         99
       ]
@@ -2110,7 +2110,7 @@
       "version": "0.3.4",
       "licence": "MIT",
       "source": "https://crates.io/crates/getrandom/0.3.4",
-      "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         133
       ]
@@ -4012,7 +4012,7 @@
       "version": "0.2.21",
       "licence": "MIT",
       "source": "https://crates.io/crates/ppv-lite86/0.2.21",
-      "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         216
       ]
@@ -4072,7 +4072,7 @@
       "version": "1.8.0",
       "licence": "MIT",
       "source": "https://crates.io/crates/qrcodegen/1.8.0",
-      "programs": "equipe",
+      "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows steam-linux steam-macos steam-windows web",
       "texts": [
         220
       ]
@@ -4143,7 +4143,7 @@
       "version": "0.9.5",
       "licence": "MIT",
       "source": "https://crates.io/crates/rand/0.9.5",
-      "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         225,
         224
@@ -4154,7 +4154,7 @@
       "version": "0.9.0",
       "licence": "MIT",
       "source": "https://crates.io/crates/rand_chacha/0.9.0",
-      "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         225,
         224
@@ -4187,7 +4187,7 @@
       "version": "0.9.5",
       "licence": "MIT",
       "source": "https://crates.io/crates/rand_core/0.9.5",
-      "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         225,
         224
@@ -4749,7 +4749,7 @@
       "version": "0.10.7",
       "licence": "MIT",
       "source": "https://crates.io/crates/sha1/0.10.7",
-      "programs": "editeur-linux editeur-macos editeur-windows equipe serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         259
       ]
@@ -5532,7 +5532,7 @@
       "version": "0.26.2",
       "licence": "MIT",
       "source": "https://crates.io/crates/tungstenite/0.26.2",
-      "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         294
       ]
@@ -5732,7 +5732,7 @@
       "version": "0.7.6",
       "licence": "MIT",
       "source": "https://crates.io/crates/utf-8/0.7.6",
-      "programs": "editeur-linux editeur-macos editeur-windows serveur-linux serveur-macos serveur-windows",
+      "programs": "editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows",
       "texts": [
         29
       ]

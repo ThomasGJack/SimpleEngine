@@ -21,6 +21,7 @@ use crate::palette::{
 use crate::placing::{AssetKind, matches};
 use crate::prefs::Prefs;
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
+use crate::team_bugs::Spot;
 use crate::theme::{self, color};
 use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
@@ -47,6 +48,7 @@ mod layers;
 mod light_meter;
 mod liquid;
 mod lives;
+mod machines;
 mod matter;
 mod particles;
 mod pixel;
@@ -96,6 +98,7 @@ mod ai_link;
 mod assets;
 mod bar;
 mod compat;
+mod engine_block;
 mod fields;
 mod mechanics;
 mod photo;
@@ -103,6 +106,7 @@ mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
 pub mod team;
+pub mod team_bugs;
 pub mod team_trials;
 pub mod team_work;
 mod tutorial;
@@ -1668,8 +1672,23 @@ impl Viewer<'_> {
         }
         if self.viewport.is_3d {
             self.viewport_3d_ui(ui, &response, rect);
+            self.state.team.bugs.seen = self.viewport.orbit.as_ref().map(|o| {
+                let deep = Some((o.eye(), o.target, o.fov_y));
+                (Spot { deep, flat: None }, true)
+            });
             return;
         }
+        // Phase 225 : endroit d'un bug.
+        if let Some((center, height)) = self.state.team.bugs.take_look().and_then(|s| s.flat) {
+            self.viewport.camera = se_render::Camera2d::new(center, height);
+            self.ui_state.want_frame_all = false;
+            self.ui_state.want_scene_view = false;
+        }
+        let flat = Some((
+            self.viewport.camera.position,
+            self.viewport.camera.view_height,
+        ));
+        self.state.team.bugs.seen = Some((Spot { deep: None, flat }, false));
         // Phase 42 : cadrage demandé par l'IA (`focus_view`).
         if let Some(target) = self.state.focus_request.take() {
             match target.and_then(|id| self.viewport.last_sprites.iter().find(|(i, _)| *i == id)) {
@@ -1898,6 +1917,7 @@ impl Viewer<'_> {
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                let machine = (empty || is_3d) && self.machine_create_ui(ui);
                 if liquid
                     || broken
                     || soil
@@ -1905,6 +1925,7 @@ impl Viewer<'_> {
                     || wind
                     || electric
                     || gas
+                    || machine
                     || create.is_some()
                 {
                     ui.close();
@@ -2163,6 +2184,7 @@ impl Viewer<'_> {
         self.prefab_ui(ui, id);
         self.bench_ui(ui, id, entity);
         self.soil_ui(ui, id, entity);
+        self.machine_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {
@@ -2176,7 +2198,8 @@ impl Viewer<'_> {
                     let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(
                         ui.ctx(),
                         egui::Id::unique(("composant", name)),
-                        true,
+                        // Une pièce de machine se règle au-dessus, en clair.
+                        !name.starts_with("Machine"),
                     );
                     let article = crate::guides::help::for_component(name);
                     match component_header(ui, name, &mut open, article) {

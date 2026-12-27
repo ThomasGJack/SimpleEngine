@@ -98,7 +98,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_mechanics",
-            description: "Montre et règle la mécanique visible de la voiture `id` : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages ; toute voiture en a une, rien à assembler. `view` suffit pour commencer : closed (rien), hood (capot ouvert), transparent, section (carters coupés du côté de l'œil), exploded (pièces écartées et nommées) ; une voiture sans conducteur tourne alors au banc et au ralenti. `gear` : -1 marche arrière, 0 point mort, 1 à 8 (passe en boîte manuelle). `slow_motion` : 0.001 à 1, vitesse de la mécanique à l'écran. `focus` : engine, gearbox, differential, exhaust, bearings ou all, groupe montré seul ; `exploded` : 0 à 1 ; `section`, `transparent`, `labels` (noms des pièces dans la langue du joueur), `flow` (trajet du couple en orange, temps de chaque cylindre en couleur), `bench` (moteur en marche sans conducteur, roues motrices dans le vide) : true ou false. Choisir : `cylinders` de 1 à 12 et `layout` en_ligne, v, a_plat ou electrique (own : celui de la voiture), l'image et le bruit changent, pas la puissance ; `gears` : démultiplications de la boîte, ex. [3.5, 2.0, 1.37, 1.0, 0.82]. Démonter : `remove` et `refit` (nom ou liste, refit \"all\" remonte tout), `replace` : {\"flywheel\": \"models/volant.glb\"}. Pannes : `faults` {\"dead_cylinders\": [3], \"belt\": true, \"timing\": true, \"mount\": true, \"gear\": 2}, qui changent l'image, le bruit et la conduite ; `repair: true` remet tout à neuf. Sans champ : lit l'état (cylindrée, ordre d'allumage, dents, vitesse de chaque arbre, santé, noms des pièces) ; `parts` : engine, gearbox, differential, exhaust, bearings ou all, donne en plus l'état et la vitesse de chaque pièce. Se placer ensuite avec screenshot (`eye`, `look_at`). Annulable.",
+            description: "Montre et règle la mécanique visible de la voiture `id` : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages ; toute voiture en a une, rien à assembler. `view` suffit pour commencer : closed (rien), hood (capot ouvert), transparent, section (carters coupés du côté de l'œil), exploded (pièces écartées et nommées) ; une voiture sans conducteur tourne alors au banc et au ralenti. `gear` : -1 marche arrière, 0 point mort, 1 à 8 (passe en boîte manuelle). `slow_motion` : 0.001 à 1, vitesse de la mécanique à l'écran. `focus` : engine, gearbox, differential, exhaust, bearings ou all, groupe montré seul ; `exploded` : 0 à 1 ; `section`, `transparent`, `labels` (noms des pièces dans la langue du joueur), `flow` (trajet du couple en orange, temps de chaque cylindre en couleur), `bench` (moteur en marche sans conducteur, roues motrices dans le vide) : true ou false. Choisir : `cylinders` de 1 à 16 (12 en ligne) et `layout` en_ligne, v, a_plat ou electrique (own : celui de la voiture), l'image et le bruit changent, pas la puissance ; `gears` : démultiplications de la boîte, ex. [3.5, 2.0, 1.37, 1.0, 0.82]. Démonter : `remove` et `refit` (nom ou liste, refit \"all\" remonte tout), `replace` : {\"flywheel\": \"models/volant.glb\"}. Pannes : `faults` {\"dead_cylinders\": [3], \"belt\": true, \"timing\": true, \"mount\": true, \"gear\": 2}, qui changent l'image, le bruit et la conduite ; `repair: true` remet tout à neuf. Sans champ : lit l'état (cylindrée, ordre d'allumage, dents, vitesse de chaque arbre, santé, noms des pièces) ; `parts` : engine, gearbox, differential, exhaust, bearings ou all, donne en plus l'état et la vitesse de chaque pièce. Se placer ensuite avec screenshot (`eye`, `look_at`). Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -113,7 +113,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                     "labels": { "type": "boolean" },
                     "flow": { "type": "boolean" },
                     "bench": { "type": "boolean" },
-                    "cylinders": { "type": "integer", "minimum": 0, "maximum": 12 },
+                    "cylinders": { "type": "integer", "minimum": 0, "maximum": 16 },
                     "layout": { "type": "string", "enum": ["own", "en_ligne", "v", "a_plat", "electrique"] },
                     "gears": { "type": "array", "items": { "type": "number" }, "minItems": 1, "maxItems": 8 },
                     "gearbox": { "type": "string", "enum": ["automatic", "manual"] },
@@ -181,14 +181,18 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_tyre",
-            description: "Crève, gonfle ou change un pneu d'une voiture réaliste `id`. `wheel` : « avant gauche », « avant droite », « arrière gauche », « arrière droite » ou « toutes » (défaut). Sans autre argument : crève le pneu (trou de 3 mm). `hole_mm` : trou de 0,1 à 25 mm ; le pneu se vide selon la vraie loi de fuite, la voiture tire de son côté puis roule sur la jante. `pressure` : pression à froid en bars (gonfler ou dégonfler ; plus de quatre fois la pression normale : il éclate). `repair: true` : pneu neuf, gonflé. vehicle_status montre la pression. Annulable.",
+            description: "Crève, gonfle ou change un pneu d'une voiture réaliste `id`. `wheel` : « avant gauche », « avant droite », « arrière gauche », « arrière droite » ou « toutes » (défaut). Sans autre argument : crève le pneu (trou de 3 mm). `hole_mm` : trou de 0,1 à 25 mm ; le pneu se vide selon la vraie loi de fuite, la voiture tire de son côté puis roule sur la jante. `pressure` : pression à froid en bars (gonfler ou dégonfler ; plus de quatre fois la pression normale : il éclate). `repair: true` : pneu neuf, gonflé. `measured: true` : monte des pneus mesurés sur toute la voiture, adaptés à elle sans rien régler (chaleur en surface et au cœur, usure réelle, soit 1 mm pour 10 000 km : `tyre_wear_rate` de vehicle_set_params l'accélère) ; `false` : pneus d'origine. `wear` : usure (0 neuf, 1 au témoin légal). Pneu mesuré seulement : `bulge` (hernie, 0 à 1) et `flat_mm` (méplat laissé par une roue bloquée). vehicle_status montre la pression et l'état ; tyre_bench trace les courbes. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
                     "wheel": { "type": "string" },
                     "hole_mm": { "type": "number", "minimum": 0.1, "maximum": 25 },
                     "pressure": { "type": "number", "minimum": 0, "maximum": 50 },
-                    "repair": { "type": "boolean" }
+                    "repair": { "type": "boolean" },
+                    "measured": { "type": "boolean" },
+                    "wear": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "bulge": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "flat_mm": { "type": "number", "minimum": 0, "maximum": 10 }
                 }),
                 &["id"],
             ),
@@ -289,6 +293,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::vehicle_damage::damage_tool_defs());
     defs.extend(crate::cabin::cabin_tool_defs());
     defs.extend(crate::engine_sound::engine_sound_tool_defs());
+    defs.extend(crate::engine_block::engine_block_tool_defs());
     defs.extend(crate::tyres::tyre_tool_defs());
     defs
 }
@@ -349,7 +354,12 @@ fn tyre_pressure(p: &RealCarParams, c: &se_vehicle::CarState, wheel: usize) -> f
     if c.is_burst(wheel) {
         return 0.0;
     }
-    let (air, temperature) = (c.tyre_air[wheel], c.tyre_temp[wheel]);
+    let air = c.tyre_air[wheel];
+    let temperature = if p.has_measured_tyres() {
+        c.rubber.air[wheel]
+    } else {
+        c.tyre_temp[wheel]
+    };
     round2(se_vehicle::real::tyre::hot_pressure(
         p.tyre_pressure,
         air,
@@ -362,7 +372,26 @@ fn car_status(p: &RealCarParams, s: &VehicleState) -> Value {
     let c = &s.car;
     let round = |a: [f32; 4]| a.map(|v| f64::from(v.round()));
     let percent = |a: [f32; 4]| a.map(|v| f64::from((v * 100.0).round()));
+    let measured = p.has_measured_tyres().then(|| {
+        let r = &c.rubber;
+        json!({
+            "outside_c": round2(r.ambient),
+            "skin_c": round(c.tyre_temp),
+            "core_c": round(r.core),
+            "air_c": round(r.air),
+            "lost_mm": std::array::from_fn::<_, 4, _>(|i| r.lost_mm(i).map(|v| (f64::from(v) * 1e4).round() / 1e4)),
+            "bands": ["côté caisse", "centre", "côté extérieur"],
+            "flat_spot_mm": std::array::from_fn::<_, 4, _>(|i| round2(r.flat_mm(i))),
+            "bulge_percent": r.bulge.map(|b| f64::from((f32::from(b) / 2.55).round())),
+            "on_rim": (0..4).filter(|i| r.on_rim(*i)).collect::<Vec<_>>(),
+            "shake": std::array::from_fn::<_, 4, _>(|i| {
+                let (mm, hertz) = r.shake(i, c.wheel_speed[i]);
+                json!({ "mm": round2(mm), "hertz": round2(hertz) })
+            }),
+        })
+    });
     json!({
+        "measured_tyres": measured,
         "gear": c.gear,
         "rpm": f64::from(c.rpm.round()),
         "gas": round2(c.gas),
@@ -901,9 +930,9 @@ impl ToolContext<'_> {
 
     fn vehicle_tyre(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let id = arg_entity(args, "id")?;
-        let (_, vehicle, mut state, _) =
+        let (_, mut vehicle, mut state, _) =
             vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
-        let VehicleParams::RealCar(p) = &vehicle.params else {
+        let VehicleParams::RealCar(p) = &mut vehicle.params else {
             return Err(format!(
                 "le véhicule {id} n'est pas une voiture réaliste : lui donner un modèle réaliste avec vehicle_set_params (`preset`, ex. « berline »)"
             ));
@@ -926,7 +955,28 @@ impl ToolContext<'_> {
         let filled = args.contains_key("pressure");
         let pressure = arg_between(args, "pressure", p.tyre_pressure, 0.0..=50.0)?;
         let hole = arg_between(args, "hole_mm", 3.0, 0.1..=25.0)?;
-        let punctured = args.contains_key("hole_mm") || !(repair || filled);
+        let measured = args.get("measured").and_then(Value::as_bool);
+        if let Some(on) = measured {
+            p.tyre_measured = f32::from(on);
+        }
+        let p = &*p;
+        let given = |name: &str, most: f32| -> Result<Option<f32>, String> {
+            let value = arg_between(args, name, 0.0, 0.0..=most)?;
+            Ok(args.contains_key(name).then_some(value))
+        };
+        let (wear, bulge, flat) = (
+            given("wear", 1.0)?,
+            given("bulge", 1.0)?,
+            given("flat_mm", 10.0)?,
+        );
+        if (bulge.is_some() || flat.is_some()) && !p.has_measured_tyres() {
+            return Err(
+                "`bulge` et `flat_mm` demandent un pneu mesuré : ajouter `measured: true`".into(),
+            );
+        }
+        let marked = wear.is_some() || bulge.is_some() || flat.is_some();
+        let punctured =
+            args.contains_key("hole_mm") || !(repair || filled || marked || measured.is_some());
         let new = se_vehicle::CarState::default();
         for i in wheels {
             let car = &mut state.car;
@@ -936,7 +986,13 @@ impl ToolContext<'_> {
                 car.tyre_wear[i] = 0.0;
                 car.tyre_temp[i] = new.tyre_temp[i];
                 car.tyre_air[i] = 1.0;
+                car.rubber.renew(i);
             }
+            if let Some(w) = wear {
+                car.tyre_wear[i] = w;
+                car.rubber.set_wear(i, [w; 3]);
+            }
+            car.rubber.hurt(i, bulge, flat);
             if filled {
                 if car.is_burst(i) {
                     return Err(format!(
@@ -951,15 +1007,20 @@ impl ToolContext<'_> {
             }
         }
         let status = car_status(p, &state);
-        self.execute(
-            client,
-            "vehicle_tyre",
-            Command::SetComponent {
+        let mut commands = vec![Command::SetComponent {
+            id,
+            name: "VehicleState".into(),
+            value: to_value(&state)?,
+        }];
+        if measured.is_some() {
+            commands.push(Command::SetComponent {
                 id,
-                name: "VehicleState".into(),
-                value: to_value(&state)?,
-            },
-        )?;
+                name: "Vehicle".into(),
+                value: to_value(&vehicle)?,
+            });
+        }
+        let label = format!("pneus du véhicule {id}");
+        self.execute(client, "vehicle_tyre", Command::Batch { label, commands })?;
         let value = json!({ "id": id.0, "car": status });
         Ok((
             vec![json_text(&value)],

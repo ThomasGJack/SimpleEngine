@@ -27,6 +27,9 @@ pub const SHOWN: &[&str] = &[
     "GrassField",
     "LiquidTank",
     "LooseGround",
+    "MachineMotion",
+    "MachinePart",
+    "MachineTurn",
     "Maille",
     "ParticleEmitter",
     "PhotoCamera",
@@ -133,6 +136,7 @@ type Resized = (
             Changed<se_ecs::Bolt>,
             Changed<se_ecs::Cable>,
             Changed<se_ecs::RopeLine>,
+            Changed<se_ecs::MachinePart>,
         )>,
     )>,
 );
@@ -274,6 +278,9 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
     if let Some(line) = entity.get::<se_ecs::RopeLine>() {
         let far = |m: f32, p: &glam::Vec3| m.max(p.length());
         add(line.points().iter().flatten().fold(0.0, far));
+    }
+    if let Some(p) = entity.get::<se_ecs::MachinePart>() {
+        add(p.part.reach() * scale);
     }
     if let Some(w) = entity.get::<se_ecs::WindSource>() {
         add(w.radius.max(w.height));

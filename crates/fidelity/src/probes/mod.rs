@@ -9,6 +9,7 @@ mod gait;
 mod grains;
 mod lab;
 mod liquid;
+mod machine;
 mod people;
 mod physics;
 mod rain;
@@ -16,6 +17,7 @@ mod rope;
 mod scene;
 mod sound;
 mod trials;
+mod tyre;
 mod vehicle;
 
 use std::time::Instant;
@@ -29,6 +31,7 @@ pub use gait::Gait;
 pub use grains::Grains;
 pub use lab::Lab;
 pub use liquid::Liquids;
+pub use machine::Gears;
 pub use people::People;
 pub use physics::Physics;
 pub use rain::Rain;
@@ -36,6 +39,7 @@ pub use rope::Ropes;
 pub use scene::{Install, Scenes};
 pub use sound::Sounds;
 pub use trials::Trials;
+pub use tyre::Tyres;
 pub use vehicle::Vehicles;
 
 use crate::file::Tolerance;
@@ -57,10 +61,12 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Crashes),
         Box::new(Liquids),
         Box::new(Grains),
+        Box::new(Gears),
         Box::new(Ropes),
         Box::new(Cloths),
         Box::new(Sounds),
         Box::new(Rain),
+        Box::new(Tyres),
         Box::new(Gait),
         Box::new(People),
         Box::new(Faces),

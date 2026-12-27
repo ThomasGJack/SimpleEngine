@@ -215,7 +215,10 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
     let l = normalize(-scene.light_dir.xyz);
     let myriade_on = myriade_active();
     let at = living_point(in, front, v);
-    if at.nature == LIVING_HAIR {
+    // Lue dans le matériau et non dans `at` : un navigateur refuse les dérivées de la suite après une
+    // branche dont il ne sait pas qu'elle est la même pour tous les pixels.
+    let nature = u32(0.5 - material.params.w);
+    if nature == LIVING_HAIR {
         return living_hair(in, at.n, v, l);
     }
     let s = at.s;

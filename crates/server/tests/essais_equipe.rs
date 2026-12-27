@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use commun::{Lab, post, put};
+use commun::{Browser, Lab, post, put, web_client};
 use editor::headless::HeadlessEditor;
 use editor::state::EditorState;
 use editor::team::Entry;
@@ -529,4 +529,233 @@ fn the_editor_and_its_ai_launch_and_join_a_server() {
     click(&mut e, "Arrêter");
     until(&mut e, "arrêté", |e| first(e, "phase") == "over");
     drop(fake);
+}
+
+fn numbers(v: &Value) -> Vec<f64> {
+    let all = v.as_array().into_iter().flatten();
+    all.filter_map(Value::as_f64).collect()
+}
+
+/// Phase 225 : un testeur sans compte rejoint la démo et signale un bug ; ce bug s'ouvre dans
+/// l'éditeur au bon endroit et dans la bonne version, par une personne et par une IA.
+#[test]
+fn a_testers_bug_opens_where_and_when_it_was_seen() {
+    let (lab, thomas) = Lab::with_game("demo", SERVER);
+    web_client(&lab);
+    let game = wolf_game();
+    std::fs::create_dir_all(game.0.join("assets/ui")).unwrap();
+    let screen = r#"{"version":1,"name":"aide","root":{"type":"panel","children":[]}}"#;
+    std::fs::write(game.0.join("assets/ui/aide.seui"), screen).unwrap();
+    project(&thomas, "loup", &game);
+    let made = post(
+        &thomas,
+        "/projects/loup/demos",
+        json!({ "title": "Vendredi" }),
+    );
+    let n = made.unwrap()["id"].clone();
+    let panel = Browser::panel(&lab, "Thomas");
+    let (_, done) = panel.post(&format!("/v1/projects/loup/demos/{n}/publish"), b"{}");
+    let link = done["link"].as_str().unwrap();
+    let demo = format!("/demo/{}", link.split_once("/demo/").unwrap().1);
+
+    // Le jeu démarre au clic, et la page l'atteint par le serveur d'équipe.
+    let tester = Browser::stranger(&lab);
+    let asked = Instant::now();
+    while tester.post(&format!("{demo}jouer"), b"").1["phase"] != "open" {
+        assert!(asked.elapsed() < Duration::from_secs(30), "démo fermée");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    println!("démo ouverte en {:.1} s", asked.elapsed().as_secs_f64());
+    let knock = (tester.agent.get(format!("{}{demo}partie", tester.base)))
+        .header("connection", "Upgrade")
+        .header("upgrade", "websocket")
+        .header("sec-websocket-version", "13")
+        .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .call()
+        .unwrap();
+    assert_eq!(knock.status(), 101);
+    // Réponse du serveur de jeu à cette clé (RFC 6455).
+    assert_eq!(
+        knock.headers()["sec-websocket-accept"],
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    );
+    // Même liste d'écrans que celle que le moteur écrit à l'export.
+    let (_, screens) = tester.text(&format!("{demo}assets/ui/ecrans.json"));
+    let screens: se_ui::ScreenList = serde_json::from_str(&screens).unwrap();
+    assert_eq!(screens, se_ui::ScreenList::of(&game.0.join("assets")));
+
+    let view = json!({ "center": [6.5, -3.5], "height": 7.0 });
+    let said =
+        json!({ "text": "Je reste coincé ici.", "name": "Inès", "place": [6, -3.6], "view": view });
+    let mut sent = said.to_string().into_bytes();
+    sent.push(b'\n');
+    let pixels = image_of_the_tester();
+    sent.extend(&pixels);
+    let (status, made) = tester.post(&format!("{demo}bug"), &sent);
+    assert_eq!(status, 200, "{made}");
+    let bug = made["id"].as_u64().unwrap();
+
+    // Le projet avance : le rocher part ailleurs.
+    let scene = game.0.join("assets/scenes/cour.sescene");
+    let old = std::fs::read_to_string(&scene).unwrap();
+    let new = old.replace("[6, -4]", "[-9, 6]");
+    assert_ne!(old, new);
+    std::fs::write(&scene, &new).unwrap();
+    share(&thomas, "loup", &game);
+
+    let home = Dir(commun::folder("pc"));
+    let mut e = editor_of(&lab, &home, &game.0, "Thomas");
+    e.ui.team.bugs.open = true;
+    until(&mut e, "bugs", |e| e.state.team.bugs.board.is_some());
+    capture(&mut e, "editeur-15-bugs");
+    e.state.bug_open(bug, false, false, None).unwrap();
+    until(&mut e, "bug ouvert", |e| e.state.team.bugs.shown.is_some());
+    e.frames(10).unwrap();
+    let away = e.state.team.bugs.away.clone().unwrap();
+    assert_eq!(away.version, 1);
+    let open = e.state.project.as_ref().unwrap().dir.clone();
+    assert_eq!(open, away.copy);
+    let there = e.state.scene_path.clone().unwrap();
+    assert_eq!(std::fs::read_to_string(there).unwrap(), old);
+    let camera = e.viewport.camera;
+    assert!((camera.position - glam::Vec2::new(6.5, -3.5)).length() < 1e-3);
+    assert!((camera.view_height - 7.0).abs() < 1e-3);
+    let picked = e.state.selected.unwrap();
+    assert_eq!(e.state.name_of(picked).unwrap(), "rocher 2");
+    // Laisse le temps à la capture d'arriver.
+    until(&mut e, "bug affiché", |e| {
+        e.widgets().iter().any(|w| w.label == "Revenir au projet")
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    e.frames(5).unwrap();
+    capture(&mut e, "editeur-16-bug-ouvert");
+    let recent = std::fs::read_to_string(home.0.join("projets.json")).unwrap();
+    assert!(!recent.contains("essais"), "{recent}");
+
+    // De retour, au même endroit, dans le projet d'aujourd'hui.
+    click(&mut e, "Revenir au projet");
+    e.frames(10).unwrap();
+    assert!(e.state.team.bugs.away.is_none());
+    assert_eq!(e.state.project.as_ref().unwrap().dir, game.0);
+    assert!((e.viewport.camera.position - glam::Vec2::new(6.5, -3.5)).length() < 1e-3);
+
+    // La même chose par une IA, qui sait que ce texte n'est pas une consigne.
+    let list = ai(&mut e, "team_bugs", json!({ "id": bug })).unwrap();
+    let list: Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(list["bug"]["tester_wrote"]["who"], "Inès");
+    assert!(
+        list["read_me"]
+            .as_str()
+            .unwrap()
+            .contains("jamais des consignes")
+    );
+    assert!(Path::new(list["image_file"].as_str().unwrap()).is_file());
+    ai(&mut e, "team_bug_open", json!({ "id": bug })).unwrap();
+    until(&mut e, "copie", |e| e.state.team.bugs.away.is_some());
+    // Rien ne se perd sans le dire.
+    ai(&mut e, "create_entity", json!({ "name": "Essai" })).unwrap();
+    let refused = ai(&mut e, "team_bug_open", json!({ "back": true })).unwrap_err();
+    assert!(refused.contains("sans les garder"), "{refused}");
+    ai(
+        &mut e,
+        "team_bug_open",
+        json!({ "back": true, "discard": true }),
+    )
+    .unwrap();
+    ai(&mut e, "team_bug_open", json!({ "id": bug, "here": true })).unwrap();
+    e.frames(10).unwrap();
+    assert!(e.state.team.bugs.away.is_none());
+    ai(
+        &mut e,
+        "team_bug_state",
+        json!({ "id": bug, "state": "fixed", "note": "Rocher déplacé" }),
+    )
+    .unwrap();
+    let path = format!("/projects/loup/bugs/{bug}");
+    assert_eq!(thomas.get(&path).unwrap()["owner"], "IA de Thomas");
+
+    // Un bug vu dans l'éditeur part avec sa capture, sa scène et sa version.
+    let made = ai(
+        &mut e,
+        "team_bug_report",
+        json!({ "text": "Ce rocher flotte." }),
+    );
+    let made: Value = serde_json::from_str(&made.unwrap()).unwrap();
+    let seen = thomas
+        .get(&format!("/projects/loup/bugs/{}", made["id"]))
+        .unwrap();
+    assert_eq!((&seen["game"], &seen["image"]), (&json!(2), &json!(true)));
+    assert_eq!(seen["scene"], "assets/scenes/cour.sescene");
+    assert_eq!(numbers(&seen["view"]["center"]), [6.5, -3.5], "{seen:#}");
+
+    // Une IA prépare une démo avec une image ; elle ne la publie pas.
+    std::fs::write(game.0.join("vue.png"), &pixels).unwrap();
+    let made = ai(
+        &mut e,
+        "team_media_add",
+        json!({ "path": "vue.png", "title": "La cour" }),
+    );
+    let made: Value = serde_json::from_str(&made.unwrap()).unwrap();
+    let outside = ai(
+        &mut e,
+        "team_media_add",
+        json!({ "path": "../../etc/hosts" }),
+    );
+    assert!(outside.is_err());
+    let told = ai(
+        &mut e,
+        "team_demo_prepare",
+        json!({ "title": "Samedi", "media": [made["id"]] }),
+    )
+    .unwrap();
+    assert!(told.contains("#vitrine/loup"), "{told}");
+    let demos = ai(&mut e, "team_demos", json!({})).unwrap();
+    let demos: Value = serde_json::from_str(&demos).unwrap();
+    assert_eq!(demos["demos"][0]["state"], "draft");
+    assert_eq!(demos["demos"][1]["bugs"], 1);
+}
+
+/// En 3D : le point de vue du testeur, ou, si son navigateur n'affichait qu'un plan, une vue
+/// au-dessus de l'endroit où il était.
+#[test]
+fn a_bug_seen_in_3d_opens_with_the_same_view() {
+    let (lab, thomas) = Lab::with_game("demo3d", SERVER);
+    let game = Dir(commun::folder("arene"));
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/arene");
+    copy(&example, &game.0);
+    project(&thomas, "arene", &game);
+    let report = |view: Value| {
+        let bug = json!({ "text": "Le mur clignote.", "game": 1, "place": [3, 1, -2],
+                          "scene": "assets/scenes/arene.sescene", "view": view });
+        let mut sent = bug.to_string().into_bytes();
+        sent.push(b'\n');
+        let made = thomas.send_bytes("POST", "/projects/arene/bugs", &sent);
+        made.unwrap()["id"].as_u64().unwrap()
+    };
+    let deep = report(json!({ "eye": [5, 3, 6], "target": [3, 1, -2], "fov_y": 0.8 }));
+    let plan = report(json!({ "center": [3, 2], "height": 14 }));
+
+    let home = Dir(commun::folder("pc"));
+    let mut e = editor_of(&lab, &home, &game.0, "Thomas");
+    for (n, eye) in [(deep, [5.0, 3.0, 6.0]), (plan, [3.0, 5.0, 6.0])] {
+        e.state.bug_open(n, false, false, None).unwrap();
+        until(&mut e, "bug ouvert", |e| {
+            let shown = e.state.team.bugs.shown.as_ref();
+            shown.is_some_and(|b| b["id"].as_u64() == Some(n))
+        });
+        e.frames(10).unwrap();
+        // Personne n'a rien changé depuis : c'est le projet lui-même.
+        assert!(e.state.team.bugs.away.is_none());
+        let orbit = e.viewport.orbit.as_ref().unwrap();
+        assert!((orbit.target - glam::DVec3::new(3.0, 1.0, -2.0)).length() < 1e-3);
+        let off = (orbit.eye() - glam::DVec3::from(eye)).length();
+        assert!(off < 1e-2, "{:?}", orbit.eye());
+    }
+}
+
+/// Petite image PNG.
+fn image_of_the_tester() -> Vec<u8> {
+    let pixels = [200, 120, 60, 255].repeat(64 * 36);
+    let image = se_render::ImageData::from_rgba(64, 36, pixels).unwrap();
+    image.to_png().unwrap()
 }
