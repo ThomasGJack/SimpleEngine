@@ -91,6 +91,7 @@ pub struct AccountProof {
 /// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` ;
 /// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
 /// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
+/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
 /// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`).
 pub const PROTOCOL_VERSION: u32 = 40;
 
