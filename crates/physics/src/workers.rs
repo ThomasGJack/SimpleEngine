@@ -33,10 +33,35 @@ impl Crew {
     /// travail du premier monde prendrait en attendant le tick entier d'un second, et le second
     /// pourrait attendre un travail resté dessous dans sa pile : les deux se figeraient.
     fn install<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
-        // Déjà sur un de ces fils : le tour est pris par le monde qui nous appelle.
-        let _turn = (self.pool.current_thread_index().is_none())
-            .then(|| (self.turn.lock()).unwrap_or_else(std::sync::PoisonError::into_inner));
-        self.pool.install(work)
+        // Un seul fil : il n'est qu'à ce monde. Déjà sur un de ces fils : le tour est pris par le
+        // monde qui nous appelle.
+        if self.pool.current_num_threads() == 1 || self.pool.current_thread_index().is_some() {
+            return self.pool.install(work);
+        }
+        let _turn = (self.turn.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        if rayon::current_thread_index().is_none() {
+            return self.pool.install(work);
+        }
+        // Appelé d'un fil d'une autre réserve : `install` lui ferait prendre un autre travail en
+        // attendant, peut-être un monde qui veut ce même tour. Un fil de passage attend pour lui.
+        let mut work = Some(work);
+        let mut done = None;
+        let ran = std::thread::scope(|scope| {
+            let errand = || done = work.take().map(|work| self.pool.install(work));
+            std::thread::Builder::new()
+                .name("physique-attente".to_owned())
+                .spawn_scoped(scope, errand)
+                .map(std::thread::ScopedJoinHandle::join)
+        });
+        if let Ok(Err(panic)) = ran {
+            std::panic::resume_unwind(panic);
+        }
+        match (done, work) {
+            (Some(done), _) => done,
+            // La machine refuse un fil de plus : ce fil fait le travail lui-même.
+            (None, Some(work)) => work(),
+            (None, None) => unreachable!("le travail est fait ou rendu"),
+        }
     }
 }
 

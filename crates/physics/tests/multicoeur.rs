@@ -353,3 +353,25 @@ fn stony_worlds_side_by_side_never_freeze() {
             .expect("un monde s'est figé");
     }
 }
+
+/// Les mêmes mondes lancés depuis les fils de calcul du moteur, plus nombreux que ces fils.
+#[test]
+fn worlds_stepped_from_the_engine_threads_never_freeze() {
+    let scene = LoadScene {
+        bodies: 900,
+        active: 800,
+        warmup: 5,
+        ticks: 20,
+        sounds: false,
+    };
+    let alone = run(&scene, &threads(1)).fingerprint;
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let seen = se_core::par_map(&[(); 24], 1, |_, ()| run(&scene, &threads(4)).fingerprint);
+        let _ = done.send(seen);
+    });
+    let seen = wait
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .expect("un monde s'est figé");
+    assert!(seen.iter().all(|s| *s == alone), "{seen:?} pour {alone}");
+}
