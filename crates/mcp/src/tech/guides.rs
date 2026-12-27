@@ -1141,7 +1141,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             ),
         ],
         realistic: &[
-            "motion: realistic dans CharacterController (ou walk_settings pour les joueurs) : élan, freinage et demi-tours d'une vraie personne.",
+            "motion: realistic dans CharacterController : élan, freinage et demi-tours d'une vraie personne.",
             "Une charge de 20 kg se voit et ralentit ; au-delà de 50 kg par personne, tirer (drag) ou porter à deux (with).",
             "stamina: 20 à 40 secondes pour que la fatigue compte ; 0 la coupe partout.",
             "Prises d'un mur d'escalade : 4 cm de saillie, tous les 30 à 40 cm.",
