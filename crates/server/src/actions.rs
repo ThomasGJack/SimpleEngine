@@ -579,6 +579,7 @@ fn describe(report: &ProbeReport) -> (Vec<ToolContent>, String) {
         "passed": report.passed(),
         "latency_ms": report.latency_ms,
         "measured_rtt_ms": report.measured_rtt_ms.round(),
+        "longest_frame_ms": report.longest_frame_ms.round(),
         "worst_frames": report.worst_frames(),
         "agreed": report.agreed(),
         "gestures": report.gestures,

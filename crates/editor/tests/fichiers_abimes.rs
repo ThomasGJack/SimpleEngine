@@ -354,7 +354,14 @@ fn formats(assets: &Path, scratch: &Path) -> Vec<Format> {
         graphs
             .iter()
             .map(|t| {
-                let made = se_proc::graph_from_text(t, 3);
+                let mut made = se_proc::graph_from_text(t, 3);
+                // Un terrain de 1,5 km, même intact, prend deux secondes sans optimisation : sur un
+                // petit, on voit ce que coûte l'abîme lui-même, et bien plus de fichiers y passent.
+                for node in &mut made.graph.nodes {
+                    if let Some(size) = node.params.get_mut("size").filter(|s| s.is_number()) {
+                        *size = 256.0.into();
+                    }
+                }
                 made.graph.to_json().into_bytes()
             })
             .collect(),
