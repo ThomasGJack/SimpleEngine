@@ -2,7 +2,7 @@
 
 À la fin de cette page, tu sauras inviter un ami dans ta partie, ou dans l'éditeur, en lui dictant six caractères. Aucune adresse à chercher, aucun port à ouvrir sur la box.
 
-> Prévu pour la version 0.3. Dans la même maison, tout marche dès maintenant. Par internet, il faut encore un relais : voir [plus bas](#par-internet--le-relais).
+> Prévu pour la version 0.3. Par internet, un jeu en ligne neuf passe par le relais de SimpleEngine : voir [plus bas](#par-internet--le-relais).
 
 ## Inviter
 
@@ -32,7 +32,7 @@ Par l'IA : « ouvre ma partie à deux amis » (`invite_open`), « qui est là ? 
 
 - **Tout est chiffré** d'un joueur à l'autre. Le relais transporte les paquets sans pouvoir les lire.
 - **Le lien est plus sûr que le code dicté.** Il contient un secret que le relais ne voit pas, et qui prouve que l'on parle au bon hôte. Avec un code tapé, on fait confiance au relais.
-- **Le jeu ne montre jamais l'adresse d'un joueur.** Une connexion directe relie pourtant deux ordinateurs : quelqu'un qui surveille son propre réseau peut voir l'adresse de l'autre. L'option `--hide-address` fait tout passer par le relais.
+- **Le jeu ne montre jamais l'adresse d'un joueur.** Une connexion directe relie pourtant deux ordinateurs : quelqu'un qui surveille son propre réseau peut voir l'adresse de l'autre. L'option `--hide-address` fait tout passer par le relais en ligne du jeu, même entre deux joueurs de la même maison.
 - **Un hôte peut tricher.** Les règles tournent chez lui. Entre amis, cela suffit. Pour un jeu avec classement, garde un [vrai serveur](Deployer-un-serveur).
 - **Un code ne se devine pas** : il y en a un milliard, il expire, et les essais sont comptés.
 
@@ -48,7 +48,7 @@ relay = "serelais://relais.exemple.fr:4700/CLÉ?web=wss://relais.exemple.fr/"
 page = "https://exemple.fr/mon-jeu/"   # le lien ouvre le jeu dans un navigateur
 ```
 
-Sans `relay`, les codes marchent dans la même maison. Sans `page`, le lien ouvre le jeu installé.
+Un jeu en ligne neuf a déjà la ligne `relay` du relais de SimpleEngine. Sans `relay`, les codes marchent dans la même maison. Sans `page`, le lien ouvre le jeu installé.
 
 Dans un écran à toi, trois actions de bouton suffisent :
 
@@ -62,7 +62,15 @@ Dans un écran à toi, trois actions de bouton suffisent :
 
 Deux box ne se trouvent pas toutes seules. Un petit programme, `serelais`, les présente l'une à l'autre. Ensuite les joueurs se parlent en direct ; quand leurs réseaux l'interdisent, le relais transporte la partie. Selon une [mesure publiée](https://arxiv.org/abs/2510.27500v1), c'est le cas d'environ trois connexions sur dix.
 
-Pour l'essayer sur ton ordinateur :
+SimpleEngine en tient un, que les jeux en ligne neufs utilisent. Pour un jeu plus ancien, ajoute cette ligne dans `[multiplayer]` :
+
+```toml
+relay = "serelais://se.simplegames.fr:4700/024c8fd472f812f6807e35db6a9131657413fd3dc892f12875b0c405a31b0044?web=wss://se.simplegames.fr/relais"
+```
+
+Il est offert sans garantie de place ni de disponibilité. Pour un jeu très joué, prends le tien.
+
+Pour essayer le tien sur ton ordinateur :
 
 ```
 cargo run --release -p se_invite --features relay --bin serelais

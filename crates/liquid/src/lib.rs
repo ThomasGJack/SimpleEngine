@@ -26,8 +26,10 @@ mod flow;
 mod flow_authoring;
 mod geometry;
 mod ripples;
+mod river;
 mod sea;
 mod sea_authoring;
+mod slosh;
 mod tank;
 mod waves;
 mod wetting;
@@ -69,6 +71,7 @@ pub use flow::stream;
 pub use flow::{
     Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,
     MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying,
+    murk_share,
 };
 pub use flow_authoring::{
     EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest, describe_cost,
@@ -76,8 +79,10 @@ pub use flow_authoring::{
 };
 pub use geometry::{Cut, Solid};
 pub use ripples::{RIPPLE_SIDE, TankRipples};
+pub use river::{river_cell, river_pieces};
 pub use sea::{prepare_seas, sea_key, sea_now};
 pub use sea_authoring::{SeaRequest, describe_sea, sea_command};
+pub use slosh::OpenVessel;
 pub use tank::{TankChange, step_tank};
 pub use waves::{WavePoint, Waves};
 
@@ -356,11 +361,27 @@ impl Basins {
 
     /// Liquide autour d'un corps, sans la bosse ou le creux qu'il fait lui-même.
     fn around_body(&self, solid: &Solid) -> Option<Cow<'_, Basin>> {
-        let mut flows = self.0.flows.iter();
-        match self.0.still.iter().any(|b| b.holds(solid.center)) {
-            true => self.find(solid.center),
-            false => flows.find_map(|f| f.around_body(solid)).map(Cow::Owned),
-        }
+        self.around_body_but(solid, |_| false)
+    }
+
+    /// Bassin où se trouve un corps, sans compter ceux que `skip` écarte.
+    fn around_body_but(
+        &self,
+        solid: &Solid,
+        skip: impl Fn(&Basin) -> bool,
+    ) -> Option<Cow<'_, Basin>> {
+        let still = self.0.still.iter();
+        still
+            .filter(|b| !skip(b))
+            .find(|b| b.holds(solid.center))
+            .map(|b| match &b.waves {
+                Some(waves) => Cow::Owned(b.lifted(waves, solid.center.into())),
+                None => Cow::Borrowed(b),
+            })
+            .or_else(|| {
+                let mut flows = self.0.flows.iter();
+                flows.find_map(|f| f.around_body(solid)).map(Cow::Owned)
+            })
     }
 
     /// `true` si `p` peut toucher un liquide (à `margin` mètres près).
@@ -670,6 +691,7 @@ pub fn install_liquids(engine: &mut Engine) {
     // Déjà enregistré si le moteur est installé deux fois : rien à faire.
     let _ = engine.registry.register::<FlowField>("FlowField");
     let _ = engine.registry.register::<LiquidDrops>("LiquidDrops");
+    let _ = engine.registry.register::<OpenVessel>("OpenVessel");
     engine.world.insert_resource(Cache {
         registry: engine.registry.clone(),
         ..Cache::default()
@@ -730,6 +752,7 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     Basins::default().share(world);
     let mut pools = Pools::default();
     tank::step_all(world, &mut cache, &bodies, dt, -gravity.y, &mut report);
+    slosh::step(world, dt, gravity);
     drops::step(world, &mut cache, (dt, gravity), &mut report);
     ripples::step(world, &mut cache, (dt, -gravity.y), true);
     pools.flows = flow::step_flows(world, &mut cache, &bodies, (dt, -gravity.y), &mut report);
@@ -1005,7 +1028,9 @@ fn push_bodies(
     let mut touched = Vec::new();
     let mut pushed = Vec::new();
     for body in bodies {
-        let Some(basin) = basins.around_body(&body.solid) else {
+        // Un verre ne flotte pas sur ce qu'il contient.
+        let mine = |b: &Basin| b.tank && b.id.is_some() && b.id == body.id;
+        let Some(basin) = basins.around_body_but(&body.solid, mine) else {
             continue;
         };
         let slices = slices(&body.solid, &basin);

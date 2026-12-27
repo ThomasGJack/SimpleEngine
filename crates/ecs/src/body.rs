@@ -12,7 +12,7 @@
 //! l'animation.
 
 use crate::component::Component;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -66,6 +66,191 @@ pub struct HandTarget {
     /// plat. Absente : la main reste dans l'axe de l'avant-bras.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub normal: Option<Vec3>,
+    /// Orientation complète de la main (même repère), pour une prise calculée : `point` est
+    /// alors exactement le creux de la paume, et `normal` ne sert plus. Repère d'une main :
+    /// voir [`BoneSocket`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<Quat>,
+}
+
+/// Nom de [`Grasp`] dans les scènes, scripts et outils.
+pub const GRASP: &str = "Grasp";
+
+/// Doigts d'un personnage : la prise de chaque main (phase 201). Calculé une fois par la
+/// machine qui décide quand la main s'ouvre, puis se ferme ; toutes les autres n'ont plus qu'à
+/// poser les doigts.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Grasp {
+    /// Main droite.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right: Option<HandGrip>,
+    /// Main gauche.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left: Option<HandGrip>,
+}
+
+/// Prise d'une main.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandGrip {
+    /// Famille de prise.
+    pub grip: Grip,
+    /// Angles des doigts, du pouce à l'auriculaire, en dixièmes de degré depuis la main au
+    /// repos : écartement (opposition pour le pouce), puis trois flexions.
+    pub fingers: [[i16; 4]; 5],
+}
+
+/// Familles de prise d'une main humaine, d'après la taxonomie GRASP (Feix et al., 2016). Les
+/// noms suivent l'usage : ce que la main fait, pas l'objet.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Grip {
+    /// Gros cylindre à pleine main (bouteille, verre). GRASP 1.
+    #[default]
+    LargeWrap,
+    /// Manche moyen, le pouce par-dessus les doigts (rampe, poignée). GRASP 3.
+    MediumWrap,
+    /// Petit manche serré. GRASP 2.
+    SmallWrap,
+    /// Balle au creux de la main. GRASP 11.
+    PowerSphere,
+    /// Grand disque, paume dessus (couvercle). GRASP 10.
+    PowerDisk,
+    /// Manche tenu pouce le long (marteau, raquette). GRASP 4.
+    Hammer,
+    /// Anse portée par les doigts en crochet (valise, seau). GRASP 15.
+    Hook,
+    /// Objet posé à plat sur la main ouverte (plateau). GRASP 30.
+    Tray,
+    /// Index tendu sur le dos de l'objet (couteau). GRASP 17.
+    IndexAlong,
+    /// Anneau du pouce et de l'index (goulot, tube). GRASP 31.
+    Ring,
+    /// Balle entre le pouce et deux doigts. GRASP 28.
+    ThreeFingerSphere,
+    /// Balle entre le pouce et trois doigts. GRASP 26.
+    FourFingerSphere,
+    /// Assiette tenue par le bord, doigts tendus dessous. GRASP 18.
+    PlateEdge,
+    /// Doigts dans deux anneaux (ciseaux). GRASP 19.
+    Scissors,
+    /// Entre l'index et le majeur (cigarette). GRASP 23.
+    BetweenFingers,
+    /// Contre le côté de l'index, pouce dessus (clé, carte). GRASP 16.
+    Key,
+    /// Baguettes. GRASP 21.
+    Chopsticks,
+    /// Pouce et trois doigts, objet appuyé sur le majeur (anse de tasse fine). GRASP 25.
+    LateralTripod,
+    /// Entre le pouce et l'index (graine, épingle). GRASP 9.
+    Pinch,
+    /// Pouce, index et majeur (petit bouchon). GRASP 14.
+    Tripod,
+    /// Pouce et trois doigts, du bout. GRASP 27.
+    Quadpod,
+    /// Du bout de tous les doigts, en ligne (boîte étroite). GRASP 6.
+    Fingertips,
+    /// Du bout de tous les doigts, en rond (couvercle, bol). GRASP 12.
+    PrecisionDisk,
+    /// Stylo. GRASP 20.
+    Pen,
+    /// Objet plat entre le pouce et les doigts tendus (livre, feuille). GRASP 22.
+    Flat,
+}
+
+impl Grip {
+    /// Toutes les prises.
+    pub const ALL: [Self; 25] = [
+        Self::LargeWrap,
+        Self::MediumWrap,
+        Self::SmallWrap,
+        Self::PowerSphere,
+        Self::PowerDisk,
+        Self::Hammer,
+        Self::Hook,
+        Self::Tray,
+        Self::IndexAlong,
+        Self::Ring,
+        Self::ThreeFingerSphere,
+        Self::FourFingerSphere,
+        Self::PlateEdge,
+        Self::Scissors,
+        Self::BetweenFingers,
+        Self::Key,
+        Self::Chopsticks,
+        Self::LateralTripod,
+        Self::Pinch,
+        Self::Tripod,
+        Self::Quadpod,
+        Self::Fingertips,
+        Self::PrecisionDisk,
+        Self::Pen,
+        Self::Flat,
+    ];
+
+    /// Numéro dans la taxonomie GRASP (1 à 33).
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::LargeWrap => 1,
+            Self::SmallWrap => 2,
+            Self::MediumWrap => 3,
+            Self::Hammer => 4,
+            Self::Fingertips => 6,
+            Self::Pinch => 9,
+            Self::PowerDisk => 10,
+            Self::PowerSphere => 11,
+            Self::PrecisionDisk => 12,
+            Self::Tripod => 14,
+            Self::Hook => 15,
+            Self::Key => 16,
+            Self::IndexAlong => 17,
+            Self::PlateEdge => 18,
+            Self::Scissors => 19,
+            Self::Pen => 20,
+            Self::Chopsticks => 21,
+            Self::Flat => 22,
+            Self::BetweenFingers => 23,
+            Self::LateralTripod => 25,
+            Self::FourFingerSphere => 26,
+            Self::Quadpod => 27,
+            Self::ThreeFingerSphere => 28,
+            Self::Tray => 30,
+            Self::Ring => 31,
+        }
+    }
+
+    /// Case du tableau de la taxonomie (17 cases, numérotées dans l'ordre de ce code) : même
+    /// force, même opposition, mêmes doigts.
+    #[must_use]
+    pub const fn family(self) -> u8 {
+        match self {
+            Self::LargeWrap
+            | Self::MediumWrap
+            | Self::SmallWrap
+            | Self::PowerSphere
+            | Self::PowerDisk => 1,
+            Self::Hammer | Self::Hook | Self::Tray => 2,
+            Self::IndexAlong => 3,
+            Self::Ring => 4,
+            Self::ThreeFingerSphere => 5,
+            Self::FourFingerSphere | Self::PlateEdge => 6,
+            Self::Scissors => 7,
+            Self::BetweenFingers => 8,
+            Self::Key => 9,
+            Self::Chopsticks => 10,
+            Self::LateralTripod => 11,
+            Self::Pinch => 12,
+            Self::Tripod => 13,
+            Self::Quadpod => 14,
+            Self::Fingertips | Self::PrecisionDisk => 15,
+            Self::Pen => 16,
+            Self::Flat => 17,
+        }
+    }
 }
 
 /// Mains posées sur des objets. Une main hors de portée revient à l'animation, et reprend dès

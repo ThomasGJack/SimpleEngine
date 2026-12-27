@@ -442,6 +442,8 @@ pub struct FlowVertex {
     pub rise: f32,
     /// Part couverte d'écume (0 à 1).
     pub foam: f32,
+    /// Lumière que les grains en suspension arrêtent, par mètre d'eau (1/m).
+    pub murk: f32,
 }
 
 /// Une zone d'herbe dense.

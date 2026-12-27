@@ -938,7 +938,10 @@ pub(crate) fn register_controller(registry: &mut ComponentRegistry) -> Result<()
     if registry.contains("CharacterController") {
         return Ok(());
     }
-    registry.register::<crate::CharacterController>("CharacterController")
+    registry.register::<crate::CharacterController>("CharacterController")?;
+    registry.register::<crate::Burden>("Burden")?;
+    registry.register::<crate::Climbable>("Climbable")?;
+    registry.register::<crate::Trek>("Trek")
 }
 
 /// Ajoute les ressources et le système [`physics_step`] à la logique à pas fixe.

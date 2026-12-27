@@ -152,9 +152,20 @@ impl Mannequin {
             }
             None
         };
-        let joints: Vec<_> = joints
-            .into_iter()
-            .map(|(part, at, node)| (part, at, parent(node)))
+        // Les doigts sont de la main qui les porte.
+        let mut hands = vec![None; joints.len()];
+        for (hand, (part, _, node)) in hands.iter_mut().zip(&joints) {
+            let mut up = parent(*node);
+            while let (None, Some(j)) = (part, up) {
+                if joints[j].0.is_some() {
+                    *hand = joints[j].0.filter(|p| *p == BodyPart::Hand);
+                    break;
+                }
+                up = parent(joints[j].2);
+            }
+        }
+        let joints: Vec<_> = (joints.into_iter().zip(hands))
+            .map(|((part, at, node), hand)| (part.or(hand), at, parent(node)))
             .collect();
         let first = |part| {
             (joints.iter())

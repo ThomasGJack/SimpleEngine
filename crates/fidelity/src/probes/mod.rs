@@ -7,7 +7,9 @@ mod detail;
 mod engine;
 mod faces;
 mod gait;
+mod gestures;
 mod grains;
+mod hands;
 mod lab;
 mod liquid;
 mod machine;
@@ -15,6 +17,8 @@ mod people;
 mod physics;
 mod press;
 mod rain;
+mod river;
+mod rock;
 mod rope;
 mod scene;
 mod sea;
@@ -34,7 +38,9 @@ pub use detail::SoftDetail;
 pub use engine::Engines;
 pub use faces::Faces;
 pub use gait::Gait;
+pub use gestures::BodyGestures;
 pub use grains::Grains;
+pub use hands::HandGrasps;
 pub use lab::Lab;
 pub use liquid::Liquids;
 pub use machine::Gears;
@@ -42,6 +48,8 @@ pub use people::People;
 pub use physics::Physics;
 pub use press::Press;
 pub use rain::Rain;
+pub use river::Rivers;
+pub use rock::Rocks;
 pub use rope::Ropes;
 pub use scene::{Install, Scenes};
 pub use sea::Sea;
@@ -73,9 +81,13 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Grains),
         Box::new(Gears),
         Box::new(Ropes),
+        Box::new(BodyGestures),
+        Box::new(HandGrasps),
         Box::new(Cloths),
         Box::new(Sounds),
         Box::new(Rain),
+        Box::new(Rivers),
+        Box::new(Rocks),
         Box::new(Wear),
         Box::new(Sea),
         Box::new(Crafts),

@@ -54,7 +54,15 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "CharacterController",
-        "Fait marcher et sauter un personnage.",
+        "Fait marcher, sauter, grimper et nager un personnage. Pour le mener quelque part : gesture_travel.",
+    ),
+    (
+        "Climbable",
+        "On grimpe partout sur cet objet (everywhere: true, grillage) ou nulle part (false, vitrine).",
+    ),
+    (
+        "Burden",
+        "Charge sur le dos : mass (kg), volume (litres), ahead (m, négatif dans le dos). Penche, ralentit et fatigue.",
     ),
     (
         "Script",
@@ -103,7 +111,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 64] = [
+pub const ENGINE_COMPONENTS: [&str; 66] = [
     "BlackBox",
     "Bolt",
     "Cable",
@@ -120,6 +128,7 @@ pub const ENGINE_COMPONENTS: [&str; 64] = [
     "Fissures",
     "FlowField",
     "GasPiston",
+    "Gesture",
     "GroundBed",
     "GrownTree",
     "Held",
@@ -161,6 +170,7 @@ pub const ENGINE_COMPONENTS: [&str; 64] = [
     "Terrain",
     "TerrainWear",
     "TrailRecorder",
+    "Trek",
     "VehicleDamage",
     "VehicleDebris",
     "VehicleHull",
@@ -206,6 +216,7 @@ pub fn starting_value(name: &str) -> Value {
             json!({"part": {"gear": {"teeth": 24, "module": 0.01, "width": 0.04}}})
         }
         "LiquidSource" => json!({"rate": 0.01}),
+        "LiquidSurge" => json!({"peak": 20}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),

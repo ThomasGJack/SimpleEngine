@@ -1319,6 +1319,9 @@ impl NetSession {
         self.water
             .update(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         // Phase 141 : gestes en cours, par-dessus l'état du serveur et avant le miroir physique.
+        let me = self.net.player().and_then(|id| self.net.mirror_entity(id));
+        self.actions.hands =
+            me.is_some_and(|me| se_anim::hand_place(&self.engine.world, me, true).is_some());
         self.actions
             .apply(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
         for refusal in self.actions.drain_refusals() {

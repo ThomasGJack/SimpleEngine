@@ -24,7 +24,9 @@
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
 //! - [`body`] : mains posées sur les objets, regard et objets tenus (phase 127).
+//! - [`fingers`] : doigts articulés, forme de la main relevée sur sa peau (phase 201).
 //! - [`sitting`] : corps assis dans un véhicule, qui y monte et qui en descend.
+//! - [`gesture`] : grimper, nager, prendre son élan, porter, souffler (phase 202).
 //! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
 //!   de lecture choisis d'après le déplacement, phase du pas gardée ; passants ([`Stroll`]).
 //! - [`compress`] et [`clip_store`] (phase 126) : clips compressés à moins d'un millimètre
@@ -50,10 +52,12 @@ pub mod emote;
 pub mod error;
 pub mod eval;
 pub mod falls;
+pub mod fingers;
 pub mod flesh;
 pub mod foot_ik;
 pub mod gait;
 pub mod gale;
+pub mod gesture;
 pub mod getup;
 pub mod glb;
 pub mod graph;
@@ -66,6 +70,7 @@ pub mod ragdoll;
 pub mod retarget;
 pub mod sitting;
 pub mod skeleton;
+mod stoop;
 pub mod stride;
 pub mod system;
 
@@ -79,8 +84,8 @@ pub use anatomy::{BODY_MASS, BodyPart, JointRange, Segment};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
 pub use body::{
-    BONE_ALIASES, anatomy_report, body_report, check_bone, cited_entity, held_transforms,
-    step_sockets,
+    BONE_ALIASES, HandPlace, TorsoPlace, anatomy_report, body_report, check_bone, cited_entity,
+    hand_place, hands_rest, held_transforms, step_sockets, torso_place,
 };
 pub use clip_store::{
     ClipKeys, ClipMemory, ClipUsage, DEFAULT_CLIP_BUDGET, clip_budget, clip_memory,
@@ -94,9 +99,11 @@ pub use eval::{
     evaluate_entity, has_advanced_anim, has_told_anim, is_authored_clip,
 };
 pub use falls::{Block, FallScene, REFERENCE_MASS, ReferenceFall, Staging};
+pub use fingers::{Bead, Digit, FINGERS, Hand, HandShape, Posture, encode, posed, posture_of};
 pub use flesh::{BodySkin, BoneSkin, ImpactSample, ImpactTrace, Impulses};
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use gait::{GaitProbe, GaitReport, GaitSummary};
+pub use gesture::{GestureReport, GestureState, gesture_report};
 pub use getup::{Lying, getup_pose};
 pub use graph::{
     AnimGraph, AnimGraphAsset, Blending, CondOp, Condition, GRAPH_EXTENSION, GRAPH_VERSION, Motion,
@@ -115,7 +122,7 @@ pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, PoseJob, Skeleton, SkinData,
     load_skeleton_glb, original_curves, sample_poses, skeleton_from_glb_bytes,
 };
-pub use stride::{Stride, StrideState};
+pub use stride::{Stride, StrideState, stride_for};
 pub use system::{
     AnimSettings, advance_local, anim_step, install_anim, predict_local, register_anim_components,
     sync_allure_clock,

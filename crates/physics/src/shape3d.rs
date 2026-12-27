@@ -1,6 +1,6 @@
 //! Formes de collision 3D (phases 18 et 116).
 
-use glam::{EulerRot, Quat, Vec3};
+use glam::{Quat, Vec3};
 use rapier3d::parry::shape::TriMeshFlags;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
@@ -80,13 +80,7 @@ impl ShapePart3d {
     /// Rotation du morceau.
     #[must_use]
     pub fn quat(&self) -> Quat {
-        let r = self.rotation;
-        Quat::from_euler(
-            EulerRot::YXZ,
-            r.y.to_radians(),
-            r.x.to_radians(),
-            r.z.to_radians(),
-        )
+        se_ecs::quat_from_degrees(self.rotation)
     }
 }
 

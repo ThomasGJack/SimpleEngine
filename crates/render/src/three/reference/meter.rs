@@ -123,11 +123,16 @@ pub(crate) struct Tally {
     sum: [f64; 3],
     lum: f64,
     lum2: f64,
+    /// Envois, et somme des carrés de leurs moyennes : les photons d'un envoi (phase 212) sont
+    /// communs à tous ses texels, dont l'écart ne dit alors pas tout.
+    batches: f64,
+    means2: f64,
 }
 
 impl Tally {
     /// Ajoute les texels de la mesure `index` d'une sortie de largeur `width`.
     pub(crate) fn add(&mut self, index: u32, pixels: &[[f32; 3]], width: u32) {
+        let before = (self.count, self.lum);
         let (left, top) = (index % ROW * TILE, index / ROW * TILE);
         for y in top..top + TILE {
             for x in left..left + TILE {
@@ -143,6 +148,14 @@ impl Tally {
                 }
             }
         }
+        let mean = (self.lum - before.1) / (self.count - before.0).max(1.0);
+        self.batches += 1.0;
+        self.means2 += mean * mean;
+    }
+
+    /// Assez d'envois pour juger de l'écart entre eux.
+    pub(crate) fn repeated(&self) -> bool {
+        self.batches >= 8.0
     }
 
     /// Moyenne et son erreur type, multipliées par `scale`.
@@ -150,9 +163,14 @@ impl Tally {
         let n = self.count.max(1.0);
         let mean = self.lum / n;
         let spread = (self.lum2 / n - mean * mean).max(0.0);
+        let mut error = (spread / n).sqrt();
+        if self.batches > 1.0 {
+            let apart = (self.means2 / self.batches - mean * mean).max(0.0);
+            error = error.max((apart / (self.batches - 1.0)).sqrt());
+        }
         ProbeLight {
             color: self.sum.map(|s| (s / n * scale) as f32),
-            error: ((spread / n).sqrt() * scale) as f32,
+            error: (error * scale) as f32,
         }
     }
 }

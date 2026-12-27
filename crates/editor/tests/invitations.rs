@@ -127,6 +127,10 @@ fn a_running_game_opens_to_two_friends_by_mcp() {
     println!("{nothing}");
     let dir = folder("jeu");
     let created = se_starter::create_project("Arène d'essai", &dir, "arene-multijoueur").unwrap();
+    // Rien ne part sur internet : le relais du projet est retiré.
+    let text = std::fs::read_to_string(&created.file).unwrap();
+    let kept = text.lines().filter(|l| !l.starts_with("relay = "));
+    std::fs::write(&created.file, kept.collect::<Vec<_>>().join("\n")).unwrap();
     s.open_project(&created.file).unwrap();
     let open = match answer(
         &mut s,

@@ -11,6 +11,7 @@ use se_ecs::component::Component;
 
 use super::field::{FlowSample, FlowView};
 use super::grid::{FlowGrid, TILE};
+use super::silt::{MURK, MURK_SIDE, murk_share};
 
 /// Valeurs par côté d'un carré.
 pub const PATCH_SIDE: usize = TILE;
@@ -95,6 +96,9 @@ pub struct Patch {
     pub flow: Vec<[f32; 2]>,
     /// Nature de chaque valeur.
     pub wet: Vec<Wet>,
+    /// Trouble par bloc de 8 × 8 valeurs, rangés par Z puis X : 0 si rien ne le dit, puis de 1
+    /// (claire) à 255 (voir [`murk_share`]).
+    pub murk: [u8; MURK],
 }
 
 /// Carrés à montrer à qui se tient en `eye` (X, Z depuis le coin de l'étendue).
@@ -211,6 +215,7 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
         bed: vec![0.0; VALUES],
         flow: vec![[0.0; 2]; VALUES],
         wet: vec![Wet::Dry; VALUES],
+        murk: murk_of(grid, key),
     };
     let spacing = grid.cell() * (1_u32 << key.level) as f32;
     for z in 0..PATCH_SIDE {
@@ -267,6 +272,23 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
         }
     }
     Some(patch)
+}
+
+/// Trouble des blocs d'un carré : ce qu'on en lit au milieu de quatre quarts mouillés.
+fn murk_of(grid: &FlowGrid, key: PatchKey) -> [u8; MURK] {
+    let side = (key.span() / MURK_SIDE as u32).max(1);
+    std::array::from_fn(|n| {
+        let corner = |rank: u16, k: usize| u32::from(rank) * key.span() + k as u32 * side;
+        let (x, z) = (corner(key.x, n % MURK_SIDE), corner(key.z, n / MURK_SIDE));
+        let (mut sum, mut count) = (0, 0);
+        for (dx, dz) in [(1, 1), (3, 1), (1, 3), (3, 3)] {
+            let code = grid.murk(x + dx * side / 4, z + dz * side / 4);
+            if code > 0 {
+                (sum, count) = (sum + u32::from(code), count + 1);
+            }
+        }
+        sum.checked_div(count).unwrap_or(0) as u8
+    })
 }
 
 /// Au loin, un bloc mouillé contient-il un mur entre deux eaux de hauteurs différentes, ou entre
@@ -404,6 +426,37 @@ impl FlowSheet {
             let patch = self.patches.get(&key)?;
             Some((&**patch, (bz % side * side + bx % side) as usize))
         })
+    }
+
+    /// Part de grains de l'eau au coin (`x`, `z`) des valeurs du niveau `level`, sans marche d'un
+    /// bloc à l'autre.
+    #[must_use]
+    pub fn murk(&self, level: u8, x: i64, z: i64) -> f32 {
+        const BLOCK: i64 = (PATCH_SIDE / MURK_SIDE) as i64;
+        let split = |v: i64| {
+            let low = (v - BLOCK / 2).div_euclid(BLOCK);
+            let along = (v - BLOCK / 2).rem_euclid(BLOCK) as f32 / BLOCK as f32;
+            (low * BLOCK + BLOCK / 2, along)
+        };
+        let ((x0, tx), (z0, tz)) = (split(x), split(z));
+        let (mut sum, mut all) = (0.0, 0.0);
+        for (dx, dz, part) in [
+            (0, 0, (1.0 - tx) * (1.0 - tz)),
+            (BLOCK, 0, tx * (1.0 - tz)),
+            (0, BLOCK, (1.0 - tx) * tz),
+            (BLOCK, BLOCK, tx * tz),
+        ] {
+            let Some((patch, i)) = self.value(level, x0 + dx, z0 + dz) else {
+                continue;
+            };
+            let block = PATCH_SIDE / MURK_SIDE;
+            let code = patch.murk[i / PATCH_SIDE / block * MURK_SIDE + i % PATCH_SIDE / block];
+            if code > 0 {
+                sum += part * murk_share(code);
+                all += part;
+            }
+        }
+        if all > 1e-4 { sum / all } else { 0.0 }
     }
 
     /// Surface et courant en un point. `None` au sec.

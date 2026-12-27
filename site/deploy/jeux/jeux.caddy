@@ -1,0 +1,16 @@
+# Jeux publiés depuis l'éditeur SimpleEngine (géré par site/deploy/jeux/install.sh).
+# Adresses à part du site : un jeu ne partage rien avec lui. Ne pas modifier à la main.
+@ADRESSES@ {
+	import securite
+
+	# Ni adresse IP ni lien privé dans un journal.
+	log_skip
+
+	# Les envois sont bornés par le service (200 Mo par jeu, taille vérifiée en route).
+	request_body {
+		max_size 210MB
+	}
+
+	# Chaque page du service donne sa propre politique ; le site n'en ajoute pas.
+	reverse_proxy 127.0.0.1:7960
+}

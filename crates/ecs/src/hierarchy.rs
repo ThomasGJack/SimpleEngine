@@ -26,7 +26,7 @@ use crate::lifecycle::HookContext;
 use crate::query::{QueryState, With, Without};
 use crate::resource::Resource;
 use crate::world::{DeferredWorld, Mut, World, WorldId};
-use glam::{EulerRot, Quat, Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -180,8 +180,7 @@ fn remove_family(world: &mut World, mut next: Vec<Entity>) {
 }
 
 fn euler(q: Quat) -> Vec3 {
-    let (y, x, z) = q.to_euler(EulerRot::YXZ);
-    Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
+    crate::turn::degrees_from_quat(q)
 }
 
 /// Division qui laisse passer une échelle nulle (l'objet est alors écrasé : pas d'inverse).

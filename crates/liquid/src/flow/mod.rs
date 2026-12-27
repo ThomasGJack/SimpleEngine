@@ -19,5 +19,5 @@ pub(crate) use field::step_flows;
 pub use field::{FlowField, FlowSample, FlowView};
 pub use grid::{Edge, FlowGrid, Flowing, Ledger, MAX_SIDE, Swell};
 pub use sheet::{FlowSheet, PATCH_SIDE, Patch, PatchKey, Wet};
-pub use silt::{Carrying, SOILS, SiltVolumes, Soil, carrying, soil_name};
+pub use silt::{Carrying, SOILS, SiltVolumes, Soil, carrying, murk_share, soil_name};
 pub(crate) use wake::radiation;

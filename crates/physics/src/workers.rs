@@ -20,11 +20,56 @@ const MS_PER_THREAD: f32 = 3.0;
 #[cfg(not(target_arch = "wasm32"))]
 const YIELD: f32 = 0.6;
 
+/// Fils que plusieurs mondes se partagent, un monde à la fois.
+#[cfg(not(target_arch = "wasm32"))]
+struct Crew {
+    pool: rayon::ThreadPool,
+    turn: std::sync::Mutex<()>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Crew {
+    /// Lance le tick d'un monde, chacun son tour. Sans ce tour, un fil qui attend la fin d'un
+    /// travail du premier monde prendrait en attendant le tick entier d'un second, et le second
+    /// pourrait attendre un travail resté dessous dans sa pile : les deux se figeraient.
+    fn install<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
+        // Un seul fil : il n'est qu'à ce monde. Déjà sur un de ces fils : le tour est pris par le
+        // monde qui nous appelle.
+        if self.pool.current_num_threads() == 1 || self.pool.current_thread_index().is_some() {
+            return self.pool.install(work);
+        }
+        let _turn = (self.turn.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        if rayon::current_thread_index().is_none() {
+            return self.pool.install(work);
+        }
+        // Appelé d'un fil d'une autre réserve : `install` lui ferait prendre un autre travail en
+        // attendant, peut-être un monde qui veut ce même tour. Un fil de passage attend pour lui.
+        let mut work = Some(work);
+        let mut done = None;
+        let ran = std::thread::scope(|scope| {
+            let errand = || done = work.take().map(|work| self.pool.install(work));
+            std::thread::Builder::new()
+                .name("physique-attente".to_owned())
+                .spawn_scoped(scope, errand)
+                .map(std::thread::ScopedJoinHandle::join)
+        });
+        if let Ok(Err(panic)) = ran {
+            std::panic::resume_unwind(panic);
+        }
+        match (done, work) {
+            (Some(done), _) => done,
+            // La machine refuse un fil de plus : ce fil fait le travail lui-même.
+            (None, Some(work)) => work(),
+            (None, None) => unreachable!("le travail est fait ou rendu"),
+        }
+    }
+}
+
 /// Réserve de fils d'un monde physique.
 #[derive(Default)]
 pub(crate) struct Workers {
     #[cfg(not(target_arch = "wasm32"))]
-    pool: Option<std::sync::Arc<rayon::ThreadPool>>,
+    pool: Option<std::sync::Arc<Crew>>,
     /// Durée du dernier tick (ms) s'il avait tenu sur un seul fil.
     #[cfg(not(target_arch = "wasm32"))]
     load: f32,
@@ -67,13 +112,13 @@ impl Workers {
         if self
             .pool
             .as_ref()
-            .is_none_or(|p| p.current_num_threads() != count)
+            .is_none_or(|p| p.pool.current_num_threads() != count)
         {
             self.pool = pool(count);
         }
         let started = std::time::Instant::now();
         let done = match &self.pool {
-            Some(pool) => (pool.install(work), pool.current_num_threads()),
+            Some(crew) => (crew.install(work), crew.pool.current_num_threads()),
             // La machine refuse de créer des fils : réserve commune du moteur.
             None => (work(), rayon::current_num_threads()),
         };
@@ -91,7 +136,7 @@ pub fn share<T: Send>(threads: usize, items: &mut [T], chunk: usize, work: impl 
     #[cfg(not(target_arch = "wasm32"))]
     if threads > 1
         && items.len() > chunk
-        && let Some(pool) = pool(threads)
+        && let Some(crew) = pool(threads)
     {
         use std::sync::{Mutex, PoisonError};
 
@@ -103,7 +148,7 @@ pub fn share<T: Send>(threads: usize, items: &mut [T], chunk: usize, work: impl 
                 some.iter_mut().for_each(&work);
             }
         };
-        pool.in_place_scope(|scope| {
+        crew.pool.in_place_scope(|scope| {
             for _ in 1..threads {
                 scope.spawn(|_| help());
             }
@@ -118,18 +163,21 @@ pub fn share<T: Send>(threads: usize, items: &mut [T], chunk: usize, work: impl 
 /// Réserve de `count` fils, partagée par tous les mondes du programme. Celle d'un seul fil
 /// ne l'est pas : deux petits mondes s'attendraient l'un l'autre.
 #[cfg(not(target_arch = "wasm32"))]
-fn pool(count: usize) -> Option<std::sync::Arc<rayon::ThreadPool>> {
+fn pool(count: usize) -> Option<std::sync::Arc<Crew>> {
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex, PoisonError};
 
-    static SHARED: Mutex<BTreeMap<usize, Arc<rayon::ThreadPool>>> = Mutex::new(BTreeMap::new());
+    static SHARED: Mutex<BTreeMap<usize, Arc<Crew>>> = Mutex::new(BTreeMap::new());
     let build = || {
         rayon::ThreadPoolBuilder::new()
             .num_threads(count)
             .thread_name(|i| format!("physique-{i}"))
             .build()
             .ok()
-            .map(Arc::new)
+            .map(|pool| {
+                let turn = Mutex::new(());
+                Arc::new(Crew { pool, turn })
+            })
     };
     if count == 1 {
         return build();

@@ -8,6 +8,26 @@ use serde_json::{Map, Value, json};
 
 use crate::StarterError;
 
+/// Relais des parties entre amis tenu par le projet SimpleEngine (phase 215), écrit dans les jeux
+/// en ligne neufs : un code y marche par internet sans rien installer. Le retirer ou mettre le
+/// sien ne demande que de changer la ligne du `.seproj`.
+pub const PUBLIC_RELAY: &str = "serelais://se.simplegames.fr:4700/\
+    024c8fd472f812f6807e35db6a9131657413fd3dc892f12875b0c405a31b0044\
+    ?web=wss://se.simplegames.fr/relais";
+
+/// `.seproj` d'un jeu neuf, avec [`PUBLIC_RELAY`] dans sa section `[multiplayer]` ; sans cette
+/// section, il est rendu tel quel.
+#[must_use]
+pub fn with_public_relay(project: &str) -> String {
+    let relay = format!(
+        "[multiplayer]\n# Relais de SimpleEngine : les codes d'invitation marchent aussi par internet. Sans cette\n\
+         # ligne, ils ne marchent que dans la même maison. On peut mettre le sien.\n\
+         relay = {}\n",
+        quoted(PUBLIC_RELAY)
+    );
+    project.replacen("[multiplayer]\n", &relay, 1)
+}
+
 /// Configuration du serveur créée, relative aux assets.
 pub const ONLINE_SERVER: &str = "serveur.seserver";
 /// Règles de la partie, relatives aux assets.
@@ -434,6 +454,7 @@ pub fn make_online(game: &SoloGame) -> Result<OnlineGame, StarterError> {
              friends = true\n",
         );
     }
+    let mut project_text = with_public_relay(&project_text);
     if !project.contains_key("pipeline") {
         project_text.push_str(&format!(
             "\n# Images et modèles de la scène en ligne : gardés dans le jeu compilé.\n\

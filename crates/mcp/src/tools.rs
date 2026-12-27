@@ -386,6 +386,9 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
     defs.extend(crate::terrain::terrain_tool_defs());
+    // Phase 197 : rivières nées du relief.
+    defs.extend(crate::river::defs());
+    defs.extend(crate::rock::defs());
     defs.extend(crate::building::defs());
     defs.extend(crate::vehicle::vehicle_tool_defs());
     defs.extend(crate::race::race_tool_defs());
@@ -442,6 +445,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::heat::defs());
     defs.extend(crate::wear::defs());
     defs.extend(crate::electric::defs());
+    defs.extend(crate::hands::defs());
+    defs.extend(crate::gestures::defs());
     defs.extend(crate::ropes::defs());
     defs.extend(crate::creatures::defs());
     defs.extend(crate::machines::defs());

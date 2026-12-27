@@ -36,6 +36,10 @@ pub struct TeamConfig {
     pub port: u16,
     /// Port vu de l'extérieur, s'il est redirigé (0 : le même).
     pub public_port: u16,
+    /// Un serveur web de cette machine (Caddy, nginx) tient le port 443 et transmet les demandes :
+    /// l'adresse de chaque personne est alors celle qu'il donne (`X-Forwarded-For`), et le
+    /// certificat public est le sien.
+    pub behind_proxy: bool,
     /// Chiffrement.
     pub tls: TlsMode,
     /// Autorité de certification (ACME).
@@ -62,6 +66,7 @@ impl Default for TeamConfig {
             bind: IpAddr::from([0, 0, 0, 0]),
             port: DEFAULT_PORT,
             public_port: 0,
+            behind_proxy: false,
             tls: TlsMode::Auto,
             acme_directory: "https://acme-v02.api.letsencrypt.org/directory".to_owned(),
             acme_root: None,
@@ -155,7 +160,10 @@ impl TeamConfig {
             Ok(IpAddr::V6(v6)) => v6.segments()[0] & 0xe000 == 0x2000,
             Err(_) => self.address.contains('.') && !self.address.ends_with(".local"),
         };
-        self.tls == TlsMode::Auto && port == 443 && (public || self.acme_root.is_some())
+        self.tls == TlsMode::Auto
+            && !self.behind_proxy
+            && port == 443
+            && (public || self.acme_root.is_some())
     }
 }
 

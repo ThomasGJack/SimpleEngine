@@ -25,7 +25,8 @@ use se_physics::{
 
 use crate::mesh::TerrainMesh;
 use crate::relief::RELIEF_EXTENSION;
-use crate::wear::WearKey;
+use crate::rock::blocks;
+use crate::wear::{WEAR_SIDE, WearKey};
 use crate::{
     Relief, Terrain, TerrainComponent, TerrainError, TerrainFile, TerrainWear, relief_column_mesh,
 };
@@ -34,6 +35,8 @@ use crate::{
 const CELLS: usize = 64;
 /// Ticks entre deux vérifications de la date des fichiers (1 s à 20 Hz).
 const POLL_TICKS: u32 = 20;
+/// Ticks pour refaire à peu près la moitié des morceaux usés qui attendent.
+const REMAKE_TICKS: usize = 8;
 /// Jusqu'à ce nombre de colonnes, un relief est solide en entier.
 const WHOLE_RELIEF: u32 = 64;
 /// Rayon solide autour de chaque corps mobile dans un grand relief (m).
@@ -56,8 +59,10 @@ struct Loaded {
     source: Option<Source>,
     /// Colonnes de relief déjà traitées (certaines sont vides).
     columns: BTreeSet<u64>,
-    /// Usure déjà rendue solide.
+    /// Usure déjà rendue solide, ou en train de l'être.
     wear: TerrainWear,
+    /// Morceaux (ligne, colonne) à refaire avec cette usure.
+    worn: BTreeSet<(usize, usize)>,
 }
 
 impl Loaded {
@@ -68,6 +73,7 @@ impl Loaded {
             source: None,
             columns: BTreeSet::new(),
             wear: TerrainWear::default(),
+            worn: BTreeSet::new(),
         }
     }
 
@@ -264,6 +270,18 @@ impl TerrainSolids {
         })
     }
 
+    /// Eau à verser au départ dans une étendue de rivière : voir [`Terrain::live_water`].
+    #[must_use]
+    pub fn live_water(&self, origin: Vec2, size: [u32; 2], cell: f32) -> Option<Vec<f32>> {
+        let middle = origin + Vec2::new(size[0] as f32, size[1] as f32) * cell * 0.5;
+        self.loaded.values().find_map(|l| match l.source.as_ref()? {
+            Source::Heights(t) if t.live.is_some() && t.heights.contains(middle.x, middle.y) => {
+                Some(t.live_water(origin, size, cell))
+            }
+            _ => None,
+        })
+    }
+
     /// Hauteur du sol sous le point `(x, y, z)`, si un terrain passe là.
     #[must_use]
     pub fn ground_below(&self, x: f32, y: f32, z: f32) -> Option<f32> {
@@ -276,6 +294,38 @@ impl TerrainSolids {
                 Some(l.wear.moved(Vec3::new(x, ground, z), top))
             }
         })
+    }
+
+    /// Ce que l'eau et les engins ont ajouté au sol en (x, z), ou creusé (négatif) (m).
+    #[must_use]
+    pub fn worn_at(&self, x: f32, z: f32) -> f32 {
+        let here = |l: &&Loaded| l.first_height(x, z).is_some();
+        (self.loaded.values().find(here)).map_or(0.0, |l| l.wear.at(x, z))
+    }
+
+    /// Empreinte de l'usure dans un rectangle : change quand un point y passe un palier de
+    /// `step` mètres. Zéro : rien n'y est usé.
+    #[must_use]
+    pub fn worn_stamp(&self, low: Vec2, high: Vec2, step: f32) -> u64 {
+        let mut stamp = 0_u64;
+        for loaded in self.loaded.values().filter(|l| !l.wear.is_empty()) {
+            for (key, tile) in loaded.wear.tiles() {
+                let (from, to) = loaded.wear.bounds(key);
+                if from.cmpgt(high).any() || to.cmplt(low).any() {
+                    continue;
+                }
+                for (i, rise) in tile.rise.iter().enumerate() {
+                    let stage = (rise / step).round() as i64;
+                    if stage != 0 {
+                        let place = (key[0] as u64) << 40 ^ ((key[1] as u64) << 12) ^ i as u64;
+                        let mixed = (place ^ (stage as u64).rotate_left(29))
+                            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                        stamp = stamp.wrapping_add(mixed ^ (mixed >> 31));
+                    }
+                }
+            }
+        }
+        stamp
     }
 
     /// Terrain qui porte le sol en (x, z).
@@ -368,8 +418,9 @@ impl TerrainSolids {
                 // Usure retirée : le sol redevient celui de l'auteur.
                 let none = TerrainWear::default();
                 let wear = world.get::<TerrainWear>(*entity).unwrap_or(&none);
-                rework(*entity, loaded, wear, physics, &mut self.errors);
+                rework(*entity, loaded, wear, physics);
             }
+            remake(*entity, loaded, physics, &mut self.errors);
             let Some(Source::Relief(relief)) = &loaded.source else {
                 continue;
             };
@@ -474,6 +525,7 @@ pub fn terrain_colliders(terrain: &Terrain) -> Vec<(u64, StaticCollider3d)> {
             out.push((CAVE_KEY + k as u64, collider));
         }
     }
+    out.extend(blocks::colliders(&terrain.rocks));
     out
 }
 
@@ -491,10 +543,22 @@ fn height_piece(
     let j1 = (j0 + CELLS).min(rows - 1);
     let mut heights = Vec::with_capacity((i1 - i0 + 1) * (j1 - j0 + 1));
     for j in j0..=j1 {
-        heights.extend((i0..=i1).map(|i| {
-            let worn = wear.map_or(0.0, |w| w.point(i as i32, j as i32));
-            h.get(i as isize, j as isize) + worn
-        }));
+        heights.extend((i0..=i1).map(|i| h.get(i as isize, j as isize)));
+    }
+    if let Some(wear) = wear {
+        let side = WEAR_SIDE;
+        let tiles = |from: usize, to: usize| from / side..=to / side;
+        for (kz, kx) in tiles(j0, j1).flat_map(|z| tiles(i0, i1).map(move |x| (z, x))) {
+            let Some(tile) = wear.tile([kx as i32, kz as i32]) else {
+                continue;
+            };
+            for j in (kz * side).max(j0)..=((kz + 1) * side - 1).min(j1) {
+                for i in (kx * side).max(i0)..=((kx + 1) * side - 1).min(i1) {
+                    let rise = tile.rise[(j - kz * side) * side + i - kx * side];
+                    heights[(j - j0) * (i1 - i0 + 1) + i - i0] += rise;
+                }
+            }
+        }
     }
     // Case percée seulement si ses quatre coins sont dans le trou, comme à l'affichage.
     let hole = |i: usize, j: usize| terrain.holes[j * cols + i];
@@ -519,14 +583,31 @@ fn height_piece(
     )
 }
 
-/// Refait les morceaux solides que l'usure a changés depuis la dernière fois.
-fn rework(
-    entity: Entity,
-    loaded: &mut Loaded,
-    wear: &TerrainWear,
-    physics: &mut Physics3d,
-    errors: &mut Vec<String>,
-) {
+/// Refait quelques morceaux usés : tous d'un coup, une rivière en crue ferait attendre un tick.
+fn remake(entity: Entity, loaded: &mut Loaded, physics: &mut Physics3d, errors: &mut Vec<String>) {
+    let Some(Source::Heights(terrain)) = &loaded.source else {
+        return;
+    };
+    for _ in 0..loaded.worn.len().div_ceil(REMAKE_TICKS) {
+        let Some((row, column)) = loaded.worn.pop_first() else {
+            return;
+        };
+        let piece = height_piece(terrain, Some(&loaded.wear), row, column);
+        let key = ((row as u64) << 20) | column as u64;
+        // Ceux qui relisent le décor le font une fois, quand tout est refait.
+        let done = if loaded.worn.is_empty() {
+            physics.insert_static(entity, key, &piece)
+        } else {
+            physics.reshape_static(entity, key, &piece)
+        };
+        if let Err(e) = done {
+            errors.push(format!("terrain « {} » : {e}", loaded.path));
+        }
+    }
+}
+
+/// Note les morceaux solides que l'usure a changés depuis la dernière fois.
+fn rework(entity: Entity, loaded: &mut Loaded, wear: &TerrainWear, physics: &mut Physics3d) {
     let same = (loaded.wear.is_empty() && wear.is_empty())
         || (loaded.wear.revision() == wear.revision() && !wear.is_empty());
     let Some(source) = loaded.source.clone().filter(|_| !same) else {
@@ -546,7 +627,6 @@ fn rework(
             let h = &terrain.heights;
             let side = CELLS as f32 * h.spacing();
             let count = [h.cols(), h.rows()].map(|n| n.saturating_sub(1).div_ceil(CELLS));
-            let mut pieces = BTreeSet::new();
             for (low, high) in changed {
                 let span = |from: f32, to: f32, start: f32, count: usize| {
                     let at = |v: f32| ((v - start) / side).floor().max(0.0) as usize;
@@ -555,14 +635,9 @@ fn rework(
                 };
                 let columns = span(low.x, high.x, h.origin().x, count[0]);
                 for row in span(low.y, high.y, h.origin().y, count[1]) {
-                    pieces.extend(columns.clone().map(|column| (row, column)));
-                }
-            }
-            for (row, column) in pieces {
-                let piece = height_piece(&terrain, Some(wear), row, column);
-                let key = ((row as u64) << 20) | column as u64;
-                if let Err(e) = physics.insert_static(entity, key, &piece) {
-                    errors.push(format!("terrain « {} » : {e}", loaded.path));
+                    loaded
+                        .worn
+                        .extend(columns.clone().map(|column| (row, column)));
                 }
             }
         }

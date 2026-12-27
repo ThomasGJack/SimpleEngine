@@ -44,7 +44,8 @@ impl Place {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
         }
         std::fs::write(dir.join("se_page.js"), "export default 1;").unwrap();
-        std::fs::write(dir.join("se_page.wasm.gz"), [0x1f, 0x8b, 8]).unwrap();
+        std::fs::write(dir.join("se_page.wasm.gz"), [0x1f, 0x8b, 8, 9, 0, 0, 0]).unwrap();
+        std::fs::write(dir.join("se_page.wasm.br"), [1, 2]).unwrap();
         Engine::open(&dir).unwrap()
     }
 
@@ -186,6 +187,23 @@ fn a_game_is_published_updated_rolled_back_and_erased() {
         404
     );
 
+    // Le programme part en brotli vers un navigateur qui le lit, en gzip vers les autres.
+    let url = format!("{}/moteurs/{}/se_page.wasm.gz", server.url(), engine.id());
+    let ask = |accept: &str| {
+        let answer = ureq::get(&url)
+            .header("accept-encoding", accept)
+            .call()
+            .unwrap();
+        let read = |name| answer.headers().get(name).map(|v| v.to_str().unwrap());
+        (
+            read("content-encoding").map(str::to_owned),
+            read("content-length").map(str::to_owned),
+        )
+    };
+    let length = |n: &str| Some(n.to_owned());
+    assert_eq!(ask("gzip, deflate, br, zstd"), (length("br"), length("2")));
+    assert_eq!(ask("gzip, br;q=0"), (None, length("7")));
+
     // Republier garde le lien ; revenir en arrière aussi.
     game.upload.game = Some(first.game.clone());
     game.change("0.2.0");
@@ -231,6 +249,34 @@ fn guest_key(accounts: &str) -> String {
     all.keys().next().unwrap().clone()
 }
 
+fn moderation_list(url: &str, key: &str) -> Value {
+    let mut answer = ureq::get(format!("{url}/v1/moderation"))
+        .header("Authorization", format!("Bearer {key}"))
+        .call()
+        .unwrap();
+    serde_json::from_str(&answer.body_mut().read_to_string().unwrap()).unwrap()
+}
+
+#[test]
+fn a_full_service_takes_no_more_games() {
+    let place = Place::new("plein");
+    let engine = place.engine();
+    std::fs::create_dir_all(place.dir.join("service")).unwrap();
+    std::fs::write(
+        place.dir.join("service/service.toml"),
+        "total_bytes = 1000\n",
+    )
+    .unwrap();
+    let server = place.start();
+    server.install(&engine, None).unwrap();
+    let game = Game::new(&place, &engine);
+    let guest = Service::new(&server.url(), None).unwrap();
+    let key = guest.open_account().unwrap();
+    let service = Service::new(&server.url(), Some(&key)).unwrap();
+    let refused = service.publish(&game.upload, &game.pak, None).unwrap_err();
+    assert!(refused.to_string().contains("plein"), "{refused}");
+}
+
 #[test]
 fn a_reported_game_is_hidden_then_removed_and_does_not_come_back() {
     let place = Place::new("moderation");
@@ -269,8 +315,25 @@ fn a_reported_game_is_hidden_then_removed_and_does_not_come_back() {
     assert_eq!((published.state.as_str(), listed()), ("review", 0));
     assert_eq!(visit(&published.link).0, 404);
     assert_eq!(decide(&key, json!({ "action": "approve" })).0, 401);
+
+    // La relecture l'essaie par un lien à part, et n'accepte que la version essayée.
+    assert!(
+        visit(&format!("{}/relecture", server.url()))
+            .1
+            .contains("Clé de modération")
+    );
+    let waiting = moderation_list(&server.url(), &moderator);
+    let preview = waiting["games"][0]["preview"].as_str().unwrap();
+    assert_eq!(visit(preview).0, 200);
+    assert_eq!(visit(&format!("{preview}data.sepak")).0, 200);
+    assert_eq!(visit(&format!("{}/r/inconnu/", server.url())).0, 404);
+    let later = json!({ "action": "approve", "version": 9 });
+    assert_eq!(decide(&moderator, later).0, 409);
+    let home = || visit(&format!("{}/", server.url())).1;
+    assert!(home().contains("Aucun jeu public"));
     assert_eq!(decide(&moderator, json!({ "action": "approve" })).0, 200);
     assert_eq!((visit(&published.link).0, listed()), (200, 1));
+    assert!(home().contains(&published.title));
 
     let told = json!({ "reason": "contenu", "text": "choquant" });
     let report = format!("{}signaler", published.link);

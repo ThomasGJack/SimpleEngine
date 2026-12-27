@@ -25,7 +25,7 @@ use se_ecs::resource::Resource;
 use se_ecs::schedule::IntoScheduleConfigs;
 use se_ecs::world::{Mut, World};
 use se_ecs::{
-    Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Sitting, Thrown, Transform3d,
+    Animator, ComponentRegistry, EcsError, Gesture, Model3d, MoveLock, Sitting, Thrown, Transform3d,
 };
 use se_physics::{Physics3d, Physics3dConfig, add_physics3d_systems, ground_height_3d};
 
@@ -42,6 +42,7 @@ use crate::foot_ik::{
     self, FlatGround, FootIk, GroundFrom, GroundProvider, GroundQuery, WorldGround,
 };
 use crate::gale;
+use crate::gesture::{GestureState, apply_gesture, off_its_feet, step_gestures};
 use crate::graph::AnimGraph;
 use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
 use crate::ragdoll::{self, Ragdoll};
@@ -112,6 +113,13 @@ pub fn install_anim(
         .world
         .get_resource_or_insert_with(se_core::SessionHooks::default);
     hooks.reset("gestes", crate::body::reset_body);
+    hooks.reset("postures", |world, _| {
+        let mut query = world.query_filtered::<Entity, With<GestureState>>();
+        let moving: Vec<Entity> = query.iter(world).collect();
+        for e in moving {
+            world.entity_mut(e).remove::<GestureState>();
+        }
+    });
     hooks.reset("foulées", |world, _| {
         let mut query = world.query_filtered::<Entity, With<StrideState>>();
         let walking: Vec<Entity> = query.iter(world).collect();
@@ -137,7 +145,8 @@ pub fn install_anim(
     engine.add_fixed_systems(crate::cohue::cohue_step);
     // Après le temps des `Animator` et tout ce qui change une pose.
     engine.add_fixed_systems(
-        crate::body::step_sockets
+        crate::body::tick_sockets
+            .after(anim_step)
             .after(crate::cohue::cohue_step)
             .after(se_core::advance_animators),
     );
@@ -881,6 +890,7 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
             .then_some(GroundProvider(ground_height_3d))
     });
     step_strides(world, provider, dt);
+    step_gestures(world, dt);
     let mut feet: Vec<(Entity, FootIk)> = Vec::new();
     let mut rags: Vec<(Entity, Ragdoll)> = Vec::new();
     if let Some(assets) = world.get_resource::<AnimAssets>() {
@@ -1035,9 +1045,11 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
             let sitting = entity.get::<Sitting>();
             if let Some(sitting) = sitting {
                 apply_sitting(sitting, &skeleton, &mut pose, (rag.origin, root), 0.0);
+            } else if let Some(gesture) = entity.get::<GestureState>() {
+                apply_gesture(gesture, &skeleton, &mut pose, (rag.origin, root), 0.0);
             }
             let mut targets = pose.globals(&skeleton, root);
-            if sitting.is_none() {
+            if sitting.is_none() && !off_its_feet(entity.get::<Gesture>()) {
                 gale::lean_pose(shared, e, (&root, rag.origin), &mut targets);
             }
             let air = gale::air_around(shared, transform.translation);

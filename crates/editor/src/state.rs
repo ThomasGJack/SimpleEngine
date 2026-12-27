@@ -373,6 +373,11 @@ pub(crate) fn game_engine(
     // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
     se_machine::install_machines(&mut engine);
     client::machine_view::install(&mut engine);
+    // Phase 201 : mains qui saisissent, juste avant le pas de physique.
+    se_hands::install_hands(
+        &mut engine,
+        se_hands::BuiltinShapes(se_render::builtin_shape),
+    )?;
     if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
         detail.set_target(1000.0 / 60.0);
     }
@@ -1391,6 +1396,8 @@ impl EditorState {
             self.game_io.after_ticks(&mut self.engine.world);
             self.game_screens();
         }
+        // Quelle que soit la façon dont la pause a été demandée (bouton, raccourci, IA).
+        self.game_io.set_paused(self.mode() == PlayMode::Paused);
         self.refresh_road();
         self.flush_game_messages();
         for fault in self.engine.take_new_faults() {
@@ -1809,6 +1816,52 @@ mod tests {
         let e = s.entity(id).unwrap();
         let t = s.engine.world.get::<se_ecs::Transform>(e).unwrap();
         assert_eq!(t.translation, glam::Vec2::new(1.0, 2.0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Crête du son entendu, une fois les fondus passés.
+    fn heard(s: &mut EditorState) -> f32 {
+        let audio = s.game_io.open_audio(&s.engine.world).unwrap();
+        audio.render_silent(200);
+        let mut peak = 0.0_f32;
+        audio.render_offline(200, |block| {
+            peak = block.iter().fold(peak, |p, x| p.max(x.abs()));
+        });
+        peak
+    }
+
+    /// Un son long lancé pendant l'essai se fige avec la pause et se tait avec « Arrêter ».
+    #[test]
+    fn sounds_end_with_the_game() {
+        let (mut s, dir) = state();
+        let audio = dir.join("assets/audio");
+        std::fs::create_dir_all(&audio).unwrap();
+        let long = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/audio/music_menu.ogg");
+        std::fs::copy(long, audio.join("long.ogg")).unwrap();
+        s.game_io
+            .set_audio(se_audio::AudioEngine::new_silent().unwrap());
+        s.play();
+        s.engine
+            .world
+            .resource_mut::<se_script::ScriptAudio>()
+            .push(se_script::AudioRequest::Play {
+                bus: "effects".into(),
+                path: "audio/long.ogg".into(),
+            });
+        let frame = Duration::from_millis(16);
+        s.update(frame);
+        assert!(heard(&mut s) > 0.001, "{:?}", s.console);
+        s.pause();
+        s.update(frame);
+        assert!(heard(&mut s) < 1e-4, "figé pendant la pause");
+        s.play();
+        s.update(frame);
+        assert!(heard(&mut s) > 0.001, "reprend après la pause");
+        s.pause();
+        s.update(frame);
+        s.stop();
+        s.update(frame);
+        assert!(heard(&mut s) < 1e-4, "le son continue après l'arrêt");
         let _ = std::fs::remove_dir_all(dir);
     }
 

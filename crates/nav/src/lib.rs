@@ -27,6 +27,7 @@ mod press;
 mod rng;
 mod shape;
 mod social;
+mod worn;
 
 pub use agent::{
     AgentSize, CrowdBodies, CrowdBody, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT,

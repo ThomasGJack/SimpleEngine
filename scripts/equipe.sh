@@ -7,6 +7,8 @@
 # Options :
 #   --adresse A       IP ou nom de domaine tapé par l'équipe (défaut : l'IP de cette machine)
 #   --port N          port TCP (défaut : 443, ou 8443 s'il est pris)
+#   --derriere-un-proxy  un serveur web de cette machine (Caddy, nginx) tient le port 443 et
+#                     transmet au port de l'équipe, fermé de l'extérieur ; voir docs/wiki
 #   --version X.Y.Z   version à installer (défaut : la dernière publiée)
 #   --archive F       archive déjà téléchargée, au lieu de GitHub
 #   --mise-a-jour     remplace le programme, sans rien demander ni toucher aux réglages
@@ -373,6 +375,8 @@ install_all() {
   install -d -o "$NAME" -g "$NAME" -m 0700 "$DATA"
   if [ ! -f "$DATA/equipe.toml" ]; then
     printf 'version = 1\naddress = "%s"\nport = %s\n' "$ADDRESS" "$PORT" > "$work/equipe.toml"
+    [ "$PROXY" = 0 ] \
+      || printf 'bind = "127.0.0.1"\npublic_port = 443\nbehind_proxy = true\n' >> "$work/equipe.toml"
     install -o "$NAME" -g "$NAME" -m 0600 "$work/equipe.toml" "$DATA/equipe.toml"
   else
     if [ -n "$ADDRESS" ]; then sed -i "s/^address = .*/address = \"$ADDRESS\"/" "$DATA/equipe.toml"; fi
@@ -384,7 +388,7 @@ install_all() {
   start "$port"
   open_trial_ports
   [ "$UPDATE" = 0 ] || { say "Serveur d'équipe à jour : $("$PREFIX/se_team" version)"; return; }
-  open_firewall "$port"
+  [ "$(setting behind_proxy)" = true ] || open_firewall "$port"
 
   say ""
   say "Serveur d'équipe installé : $("$PREFIX/se_team" version)"
@@ -405,7 +409,7 @@ install_all() {
 }
 
 main() {
-  ADDRESS="" PORT="" VERSION="" ARCHIVE="" UPDATE=0 REMOVE=0
+  ADDRESS="" PORT="" VERSION="" ARCHIVE="" UPDATE=0 REMOVE=0 PROXY=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --adresse|--port|--version|--archive)
@@ -418,8 +422,9 @@ main() {
         esac
         shift 2 ;;
       --mise-a-jour) UPDATE=1; shift ;;
+      --derriere-un-proxy) PROXY=1; shift ;;
       --desinstaller) REMOVE=1; shift ;;
-      *) die "option « $1 » inconnue ; options : --adresse --port --version --archive --mise-a-jour --desinstaller" ;;
+      *) die "option « $1 » inconnue ; options : --adresse --port --derriere-un-proxy --version --archive --mise-a-jour --desinstaller" ;;
     esac
   done
   case "$ADDRESS" in *[!A-Za-z0-9.:-]*) die "--adresse : une IP ou un nom de domaine, sans https:// ni port" ;; esac

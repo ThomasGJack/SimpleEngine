@@ -228,6 +228,7 @@ pub fn river_spline(points: Vec<[f32; 2]>, width: f32) -> TerrainSpline {
         width,
         depth: (width * 0.3).clamp(1.5, 6.0),
         water_levels: Vec::new(),
+        bed: None,
     }
 }
 
@@ -240,5 +241,6 @@ pub fn road_spline(points: Vec<[f32; 2]>, width: f32) -> TerrainSpline {
         width,
         depth: 0.0,
         water_levels: Vec::new(),
+        bed: None,
     }
 }

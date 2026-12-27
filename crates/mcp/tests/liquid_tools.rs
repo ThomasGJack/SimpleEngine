@@ -268,3 +268,56 @@ fn a_beach_with_wind_breaks_its_waves() {
     let depth = |i: usize| seen["points"][i]["depth"].as_f64().unwrap();
     assert!((depth(0) - 10.0).abs() < 2.5 && depth(1) < 0.0, "{seen}");
 }
+
+/// L'eau plate d'un terrain, au niveau d'une vraie mer, cacherait le creux de ses vagues.
+#[test]
+fn a_sea_replaces_the_flat_water_of_a_terrain() {
+    let folder = std::env::temp_dir().join(format!("se-eau-plate-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let flat_water = |engine: &mut Engine| {
+        let world = &mut engine.world;
+        let mut names = world.query::<&se_ecs::Name>();
+        names.iter(world).filter(|n| n.0.ends_with("/ eau")).count()
+    };
+    let mut engine = seaside();
+    call_in(&mut engine, &folder, "sea_create", json!({ "beach": true })).unwrap();
+    assert_eq!(flat_water(&mut engine), 0, "plage créée avec sa mer");
+
+    // Un terrain cuit d'abord, la mer ensuite.
+    let mut engine = seaside();
+    let recipe = json!({ "size": [256, 256], "resolution": 2, "base_height": 4, "water_level": 0,
+        "features": [{ "type": "coast", "side": "west", "width": 128, "slope": 0.1 }] });
+    let path = "terrains/cote.seterrain";
+    call_in(
+        &mut engine,
+        &folder,
+        "terrain_create",
+        json!({ "path": path, "recipe": recipe }),
+    )
+    .unwrap();
+    call_in(
+        &mut engine,
+        &folder,
+        "terrain_bake",
+        json!({ "path": path }),
+    )
+    .unwrap();
+    assert_eq!(flat_water(&mut engine), 1);
+    let made = call_in(&mut engine, &folder, "sea_create", json!({})).unwrap();
+    assert_eq!(flat_water(&mut engine), 0, "{made}");
+    assert_eq!(
+        made["flat_water_removed"].as_array().map(Vec::len),
+        Some(1),
+        "{made}"
+    );
+    // Recuire n'y remet pas d'eau plate.
+    call_in(
+        &mut engine,
+        &folder,
+        "terrain_bake",
+        json!({ "path": path, "confirm": true }),
+    )
+    .unwrap();
+    assert_eq!(flat_water(&mut engine), 0);
+    std::fs::remove_dir_all(&folder).unwrap();
+}

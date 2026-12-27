@@ -28,8 +28,13 @@ const FINEST: f32 = 2.0;
 const SHALLOWEST: f64 = 0.5;
 /// Hauteur de plage (m) que les vagues peuvent encore parcourir.
 const BEACH: f32 = 6.0;
-/// Distance (m) au bout de laquelle une vague sur le sable s'épuise.
-const SPENT: f32 = 25.0;
+/// Hauteur de sable (m) sur laquelle une vague cesse d'être une onde.
+const SWASH: f32 = 0.15;
+/// Nombre d'onde (par mètre) de l'eau qui monte sur le sable, au bord.
+const TONGUE: f32 = 0.15;
+/// Distance (m) sur le sable au bout de laquelle une vague s'épuise. La loi de montée fixe déjà sa
+/// hauteur : ceci n'éteint que ce qui irait bien plus loin.
+const SPENT: f32 = 200.0;
 /// Bande du bord de la carte où elle rejoint le large.
 const MARGIN: f32 = 0.06;
 /// Vague la plus renforcée qu'on garde.
@@ -353,6 +358,7 @@ impl CoastPlan {
                 }
             }
         }
+        self.climb(&mut psi, NEVER);
         let mut late: Vec<f32> = (0..w * h)
             .map(|i| {
                 if psi[i] >= NEVER {
@@ -367,6 +373,39 @@ impl CoastPlan {
             .map(|i| (flux[i] / laws[i].1.max(0.1)).sqrt().min(STRONGEST))
             .collect();
         Path { late, gain }
+    }
+
+    /// Sur le sable, l'eau monte et redescend d'un bloc, vagues courtes et longues ensemble : elle
+    /// garde presque la phase du bord juste en dessous. Sinon une crête isolée remonterait la
+    /// plage, détachée de la mer.
+    fn climb(&self, psi: &mut [f32], never: f32) {
+        let [w, h] = self.size;
+        let mut sand: Vec<usize> = (0..w * h)
+            .filter(|i| (-BEACH..0.0).contains(&self.depth[*i]) && psi[*i] < never)
+            .collect();
+        // Du bord vers le haut de la plage.
+        sand.sort_by(|a, b| self.depth[*b].total_cmp(&self.depth[*a]));
+        for i in sand {
+            let (x, z) = (i % w, i / w);
+            let below = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < w).then(|| i + 1),
+                (z > 0).then(|| i - w),
+                (z + 1 < h).then(|| i + w),
+            ];
+            let (mut sum, mut all) = (0.0, 0.0);
+            for n in below.into_iter().flatten() {
+                let drop = self.depth[n] - self.depth[i];
+                if drop > 0.0 && psi[n] < never {
+                    sum += drop * psi[n];
+                    all += drop;
+                }
+            }
+            // Un creux que rien ne relie à la mer garde sa phase.
+            if all > 0.0 {
+                psi[i] = sum / all + TONGUE * (self.depth[i] / SWASH).exp() * self.cell;
+            }
+        }
     }
 
     /// Réunit les trajets, dans l'ordre.

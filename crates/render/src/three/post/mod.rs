@@ -50,6 +50,10 @@ pub(crate) enum SceneWrite {
     /// Voile transparent : atténue aussi la lumière indirecte et le reflet de ce qu'il couvre.
     /// Le shader écrit son opacité dans l'alpha des cibles 2 et 3.
     Veil,
+    /// Filtre coloré qui couvre toute l'image : multiplie la lumière indirecte et le reflet, comme la
+    /// couleur, par ce que le shader écrit dans les cibles 2 et 3. Les rayons, ajoutés après, sont
+    /// ainsi teintés eux aussi.
+    Filter,
     /// Couleur seule.
     Overlay,
 }
@@ -70,7 +74,11 @@ pub(crate) fn scene_targets(
     let surface = |format| {
         Some(wgpu::ColorTargetState {
             format,
-            blend: (write == SceneWrite::Veil).then_some(VEIL_BLEND),
+            blend: match write {
+                SceneWrite::Veil => Some(VEIL_BLEND),
+                SceneWrite::Filter => Some(FILTER_BLEND),
+                _ => None,
+            },
             write_mask: mask(write != SceneWrite::Overlay),
         })
     };
@@ -90,6 +98,18 @@ pub(crate) fn scene_targets(
     ]
 }
 
+/// Fond × filtre.
+const FILTER_BLEND: wgpu::BlendState = {
+    let tint = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::Src,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: tint,
+        alpha: tint,
+    }
+};
 /// Fond × (1 − opacité).
 pub(crate) const VEIL_BLEND: wgpu::BlendState = {
     let fade = wgpu::BlendComponent {
@@ -1402,6 +1422,12 @@ impl PostProcessor {
     /// Taille interne des tampons (0 × 0 avant la première image).
     pub(crate) fn internal_size(&self) -> (u32, u32) {
         self.targets.as_ref().map_or((0, 0), |t| t.layout.size)
+    }
+
+    /// Dernière image lissée par la TAA, avant l'exposition. À ne lire que si la TAA tourne et si la
+    /// vue continue celle d'avant.
+    pub(crate) fn last_image(&self) -> Option<&wgpu::TextureView> {
+        self.targets.as_ref().map(|t| &t.history[self.history_cur])
     }
 
     /// Phase 104 : résultats ray tracés à utiliser par la prochaine [`Self::run`].

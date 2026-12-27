@@ -79,6 +79,7 @@ pub use se_color::{
 pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
 pub use sprite::{Sprite, SpriteArc, SpriteRenderer};
 pub use texture::{ImageData, TextureId, Upload, decode_hdr_file};
+pub use three::builtin_shape;
 pub use three::grains;
 pub use three::rubble;
 pub use three::{

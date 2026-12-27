@@ -1063,7 +1063,7 @@ fn rapier2d(
 mod deep {
     use std::collections::{BTreeMap, HashMap};
 
-    use glam::{EulerRot, Quat};
+    use glam::Quat;
     use rapier3d::prelude as rp;
     use se_ecs::Transform3d;
     use se_ecs::entity::Entity;
@@ -1151,8 +1151,7 @@ mod deep {
     }
 
     fn quat(degrees: Vec3) -> Quat {
-        let r = degrees * (std::f32::consts::PI / 180.0);
-        Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
+        se_ecs::quat_from_degrees(degrees)
     }
 
     /// Complète ce qui n'a pas été donné, d'après la position actuelle des deux objets.

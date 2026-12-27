@@ -156,7 +156,9 @@ impl Warmup {
                 loading.start(steps::SHADERS);
                 let mut plan = None;
                 if !self.compiling {
-                    let anyway = since.elapsed() >= SETTINGS_PATIENCE;
+                    // Une page joue seule : sa scène est déjà là, réglages compris. Attendre
+                    // laisserait un grand modèle figer la page avant la demande des shaders.
+                    let anyway = cfg!(target_os = "wasi") || since.elapsed() >= SETTINGS_PATIENCE;
                     let shaders = renderer.gpu_and_renderer_3d()?.1.shader_count();
                     self.before = shaders.read();
                     self.shaders = Some(shaders);
@@ -326,7 +328,7 @@ pub(crate) mod page {
     }
 
     /// Des programmes se préparent encore.
-    pub(super) fn is_busy() -> bool {
+    pub(crate) fn is_busy() -> bool {
         call("seGpuBusy", &[]).is_some_and(|busy| busy.is_truthy())
     }
 }
@@ -335,7 +337,7 @@ pub(crate) mod page {
 pub(crate) mod page {
     pub(crate) fn batch(_on: bool) {}
 
-    pub(super) fn is_busy() -> bool {
+    pub(crate) fn is_busy() -> bool {
         false
     }
 }
