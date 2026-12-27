@@ -7,19 +7,26 @@
 //! - [`client`] : accès au serveur depuis l'éditeur, certificat vérifié par empreinte.
 //! - [`share`] : fichiers partagés d'un projet, règles communes au serveur et à l'éditeur.
 //! - [`sync`] : copie d'un projet sur ce PC et ses échanges avec le serveur.
+//! - [`room`] : connexion en direct d'un éditeur.
+//! - [`work`] : réservations, et ce qu'une modification touche.
+//! - `live` (feature `server`) : scènes modifiées à plusieurs et « Qui fait quoi ».
+//! - `showcase` (feature `server`) : images, démos publiques et bugs signalés.
+//! - `trial` (feature `server`) : serveurs de test, lancés à part et sous limites.
 //! - [`Team`] (feature `server`) : comptes, projets, rôles, journal. **Toutes les permissions
 //!   sont vérifiées ici**, jamais dans le panneau ni dans l'éditeur.
 //! - [`TeamServer`] (feature `server`) : HTTPS, routes `/v1/…` et panneau web.
 //!
 //! Tout est rangé dans des fichiers lisibles : `equipe.json` (comptes, rôles, projets),
-//! `sessions.json`, `journal.jsonl`, `projets/<id>/` (historique), `objets/` (contenu des
+//! `sessions.json`, `journal.jsonl`, `projets/<id>/` (historique, vitrine), `objets/` (contenu des
 //! fichiers) et `sauvegardes/`. Aucun mot de passe,
 //! jeton ou code n'y est écrit en clair.
 
 pub mod client;
 pub mod roles;
+pub mod room;
 pub mod share;
 pub mod sync;
+pub mod work;
 
 #[cfg(feature = "server")]
 mod acme;
@@ -30,11 +37,15 @@ mod config;
 #[cfg(feature = "server")]
 mod guard;
 #[cfg(feature = "server")]
+mod live;
+#[cfg(feature = "server")]
 mod repo;
 #[cfg(feature = "server")]
 mod secret;
 #[cfg(feature = "server")]
 mod server;
+#[cfg(feature = "server")]
+mod showcase;
 #[cfg(feature = "server")]
 mod store;
 #[cfg(feature = "server")]
@@ -43,15 +54,23 @@ mod team;
 mod tls;
 #[cfg(feature = "server")]
 mod totp;
+#[cfg(feature = "server")]
+mod trial;
+#[cfg(feature = "server")]
+mod trial_run;
 
 #[cfg(feature = "server")]
 pub use backup::{BackupInfo, KEEP_DAYS};
 #[cfg(feature = "server")]
 pub use config::{CONFIG_FILE, TeamConfig, TlsMode};
 #[cfg(feature = "server")]
+pub use live::Enter;
+#[cfg(feature = "server")]
 pub use repo::{Piece, Version};
 #[cfg(feature = "server")]
 pub use server::TeamServer;
+#[cfg(feature = "server")]
+pub use showcase::{BugChange, DemoChange, NewBug, NewMedia, View};
 #[cfg(feature = "server")]
 pub use store::{Account, AiAccess, JournalEntry, Member, Project, TeamData};
 #[cfg(feature = "server")]
@@ -63,6 +82,8 @@ pub use team::{
 pub use tls::fingerprint;
 #[cfg(feature = "server")]
 pub use totp::code_at as totp_code_at;
+#[cfg(feature = "server")]
+pub use trial::{TestLimits, serve_trial};
 
 /// Port par défaut : celui du HTTPS, ouvert presque partout.
 pub const DEFAULT_PORT: u16 = 443;

@@ -37,9 +37,11 @@ mod cull;
 mod dress;
 mod effects;
 mod floors;
+mod frozen;
 mod furniture;
 mod gltf_material;
 pub mod grains;
+mod hair_model;
 mod hlod;
 mod ies;
 mod keyed;
@@ -49,6 +51,7 @@ mod lamp_lobe_table;
 mod light;
 mod lighting;
 mod lights_gpu;
+mod living;
 mod lueur;
 mod maille;
 mod maps;
@@ -103,6 +106,7 @@ pub use effects::{
     StyleMode, StyleSettings,
 };
 pub use furniture::FURNITURE;
+pub use hair_model::{HAIR_BONES, HairModel, skull};
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use ies::{IesError, LightProfile, PROFILE_ROWS, PROFILE_STEPS};
 pub use lamp::{
@@ -114,6 +118,7 @@ pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
     ProbeGrid, ReflectionProbe,
 };
+pub use living::{LivingLook, Nature};
 pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
