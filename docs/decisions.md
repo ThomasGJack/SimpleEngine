@@ -3470,7 +3470,8 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Réception | Le serveur de `se_creator` (phase 164), où l'éditeur est un jeu nommé `simpleengine`. Pas de nouveau crate | Accord, file d'envoi, regroupement et effacement y sont déjà, avec leurs essais |
-| Adresse | `ENGINE_REPORTS_URL` est vide : tant que le serveur n'est pas installé, l'éditeur ne pose pas la question et n'envoie rien. `SE_RAPPORTS_URL` sert aux essais de l'équipe | Installer la réception sur le serveur du projet demande l'accord du mainteneur |
+| Adresse | `https://se.simplegames.fr/rapports`, sur le serveur du projet (`site/deploy/rapports`), avec l'accord du mainteneur du 27 décembre 2026. Caddy n'ouvre que les adresses utiles et ne note pas ces appels. `SE_RAPPORTS_URL` sert aux essais ; vide, l'éditeur ne demande et n'envoie rien | Un seul certificat et un seul nom, déjà en place ; aucune adresse IP n'est écrite |
+| Sauvegarde du serveur | Le dossier des rapports n'est pas dans la sauvegarde de nuit | Elle garde six mois : l'effacement annoncé en 14 jours ne tiendrait pas |
 | Accord | Deux cases, dans une seule fenêtre. Un accord vaut pour une seule adresse. Aucun outil MCP ne le change, et un éditeur sans fenêtre n'a pas de lien | Une IA ne répond pas à la place de la personne |
 | Journal joint | Une liste d'étapes dont chaque texte est écrit dans le code du moteur (`step(&'static str)`), et non la console | La console cite des noms, des chemins et ce qu'affichent les scripts. Un texte fixe ne peut rien contenir de privé, et le compilateur le garantit |
 | Message d'erreur | Textes cités, chemins, fichiers, adresses, clés et noms connus (session, ordinateur, projets récents) effacés ; dans le doute, on efface. La pile d'appels est récrite avec les seules lignes du moteur | Un message moins clair vaut mieux qu'un nom envoyé |

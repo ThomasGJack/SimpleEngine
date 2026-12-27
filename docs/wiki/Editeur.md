@@ -183,7 +183,7 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 
 La fenêtre montre le contenu exact avant l'envoi. Ton projet, tes scripts, tes échanges avec l'IA, tes mots de passe et tes clés ne partent jamais ; les chemins, ton nom et ceux de tes projets sont effacés. Tout est gardé 90 jours, et **Effacer mes données** retire tout plus tôt. Une IA branchée peut lire ces choix, pas les changer.
 
-La réception n'est pas encore ouverte : aujourd'hui, l'éditeur n'envoie rien.
+Les envois vont sur le serveur de SimpleEngine, `se.simplegames.fr`, qui ne note pas ton adresse IP. Tant que tu n'as pas dit oui, rien ne part.
 
 ## Raccourcis essentiels
 
