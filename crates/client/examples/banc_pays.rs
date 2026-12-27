@@ -2,7 +2,7 @@
 //! pays de roche de 4 km. Chaque pays naît d'une phrase, par MCP, puis se dessine sans fenêtre.
 //!
 //! ```text
-//! cargo run --release -p client --example banc_pays -- DOSSIER [riviere|roches|detail] [LARGEURxHAUTEUR] [images]
+//! cargo run --release -p client --example banc_pays -- DOSSIER [riviere|roches|detail] [LARGEURxHAUTEUR] [images] [mot]
 //! ```
 //!
 //! Pour la rivière, le même point de vue est dessiné avec puis sans son eau calculée : la
@@ -204,12 +204,16 @@ fn river(mut b: Bench) -> Result<()> {
     Ok(())
 }
 
-fn rocks(mut b: Bench) -> Result<()> {
+/// `only` : un mot de la phrase (« canyon »), vide pour les trois.
+fn rocks(mut b: Bench, only: &str) -> Result<()> {
     for said in [
         "une vallée de montagne avec une falaise en strates",
         "un canyon de grès dans le désert",
         "éboulis sous un sommet de granite",
-    ] {
+    ]
+    .into_iter()
+    .filter(|said| said.contains(only))
+    {
         let start = Instant::now();
         let made = b.call(
             "rock_create",
@@ -330,6 +334,7 @@ fn main() -> Result<()> {
     let (w, h) = size.split_once('x').context("LARGEURxHAUTEUR attendu")?;
     let size = (w.parse()?, h.parse()?);
     let frames = args.next().map_or(Ok(240), |n| n.parse())?;
+    let only = args.next().unwrap_or_default();
     if what == "detail" {
         return detail(Bench::new(&out.join("roches"), size, frames)?);
     }
@@ -337,7 +342,7 @@ fn main() -> Result<()> {
         river(Bench::new(&out.join("riviere"), size, frames)?)?;
     }
     if what != "riviere" {
-        rocks(Bench::new(&out.join("roches"), size, frames)?)?;
+        rocks(Bench::new(&out.join("roches"), size, frames)?, &only)?;
     }
     Ok(())
 }
