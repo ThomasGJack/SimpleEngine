@@ -733,6 +733,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         say!("matériaux du projet : {e}");
     }
     se_terrain::register_terrain_components(&mut engine.registry)?;
+    // Phase 177 : connus avant l'hôte de scripts, pour `world.query("CreatureBody")`.
+    se_creature::register_creature_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));

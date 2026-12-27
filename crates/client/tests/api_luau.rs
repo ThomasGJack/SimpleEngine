@@ -131,6 +131,7 @@ impl Fixture {
         se_liquid::install_liquids(&mut engine);
         se_wind::install_wind(&mut engine);
         se_anim::register_anim_components(&mut engine.registry).unwrap();
+        se_creature::register_creature_components(&mut engine.registry).unwrap();
         se_nav::install_nav(&mut engine).unwrap();
         se_script_api::install(&mut engine).unwrap();
         let mut player = se_script_api::creator::PlayerData::default();

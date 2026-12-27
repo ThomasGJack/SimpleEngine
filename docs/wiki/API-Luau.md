@@ -16,6 +16,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
+- [creature](#creature) : Créatures qui marchent : ordres, bousculades, état (3)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
@@ -1105,6 +1106,40 @@ function on_tick(self: EntityId, dt: number)
         log.info("force au sol", m.ground_force, "N")
     end
 end
+```
+
+## creature
+
+Créatures qui marchent : ordres, bousculades, état.
+
+### creature.walk
+
+`creature.walk(args: {entity: EntityId, speed: number?, aside: number?, turn: number?, goal: {number}?, follow: EntityId?, stop: number?}): boolean`
+
+Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.walk({ entity = id, goal = { 10, 0, -5 } }) end
+```
+
+### creature.push
+
+`creature.push(args: {entity: EntityId, velocity: {number}}): boolean`
+
+Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.
+
+```lua
+for _, id in world.query("CreatureBody") do creature.push({ entity = id, velocity = { 0.8, 0, 0 } }) end
+```
+
+### creature.state
+
+`creature.state(entity: EntityId): {stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?}`
+
+État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.
+
+```lua
+for _, id in world.query("CreatureBody") do log.info(creature.state(id).stance) end
 ```
 
 ## gas

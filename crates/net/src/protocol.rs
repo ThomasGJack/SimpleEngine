@@ -91,8 +91,9 @@ pub struct AccountProof {
 /// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` ;
 /// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
 /// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
-/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`).
-pub const PROTOCOL_VERSION: u32 = 37;
+/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
+/// 41 = phase 177 : pose des créatures qui marchent (composant `CreaturePose`).
+pub const PROTOCOL_VERSION: u32 = 41;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

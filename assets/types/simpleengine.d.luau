@@ -198,6 +198,16 @@ declare body: {
     measure: (id: EntityId) -> {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?,
 }
 
+-- Créatures qui marchent : ordres, bousculades, état
+declare creature: {
+    -- Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.
+    walk: (args: {entity: EntityId, speed: number?, aside: number?, turn: number?, goal: {number}?, follow: EntityId?, stop: number?}) -> boolean,
+    -- Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.
+    push: (args: {entity: EntityId, velocity: {number}}) -> boolean,
+    -- État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.
+    state: (entity: EntityId) -> {stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?},
+}
+
 -- Gaz réels : pression, fuites, vérins, explosions
 declare gas: {
     -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
