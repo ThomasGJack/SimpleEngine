@@ -264,7 +264,7 @@ pub const TABS: [Tab; 8] = [
 ];
 
 /// Autres panneaux, sans raccourci (ouvrables depuis la palette).
-pub const EXTRA_TABS: [Tab; 12] = [
+pub const EXTRA_TABS: [Tab; 13] = [
     Tab::Cinematic,
     Tab::Reflection,
     Tab::Particles,
