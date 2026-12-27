@@ -2663,7 +2663,7 @@ Test `crates/race/tests/hostile.rs` : tracés et réglages absurdes, construits 
 | `recipe` | `crates/tree/src/recipe.rs` | `Recipe` (`new`, `kind`, `validate`, `from_json`, `to_json`, `variant`, `stature`), `Season`, `TreeError`, `EXTENSION` | Un arbre en quelques lignes (`.setree`) |
 | `phrase` | `crates/tree/src/phrase.rs` | `Recipe::from_phrase` | Phrase FR/EN vers recette |
 | `grow` | `crates/tree/src/grow.rs` | `Recipe::grow`, `Growth`, `Node` | Colonisation de l'espace, épaisseurs, poids et neige |
-| `mesh` | `crates/tree/src/mesh.rs` | `Growth::mesh`, `Growth::step_error`, `Detail`, `STEPS`, `TreeMesh`, `Part`, `Picture`, `Sway`, `Vertex` | Triangles, versions simplifiées, balancement |
+| `mesh` | `crates/tree/src/mesh.rs` | `Growth::mesh`, `Growth::step_error`, `Detail` (`far_error`), `STEPS`, `DISTANT_STEPS`, `TreeMesh`, `Part`, `Picture`, `Sway`, `Vertex` | Triangles, versions simplifiées, balancement |
 | `cut` | `crates/tree/src/cut.rs` | `Shape` (`model`, `from_model`, `grow`), `Piece`, `MODEL_PREFIX`, `Bone`, `Growth::{bones, piece, trunk_at, mass}` | Entaille, souche, partie qui tombe, bûche ; modèle `@pousse:` |
 | `math` | `crates/tree/src/math.rs` | `pick` | Calculs identiques sur toutes les machines (`libm`) |
 
