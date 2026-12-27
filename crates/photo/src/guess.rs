@@ -415,7 +415,7 @@ pub fn guessed<C: Compute>(
     camera.t = (camera.t + camera.rot * shift.as_dvec3()) * k;
     let mut notes = vec![format!(
         "une seule photo : {:.0} % de la surface est inventée, et un côté peu visible peut se \
-         tromper d'un tiers ; dix photos ou plus mesureraient l'objet",
+         tromper de moitié ; dix photos ou plus mesureraient l'objet",
         invented * 100.0
     )];
     if let (None, Scale::Usual(v)) = (seated, order.scale) {
