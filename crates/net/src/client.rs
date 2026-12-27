@@ -348,6 +348,8 @@ pub struct NetClient {
     resources: Vec<serde_json::Value>,
     /// Mise à jour annoncée (effacée à la prochaine connexion réussie).
     update: Option<UpdateNotice>,
+    /// Partie en pause, voir [`NetClient::hold`].
+    held: bool,
     /// Reconnexion en cours : début des essais.
     reconnect_since: Option<Instant>,
     /// Attente avant la prochaine tentative de reconnexion.
@@ -583,6 +585,7 @@ impl NetClient {
             environment_early: false,
             environment_pending: false,
             update: None,
+            held: false,
             reconnect_since: None,
             reconnect_wait: Duration::ZERO,
             reconnects: 0,
@@ -708,6 +711,37 @@ impl NetClient {
         self.options.session_token = token;
         self.reconnect_wait = RECONNECT_DELAY;
         self.state = ClientState::Reconnecting(reason);
+    }
+
+    /// Met la partie en pause : l'hôte est parti, un autre va la reprendre (phase 215). Rien
+    /// n'est tenté et aucun délai ne court jusqu'à [`Self::resume_at`]. Le monde reste affiché.
+    pub fn hold(&mut self, reason: impl Into<String>) {
+        if let Some(welcome) = &self.welcome {
+            self.options.session_token = Some(welcome.session_token.clone());
+        }
+        self.held = true;
+        self.reconnect_since = None;
+        self.state = ClientState::Reconnecting(reason.into());
+    }
+
+    /// Reprend la partie, au serveur `address`, avec le même personnage.
+    pub fn resume_at(&mut self, address: SocketAddr) {
+        self.held = false;
+        self.transport.disconnect();
+        let _ = self.transport.send_packets(&mut self.client);
+        self.options.server = address;
+        self.reconnect_wait = Duration::ZERO;
+        self.reconnect_since = None;
+        if !matches!(self.state, ClientState::Reconnecting(_)) {
+            self.state = ClientState::Reconnecting("reprise de la partie".to_owned());
+        }
+        self.reconnect_attempt();
+    }
+
+    /// `true` entre [`Self::hold`] et [`Self::resume_at`].
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.held
     }
 
     /// Nouvelle tentative de reconnexion (socket neuve, même jeton).
@@ -965,6 +999,9 @@ impl NetClient {
     /// Avance le client de `dt` : réseau, entrées à pas fixe (`input` = touches tenues),
     /// envoi des paquets.
     pub fn update(&mut self, dt: Duration, input: MoveInput) {
+        if self.held {
+            return;
+        }
         if let ClientState::Reconnecting(reason) = &self.state {
             if self.reconnect_wait > Duration::ZERO {
                 self.reconnect_wait = self.reconnect_wait.saturating_sub(dt);

@@ -326,6 +326,19 @@ fn sample_texture(tex: vec4<u32>, uv: vec2<f32>) -> vec4<f32> {
 }
 
 struct Point {
+    // Peau, œil, poils ou dents (`living.wgsl`) ; 0 : matière ordinaire.
+    nature: u32,
+    // Normale de ce qui diffuse ; `normal` est celle du reflet.
+    inner: vec3<f32>,
+    // Négatif : la lumière ressort d'ici, sans reflet.
+    f0: f32,
+    // La lumière s'étale sous la surface.
+    deep: bool,
+    // Fibre : direction, place en travers (−1 à 1).
+    fiber: vec3<f32>,
+    across: f32,
+    // Pigment en plus d'un sourcil ou d'un cil (`living_fiber`).
+    dark: f32,
     position: vec3<f32>,
     // Normale géométrique et normale lissée, du côté du rayon.
     geometric: vec3<f32>,
@@ -399,6 +412,8 @@ fn load_detail(mesh: vec4<u32>, block: u32, corner: u32) -> DetailVertex {
         vec2<f32>(bitcast<f32>(geometry[b + 2u]), bitcast<f32>(geometry[b + 3u])),
     );
 }
+
+//#living
 
 // Forme de la surface à un endroit d'un triangle, sans sa matière.
 struct Shape {
@@ -500,6 +515,10 @@ fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec
             let mapped = normalize(tw * xy.x + side * xy.y + raised * sqrt(max(1.0 - dot(bump, bump), 0.0)));
             p.normal = select(-mapped, mapped, p.front);
         }
+    }
+    if HAS_LIVING && instances[index].params.w > 0.5 && (mesh.w & 2u) == 0u {
+        living_surface(&p, index, triangle, bary, shape.local, uv, dir);
+        return p;
     }
     var s: Surface;
     s.base_color = instances[index].base_color * tint * tex_color;
@@ -725,6 +744,9 @@ var<private> sensing: bool;
 
 // Densité (par stéradian) du tirage de `l` par le matériau.
 fn material_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
+    if HAS_LIVING && on_fiber {
+        return fiber_pdf(v, l);
+    }
     let n_dot_l = dot(n, l);
     if n_dot_l <= 0.0 {
         return 0.0;
@@ -787,6 +809,9 @@ fn next_pdf(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
 
 // Réponse du matériau (cosinus compris), nulle sous la surface réelle.
 fn material_eval(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    if HAS_LIVING && on_fiber {
+        return fiber_eval(fiber, fiber_x, fiber_y, fiber_z, fiber_h, v, l);
+    }
     if dot(s.geometric, l) <= 0.0 {
         return vec3<f32>(0.0);
     }
@@ -794,7 +819,7 @@ fn material_eval(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>) -> vec3<f32>
         return vec3<f32>(max(dot(s.normal, l), 0.0) / PI);
     }
     let parts = brdf_eval(m, s.normal, v, l);
-    return parts.diffuse + parts.specular;
+    return parts.diffuse + select(parts.specular, vec3<f32>(0.0), matte);
 }
 
 // Première surface vue par la caméra, et sa lumière partagée entre diffus et reflet (utilisé par
@@ -831,6 +856,9 @@ var<private> surface_only: bool;
 
 // Part diffuse de la lumière venue de `l`.
 fn diffuse_share(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    if matte {
+        return vec3<f32>(1.0);
+    }
     let parts = brdf_eval(m, n, v, l);
     return parts.diffuse / max(parts.diffuse + parts.specular, vec3<f32>(1e-12));
 }
@@ -863,7 +891,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
-            let open = transmittance(origin, l, FAR);
+            let open = transmittance(fiber_leave(origin, s.position, l), l, FAR);
             let light = f * open;
             sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
             split_light(m, s, v, l, light, FAR * 0.5);
@@ -927,9 +955,10 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             pick = min(pick, 0.99999994);
         }
         if chosen_w > 0.0 {
-            let to = s.position + chosen_to - origin;
+            let start = fiber_leave(origin, s.position, normalize(chosen_to));
+            let to = s.position + chosen_to - start;
             let dist = length(to);
-            let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * lamp_transmittance(origin, to / dist, dist);
+            let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * lamp_transmittance(start, to / dist, dist);
             split_light(m, s, v, normalize(chosen_to), light, dist);
             sum += light;
         }
@@ -1568,11 +1597,40 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     s.metallic = 0.0;
                     s.roughness = s.coat_roughness;
                     s.normal = s.smooth_normal;
+                    s.nature = 0u;
                 } else {
                     through *= (1.0 - shine) / (1.0 - pick);
                 }
             }
-            let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
+            matte = false;
+            if HAS_LIVING && s.nature == LIVING_HAIR {
+                enter_fiber(s, v);
+            } else if HAS_LIVING && s.nature > 0u {
+                // Reflet de la surface, ou lumière qui entre, s'étale et ressort ailleurs : l'un des
+                // deux, compté à l'inverse de sa probabilité.
+                let surface_view = living_view(s.base, s.f0, s.roughness, dot(s.normal, v));
+                let shine = surface_view.specular_albedo.x;
+                let pick = clamp(shine / (shine + 0.8 * max(luminance(s.base), 0.05)), 0.15, 0.85);
+                if rand() < pick {
+                    through /= pick;
+                    s.base = vec3<f32>(0.0);
+                } else {
+                    through *= surface_view.diffuse_scale * PI / (1.0 - pick);
+                    if s.deep && !cached {
+                        through *= skin_walk(&s);
+                    } else {
+                        through *= s.base;
+                    }
+                    s.base = vec3<f32>(1.0);
+                    s.f0 = -1.0;
+                    s.normal = s.inner;
+                    matte = true;
+                }
+            }
+            var m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
+            if HAS_LIVING && s.nature > 0u && !on_fiber {
+                m = living_part(s, v);
+            }
             if cached && bounce > 0u && !is_glass(s) && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
                 let size = cache_size(s.position) * CACHE_SIDED;
                 let side = CACHE_SIDES + cache_side(s.geometric, v);
@@ -1614,6 +1672,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             var ideal = m;
             if m.roughness < floor_roughness {
                 ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
+                if HAS_LIVING && s.nature > 0u && !on_fiber {
+                    var wide = s;
+                    wide.roughness = floor_roughness;
+                    ideal = living_part(wide, v);
+                }
             }
             if lit_glass {
                 ideal.diffuse = vec3<f32>(0.0);
@@ -1629,13 +1692,17 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 lobes[0].part = 0.0;
                 lobes[1].part = 0.0;
             }
-            let aims = HAS_AIMS && aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5;
+            let aims = HAS_AIMS && aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5
+                && !(HAS_LIVING && on_fiber);
             if aims {
                 lobes[0] = lobe_find(s, 0u);
                 lobes[1] = lobe_find(s, 1u);
             }
             splitting = split_here;
-            let struck = direct_ideal(s, v, ideal) + direct_emitters(s, v, m);
+            var struck = direct_ideal(s, v, ideal);
+            if !on_fiber {
+                struck += direct_emitters(s, v, m);
+            }
             radiance += through * struck;
             splitting = false;
             if split_here {
@@ -1712,7 +1779,14 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             if m.roughness >= CAUSTIC_ROUGHNESS {
                 floor_roughness = CAUSTIC_ROUGHNESS;
             }
-            let pdf = next_pdf(m, s.normal, v, l);
+            var pdf: f32;
+            if HAS_LIVING && on_fiber {
+                // Un cheveu renvoie la lumière à sa façon : il ne vise pas la fenêtre.
+                l = fiber_sample(v);
+                pdf = fiber_pdf(v, l);
+            } else {
+                pdf = next_pdf(m, s.normal, v, l);
+            }
             if pdf <= 0.0 {
                 break;
             }
@@ -1746,11 +1820,13 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
                 through /= keep;
             }
-            origin = leave(s.position, s.geometric);
+            origin = fiber_leave(leave(s.position, s.geometric), s.position, l);
             from_point = origin;
             from_normal = s.geometric;
             dir = l;
-            last_pdf = pdf;
+            // Une fibre ne tire pas les surfaces lumineuses : elles comptent quand le rayon les touche.
+            last_pdf = select(pdf, 0.0, on_fiber);
+            on_fiber = false;
             bounce += 1u;
             spread_bounce = bounce;
         }

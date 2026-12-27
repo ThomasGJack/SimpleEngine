@@ -1063,7 +1063,9 @@ dependencies = [
  "se_heat",
  "se_i18n",
  "se_input",
+ "se_invite",
  "se_liquid",
+ "se_living",
  "se_living_city",
  "se_loading",
  "se_look",
@@ -1821,6 +1823,7 @@ dependencies = [
  "se_grains",
  "se_heat",
  "se_input",
+ "se_invite",
  "se_liquid",
  "se_living_city",
  "se_loading",
@@ -3199,6 +3202,7 @@ checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb-platform",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -3225,6 +3229,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
 ]
 
 [[package]]
@@ -5905,6 +5924,7 @@ version = "0.2.3"
 dependencies = [
  "se_core",
  "se_ecs",
+ "se_living",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6200,6 +6220,7 @@ dependencies = [
  "se_ecs",
  "se_grains",
  "se_liquid",
+ "se_living",
  "se_matter",
  "se_nav",
  "se_physics",
@@ -6351,6 +6372,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_invite"
+version = "0.2.3"
+dependencies = [
+ "chacha20poly1305",
+ "curve25519-dalek",
+ "futures-util",
+ "qrcodegen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tungstenite",
+ "webpki-roots",
+ "zstd",
+]
+
+[[package]]
 name = "se_liquid"
 version = "0.2.3"
 dependencies = [
@@ -6369,6 +6411,13 @@ dependencies = [
  "serde_json",
  "tracing",
  "zstd",
+]
+
+[[package]]
+name = "se_living"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
 ]
 
 [[package]]
@@ -6778,6 +6827,7 @@ dependencies = [
  "se_astro",
  "se_color",
  "se_ecs",
+ "se_living",
  "se_physics",
  "se_shader",
  "se_sky",
@@ -7176,6 +7226,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_invite",
  "se_living_city",
  "se_loading",
  "se_look",
@@ -7391,6 +7442,7 @@ dependencies = [
  "anyhow",
  "client",
  "editor",
+ "egui",
  "glam 0.34.3",
  "image 0.25.9",
  "renet2_netcode",
@@ -7439,6 +7491,7 @@ dependencies = [
  "se_sky",
  "se_space",
  "se_starter",
+ "se_team",
  "se_terrain",
  "se_trail",
  "se_trials",
@@ -7453,6 +7506,7 @@ dependencies = [
  "serde_json",
  "stats_alloc",
  "tokio",
+ "ureq",
  "zstd",
 ]
 

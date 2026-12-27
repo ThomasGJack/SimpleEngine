@@ -19,6 +19,7 @@ use crate::store::{
     SESSIONS_FILE, SETUP_FILE, Session, TeamData, Totp, append_journal, project_dir, read_journal,
     read_json, write_json,
 };
+use crate::trial::{TestLimits, Trials};
 use crate::{TeamError, secret, totp};
 
 /// Validité du code d'installation.
@@ -70,6 +71,8 @@ pub struct NewProject {
     pub description: String,
     /// Minutes sans activité avant qu'une réservation se libère ; absent : inchangé.
     pub hold_minutes: Option<u64>,
+    /// Limites des serveurs de test, réservées aux administrateurs ; absent : inchangé.
+    pub tests: Option<TestLimits>,
 }
 
 /// Réglages de l'équipe ; un champ absent ne change pas.
@@ -114,6 +117,12 @@ pub struct Team {
     pub(crate) sending: Mutex<std::collections::HashSet<String>>,
     /// Scènes ouvertes en direct et réservations. À prendre après `repos`, avant `inner`.
     pub(crate) halls: Mutex<BTreeMap<String, crate::live::Hall>>,
+    /// Images, démos et bugs déjà lus.
+    pub(crate) showcases: Mutex<crate::showcase::Showcases>,
+    /// Serveurs de test.
+    pub(crate) trials: Trials,
+    /// Un seul lancement de démo à la fois.
+    pub(crate) demo_start: Mutex<()>,
     shift: AtomicU64,
     /// Un seul programme modifie ces données à la fois ; rendu à la fermeture.
     _lock: Option<std::fs::File>,
@@ -124,11 +133,11 @@ fn key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
-fn invalid<T>(message: impl Into<String>) -> Res<T> {
+pub(crate) fn invalid<T>(message: impl Into<String>) -> Res<T> {
     Err(TeamError::Invalid(message.into()))
 }
 
-fn forbidden<T>(message: impl Into<String>) -> Res<T> {
+pub(crate) fn forbidden<T>(message: impl Into<String>) -> Res<T> {
     Err(TeamError::Forbidden(message.into()))
 }
 
@@ -297,6 +306,9 @@ impl Team {
             repos: Mutex::default(),
             sending: Mutex::default(),
             halls: Mutex::default(),
+            showcases: Mutex::default(),
+            trials: Trials::default(),
+            demo_start: Mutex::new(()),
             shift: AtomicU64::new(0),
             _lock: lock,
         })
@@ -343,17 +355,20 @@ impl Team {
         write_json(&self.root.join(SESSIONS_FILE), &inner.sessions)
     }
 
+    /// Nom affiché d'un compte.
+    pub(crate) fn name_of(&self, who: &Caller) -> String {
+        let inner = self.lock();
+        inner
+            .data
+            .accounts
+            .get(&who.account)
+            .map_or_else(|| who.account.clone(), |a| a.name.clone())
+    }
+
     /// Ajoute une ligne au journal. Un disque plein ne doit pas annuler l'action déjà faite :
     /// l'erreur est seulement écrite dans la sortie du service.
     pub(crate) fn note(&self, who: Option<&Caller>, project: Option<&str>, what: String) {
-        let name = who.map_or_else(String::new, |w| {
-            let inner = self.lock();
-            inner
-                .data
-                .accounts
-                .get(&w.account)
-                .map_or_else(|| w.account.clone(), |a| a.name.clone())
-        });
+        let name = who.map_or_else(String::new, |w| self.name_of(w));
         let entry = JournalEntry {
             time: self.now(),
             who: name,
@@ -1282,7 +1297,7 @@ impl Team {
         };
         Ok(json!({
             "id": id, "name": p.name, "description": p.description, "created": p.created,
-            "hold_minutes": p.hold_minutes,
+            "hold_minutes": p.hold_minutes, "tests": p.tests,
             "by": inner.data.accounts.get(&p.by).map(|a| &a.name),
             "members": members, "candidates": candidates,
             "role": role.name, "permissions": role.permissions, "only": role.only,
@@ -1298,6 +1313,7 @@ impl Team {
         let name = check_text("nom du projet", &new.name, 1, 60)?;
         let description = check_text("description", &new.description, 0, 300)?;
         check_minutes(new.hold_minutes)?;
+        new.tests.map_or(Ok(()), TestLimits::check)?;
         let now = self.now();
         let slug = se_deploy::backup::slug(&name);
         let slug: String = slug.chars().take(40).collect();
@@ -1334,6 +1350,7 @@ impl Team {
                     by: who.account.clone(),
                     members: BTreeMap::new(),
                     hold_minutes: new.hold_minutes.unwrap_or(crate::work::HOLD_MINUTES),
+                    tests: new.tests.unwrap_or_default(),
                 },
             );
             Ok(id)
@@ -1351,6 +1368,14 @@ impl Team {
         let name = check_text("nom du projet", &new.name, 1, 60)?;
         let description = check_text("description", &new.description, 0, 300)?;
         check_minutes(new.hold_minutes)?;
+        if let Some(tests) = new.tests {
+            tests.check()?;
+            let now = self.lock().data.projects.get(id).map(|p| p.tests);
+            if now != Some(tests) {
+                // C'est la machine qui paie : pas le chef d'un seul projet.
+                self.admin(who)?;
+            }
+        }
         self.change(|d| {
             let lower = name.to_lowercase();
             let taken =
@@ -1364,6 +1389,7 @@ impl Team {
                 p.name.clone_from(&name);
                 p.description = description;
                 p.hold_minutes = new.hold_minutes.unwrap_or(p.hold_minutes);
+                p.tests = new.tests.unwrap_or(p.tests);
             }
             Ok(())
         })?;
@@ -1401,11 +1427,13 @@ impl Team {
         let mut repos = self.repos();
         repos.remove(id);
         self.close_hall(id);
+        self.trials.close_project(id);
         // Un futur projet du même nom ne doit pas hériter des fichiers envoyés à celui-ci.
         let _ = std::fs::remove_dir_all(self.uploads_dir(id));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| TeamError::file(&dir, e))?;
         }
+        self.forget_showcase(Some(id));
         drop(repos);
         self.note(
             Some(who),
