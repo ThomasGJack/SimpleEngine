@@ -428,6 +428,11 @@ pub fn make_online(game: &SoloGame) -> Result<OnlineGame, StarterError> {
             "# Le jeu s'ouvre en solo ; un bouton d'écran d'action « online » rejoint le serveur.\n\
              menu = true\n",
         );
+    } else {
+        project_text.push_str(
+            "# Le jeu compilé s'ouvre sur « Inviter des amis » ou « Rejoindre avec un code ».\n\
+             friends = true\n",
+        );
     }
     if !project.contains_key("pipeline") {
         project_text.push_str(&format!(

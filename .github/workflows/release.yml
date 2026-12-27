@@ -234,7 +234,12 @@ jobs:
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
       - name: Serveur d'équipe
         run: |
-          sudo apt-get install -y musl-tools && rustup target add x86_64-unknown-linux-musl
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl wasm32-unknown-unknown
+          # Même version que la bibliothèque : wasm-bindgen refuse les autres.
+          v="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')"
+          command -v wasm-bindgen >/dev/null && wasm-bindgen --version | grep -qF "$v" \
+            || cargo install wasm-bindgen-cli --version "$v" --locked
           SE_SERVEUR_JEU=target/release/server ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
       - name: Se lance sur les Linux courants
         run: |

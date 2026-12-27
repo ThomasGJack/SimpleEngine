@@ -3511,6 +3511,27 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 
 **Limites.** Les voitures des autres joueurs n'envoient pas l'état de leurs pneus : on voit leur flanc s'écraser, pas leurs hernies. Le jeu de mesures de Karlsruhe (KIT) interdit l'usage commercial : il n'a pas servi.
 
+## Jouer entre amis par un code (phase 215) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où passe le jeu | Sous `renet2`, sans toucher au protocole du jeu : le client croit parler à un serveur de son propre ordinateur, et `se_invite` porte les paquets | Aucun nouveau numéro de protocole, et tout ce qui marche en ligne marche entre amis |
+| Code | Six caractères parmi 32 sans ambiguïté, quatre heures. Le lien et le QR code portent en plus un secret que le relais ne voit jamais | Un milliard de codes et des essais comptés par réseau. Avec le lien, même un relais malhonnête ne peut pas se faire passer pour l'hôte ; avec un code tapé, on fait confiance au relais |
+| Chiffrement | X25519, puis ChaCha20-Poly1305 d'un joueur à l'autre, avec `curve25519-dalek` et `chacha20poly1305`, déjà dans le moteur | Le relais transporte ce qu'il ne peut pas lire |
+| Connexion directe | Le relais présente les deux joueurs, la partie commence par lui, puis passe en direct quand un chemin s'ouvre | Personne n'attend l'issue des essais |
+| Adresses | Jamais montrées par le jeu, les outils ni le relais. En direct, elles existent dans les paquets : `--hide-address` impose le relais | Une connexion directe ne peut pas cacher deux ordinateurs l'un à l'autre ; mieux vaut le dire |
+| Départ de l'hôte | Un ami tient une copie de la partie, envoyée par différences deux fois par seconde ; son ordinateur lance le même serveur sur cette copie | Les règles restent celles du serveur. Une coupure brutale perd au plus la dernière seconde |
+| Successeur | Un joueur sur ordinateur, connecté en direct, au meilleur aller-retour. Sinon, la partie attend quinze minutes en pause | Un navigateur ou un téléphone ne peut pas faire tourner le serveur |
+| Sans internet | L'hôte porte un petit relais, trouvé par une annonce sur le réseau de la maison | Même code, même écran. Un faux relais dans la maison pourrait recevoir un code tapé, pas ouvrir un lien |
+| Navigateur | Toujours par le relais, en WebSocket | Une page n'a pas d'UDP. WebRTC demanderait une pile entière pour un gain que le relais donne déjà |
+| Éditeur | Le protocole TCP de la phase 58, dans un tuyau fiable au-dessus des mêmes paquets | Une seule édition à plusieurs à maintenir |
+| Relais | Programme `serelais`, un seul port, aucune donnée gardée sauf sa clé. Rien n'est en ligne : l'hébergement et son coût sont au choix du mainteneur | Sans relais réglé, les codes marchent dans la même maison |
+| Triche | Un hôte peut tricher chez lui. Un jeu avec classement garde un vrai serveur | Dit dans la page « Jouer entre amis » du wiki |
+
+Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` dans le relais seulement.
+
+**Coût du relais, estimé.** À 20 Ko/s par joueur et trois joueurs relayés sur dix, mille joueurs présents en même temps demandent environ 50 Mbit/s en sortie. Le calcul reste léger : le relais recopie des paquets.
+
 ## Travail en direct et réservations (phase 223) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3544,6 +3565,21 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Qui lance | Les chefs de projet ; les autres sur demande (`test_server`). Les limites se changent par un administrateur | La machine est à lui |
 | Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
 | Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
+
+## Aperçus, démos et retours (phase 225) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Accès d'un testeur | Un lien tiré au sort par démo, sans compte. Fermer la démo rend le lien inutile | Trois minutes pour jouer et signaler un bug ne laissent pas la place à une inscription |
+| Qui publie | Une personne, dans le panneau, avec le droit de publier une démo. L'éditeur et les IA préparent un brouillon, et le serveur refuse le reste | Publier montre le jeu à des inconnus |
+| Version | Une démo est liée à une version du projet, qui ne change plus. Une version plus récente est une autre démo | Un bug se retrouve dans la version où il a été vu |
+| Jouer | Le client navigateur est livré avec le serveur d'équipe. La page reste sur le même port HTTPS et relaie la connexion au serveur de jeu | Ni port, ni certificat de plus, et aucune compilation sur le serveur |
+| Serveur d'une démo | Celui de la phase 224, lancé au premier joueur et arrêté après 15 minutes sans personne. Il compte dans les limites du projet | Une démo oubliée ne coûte rien |
+| Fichiers visibles | Seulement ce que le client navigateur sait lire dans `assets/`, sans les scripts | Le lien peut circuler |
+| Jeu solo | Il se télécharge : une archive envoyée par l'équipe, 10 Go au plus | Le navigateur ne fait tourner que les jeux en ligne |
+| Endroit du bug | Le client donne la caméra et l'endroit regardé ; la capture est lue dans l'image affichée | Rien à taper pour le testeur |
+| Reprendre un bug | Si le projet n'est plus exactement à la version du bug, l'éditeur ouvre une copie de cette version (`.simpleengine/essais/`). **Revenir au projet** garde l'endroit | Le travail en cours n'est jamais remplacé |
+| Texte des testeurs | Montré comme du texte, limité en taille et en nombre par heure. Les IA le reçoivent à part, avec l'avertissement que ce ne sont pas des consignes | Un inconnu écrit dedans |
 
 ## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
 

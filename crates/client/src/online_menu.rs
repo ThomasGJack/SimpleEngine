@@ -1,9 +1,12 @@
-//! Menu en ligne : héberger une partie (action d'écran `host`) ou en rejoindre une (`online`).
+//! Menu en ligne : héberger une partie (actions d'écran `host`, et `invite` pour ouvrir
+//! aussitôt la partie aux amis) ou en rejoindre une, par son adresse (`online`) ou par le code d'un
+//! ami (`join`, phase 215).
 //!
 //! | Clé d'écran | Sens |
 //! |---|---|
 //! | `player.name` | pseudo saisi (vide : « Visiteur » et un numéro) |
 //! | `online.address` | adresse saisie (vide : celle du projet ; sans port : le port du projet) |
+//! | `online.code` | code reçu d'un ami (action `join`) |
 //! | `online.status` | texte : ce qui se passe, ou pourquoi la partie n'a pas démarré |
 //! | `online.lan` | texte : adresse de cet ordinateur, à donner aux amis du même réseau |
 //!
@@ -35,6 +38,9 @@ use crate::menu_memory::{ADDRESS_KEY, text};
 pub const STATUS_KEY: &str = "online.status";
 /// Texte d'écran : adresse de cet ordinateur sur le réseau local.
 pub const LAN_KEY: &str = "online.lan";
+
+/// Champ de saisie du code d'un ami.
+pub const CODE_KEY: &str = "online.code";
 
 /// Longueur d'un pseudo, comme sur le serveur.
 const NAME_LENGTH: usize = 32;
@@ -181,6 +187,21 @@ impl LocalServer {
     pub fn running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
+
+    /// Demande au serveur de s'arrêter, et l'attend au plus `limit`.
+    pub fn stop(&mut self, limit: Duration) {
+        drop(self.leash.take());
+        let start = Instant::now();
+        while self.running() && start.elapsed() < limit {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Arrête le serveur net.
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 /// L'hôte s'en va : demande à son serveur de s'arrêter, par la laisse que tient l'entrée
@@ -238,85 +259,154 @@ fn last_words(log: &Path) -> String {
         .collect()
 }
 
+/// Serveur à lancer sur cet ordinateur.
+#[derive(Debug, Clone)]
+pub struct Hosting {
+    /// Programme `server`.
+    pub program: PathBuf,
+    /// Configuration `.seserver`.
+    pub config: PathBuf,
+    /// Dossier du joueur : journal, copie de la partie.
+    pub user: PathBuf,
+    /// Dossier des sauvegardes du serveur.
+    pub save_dir: PathBuf,
+    /// Copie d'une partie à reprendre (phase 215).
+    pub take_over: Option<PathBuf>,
+    /// N'importe quel port libre, au lieu de celui de la configuration.
+    pub any_port: bool,
+}
+
+impl Hosting {
+    /// Serveur de la configuration `config`, sauvegardes dans le dossier `user` du joueur.
+    #[must_use]
+    pub fn new(program: &Path, config: &Path, user: &Path) -> Self {
+        Self {
+            program: program.to_path_buf(),
+            config: config.to_path_buf(),
+            user: user.to_path_buf(),
+            save_dir: user.join("serveur"),
+            take_over: None,
+            any_port: false,
+        }
+    }
+
+    /// Serveur du jeu `game`. `program` : absent, il est cherché à côté du jeu.
+    ///
+    /// # Errors
+    /// Jeu sans partie en ligne, programme ou configuration introuvable.
+    pub fn of(game: &GameSource, program: Option<&Path>, user: &Path) -> Result<Self, String> {
+        let program = program.map_or_else(server_program, |p| Ok(p.to_path_buf()))?;
+        let config = server_config(game, &program)?;
+        Ok(Self::new(&program, &config, user))
+    }
+
+    fn port(&self, settings: &ServerConfig) -> Result<u16, String> {
+        if self.any_port {
+            return UdpSocket::bind((settings.bind, 0))
+                .and_then(|socket| socket.local_addr())
+                .map(|address| address.port())
+                .map_err(|e| format!("Impossible d'héberger : {e}"));
+        }
+        let port = settings.port;
+        let waited = Instant::now();
+        while let Err(e) = UdpSocket::bind((settings.bind, port)) {
+            if waited.elapsed() > PORT_WAIT {
+                return Err(match e.kind() {
+                    std::io::ErrorKind::AddrInUse => format!(
+                        "Impossible d'héberger : le port {port} est déjà pris. Une autre partie \
+                         tourne sans doute sur cet ordinateur : la fermer, ou la rejoindre à \
+                         127.0.0.1:{port}."
+                    ),
+                    _ => format!("Impossible d'héberger sur le port {port} : {e}"),
+                });
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(port)
+    }
+
+    /// Lance le serveur et attend qu'il réponde.
+    ///
+    /// # Errors
+    /// Port pris, programme absent, serveur qui s'arrête ou ne répond pas.
+    pub fn start(&self) -> Result<LocalServer, String> {
+        let (program, config) = (&self.program, &self.config);
+        let settings =
+            ServerConfig::load(config).map_err(|e| format!("Impossible d'héberger : {e}"))?;
+        let port = self.port(&settings)?;
+        let failed = |e: std::io::Error| format!("Impossible d'héberger : {e}");
+        std::fs::create_dir_all(&self.user).map_err(failed)?;
+        let log = self.user.join("serveur.log");
+        // Un fichier et non un tube : le menu se ferme avant le serveur.
+        let out = std::fs::File::create(&log).map_err(failed)?;
+        let mut command = Command::new(program);
+        command
+            .arg("--headless")
+            .arg("--exit-with-stdin")
+            .arg("--config")
+            .arg(config)
+            .arg("--port")
+            .arg(port.to_string())
+            .arg("--save-dir")
+            .arg(&self.save_dir)
+            .arg("--keep")
+            .arg(self.user.join(crate::friends::KEPT_FILE))
+            .stdin(Stdio::piped())
+            .stdout(out.try_clone().map_err(failed)?)
+            .stderr(out);
+        if let Some(copy) = &self.take_over {
+            command.arg("--take-over").arg(copy);
+        }
+        let resources = config
+            .parent()
+            .map(|dir| dir.join(se_build::RESOURCES_DIR))
+            .filter(|dir| dir.is_dir());
+        if let Some(dir) = resources {
+            command.arg("--resources").arg(dir);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Pas de fenêtre de console à côté du jeu.
+            command.creation_flags(0x0800_0000);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("Impossible de lancer « {} » : {e}", program.display()))?;
+        let mut server = LocalServer {
+            leash: child.stdin.take(),
+            child,
+            port,
+        };
+        let host = if settings.bind.is_unspecified() {
+            [127, 0, 0, 1].into()
+        } else {
+            settings.bind
+        };
+        let ready = knock(SocketAddr::new(host, port), START, || server.running());
+        if ready {
+            return Ok(server);
+        }
+        if server.running() {
+            // Jamais prêt : il ne sert à personne.
+            server.kill();
+            return Err(format!(
+                "Le serveur ne répond pas après {} s. Journal : {}",
+                START.as_secs(),
+                log.display()
+            ));
+        }
+        Err(format!("Le serveur s'est arrêté : {}", last_words(&log)))
+    }
+}
+
 /// Lance le serveur de la configuration `config` et attend qu'il réponde. `user` : dossier du
 /// joueur, où vont le journal et les sauvegardes.
 ///
 /// # Errors
-/// Port pris, programme absent, serveur qui s'arrête ou ne répond pas.
+/// Voir [`Hosting::start`].
 pub fn start_server(program: &Path, config: &Path, user: &Path) -> Result<LocalServer, String> {
-    let settings =
-        ServerConfig::load(config).map_err(|e| format!("Impossible d'héberger : {e}"))?;
-    let port = settings.port;
-    let waited = Instant::now();
-    while let Err(e) = UdpSocket::bind((settings.bind, port)) {
-        if waited.elapsed() > PORT_WAIT {
-            return Err(match e.kind() {
-                std::io::ErrorKind::AddrInUse => format!(
-                    "Impossible d'héberger : le port {port} est déjà pris. Une autre partie tourne \
-                     sans doute sur cet ordinateur : la fermer, ou la rejoindre à 127.0.0.1:{port}."
-                ),
-                _ => format!("Impossible d'héberger sur le port {port} : {e}"),
-            });
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let failed = |e: std::io::Error| format!("Impossible d'héberger : {e}");
-    std::fs::create_dir_all(user).map_err(failed)?;
-    let log = user.join("serveur.log");
-    // Un fichier et non un tube : le menu se ferme avant le serveur.
-    let out = std::fs::File::create(&log).map_err(failed)?;
-    let mut command = Command::new(program);
-    command
-        .arg("--headless")
-        .arg("--exit-with-stdin")
-        .arg("--config")
-        .arg(config)
-        .arg("--save-dir")
-        .arg(user.join("serveur"))
-        .stdin(Stdio::piped())
-        .stdout(out.try_clone().map_err(failed)?)
-        .stderr(out);
-    let resources = config
-        .parent()
-        .map(|dir| dir.join(se_build::RESOURCES_DIR))
-        .filter(|dir| dir.is_dir());
-    if let Some(dir) = resources {
-        command.arg("--resources").arg(dir);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // Pas de fenêtre de console à côté du jeu.
-        command.creation_flags(0x0800_0000);
-    }
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("Impossible de lancer « {} » : {e}", program.display()))?;
-    let mut server = LocalServer {
-        leash: child.stdin.take(),
-        child,
-        port,
-    };
-    let host = if settings.bind.is_unspecified() {
-        [127, 0, 0, 1].into()
-    } else {
-        settings.bind
-    };
-    let ready = knock(SocketAddr::new(host, port), START, || server.running());
-    if ready {
-        return Ok(server);
-    }
-    if server.running() {
-        // Jamais prêt : il ne sert à personne.
-        let _ = server.child.kill();
-        let _ = server.child.wait();
-        return Err(format!(
-            "Le serveur ne répond pas après {} s. Journal : {}",
-            START.as_secs(),
-            log.display()
-        ));
-    }
-    Err(format!("Le serveur s'est arrêté : {}", last_words(&log)))
+    Hosting::new(program, config, user).start()
 }
 
 /// Configuration `.seserver` du jeu : celle livrée avec `program`, sinon celle du projet.
@@ -343,10 +433,22 @@ fn server_config(game: &GameSource, program: &Path) -> Result<PathBuf, String> {
         })
 }
 
+/// Façon de jouer demandée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// Héberger ; `true` : et inviter tout de suite.
+    Host(bool),
+    /// Rejoindre une adresse, ou un code tapé à sa place.
+    Address,
+    /// Rejoindre avec un code (phase 215).
+    Code,
+}
+
 /// Ce que le joueur demande.
 #[derive(Debug, Clone)]
 struct Request {
-    host: bool,
+    ask: Ask,
+    code: String,
     name: String,
     address: String,
     game: GameSource,
@@ -401,7 +503,46 @@ fn prepare(request: &Request, say: &dyn Fn(String)) -> Result<Ready, String> {
     if let Some(name) = name {
         set_arg(&mut args, "--name", name);
     }
-    if !request.host {
+    // Le champ du code accepte aussi une adresse ; vide, il mène au serveur du jeu s'il en a un.
+    let server = !default.starts_with("127.") && !default.starts_with("localhost");
+    let typed = request.code.trim();
+    if request.ask == Ask::Code && typed.is_empty() && !server {
+        return Err("Taper le code reçu de votre ami, six lettres ou chiffres.".to_owned());
+    }
+    let addressed = typed.is_empty() || (typed.contains(['.', ':']) && !typed.contains("//"));
+    let request = &Request {
+        ask: match request.ask {
+            Ask::Code if addressed => Ask::Address,
+            ask => ask,
+        },
+        address: if request.ask == Ask::Code {
+            typed.to_owned()
+        } else {
+            request.address.clone()
+        },
+        ..request.clone()
+    };
+    let by_code = match request.ask {
+        Ask::Code => Some(&request.code),
+        Ask::Address => Some(&request.address).filter(|a| se_invite::InviteCode::looks_like(a)),
+        Ask::Host(_) => None,
+    };
+    if let Some(typed) = by_code {
+        say("Recherche de la partie…".to_owned());
+        let setup = crate::friends::FriendsSetup {
+            game: Some(request.game.clone()),
+            name: request.name.trim().to_owned(),
+            user_dir: crate::friends::user_dir(Some(&request.game)),
+            server: None,
+            hide_address: false,
+        };
+        let invitation = setup.check(typed).map_err(|e| e.to_string())?;
+        // L'adresse sera celle que tient l'invitation, sur cet ordinateur.
+        set_arg(&mut args, "--connect", "127.0.0.1:1".to_owned());
+        set_arg(&mut args, "--invite", invitation.link(None));
+        return Ok(Ready { args, server: None });
+    }
+    if request.ask == Ask::Address {
         let address = full_address(&request.address, &default)?;
         say(format!("Recherche de la partie à {address}…"));
         set_arg(&mut args, "--connect", reach(&address)?.to_string());
@@ -414,13 +555,15 @@ fn prepare(request: &Request, say: &dyn Fn(String)) -> Result<Ready, String> {
                 .to_owned(),
         );
     }
-    let program = server_program()?;
-    let config = server_config(&request.game, &program)?;
-    say("Lancement du serveur…".to_owned());
     let user = se_platform::paths::user_data_dir(&request.game.project.executable_name());
-    let server = start_server(&program, &config, &user)?;
+    let hosting = Hosting::of(&request.game, None, &user)?;
+    say("Lancement du serveur…".to_owned());
+    let server = hosting.start()?;
     set_arg(&mut args, "--connect", format!("127.0.0.1:{}", server.port));
     args.push("--hosted".to_owned());
+    if request.ask == Ask::Host(true) {
+        args.push("--open-invite".to_owned());
+    }
     Ok(Ready {
         args,
         server: Some(server),
@@ -451,7 +594,7 @@ impl OnlineMenu {
         }
     }
 
-    /// Suit les actions `host` et `online`. Rend la partie quand elle est prête ; un échec
+    /// Suit les actions `host`, `invite` (héberger et inviter), `online` et `join` (code). Rend la partie quand elle est prête ; un échec
     /// s'écrit dans l'écran (`online.status`) et le menu reste ouvert.
     pub fn frame(
         &mut self,
@@ -462,16 +605,18 @@ impl OnlineMenu {
     ) -> Option<Ready> {
         let asked = events.iter().find_map(|e| match e {
             se_ui::FlowEvent::Action { action, .. } => match action.as_str() {
-                "host" => Some(true),
-                "online" => Some(false),
+                "host" => Some(Ask::Host(false)),
+                "invite" => Some(Ask::Host(true)),
+                "online" => Some(Ask::Address),
+                "join" => Some(Ask::Code),
                 _ => None,
             },
             _ => None,
         });
-        if let Some(host) = asked
+        if let Some(ask) = asked
             && self.job.is_none()
         {
-            self.start(world, host, game, project);
+            self.start(world, ask, game, project);
         }
         let job = self.job.as_ref()?;
         let done = loop {
@@ -500,7 +645,7 @@ impl OnlineMenu {
     fn start(
         &mut self,
         world: &mut World,
-        host: bool,
+        ask: Ask,
         game: Option<&GameSource>,
         project: Option<&Path>,
     ) {
@@ -518,7 +663,8 @@ impl OnlineMenu {
             return;
         }
         let request = Request {
-            host,
+            ask,
+            code: text(world, CODE_KEY),
             name: text(world, NAME_KEY),
             address: text(world, ADDRESS_KEY),
             game: game.clone(),

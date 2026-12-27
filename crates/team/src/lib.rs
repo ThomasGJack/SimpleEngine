@@ -10,13 +10,14 @@
 //! - [`room`] : connexion en direct d'un éditeur.
 //! - [`work`] : réservations, et ce qu'une modification touche.
 //! - `live` (feature `server`) : scènes modifiées à plusieurs et « Qui fait quoi ».
+//! - `showcase` (feature `server`) : images, démos publiques et bugs signalés.
 //! - `trial` (feature `server`) : serveurs de test, lancés à part et sous limites.
 //! - [`Team`] (feature `server`) : comptes, projets, rôles, journal. **Toutes les permissions
 //!   sont vérifiées ici**, jamais dans le panneau ni dans l'éditeur.
 //! - [`TeamServer`] (feature `server`) : HTTPS, routes `/v1/…` et panneau web.
 //!
 //! Tout est rangé dans des fichiers lisibles : `equipe.json` (comptes, rôles, projets),
-//! `sessions.json`, `journal.jsonl`, `projets/<id>/` (historique), `objets/` (contenu des
+//! `sessions.json`, `journal.jsonl`, `projets/<id>/` (historique, vitrine), `objets/` (contenu des
 //! fichiers) et `sauvegardes/`. Aucun mot de passe,
 //! jeton ou code n'y est écrit en clair.
 
@@ -44,6 +45,8 @@ mod secret;
 #[cfg(feature = "server")]
 mod server;
 #[cfg(feature = "server")]
+mod showcase;
+#[cfg(feature = "server")]
 mod store;
 #[cfg(feature = "server")]
 mod team;
@@ -66,6 +69,8 @@ pub use live::Enter;
 pub use repo::{Piece, Version};
 #[cfg(feature = "server")]
 pub use server::TeamServer;
+#[cfg(feature = "server")]
+pub use showcase::{BugChange, DemoChange, NewBug, NewMedia, View};
 #[cfg(feature = "server")]
 pub use store::{Account, AiAccess, JournalEntry, Member, Project, TeamData};
 #[cfg(feature = "server")]

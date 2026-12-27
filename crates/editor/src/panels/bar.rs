@@ -319,6 +319,17 @@ impl EditorUi {
                 self.team.trials.open = true;
                 ui.close();
             }
+            if (state.team.live.board.is_some() || state.team.bugs.away.is_some())
+                && ui
+                    .button("Bugs signalés…")
+                    .on_hover_text(
+                        "Ce que les testeurs ont signalé, au bon endroit et dans la bonne version",
+                    )
+                    .clicked()
+            {
+                self.team.bugs.open = true;
+                ui.close();
+            }
             if ui.button("Collaboration…").clicked() {
                 self.collab.open = true;
                 ui.close();

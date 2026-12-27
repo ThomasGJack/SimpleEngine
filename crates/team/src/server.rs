@@ -4,6 +4,8 @@
 //! Le panneau garde sa session dans un cookie illisible par ses scripts ; l'éditeur envoie la
 //! sienne dans `Authorization: Bearer`.
 
+mod showcase;
+
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -59,6 +61,10 @@ struct App {
     config: Arc<TeamConfig>,
     /// Les mots de passe coûtent 19 Mio chacun : pas plus de deux à la fois.
     hashing: Arc<Semaphore>,
+    /// Client navigateur des démos.
+    web_client: Arc<std::path::PathBuf>,
+    /// Places des joueurs de démos.
+    tunnels: Arc<Semaphore>,
 }
 
 type Reply = Result<Response, Failure>;
@@ -97,6 +103,10 @@ impl IntoResponse for Failure {
 /// Adresse de la personne connectée.
 #[derive(Clone, Copy)]
 struct Peer(IpAddr);
+
+/// La demande vient du panneau, où une personne s'est connectée.
+#[derive(Clone, Copy)]
+struct Panel(bool);
 
 /// Lance `f` hors du réseau : les données sont sur le disque.
 async fn run<T: Send + 'static>(
@@ -157,6 +167,7 @@ async fn signed_in(State(app): State<App>, mut request: Request, next: Next) -> 
     match app.team.caller(&token, ai) {
         Ok(who) => {
             request.extensions_mut().insert(who);
+            request.extensions_mut().insert(Panel(cookie));
             next.run(request).await
         }
         Err(e) => Failure(e).into_response(),
@@ -196,6 +207,7 @@ async fn whole_body(request: Request, next: Next) -> Response {
 /// En-têtes de sécurité de toutes les réponses.
 async fn harden(State(app): State<App>, request: Request, next: Next) -> Response {
     let api = request.uri().path().starts_with("/v1/");
+    let demo = request.uri().path().starts_with("/demo/");
     let mut response = next.run(request).await;
     let h = response.headers_mut();
     let mut set = |name: header::HeaderName, value: &'static str| {
@@ -203,19 +215,33 @@ async fn harden(State(app): State<App>, request: Request, next: Next) -> Respons
     };
     set(
         header::CONTENT_SECURITY_POLICY,
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
-         img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; \
-         frame-ancestors 'none'",
+        if demo {
+            // Le jeu est du WebAssembly ; la capture d'un bug est montrée avant l'envoi.
+            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; \
+             font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; \
+             connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+        } else {
+            "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
+             img-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'self'; \
+             base-uri 'none'; frame-ancestors 'none'"
+        },
     );
+    if demo {
+        // Un lien de démo se donne, il ne se trouve pas dans un moteur de recherche.
+        set(header::HeaderName::from_static("x-robots-tag"), "noindex");
+    }
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(header::REFERRER_POLICY, "no-referrer");
-    set(
-        header::CACHE_CONTROL,
-        if api { "no-store" } else { "no-cache" },
-    );
+    if !h.contains_key(header::CACHE_CONTROL) {
+        let keep = if api { "no-store" } else { "no-cache" };
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static(keep));
+    }
     // Seulement avec un certificat public : sinon le navigateur interdirait l'accès.
     if app.certs.has_public() {
-        set(header::STRICT_TRANSPORT_SECURITY, "max-age=2592000");
+        h.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=2592000"),
+        );
     }
     response
 }
@@ -299,6 +325,7 @@ fn router(app: App) -> Router {
         .route("/projects/{id}/trials", get(trials).post(start_trial))
         .route("/projects/{id}/trials/{n}", get(trial).delete(stop_trial))
         .route("/projects/{id}/trials/{n}/restart", post(restart_trial))
+        .merge(showcase::private())
         .route("/projects/{id}/objects/{hash}", get(object))
         .route("/projects/{id}/objects", post(objects))
         .route(
@@ -401,6 +428,16 @@ fn router(app: App) -> Router {
                 )
             }),
         )
+        .route(
+            "/vitrine.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/vitrine.js"),
+                )
+            }),
+        )
+        .merge(showcase::public())
         .route(
             "/manrope.ttf",
             get(|| {
@@ -1557,6 +1594,8 @@ impl TeamServer {
             certs: certs.clone(),
             config: Arc::new(config.clone()),
             hashing: Arc::new(Semaphore::new(2)),
+            web_client: Arc::new((config.web_client.clone()).unwrap_or_else(showcase::web_client)),
+            tunnels: showcase::tunnels(),
         };
         let fingerprint = certs.fingerprint.clone();
         let (stop, stopped) = oneshot::channel::<()>();

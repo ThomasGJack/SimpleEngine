@@ -48,6 +48,10 @@ pub struct TeamConfig {
     /// Serveur de jeu à lancer, s'il n'est pas à côté du serveur d'équipe.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_server: Option<std::path::PathBuf>,
+    /// Dossier du client navigateur des démos, s'il n'est pas dans `web/` à côté du serveur
+    /// d'équipe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_client: Option<std::path::PathBuf>,
 }
 
 impl Default for TeamConfig {
@@ -63,6 +67,7 @@ impl Default for TeamConfig {
             acme_root: None,
             trial_ports: (27100, 27109),
             game_server: None,
+            web_client: None,
         }
     }
 }

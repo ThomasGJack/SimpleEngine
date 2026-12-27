@@ -149,10 +149,12 @@ const ARENE_MULTIJOUEUR: Template = Template {
 [pipeline]
 keep = ["images/joueur.png"]
 
-# Partie en ligne : réglages du serveur (dans assets/) et adresse que rejoint le jeu compilé.
+# Partie en ligne : réglages du serveur (dans assets/) et adresse d'un serveur à vous.
+# friends : le jeu compilé s'ouvre sur « Inviter des amis » ou « Rejoindre avec un code ».
 [multiplayer]
 server = "serveur.seserver"
 address = "127.0.0.1:5000"
+friends = true
 "#,
     preview: include_bytes!("../templates/arene-multijoueur/apercu.png"),
     files: &[

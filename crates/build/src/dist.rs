@@ -521,7 +521,7 @@ fn build_android(
     assets_dir: &Path,
 ) -> Result<BuildReport, BuildError> {
     // Sur un téléphone, 127.0.0.1 est le téléphone : le jeu n'aurait rien à rejoindre.
-    if let Some(m) = project.multiplayer.as_ref().filter(|m| !m.menu)
+    if let Some(m) = project.multiplayer.as_ref().filter(|m| !m.opens_alone())
         && is_this_machine(&m.address)
     {
         return Err(BuildError::Project {

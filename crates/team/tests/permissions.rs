@@ -202,6 +202,43 @@ fn chaque_route_verifie_les_droits() {
             let r = c.lab.client().call(method, &path, body.as_ref());
             assert!(matches!(r, Err(TeamError::SignedOut(_))), "{path} : {r:?}");
         }
+        // Images, démos et bugs.
+        let shows = matches!(*name, "Thomas" | "chef");
+        for (method, path, may) in [
+            ("GET", "showcase", sees),
+            ("GET", "media/9", sees),
+            ("POST", "media", writes),
+            ("DELETE", "media/9", writes),
+            ("POST", "demos", shows),
+            ("PATCH", "demos/9", shows),
+            ("DELETE", "demos/9", shows),
+            ("POST", "demos/9/close", shows),
+            ("GET", "bugs", sees),
+            ("GET", "bugs/9", sees),
+            ("GET", "bugs/9/image", sees),
+            (
+                "POST",
+                "bugs",
+                matches!(*name, "Thomas" | "chef" | "dev" | "testeur"),
+            ),
+            ("PATCH", "bugs/9", writes),
+            ("DELETE", "bugs/9", writes),
+        ] {
+            let path = format!("/projects/ar-ne/{path}");
+            let body = json!({ "hash": hash });
+            let body = (method != "GET").then_some(&body).filter(|_| {
+                // Un texte refusé plus loin que les droits.
+                path.ends_with("media") || path.ends_with("bugs")
+            });
+            let empty = json!({});
+            let body = body.or((method != "GET").then_some(&empty));
+            let r = client.call(method, &path, body);
+            let refused = matches!(&r, Err(TeamError::Forbidden(_)))
+                || (*name == "autre" && matches!(&r, Err(TeamError::NotFound(_))));
+            assert_eq!(refused, !may, "{name} : {method} {path} : {r:?}");
+            let r = c.lab.client().call(method, &path, body);
+            assert!(matches!(r, Err(TeamError::SignedOut(_))), "{path} : {r:?}");
+        }
         // Travail en direct : voir, puis réserver, noter et modifier.
         let place = json!({ "target": { "path": format!("notes/{name}.txt") }, "text": "essai" });
         for (path, may) in [
