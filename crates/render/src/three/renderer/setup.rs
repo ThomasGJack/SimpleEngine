@@ -736,8 +736,13 @@ impl Renderer3d {
         }
         // Dans une page, seul ce qui sert à coup sûr est demandé d'avance : la suite attend d'être
         // utile.
-        if cfg!(target_arch = "wasm32") && (settings.gi.enabled || settings.reflections.enabled) {
-            self.capture_pipelines[0].plan(&mut common);
+        if cfg!(target_arch = "wasm32") {
+            if settings.gi.enabled || settings.reflections.enabled {
+                self.capture_pipelines[0].plan(&mut common);
+            }
+            if settings.sky.enabled {
+                self.vault.plan_next(&mut common);
+            }
         }
         self.background.begin(common);
         self.start_background(true);
