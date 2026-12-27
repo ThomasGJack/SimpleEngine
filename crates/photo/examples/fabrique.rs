@@ -1,5 +1,6 @@
 //! Toute la chaîne, comme dans l'éditeur : `fabrique <modèles> "<taille ou ->" <photo>…`.
-//! `SE_MIROIR=http://…` télécharge d'abord les modèles depuis une copie interne.
+//! Télécharge d'abord les modèles absents (2,2 Go), depuis `SE_MIROIR=http://…` s'il est donné.
+
 use anyhow::Context;
 use se_photo::fetch::{Model, Store};
 use se_photo::maker::{Ask, make, scale_from_text};
@@ -10,7 +11,14 @@ fn main() -> anyhow::Result<()> {
     let scale = args.next().filter(|s| s != "-");
     if let Ok(m) = std::env::var("SE_MIROIR") {
         store = store.mirror(m);
-        for model in Model::ALL {
+    }
+    for model in Model::ALL {
+        if !store.has(model) {
+            eprintln!(
+                "téléchargement : {} ({} Mo)",
+                model.id(),
+                model.bytes() / 1_000_000
+            );
             store.fetch(model, &mut |_| true)?;
         }
     }

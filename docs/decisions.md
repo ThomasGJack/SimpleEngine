@@ -3469,6 +3469,16 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Vidéo et HEIC | Pas lus ; le message dit quoi faire (exporter vingt images, réglage de l'iPhone) | Les décodeurs demandent du C ou des brevets |
 | Portes et tiroirs | Restent soudés, et c'est dit | Une photo d'un meuble fermé ne montre pas ce qu'il y a derrière |
 
+**Mesuré.** Vingt objets numérisés jamais vus ([Google Scanned Objects](https://research.google/blog/scanned-objects-by-google-research-a-dataset-of-3d-scanned-common-household-items/), CC BY 4.0), photographiés vingt fois dans un studio simulé, feuille A4 à côté, vrai détourage, processeur à 4 cœurs :
+
+| Quoi | Résultat | Demandé |
+|---|---|---|
+| Longueur, largeur et hauteur à 3 % | 18 objets sur 20, dont 15 à 1,5 % | 20 |
+| Volume à 10 % | 7 objets sur 20 | 20 |
+| Matière principale, avec les réseaux | 18 objets sur 20 | 15 |
+
+Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos reliées sur 20, refusé avec un message) et des gants noirs (hauteur +27 %). Le volume est juste pour les objets pleins, et trop grand quand un creux ou un dessous n'est montré par aucune photo : chaussures (+30 à +54 %), torchon (+14 %), chapeau posé à plat (+415 %). Pour le poids, le genre reconnu corrige ces creux ; seuls de vrais objets pesés diront de combien.
+
 Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 
 **Limites.** BiRefNet a été entraîné sur DIS5K, un jeu d'images réservé à la recherche ; ses auteurs publient les poids sous MIT, et SimpleEngine ne les redistribue pas. Un dessous ou un creux que rien ne montre est deviné : le volume peut alors être très faux. Une table sans motif empêche de relier les photos ; le message le dit.

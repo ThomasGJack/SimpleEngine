@@ -227,7 +227,7 @@ fn keep(mut g: Grid, shell: Option<&Grid>) -> Grid {
     for of in &of[..((floor + 1) * g.n[0] * g.n[1]).min(of.len())] {
         if *of > 0 {
             let c = *of as usize - 1;
-            kept[c] = count[c] * 25 > count[best];
+            kept[c] = count[c] * 150 > count[best];
         }
     }
     kept[best] = true;

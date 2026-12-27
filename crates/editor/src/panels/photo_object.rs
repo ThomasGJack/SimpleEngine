@@ -98,7 +98,9 @@ impl PhotoObjectPanel {
         if self.dropped.is_none() {
             self.photos.clear();
             self.name.clear();
-            (self.summary.clear(), self.error.clear(), self.notes.clear());
+            self.summary.clear();
+            self.error.clear();
+            self.notes.clear();
         }
         for path in paths {
             if self.name.is_empty() {
