@@ -61,6 +61,15 @@ wasm-bindgen --target web --no-typescript --remove-name-section --remove-produce
 sed -i 's#from "wasi_snapshot_preview1"#from "./wasi.js"#' "$out/se_page.js"
 # Compressé une fois pour toutes : la page le décompresse elle-même, chez n'importe quel hébergeur.
 gzip -9 -n -c "$out/se_page_bg.wasm" >"$out/se_page.wasm.gz"
+# Près d'un tiers plus léger, pour les navigateurs qui le lisent : le service choisit. Facultatif.
+rm -f "$out/se_page.wasm.br"
+if [ "$profile" = web ] && command -v node >/dev/null; then
+  node -e 'const { readFileSync, writeFileSync } = require("fs"), z = require("zlib");
+    const data = readFileSync(process.argv[1]), k = z.constants;
+    writeFileSync(process.argv[2], z.brotliCompressSync(data, { params: {
+      [k.BROTLI_PARAM_QUALITY]: 11, [k.BROTLI_PARAM_LGWIN]: 24, [k.BROTLI_PARAM_SIZE_HINT]: data.length } }));' \
+    "$out/se_page_bg.wasm" "$out/se_page.wasm.br"
+fi
 rm "$out/se_page_bg.wasm"
 cp "$page"/web/* "$out/"
 du -sh "$out"

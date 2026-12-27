@@ -43,22 +43,24 @@ function show(text, part) {
   $("barre").firstElementChild.style.width = `${part * 100}%`;
   $("barre").setAttribute("aria-valuenow", Math.round(part * 100));
 }
-async function download({ url, bytes, gzip }, pass) {
+async function download({ url, bytes, gzip, unpacked }, pass) {
   const cut = () => { throw new Error("Le téléchargement a été coupé. Vérifiez votre connexion, puis réessayez."); };
   const answer = await fetch(url).catch(cut);
   if (!answer.ok) throw new Error(`« ${url} » ne répond pas (erreur ${answer.status}).`);
+  // Le service, ou l'hébergeur, peut décompresser en route : seul le contenu passe alors ici.
+  const open = Boolean(answer.headers.get("content-encoding"));
+  const share = open && unpacked ? bytes / unpacked : 1;
   let got = 0;
   const count = new TransformStream({
     transform(chunk, out) {
       got += chunk.length;
-      received += chunk.length;
+      received += chunk.length * share;
       show(`Téléchargement : ${megabytes(Math.min(received, total))} sur ${megabytes(total)}`, Math.min(received / total, 1));
       out.enqueue(chunk);
     },
   });
   let body = answer.body.pipeThrough(count);
-  // Certains hébergeurs décompressent d'eux-mêmes les fichiers .gz.
-  if (gzip && !answer.headers.get("content-encoding")) body = body.pipeThrough(new DecompressionStream("gzip"));
+  if (gzip && !open) body = body.pipeThrough(new DecompressionStream("gzip"));
   const content = await (pass ? body.pipeTo(new WritableStream({ write: pass })) : new Response(body).arrayBuffer()).catch(cut);
   if (got === 0 && bytes > 0) throw new Error(`« ${url} » est vide.`);
   return content;

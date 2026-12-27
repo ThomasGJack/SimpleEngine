@@ -16,8 +16,9 @@ use se_render::{ModelData, ModelPrep};
 
 use se_core::beside;
 
-/// Modèles prêts gardés en attente d'envoi : au-delà, les fils patientent (mémoire).
-const READY: usize = 8;
+/// Modèles prêts gardés en attente d'envoi : au-delà, les fils patientent (mémoire). Une page lit
+/// d'avance presque toute la scène pendant que le navigateur prépare ses programmes de dessin.
+const READY: usize = if cfg!(target_arch = "wasm32") { 64 } else { 8 };
 
 /// Modèle demandé : son nom dans la scène et son fichier.
 type Wanted = (String, PathBuf);
@@ -130,7 +131,9 @@ impl Arrivals {
     pub(crate) fn work(&mut self, hurry: bool) {
         // Une page n'a qu'un fil : un modèle par image, pour qu'elle reste vivante.
         if cfg!(target_arch = "wasm32") {
-            if let Some(wanted) = self.queue.next() {
+            if self.can_read()
+                && let Some(wanted) = self.queue.next()
+            {
                 let _ = self.sender.try_send(read(wanted));
             }
             return;
@@ -146,6 +149,12 @@ impl Arrivals {
                 self.threads.push(thread);
             }
         }
+    }
+
+    /// Il reste un modèle à lire, et de la place pour le garder en attendant son envoi.
+    pub(crate) fn can_read(&self) -> bool {
+        let queued = self.lock().len();
+        queued > 0 && self.pending.len().saturating_sub(queued) < READY
     }
 
     /// Un modèle prêt, s'il y en a un.

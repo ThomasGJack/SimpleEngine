@@ -44,7 +44,8 @@ impl Place {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
         }
         std::fs::write(dir.join("se_page.js"), "export default 1;").unwrap();
-        std::fs::write(dir.join("se_page.wasm.gz"), [0x1f, 0x8b, 8]).unwrap();
+        std::fs::write(dir.join("se_page.wasm.gz"), [0x1f, 0x8b, 8, 9, 0, 0, 0]).unwrap();
+        std::fs::write(dir.join("se_page.wasm.br"), [1, 2]).unwrap();
         Engine::open(&dir).unwrap()
     }
 
@@ -185,6 +186,23 @@ fn a_game_is_published_updated_rolled_back_and_erased() {
         visit(&format!("{}/p/{}/", server.url(), "0".repeat(32))).0,
         404
     );
+
+    // Le programme part en brotli vers un navigateur qui le lit, en gzip vers les autres.
+    let url = format!("{}/moteurs/{}/se_page.wasm.gz", server.url(), engine.id());
+    let ask = |accept: &str| {
+        let answer = ureq::get(&url)
+            .header("accept-encoding", accept)
+            .call()
+            .unwrap();
+        let read = |name| answer.headers().get(name).map(|v| v.to_str().unwrap());
+        (
+            read("content-encoding").map(str::to_owned),
+            read("content-length").map(str::to_owned),
+        )
+    };
+    let length = |n: &str| Some(n.to_owned());
+    assert_eq!(ask("gzip, deflate, br, zstd"), (length("br"), length("2")));
+    assert_eq!(ask("gzip, br;q=0"), (None, length("7")));
 
     // Republier garde le lien ; revenir en arrière aussi.
     game.upload.game = Some(first.game.clone());
