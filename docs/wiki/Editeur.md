@@ -145,7 +145,7 @@ Clique sur l'appareil photo, en haut à droite de la vue, ou appuie sur **F12**.
 
 Un aperçu s'affiche avec **Ouvrir le dossier** et **Copier l'image**. Les captures sont datées et rangées dans le dossier `captures/` du projet. Elles n'entrent pas dans le jeu exporté.
 
-Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci.
+Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci. Pendant une partie très lourde, l'image 4K est calculée plus petite puis agrandie, pour que le jeu ne se fige pas ; l'aperçu le dit. Pour une vraie 4K dans tous les cas, coche « Toujours calculer tous les pixels » : la partie se fige alors un court instant.
 
 ### Jouer à plusieurs
 
@@ -183,7 +183,7 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 
 La fenêtre montre le contenu exact avant l'envoi. Ton projet, tes scripts, tes échanges avec l'IA, tes mots de passe et tes clés ne partent jamais ; les chemins, ton nom et ceux de tes projets sont effacés. Tout est gardé 90 jours, et **Effacer mes données** retire tout plus tôt. Une IA branchée peut lire ces choix, pas les changer.
 
-La réception n'est pas encore ouverte : aujourd'hui, l'éditeur n'envoie rien.
+Les envois vont sur le serveur de SimpleEngine, `se.simplegames.fr`, qui ne note pas ton adresse IP. Tant que tu n'as pas dit oui, rien ne part.
 
 ## Raccourcis essentiels
 
