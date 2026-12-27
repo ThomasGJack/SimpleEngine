@@ -3506,6 +3506,8 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
 | Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Un solveur qui n'a pas battu l'autre sur le PC fixe reste une option |
 | Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
+| Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
+| Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
 | Forme des gravats | Boîtes aux coins cassés à l'image ; ombre du soleil seulement | Une boîte se teste vite. Les ombres des lampes coûteraient un dessin de plus par lampe |
 | Dépendance | `wide` 1, déjà présent par Rapier | Quatre appuis à la fois sans `unsafe` |
 

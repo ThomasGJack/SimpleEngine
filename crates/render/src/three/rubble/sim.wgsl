@@ -37,7 +37,7 @@ struct Sim {
     scale: vec4<f32>,
     // Coin du relief, écart entre deux points (0 : pas de sol).
     floor: vec4<f32>,
-    // Points du relief par axe.
+    // Points du relief par axe ; début de la liste des appuis dans `cells`, et sa place.
     floor_size: vec4<u32>,
     // Coin de la grille du décor, côté d'une case.
     room: vec4<f32>,
@@ -45,6 +45,8 @@ struct Sim {
     room_size: vec4<u32>,
     // Début des listes et des solides dans `decor`.
     decor_at: vec4<u32>,
+    // Comme `soft`, contre le sol et le décor : rien ne cède de l'autre côté.
+    firm: vec4<f32>,
 }
 
 struct Body {
@@ -170,7 +172,9 @@ fn cs_place(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let at = bodies[id.x].at;
     let slot = atomicSub(&cells[rank(cell_of(at.xyz))], 1u) - 1u;
-    order[slot] = vec4<f32>(at.xyz, bitcast<f32>(id.x));
+    // Rang et rayon, arrondi vers le haut : trier un voisin ne demande pas de lire son corps.
+    let size = min(u32(at.w / sim.scale.y * 32767.0) + 1u, 32767u);
+    order[slot] = vec4<f32>(at.xyz, bitcast<f32>(id.x | (size << 17u)));
 }
 
 // --- Appuis ------------------------------------------------------------------------------------
@@ -481,6 +485,11 @@ struct Known {
 
 var<private> known: array<Known, 10>;
 var<private> used: u32;
+// Appuis d'un seul point, un bit chacun.
+var<private> single: u32;
+// Voisins assez près pour se toucher.
+var<private> close_by: array<u32, 40>;
+var<private> near_count: u32;
 
 fn keep(index: u32, body: Body, partner: u32, other: vec4<f32>, center: vec3<f32>, found: Found) {
     if found.count == 0u || used >= SLOTS {
@@ -517,6 +526,9 @@ fn keep(index: u32, body: Body, partner: u32, other: vec4<f32>, center: vec3<f32
         c.points[i].b = vec4<f32>(unrotate(other, found.on_b[i] - center), 0.0);
     }
     contacts[index * SLOTS + used] = c;
+    if found.count == 1u {
+        single |= 1u << used;
+    }
     used += 1u;
     atomicAdd(&pushes[index * 8u + 7u], 1);
     if partner < FLOOR {
@@ -546,6 +558,8 @@ fn cs_find(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     used = 0u;
+    single = 0u;
+    near_count = 0u;
     if body.at.w > 0.0 {
         let shape = Shape(body.at.xyz, axes(body.turn), body.half.xyz);
         let small = min(body.half.x, min(body.half.y, body.half.z));
@@ -566,28 +580,94 @@ fn cs_find(@builtin(global_invocation_id) id: vec3<u32>) {
                         end = atomicLoad(&cells[sim.grid.z]);
                     }
                     for (var i = start; i < end; i++) {
-                        near(index, body, shape, order[i]);
+                        sort_out(index, body, small, order[i]);
                     }
                 }
             }
+        }
+        // Le tri d'abord, les boîtes ensuite : les calculs voisins avancent ensemble.
+        for (var i = 0u; i < near_count; i++) {
+            near(index, body, shape, close_by[i]);
         }
     }
     for (var i = used; i < SLOTS; i++) {
         contacts[first + i].normal.w = 0.0;
     }
+    enlist(first);
 }
 
-fn near(index: u32, body: Body, shape: Shape, spot: vec4<f32>) {
-    let other = bitcast<u32>(spot.w);
+// Range les appuis dans la liste que les pas parcourent : à plusieurs points au début, à un seul à
+// la fin.
+fn enlist(first: u32) {
+    if used == 0u {
+        return;
+    }
+    let ones = countOneBits(single);
+    let list = sim.floor_size.z;
+    var front = 0u;
+    var back = 0u;
+    if ones < used {
+        front = atomicAdd(&cells[list], used - ones);
+    }
+    if ones > 0u {
+        back = atomicAdd(&cells[list + 1u], ones);
+    }
+    for (var i = 0u; i < used; i++) {
+        if (single & (1u << i)) == 0u {
+            atomicStore(&cells[list + 2u + front], first + i);
+            front += 1u;
+        } else {
+            atomicStore(&cells[list + 1u + sim.floor_size.w - back], first + i);
+            back += 1u;
+        }
+    }
+}
+
+// Rang du `i`-ième appui de l'image, ou un rang impossible.
+fn listed(i: u32) -> u32 {
+    let list = sim.floor_size.z;
+    let front = atomicLoad(&cells[list]);
+    if i < front {
+        return atomicLoad(&cells[list + 2u + i]);
+    }
+    let back = i - front;
+    if back < atomicLoad(&cells[list + 1u]) {
+        return atomicLoad(&cells[list + 1u + sim.floor_size.w - back]);
+    }
+    return 0xffffffffu;
+}
+
+@group(1) @binding(0) var<storage, read_write> told: array<u32, 3>;
+
+// Combien de calculs lancer pour tous les appuis.
+@compute @workgroup_size(1)
+fn cs_tell() {
+    let all = atomicLoad(&cells[sim.floor_size.z]) + atomicLoad(&cells[sim.floor_size.z + 1u]);
+    told[0] = (all + 63u) / 64u;
+    told[1] = 1u;
+    told[2] = 1u;
+}
+
+// Garde un voisin si les deux sphères, marge comprise, se touchent.
+fn sort_out(index: u32, body: Body, small: f32, spot: vec4<f32>) {
+    let packed = bitcast<u32>(spot.w);
+    let other = packed & 0x1ffffu;
     // Un seul des deux cherche, chacun la moitié du temps.
     if other == index || (other > index) == (((index + other) & 1u) == 1u) {
         return;
     }
     let d = spot.xyz - body.at.xyz;
-    let far = body.at.w + sim.scale.y + sim.scale.w;
-    if dot(d, d) > far * far {
+    let radius = f32(packed >> 17u) / 32767.0 * sim.scale.y;
+    let far = body.at.w + radius + sim.scale.w + small;
+    if dot(d, d) > far * far || near_count >= 40u {
         return;
     }
+    close_by[near_count] = other;
+    near_count += 1u;
+}
+
+fn near(index: u32, body: Body, shape: Shape, other: u32) {
+    let d = bodies[other].at.xyz - body.at.xyz;
     let b = bodies[other];
     let closing = length(body.velocity.xyz - b.velocity.xyz) * sim.time.w;
     let small = min(min(body.half.x, min(body.half.y, body.half.z)), min(b.half.x, min(b.half.y, b.half.z)));
@@ -681,187 +761,184 @@ fn tangent(n: vec3<f32>) -> vec3<f32> {
 // souvient.
 @compute @workgroup_size(64)
 fn cs_recall(@builtin(global_invocation_id) id: vec3<u32>) {
-    let index = id.x;
-    if index >= sim.count.x {
+    let slot = listed(id.x);
+    if slot == 0xffffffffu {
         return;
     }
+    let index = slot / SLOTS;
     let me = mobile(bodies[index]);
-    for (var i = 0u; i < SLOTS; i++) {
-        let c = contacts[index * SLOTS + i];
-        let partner = bitcast<u32>(c.normal.w);
-        if partner == 0u {
-            break;
-        }
-        let it = partner_of(partner);
-        let n = c.normal.xyz;
-        let t = tangent(n);
-        let count = bitcast<u32>(c.drag.w);
-        var push = vec3<f32>(0.0);
-        var ta = vec3<f32>(0.0);
-        var tb = vec3<f32>(0.0);
-        var center = vec3<f32>(0.0);
-        for (var k = 0u; k < count; k++) {
-            let ra = rotate(me.turn, c.points[k].a.xyz);
-            center += ra;
-            let p = n * c.points[k].a.w;
-            push += p;
-            ta += cross(ra, p);
-            tb += cross(ra + me.at - it.at, p);
-        }
-        center /= f32(count);
-        let drag = t * c.drag.x + cross(n, t) * c.drag.y;
-        push += drag;
-        ta += cross(center, drag) + n * c.drag.z;
-        tb += cross(center + me.at - it.at, drag) + n * c.drag.z;
-        give(index, push * me.ease.w, swing(me, ta));
-        if partner < FLOOR {
-            give(partner - 1u, -push * it.ease.w, swing(it, -tb));
-        }
+    let c = contacts[slot];
+    let partner = bitcast<u32>(c.normal.w);
+    let it = partner_of(partner);
+    let n = c.normal.xyz;
+    let t = tangent(n);
+    let count = bitcast<u32>(c.drag.w);
+    var push = vec3<f32>(0.0);
+    var ta = vec3<f32>(0.0);
+    var tb = vec3<f32>(0.0);
+    var center = vec3<f32>(0.0);
+    for (var k = 0u; k < count; k++) {
+        let ra = rotate(me.turn, c.points[k].a.xyz);
+        center += ra;
+        let p = n * c.points[k].a.w;
+        push += p;
+        ta += cross(ra, p);
+        tb += cross(ra + me.at - it.at, p);
+    }
+    center /= f32(count);
+    let drag = t * c.drag.x + cross(n, t) * c.drag.y;
+    push += drag;
+    ta += cross(center, drag) + n * c.drag.z;
+    tb += cross(center + me.at - it.at, drag) + n * c.drag.z;
+    give(index, push * me.ease.w, swing(me, ta));
+    if partner < FLOOR {
+        give(partner - 1u, -push * it.ease.w, swing(it, -tb));
     }
 }
 
-fn settle(index: u32, opening: bool) {
+// Résout un appui.
+fn settle(slot: u32, opening: bool) {
+    if slot == 0xffffffffu {
+        return;
+    }
+    let index = slot / SLOTS;
     let me = mobile(bodies[index]);
-    var sum_v = vec3<f32>(0.0);
-    var sum_w = vec3<f32>(0.0);
-    for (var i = 0u; i < SLOTS; i++) {
-        let slot = index * SLOTS + i;
-        let c = contacts[slot];
-        let partner = bitcast<u32>(c.normal.w);
-        if partner == 0u {
-            break;
+    let c = contacts[slot];
+    let partner = bitcast<u32>(c.normal.w);
+    let it = partner_of(partner);
+    let n = c.normal.xyz;
+    let count = bitcast<u32>(c.drag.w);
+    let soft = select(sim.firm, sim.soft, partner < FLOOR);
+    let light_a = me.ease.w * me.parts;
+    let light_b = it.ease.w * it.parts;
+    var va = me.v;
+    var wa = me.w;
+    var vb = it.v;
+    var wb = it.w;
+    // Impulsions données par cet appui.
+    var push = vec3<f32>(0.0);
+    var ta = vec3<f32>(0.0);
+    var tb = vec3<f32>(0.0);
+    var held = 0.0;
+    var moved = 0.0;
+    var center = vec3<f32>(0.0);
+    var arms: array<vec3<f32>, 4>;
+    var loads: array<f32, 4>;
+    for (var k = 0u; k < count; k++) {
+        let ra = rotate(me.turn, c.points[k].a.xyz);
+        let pb = it.at + rotate(it.turn, c.points[k].b.xyz);
+        let gap = dot(me.at + ra - pb, n);
+        // Le même point pour les deux corps : les couples se compensent exactement.
+        let rb = ra + me.at - it.at;
+        arms[k] = ra;
+        center += ra;
+        let na = cross(ra, n);
+        let nb = cross(rb, n);
+        let ia = swing(me, na) * me.parts;
+        let ib = swing(it, nb) * it.parts;
+        let stiff = light_a + light_b + dot(na, ia) + dot(nb, ib);
+        let speed = dot(va - vb, n) + dot(wa, na) - dot(wb, nb);
+        let old = c.points[k].a.w;
+        var load: f32;
+        let ahead = max(gap, 0.0) * sim.time.y;
+        if opening {
+            let back = max(min(gap * soft.x, 0.0), -soft.z);
+            let kept = select(1.0, soft.y, gap <= 0.0);
+            load = kept * max(old - (speed + ahead + back) / stiff, 0.0);
+        } else {
+            load = max(old - (speed + ahead) / stiff, 0.0);
         }
-        let it = partner_of(partner);
-        let n = c.normal.xyz;
-        let count = bitcast<u32>(c.drag.w);
-        let light_a = me.ease.w * me.parts;
-        let light_b = it.ease.w * it.parts;
-        var va = me.v;
-        var wa = me.w;
-        var vb = it.v;
-        var wb = it.w;
-        // Impulsions données par cet appui.
-        var push = vec3<f32>(0.0);
-        var ta = vec3<f32>(0.0);
-        var tb = vec3<f32>(0.0);
-        var held = 0.0;
-        var center = vec3<f32>(0.0);
-        var arms: array<vec3<f32>, 4>;
-        var loads: array<f32, 4>;
+        let d = load - old;
+        loads[k] = load;
+        held += load;
+        moved += abs(d);
+        contacts[slot].points[k].a.w = load;
+        va += n * (d * light_a);
+        vb -= n * (d * light_b);
+        wa += ia * d;
+        wb -= ib * d;
+        push += n * d;
+        ta += na * d;
+        tb += nb * d;
+    }
+    // Sans poussée ni frottement à rendre, il n'y a rien à retenir.
+    if !opening && (held > 0.0 || any(c.drag.xyz != vec3<f32>(0.0))) {
+        center /= f32(count);
+        let rb = center + me.at - it.at;
+        let t = tangent(n);
+        let s = cross(n, t);
+        var reach = 0.0;
         for (var k = 0u; k < count; k++) {
-            let ra = rotate(me.turn, c.points[k].a.xyz);
-            let pb = it.at + rotate(it.turn, c.points[k].b.xyz);
-            let gap = dot(me.at + ra - pb, n);
-            // Le même point pour les deux corps : les couples se compensent exactement.
-            let rb = ra + me.at - it.at;
-            arms[k] = ra;
-            center += ra;
-            let na = cross(ra, n);
-            let nb = cross(rb, n);
-            let ia = swing(me, na) * me.parts;
-            let ib = swing(it, nb) * it.parts;
-            let stiff = light_a + light_b + dot(na, ia) + dot(nb, ib);
-            let speed = dot(va - vb, n) + dot(wa, na) - dot(wb, nb);
-            let old = c.points[k].a.w;
-            var load: f32;
-            let ahead = max(gap, 0.0) * sim.time.y;
-            if opening {
-                let back = max(min(gap * sim.soft.x, 0.0), -sim.soft.z);
-                let kept = select(1.0, sim.soft.y, gap <= 0.0);
-                load = kept * max(old - (speed + ahead + back) / stiff, 0.0);
-            } else {
-                load = max(old - (speed + ahead) / stiff, 0.0);
-            }
-            let d = load - old;
-            loads[k] = load;
-            held += load;
-            contacts[slot].points[k].a.w = load;
-            va += n * (d * light_a);
-            vb -= n * (d * light_b);
+            reach += loads[k] * distance(arms[k], center);
+        }
+        // Pivotement, puis glissement.
+        let limit = held * sim.soft.w;
+        var drag = c.drag.xyz;
+        if count > 1u {
+            let ia = swing(me, n) * me.parts;
+            let ib = swing(it, n) * it.parts;
+            let twist = clamp(
+                drag.z - dot(wa - wb, n) / max(dot(n, ia + ib), 1e-12),
+                -reach * sim.soft.w,
+                reach * sim.soft.w,
+            );
+            let d = twist - drag.z;
+            drag.z = twist;
+            moved += abs(d);
             wa += ia * d;
             wb -= ib * d;
-            push += n * d;
-            ta += na * d;
-            tb += nb * d;
+            ta += n * d;
+            tb += n * d;
+        } else {
+            drag.z = 0.0;
         }
-        if !opening {
-            center /= f32(count);
-            let rb = center + me.at - it.at;
-            let t = tangent(n);
-            let s = cross(n, t);
-            var reach = 0.0;
-            for (var k = 0u; k < count; k++) {
-                reach += loads[k] * distance(arms[k], center);
-            }
-            // Pivotement, puis glissement.
-            let limit = held * sim.soft.w;
-            var drag = c.drag.xyz;
-            if count > 1u {
-                let ia = swing(me, n) * me.parts;
-                let ib = swing(it, n) * it.parts;
-                let twist = clamp(
-                    drag.z - dot(wa - wb, n) / max(dot(n, ia + ib), 1e-12),
-                    -reach * sim.soft.w,
-                    reach * sim.soft.w,
-                );
-                let d = twist - drag.z;
-                drag.z = twist;
-                wa += ia * d;
-                wb -= ib * d;
-                ta += n * d;
-                tb += n * d;
-            } else {
-                drag.z = 0.0;
-            }
-            let slip = va + cross(wa, center) - vb - cross(wb, rb);
-            let at = cross(center, t);
-            let as_ = cross(center, s);
-            let bt = cross(rb, t);
-            let bs = cross(rb, s);
-            let iat = swing(me, at) * me.parts;
-            let ias = swing(me, as_) * me.parts;
-            let ibt = swing(it, bt) * it.parts;
-            let ibs = swing(it, bs) * it.parts;
-            let light = light_a + light_b;
-            let k11 = light + dot(at, iat) + dot(bt, ibt);
-            let k22 = light + dot(as_, ias) + dot(bs, ibs);
-            let k12 = dot(as_, iat) + dot(bs, ibt);
-            let low = 1.0 / max(k11 * k22 - k12 * k12, 1e-20);
-            let x = dot(slip, t);
-            let y = dot(slip, s);
-            var next = drag.xy - vec2<f32>(k22 * x - k12 * y, k11 * y - k12 * x) * low;
-            let size = length(next);
-            if size > limit {
-                next *= limit / size;
-            }
-            let d = next - drag.xy;
-            let p = t * d.x + s * d.y;
-            push += p;
-            ta += cross(center, p);
-            tb += cross(rb, p);
-            contacts[slot].drag = vec4<f32>(next, drag.z, c.drag.w);
+        let slip = va + cross(wa, center) - vb - cross(wb, rb);
+        let at = cross(center, t);
+        let as_ = cross(center, s);
+        let bt = cross(rb, t);
+        let bs = cross(rb, s);
+        let iat = swing(me, at) * me.parts;
+        let ias = swing(me, as_) * me.parts;
+        let ibt = swing(it, bt) * it.parts;
+        let ibs = swing(it, bs) * it.parts;
+        let light = light_a + light_b;
+        let k11 = light + dot(at, iat) + dot(bt, ibt);
+        let k22 = light + dot(as_, ias) + dot(bs, ibs);
+        let k12 = dot(as_, iat) + dot(bs, ibt);
+        let low = 1.0 / max(k11 * k22 - k12 * k12, 1e-20);
+        let x = dot(slip, t);
+        let y = dot(slip, s);
+        var next = drag.xy - vec2<f32>(k22 * x - k12 * y, k11 * y - k12 * x) * low;
+        let size = length(next);
+        if size > limit {
+            next *= limit / size;
         }
-        sum_v += push * me.ease.w;
-        sum_w += swing(me, ta);
-        if partner < FLOOR {
-            give(partner - 1u, -push * it.ease.w, swing(it, -tb));
-        }
+        let d = next - drag.xy;
+        let p = t * d.x + s * d.y;
+        push += p;
+        moved += abs(d.x) + abs(d.y);
+        ta += cross(center, p);
+        tb += cross(rb, p);
+        contacts[slot].drag = vec4<f32>(next, drag.z, c.drag.w);
     }
-    give(index, sum_v, sum_w);
+    // Deux corps qui se frôlent sans se toucher ne se donnent rien.
+    if moved == 0.0 {
+        return;
+    }
+    give(index, push * me.ease.w, swing(me, ta));
+    if partner < FLOOR {
+        give(partner - 1u, -push * it.ease.w, swing(it, -tb));
+    }
 }
 
 @compute @workgroup_size(64)
 fn cs_open(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x < sim.count.x {
-        settle(id.x, true);
-    }
+    settle(listed(id.x), true);
 }
 
 @compute @workgroup_size(64)
 fn cs_rest(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x < sim.count.x {
-        settle(id.x, false);
-    }
+    settle(listed(id.x), false);
 }
 
 // Reprend ce que les appuis ont donné au corps.

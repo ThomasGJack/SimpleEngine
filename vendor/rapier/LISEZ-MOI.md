@@ -119,6 +119,13 @@ ne change. Seule la 3D est concernée, avec la feature `grouped-solver`.
   aiguillage ; les îlots avec corps mous, articulations réduites ou cônes restent à Rapier.
 - `src/dynamics/rigid_body_components.rs` : axe des corps ronds, trouvé avec leur masse.
 
+Avec ce solveur, la collision continue (`src/dynamics/ccd/`) passe les paires déjà en contact ce pas-ci :
+leur écart est tenu pendant tout le pas. Les maillages, les formes composées et les capteurs restent balayés.
+
+Pour les deux solveurs, sans changer un résultat : les paires retirées libèrent leurs contacts sur tous les
+fils (`release`), et les listes de paires demandent leur mémoire à l'avance (`register_pairs`,
+`apply_pair_transitions`).
+
 Deux défauts de la version d'origine, corrigés pour les deux solveurs :
 
 - `src/dynamics/island_manager/manager.rs` : retirer beaucoup de corps avant le premier pas arrêtait

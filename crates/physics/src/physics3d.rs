@@ -842,6 +842,10 @@ pub struct Physics3d {
     family_changes: Vec<Entity>,
     material_changes: Vec<Entity>,
     fast: Vec<rp::RigidBodyHandle>,
+    /// Corps à réécrire, un bit chacun, à leur rang.
+    marks: Vec<u64>,
+    /// Ceux dont la surveillance change.
+    turns: Vec<bool>,
     handles: Vec<rp::RigidBodyHandle>,
     /// Corps qui ont reçu au dernier tick la pesanteur d'une zone.
     weighed: Vec<rp::RigidBodyHandle>,
@@ -945,6 +949,8 @@ impl Default for Physics3d {
             family_changes: Default::default(),
             material_changes: Default::default(),
             fast: Default::default(),
+            turns: Default::default(),
+            marks: Default::default(),
             handles: Default::default(),
             weighed: Default::default(),
             unweighed: 0,
@@ -1618,11 +1624,34 @@ impl Physics3d {
         }
     }
 
+    /// Range `handles` dans l'ordre de la mémoire, chaque corps une fois. Un corps disparu n'y
+    /// est plus.
+    fn line_up(&mut self) {
+        self.marks.clear();
+        for handle in &self.handles {
+            let rank = handle.into_raw_parts().0 as usize;
+            if self.marks.len() <= rank / 64 {
+                self.marks.resize(rank / 64 + 1, 0);
+            }
+            self.marks[rank / 64] |= 1 << (rank % 64);
+        }
+        self.handles.clear();
+        for (word, bits) in (0u32..).zip(&self.marks) {
+            let mut bits = *bits;
+            while bits != 0 {
+                let rank = word * 64 + bits.trailing_zeros();
+                bits &= bits - 1;
+                if let Some((_, handle)) = self.world.bodies.get_unknown_gen(rank) {
+                    self.handles.push(handle);
+                }
+            }
+        }
+    }
+
     /// `rapier3d` → ECS, corps éveillés avant ou après le pas. Renvoie leur nombre.
     fn write_back_all(&mut self, world: &mut World) -> usize {
         self.handles.extend(self.world.islands.active_bodies());
-        self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
-        self.handles.dedup();
+        self.line_up();
         let mut moved = std::mem::take(&mut self.moved);
         moved.clear();
         moved.resize(self.handles.len(), None);
@@ -1686,25 +1715,23 @@ impl Physics3d {
     /// corps ainsi surveillés s'ignorent, seuls les plus rapides doivent l'être.
     fn watch_fast_bodies(&mut self, h: f32) {
         self.fast.clear();
-        for handle in self.world.islands.active_bodies() {
-            let Some(body) = self.world.bodies.get(handle) else {
-                continue;
+        self.fast.extend(self.world.islands.active_bodies());
+        self.turns.clear();
+        self.turns.resize(self.fast.len(), false);
+        let (bodies, links) = (&self.world.bodies, &self.links);
+        se_core::par_fill(&self.fast, &mut self.turns, MOVED_CHUNK, |_, handle| {
+            let Some(body) = bodies.get(*handle).filter(|b| b.is_dynamic()) else {
+                return false;
             };
-            if !body.is_dynamic() {
-                continue;
-            }
             let speed = single(body.linvel().length());
             let fast = speed > FAST
-                && self
-                    .links
+                && links
                     .get(&Entity::from_bits(body.user_data as u64))
                     .is_some_and(|l| too_fast(speed, h, l.thickness));
-            if fast != body.is_ccd_enabled() {
-                self.fast.push(handle);
-            }
-        }
-        for handle in self.fast.drain(..) {
-            if let Some(body) = self.world.bodies.get_mut(handle) {
+            fast != body.is_ccd_enabled()
+        });
+        for (handle, turns) in self.fast.iter().zip(&self.turns) {
+            if *turns && let Some(body) = self.world.bodies.get_mut(*handle) {
                 body.enable_ccd(!body.is_ccd_enabled());
             }
         }

@@ -131,6 +131,7 @@ struct SimUniform {
     room: [f32; 4],
     room_size: [u32; 4],
     decor_at: [u32; 4],
+    firm: [f32; 4],
 }
 
 #[repr(C)]
@@ -157,6 +158,7 @@ struct SolidGrid {
 /// De quoi calculer n'importe quel tas.
 struct Engine {
     layout: wgpu::BindGroupLayout,
+    told_layout: wgpu::BindGroupLayout,
     passes: Passes,
 }
 
@@ -167,6 +169,7 @@ struct Passes {
     sum_cells: ComputePipeline,
     place: ComputePipeline,
     find: ComputePipeline,
+    tell: ComputePipeline,
     recall: ComputePipeline,
     begin: ComputePipeline,
     open: ComputePipeline,
@@ -183,10 +186,13 @@ pub struct RubblePool {
     sim: wgpu::Buffer,
     bodies: wgpu::Buffer,
     cells: wgpu::Buffer,
+    /// Nombre de groupes à lancer pour tous les appuis de l'image.
+    told: wgpu::Buffer,
     contacts: wgpu::Buffer,
     pushes: wgpu::Buffer,
     decor: wgpu::Buffer,
     group: wgpu::BindGroup,
+    told_group: wgpu::BindGroup,
     /// Bits de la grille par axe.
     bits: [u32; 3],
     /// Morceaux en place, et celui que la prochaine naissance remplace.
@@ -220,11 +226,12 @@ impl RubblePool {
     fn fits(gpu: &GpuContext, room: &RubbleRoom) -> bool {
         let limits = gpu.device.limits();
         let flags = gpu.adapter.get_downlevel_capabilities().flags;
-        flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
-            && (1..=MOST_PIECES).contains(&room.pieces)
+        flags.contains(
+            wgpu::DownlevelFlags::COMPUTE_SHADERS | wgpu::DownlevelFlags::INDIRECT_EXECUTION,
+        ) && (1..=MOST_PIECES).contains(&room.pieces)
             && room.reach > 0.0
             && limits.max_compute_invocations_per_workgroup >= 256
-            && limits.max_storage_buffers_per_shader_stage >= 6
+            && limits.max_storage_buffers_per_shader_stage >= 7
             && limits.max_storage_buffer_binding_size >= u64::from(room.pieces) * SLOTS * CONTACT
     }
 
@@ -252,9 +259,11 @@ impl RubblePool {
         let bodies = buffer("rubble.bodies", pieces * BODY, store);
         let cells = buffer(
             "rubble.cells",
-            (cells + 1 + cells / u64::from(BLOCK)) * 4,
+            // La table, ses blocs, puis la liste des appuis et ses deux compteurs.
+            (cells + 1 + cells / u64::from(BLOCK) + 2 + pieces * SLOTS) * 4,
             store,
         );
+        let told = buffer("rubble.told", 12, store | wgpu::BufferUsages::INDIRECT);
         let order = buffer("rubble.order", pieces * 16, store);
         let contacts = buffer("rubble.contacts", pieces * SLOTS * CONTACT, store);
         let pushes = buffer("rubble.pushes", pieces * 32, store);
@@ -272,16 +281,26 @@ impl RubblePool {
             layout: &engine.layout,
             entries: &entries,
         });
+        let told_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rubble.told_group"),
+            layout: &engine.told_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: told.as_entire_binding(),
+            }],
+        });
         Self {
             room,
             engine,
             sim,
             bodies,
             cells,
+            told,
             contacts,
             pushes,
             decor,
             group,
+            told_group,
             bits,
             alive: 0,
             next: 0,
@@ -317,32 +336,38 @@ impl RubblePool {
         let steps = ((dt * STEP_RATE).round() as u32).clamp(1, MOST_STEPS);
         self.tune(gpu, dt, steps);
 
-        encoder.clear_buffer(&self.cells, 0, None);
+        let list = u64::from(self.list_start());
+        encoder.clear_buffer(&self.cells, 0, Some((list + 2) * 4));
         encoder.clear_buffer(&self.pushes, 0, None);
         let p = &self.engine.passes;
-        let blocks = self.blocks();
-        let (wide, fine) = (self.alive.div_ceil(256), self.alive.div_ceil(64));
+        let few = Some(self.blocks().div_ceil(64));
+        let wide = Some(self.alive.div_ceil(256));
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("rubble"),
             timestamp_writes: None,
         });
         pass.set_bind_group(0, &self.group, &[]);
-        let mut run = |pipeline: &ComputePipeline, groups: u32| {
+        pass.set_bind_group(1, &self.told_group, &[]);
+        let mut run = |pipeline: &ComputePipeline, groups: Option<u32>| {
             pass.set_pipeline(pipeline);
-            pass.dispatch_workgroups(groups, 1, 1);
+            match groups {
+                Some(groups) => pass.dispatch_workgroups(groups, 1, 1),
+                None => pass.dispatch_workgroups_indirect(&self.told, 0),
+            }
         };
         run(&p.count, wide);
-        run(&p.sum_blocks, blocks.div_ceil(64));
-        run(&p.sum_all, 1);
-        run(&p.sum_cells, blocks.div_ceil(64));
+        run(&p.sum_blocks, few);
+        run(&p.sum_all, Some(1));
+        run(&p.sum_cells, few);
         run(&p.place, wide);
-        run(&p.find, fine);
-        run(&p.recall, fine);
+        run(&p.find, Some(self.alive.div_ceil(64)));
+        run(&p.tell, Some(1));
+        run(&p.recall, None);
         run(&p.begin, wide);
         for step in 1..=steps {
-            run(&p.open, fine);
+            run(&p.open, None);
             run(&p.advance, wide);
-            run(&p.rest, fine);
+            run(&p.rest, None);
             run(
                 if step == steps {
                     &p.finish
@@ -354,17 +379,26 @@ impl RubblePool {
         }
     }
 
+    /// Rang de la liste des appuis dans `cells` : après la table et ses blocs.
+    fn list_start(&self) -> u32 {
+        (1 << self.bits.iter().sum::<u32>()) + 1 + self.blocks()
+    }
+
     fn blocks(&self) -> u32 {
         (1 << self.bits.iter().sum::<u32>()) / BLOCK
     }
 
     fn tune(&self, gpu: &GpuContext, dt: f32, steps: u32) {
         let h = dt / steps as f32;
-        // Un appui souple (« soft step ») : ferme, sans rebond, à la cadence des pas.
-        let (hertz, damping) = ((0.25 / h).min(60.0), 10.0);
-        let omega = std::f32::consts::TAU * hertz;
-        let a1 = 2.0 * damping + h * omega;
-        let a2 = h * omega * a1;
+        // Un appui souple (« soft step ») : ferme, sans rebond, à la cadence des pas. Plus ferme
+        // encore contre le sol et le décor, qui portent tout le tas.
+        let spring = |hertz: f32| {
+            let omega = std::f32::consts::TAU * hertz;
+            let a1 = 20.0 + h * omega;
+            let a2 = h * omega * a1;
+            [omega / a1, a2 / (1.0 + a2), 4.0, self.room.friction]
+        };
+        let fastest = 0.25 / h;
         let [x, y, z] = self.bits;
         let points = self.room.floor[0] * self.room.floor[1];
         let grounded = self.room.floor.iter().all(|n| *n >= 2);
@@ -373,7 +407,7 @@ impl RubblePool {
             count: [self.alive, (1 << x) - 1, (1 << y) - 1, (1 << z) - 1],
             grid: [x, x + y, 1 << (x + y + z), self.blocks()],
             time: [h, 1.0 / h, self.room.gravity, dt],
-            soft: [omega / a1, a2 / (1.0 + a2), 4.0, self.room.friction],
+            soft: spring(fastest.min(60.0)),
             scale: [
                 2.0 * self.room.reach,
                 self.room.reach,
@@ -385,7 +419,12 @@ impl RubblePool {
                 .floor_corner
                 .extend(if grounded { self.room.floor_step } else { 0.0 })
                 .to_array(),
-            floor_size: [self.room.floor[0], self.room.floor[1], 0, 0],
+            floor_size: [
+                self.room.floor[0],
+                self.room.floor[1],
+                self.list_start(),
+                self.room.pieces * SLOTS as u32,
+            ],
             room: self.solids.corner.extend(self.solids.cell).to_array(),
             room_size: [
                 self.solids.size[0],
@@ -394,6 +433,7 @@ impl RubblePool {
                 self.solids.count,
             ],
             decor_at: [points, lists, lists + ROOM_ENTRIES as u32, 0],
+            firm: spring(fastest.min(75.0)),
         };
         gpu.queue
             .write_buffer(&self.sim, 0, bytemuck::bytes_of(&sim));
@@ -592,21 +632,30 @@ impl Engine {
             label: Some("se_render.rubble_layout"),
             entries: &entries,
         });
+        // À part : le compte ne peut pas être écrit et servir d'ordre dans le même calcul.
+        let told_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.rubble_told_layout"),
+            entries: &[entry(0, store(false))],
+        });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rubble"),
             source: wgpu::ShaderSource::Wgsl(include_str!("sim.wgsl").into()),
         });
-        let whole = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("se_render.rubble_pipeline_layout"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let make = |entry: &str| {
+        let whole = |groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.rubble_pipeline_layout"),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            })
+        };
+        let usual = whole(&[Some(&layout)]);
+        let telling = whole(&[Some(&layout), Some(&told_layout)]);
+        let make_on = |whole: &wgpu::PipelineLayout, entry: &str| {
             crate::three::pipelines::compute(
                 device,
                 &wgpu::ComputePipelineDescriptor {
                     label: Some(entry),
-                    layout: Some(&whole),
+                    layout: Some(whole),
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -614,6 +663,7 @@ impl Engine {
                 },
             )
         };
+        let make = |entry: &str| make_on(&usual, entry);
         let passes = Passes {
             count: make("cs_count"),
             sum_blocks: make("cs_sum_blocks"),
@@ -621,6 +671,7 @@ impl Engine {
             sum_cells: make("cs_sum_cells"),
             place: make("cs_place"),
             find: make("cs_find"),
+            tell: make_on(&telling, "cs_tell"),
             recall: make("cs_recall"),
             begin: make("cs_begin"),
             open: make("cs_open"),
@@ -629,7 +680,11 @@ impl Engine {
             turn_over: make("cs_turn_over"),
             finish: make("cs_finish"),
         };
-        Self { layout, passes }
+        Self {
+            layout,
+            told_layout,
+            passes,
+        }
     }
 }
 
