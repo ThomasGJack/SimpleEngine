@@ -53,3 +53,11 @@ Le service `se-jeux` (phase 214) garde et sert les jeux publiés d'un clic. Il s
 `deploy/jeux/install.sh`, à une adresse différente du site et dans son propre fichier Caddy. La page
 de relecture des jeux publics est `/relecture`, avec la clé écrite dans `/root/se-jeux-moderation`.
 Les limites sont dans `/var/lib/se-jeux/service.toml` (20 Go pour tous les jeux).
+
+## Relais des parties entre amis
+
+`se-relais` présente les joueurs l'un à l'autre et transporte la partie quand leurs réseaux
+l'exigent (phase 215) : UDP sur le port 4700, et `wss://se.simplegames.fr/relais` pour les
+navigateurs. Il s'installe à part, avec `deploy/relais/install.sh`, et se retire avec
+`deploy/relais/install.sh --retirer`. Il ne garde que sa clé, `/var/lib/se-relais/serelais.key` :
+à sauvegarder, car elle fait partie de l'adresse écrite dans les jeux.

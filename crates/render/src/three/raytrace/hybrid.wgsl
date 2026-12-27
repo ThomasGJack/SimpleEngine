@@ -197,6 +197,10 @@ fn meets_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
     return max(max(near.x, near.y), max(near.z, 0.0)) <= min(min(far.x, far.y), min(far.z, t_max));
 }
 
+fn let_by(i: u32) -> vec3<f32> {
+    return materials[i].through;
+}
+
 //#transmission
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {

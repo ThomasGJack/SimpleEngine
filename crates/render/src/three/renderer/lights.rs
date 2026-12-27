@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::three::floors::Above;
+use crate::three::lights_gpu::POOL_ALBEDO;
 use crate::three::pipelines::RenderPipeline;
 use glam::Vec3Swizzles;
 
@@ -779,6 +780,15 @@ impl Renderer3d {
             ],
             |s| s.fog_color().to_array(),
         );
+        let to_camera = |w: &WaterSurface| {
+            let away = (shared.position - w.center).abs();
+            glam::Vec2::new(away.x - w.size.x * 0.5, away.z - w.size.y * 0.5)
+                .max(glam::Vec2::ZERO)
+                .length()
+        };
+        let pool = (frame.water.iter())
+            .filter(|w| !w.river)
+            .min_by(|a, b| to_camera(a).total_cmp(&to_camera(b)));
         let uniform = LightsUniform {
             sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
             sun_color: (light.color * light.intensity.max(0.0))
@@ -832,6 +842,13 @@ impl Renderer3d {
                 .extend(self.env.as_ref().map_or(0.0, |e| (e.mips - 1) as f32))
                 .to_array(),
             brdf_table: crate::three::brdf::table_rows(),
+            pool_center: pool.map_or([0.0; 4], |w| w.center.extend(1.0 + POOL_ALBEDO).to_array()),
+            pool_size: pool.map_or([0.0; 4], |w| [w.size.x, w.depth, w.size.y, POOL_ALBEDO]),
+            pool_sigma: pool.map_or([0.0; 4], |w| {
+                Vec3::from(w.look.absorption(w.depth))
+                    .extend(POOL_ALBEDO)
+                    .to_array()
+            }),
         };
         LightingPlan {
             uniform,

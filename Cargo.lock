@@ -1062,6 +1062,7 @@ dependencies = [
  "se_gameplay",
  "se_gas",
  "se_grains",
+ "se_hands",
  "se_heat",
  "se_i18n",
  "se_input",
@@ -1829,6 +1830,7 @@ dependencies = [
  "se_gameplay",
  "se_gas",
  "se_grains",
+ "se_hands",
  "se_heat",
  "se_input",
  "se_invite",
@@ -5783,6 +5785,7 @@ version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "gltf",
+ "image 0.25.9",
  "rapier3d-f64",
  "se_command",
  "se_core",
@@ -6257,6 +6260,7 @@ dependencies = [
  "se_detail",
  "se_ecs",
  "se_grains",
+ "se_hands",
  "se_liquid",
  "se_living",
  "se_machine",
@@ -6267,6 +6271,7 @@ dependencies = [
  "se_rope",
  "se_sea",
  "se_sky",
+ "se_starter",
  "se_trials",
  "se_vcs",
  "se_vehicle",
@@ -6375,6 +6380,26 @@ dependencies = [
  "serde",
  "serde_json",
  "zstd",
+]
+
+[[package]]
+name = "se_hands"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "gltf",
+ "image 0.25.9",
+ "se_anim",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+ "toml",
+ "web-time",
 ]
 
 [[package]]
@@ -6603,6 +6628,7 @@ dependencies = [
  "se_gas",
  "se_gen",
  "se_grains",
+ "se_hands",
  "se_heat",
  "se_i18n",
  "se_input",
@@ -7055,6 +7081,7 @@ dependencies = [
  "se_core",
  "se_creator",
  "se_ecs",
+ "se_hands",
  "se_loading",
  "se_nav",
  "se_net",
@@ -7661,6 +7688,7 @@ dependencies = [
  "se_gameplay",
  "se_gas",
  "se_grains",
+ "se_hands",
  "se_heat",
  "se_input",
  "se_liquid",

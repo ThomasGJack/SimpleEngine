@@ -1002,7 +1002,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_component_lists_known_ones() {
+    fn unknown_component_says_where_to_look() {
         let registry = ComponentRegistry::with_base_components();
         let mut world = World::new();
         let text = r#"{"version":1,"entities":[{"components":{"Vie":10}}]}"#;
@@ -1010,17 +1010,9 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.contains("composant « Vie » inconnu ; composants enregistrés : ")
-                && [
-                    "Name",
-                    "Occluder2d",
-                    "Sprite",
-                    "SpriteNormal",
-                    "Tilemap",
-                    "Transform"
-                ]
-                .iter()
-                .all(|c| err.contains(c)),
+            // Plus de cent composants : leur nombre et l'outil qui les décrit, pas la liste.
+            err.contains("composant « Vie » inconnu ; ")
+                && err.ends_with(" composants existent, describe_component les décrit"),
             "{err}"
         );
     }

@@ -230,11 +230,13 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
             "enable wgpu_ray_query;\n{}",
             composed.replacen(
                 "//#raytrace",
-                &include_str!("../raytrace/shadow_rt.wgsl").replacen(
-                    "//#transmission",
-                    crate::three::raytrace::TRANSMISSION_WGSL,
-                    1
-                ),
+                &include_str!("../raytrace/shadow_rt.wgsl")
+                    .replacen("//#shade", crate::three::caustics::SHADE_WGSL, 1)
+                    .replacen(
+                        "//#transmission",
+                        crate::three::raytrace::TRANSMISSION_WGSL,
+                        1
+                    ),
                 1
             )
         )

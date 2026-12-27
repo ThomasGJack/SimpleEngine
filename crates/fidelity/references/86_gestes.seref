@@ -1,0 +1,61 @@
+# Sauter, porter, flotter (phase 202). Les mêmes essais servent aux tests de `se_walk`
+# (crates/physics/src/body_trials.rs).
+version = 1
+id = "gestes"
+title = "Sauter, porter, flotter"
+order = 86
+
+[[line]]
+id = "saut-hauteur"
+title = "Saut sur place : montée du bassin"
+expected = 0.36
+unit = "m"
+tolerance = "3 %"
+probe = "gestures"
+measure = "jump/height"
+source = "Montée v²/2g ; hauteur d'un saut avec élan des bras, PMC8949185"
+
+[[line]]
+id = "saut-depart"
+title = "Le même : vitesse de départ, et celle que donne la force au sol"
+unit = "m/s"
+tolerance = "5 %"
+probe = "gestures"
+measure = "jump/speed"
+source = "Impulsion de la force au sol, poids retiré, divisée par la masse"
+
+[[line]]
+id = "charge-20"
+title = "Marche avec 20 kg au même effort : vitesse"
+unit = "m/s"
+tolerance = "15 %"
+probe = "gestures"
+measure = "walk/20kg"
+source = "Équation de Pandolf, reprise par Looney et al. 2022 (PMC8919998)"
+
+[[line]]
+id = "charge-40"
+title = "Marche avec 40 kg au même effort : vitesse"
+unit = "m/s"
+tolerance = "15 %"
+probe = "gestures"
+measure = "walk/40kg"
+source = "Équation de Pandolf, reprise par Looney et al. 2022 (PMC8919998)"
+
+[[line]]
+id = "flotte-douce"
+title = "Corps immobile en eau douce : part du volume sous la surface"
+unit = ""
+tolerance = "2 %"
+probe = "gestures"
+measure = "float/fresh"
+source = "Archimède ; volume du corps selon Donoghue et Minnigerode, 1977"
+
+[[line]]
+id = "flotte-mer"
+title = "Le même en mer"
+unit = ""
+tolerance = "2 %"
+probe = "gestures"
+measure = "float/sea"
+source = "Archimède ; volume du corps selon Donoghue et Minnigerode, 1977"

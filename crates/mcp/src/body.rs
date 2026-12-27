@@ -386,6 +386,7 @@ impl ToolContext<'_> {
             target: target.map(|t| t.0),
             point,
             normal,
+            turn: None,
         };
         let mut reach = self
             .engine

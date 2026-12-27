@@ -6,6 +6,7 @@
 //   node crates/web/tests/amis.mjs
 //
 // `wasm-bindgen` doit être dans PATH. SE_SHOT_DIR : dossier des captures.
+// SE_RELAY : essayer un relais en ligne au lieu d'en lancer un.
 
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -46,9 +47,12 @@ const line = (program, start, seconds) => until(start, () => {
 
 let browser, http;
 try {
-  const relay = run("target/debug/serelais", ["--port", RELAY, "--key", join(dir, "relais.key")]);
-  const address = (await until("adresse du relais", () => relay.lines.find((l) => l.includes("serelais://"))))
-    .match(/serelais:\/\/[^\s"]+/)[0];
+  let address = process.env.SE_RELAY;
+  if (!address) {
+    const relay = run("target/debug/serelais", ["--port", RELAY, "--key", join(dir, "relais.key")]);
+    address = (await until("adresse du relais", () => relay.lines.find((l) => l.includes("serelais://"))))
+      .match(/serelais:\/\/[^\s"]+/)[0];
+  }
   const messages = execFileSync("cargo", ["test", "-p", "server", "--test", "entre_amis", "--no-run", "--message-format=json"], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
   const test = messages.toString().split("\n").filter(Boolean).map((l) => JSON.parse(l))
     .find((m) => m.executable && m.target?.name === "entre_amis").executable;

@@ -9,6 +9,7 @@ use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 
+use crate::burden::{Burden, show_gesture};
 use crate::character::{CharacterConfig, CharacterInput, CharacterState, CharacterStep};
 use crate::momentum::{CharacterMotion, turn_toward};
 use crate::{Physics, Physics3d, PhysicsError};
@@ -49,12 +50,20 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
     if !present(world) {
         return;
     }
+    crate::trek::step(world, dt);
     let mut query = world.query::<(Entity, &Transform3d, &CharacterController)>();
     let walkers: Vec<(Entity, DVec3, CharacterController)> = query
         .iter(world)
         .map(|(e, t, c)| {
             let mut c = *c;
-            if c.config.motion == CharacterMotion::Realistic && c.input.wish != Vec3::ZERO {
+            if let Some(burden) = world.get::<Burden>(e) {
+                burden.weigh(&mut c.state);
+            }
+            if c.state.climb.is_none()
+                && c.input.facing.is_none()
+                && c.config.motion == CharacterMotion::Realistic
+                && c.input.wish != Vec3::ZERO
+            {
                 // Il avance dans la direction de son corps, qui tourne à la vitesse d'une personne.
                 let body = Quat::from_rotation_y(t.rotation.y.to_radians()) * Vec3::NEG_Z;
                 let speed = c.state.moving.length();
@@ -86,7 +95,11 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
     for ((entity, feet, controller), step) in walkers.into_iter().zip(steps) {
         match step {
             Ok((step, place)) => {
-                let wish = controller.input.facing.unwrap_or(controller.input.wish);
+                // Accroché, il fait face à la paroi.
+                let wish = step.state.climb.map_or_else(
+                    || controller.input.facing.unwrap_or(controller.input.wish),
+                    |climb| -climb.normal,
+                );
                 let turns = wish.x != 0.0 || wish.z != 0.0;
                 if (place != feet || turns)
                     && let Some(mut t) = world.get_mut::<Transform3d>(entity)
@@ -97,6 +110,14 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
                     }
                 }
                 store(world, entity, step.state);
+                show_gesture(
+                    world,
+                    entity,
+                    &controller.config,
+                    &step.state,
+                    &controller.input,
+                    step.deep,
+                );
                 physics.push_bodies(&step.pushes);
             }
             Err(message) => report(world, entity, &message),

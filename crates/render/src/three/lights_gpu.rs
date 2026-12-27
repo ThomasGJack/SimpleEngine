@@ -69,6 +69,33 @@ pub(crate) struct LightsUniform {
     pub probe: [f32; 4],
     /// Phase 149 : table d'énergie des matériaux (`brdf.wgsl`).
     pub brdf_table: [[u32; 4]; 264],
+    /// Phase 212 : étendue d'eau la plus proche, milieu de sa surface (w : 1 si elle existe).
+    pub pool_center: [f32; 4],
+    /// Sa largeur, sa profondeur et sa longueur.
+    pub pool_size: [f32; 4],
+    /// Absorption de l'eau, par mètre.
+    pub pool_sigma: [f32; 4],
+}
+
+/// Part gardée à chaque rebond tant que les rayons n'ont pas lu le bassin : un carrelage pâle.
+pub(crate) const POOL_ALBEDO: f32 = 0.5;
+
+impl LightsUniform {
+    /// Ce que l'eau de `pool_center` garde d'une lumière à chaque rebond, dans un bassin de couleur
+    /// moyenne `color` : absorption sur la corde moyenne d'une boîte (4 V / S), et sortie par la
+    /// surface, qui rend 47 % d'une lumière diffuse venue d'en dessous. Une lumière partie surtout du
+    /// fond rencontre la surface 1,8 fois plus souvent que sa part de l'aire : réglé contre l'image de
+    /// référence d'une piscine.
+    pub(crate) fn set_pool_color(&mut self, color: glam::Vec3) {
+        let [x, y, z, _] = self.pool_size;
+        let around = 2.0 * (x * z + y * (x + z)).max(1e-6);
+        let chord = 4.0 * x * y * z / around;
+        let held = 1.0 - 0.53 * 1.8 * (x * z / around);
+        let color = color * held * (-glam::Vec3::from_slice(&self.pool_sigma) * chord).exp();
+        self.pool_center[3] = 1.0 + color.x;
+        self.pool_size[3] = color.y;
+        self.pool_sigma[3] = color.z;
+    }
 }
 
 /// Tableau de textures de profondeur (cartes d'ombre) avec une vue par couche.
@@ -405,7 +432,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11600);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11648);
     }
 
     #[test]

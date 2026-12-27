@@ -22,20 +22,25 @@
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
+pub mod body_trials;
 mod boxes;
 pub mod bullets;
+mod burden;
 pub mod character;
 mod character2d;
 mod character3d;
+pub mod climb;
 mod column;
 pub mod components;
 mod contacts;
 pub mod controller;
 pub mod convert;
 pub mod drag;
+pub mod effort;
 pub mod error;
 mod family;
 pub mod fit;
+pub mod float;
 mod gale;
 pub mod glide;
 pub mod ground3d;
@@ -43,6 +48,7 @@ pub mod join;
 pub mod joints;
 mod knocks;
 pub mod layers;
+pub mod leap;
 pub mod load;
 pub mod momentum;
 pub mod near;
@@ -51,10 +57,12 @@ pub mod physics3d;
 pub mod points;
 pub mod query3d;
 pub mod reference;
+mod report;
 pub mod shape2d;
 pub mod shape3d;
 pub mod statics;
 pub mod touch;
+pub mod trek;
 mod view;
 mod walls;
 mod workers;
@@ -63,11 +71,13 @@ pub mod zones;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
 pub use bullets::{BulletImpact, BulletImpacts};
+pub use burden::{Burden, show_gesture};
 pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
     CharacterWater,
 };
 pub use character3d::{SoilMap, WaterMap, character_blockers};
+pub use climb::{Climb, ClimbKind, Climbable, WALL_SPEED};
 pub use column::Column;
 pub use components::{BodyKind, Collider, RigidBody};
 pub use controller::CharacterController;
@@ -96,10 +106,12 @@ pub use query3d::{
     QueryFilter3d, RayHit3d, RayQuery3d, SOFT_PART, SweepHit3d, nearest_in, ray_in, ray_shape,
     sunk_in, surface_in,
 };
+pub use report::{body_report, plan_trek};
 pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};
 pub use statics::{StaticCollider3d, StaticShape3d};
 pub use touch::touch_point;
+pub use trek::{Trek, TrekStatus};
 pub use view::CollisionView;
 pub use walls::{SolidShape, WallContact};
 pub use workers::share;
