@@ -188,7 +188,7 @@ end
 
 ## Grimper, nager, sauter, porter lourd
 
-Un personnage qui a **Déplacement du personnage** (`CharacterController`) fait tout cela sans passage ni animation à préparer. Il s'agrippe aux rebords à sa portée ; ajoute **Climbable** à une échelle, un grillage, une corde ou un tronc pour qu'il y monte. Dans une eau assez profonde pour le porter, il nage.
+Un personnage qui a **Déplacement du personnage** (`CharacterController`) fait tout cela sans passage ni animation à préparer. Il s'agrippe aux rebords à sa portée ; ajoute **On peut y grimper** (`Climbable`) à une échelle, un grillage, une corde ou un tronc pour qu'il y monte. Dans une eau assez profonde pour le porter, il nage.
 
 Pour l'essayer tout de suite, crée un projet **Aventure 3D** :
 
