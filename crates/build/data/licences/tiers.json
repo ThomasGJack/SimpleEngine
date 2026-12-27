@@ -2926,7 +2926,7 @@
       "version": "0.2.16",
       "licence": "MIT",
       "source": "https://crates.io/crates/libm/0.2.16",
-      "programs": "demos editeur-linux editeur-macos editeur-windows jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
+      "programs": "demos editeur-linux editeur-macos editeur-windows equipe jeu-android jeu-linux jeu-macos jeu-windows page serveur-linux serveur-macos serveur-windows steam-linux steam-macos steam-windows web",
       "texts": [
         171
       ]
