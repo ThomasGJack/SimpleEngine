@@ -454,6 +454,8 @@ pub fn step(
         peak_angle: 0.13 * on.softness,
         rolling: p.rolling * on.rolling,
         nominal: half,
+        flex: p.rolling * on.rolling,
+        stiff: None,
     };
     let (q, travel) = (s.rotation, s.velocity * dt);
     let mire = std::array::from_fn(|i| {

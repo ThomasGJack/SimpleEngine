@@ -39,6 +39,7 @@ Demande-le avec tes mots, ou donne le nom du réglage à l'IA.
 |---|---|
 | Plus d'adhérence | `tyre_grip`, `tyre_softness` (tendre : accroche, s'use vite) |
 | Des pneus neige | `tyre_winter` à 1 |
+| Des pneus comme les vrais | `measured: true` dans `vehicle_tyre` (voir « Pneus mesurés ») |
 | Freiner plus court, plus longtemps | `brake_force`, `disc_front`, `brake_fade_temp` |
 | Une voiture qui glisse de l'arrière | `front_drive` à 0, `stability_control` à 0, `antiroll_rear` plus grand |
 | Une caisse qui bouge plus, ou reste à plat | `suspension` souple ou ferme dans `race_cars` ; en détail : `spring_front`, `spring_rear` (1,2 Hz souple, 2,2 ferme), `damper_bump`, `damper_rebound`, `antiroll_front`, `antiroll_rear` |
@@ -131,6 +132,16 @@ Tiens **R** une seconde (croix du bas sur la manette, **Redresser** sur l'écran
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
 - Un pneu percé se vide peu à peu, puis la voiture roule sur la jante. L'outil `vehicle_tyre` crève, gonfle ou remplace un pneu.
+
+## Pneus mesurés
+
+« Mets des pneus mesurés à cette voiture. » Ils suivent des mesures publiées et s'adaptent seuls à la voiture. Sans cela, elle garde ses pneus d'origine et sa conduite.
+
+- **Chaleur.** La surface, le cœur et l'air du pneu ont chacun leur température. À froid, la voiture freine plus long ; tiède, elle accroche mieux ; trop chaud, le pneu glisse puis éclate.
+- **Usure.** Environ 1 mm pour 10 000 km, plus vite s'il fait chaud ou si tu glisses. Pour un jeu où l'usure compte, monte `tyre_wear_rate`.
+- **Dégâts.** Une roue bloquée fait un méplat. Un trottoir pris vite fait une hernie, qui finit par éclater. Les deux se voient sur la roue et font vibrer la manette.
+
+« Fais chauffer ce pneu puis donne sa courbe » : l'outil `tyre_bench` essaie le pneu seul (`angle`, `slip`, `load`, `camber`, `speed`, `water`, `temperature`, `pressure`), et rend un tableau, les mesures en face et une image. `test: "road"` compare l'usure à six vraies routes.
 
 ## Le bruit du moteur
 

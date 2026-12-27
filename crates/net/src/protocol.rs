@@ -90,8 +90,10 @@ pub struct AccountProof {
 /// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176) ;
 /// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` ;
 /// 35 = phase 219 : blocs moteur (composant `EngineHeat`, échappement en pièces, angle du V, ordre
-/// d'allumage, compresseur et usure dans `EngineSound`).
-pub const PROTOCOL_VERSION: u32 = 35;
+/// d'allumage, compresseur et usure dans `EngineSound`) ;
+/// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
+/// méplats, hernies ; 104 octets, seulement pour une voiture qui en a).
+pub const PROTOCOL_VERSION: u32 = 36;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

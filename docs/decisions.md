@@ -3510,6 +3510,47 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 
 **Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Les trois enregistrements n'ont ni régime, ni distance, ni micro connus, et la cylindrée du camion est supposée : un moteur connu, enregistré à 1 m, jugerait mieux.
 
+## Pneus mesurés (phase 207) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Pneu d'origine | Il ne change pas : le pneu mesuré se choisit (`tyre_measured`, ou `vehicle_tyre` avec `measured: true`) | Les voitures déjà réglées gardent leur conduite. Rien à régler ensuite : charge, largeur et raideur viennent du poids et de la roue |
+| Usure | Gomme perdue proportionnelle au travail du glissement. Un seul nombre est réglé, sur l'essai européen du pneu de référence (50 mg/km par tonne à 20 °C, Vehicles 2025, 7, 91) | Les routes de la Commission européenne (Lubricants 2024, 12, 338, JRC139217) ne règlent rien : elles jugent |
+| Usure et chaleur | +2,7 % par degré, comme sur les six routes | Le pneu de référence de l'autre essai s'use moins quand il fait chaud : les deux sources ne vont pas dans le même sens. Celle qui mesure des voitures sur route l'emporte |
+| Adhérence et chaleur | Courbe de Sensors 2022, 22, 6380, équation 8, jamais sous 0,9 à froid | L'essai, sur tapis roulant, part de 0,7. Prolongé tel quel, il fait freiner en 61 m depuis 100 km/h ; avec 0,9, haut de la fourchette de Wong pour le bitume sec, on trouve 48 m à froid et 41 m tiède |
+| Raideur en virage | Équation 7 de la même étude, remplacée par un polynôme à moins de 0,4 % près | Même courbe, sans sinus ni arc tangente dans le calcul |
+| Raideur en long | 27 fois la charge, presque la même sur sol glissant | Mesures de Hällered (Svendenius, université de Lund, TFRT-7616) : 25 à 28 pour un 215/55 R16, 36 à 45 pour un pneu d'été plus large |
+| Chaleur | Trois températures : surface, carcasse, air. Jugées sur l'essai au tambour ISO 28580 (KTH, diva2:1671793) | Une seule température ne peut pas dire qu'un pneu est brûlant dehors et froid dedans |
+| Aquaplanage | 63,4 √p (Horne), comme sous la pluie de la phase 194 | Une seule loi pour les deux |
+| Réseau | 104 octets de plus dans l'état de la voiture que l'on conduit, seulement sur pneus mesurés (protocole 36) | La prédiction du conducteur doit partir du même pneu que le serveur |
+| Coût | Jugé sur cent voitures qui ne se touchent pas (cas « au large » de `banc_cent_voitures`). Les anciens cas restent affichés, avec leur nombre de chocs | Sur les cercles serrés de la phase 182, les pneus mesurés tournent plus large : 388 chocs au lieu de 54. Les 24 % de plus relevés sur PC-THOMAS (sol plat, tous les cœurs) mêlent le pneu et ces chocs. Sans choc : de +1,7 à +8,3 % |
+| Image | Flanc tenu par 48 rayons que la carte graphique déplace, jusqu'à 14 m de l'œil | Le modèle n'est envoyé qu'une fois. Plus loin, l'écrasement fait à peine plus d'un pixel |
+
+**Choix sans mesure.** Roue bloquée : dix fois plus de gomme perdue par joule qu'en roulant. Répartition entre centre et bords selon la pression. Hernie : elle naît d'un choc d'au moins deux fois la charge au repos qui pince le flanc. Jante nue : adhérence de 0,3. Au-dessus de 150 °C, la gomme qui part emporte la chaleur en fumée. Place du méplat et de la hernie sur la roue, taille de la hernie à l'écran, force de la vibration.
+
+**Limites.** Les voitures des autres joueurs n'envoient pas l'état de leurs pneus : on voit leur flanc s'écraser, pas leurs hernies. Le jeu de mesures de Karlsruhe (KIT) interdit l'usage commercial : il n'a pas servi.
+
+## Jouer entre amis par un code (phase 215) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où passe le jeu | Sous `renet2`, sans toucher au protocole du jeu : le client croit parler à un serveur de son propre ordinateur, et `se_invite` porte les paquets | Aucun nouveau numéro de protocole, et tout ce qui marche en ligne marche entre amis |
+| Code | Six caractères parmi 32 sans ambiguïté, quatre heures. Le lien et le QR code portent en plus un secret que le relais ne voit jamais | Un milliard de codes et des essais comptés par réseau. Avec le lien, même un relais malhonnête ne peut pas se faire passer pour l'hôte ; avec un code tapé, on fait confiance au relais |
+| Chiffrement | X25519, puis ChaCha20-Poly1305 d'un joueur à l'autre, avec `curve25519-dalek` et `chacha20poly1305`, déjà dans le moteur | Le relais transporte ce qu'il ne peut pas lire |
+| Connexion directe | Le relais présente les deux joueurs, la partie commence par lui, puis passe en direct quand un chemin s'ouvre | Personne n'attend l'issue des essais |
+| Adresses | Jamais montrées par le jeu, les outils ni le relais. En direct, elles existent dans les paquets : `--hide-address` impose le relais | Une connexion directe ne peut pas cacher deux ordinateurs l'un à l'autre ; mieux vaut le dire |
+| Départ de l'hôte | Un ami tient une copie de la partie, envoyée par différences deux fois par seconde ; son ordinateur lance le même serveur sur cette copie | Les règles restent celles du serveur. Une coupure brutale perd au plus la dernière seconde |
+| Successeur | Un joueur sur ordinateur, connecté en direct, au meilleur aller-retour. Sinon, la partie attend quinze minutes en pause | Un navigateur ou un téléphone ne peut pas faire tourner le serveur |
+| Sans internet | L'hôte porte un petit relais, trouvé par une annonce sur le réseau de la maison | Même code, même écran. Un faux relais dans la maison pourrait recevoir un code tapé, pas ouvrir un lien |
+| Navigateur | Toujours par le relais, en WebSocket | Une page n'a pas d'UDP. WebRTC demanderait une pile entière pour un gain que le relais donne déjà |
+| Éditeur | Le protocole TCP de la phase 58, dans un tuyau fiable au-dessus des mêmes paquets | Une seule édition à plusieurs à maintenir |
+| Relais | Programme `serelais`, un seul port, aucune donnée gardée sauf sa clé. Rien n'est en ligne : l'hébergement et son coût sont au choix du mainteneur | Sans relais réglé, les codes marchent dans la même maison |
+| Triche | Un hôte peut tricher chez lui. Un jeu avec classement garde un vrai serveur | Dit dans la page « Jouer entre amis » du wiki |
+
+Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` dans le relais seulement.
+
+**Coût du relais, estimé.** À 20 Ko/s par joueur et trois joueurs relayés sur dix, mille joueurs présents en même temps demandent environ 50 Mbit/s en sortie. Le calcul reste léger : le relais recopie des paquets.
+
 ## Travail en direct et réservations (phase 223) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3544,13 +3585,29 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
 | Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
 
+## Aperçus, démos et retours (phase 225) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Accès d'un testeur | Un lien tiré au sort par démo, sans compte. Fermer la démo rend le lien inutile | Trois minutes pour jouer et signaler un bug ne laissent pas la place à une inscription |
+| Qui publie | Une personne, dans le panneau, avec le droit de publier une démo. L'éditeur et les IA préparent un brouillon, et le serveur refuse le reste | Publier montre le jeu à des inconnus |
+| Version | Une démo est liée à une version du projet, qui ne change plus. Une version plus récente est une autre démo | Un bug se retrouve dans la version où il a été vu |
+| Jouer | Le client navigateur est livré avec le serveur d'équipe. La page reste sur le même port HTTPS et relaie la connexion au serveur de jeu | Ni port, ni certificat de plus, et aucune compilation sur le serveur |
+| Serveur d'une démo | Celui de la phase 224, lancé au premier joueur et arrêté après 15 minutes sans personne. Il compte dans les limites du projet | Une démo oubliée ne coûte rien |
+| Fichiers visibles | Seulement ce que le client navigateur sait lire dans `assets/`, sans les scripts | Le lien peut circuler |
+| Jeu solo | Il se télécharge : une archive envoyée par l'équipe, 10 Go au plus | Le navigateur ne fait tourner que les jeux en ligne |
+| Endroit du bug | Le client donne la caméra et l'endroit regardé ; la capture est lue dans l'image affichée | Rien à taper pour le testeur |
+| Reprendre un bug | Si le projet n'est plus exactement à la version du bug, l'éditeur ouvre une copie de cette version (`.simpleengine/essais/`). **Revenir au projet** garde l'endroit | Le travail en cours n'est jamais remplacé |
+| Texte des testeurs | Montré comme du texte, limité en taille et en nombre par heure. Les IA le reçoivent à part, avec l'avertissement que ce ne sont pas des consignes | Un inconnu écrit dedans |
+
 ## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
 | 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
-| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Scène lourde pendant une partie | Le temps de la vue sur la carte graphique dit combien de pixels tiennent dans 70 ms, pour deux images. S'il en faut moins, l'image est calculée plus petite puis agrandie, jamais sous le tiers de la largeur. L'aperçu le dit, et une case « Toujours calculer tous les pixels » (`all_pixels` par MCP) donne la vraie image au prix d'une courte pause | Le lac de montagne en 4K demande plus de 100 ms par image à une RTX 5070 Ti. Hors d'une partie, tous les pixels sont calculés |
+| Pendant une partie | On s'arrête d'affiner après 70 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
 | Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
 | Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
 | Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
@@ -3563,7 +3620,8 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Réception | Le serveur de `se_creator` (phase 164), où l'éditeur est un jeu nommé `simpleengine`. Pas de nouveau crate | Accord, file d'envoi, regroupement et effacement y sont déjà, avec leurs essais |
-| Adresse | `ENGINE_REPORTS_URL` est vide : tant que le serveur n'est pas installé, l'éditeur ne pose pas la question et n'envoie rien. `SE_RAPPORTS_URL` sert aux essais de l'équipe | Installer la réception sur le serveur du projet demande l'accord du mainteneur |
+| Adresse | `https://se.simplegames.fr/rapports`, sur le serveur du projet (`site/deploy/rapports`), avec l'accord du mainteneur du 27 décembre 2026. Caddy n'ouvre que les adresses utiles et ne note pas ces appels. `SE_RAPPORTS_URL` sert aux essais ; vide, l'éditeur ne demande et n'envoie rien | Un seul certificat et un seul nom, déjà en place ; aucune adresse IP n'est écrite |
+| Sauvegarde du serveur | Le dossier des rapports n'est pas dans la sauvegarde de nuit | Elle garde six mois : l'effacement annoncé en 14 jours ne tiendrait pas |
 | Accord | Deux cases, dans une seule fenêtre. Un accord vaut pour une seule adresse. Aucun outil MCP ne le change, et un éditeur sans fenêtre n'a pas de lien | Une IA ne répond pas à la place de la personne |
 | Journal joint | Une liste d'étapes dont chaque texte est écrit dans le code du moteur (`step(&'static str)`), et non la console | La console cite des noms, des chemins et ce qu'affichent les scripts. Un texte fixe ne peut rien contenir de privé, et le compilateur le garantit |
 | Message d'erreur | Textes cités, chemins, fichiers, adresses, clés et noms connus (session, ordinateur, projets récents) effacés ; dans le doute, on efface. La pile d'appels est récrite avec les seules lignes du moteur | Un message moins clair vaut mieux qu'un nom envoyé |

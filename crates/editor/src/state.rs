@@ -197,6 +197,8 @@ pub struct EditorState {
     pub game: crate::game_view::GameView,
     /// Profileur CPU/GPU (phase 63), aussi ressource du monde pour les outils MCP.
     pub profiler: se_debug::ProfilerHandle,
+    /// Phase 215 : amis invités par un code.
+    pub invites: crate::invites::Invites,
     /// Phase 58 : session d'édition à plusieurs (voir [`crate::collab`]).
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
@@ -408,6 +410,7 @@ impl EditorState {
             mcp: None,
             mcp_error: None,
             mcp_log: McpLog::default(),
+            invites: crate::invites::Invites::default(),
             collab: None,
             collab_token: None,
             team: crate::team::TeamLink::new(team_file),
@@ -1333,6 +1336,8 @@ impl EditorState {
     pub fn update(&mut self, elapsed: Duration) {
         // Collaboration : envoie les modifications locales de l'image précédente, applique
         // celles des autres, puis rouvre la plage d'IDs de cet éditeur (UI + MCP).
+        // Un refus est déjà écrit dans la console.
+        let _ = self.invites_frame();
         self.live_receive();
         self.collab_frame();
         self.live_send();

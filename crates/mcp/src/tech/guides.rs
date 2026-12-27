@@ -500,6 +500,8 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "vehicle_damage_settings",
             "vehicle_tyres",
             "vehicle_engine",
+            "vehicle_tyre",
+            "tyre_bench",
             "vehicle_sound",
             "vehicle_cabin",
         ],

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use editor::headless::HeadlessEditor;
 use editor::prefs::Prefs;
-use editor::shot::{Shortcut, ShotSize, Taken};
+use editor::shot::{Shortcut, ShotSize, Taken, Wanted};
 use editor::state::{EditorState, PlayMode};
 use egui::{Key, Modifiers, PointerButton, Rect};
 use se_mcp::{McpRequest, ToolContent};
@@ -94,7 +94,7 @@ fn the_button_gives_exactly_the_view_in_2d_and_3d() {
         editor.set_render_scale(1.0);
         editor.frames(3).unwrap();
         // Rien ne bouge : l'image demandée est celle de la vue, au pixel près.
-        editor.state.take_shot(ShotSize::View, false);
+        editor.state.take_shot(ShotSize::View);
         editor.frame().unwrap();
         let shown = editor.view_image().unwrap();
         let taken = wait(&mut editor, 1);
@@ -123,7 +123,7 @@ fn a_shot_of_the_scene_is_what_the_window_shows() {
     editor.frames(8).unwrap();
     let view = editor.ui.viewport_rect;
     let window = editor.screenshot().unwrap();
-    editor.state.take_shot(ShotSize::View, false);
+    editor.state.take_shot(ShotSize::View);
     let picture = read(&wait(&mut editor, 1).path);
     // Le milieu de la vue, loin des boutons et du cadre lumineux.
     let mut compared = 0;
@@ -166,7 +166,7 @@ fn a_4k_shot_leaves_the_game_running() {
     editor.frames(60).unwrap();
     let usual = editor.state.engine.tick_count() - before;
     let before = editor.state.engine.tick_count();
-    editor.state.take_shot(ShotSize::UltraHd, false);
+    editor.state.take_shot(ShotSize::UltraHd);
     editor.frames(60).unwrap();
     assert_eq!(editor.state.engine.tick_count() - before, usual);
     let taken = wait(&mut editor, 1);
@@ -182,12 +182,12 @@ fn a_4k_shot_leaves_the_game_running() {
     editor.frames(30).unwrap();
     editor.state.pause();
     editor.frames(2).unwrap();
-    editor.state.take_shot(ShotSize::FullHd, false);
+    editor.state.take_shot(ShotSize::FullHd);
     let with = read(&wait(&mut editor, 2).path);
     assert_eq!(with.dimensions(), (1920, 1080));
     let ui = editor.state.game.ui.take();
     assert!(ui.is_some(), "le jeu a une interface");
-    editor.state.take_shot(ShotSize::FullHd, false);
+    editor.state.take_shot(ShotSize::FullHd);
     let without = read(&wait(&mut editor, 3).path);
     assert!(with != without, "l'interface du jeu manque sur la capture");
     if let Some(dir) = std::env::var_os("SE_SHOT_DIR") {
@@ -201,13 +201,37 @@ fn a_4k_shot_leaves_the_game_running() {
 fn a_3d_shot_refines_while_the_view_waits() {
     let (mut editor, dir) = open("fin", "collecte-3d");
     editor.set_render_scale(0.1);
-    editor.state.take_shot(ShotSize::FullHd, false);
+    editor.state.take_shot(ShotSize::FullHd);
     let taken = wait(&mut editor, 1);
     assert_eq!(taken.size, (1920, 1080));
     assert!(taken.held > Duration::ZERO);
     let picture = read(&taken.path);
     let first = *picture.get_pixel(0, 0);
     assert!(picture.pixels().any(|p| *p != first), "image vide");
+    assert_eq!(taken.scale, 1.0, "hors d'une partie, tous les pixels");
+    // Pendant une partie, une carte lente calcule moins de pixels : la taille reste la même, et
+    // la vue suivante retrouve la sienne.
+    editor.state.play();
+    editor.frames(8).unwrap();
+    editor.state.take_shot(ShotSize::FullHd);
+    let taken = wait(&mut editor, 2);
+    assert_eq!(taken.size, (1920, 1080));
+    assert!((0.33..=1.0).contains(&taken.scale), "{}", taken.scale);
+    if let Some(dir) = std::env::var_os("SE_SHOT_DIR") {
+        std::fs::copy(&taken.path, Path::new(&dir).join("partie-1080p.png")).unwrap();
+        println!("échelle {}", taken.scale);
+    }
+    editor.frames(2).unwrap();
+    let shown = editor.view_image().unwrap();
+    // Tous les pixels, si la personne le demande.
+    editor.state.take_shot(Wanted {
+        size: ShotSize::FullHd,
+        all_pixels: true,
+        ..Wanted::default()
+    });
+    assert_eq!(wait(&mut editor, 3).scale, 1.0);
+    editor.state.pause();
+    assert!(shown.width() < 1000, "{}", shown.width());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -360,18 +384,41 @@ fn a_4k_shot_holds_the_game_less_than_100_ms() {
         for _ in 0..5 {
             count += 1;
             let before = editor.state.engine.tick_count();
-            editor.state.take_shot(ShotSize::UltraHd, false);
-            let longest = timed(&mut editor, 120);
+            editor.state.take_shot(ShotSize::UltraHd);
+            // Jusqu'à l'image suivante de la vue, carte graphique comprise.
+            let start = Instant::now();
+            timed(&mut editor, 1);
+            while editor.state.shots.holds_view() {
+                timed(&mut editor, 1);
+            }
+            timed(&mut editor, 1);
+            let whole = start.elapsed();
+            let longest = timed(&mut editor, 110);
             let ticks = editor.state.engine.tick_count() - before;
             let taken = wait(&mut editor, count);
             println!(
-                "4K, qualité {quality} : vue figée {:?}, image la plus longue {longest:?} (d'habitude {usual:?}), {ticks} ticks en 120 images",
-                taken.held
+                "4K, qualité {quality} : vue figée {:?}, {whole:?} jusqu'à la vue suivante, échelle {}, puis {longest:?} au plus (d'habitude {usual:?}, GPU {:?} ms), {ticks} ticks",
+                taken.held,
+                taken.scale,
+                editor.viewport.image_cost_ms()
             );
             // Au-delà de 250 ms, la boucle de la fenêtre laisse tomber des ticks.
-            worst = worst.max(taken.held).max(longest);
+            worst = worst.max(taken.held).max(whole).max(longest);
             std::fs::remove_file(&taken.path).unwrap();
         }
+        // Pour information : tous les pixels, sans limite de temps.
+        count += 1;
+        editor.state.take_shot(Wanted {
+            size: ShotSize::UltraHd,
+            all_pixels: true,
+            ..Wanted::default()
+        });
+        let taken = wait(&mut editor, count);
+        println!(
+            "4K, qualité {quality}, tous les pixels : vue figée {:?}",
+            taken.held
+        );
+        std::fs::remove_file(&taken.path).unwrap();
         editor.state.stop();
         editor.frames(4).unwrap();
     }
