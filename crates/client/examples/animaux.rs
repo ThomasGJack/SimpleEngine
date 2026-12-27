@@ -104,11 +104,13 @@ fn main() {
     let made = scene.call("animals_scene", json!({"phrase": phrase, "hunted": true}));
     println!("{made}");
     let herd = made["groups"][0]["entity"].as_u64().unwrap();
-    let start = scene.middle(herd);
+    let flying = made["groups"][0]["kind"] == "flock";
+    let axis = |i: usize| made["groups"][0]["position"][i].as_f64().unwrap_or(0.0) as f32;
+    let start = Vec3::new(axis(0), 0.0, axis(2));
     let far = Vec3::new(0.0, 0.0, 40.0);
     let walker = json!({
         "Player": {"name": "Ana"},
-        "Transform3d": {"translation": (start.unwrap_or_default() + far).to_array()}
+        "Transform3d": {"translation": (start + far).to_array()}
     });
     let walker = scene.call("create_entity", json!({ "components": walker }));
     let walker = EntityId(walker["id"].as_u64().unwrap());
@@ -126,7 +128,6 @@ fn main() {
 
     let mut capturer = Capturer::new(root, TextureFilter::Linear);
     let mut look = scene.middle(herd).unwrap_or(Vec3::new(0.0, 45.0, 0.0));
-    let flying = start.is_none();
     for frame in 0..(seconds * 20.0) as usize {
         step(&mut scene);
         if let Some(middle) = scene.middle(herd) {
