@@ -19,7 +19,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 13 | 0 | 2 |
-| E. Petite IA qui allège le calcul | 0 | 0 | 1 |
+| E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
@@ -1686,7 +1686,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc BB — Alléger sans tricher
 
-### [ ] Phase 213 — Petite IA à la place d'un calcul lourd
+### [x] Phase 213 — Petite IA à la place d'un calcul lourd
 - **Vague :** feuille de route 3 (après les phases 181, 189 et 192 ; le troisième essai après la 173)
 - **Pourquoi :** une petite IA gagne quand un calcul est lourd, répété des milliers de fois, et qu'une petite erreur ne se voit pas. Trois essais choisis par le mainteneur diront si l'idée tient dans SE ; les autres candidats attendent leurs résultats.
 - **Référence :** notre propre calcul exact, lui-même comparé aux références des phases 181, 189 et 186. Point de départ publié : [Subspace Neural Physics](https://theorangeduck.com/page/subspace-neural-physics-fast-data-driven-interactive-simulation) (Holden et al., 2019), qui annonce 300 à 4 000 fois plus vite sur des tissus et des objets déformables.
@@ -1719,6 +1719,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** chaque réseau tient en moins de 20 Mo de mémoire graphique, et le contrôle « est-ce connu ? » prend moins de 5 % de son temps ;
   - **débutant :** rien à activer ni à entraîner ; les réseaux gardés sont livrés avec le moteur ;
   - par MCP, « compare la chair exacte et la chair apprise » rend l'écart, le temps de chacune et deux captures.
+- **État (2026-12-27) :** fait, trois verdicts négatifs mesurés sur le PC fixe ; aucun réseau n'entre dans le moteur. La chair apprise est juste (1,64 mm sur 95 % de la peau), mais à 100 personnages le calcul exact est déjà presque partout à sa finesse la plus légère. Les plis restent à 22 mm du calcul exact pour 5 mm demandés. Pour la lumière, moins de rayons ne fait gagner que 1,21 fois au mieux pour 1,5 demandé. Chiffres et raisons : `docs/decisions.md`.
 
 ## Bloc BC — Créer et partager sans rien connaître
 
@@ -2020,7 +2021,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Pour une feuille de route 3.1 ou 3.2
 
-*Autres calculs que la petite IA de la phase 213 pourrait remplacer. Rien n'est décidé : le choix se fera d'après les résultats des trois essais, avec les mêmes garde-fous.*
+*Autres calculs que la petite IA de la phase 213 pourrait remplacer. Rien n'est décidé, et les trois essais de la 213 ont été négatifs : avant tout réseau, mesurer sur le PC fixe que le calcul allégé seul est assez rapide.*
 
 - **Fumée, feu et mer :** un calcul grossier donne le mouvement, le réseau ajoute les détails fins.
 - **Nuages :** il devine l'éclairage intérieur, très long à calculer.
