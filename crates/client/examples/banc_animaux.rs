@@ -35,6 +35,7 @@ fn main() -> anyhow::Result<()> {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/resources");
     let mut engine = se_core::Engine::new(20.0)?;
     se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
+    se_anim::install_anim(&mut engine, assets.join(".."), true)?;
     se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(assets))?;
     let floor = json!({
         "Transform3d": {"translation": [0, -0.5, 0]},

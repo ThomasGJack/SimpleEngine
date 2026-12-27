@@ -51,8 +51,13 @@ pub struct Shown {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Swing {
     from: DVec3,
+    /// Où il va se poser.
+    goal: DVec3,
     /// Part du vol faite.
     t: f32,
+    /// Temps passé en l'air, et temps qui reste avant la pose (s).
+    gone: f32,
+    left: f32,
     /// Hauteur du sol où il va, et si elle a été relue en chemin.
     floor: f64,
     checked: bool,
@@ -80,6 +85,10 @@ pub struct BeastState {
     pub(super) phase: f32,
     pace: Pace,
     offsets: Vec<f32>,
+    /// Part de la foulée où un pied porte, et foulées par seconde.
+    cycle: (f32, f32),
+    /// Durée de la dernière image (s).
+    pause: f32,
     pub(super) feet: Vec<Foot>,
     /// Écart de hauteur du corps (m) et pente du sol sous lui (rad).
     pub(super) rise: f32,
@@ -127,6 +136,8 @@ impl BeastState {
             offsets: (bones.legs.iter())
                 .map(|l| gait::touch_down(Pace::Walk, pairs, l.pair, l.side > 0.0))
                 .collect(),
+            cycle: (1.0, 0.0),
+            pause: 1.0 / 60.0,
             feet: Vec::new(),
             rise: 0.0,
             pitch: 0.0,
@@ -211,15 +222,36 @@ impl BeastState {
         self.feet.get(i).is_some_and(|f| f.swing.is_none())
     }
 
-    /// Appui du pied `i` : sa place au sol, et la part du corps qu'il retient. Il s'efface après
-    /// le lever et revient avant la pose, sans quoi le corps sauterait d'un cran à chaque pas.
-    pub(super) fn support(&self, i: usize) -> (DVec3, f32) {
+    /// Appuis du pied `i` : celui qu'il tient, puis ceux du lever et de la pose, tels qu'ils sont
+    /// sous le corps à ces deux instants, avec la part que chacun prend. Le corps va de l'un à
+    /// l'autre sans à-coup, au lieu de tomber d'un cran quand la patte arrive au bout.
+    pub(super) fn supports(&self, i: usize) -> (Option<DVec3>, [(DVec3, f32); 2]) {
         let foot = &self.feet[i];
-        match foot.swing {
-            None => (foot.at, 1.0),
-            Some(s) if s.t < 0.5 => (s.from, 1.0 - ease((2.0 * s.t).max(0.0))),
-            Some(s) => (foot.at.with_y(s.floor), ease((2.0 * s.t - 1.0).min(1.0))),
-        }
+        let (duty, rate) = self.cycle;
+        let Some(s) = foot.swing else {
+            if rate <= 0.0 {
+                return (Some(foot.at), [(foot.at, 0.0); 2]);
+            }
+            let leg = &self.bones.legs[i];
+            let local = (self.phase - self.offsets[i]).rem_euclid(1.0);
+            let done = (local / duty).min(1.0);
+            let level = |at: DVec3| at.with_y(foot.at.y);
+            let touch = self.landing(leg, 0.0, (duty, rate));
+            // Il se lèvera à la première image où sa part de foulée est passée.
+            let images = ((duty - local).max(0.0) / (rate * self.pause)).ceil();
+            let lift = foot.at - (self.velocity * images * self.pause).as_dvec3();
+            let near = |t: f32| ease((t / 0.75).clamp(0.0, 1.0));
+            let parts = [
+                (lift, 1.0 - near(1.0 - done)),
+                (level(touch), 1.0 - near(done)),
+            ];
+            return (Some(foot.at), parts);
+        };
+        let t = s.t.clamp(0.0, 1.0);
+        let gone = (self.velocity * s.gone).as_dvec3();
+        let left = (self.velocity * s.left).as_dvec3();
+        let next = ease(t);
+        (None, [(s.from + gone, 1.0 - next), (s.goal - left, next)])
     }
 
     /// Place du sabot `i`.
@@ -326,6 +358,8 @@ impl BeastState {
             speed / gait::stride_length(fr, hip)
         };
         let duty = gait::duty(fr).min(2.0 * HALF_STANCE * hip * rate / speed.max(1e-3));
+        self.cycle = (duty.max(0.05), rate);
+        self.pause = dt.max(1e-4);
         self.phase = (self.phase + rate * dt).fract();
         let pairs = (self.bones.shape.legs / 2) as usize;
         let legs = Arc::clone(&self.bones);
@@ -382,7 +416,10 @@ impl BeastState {
             at,
             swing: swing.map(|t| Swing {
                 from: at,
+                goal: at,
                 t,
+                gone: 0.0,
+                left: 0.0,
                 floor: self.now.at.y,
                 checked: true,
             }),
@@ -416,7 +453,10 @@ impl BeastState {
             foot.at = foot.at.lerp(tuck, f64::from(1.0 - (-12.0 * dt).exp()));
             foot.swing = Some(Swing {
                 from: foot.at,
+                goal: foot.at,
                 t: 0.55,
+                gone: 0.0,
+                left: 0.0,
                 floor: self.now.at.y,
                 checked: false,
             });
@@ -438,7 +478,10 @@ impl BeastState {
                 let ahead = self.landing(leg, 0.0, (duty, rate));
                 self.feet[i].swing = Some(Swing {
                     from: foot.at,
+                    goal: ahead,
                     t: 0.0,
+                    gone: 0.0,
+                    left: 0.0,
                     floor: floor(ahead),
                     checked: false,
                 });
@@ -451,13 +494,25 @@ impl BeastState {
         } else {
             0.32 * hip.sqrt()
         };
-        swing.t += dt / time;
-        let goal = self.landing(leg, (1.0 - swing.t).max(0.0) * time, (duty, rate));
+        // En marche, il se pose quand son tour revient : parti tard, il se presse, au lieu de
+        // garder son retard à chaque foulée.
+        let left = if !moving {
+            (1.0 - swing.t) * time
+        } else if local < 0.5 * duty {
+            0.0
+        } else {
+            (1.0 - local) / rate
+        };
+        swing.t += ((1.0 - swing.t) * dt / left.max(1e-4)).min(2.0 * dt / time);
+        swing.gone += dt;
+        swing.left = ((1.0 - swing.t) / 2.0 * time).max(left - dt).max(0.0);
+        let goal = self.landing(leg, swing.left, (duty, rate));
         if swing.t > 0.7 && !swing.checked {
             swing.checked = true;
             swing.floor = floor(goal);
         }
         let goal = goal.with_y(swing.floor);
+        swing.goal = goal;
         let foot = &mut self.feet[i];
         if swing.t >= 1.0 {
             *foot = Foot {
@@ -484,11 +539,11 @@ impl BeastState {
         self.under(leg, left) + ahead.as_dvec3()
     }
 
-    /// Le corps suit le sol sous ses pieds et baisse assez pour que chaque appui touche.
+    /// Le corps suit le sol sous ses pieds ; la pose le baisse ensuite pour que chaque appui
+    /// touche.
     fn settle(&mut self, dt: f32) {
         let hip = self.hip();
-        let long = 0.985 * hip;
-        let (mut lowest, mut sum) = (f32::MAX, 0.0);
+        let mut sum = 0.0;
         let (mut front, mut behind) = (Vec3::ZERO, Vec3::ZERO);
         for (foot, leg) in self.feet.iter().zip(&self.bones.legs) {
             let floor = foot.swing.map_or(foot.at.y, |s| s.floor);
@@ -500,19 +555,14 @@ impl BeastState {
                 &mut front
             };
             *end += Vec3::new(level, leg.joints[3].z * self.now.scale, 1.0);
-            if foot.swing.is_none() {
-                let hip_at =
-                    self.now.at + (self.turned(0.0) * (leg.joints[0] * self.now.scale)).as_dvec3();
-                let away = (foot.at - hip_at).with_y(0.0).length() as f32;
-                let tall = (long * long - away * away).max(0.2 * hip * hip).sqrt();
-                lowest = lowest.min(level + tall - hip);
-            }
         }
         let mean = sum / self.feet.len().max(1) as f32;
-        let wanted = lowest.min(mean - 0.02 * hip) * (1.0 - self.leap);
-        // Descendre tout de suite, remonter en douceur.
-        let rate = if wanted < self.rise { 40.0 } else { 9.0 };
-        toward(&mut self.rise, wanted, rate, dt);
+        toward(
+            &mut self.rise,
+            (mean - 0.02 * hip) * (1.0 - self.leap),
+            9.0,
+            dt,
+        );
         let slope = if front.z > 0.0 && behind.z > 0.0 {
             let (a, b) = (front / front.z, behind / behind.z);
             ((a.x - b.x) / (b.y - a.y).max(1e-3))

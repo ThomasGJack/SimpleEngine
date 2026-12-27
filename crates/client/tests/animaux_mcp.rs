@@ -32,6 +32,7 @@ impl Session {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         let mut engine = Engine::new(20.0).unwrap();
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default()).unwrap();
+        se_anim::install_anim(&mut engine, &root, true).unwrap();
         let errors = se_gameplay::install(
             &mut engine,
             se_gameplay::GameplayConfig::new(root.join("resources")),
@@ -192,6 +193,8 @@ fn a_sentence_makes_a_herd_that_grazes_listens_and_flees() {
     for name in ["slip_mm", "trot_froude", "gallop_froude"] {
         assert_eq!(group["measures"][name]["ok"], true, "{name} : {group}");
     }
+    let check = s.ok("animals_check", json!({"entity": herd}));
+    assert_eq!(check["ok"], true, "{check}");
     // Un promeneur loin de là.
     let start = Vec3::new(0.0, 0.0, 130.0);
     let walker = s.player([start.x, start.z]);
@@ -341,4 +344,24 @@ fn wolves_hunt_and_an_invented_species_walks() {
     );
     let error = s.call("animals_scene", json!({"phrase": "une armoire"}));
     assert!(error.is_err_and(|e| e.contains("cerf")));
+}
+
+/// Un troupeau se range selon la taille de ses bêtes : ce doit être celle que l'on voit.
+#[test]
+fn a_herd_knows_the_size_of_the_beasts_on_screen() {
+    let mut compared = 0;
+    for kind in se_seasons::ANIMALS {
+        let Some(shape) = se_anim::beast::BeastShape::of(kind.model) else {
+            continue;
+        };
+        compared += 1;
+        let herd = [kind.shoulder, kind.trunk[0], kind.trunk[1]];
+        for (a, b) in herd
+            .into_iter()
+            .zip([shape.shoulder, shape.length, shape.girth])
+        {
+            assert!((a - b).abs() < 1e-3, "{} : {a} m et {b} m", kind.model);
+        }
+    }
+    assert!(compared >= 6, "{compared} espèces comparées");
 }

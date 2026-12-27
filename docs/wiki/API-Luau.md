@@ -67,7 +67,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
-- [animals](#animals) : Troupeaux et animaux sauvages (4)
+- [animals](#animals) : Troupeaux et animaux sauvages (6)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
 - [dungeon](#dungeon) : Donjons (3)
@@ -5272,9 +5272,9 @@ animals.add({ species = "deer", count = 12 })
 
 ### animals.state
 
-`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
+`animals.state(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}`
 
-État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
 
 ```lua
 animals.add({ species = "sheep", count = 20 })
@@ -5304,6 +5304,29 @@ Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
 for _, espece in animals.species().species do
     log.info(espece.name, espece.label)
 end
+```
+
+### animals.scene
+
+`animals.scene(args: {phrase: string, x: number?, y: number?, z: number?, hunted: boolean?, seed: number?}): {groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}}`
+
+Crée des animaux depuis une phrase : espèces, nombres, humeur (craintifs, apprivoisés), lieu (à l'orée du bois, au bord de l'eau), espèce inventée par sa taille, sa masse, ses pattes et sa couleur. Ex. « un troupeau de cerfs à l'orée du bois », « une nuée de 2000 étourneaux », « des gloutons rouges de 2 m et 300 kg à six pattes ». Un troupeau broute, écoute et s'enfuit sans autre réglage. Rend aussi les mesures. Arguments : phrase = les animaux voulus, en français ou en anglais ; x = centre X ; y = hauteur (défaut : le sol, le ciel ou l'eau selon l'espèce) ; z = centre Z ; hunted = un rapace ou un gros poisson attaque les nuées et les bancs (défaut non) ; seed = graine.
+
+```lua
+local scene = animals.scene({ phrase = "douze moutons au bord de l'eau" })
+log.info(scene.groups[1].label, scene.groups[1].count)
+```
+
+### animals.check
+
+`animals.check(args: {entity: EntityId?}?): {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number}`
+
+Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiées : Froude du passage au trot et au galop, glissement des pieds posés ; pour une nuée, voisins suivis, distance au plus proche, vitesse, collisions. Prend une ou deux secondes. Arguments : entity = ID d'un groupe ou d'une nuée (défaut : tous).
+
+```lua
+local cerfs = animals.add({ species = "deer", count = 12 })
+local essai = animals.check({ entity = cerfs.entity })
+log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
 ```
 
 ## mmo

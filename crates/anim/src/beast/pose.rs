@@ -83,11 +83,15 @@ impl BeastState {
         // ce qui garde les sabots à leur place.
         let mut drop = 0.0f32;
         for (i, leg) in bones.legs.iter().enumerate() {
-            let (foot, held) = self.support(i);
-            let gap = hip_of(leg, centre) - (foot - origin).as_vec3();
             let long = STRETCH * leg.length() * s;
-            let away = gap.with_y(0.0).length_squared();
-            drop = drop.max(held * (gap.y - (long * long - away).max(0.0).sqrt()));
+            let need = |foot: DVec3| {
+                let gap = hip_of(leg, centre) - (foot - origin).as_vec3();
+                let away = gap.with_y(0.0).length_squared();
+                (gap.y - (long * long - away).max(0.0).sqrt()).max(0.0)
+            };
+            let (held, parts) = self.supports(i);
+            let soft: f32 = parts.into_iter().map(|(at, part)| part * need(at)).sum();
+            drop = drop.max(soft).max(held.map_or(0.0, need));
         }
         let centre = centre - Vec3::Y * drop;
         set(bone::BODY, centre, body);

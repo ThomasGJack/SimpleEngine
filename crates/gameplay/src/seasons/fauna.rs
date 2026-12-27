@@ -384,7 +384,8 @@ fn s_check(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     }
     let ok = !groups.iter().any(|g| {
         (g["measures"].as_object()).is_some_and(|m| {
-            m["collisions"] == json!(true) || m.values().any(|v| v["ok"] == json!(false))
+            let is = |v: Option<&Value>, want: bool| v.and_then(Value::as_bool) == Some(want);
+            is(m.get("collisions"), true) || m.values().any(|v| is(v.get("ok"), false))
         })
     });
     Ok(json!({ "groups": groups, "ok": ok, "not_measured": total.saturating_sub(12) }))
