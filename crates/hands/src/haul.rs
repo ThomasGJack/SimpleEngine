@@ -5,9 +5,12 @@
 //! et enfonce dans l'eau comme il faut.
 
 use glam::{DVec3, Mat3, Quat, Vec3};
+use se_anim::{TorsoPlace, torso_place};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
-use se_ecs::{EntityId, Gesture, HandTarget, LocalTransform, Parent, Transform3d, find_entity};
+use se_ecs::{
+    BoneSocket, EntityId, Gesture, HandTarget, LocalTransform, Parent, Transform3d, find_entity,
+};
 use se_physics::{
     BodyKind, Burden, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
     RigidBody3d, effort,
@@ -160,7 +163,8 @@ fn ease(x: f32) -> f32 {
 
 /// Où se tient le centre d'un objet porté, dans le repère du porteur ; `half` y est aussi.
 fn spot(way: Way, half: Vec3, k: f32, shared: bool, gesture: &Gesture) -> Vec3 {
-    let back = Vec3::new(0.0, (1.2 * k).max(0.75 * k + half.y), 0.15 * k + half.z);
+    // Contre les omoplates : le dos est à 9 cm de l'axe du corps.
+    let back = Vec3::new(0.0, (1.2 * k).max(0.75 * k + half.y), 0.1 * k + half.z);
     if way == Way::Back || gesture.climbs() {
         return back;
     }
@@ -493,6 +497,19 @@ impl Actor<'_> {
                     return Err("l'objet lui a été pris".to_owned());
                 }
                 let goal = spot(haul.way, half, k, shared, &gesture);
+                // Dans le dos, il suit le buste, qui se penche, s'accroupit et nage à plat ventre.
+                let on_back = haul.way == Way::Back || gesture.climbs();
+                let strapped = self.world.get::<BoneSocket>(item).is_some();
+                if on_back && strapped && haul.stage == Stage::Carry {
+                    self.weigh(hands, haul, half);
+                    return Ok(poses);
+                }
+                let torso = on_back
+                    .then(|| torso_place(self.world, self.entity))
+                    .flatten();
+                let (goal, turn) = torso.map_or((goal, haul.turn), |t| {
+                    (t.at + t.turn * (goal - t.standing), t.turn * haul.turn)
+                });
                 let next = if haul.stage == Stage::Lift {
                     let span = 0.7 + haul.mass / 40.0;
                     let t = haul.time / span;
@@ -509,12 +526,19 @@ impl Actor<'_> {
                     } else {
                         haul.from.0.lerp(goal, ease(t))
                     };
-                    (at, haul.from.1.slerp(haul.turn, ease(t * 1.5)))
+                    (at, haul.from.1.slerp(turn, ease(t * 1.5)))
                 } else {
                     // Grimper le passe dans le dos, nager le pousse devant : sans saut.
                     let gap = goal - haul.at.0;
                     let step = (2.2 * k * self.dt / gap.length().max(1e-6)).min(1.0);
-                    (haul.at.0 + gap * step, haul.turn)
+                    if let Some(torso) = torso
+                        && step >= 1.0
+                    {
+                        self.strap(haul, item, &torso, goal)?;
+                        self.weigh(hands, haul, half);
+                        return Ok(poses);
+                    }
+                    (haul.at.0 + gap * step, haul.at.1.slerp(turn, step.max(0.3)))
                 };
                 self.settle(haul, item, next)?;
             }
@@ -609,14 +633,33 @@ impl Actor<'_> {
 
     /// Place l'objet contre le corps ; rien n'est écrit s'il y est déjà.
     fn settle(&mut self, haul: &mut Haul, item: Entity, next: (Vec3, Quat)) -> Done<()> {
+        let strapped = self.world.get::<BoneSocket>(item).is_some();
         let moved = next.0.distance(haul.at.0) > 1e-3 || next.1.angle_between(haul.at.1) > 2e-3;
-        if moved {
+        if moved || strapped {
+            if strapped {
+                self.world.entity_mut(item).remove::<BoneSocket>();
+            }
             let local = self.local(haul, next, item)?;
             se_ecs::attach(self.world, item, self.entity, Some(local))
                 .map_err(|e| e.to_string())?;
             haul.at = next;
         }
         Ok(())
+    }
+
+    /// Attache l'objet au buste, `at` étant sa place contre le dos dans le repère du personnage.
+    fn strap(&mut self, haul: &Haul, item: Entity, torso: &TorsoPlace, at: Vec3) -> Done<()> {
+        let seat = torso.turn.inverse() * (at - torso.at);
+        let local = self.local(haul, (seat, haul.turn), item)?;
+        let scale = safe(self.body().scale);
+        let mut socket = BoneSocket::new("torse");
+        socket.frame = Transform3d {
+            translation: torso.at / scale,
+            rotation: euler(torso.turn),
+            ..Transform3d::IDENTITY
+        };
+        self.world.entity_mut(item).insert(socket);
+        se_ecs::attach(self.world, item, self.entity, Some(local)).map_err(|e| e.to_string())
     }
 
     /// Le second porteur va à l'autre bout.

@@ -166,6 +166,13 @@ impl ToolContext<'_> {
                     name: "CharacterController".into(),
                     value: json!(new),
                 });
+                if let Some(stride) = se_anim::stride_for(&self.engine.world, entity) {
+                    commands.push(Command::SetComponent {
+                        id,
+                        name: "Stride".into(),
+                        value: json!(stride),
+                    });
+                }
             }
             commands.push(Command::SetComponent {
                 id,

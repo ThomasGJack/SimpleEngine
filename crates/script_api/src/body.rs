@@ -220,6 +220,9 @@ fn travel(
     )?;
     if let Some(new) = new {
         set_component(world, registry, id, "CharacterController", &new)?;
+        if let Some(stride) = se_anim::stride_for(world, entity) {
+            set_component(world, registry, id, "Stride", &stride)?;
+        }
     }
     set_component(world, registry, id, "Trek", &trek)?;
     Ok(Value::Null)

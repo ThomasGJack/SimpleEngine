@@ -81,8 +81,8 @@ pub use anatomy::{BODY_MASS, BodyPart, JointRange, Segment};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
 pub use body::{
-    BONE_ALIASES, HandPlace, anatomy_report, body_report, check_bone, hand_place, hands_rest,
-    held_transforms, step_sockets,
+    BONE_ALIASES, HandPlace, TorsoPlace, anatomy_report, body_report, check_bone, hand_place,
+    hands_rest, held_transforms, step_sockets, torso_place,
 };
 pub use clip_store::{
     ClipKeys, ClipMemory, ClipUsage, DEFAULT_CLIP_BUDGET, clip_budget, clip_memory,
@@ -119,7 +119,7 @@ pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, PoseJob, Skeleton, SkinData,
     load_skeleton_glb, original_curves, sample_poses, skeleton_from_glb_bytes,
 };
-pub use stride::{Stride, StrideState};
+pub use stride::{Stride, StrideState, stride_for};
 pub use system::{
     AnimSettings, advance_local, anim_step, install_anim, predict_local, register_anim_components,
     sync_allure_clock,

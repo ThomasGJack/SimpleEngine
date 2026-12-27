@@ -946,6 +946,34 @@ pub fn hand_place(world: &World, entity: Entity, right: bool) -> Option<HandPlac
     })
 }
 
+/// Le buste d'un personnage, dans le repère du personnage (m, sans son échelle).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TorsoPlace {
+    /// Repère du buste maintenant ([`BoneSocket`] « torse »).
+    pub at: Vec3,
+    /// Son orientation : identité debout.
+    pub turn: Quat,
+    /// Place du même os quand le personnage se tient droit.
+    pub standing: Vec3,
+}
+
+/// Où en est le buste de `entity`.
+#[must_use]
+pub fn torso_place(world: &World, entity: Entity) -> Option<TorsoPlace> {
+    let pose = evaluate_entity(world, entity, 0.0, None)?;
+    let rig = Rig::new(&pose.skeleton);
+    let name = BONE_ALIASES[3];
+    let (at, axes) = rig.socket(&pose.skeleton, &pose.globals, name)?;
+    let bone = standard_bone(&pose.skeleton, name)?;
+    let facing = rotation(&pose.root).inverse();
+    let own = |p: Vec3| facing * (p - position(&pose.root));
+    Some(TorsoPlace {
+        at: own(at),
+        turn: facing * axes,
+        standing: own(position(&(pose.root * *rig.rest.get(bone)?))),
+    })
+}
+
 /// Repère de l'os `bone` de `entity`, relatif à l'entité.
 fn socket_frame(
     world: &World,

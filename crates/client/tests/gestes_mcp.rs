@@ -63,6 +63,18 @@ impl Session {
         q.iter(world).find(|(_, n)| n.0 == name).unwrap().0.0
     }
 
+    /// Distance du buste au centre de l'objet porté.
+    fn behind(&mut self, who: u64, item: u64) -> f32 {
+        let world = &mut self.engine.world;
+        let [who, item] =
+            [who, item].map(|id| se_ecs::find_entity(world, se_command::EntityId(id)).unwrap());
+        let torso = se_anim::torso_place(world, who).unwrap();
+        let place = |e| *world.get::<se_ecs::Transform3d>(e).unwrap();
+        let body = place(who);
+        let bust = body.position() + (body.quat() * torso.at).as_dvec3();
+        (place(item).position() - bust).length() as f32
+    }
+
     /// Avance d'un tick et filme, si on le demande.
     fn tick(&mut self, who: u64) -> Value {
         self.ok("step", json!({ "n": 1 }));
@@ -174,11 +186,17 @@ fn across_the_river_with_the_crate_then_up_the_roof() {
         "gesture_travel",
         json!({"id": who, "to": [[7.5, 0.0, 0.0], [10.5, 2.0, 0.0]]}),
     );
+    let body = se_ecs::find_entity(&mut s.engine.world, se_command::EntityId(who)).unwrap();
+    let strides = s.engine.world.get::<se_anim::Stride>(body).is_some();
+    assert!(strides, "il glisse au lieu de marcher");
     let mut does: Vec<String> = Vec::new();
     let mut state = Value::Null;
+    let mut gap = (f32::MAX, 0.0_f32);
     for _ in 0..1200 {
         state = s.tick(who);
         let now = state["does"].as_str().unwrap().to_owned();
+        let far = s.behind(who, load);
+        gap = (gap.0.min(far), gap.1.max(far));
         if does.last() != Some(&now) {
             does.push(now);
         }
@@ -200,6 +218,9 @@ fn across_the_river_with_the_crate_then_up_the_roof() {
         hands["carries"]["item"], load,
         "la caisse a suivi : {hands}"
     );
+
+    // La caisse suit le buste : contre les omoplates, à plat ventre comme debout.
+    assert!(gap.1 - gap.0 < 0.02, "caisse décollée du dos : {gap:?}");
 
     // Tout s'annule, et une erreur dit quoi faire.
     let wrong = s.call("gesture_state", json!({ "id": load })).unwrap_err();
