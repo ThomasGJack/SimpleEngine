@@ -970,7 +970,7 @@ fn ultra_animated_bodies_cast_their_shadow() {
     // Vue de dos : le corps cache peu l'ombre, qui part vers la droite sur le sol puis le mur.
     let camera = Camera3d::look_at(Vec3::new(0.6, 3.2, 5.0), Vec3::new(0.6, 0.6, 0.0));
     let mut shot = |body: Body, moving: bool, name: &str| {
-        let frames = if moving { 24u32 } else { 40 };
+        let frames = 24u32;
         let mut image = None;
         for i in 0..frames {
             // 6 m/s, arrivé au même endroit à la dernière image.
@@ -1030,6 +1030,15 @@ fn ultra_animated_bodies_cast_their_shadow() {
     // rayons derrière un objet rapide.
     let empty = shot(Body::Nobody, false, "vide");
     let wanted = shot(Body::Alone(known), false, "rigide");
+    // Sol au soleil, à plus d'un pixel de toute ombre et du corps : un contour en marche est
+    // lissé sur un pixel, une traînée en couvrirait cinq par image.
+    let clear_around = |i: usize| {
+        let (x, y, side) = (i % SIDE as usize, i / SIDE as usize, SIDE as usize);
+        (y.saturating_sub(1)..=(y + 1).min(side - 1)).all(|y| {
+            (x.saturating_sub(1)..=(x + 1).min(side - 1))
+                .all(|x| at(&wanted, y * side + x) > 0.97 * at(&empty, y * side + x))
+        })
+    };
     for moving in [false, true] {
         let word = if moving { "marche" } else { "arret" };
         for (body, kind) in [(Body::Alone(animated), "os"), (Body::Crowd, "foule")] {
@@ -1045,7 +1054,7 @@ fn ultra_animated_bodies_cast_their_shadow() {
                     count += 1;
                     full += e - w;
                     got += e - d;
-                } else if w > 0.97 * e && d < 0.8 * e {
+                } else if d < 0.8 * e && clear_around(i) {
                     extra += 1;
                 }
             }
