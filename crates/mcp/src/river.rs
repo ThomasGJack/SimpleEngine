@@ -53,7 +53,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
-            hints: ToolHints::OVERWRITE,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "river_flood",
@@ -81,7 +81,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
-            hints: ToolHints::OVERWRITE,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "river_check",

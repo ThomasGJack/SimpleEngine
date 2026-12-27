@@ -43,7 +43,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["description"],
             ),
             permission: Permission::Scenes,
-            hints: ToolHints::OVERWRITE,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "rock_check",
