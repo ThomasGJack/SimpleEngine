@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 7 | 0 | 8 |
+| D. Nature, gestes et machines | 8 | 0 | 7 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1177,9 +1177,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AW — Nature vérifiée
 
-### [ ] Phase 196 — Mer, houle et rouleaux
+### [x] Phase 196 — Mer, houle et rouleaux
 - **Vague :** feuille de route 3 (après les phases 184 et 185)
-- **État (2026-12-27) :** codée et testée en conteneur (spectres, vitesse des vagues, déferlement et trois relevés d'une vraie bouée dans les tolérances). Sur le PC fixe, en qualité haute et en 1080p, la plage coûte 0,81 ms (but 2) et cent bateaux 0,137 ms par tick (but 0,2). Reste au-dessus de son but, à la même mesure : le large, 1,03 ms (but 1). Il a été allégé depuis et doit être remesuré avant de cocher.
+- **État (2026-12-27) :** faite. Spectres, vitesse des vagues, déferlement et trois relevés d'une vraie bouée dans les tolérances. Sur le PC fixe (RTX 5070 Ti), en qualité haute et en 1080p, la mer jusqu'à l'horizon coûte 0,93 ms par image (limite 1), la plage 0,65 ms (limite 2) et cent bateaux 0,137 ms par tick (limite 0,2). Limites : le premier plan du large garde un léger grain, l'eau peu profonde est un peu laiteuse, et les coûts en moyenne et en ultra ne sont pas mesurés.
 - **Pourquoi :** la mer du moteur est la somme de quatre trains de vagues aux longueurs fixes, et leur hauteur se règle à la main. Une vraie mer mélange des centaines de vagues, dont la taille dépend du vent, et se brise sur la plage.
 - **Référence :** [spectres de Pierson-Moskowitz et JONSWAP](https://wikiwaves.org/Ocean-Wave_Spectra) ; [indice de déferlement](https://marinespecies.org/traits/wiki/Breaker_index) de Battjes (1974) ; [nombre d'Iribarren](https://en.wikipedia.org/wiki/Iribarren_number) pour la forme du rouleau ; [bouées NDBC](https://www.ndbc.noaa.gov/faq/wave.shtml), qui publient leurs spectres mesurés.
 - **Déjà là, à réutiliser :** `Waves`, la même houle pour l'image et les coques (phase 161) ; sillages de Kelvin (168) ; vent réel (158) ; couleur de l'eau selon l'épaisseur (153) ; nappe d'eau peu profonde qui se brise sur le rivage (161).
