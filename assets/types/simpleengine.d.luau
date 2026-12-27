@@ -150,6 +150,18 @@ declare clothes: {
     catalog: () -> {garments: {{garment: string, label: string, covers: string, layer: number, fabric: string}}, fabrics: {{fabric: string, label: string, usage: string, density_kg_m2: number, stretch_n_m: {number}, shear_n_m: number, bend_n_m: number, thickness_mm: number, friction: number}}},
 }
 
+-- Ce que dit et ressent un visage
+declare face: {
+    -- Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+    say: (id: EntityId, text: string, emotion: string?, lang: string?) -> number,
+    -- Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+    feel: (id: EntityId, emotions: string, seconds: number?) -> (),
+    -- Laisse retomber toutes les émotions d'un personnage.
+    calm: (id: EntityId) -> (),
+    -- Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+    set: (id: EntityId, muscles: {[string]: number}) -> (),
+}
+
 -- Prendre, donner, lancer, pousser
 declare hands: {
     -- Le personnage prend un objet à portée de bras ; la prise est choisie d'après sa forme, son poids et son nom. Les ordres d'un même personnage s'enchaînent.
@@ -1184,8 +1196,8 @@ declare npc: {
     memories: (args: {npc: EntityId, query: string?, limit: number?}) -> {persona: string, memories: {{text: string, importance: number, tick: number}}},
     -- Parle à un PNJ : il s'en souvient et renvoie le prompt (personnalité, activité, souvenirs) pour que l'IA rédige la réponse, à donner ensuite à npc_say. Arguments : npc = PNJ ; text = ce qu'on lui dit ; speaker = qui parle.
     talk: (args: {npc: EntityId, text: string, speaker: string?}) -> {npc: EntityId, prompt: string, memories_used: number},
-    -- Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique.
-    say: (args: {npc: EntityId, text: string}) -> {npc: EntityId, said: string},
+    -- Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
+    say: (args: {npc: EntityId, text: string, emotion: string?}) -> {npc: EntityId, said: string, seconds: number},
 }
 
 -- Directeur d'ambiance

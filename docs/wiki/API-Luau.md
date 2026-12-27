@@ -13,6 +13,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [clothes](#clothes) : Vêtements taillés sur un personnage (4)
+- [face](#face) : Ce que dit et ressent un visage (4)
 - [hands](#hands) : Prendre, donner, lancer, pousser (12)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (10)
@@ -885,6 +886,50 @@ Vêtements que l'on sait tailler et étoffes, avec leurs grandeurs réelles.
 for _, etoffe in clothes.catalog().fabrics do
     log.info(etoffe.fabric, etoffe.density_kg_m2, "kg/m2")
 end
+```
+
+## face
+
+Ce que dit et ressent un visage.
+
+### face.say
+
+`face.say(id: EntityId, text: string, emotion: string?, lang: string?): number`
+
+Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+
+```lua
+local seconds = face.say(self, "Je n'aurais jamais dû partir.", "avec colère puis regrette")
+```
+
+### face.feel
+
+`face.feel(id: EntityId, emotions: string, seconds: number?)`
+
+Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+
+```lua
+face.feel(self, "surprise puis joie", 5)
+```
+
+### face.calm
+
+`face.calm(id: EntityId)`
+
+Laisse retomber toutes les émotions d'un personnage.
+
+```lua
+face.calm(self)
+```
+
+### face.set
+
+`face.set(id: EntityId, muscles: {[string]: number})`
+
+Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+
+```lua
+face.set(self, { sourire_g = 0.6 })
 ```
 
 ## hands
@@ -5781,9 +5826,9 @@ log.info(demande.prompt)
 
 ### npc.say
 
-`npc.say(args: {npc: EntityId, text: string}): {npc: EntityId, said: string}`
+`npc.say(args: {npc: EntityId, text: string, emotion: string?}): {npc: EntityId, said: string, seconds: number}`
 
-Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique.
+Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
 
 ```lua
 npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })

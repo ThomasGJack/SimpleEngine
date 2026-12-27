@@ -131,6 +131,7 @@ impl Fixture {
         se_liquid::install_liquids(&mut engine);
         se_wind::install_wind(&mut engine);
         se_anim::register_anim_components(&mut engine.registry).unwrap();
+        se_character::install_character(&mut engine).unwrap();
         se_nav::install_nav(&mut engine).unwrap();
         se_script_api::install(&mut engine).unwrap();
         let mut player = se_script_api::creator::PlayerData::default();
@@ -203,7 +204,7 @@ impl Fixture {
                 "RigidBody3d": {}, "Collider3d": { "shape": { "capsule": { "radius": 0.4, "half_height": 0.5 } } },
                 "Zone": { "radius": 3.0 }, "Data": { "vie": 100 },
                 "PrefabLink": { "path": "prefabs/heros.seprefab", "part": "héros" },
-                "Senses": {}, "Character": {},
+                "Senses": {}, "Character": { "parts": {} },
                 "Perception": {
                     "mood": "searching", "search": [1, 0, 2],
                     "percepts": [{ "entity": 3, "position": [1, 0, 0], "notice": 1, "seen": true }],

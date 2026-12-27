@@ -618,7 +618,7 @@ log.info(demande.prompt)"#,
     ),
     (
         "npc_say",
-        "{npc: EntityId, said: string}",
+        "{npc: EntityId, said: string, seconds: number}",
         r#"npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
 npc.say({ npc = self, text = "Il sort du four !" })"#,
     ),
