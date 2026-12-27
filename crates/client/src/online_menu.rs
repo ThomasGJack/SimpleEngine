@@ -17,7 +17,9 @@
 //! la fenêtre de la partie. Quand elle se ferme, plante ou est tuée, le système ferme le tube,
 //! sous Windows comme sous Linux : le serveur enregistre et s'arrête seul.
 
-use std::io::{Read, Seek, SeekFrom, Write};
+#[cfg(any(unix, windows))]
+use std::io::Write;
+use std::io::{Read, Seek, SeekFrom};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -654,6 +656,12 @@ impl OnlineMenu {
             );
             return;
         };
+        // Un jeu publié n'a pas de réseau dans sa page (phase 214).
+        if cfg!(target_arch = "wasm32") {
+            let line = "Dans une page, ce jeu se joue seul. La partie en ligne est dans la version à télécharger.";
+            status(world, line);
+            return;
+        }
         let request = Request {
             ask,
             code: text(world, CODE_KEY),

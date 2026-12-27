@@ -109,6 +109,25 @@ end
 
 De loin, un personnage est remplacé par une version plus légère, puis par une image. Les distances se règlent dans `assets/crowd.toml` ou avec `crowd_settings_set`. Marque les compagnons du joueur avec `crowd_set_friends` pour qu'ils restent toujours détaillés.
 
+## Une foule serrée, une évacuation
+
+« Remplis le stade puis déclenche l'alarme » suffit à l'IA : `crowd_evacuate` construit le lieu s'il n'existe pas, le remplit, sonne l'alarme et rend le temps de sortie, le plan des densités et une courte vidéo. Il n'y a aucune force à régler. Dans l'éditeur, le lieu et les gens restent posés et reviennent à leur place après l'essai ; appuie sur Lecture puis demande `crowd_alarm` pour voir la sortie en direct.
+
+En Luau, le module `crowd` fait la même chose pas à pas :
+
+```lua
+local salle = crowd.venue({ kind = "room", width = 20, depth = 20, exits = 3 })
+crowd.fill({ count = 300, guides = 2 })
+crowd.exit({ exit = salle.exits[1], state = "blocked" }) -- on le découvre en arrivant devant
+crowd.alarm({ hurry = 0.3 })                             -- 0 calme, 1 panique
+```
+
+Ici les gens ont des épaules. Ils ralentissent quand la place manque, se touchent, transmettent une poussée, tombent parfois, se relèvent et s'entraident. Chacun connaît une sortie, le plus souvent la plus proche. Devant une porte bloquée, il fait demi-tour et prévient ses voisins. La fumée d'un feu (`SmokeFire`) cache les panneaux et ralentit la marche. Un guide montre la bonne sortie.
+
+`crowd_plan` dessine la salle vue de dessus : jaune, c'est serré ; orange, dangereux (5 personnes par mètre carré ou plus) ; rouge, la pression blesse. `crowd.evacuation()` et `crowd.map()` donnent les mêmes chiffres à un script. Pour comparer deux plans de salle, change une sortie et recommence avec `refill`.
+
+> C'est un outil de jeu. Ses temps servent à régler un niveau, jamais à juger la sécurité d'un vrai bâtiment.
+
 ## Dialoguer
 
 **Dialogues écrits.** Tu écris les phrases et les choix, avec leurs conditions et leurs effets. C'est le bon choix pour une histoire : voir [Systèmes de jeu](Systemes-de-jeu).

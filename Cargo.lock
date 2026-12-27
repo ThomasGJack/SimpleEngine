@@ -1031,6 +1031,7 @@ dependencies = [
  "bytemuck",
  "glam 0.34.3",
  "image 0.25.9",
+ "js-sys",
  "mlua",
  "rayon",
  "se_access",
@@ -1051,6 +1052,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_creator",
+ "se_creature",
  "se_debug",
  "se_destruction",
  "se_detail",
@@ -1081,6 +1083,7 @@ dependencies = [
  "se_pixel",
  "se_platform",
  "se_populate",
+ "se_publish",
  "se_race",
  "se_render",
  "se_render2d",
@@ -1108,6 +1111,7 @@ dependencies = [
  "serde_json",
  "taffy",
  "toml",
+ "wasm-bindgen-futures",
  "wgpu",
  "winit",
 ]
@@ -1813,6 +1817,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_creator",
+ "se_creature",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -1840,6 +1845,7 @@ dependencies = [
  "se_pixel",
  "se_populate",
  "se_proc",
+ "se_publish",
  "se_race",
  "se_render",
  "se_render2d",
@@ -6081,6 +6087,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_creature"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "image 0.25.9",
+ "rapier3d-f64",
+ "se_brain",
+ "se_core",
+ "se_ecs",
+ "se_gen",
+ "se_physics",
+ "se_script",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "web-time",
+]
+
+[[package]]
 name = "se_debug"
 version = "0.2.3"
 dependencies = [
@@ -6231,6 +6256,7 @@ dependencies = [
  "se_living",
  "se_machine",
  "se_matter",
+ "se_nav",
  "se_photo",
  "se_physics",
  "se_rope",
@@ -6273,6 +6299,7 @@ name = "se_gameplay"
 version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
+ "se_anim",
  "se_brain",
  "se_character",
  "se_command",
@@ -6284,6 +6311,7 @@ dependencies = [
  "se_seasons",
  "se_senses",
  "se_sky",
+ "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6553,6 +6581,7 @@ dependencies = [
  "se_compat",
  "se_core",
  "se_creator",
+ "se_creature",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -6581,6 +6610,7 @@ dependencies = [
  "se_platform",
  "se_populate",
  "se_proc",
+ "se_publish",
  "se_race",
  "se_render",
  "se_resources",
@@ -6842,6 +6872,31 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_publish"
+version = "0.2.3"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "qrcodegen",
+ "se_access",
+ "se_assetpipe",
+ "se_build",
+ "se_core",
+ "se_creator",
+ "se_input",
+ "se_starter",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "ureq",
+ "zip",
 ]
 
 [[package]]
@@ -7562,6 +7617,7 @@ dependencies = [
  "se_command",
  "se_compat",
  "se_core",
+ "se_creature",
  "se_debug",
  "se_deploy",
  "se_destruction",

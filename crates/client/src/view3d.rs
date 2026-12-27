@@ -48,6 +48,7 @@ pub struct SceneModels {
     pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Cordes, câbles et chaînes de l'image précédente (phase 205).
     ropes: crate::rope_view::RopeViews,
+    flocks: crate::flock_view::FlockViews,
     /// Regards et paroles en cours (phase 200).
     faces: crate::face_view::Faces,
     /// Phase 209 : pièces de machine de l'image précédente.
@@ -645,6 +646,7 @@ impl SceneModels {
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ropes: crate::rope_view::RopeViews::default(),
+            flocks: crate::flock_view::FlockViews::default(),
             faces: crate::face_view::Faces::default(),
             machines: crate::machine_view::MachineViews::default(),
             watched_from: None,
@@ -2337,6 +2339,10 @@ where
             (r.0, place)
         })
         .collect();
+    // Phase 199 : les bêtes posent leurs pas d'après la place qu'elles ont à cette image.
+    let watcher =
+        (models.watched_from.map(|p| p.as_dvec3() + origin)).or_else(|| scene_eye(world, alpha));
+    se_anim::beast::step_beasts(world, &posed, watcher, scene.instant);
     let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
     for (_, row) in order {
         let (entity, id, transform, tint, extra) = rows[row as usize];
@@ -2701,6 +2707,23 @@ where
         models
             .ropes
             .draw(world, view, scene.instant, pieces, &mut scene.instances);
+        scene
+            .entities
+            .resize(scene.instances.len(), Entity::PLACEHOLDER);
+    }
+    if crate::flock_view::any(world) {
+        // Sorties le temps du dessin : charger une pose emprunte aussi les modèles.
+        let mut flocks = std::mem::take(&mut models.flocks);
+        let mut piece = |name: &str| models.get_or_load(name, load);
+        let drawn = flocks.draw(
+            world,
+            (eye, scene.origin),
+            scene.instant,
+            &mut piece,
+            &mut scene.instances,
+        );
+        models.flocks = flocks;
+        drawn?;
         scene
             .entities
             .resize(scene.instances.len(), Entity::PLACEHOLDER);

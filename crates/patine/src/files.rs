@@ -415,6 +415,13 @@ pub fn request(document: &Document, values: &BTreeMap<String, f32>, assets: &Pat
             .spawn(work)
             .is_ok();
     }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(job) = queue.jobs.pop() {
+        // Une page n'a pas d'autre fil : la matière est cuite tout de suite.
+        drop(queue);
+        finish(&job);
+        return;
+    }
     QUEUE.1.notify_one();
 }
 
@@ -438,13 +445,17 @@ fn work() {
             continue;
         };
         drop(queue);
-        let result = bake(&job.document, &job.values, &job.assets);
-        let mut queue = lock(&QUEUE.0);
-        queue.asked.remove(&job.hash);
-        if let Err(e) = result {
-            queue.failed.insert(job.hash, e.to_string());
-        }
-        drop(queue);
-        DONE.fetch_add(1, Ordering::Release);
+        finish(&job);
     }
+}
+
+fn finish(job: &Job) {
+    let result = bake(&job.document, &job.values, &job.assets);
+    let mut queue = lock(&QUEUE.0);
+    queue.asked.remove(&job.hash);
+    if let Err(e) = result {
+        queue.failed.insert(job.hash.clone(), e.to_string());
+    }
+    drop(queue);
+    DONE.fetch_add(1, Ordering::Release);
 }

@@ -40,7 +40,7 @@ impl RelayAddress {
     ///
     /// # Errors
     /// Adresse mal écrite.
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(feature = "native")]
     pub fn choose(project: Option<&str>) -> Result<Option<Self>, InviteError> {
         let set = std::env::var(RELAY_ENV).ok();
         set.as_deref()

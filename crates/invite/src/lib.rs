@@ -37,8 +37,22 @@ pub mod server;
 #[cfg(feature = "native")]
 pub mod service;
 mod tunnel;
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod websocket;
+/// Une page n'ouvre pas de connexion elle-même (phase 214).
+#[cfg(all(feature = "native", target_arch = "wasm32"))]
+mod websocket {
+    use std::sync::mpsc::Receiver;
+
+    pub(crate) fn run(
+        _url: &str,
+        _outgoing: &Receiver<Vec<u8>>,
+        _up: impl FnOnce(),
+        _read: impl Fn(Vec<u8>),
+    ) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
 pub mod wire;
 
 pub use address::RelayAddress;

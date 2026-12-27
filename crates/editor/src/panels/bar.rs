@@ -681,6 +681,18 @@ impl EditorUi {
         let menu = ui.menu_button(label, |ui| {
             ui.set_min_width(230.0);
             if ui
+                .button("Publier…")
+                .on_hover_text(
+                    "Un lien qui ouvre le jeu dans un navigateur, sans rien installer. Le jeu est \
+                     vérifié d'abord ; rien ne part sans ton accord",
+                )
+                .clicked()
+            {
+                self.code.save_if_dirty(state);
+                self.publish.open(state);
+                ui.close();
+            }
+            if ui
                 .button("Tester mon jeu")
                 .on_hover_text("L'IA joue seule à ton jeu et liste ce qui ne va pas")
                 .clicked()

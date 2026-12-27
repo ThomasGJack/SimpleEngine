@@ -36,6 +36,7 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod flocking;
 mod floors;
 mod frozen;
 mod furniture;
@@ -107,6 +108,7 @@ pub use effects::{
     MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use flocking::FLOCK_POSES;
 pub use furniture::FURNITURE;
 pub use hair_model::{HAIR_BONES, HairModel, skull};
 pub use hlod::{HLOD_CELL, hlod_cell};

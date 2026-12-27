@@ -21,6 +21,7 @@ se_grains.workspace = true
 se_liquid.workspace = true
 se_living.workspace = true
 se_matter.workspace = true
+se_nav.workspace = true
 se_photo.workspace = true
 se_physics.workspace = true
 se_sea.workspace = true

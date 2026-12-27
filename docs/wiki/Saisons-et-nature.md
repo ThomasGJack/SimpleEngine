@@ -74,7 +74,41 @@ local cerfs = animals.add({ species = "deer", count = 12 })
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/cerfs.jpg" alt="Une harde de cerfs dans une prairie" width="760"></p>
 
-`animals_state` compte les bêtes et dit comment elles vont. `animals_hunt` en retire et donne la viande.
+`animals_state` compte les bêtes et dit comment elles vont et ce qu'elles font : `grazes` (broutent), `listens` (écoutent), `flees` (s'enfuient), `hunts` (chassent). `animals_hunt` en retire et donne la viande.
+
+### D'une phrase
+
+« Mets un troupeau de cerfs à l'orée du bois » : `animals_scene` place les animaux et plante un bois derrière eux s'il n'y en a pas à moins de 300 m. Tu n'as rien d'autre à régler.
+
+```lua
+animals.scene({ phrase = "un troupeau de cerfs craintifs à l'orée du bois" })
+animals.scene({ phrase = "une nuée de 2000 étourneaux", hunted = true })
+```
+
+La phrase peut donner :
+
+- **l'espèce et le nombre** : « une meute de six loups chasse vingt moutons » ;
+- **l'humeur** : craintifs, ils partent de deux fois plus loin ; apprivoisés, ils te laissent presque les toucher ;
+- **le lieu** : à l'orée du bois, au bord de l'eau ;
+- **un animal inventé** : « des gloutons rouges de 2 m et 300 kg à six pattes ». La taille, la masse, le nombre de pattes et la couleur changent son corps, et ses allures suivent.
+
+### Ce qui les fait fuir
+
+Un joueur qui marche doucement s'approche plus qu'un joueur qui court. Le vent porte ton odeur : arrive face au vent. Un coup de feu, un feu ou des loups font partir tout le groupe du même côté. Un bruit plus faible leur fait seulement lever la tête.
+
+### Nuées, oies et bancs
+
+Étourneaux, mouettes, oies en V et sardines sont des nuées (`Flock`), jusqu'à 20 000 individus. Avec `hunted`, un faucon ou un thon les traverse toutes les quarante secondes : elles s'écartent puis se referment. Un banc de poissons se place dans l'eau la plus proche.
+
+### Vérifier
+
+`animals_check` mesure tes animaux et compare aux valeurs publiées : à quelle vitesse ils passent au trot et au galop, de combien glisse un pied posé, combien de voisins suit chaque oiseau.
+
+### Limites
+
+- Les oies au sol n'ont pas encore de pas calculés : elles glissent quand elles se déplacent.
+- En ligne, tout le monde voit les mêmes troupeaux au même endroit. Une nuée suit le même chemin chez tous, mais la place de chaque oiseau peut différer.
+- Au-delà de 60 bêtes, un groupe n'en montre que 60 ; les autres comptent dans sa vie.
 
 ## La neige et la glace
 
