@@ -1,0 +1,620 @@
+//! Échappement en vraies pièces : collecteur, catalyseur, résonateur, silencieux, sortie.
+//!
+//! L'onde de chaque bouffée avance et recule dans une suite de tuyaux. À chaque changement de
+//! section, une part repart en arrière, selon le rapport des impédances ; au bout ouvert, le grave
+//! revient à l'envers et l'aigu sort. Les résonances d'un tuyau et l'atténuation d'une chambre
+//! (Munjal, *Acoustics of Ducts and Mufflers*) ne sont donc écrites nulle part : elles en
+//! découlent, et [`transmission_loss`] et [`pipe_resonances`] les mesurent.
+
+use std::f32::consts::PI;
+
+use serde::{Deserialize, Serialize};
+
+use super::design::EngineSound;
+
+/// Tuyaux d'une ligne au plus : collecteur, trois pièces et les tubes entre elles.
+const MOST: usize = 8;
+/// Longueur du pain d'un catalyseur et d'un résonateur (m).
+const CATALYST_LENGTH: f32 = 0.13;
+const RESONATOR_LENGTH: f32 = 0.3;
+/// Température des gaz (K) du collecteur à la sortie, moteur chaud et chargé.
+const TEMPERATURES: [f32; 5] = [950.0, 900.0, 720.0, 600.0, 520.0];
+/// Part de l'onde que renvoient les soupapes, presque toujours fermées.
+const VALVES: f32 = 0.88;
+/// Perte dans un tuyau d'acier (par mètre) : frottement, chaleur et gaz en mouvement.
+const LOSS: f32 = 0.045;
+/// Part de l'onde grave que renvoie un bout ouvert, sans courant.
+const OPEN_END: f32 = 0.97;
+/// Perte à chaque raccord, par Mach des gaz.
+const FLOW_LOSS: f32 = 1.5;
+/// Tuyau le plus court (m).
+const SHORTEST: f32 = 0.04;
+
+/// Ligne d'échappement, pièce par pièce. Un volume à 0 retire la pièce.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Exhaust {
+    /// Longueur des tubes du collecteur, de la soupape à leur réunion (m).
+    pub header_length: f32,
+    /// Diamètre d'un tube du collecteur (mm).
+    pub header_mm: f32,
+    /// Volume du catalyseur (L).
+    pub catalyst_l: f32,
+    /// Longueur de la ligne, du collecteur à la sortie, silencieux compris (m).
+    pub pipe_length: f32,
+    /// Diamètre de la ligne (mm).
+    pub pipe_mm: f32,
+    /// Volume du silencieux central (L).
+    pub resonator_l: f32,
+    /// Volume du silencieux arrière (L).
+    pub muffler_l: f32,
+    /// Longueur du silencieux arrière (m).
+    pub muffler_length: f32,
+    /// Laine dans les silencieux (0 : chambres vides, 1 : remplis) : elle avale l'aigu.
+    pub packing: f32,
+    /// Sorties : 1, ou 2. Sur un moteur à deux rangées, 2 donne une ligne à chacune.
+    pub outlets: u32,
+    /// Diamètre d'une sortie (mm).
+    pub outlet_mm: f32,
+}
+
+impl Default for Exhaust {
+    fn default() -> Self {
+        Self::suited(&EngineSound::default())
+    }
+}
+
+fn disc(mm: f32) -> f32 {
+    PI * 0.25e-6 * mm * mm
+}
+
+fn across(area: f32) -> f32 {
+    (area * 4.0e6 / PI).sqrt()
+}
+
+impl Exhaust {
+    /// Échappement d'usine d'un moteur, d'après sa cylindrée et ses anciens réglages
+    /// (`exhaust_length`, `muffler`).
+    #[must_use]
+    pub fn suited(engine: &EngineSound) -> Self {
+        let litres = engine.displacement.max(0.05);
+        let each = litres / engine.cylinders.max(1) as f32;
+        let quiet = engine.muffler;
+        let outlets = if engine.rows() == 2 && (engine.cylinders >= 8 || quiet < 0.4) {
+            2
+        } else {
+            1
+        };
+        // Une dizaine de centimètres carrés par litre : les gaz y passent à la même vitesse
+        // dans une moto et dans un camion.
+        let pipe_mm = across(9.8e-4 * litres / outlets as f32).round();
+        let lines = if outlets == 2 { 2.0 } else { 1.0 };
+        let volume = |per_litre: f32| (per_litre * litres / lines * 10.0).round() / 10.0;
+        let header_length = 0.16 * engine.exhaust_length.clamp(1.5, 5.0);
+        Self {
+            header_length,
+            header_mm: across(22.7e-4 * each).round(),
+            catalyst_l: if quiet >= 0.2 { volume(0.8) } else { 0.0 },
+            pipe_length: (engine.exhaust_length - header_length).max(0.3),
+            pipe_mm,
+            resonator_l: volume(4.0 * (quiet - 0.5).max(0.0)),
+            muffler_l: volume(5.5 * quiet.powf(1.5)),
+            muffler_length: (0.36 + 0.03 * litres).min(0.9),
+            packing: 0.15 + 0.3 * quiet,
+            outlets,
+            outlet_mm: pipe_mm,
+        }
+        .safe()
+    }
+
+    /// Mêmes pièces, dimensions ramenées dans leurs limites.
+    #[must_use]
+    pub fn safe(&self) -> Self {
+        let within = |v: f32, low: f32, high: f32| {
+            if v.is_finite() {
+                v.clamp(low, high)
+            } else {
+                low
+            }
+        };
+        Self {
+            header_length: within(self.header_length, 0.08, 2.0),
+            header_mm: within(self.header_mm, 12.0, 150.0),
+            catalyst_l: within(self.catalyst_l, 0.0, 60.0),
+            pipe_length: within(self.pipe_length, 0.1, 10.0),
+            pipe_mm: within(self.pipe_mm, 12.0, 250.0),
+            resonator_l: within(self.resonator_l, 0.0, 150.0),
+            muffler_l: within(self.muffler_l, 0.0, 300.0),
+            muffler_length: within(self.muffler_length, 0.1, 2.0),
+            packing: within(self.packing, 0.0, 1.0),
+            outlets: self.outlets.clamp(1, 2),
+            outlet_mm: within(self.outlet_mm, 12.0, 250.0),
+        }
+    }
+
+    /// Ce que les pièces retiennent du bruit d'un moteur de `litres` (0 : tuyau libre, vers 1 :
+    /// très étouffé).
+    #[must_use]
+    pub fn quiet(&self, litres: f32) -> f32 {
+        let lines = self.outlets as f32;
+        let volume = (self.muffler_l + self.resonator_l + 0.5 * self.catalyst_l) * lines;
+        let per_litre = volume / litres.max(0.05);
+        1.0 - 1.0 / (1.0 + per_litre * (0.6 + 0.8 * self.packing) / 5.0)
+    }
+
+    /// Part de la puissance que laisse passer la ligne : des tuyaux étroits et des pièces pleines
+    /// retiennent les gaz.
+    #[must_use]
+    pub fn flow(&self, litres: f32, redline_rpm: f32) -> f32 {
+        let lines = self.outlets as f32;
+        // Vitesse moyenne des gaz chauds au régime maximal (m/s).
+        let volume = litres * 1e-3 * redline_rpm / 120.0 * 2.6;
+        let speed = volume / (disc(self.pipe_mm.min(self.outlet_mm)) * lines);
+        let parts = 1.0
+            + 0.9 * f32::from(self.catalyst_l > 0.0)
+            + 0.7 * f32::from(self.resonator_l > 0.0)
+            + 1.4 * f32::from(self.muffler_l > 0.0) * (1.2 - 0.7 * self.packing);
+        1.0 - (0.014 * parts * (speed / 140.0).powi(2)).min(0.45)
+    }
+
+    /// Suite de tuyaux de la ligne d'une rangée, `uneven` fois plus longue que l'autre.
+    #[must_use]
+    pub fn sections(&self, uneven: f32) -> Vec<Section> {
+        let e = self.safe();
+        let pipe = disc(e.pipe_mm);
+        let [hot, near, middle, far, end] = TEMPERATURES;
+        let mut cans = [
+            (e.catalyst_l, CATALYST_LENGTH, near, 0.35, 0.8),
+            (e.resonator_l, RESONATOR_LENGTH, middle, e.packing, 1.0),
+            (e.muffler_l, e.muffler_length, far, e.packing, 1.0),
+        ];
+        let whole = e.pipe_length * uneven;
+        let used: f32 = cans.iter().filter(|c| c.0 > 0.0).map(|c| c.1).sum();
+        // Ligne courte : les pièces raccourcissent et grossissent, à volume égal.
+        let shrink = (0.7 * whole / used.max(1e-3)).min(1.0);
+        for c in &mut cans {
+            c.1 *= shrink;
+        }
+        let rest = whole - used * shrink;
+        let mut out = vec![Section {
+            length: e.header_length * uneven,
+            area: disc(e.header_mm),
+            kelvin: hot,
+            packing: 0.0,
+            pass: 1.0,
+        }];
+        let mut tube = |length: f32, area: f32, kelvin: f32| {
+            match out.last_mut() {
+                // Pièce absente : le même tuyau continue.
+                Some(last) if last.area == area && last.packing == 0.0 => last.length += length,
+                _ => out.push(Section {
+                    length,
+                    area,
+                    kelvin,
+                    packing: 0.0,
+                    pass: 1.0,
+                }),
+            }
+        };
+        let parts = [(0.12, near), (0.34, middle), (0.28, far)];
+        let mut made = Vec::new();
+        for ((litres, length, kelvin, packing, pass), (share, warm)) in cans.into_iter().zip(parts)
+        {
+            tube(share * rest, pipe, warm);
+            // Une pièce plus étroite que son tuyau n'est que du tuyau.
+            let area = litres * 1e-3 / length.max(SHORTEST);
+            if litres > 0.0 && area > 1.05 * pipe {
+                made.push(Section {
+                    length: length.max(SHORTEST),
+                    area,
+                    kelvin,
+                    packing,
+                    pass,
+                });
+                // Empêche le tube suivant de se fondre dans le précédent.
+                tube(0.0, -1.0, 0.0);
+            }
+        }
+        tube(0.26 * rest, disc(e.outlet_mm), end);
+        let mut cans = made.into_iter();
+        out.into_iter()
+            .filter_map(|s| if s.area < 0.0 { cans.next() } else { Some(s) })
+            .map(|s| Section {
+                length: s.length.max(SHORTEST),
+                ..s
+            })
+            .collect()
+    }
+}
+
+/// Un tuyau.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Section {
+    /// Longueur (m).
+    pub length: f32,
+    /// Section de passage (m²).
+    pub area: f32,
+    /// Température des gaz (K).
+    pub kelvin: f32,
+    /// Laine (0 à 1).
+    pub packing: f32,
+    /// Part de l'onde qui le traverse (canaux d'un catalyseur).
+    pub pass: f32,
+}
+
+impl Section {
+    /// Vitesse du son dans ses gaz (m/s).
+    #[must_use]
+    pub fn sound_speed(&self) -> f32 {
+        20.05 * self.kelvin.sqrt()
+    }
+
+    /// Admittance, à un facteur près : S / (ρ c), et ρ c varie comme 1 / √T.
+    fn admittance(&self) -> f32 {
+        self.area * self.kelvin.sqrt()
+    }
+}
+
+/// Ondes d'un tuyau, dans les deux sens.
+#[derive(Clone)]
+struct Tube {
+    line: Vec<[f32; 2]>,
+    /// Durée du trajet (échantillons), gaz chauds, et celle d'à présent.
+    delay: f32,
+    whole: usize,
+    part: f32,
+    gain: f32,
+    /// Perte sans courant de gaz.
+    still: f32,
+    /// Filtre des parois et de la laine.
+    wool: f32,
+    low: [f32; 2],
+}
+
+/// Une ligne, prête à être calculée échantillon par échantillon.
+#[derive(Clone)]
+pub struct Duct {
+    tubes: Vec<Tube>,
+    /// Part renvoyée à chaque raccord.
+    joints: Vec<f32>,
+    write: usize,
+    /// Part renvoyée au départ.
+    start: f32,
+    /// Bout ouvert : part renvoyée à l'envers, filtre, mémoire. `None` : sans retour.
+    open: Option<(f32, f32)>,
+    end: f32,
+    before: f32,
+    steep: f32,
+    /// Une bouffée d'un même débit fait la même pression dehors, quels que soient les tubes.
+    scale: f32,
+}
+
+impl Duct {
+    /// Ligne `sections` : la dernière débouche à l'air libre.
+    #[must_use]
+    pub fn new(sections: &[Section], rate: f32) -> Self {
+        Self::ended(sections, rate, true)
+    }
+
+    fn ended(sections: &[Section], rate: f32, open: bool) -> Self {
+        let sections = &sections[..sections.len().min(MOST)];
+        let last = sections.len().saturating_sub(1);
+        let mut tip = None;
+        let tubes = (sections.iter().enumerate())
+            .map(|(i, s)| {
+                let c = s.sound_speed();
+                let mut delay = s.length / c * rate;
+                if open && i == last {
+                    // Au-delà de ka = 1, l'onde sort au lieu de revenir.
+                    let radius = (s.area / PI).sqrt();
+                    let k = 1.0 - (-c / radius / rate).exp();
+                    tip = Some((OPEN_END, k));
+                    // L'air qui dépasse du bout l'allonge de 0,61 rayon ; le filtre en fait déjà
+                    // une part.
+                    delay += 0.61 * radius / c * rate - 0.5 * (1.0 - k) / k;
+                }
+                // L'aigu se perd sur les parois et dans les coudes, bien plus dans la laine.
+                let high = 9000.0 / (0.3 + s.length) * 0.015_f32.powf(s.packing);
+                let wool = 1.0 - (-2.0 * PI * high.min(0.4 * rate) / rate).exp();
+                // Le filtre retarde l'onde : le tuyau en est raccourci d'autant.
+                let delay = (delay - (1.0 - wool) / wool).max(1.0);
+                // Marge : un moteur froid ralentit l'onde.
+                let size = ((delay * 1.6) as usize + 4).next_power_of_two();
+                Tube {
+                    line: vec![[0.0; 2]; size],
+                    delay,
+                    whole: delay as usize,
+                    part: delay.fract(),
+                    gain: s.pass * (-LOSS * s.length).exp(),
+                    still: s.pass * (-LOSS * s.length).exp(),
+                    wool,
+                    low: [0.0; 2],
+                }
+            })
+            .collect();
+        let joints = (sections.windows(2))
+            .map(|w| {
+                let (a, b) = (w[0].admittance(), w[1].admittance());
+                (a - b) / (a + b)
+            })
+            .collect();
+        let scale = match (sections.first(), sections.last()) {
+            (Some(a), Some(b)) => b.admittance() / a.admittance(),
+            _ => 1.0,
+        };
+        Self {
+            tubes,
+            joints,
+            write: 0,
+            start: VALVES,
+            open: tip,
+            end: 0.0,
+            before: 0.0,
+            steep: 0.0,
+            scale,
+        }
+    }
+
+    /// Une turbine dans le collecteur retient une part des coups.
+    pub fn choke(&mut self, pass: f32) {
+        if let Some(first) = self.tubes.first_mut() {
+            first.gain *= pass;
+            first.still *= pass;
+        }
+    }
+
+    /// Raideur que prennent les ondes fortes, température des gaz (1 : moteur chaud) et leur
+    /// vitesse (en part de celle du son).
+    pub fn tune(&mut self, steep: f32, heat: f32, mach: f32) {
+        self.steep = steep;
+        // Le courant arrache des tourbillons à chaque raccord et au bout du tuyau : l'onde y
+        // laisse de l'énergie, et les résonances s'amortissent.
+        let rub = (-FLOW_LOSS * mach).exp();
+        if let Some(tip) = &mut self.open {
+            tip.0 = OPEN_END * (1.0 - mach) / (1.0 + mach);
+        }
+        let slower = 1.0 / heat.clamp(0.45, 1.3).sqrt();
+        for t in &mut self.tubes {
+            let delay = (t.delay * slower).clamp(1.0, (t.line.len() - 3) as f32);
+            t.whole = delay as usize;
+            t.part = delay - t.whole as f32;
+            t.gain = t.still * rub;
+        }
+    }
+
+    /// Fait entrer le débit `flow` au départ ; rend celui qui sort.
+    #[inline]
+    pub fn run(&mut self, flow: f32) -> f32 {
+        let mut waves = [[0.0_f32; 2]; MOST];
+        let write = self.write;
+        for (w, t) in waves.iter_mut().zip(&mut self.tubes) {
+            let mask = t.line.len() - 1;
+            let a = t.line[write.wrapping_sub(t.whole) & mask];
+            let b = t.line[write.wrapping_sub(t.whole + 1) & mask];
+            for k in 0..2 {
+                let y = (a[k] + (b[k] - a[k]) * t.part) * t.gain;
+                t.low[k] += (y - t.low[k]) * t.wool;
+            }
+            *w = t.low;
+        }
+        // Départ : soupapes. Une onde forte rattrape sa base : front raide, son cuivré.
+        let enter = flow + self.start * waves[0][1];
+        let slope = (enter - self.before) * (self.steep * enter).clamp(-1.6, 1.6);
+        self.before = enter;
+        let mut forward = enter + slope;
+        let count = self.tubes.len();
+        for i in 0..count {
+            let backward = if let Some(r) = self.joints.get(i) {
+                let extra = r * (waves[i][0] - waves[i + 1][1]);
+                let next = waves[i][0] + extra;
+                let back = waves[i + 1][1] + extra;
+                let t = &mut self.tubes[i];
+                let mask = t.line.len() - 1;
+                t.line[write & mask] = [forward, back];
+                forward = next;
+                continue;
+            } else if let Some((share, k)) = self.open {
+                self.end += (waves[i][0] - self.end) * k;
+                -share * self.end
+            } else {
+                0.0
+            };
+            let t = &mut self.tubes[i];
+            let mask = t.line.len() - 1;
+            t.line[write & mask] = [forward, backward];
+            forward = waves[i][0] - backward;
+        }
+        self.write = write.wrapping_add(1);
+        forward * self.scale
+    }
+}
+
+/// Fréquence d'échantillonnage des bancs ci-dessous.
+const BENCH: f32 = 48_000.0;
+
+/// Atténuation d'une chambre de volume `litres` et de longueur `length` (m) entre deux tuyaux de
+/// `pipe_mm`, sans laine, dans des gaz à `kelvin` : fréquence (Hz), mesure et formule de Munjal,
+/// 10 log(1 + ¼ (m − 1/m)² sin² kL), en dB.
+#[must_use]
+pub fn transmission_loss(
+    litres: f32,
+    length: f32,
+    pipe_mm: f32,
+    kelvin: f32,
+    hertz: &[f32],
+) -> Vec<[f32; 3]> {
+    let tube = |length: f32, area: f32| Section {
+        length,
+        area,
+        kelvin,
+        packing: 0.0,
+        pass: 1.0,
+    };
+    let (pipe, can) = (disc(pipe_mm), litres * 1e-3 / length);
+    let answer = |sections: &[Section]| {
+        let mut duct = Duct::ended(sections, BENCH, false);
+        // Une seule bouffée, sans retour au départ : l'onde qui sort est celle que passe la
+        // pièce.
+        duct.start = 0.0;
+        let mut out: Vec<f32> = (0..BENCH as usize / 2)
+            .map(|i| duct.run(f32::from(u8::from(i == 0))))
+            .collect();
+        out.truncate(16_384);
+        out
+    };
+    let with = answer(&[tube(0.4, pipe), tube(length, can), tube(0.4, pipe)]);
+    let without = answer(&[tube(0.4, pipe), tube(length, pipe), tube(0.4, pipe)]);
+    let c = tube(1.0, pipe).sound_speed();
+    let ratio = can / pipe;
+    hertz
+        .iter()
+        .map(|&f| {
+            let measured = 20.0 * (level_at(&without, f) / level_at(&with, f)).log10();
+            let s = (2.0 * PI * f / c * length).sin();
+            let law = 10.0 * (1.0 + 0.25 * (ratio - 1.0 / ratio).powi(2) * s * s).log10();
+            [f, measured, law]
+        })
+        .collect()
+}
+
+/// Niveau de la fréquence `hz` dans `samples`.
+fn level_at(samples: &[f32], hz: f32) -> f32 {
+    let w = 2.0 * std::f64::consts::PI * f64::from(hz) / f64::from(BENCH);
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, s) in samples.iter().enumerate() {
+        let (sin, cos) = (w * i as f64).sin_cos();
+        re += f64::from(*s) * cos;
+        im += f64::from(*s) * sin;
+    }
+    (re * re + im * im).sqrt() as f32
+}
+
+/// Premières résonances d'un tuyau de `length` m et `pipe_mm`, dans des gaz à `kelvin`, fermé au
+/// départ (`closed` : quart d'onde) ou ouvert aux deux bouts (demi-onde) : mesure et calcul (Hz),
+/// les bouts ouverts allongeant le tuyau de 0,61 rayon.
+#[must_use]
+pub fn pipe_resonances(length: f32, pipe_mm: f32, kelvin: f32, closed: bool) -> Vec<[f32; 2]> {
+    let section = Section {
+        length,
+        area: disc(pipe_mm),
+        kelvin,
+        packing: 0.0,
+        pass: 1.0,
+    };
+    let c = section.sound_speed();
+    let tip = 0.61 * pipe_mm * 0.5e-3;
+    // Le départ d'un tuyau ouvert aux deux bouts a lui aussi son bout d'air.
+    let near = Section {
+        length: length + if closed { 0.0 } else { tip },
+        ..section
+    };
+    let mut duct = Duct::new(&[near], BENCH);
+    duct.start = if closed { 0.97 } else { -0.97 };
+    let samples: Vec<f32> = (0..16_384)
+        .map(|i| duct.run(f32::from(u8::from(i == 0))))
+        .collect();
+    (0..3_u8)
+        .map(|n| {
+            let n = f32::from(n);
+            let wanted = if closed {
+                (2.0 * n + 1.0) * c / (4.0 * (length + tip))
+            } else {
+                (n + 1.0) * c / (2.0 * (length + 2.0 * tip))
+            };
+            let best = (-120..=120_i16)
+                .map(|i| wanted * (1.0 + f32::from(i) * 0.001))
+                .map(|f| (f, level_at(&samples, f)))
+                .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+            [best.0, wanted]
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plain_pipe_rings_where_the_law_says() {
+        for length in [0.4, 1.0, 2.5] {
+            for mm in [38.0, 63.0] {
+                for kelvin in [293.0, 800.0] {
+                    for closed in [true, false] {
+                        for [heard, law] in pipe_resonances(length, mm, kelvin, closed) {
+                            let off = (heard / law - 1.0).abs();
+                            assert!(off < 0.03, "{length} m {mm} mm {closed} : {heard} {law}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_chamber_holds_back_what_munjal_says() {
+        let hertz: Vec<f32> = (1..=60_u8).map(|i| 25.0 * f32::from(i)).collect();
+        for (litres, length, mm) in [(5.0, 0.3, 50.0), (12.0, 0.45, 50.0), (20.0, 0.6, 76.0)] {
+            for [f, measured, law] in transmission_loss(litres, length, mm, 600.0, &hertz) {
+                let gap = (measured - law).abs();
+                assert!(
+                    gap < 2.0,
+                    "{litres} L à {f} Hz : {measured} dB, loi {law} dB"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_parts_follow_each_other_in_order_and_keep_their_volume() {
+        let e = Exhaust {
+            catalyst_l: 1.5,
+            resonator_l: 4.0,
+            muffler_l: 14.0,
+            ..Exhaust::default()
+        };
+        let s = e.sections(1.0);
+        assert_eq!(s.len(), 8, "{s:?}");
+        let litres = |i: usize| s[i].area * s[i].length * 1000.0;
+        assert!((litres(2) - 1.5).abs() < 0.01 && (litres(4) - 4.0).abs() < 0.01);
+        assert!((litres(6) - 14.0).abs() < 0.01, "{s:?}");
+        let long: f32 = s[1..].iter().map(|s| s.length).sum();
+        assert!((long - e.pipe_length).abs() < 0.01, "{long}");
+        // Sans rien, il ne reste que le collecteur et son tuyau.
+        let free = Exhaust {
+            catalyst_l: 0.0,
+            resonator_l: 0.0,
+            muffler_l: 0.0,
+            ..e
+        };
+        assert_eq!(free.sections(1.0).len(), 2, "{:?}", free.sections(1.0));
+        assert!(free.quiet(2.0) < 0.01 && e.quiet(2.0) > 0.5);
+        assert!(free.flow(2.0, 6500.0) > e.flow(2.0, 6500.0));
+    }
+
+    #[test]
+    fn a_duct_calms_down_whatever_its_parts() {
+        for (v, length) in [(0.0, 0.1), (300.0, 10.0), (1.0, 0.2)] {
+            let e = Exhaust {
+                muffler_l: v,
+                resonator_l: v,
+                catalyst_l: v,
+                pipe_length: length,
+                ..Exhaust::default()
+            }
+            .safe();
+            for rate in [8000.0, 48_000.0, 192_000.0] {
+                let mut duct = Duct::new(&e.sections(1.06), rate);
+                duct.tune(1.7, 0.45, 0.0);
+                let mut last = 0.0_f32;
+                for i in 0..(rate as usize * 2) {
+                    let y = duct.run(f32::from(u8::from(i < 50)));
+                    assert!(y.is_finite());
+                    if i > rate as usize * 3 / 2 {
+                        last = last.max(y.abs());
+                    }
+                }
+                assert!(last < 1e-2, "{v} L, {rate} Hz : {last}");
+            }
+        }
+    }
+}

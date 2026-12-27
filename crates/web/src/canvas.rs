@@ -307,6 +307,22 @@ pub struct Renderer {
     pub max_density: f64,
     /// Écran de chargement, par-dessus la partie et ses écrans.
     pub cover: Option<se_loading::LoadingView>,
+    /// Point de vue de la dernière image.
+    pub view: Option<View>,
+}
+
+/// Point de vue de la dernière image, dans le monde : un bug signalé se retrouve au même endroit.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum View {
+    /// Vue de dessus ou de côté : centre et hauteur visible (m).
+    Flat { center: Vec2, height: f32 },
+    /// Vue 3D : œil, point regardé (m) et champ de vision vertical (radians).
+    Deep {
+        eye: DVec3,
+        target: DVec3,
+        fov_y: f32,
+    },
 }
 
 /// Images et modèles demandés par la partie.
@@ -512,6 +528,7 @@ impl Renderer {
             view_2d: Vec2::new(0.0, VIEW_HEIGHT),
             max_density: f64::INFINITY,
             cover: None,
+            view: None,
         })
     }
 
@@ -964,6 +981,7 @@ impl Renderer {
         let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
         let height = self.view_2d.y.max(self.view_2d.x / aspect);
         let camera = Camera2d::new(center, height);
+        self.view = Some(View::Flat { center, height });
         let mut sprites = Vec::with_capacity(scene.entities.len());
         let mut ordered: Vec<_> = scene.entities.iter().collect();
         ordered.sort_by_key(|e| e.look.sprite.as_ref().map_or(0, |s| s.layer));
@@ -1212,6 +1230,11 @@ impl Renderer {
                 None => Camera3d::look_at(FOLLOW_OFFSET, Vec3::Y),
             },
         };
+        self.view = Some(View::Deep {
+            eye: origin + camera.position.as_dvec3(),
+            target: origin + camera.target.as_dvec3(),
+            fov_y: camera.fov_y,
+        });
         let mut sky = scene
             .environment
             .as_ref()

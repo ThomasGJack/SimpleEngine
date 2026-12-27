@@ -22,6 +22,8 @@ mod browser;
 #[cfg(target_arch = "wasm32")]
 pub mod canvas;
 #[cfg(all(target_arch = "wasm32", feature = "online"))]
+mod friends;
+#[cfg(all(target_arch = "wasm32", feature = "online"))]
 mod loading;
 #[cfg(target_arch = "wasm32")]
 pub mod sound;

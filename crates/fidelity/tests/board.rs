@@ -30,10 +30,17 @@ fn every_wired_line_is_measured_and_faithful() {
         if row.status.measured() {
             assert!(row.cost.is_some(), "{} : coût absent", row.id);
         } else {
-            // Lumière, images, vitesse et photo : leurs sondes sont dans le client, qui a ses tests.
-            let in_client = ["lumiere/", "images/", "vitesse/", "photo/"]
-                .iter()
-                .any(|s| row.id.starts_with(s));
+            // Lumière, visages, images, vitesse et photo : leurs sondes sont dans le client, qui a
+            // ses tests.
+            let in_client = [
+                "lumiere/",
+                "images/",
+                "vitesse/",
+                "photo/",
+                "visage/visage-",
+            ]
+            .iter()
+            .any(|s| row.id.starts_with(s));
             assert!(
                 matches!(row.status, Status::Pending | Status::Skipped)
                     || (in_client && row.status == Status::Unavailable),
@@ -124,6 +131,9 @@ fn a_defect_only_reddens_its_own_lines() {
         "moteur/explosions-850",
         "moteur/explosions-3000",
         "moteur/explosions-6000",
+        "moteur/explosions-1-a-16",
+        "moteur/tuyau-resonance",
+        "moteur/silencieux-chambre",
     ]);
     assert_eq!(changed(Defect::Sound), (sound.clone(), sound));
 }

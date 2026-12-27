@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use client::capture::Capturer;
 use client::cloth_view::ClothSystem;
+use client::people_view::PeopleSystem;
 use glam::{DVec3, Mat4, Vec3};
 use se_command::{CommandHistory, EntityId};
 use se_core::Engine;
@@ -291,18 +292,21 @@ fn hair_skirt_and_cape_fly_downwind() {
         let count = (points.len() as f32 * share) as usize;
         Some(points[..count].iter().sum::<Vec3>() / count as f32)
     };
+    // Les longueurs sont des mèches (phase 193) : leurs pointes suivent le vent.
+    let sway = |s: &Session| {
+        let people = s.engine.world.get_non_send::<PeopleSystem>().unwrap();
+        people.sway(entity).unwrap()
+    };
     // Sans vent, rien n'est simulé : l'image d'avant ne change pas.
-    assert_eq!(hem(&s, "cheveux", 0.15), None);
+    assert_eq!(hem(&s, "bas", 1.0), None);
+    assert!(sway(&s).length() < 0.005, "{}", sway(&s));
     for speed in [8.0, 25.0, 45.0] {
         s.wind(speed);
         for _ in 0..3 {
             s.step(20);
             s.shot(&format!("vent_{speed}")).unwrap();
         }
-        let (hair, skirt) = (
-            hem(&s, "cheveux", 0.15).unwrap(),
-            hem(&s, "bas", 1.0).unwrap(),
-        );
+        let (hair, skirt) = (sway(&s), hem(&s, "bas", 1.0).unwrap());
         println!("{speed} m/s : cheveux {hair}, jupe {skirt}");
         assert!(hair.x > 0.02 && skirt.x > 0.01, "{hair} {skirt}");
     }

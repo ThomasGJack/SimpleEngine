@@ -4,8 +4,13 @@
 //! (`ModelInstance::morph_weights`) : morphs du personnage + bouche du lip sync.
 
 use glam::{Mat4, Vec3};
-use se_character::{Catalog, Character, LipSync, MOUTH_MORPHS, PartDraw};
-use se_render::{ModelId, ModelInstance, Renderer3d};
+use std::path::Path;
+
+use se_character::{Catalog, Character, Figure, LipSync, MOUTH_MORPHS, PartDraw};
+use se_render::{LivingLook, ModelId, ModelInstance, Renderer3d};
+
+/// Images rassemblées dans un aperçu.
+const PREVIEW_IMAGES: u32 = 8;
 
 /// Un personnage en attente de sa palette d'os (rempli par `collect_3d`).
 #[derive(Debug, Clone)]
@@ -28,6 +33,12 @@ pub struct CharacterSlot {
     pub cloth: Option<se_character::Cloth>,
     /// Pièces souples que le vent soulève en plus (cheveux longs, jupe, cape).
     pub flowing: Vec<se_character::Cloth>,
+    /// Coiffure et barbe à faire pousser (phase 193).
+    pub hairdo: Option<crate::people_view::Hairdo>,
+    /// Âge (ans) et réglage de la pupille (0,5 au naturel).
+    pub age: f32,
+    /// Voir [`Self::age`].
+    pub pupil: f32,
 }
 
 /// Prépare les instances d'un personnage (une par pièce, sans palette pour l'instant).
@@ -39,17 +50,26 @@ pub fn push_character(
     catalog: &Catalog,
     character: &Character,
     transform: Mat4,
-    lip: Option<&LipSync>,
+    (figure, lip): (Option<&Figure>, Option<&LipSync>),
+    (looks, asset_root): (&mut Vec<LivingLook>, &Path),
     load: &mut dyn FnMut(&str) -> anyhow::Result<ModelId>,
 ) -> anyhow::Result<CharacterSlot> {
     let parts = character.draw_parts(catalog);
     let p = character.proportions;
     let scaled = transform * Mat4::from_scale(Vec3::new(p.largeur, p.taille, p.largeur));
     let first = instances.len();
+    let look = looks.len() as u32;
+    let hairdo = crate::people_view::hairdo(&parts, character, figure, asset_root);
+    let mut own = crate::people_view::look(character, figure);
+    if let Some(style) = (hairdo.as_ref()).and_then(|h| h.hair.or(h.beard)) {
+        own.fibers = style.crossings();
+    }
+    looks.push(own);
     for part in &parts {
         let model = load(&part.model)?;
         instances.push(ModelInstance {
             tint: part.tint,
+            living: Some(look),
             ..ModelInstance::new(model, scaled)
         });
     }
@@ -63,6 +83,9 @@ pub fn push_character(
         entity: None,
         cloth: None,
         flowing: Vec::new(),
+        hairdo,
+        age: figure.map_or(30.0, |f| f.age as f32),
+        pupil: figure.map_or(0.5, |f| f.eyes.pupille),
     })
 }
 
@@ -164,6 +187,7 @@ fn scale_head(skeleton: &se_render::Skeleton, pose: &mut [Mat4], scale: f32) {
 pub struct CharacterRenderer {
     renderer: Option<(u32, u32, se_render::OffscreenRenderer)>,
     models: crate::view3d::SceneModels,
+    people: crate::people_view::PeopleSystem,
     asset_root: std::path::PathBuf,
     /// Couleur du fond (linéaire).
     pub clear_color: [f64; 4],
@@ -176,13 +200,14 @@ impl CharacterRenderer {
         let asset_root = asset_root.into();
         Self {
             renderer: None,
+            people: crate::people_view::PeopleSystem::default(),
             models: crate::view3d::SceneModels::new(asset_root.clone()),
             asset_root,
             clear_color: [0.16, 0.18, 0.22, 1.0],
         }
     }
 
-    /// Rend des personnages placés par `transform`, vus de face (cadrage automatique si
+    /// Rend des personnages placés par `transform`, d'aspect `figure` s'il est donné, vus de face (cadrage automatique si
     /// `camera` est `None`). `pose` : clip et temps appliqués à tous.
     ///
     /// # Errors
@@ -191,6 +216,7 @@ impl CharacterRenderer {
         &mut self,
         size: (u32, u32),
         characters: &[(Character, Mat4, Option<LipSync>)],
+        figure: Option<&Figure>,
         pose: Option<(&str, f32)>,
         camera: Option<se_render::Camera3d>,
     ) -> anyhow::Result<se_render::ImageData> {
@@ -201,13 +227,14 @@ impl CharacterRenderer {
         {
             let renderer = se_render::OffscreenRenderer::new(size.0, size.1)?;
             self.renderer = Some((size.0, size.1, renderer));
+            self.people.gpu_lost();
             self.models = crate::view3d::SceneModels::new(self.asset_root.clone());
         }
         let Some((_, _, renderer)) = self.renderer.as_mut() else {
             anyhow::bail!("rendu hors écran indisponible");
         };
         let catalog = self.models.catalog()?.clone();
-        let mut instances = Vec::new();
+        let (mut instances, mut looks) = (Vec::new(), Vec::new());
         let mut slots = Vec::new();
         for (character, transform, lip) in characters {
             let models = &mut self.models;
@@ -221,18 +248,33 @@ impl CharacterRenderer {
                 &catalog,
                 character,
                 *transform,
-                lip.as_ref(),
+                (figure, lip.as_ref()),
+                (&mut looks, &self.asset_root),
                 &mut load,
             )?;
             slot.clip = pose.map(|(clip, t)| (clip.to_owned(), t, true));
             slots.push(slot);
         }
-        let three = renderer.renderer_3d()?;
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         let (mut palette, mut weights) = (Vec::new(), Vec::new());
         let errors = resolve_characters(three, &slots, &mut instances, &mut palette, &mut weights);
         if let Some(e) = errors.first() {
             anyhow::bail!("{e}");
         }
+        let around = crate::people_view::Around {
+            eye: camera.map(|c| c.position),
+            origin: glam::DVec3::ZERO,
+            instant: 0.0,
+            wind: None,
+            wait: true,
+        };
+        self.people.dress(
+            (gpu, &mut *three),
+            &slots,
+            (&mut instances, &mut Vec::new()),
+            &mut palette,
+            &around,
+        );
         let camera = camera.unwrap_or_else(|| {
             let aspect = size.0 as f32 / size.1.max(1) as f32;
             match characters {
@@ -246,12 +288,20 @@ impl CharacterRenderer {
                 }
             }
         });
-        let frame = se_render::Frame3d {
+        let mut frame = se_render::Frame3d {
             joint_palette: &palette,
             morph_weights: &weights,
+            living: &looks,
             clear_color: self.clear_color,
             ..se_render::Frame3d::new(camera, &instances)
         };
+        // Les mèches sont plus fines qu'un pixel : l'aperçu rassemble plusieurs images.
+        frame.post.anti_aliasing = se_render::AntiAliasing::Taa;
+        frame.continuous = true;
+        for k in 1..PREVIEW_IMAGES {
+            frame.time = k as f32 / 60.0;
+            renderer.render_3d(&frame)?;
+        }
         Ok(renderer.render_3d(&frame)?)
     }
 }
@@ -275,18 +325,28 @@ pub fn portrait_camera(character: &Character, transform: Mat4, aspect: f32) -> s
     }
 }
 
-/// Range dans le monde l'aperçu des personnages utilisé par l'outil MCP `character_preview`.
+/// Range dans le monde l'aperçu et les portraits des personnages, utilisés par les outils MCP
+/// `character_preview` et `character_portrait`.
 pub fn install_preview(
     world: &mut se_ecs::world::World,
     asset_root: impl Into<std::path::PathBuf>,
 ) {
+    let asset_root = asset_root.into();
+    let mut studio = crate::portrait::PortraitStudio::new(asset_root.clone());
+    world.insert_non_send(se_character::CharacterPortraitist(Box::new(
+        move |character, figure, ask| {
+            (studio.take(character, figure, ask))
+                .map_err(|e| format!("portrait impossible : {e:#}"))
+        },
+    )));
     let mut renderer = CharacterRenderer::new(asset_root);
     world.insert_non_send(se_character::CharacterPreviewer(Box::new(
-        move |character, w, h| {
+        move |character, figure, w, h| {
             renderer
                 .render(
                     (w, h),
                     &[(character.clone(), Mat4::IDENTITY, None)],
+                    figure,
                     None,
                     None,
                 )

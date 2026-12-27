@@ -2,11 +2,11 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
-[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Cordes et ponts suspendus](#cordes-et-ponts-suspendus) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Écran de chargement](#écran-de-chargement) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Pluie et orages](#pluie-et-orages) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Sable, neige et boue](#sable-neige-et-boue) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git) · [Vêtements et tissus](#vêtements-et-tissus)
+[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Banc de pneu](#banc-de-pneu) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Cordes et ponts suspendus](#cordes-et-ponts-suspendus) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Écran de chargement](#écran-de-chargement) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Machines, engrenages, treuils et vérins](#machines-engrenages-treuils-et-vérins) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Pluie et orages](#pluie-et-orages) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Sable, neige et boue](#sable-neige-et-boue) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git) · [Vêtements et tissus](#vêtements-et-tissus)
 
 ## 2D
 
@@ -137,6 +137,12 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 | `sound_blind_test` | run | Prépare l'essai « lequel est le vrai ? » pour une personne : `count` paires (10 par défaut) tirées des enregistrements de references/sons, écrites en WAV A et B dans captures/reference, au même niveau et de même durée |
 | `sound_reference` | run | Compare le bruit d'un objet à la réalité, sans toucher au jeu |
 
+## Banc de pneu
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `tyre_bench` | read | Essaie un pneu mesuré seul sur un banc, sans rien changer à la scène, et rend le tableau et la courbe en image (orange : moteur, gris : mesure publiée quand il y en a une) |
+
 ## Boutique
 
 | Outil | Permission | Rôle |
@@ -221,16 +227,40 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 | `collab_join` | scenes | Rejoint la session d'édition à plusieurs de `address` (ex. 192.168.1.20:7979) avec son `token` |
 | `collab_leave` | scenes | Quitte la session d'édition à plusieurs (l'hôte la ferme pour tous) |
 | `collab_status` | read | État de la session d'édition à plusieurs : hôte ou invité, adresse, jeton (hôte), éditeurs présents (nom, humain/IA, entité sélectionnée, nombre de modifications) |
+| `invite_accept` | run | Répond à un ami de invite_status : `accept` true le laisse entrer s'il attend, false le refuse ou le retire |
+| `invite_close` | run | Retire tous les amis et ferme l'invitation |
+| `invite_join` | scenes | Entre avec le `code` ou le lien d'un ami : dans sa partie, dans une fenêtre du jeu ouvert (`what` : game, défaut), ou dans sa scène pour la modifier ensemble (editor : elle remplace la scène ouverte, gardée en sauvegarde automatique) |
+| `invite_open` | run | Inviter un ami avec un code de six caractères, dans la partie du jeu ouvert (`what` : game, défaut ; lancée au besoin) ou dans la scène, pour la modifier ensemble (editor) |
+| `invite_revoke` | run | Le code ne laisse plus entrer personne ; les amis présents restent |
+| `invite_status` | read | Code, lien et amis de ce qui est ouvert avec invite_open : nom, connexion directe ou par le relais, aller-retour (ms), et ceux qui attendent un accord (`waits`) |
+| `team_answer` | scenes | Répond `text` à qui demande la place de ta réservation `id` : elle reste à toi |
+| `team_ask_place` | scenes | Demande la place à qui tient la réservation `id`, avec un message `text` |
+| `team_bug_open` | scenes | Ouvre le bug `id` dans l'éditeur : sa scène, son endroit, son point de vue, l'objet le plus proche sélectionné, dans la version exacte où il a été vu |
+| `team_bug_report` | scenes | Signale à l'équipe un bug vu dans l'éditeur : `text` dit ce qui ne va pas, `spot` l'endroit avec des mots |
+| `team_bug_state` | scenes | Change l'état du bug `id` (`state` : open à faire, taken je m'en occupe, fixed corrigé, dropped sans suite) ou y laisse une `note` pour l'équipe (500 caractères au plus) |
+| `team_bugs` | read | Bugs signalés par les testeurs et l'équipe, à faire et en cours (`all` : réglés compris) : version, scène, endroit (`place`, m), point de vue (`view`), état |
 | `team_connect` | read | Ouvre la fenêtre « Serveur d'équipe » de l'éditeur, remplie avec `link` : le lien d'invitation reçu, ou l'adresse du serveur (ex. 51.15.1.2:8443) |
+| `team_demo_prepare` | scenes | Prépare une démo du projet partagé pour des testeurs sans SimpleEngine, que personne ne voit encore : une personne la publie elle-même dans le panneau, une IA ne le peut pas |
+| `team_demos` | read | Images, vidéos et démos du projet partagé : numéro, titre, version du jeu, état (`draft` à relire, `open` publiée, `closed`), joueurs présents, nombre de bugs signalés, lien des démos publiées |
 | `team_history` | read | Versions du projet partagé, la plus récente d'abord : numéro, date (secondes Unix), auteur, IA ou non, message, nom, fichiers changés |
 | `team_install_command` | read | Commande qui installe un serveur d'équipe sur un serveur Linux |
+| `team_media_add` | scenes | Montre l'avancement du jeu à l'équipe : ajoute une image (PNG, JPEG, WebP, GIF) ou une vidéo (MP4, WebM) à la page « Aperçus et démos » du panneau |
+| `team_note` | scenes | Écrit dans « Qui fait quoi » ce que tu es en train de faire (`text`, 200 caractères au plus), pour les collègues et leurs IA |
 | `team_project_create` | scenes | Crée un projet partagé sur le serveur d'équipe : `name`, `description` |
 | `team_project_open` | scenes | Ouvre dans l'éditeur le projet `project` (identifiant ou nom, voir team_status) du serveur d'équipe |
 | `team_project_send` | scenes | Partage le projet ouvert avec l'équipe, en deux temps |
+| `team_release` | scenes | Libère la réservation `id`, ou toutes celles de cette IA sans `id` |
+| `team_reserve` | scenes | Réserve une partie du projet partagé avant d'y travailler : les autres personnes et leurs IA n'y touchent plus |
 | `team_restore` | scenes | Remet le projet partagé, ou seulement les fichiers `paths`, comme à la version `version`, pour toute l'équipe |
 | `team_status` | read | Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun |
 | `team_sync` | scenes | Échange tout de suite les changements enregistrés du projet ouvert avec l'équipe (sinon : toutes les 15 s) |
+| `team_test_join` | run | Ouvre le jeu sur ce PC et entre sur le serveur de test `id`, dans la version exacte qui y tourne |
+| `team_test_restart` | run | Redémarre le serveur de test `id`, avec la même version du jeu et le même monde ; les joueurs reviennent seuls |
+| `team_test_servers` | read | Serveurs de test du projet partagé, qui tournent sur le serveur d'équipe : numéro, version du jeu, état (`starting`, `open`, `stopping`, `over`), `why` (pourquoi il s'est arrêté), joueurs, mémoire, adresse et mot de passe, limites du projet |
+| `team_test_start` | run | Déploie un serveur de test : le jeu du projet partagé tourne sur le serveur d'équipe, sur une copie, et les collègues peuvent y jouer ensemble |
+| `team_test_stop` | run | Arrête le serveur de test `id` : les joueurs sont déconnectés et le monde de cette partie est effacé |
 | `team_version_name` | scenes | Donne le nom `name` à la version `version` du projet partagé, pour la retrouver (ex. « Démo du lundi ») |
+| `team_work` | read | « Qui fait quoi » dans le projet partagé : `people` (personnes et IA, scène ouverte, note), `holds` (réservations : quoi, par qui, note, jusqu'à quand sans activité, demandes de place, réponse) et `this_editor` (scène modifiée en direct, derniers changements refusés) |
 
 ## Communauté
 
@@ -411,6 +441,7 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `capture_view` | scenes | Capture d'écran, comme le bouton de l'éditeur : l'image du jeu avec son interface pendant une partie (sans la mettre en pause), la vue sans grille ni poignées sinon |
 | `get_logs` | read | Messages des scripts (erreurs avec fichier + ligne) et journal des commandes |
 | `get_memory_report` | read | Mémoire de l'ECS : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché |
 | `get_tick_profile` | read | Profil CPU du tick logique : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick |
@@ -790,6 +821,8 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 | `liquid_state` | read | Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse |
 | `liquid_surface` | scenes | Crée un lac, une mer, une rivière ou une nappe de n'importe quel liquide (sans `id`), ou modifie une étendue (`id`) : seuls les champs donnés changent |
 | `liquid_tank` | scenes | Crée une cuve, un verre ou un aquarium rempli de vrais liquides (sans `id`), ou modifie une cuve (`id`) : seuls les champs donnés changent |
+| `sea_check` | read | Vérifie une mer (`id`, sinon la première) : hauteur, période et longueur des vagues, part de mer blanche, puis `table` qui compare une bouée virtuelle de dix minutes aux lois publiées (attendu, mesuré, écart, `ok`) |
+| `sea_create` | scenes | Crée une vraie mer (sans `id`), ou modifie une mer ou une étendue (`id`) : seuls les champs donnés changent |
 
 ## Lumières
 
@@ -800,6 +833,16 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 | `light_measure` | read | Luxmètre et luminancemètre de la scène 3D |
 | `light_set` | scenes | Modifie la lumière de l'entité `id` : seuls les champs de `values` changent, les autres sont gardés |
 | `material_set` | scenes | Modifie le matériau (Material3d) de l'entité `id` : seuls les champs de `values` changent (ex. {"roughness": 0.2, "metallic": 1}) |
+
+## Machines, engrenages, treuils et vérins
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `machine_create` | scenes | Construit une vraie machine qui marche tout de suite, d'après une phrase : « un moulin à eau qui fait tourner une scie », « un moteur électrique et un treuil », « une grue » |
+| `machine_part` | scenes | Ajoute une pièce de machine |
+| `machine_set` | scenes | Règle ou remplace la pièce `id` |
+| `machine_snap` | scenes | Cale les pièces mal posées : rapproche ou écarte celles dont les dents ou les arbres ne se rencontrent pas tout à fait, chacune avec ce qu'elle a sur son arbre |
+| `machine_state` | read | Mesure les machines et répond à « pourquoi elle ralentit ? » (`why`) : vitesse, rapport, couple ou force, limite de rupture et puissance de chaque pièce, énergie reçue, utile et perdue, pression et température de l'huile, montages impossibles avec le remède |
 
 ## Matériaux et effets
 
@@ -927,6 +970,7 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 |---|---|---|
 | `character_create` | scenes | Crée un personnage (entité avec Character + Transform3d) |
 | `character_list_parts` | read | Liste les pièces de personnage par emplacement (corps, tete, yeux obligatoires ; cheveux, haut, bas, chaussures, chapeau, cape), leurs blend shapes, les clés de couleur et les bornes des proportions |
+| `character_portrait` | read | Portrait d'un personnage (`id` d'une entité ou `path` d'un .secharacter), dessiné par le jeu et par l'image de référence qui suit la lumière sans raccourci |
 | `character_preview` | read | Image PNG d'un personnage seul, de face (`id` d'une entité ou `path` d'un .secharacter), pour vérifier le résultat |
 | `character_randomize` | scenes | Tire au hasard un personnage existant avec `seed` |
 | `character_save` | scenes | Sauvegarde un personnage dans un fichier .secharacter (JSON versionné, relatif aux assets, ex. "characters/pnj/alix.secharacter") |
@@ -1026,6 +1070,7 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 | `open_example` | scenes | Copie un exemple du moteur dans `folder` (défaut Documents/SimpleEngine) et ouvre la copie |
 | `open_project` | scenes | Ouvre un projet existant à la place du projet actuel |
 | `read_console` | read | Dernières lignes de la console de l'éditeur (moteur, scripts, build, serveur et joueurs de play_multiplayer) |
+| `reports_status` | read | Rapports envoyés à l'équipe du moteur : état des deux choix de la personne, `crashes` (plantages et journaux) et `usage` (statistiques d'usage), tous deux refusés par défaut, durée de conservation, et `preview` : le contenu exact qui partirait |
 | `run_built_game` | run | Lance sur cet ordinateur le jeu produit par le dernier build_game réussi de la session |
 | `search_help` | read | Cherche dans l'aide de l'éditeur, avec des mots simples (« éclairer », « jouer à plusieurs ») |
 | `set_start_scene` | scenes | Choisit la scène sur laquelle le jeu démarre (ligne start_scene du .seproj) |
@@ -1155,6 +1200,7 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 | `vehicle_black_box` | read | Boîte noire du véhicule `id` : ses quatre derniers chocs, vrais ou d'essai, le plus violent toujours gardé |
 | `vehicle_cabin` | scenes | Habitacle du véhicule `id` : comment et où l'on s'y assied |
 | `vehicle_catalog` | read | Atelier de véhicules : exemples, sortes de pièces avec leurs réglages (valeur de départ, bornes, unité) |
+| `vehicle_compare` | read | Compare un avion ou un bateau aux essais réels, sans rien changer à la scène |
 | `vehicle_convert` | scenes | Traduit un ancien véhicule en pièces, avec les mêmes dimensions, la même masse et la même allure : `id` (véhicule de la scène, changé sur place) ou `type` (.sevehicle, réécrit sous `name`, ou sur lui-même avec `confirm: true`) |
 | `vehicle_crash` | scenes | Frappe le véhicule `id` pour essai, sans le conduire ni le déplacer, avec la loi des vrais chocs, et dit ce qui a cassé |
 | `vehicle_create_type` | scenes | Écrit un type de véhicule réutilisable vehicles/<name>.sevehicle (TOML versionné) : `kind` (car, moto, boat, plane, horse, helicopter, submarine, spaceship, train, aerostat) ou `preset` (voiture réaliste : berline, citadine, sportive, muscle, rallye, tout_terrain, electrique, piste, camion, propulsion), `params` (champs à changer par rapport aux valeurs par défaut de la sorte), `seats` (places, conducteur compris), `model` (.glb), `cabin` (habitacle, mêmes champs que vehicle_cabin) |
@@ -1162,6 +1208,7 @@ Elle est produite à partir du moteur de la branche `main` : 820 outils, en 76 g
 | `vehicle_damage_settings` | scenes | Règle la casse du véhicule `id`, ou de tous les véhicules de la scène sans `id` |
 | `vehicle_design` | scenes | Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch », « un camion avec remorque », « un train ») |
 | `vehicle_drive` | run | Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi use, jump, handbrake, sprint, throttle_up, slow, throttle_down, yaw_left, yaw_right, config, engine, indicator_left, indicator_right, lights, righting, aids |
+| `vehicle_engine` | scenes | Pose un moteur complet dans la voiture, le camion ou la moto `id` : la pièce 3D, la puissance, le couple, le poids et le vrai bruit suivent ensemble |
 | `vehicle_enter` | scenes | Fait monter l'entité `passenger` (joueur, PNJ ; ID d'entité ou nom du joueur) dans le véhicule `id`, à la place `seat` (0 = conducteur ; défaut : première libre en commençant par le volant) |
 | `vehicle_equip` | scenes | Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture |
 | `vehicle_exit` | scenes | Fait descendre l'entité `passenger` de son véhicule ; elle est posée au sol à côté |

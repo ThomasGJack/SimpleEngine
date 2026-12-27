@@ -22,7 +22,7 @@ const WALK: ApiSpec = api(
     )],
     "boolean",
     "Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.",
-    "for _, id in world.query({ \"CreatureBody\" }) do creature.walk({ entity = id, goal = { 10, 0, -5 } }) end",
+    "for _, id in world.query(\"CreatureBody\") do creature.walk({ entity = id, goal = { 10, 0, -5 } }) end",
 );
 
 const PUSH: ApiSpec = api(
@@ -31,7 +31,7 @@ const PUSH: ApiSpec = api(
     &[("args", "{entity: EntityId, velocity: {number}}")],
     "boolean",
     "Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.",
-    "for _, id in world.query({ \"CreatureBody\" }) do creature.push({ entity = id, velocity = { 0.8, 0, 0 } }) end",
+    "for _, id in world.query(\"CreatureBody\") do creature.push({ entity = id, velocity = { 0.8, 0, 0 } }) end",
 );
 
 const STATE: ApiSpec = api(
@@ -40,7 +40,7 @@ const STATE: ApiSpec = api(
     &[("entity", "EntityId")],
     "{stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?}",
     "État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.",
-    "for _, id in world.query({ \"CreatureBody\" }) do log.info(creature.state(id).stance) end",
+    "for _, id in world.query(\"CreatureBody\") do log.info(creature.state(id).stance) end",
 );
 
 fn target(world: &mut World, args: &Value) -> Result<(EntityId, se_ecs::entity::Entity), String> {

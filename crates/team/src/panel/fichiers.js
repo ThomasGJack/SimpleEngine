@@ -27,6 +27,7 @@ function filesCard(p, state, can) {
   return h("section", { class: "card" },
     h("div", { class: "head" }, h("h2", {}, "Fichiers du projet"), h("div", { class: "side" },
       empty && can("edit") && h("button", { class: "primary", onclick: () => importProject(p) }, "Importer un projet"),
+      !empty && h("a", { class: "button", href: "#travail/" + here }, "Qui fait quoi"),
       !empty && h("a", { class: "button", href: "#fichiers/" + here }, "Voir les fichiers"),
       !empty && h("a", { class: "button", href: "#historique/" + here }, "Historique"))),
     empty

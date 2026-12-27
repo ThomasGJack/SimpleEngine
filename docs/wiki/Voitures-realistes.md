@@ -39,6 +39,7 @@ Demande-le avec tes mots, ou donne le nom du réglage à l'IA.
 |---|---|
 | Plus d'adhérence | `tyre_grip`, `tyre_softness` (tendre : accroche, s'use vite) |
 | Des pneus neige | `tyre_winter` à 1 |
+| Des pneus comme les vrais | `measured: true` dans `vehicle_tyre` (voir « Pneus mesurés ») |
 | Freiner plus court, plus longtemps | `brake_force`, `disc_front`, `brake_fade_temp` |
 | Une voiture qui glisse de l'arrière | `front_drive` à 0, `stability_control` à 0, `antiroll_rear` plus grand |
 | Une caisse qui bouge plus, ou reste à plat | `suspension` souple ou ferme dans `race_cars` ; en détail : `spring_front`, `spring_rear` (1,2 Hz souple, 2,2 ferme), `damper_bump`, `damper_rebound`, `antiroll_front`, `antiroll_rear` |
@@ -132,6 +133,16 @@ Tiens **R** une seconde (croix du bas sur la manette, **Redresser** sur l'écran
 - Un pneu trop chaud ou trop usé éclate.
 - Un pneu percé se vide peu à peu, puis la voiture roule sur la jante. L'outil `vehicle_tyre` crève, gonfle ou remplace un pneu.
 
+## Pneus mesurés
+
+« Mets des pneus mesurés à cette voiture. » Ils suivent des mesures publiées et s'adaptent seuls à la voiture. Sans cela, elle garde ses pneus d'origine et sa conduite.
+
+- **Chaleur.** La surface, le cœur et l'air du pneu ont chacun leur température. À froid, la voiture freine plus long ; tiède, elle accroche mieux ; trop chaud, le pneu glisse puis éclate.
+- **Usure.** Environ 1 mm pour 10 000 km, plus vite s'il fait chaud ou si tu glisses. Pour un jeu où l'usure compte, monte `tyre_wear_rate`.
+- **Dégâts.** Une roue bloquée fait un méplat. Un trottoir pris vite fait une hernie, qui finit par éclater. Les deux se voient sur la roue et font vibrer la manette.
+
+« Fais chauffer ce pneu puis donne sa courbe » : l'outil `tyre_bench` essaie le pneu seul (`angle`, `slip`, `load`, `camber`, `speed`, `water`, `temperature`, `pressure`), et rend un tableau, les mesures en face et une image. `test: "road"` compare l'usure à six vraies routes.
+
 ## Le bruit du moteur
 
 Le moteur est calculé pendant le jeu, cylindre par cylindre : il n'y a aucun fichier son à fournir. Chaque voiture en a déjà un, qui suit sa puissance, son régime et son poids. Pour le changer, demande-le :
@@ -148,6 +159,33 @@ Le moteur est calculé pendant le jeu, cylindre par cylindre : il n'y a aucun fi
 | `rallye` | quatre cylindres turbo, pétarades |
 | `tout_terrain`, `camion` | diesels |
 | `moto`, `electrique` | bicylindre, sifflement électrique |
+
+### Changer tout le moteur
+
+« Mets un V8 6,2 L avec double sortie sport » : la pièce 3D sous le capot, la puissance, le poids et le bruit suivent ensemble. Ça marche aussi pour un camion et une moto. Dans l'éditeur, c'est la section **Moteur** de l'Atelier.
+
+- « Un flat-6 de 3,8 L », « un V6 turbo de 400 ch », « un vieux V8 froid sans silencieux ».
+- « Ajoute un compresseur et enlève le silencieux. »
+- « Passe l'angle du V à 60 degrés. »
+
+```lua
+vehicle.set_engine(voiture, { describe = "un V8 6,2 L avec double sortie sport" })
+vehicle.set_engine(voiture, { change = { supercharger = 1, exhaust = { muffler_l = 0 } } })
+vehicle.set_engine(voiture, { celsius = 5 }) -- froid : il chauffe en tournant
+```
+
+| Pièce | Ce qu'elle change |
+|---|---|
+| `muffler_l`, `resonator_l`, `packing` | Volume des silencieux et laine : plus gros, plus calme |
+| `pipe_length`, `pipe_mm` | Un tuyau long sonne plus grave ; trop fin, il étouffe le moteur |
+| `outlets` | Une ou deux sorties ; en V, une ligne par rangée |
+| `bank_angle`, `firing_order` | Le rythme des explosions, régulier ou haché |
+| `supercharger`, `turbo` | Sifflement et puissance en plus |
+| `wear`, `celsius` | Usure et température |
+
+L'outil MCP est `vehicle_engine`. Sans rien changer, il lit le moteur et compare les explosions entendues à celles du calcul. Sans voiture, `describe` et `position` posent le moteur seul au sol.
+
+### Régler seulement le bruit
 
 L'outil MCP est `vehicle_sound` : `preset` choisit le caractère, `settings` règle le détail (cylindres, silencieux, turbo, pétarades…), `preview` enregistre un essai complet en `.wav`. Dans une course, `race_cars` a le même réglage sous le nom `engine`. En Luau : `entity.set(id, "EngineSound", { cylinders = 8, layout = "v", cross_plane = true })`.
 

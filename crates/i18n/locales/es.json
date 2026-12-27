@@ -95,6 +95,7 @@
     "engine.mechanics.silencer": "Silenciador",
     "engine.mechanics.stator": "Estátor",
     "engine.mechanics.sump": "Cárter de aceite",
+    "engine.mechanics.supercharger": "Compresor volumétrico",
     "engine.mechanics.timing": "Distribución",
     "engine.mechanics.turbo": "Turbo",
     "engine.mechanics.valve_ex": "Válvula de escape",

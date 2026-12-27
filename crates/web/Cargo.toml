@@ -42,6 +42,7 @@ se_look.workspace = true
 se_ui = { workspace = true, features = ["render"] }
 se_loading = { workspace = true, features = ["render"] }
 se_i18n.workspace = true
+se_invite = { path = "../invite", default-features = false }
 url = "2"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -55,6 +56,7 @@ web-sys = { version = "0.3", features = [
     "AudioParam",
     "AudioScheduledSourceNode",
     "BaseAudioContext",
+    "BinaryType",
     "console",
     "Document",
     "Element",
@@ -64,6 +66,7 @@ web-sys = { version = "0.3", features = [
     "HtmlInputElement",
     "KeyboardEvent",
     "Location",
+    "MessageEvent",
     "Navigator",
     "Performance",
     "PointerEvent",
@@ -71,6 +74,7 @@ web-sys = { version = "0.3", features = [
     "StereoPannerNode",
     "Storage",
     "UrlSearchParams",
+    "WebSocket",
     "Window",
 ] }
 

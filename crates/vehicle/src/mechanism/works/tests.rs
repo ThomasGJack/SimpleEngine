@@ -115,6 +115,10 @@ fn every_engine_and_every_car_builds_named_parts_inside_the_body() {
         ));
     }
     let p = RealCarParams::default();
+    for n in 13..=16 {
+        cases.push((p, n, EngineLayout::V));
+        cases.push((p, n, EngineLayout::APlat));
+    }
     for n in 1..=12 {
         cases.push((p, n, EngineLayout::EnLigne));
         cases.push((p, n, EngineLayout::V));
@@ -399,4 +403,63 @@ fn pieces_taken_apart_stay_above_the_ground() {
             }
         }
     }
+}
+
+#[test]
+fn each_part_of_the_engine_shows() {
+    use se_audio::Exhaust;
+    let p = RealCarParams::default();
+    let base = EngineSound {
+        cylinders: 8,
+        layout: EngineLayout::V,
+        displacement: 6.2,
+        exhaust: Some(Exhaust {
+            outlets: 2,
+            muffler_l: 12.0,
+            catalyst_l: 2.0,
+            resonator_l: 0.0,
+            ..Exhaust::default()
+        }),
+        ..EngineSound::default()
+    };
+    let make = |s: &EngineSound| {
+        let plan = EnginePlan::of_sound(&sized(s, &p)).unwrap();
+        let works = Works::build(Some(&plan), &GearPlan::of(&p), &place(&p, [None; 4], None));
+        (plan, works)
+    };
+    let (plan, works) = make(&base);
+    // La cylindrée demandée, pas celle du couple de la voiture.
+    assert!((plan.displacement() - 6.2).abs() < 0.05);
+    let has = |w: &Works, name: &str| w.names().contains(&name);
+    // Deux lignes, sans la pièce absente ni compresseur.
+    assert!(has(&works, "chassis.silencer") && has(&works, "chassis.silencer_2"));
+    assert!(!has(&works, "chassis.resonator") && !has(&works, "engine.supercharger"));
+    assert_eq!(works.gas.mains.len(), 2);
+    let ends: Vec<f32> = (works.gas.mains.iter())
+        .map(|m| m.last().unwrap().x)
+        .collect();
+    assert!((ends[0] - ends[1]).abs() > 0.4, "{ends:?}");
+
+    let blown = EngineSound {
+        supercharger: 0.8,
+        ..base.clone()
+    };
+    let (_, blown) = make(&blown);
+    assert!(has(&blown, "engine.supercharger") && has(&blown, "engine.pulley_blower"));
+
+    // Le V s'ouvre, un silencieux plus gros est plus gros, un ordre choisi garde ses numéros.
+    let wide = EngineSound {
+        bank_angle: 120.0,
+        firing_order: vec![1, 5, 2, 6, 3, 7, 4, 8],
+        ..base.clone()
+    };
+    let (wide, _) = make(&wide);
+    assert!((wide.banks[1] - plan.banks[1]).to_degrees() > 14.0);
+    assert_eq!(wide.firing_order(), [1, 5, 2, 6, 3, 7, 4, 8]);
+    let radius = |w: &Works| w.rig.items[index(w, "chassis.silencer")].radius;
+    let mut quiet = base.clone();
+    if let Some(e) = &mut quiet.exhaust {
+        e.muffler_l = 20.0;
+    }
+    assert!(radius(&make(&quiet).1) > radius(&works) * 1.1);
 }

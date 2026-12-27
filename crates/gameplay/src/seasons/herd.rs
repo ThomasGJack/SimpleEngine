@@ -577,7 +577,7 @@ fn step_one(
     let delay = (at.distance(alarm.from) / CONTAGION / dt) as u64;
     let warned = tick >= alarm.since + delay.min(40);
     let mut look = None;
-    let mut doing = Doing::Calm;
+    let doing;
     let mut wish = Vec2::ZERO;
     if let Some((prey, runs)) = chase {
         // Chacun arrive par un côté : de près la meute se referme.

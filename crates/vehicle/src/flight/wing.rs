@@ -8,7 +8,10 @@
 
 use glam::Vec3;
 
-use super::foil::{Foil, FoilCoefficients, FoilSetting, control_effect, ground_effect, lift_slope};
+use super::foil::{
+    Foil, FoilCoefficients, FoilSetting, control_effect, ground_effect, section_slope,
+};
+use super::section::Section;
 
 /// Traînée de profil d'une aile.
 pub const WING_DRAG: f32 = 0.012;
@@ -17,6 +20,8 @@ const OSWALD: f32 = 0.8;
 /// Rapport entre la portance prolongée en ligne droite jusqu'au décrochage et la portance
 /// maximale : la courbe s'arrondit.
 const ROUNDING: f32 = 1.15;
+/// Les deux points de Gauss d'une longueur unité : (1 ∓ 1/√3) / 2.
+const GAUSS: [f32; 2] = [0.211_324_87, 0.788_675_1];
 /// Début des ailerons sur un panneau qui porte aussi des volets, en part de sa longueur.
 const AILERONS_FROM: f32 = 0.5;
 
@@ -43,6 +48,10 @@ pub struct Wing {
     pub flap: f32,
     /// Décrochage (rad).
     pub stall: f32,
+    /// Profil : mesuré, il fixe la portance maximale et l'angle de décrochage.
+    pub section: Section,
+    /// Braquage maximal de la part mobile (rad).
+    pub travel: f32,
     /// Nombre de bandes.
     pub strips: u8,
 }
@@ -66,6 +75,8 @@ pub struct WingAir {
     pub height: f32,
     /// Angle dont une aile placée devant rabat l'air (rad).
     pub downwash: f32,
+    /// Véhicule lointain : deux bandes au plus, placées pour garder la portance et le roulis.
+    pub far: bool,
 }
 
 impl Default for WingAir {
@@ -79,6 +90,7 @@ impl Default for WingAir {
             ice: 0.0,
             height: f32::INFINITY,
             downwash: 0.0,
+            far: false,
         }
     }
 }
@@ -106,7 +118,13 @@ impl Wing {
     /// Pente de portance (par radian) : aile droite, formule de Helmbold.
     #[must_use]
     pub fn slope(&self) -> f32 {
-        lift_slope(self.whole_aspect())
+        self.shape().slope(self.whole_aspect())
+    }
+
+    /// C'est un gouvernail ou une dérive mobile.
+    #[must_use]
+    pub fn steers(&self) -> bool {
+        self.control > 0.0 && self.normal.x.abs() > 0.7
     }
 
     /// Longueur du panneau (m).
@@ -118,11 +136,35 @@ impl Wing {
     /// Profil.
     #[must_use]
     pub fn foil(&self) -> Foil {
+        let shape = self.shape();
+        if shape.section != Section::Thin {
+            return shape;
+        }
         Foil {
-            camber_lift: self.camber,
             max_lift: ((self.slope() * self.stall + self.camber) / ROUNDING).max(0.05),
+            ..shape
+        }
+    }
+
+    /// Profil, sans sa portance maximale.
+    fn shape(&self) -> Foil {
+        let base = Foil {
+            camber_lift: self.camber,
             drag: WING_DRAG,
             oswald: OSWALD,
+            ..Foil::default()
+        };
+        match self.section.data() {
+            Some(data) => Foil {
+                // Plafond de portance d'une aile finie : 90 % de celui de son profil (Raymer).
+                max_lift: 0.9 * data.max_lift,
+                // Même angle de portance nulle que le profil.
+                camber_lift: data.camber * section_slope(self.whole_aspect(), data.slope)
+                    / (std::f32::consts::TAU * data.slope),
+                section: self.section,
+                ..base
+            },
+            None => base,
         }
     }
 
@@ -180,7 +222,11 @@ impl Wing {
         let out = self.along.cross(self.normal);
         let length = self.length();
         let chord = self.area / length.max(1e-4);
-        let n = f32::from(self.strips.max(1));
+        // Deux points de Gauss valent exactement quatre bandes pour un effort qui varie comme le
+        // carré de la place le long de l'aile, et tombent un dans les volets, un dans les ailerons.
+        let gauss = air.far && self.strips > 2;
+        let strips = if gauss { 2 } else { self.strips.max(1) };
+        let n = f32::from(strips);
         let area = self.area / n;
         // Le côté de l'aile qui s'éloigne du fuselage.
         let outward = if at.dot(out) < 0.0 { -out } else { out };
@@ -190,8 +236,12 @@ impl Wing {
         } else {
             1.0
         };
-        for i in 0..self.strips.max(1) {
-            let along = (f32::from(i) + 0.5) / n;
+        for i in 0..strips {
+            let along = if gauss {
+                GAUSS[usize::from(i)]
+            } else {
+                (f32::from(i) + 0.5) / n
+            };
             let place = at + outward * ((along - 0.5) * length);
             let v = air.velocity + air.spin.cross(place);
             let (ahead, above) = (v.dot(self.along), v.dot(self.normal));
@@ -248,6 +298,8 @@ mod tests {
             control: 0.25,
             flap: 0.0,
             stall: 0.28,
+            section: Section::Thin,
+            travel: 0.42,
             strips: 4,
         }
     }
@@ -267,6 +319,37 @@ mod tests {
         WingAir {
             velocity: Vec3::new(0.0, -50.0 * angle.sin(), -50.0 * angle.cos()),
             ..WingAir::default()
+        }
+    }
+
+    /// Vue de loin, l'aile garde les mêmes efforts en vol courant : virage, roulis, volets.
+    #[test]
+    fn a_far_wing_keeps_the_same_forces() {
+        let wing = Wing {
+            flap: 0.3,
+            ..half()
+        };
+        for (spin, control, flaps) in [
+            (Vec3::ZERO, 0.0, 0.0),
+            (Vec3::new(0.1, 0.2, 0.6), 0.0, 0.0),
+            (Vec3::new(0.05, 0.1, -0.3), 0.15, 0.3),
+        ] {
+            let near = WingAir {
+                spin,
+                control,
+                flaps,
+                ..flying(0.06)
+            };
+            let far = WingAir { far: true, ..near };
+            let (a, b) = (wing.load(RIGHT, &near), wing.load(RIGHT, &far));
+            assert!(
+                a.force.distance(b.force) < 0.005 * a.force.length(),
+                "{a:?} {b:?}"
+            );
+            assert!(
+                a.moment.distance(b.moment) < 0.01 * a.moment.length(),
+                "{a:?} {b:?}"
+            );
         }
     }
 

@@ -63,7 +63,9 @@ impl ModelData {
                 // Poses d'un oiseau ou d'un poisson : le client les enchaîne.
                 .or_else(|| super::flocking::flocking(name))
                 // Morceaux de corde : personne ne les choisit, le client les met bout à bout.
-                .or_else(|| super::cordage::cordage(name)),
+                .or_else(|| super::cordage::cordage(name))
+                // Pièces de machine : leur nom porte leurs mesures.
+                .or_else(|| super::machinery::machinery(name)),
         }
     }
 
