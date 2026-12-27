@@ -101,6 +101,7 @@ impl Track {
             // Angle de roue voulu : corriger le cap et s'amortir sur la vitesse de lacet.
             let off = 0.9 * (wanted - (s.yaw - heading).sin()) - 0.12 * s.yaw_rate - s.steer;
             let controls = VehicleControls {
+                horn: false,
                 throttle: i8::from(s.speed * 3.6 < kmh) - i8::from(s.speed * 3.6 > kmh + 6.0),
                 steer: if off.abs() < 0.02 {
                     0

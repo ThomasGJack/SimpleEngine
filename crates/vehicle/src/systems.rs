@@ -212,6 +212,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     settle(world, entity, next);
     righting::update(world, entity, &vehicle.params, input, dt);
     lights::update(world, entity, input, true);
+    crate::horn::press(world, entity, input.horn);
     crate::mechanics::tell(world, entity);
     note(world, entity, log.into_inner());
 }
@@ -291,6 +292,7 @@ fn press_buttons(world: &mut World, job: &Job) {
         righting::update(world, entity, params, job.input, dt);
     }
     lights::update(world, job.entity, job.input, job.running);
+    crate::horn::press(world, job.entity, job.input.horn);
     crate::mechanics::tell(world, job.entity);
 }
 
@@ -384,6 +386,8 @@ pub fn vehicle_step_system(world: &mut World) {
         let running = online
             || world.get::<VehicleAi>(entity).is_some()
             || world.get::<VehicleControls>(entity).is_some()
+            // Descendu sans relâcher : encore un pas pour couper l'avertisseur.
+            || world.get::<crate::horn::HornPress>(entity).is_some()
             || world
                 .get::<crate::VehicleMechanics>(entity)
                 .is_some_and(|m| m.bench);

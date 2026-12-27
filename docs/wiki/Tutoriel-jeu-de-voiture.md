@@ -28,6 +28,7 @@ Clique sur **Jouer**, puis sur **Jouer** dans le menu du jeu.
 | C | RB | Changer de vue : derrière, capot, intérieur, de haut |
 | | Stick droit | Regarder autour |
 | L | Croix, haut | Phares : pleins phares, éteints, croisement, automatiques |
+| H | Gâchette haute gauche | Klaxon |
 | A et E | Sticks enfoncés | Clignotants gauche et droit ; les deux ensemble : détresse |
 | Échap | Start | Pause |
 

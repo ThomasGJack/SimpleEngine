@@ -40,6 +40,7 @@ const DRIVERS: [(&str, &str, MoveInput); 6] = [
 
 const fn drive(throttle: i8, steer: i8, buttons: u8) -> MoveInput {
     MoveInput {
+        horn: false,
         x: steer,
         y: throttle,
         buttons,
@@ -186,6 +187,7 @@ fn a_hundred_built_vehicles_fit_in_a_tick() {
             .world
             .entity_mut(car)
             .insert(se_vehicle::VehicleControls {
+                horn: false,
                 steer: 1,
                 throttle: 1,
                 buttons: BUTTON_SPRINT,

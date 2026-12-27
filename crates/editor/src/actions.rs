@@ -2191,6 +2191,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["vehicle_engine"]),
     },
     EditorAction {
+        label: "Poser l'avertisseur",
+        place: "Atelier",
+        mcp: tools(&["horn_sound"]),
+    },
+    EditorAction {
+        label: "Écouter la phrase",
+        place: "Atelier",
+        mcp: tools(&["horn_sound"]),
+    },
+    EditorAction {
+        label: "Écouter celui du véhicule",
+        place: "Atelier",
+        mcp: tools(&["horn_sound"]),
+    },
+    EditorAction {
+        label: "Remettre celui d'usine",
+        place: "Atelier",
+        mcp: tools(&["horn_sound"]),
+    },
+    EditorAction {
         label: "Tout remonter et réparer",
         place: "Atelier",
         mcp: tools(&["vehicle_mechanics"]),

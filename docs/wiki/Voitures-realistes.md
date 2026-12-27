@@ -117,7 +117,7 @@ Ces objets s'animent tout seuls s'ils portent ces noms. Le nom avant le point es
 
 Les noms français marchent aussi : `habitacle.volant`, `habitacle.aiguille_vitesse_280`, `habitacle.aiguille_regime_8000`, `habitacle.cadran`, `phare_g.croisement`, `phare_g.route`, `phare_g.jour`, `feu_arriere_g.position`, `.frein`, `.recul`, `.clignotant`.
 
-La nuit, les phares éclairent la route et les feux arrière rougissent le sol, même sur un modèle sans ces noms. Les phares sont automatiques ; une voiture garée reste éteinte. En ligne : **C** pour les phares, **A** et **E** (Q et E en clavier anglais) pour les clignotants, qui s'arrêtent après le virage. « Mets les feux de détresse de la voiture » : `vehicle_set_params` avec `lights`. En Luau, c'est le composant `VehicleLights`.
+La nuit, les phares éclairent la route et les feux arrière rougissent le sol, même sur un modèle sans ces noms. Les phares sont automatiques ; une voiture garée reste éteinte. **H** klaxonne. En ligne : **C** pour les phares, **A** et **E** (Q et E en clavier anglais) pour les clignotants, qui s'arrêtent après le virage. « Mets les feux de détresse de la voiture » : `vehicle_set_params` avec `lights`. En Luau, c'est le composant `VehicleLights`.
 
 ## Sur le toit
 

@@ -96,6 +96,10 @@ const USUAL: &[(&str, &str)] = &[
     ),
     ("AudioEmitter", "Son joué depuis l'entité."),
     (
+        "Horn",
+        "Avertisseur calculé (klaxon, trompe, sirène de navire) ; pour le fabriquer d'une phrase : horn_sound.",
+    ),
+    (
         "Rope",
         "Corde, câble, chaîne, élastique ou tuyau entre deux points ; pour la poser : rope_create.",
     ),

@@ -157,6 +157,20 @@ fn a_beginner_builds_tunes_and_drives_a_car() {
     assert!(desk.sees("V8 6,2 L"), "{}", desk.ui.workshop.message);
     let car = desk.vehicle().0;
 
+    // Un klaxon d'une phrase : celle proposée suffit.
+    let horn = |desk: &mut Desk| {
+        let id = desk.ui.workshop.shown.unwrap();
+        let world = &mut desk.bench.state.engine.world;
+        let car = entity_by_id(world, id).unwrap();
+        world.get::<se_audio::Horn>(car).cloned()
+    };
+    desk.click("Poser l'avertisseur");
+    let fitted = horn(&mut desk).expect("avertisseur posé");
+    assert_eq!(fitted.kind, se_audio::HornKind::Air);
+    assert!(desk.sees("Sur mesure"), "{:?}", desk.texts);
+    desk.click("Remettre celui d'usine");
+    assert_eq!(horn(&mut desk), None);
+
     // Une pièce de plus, puis de moins.
     desk.click("Ajouter la pièce");
     assert_ne!(desk.vehicle().0, car, "{}", desk.ui.workshop.message);
