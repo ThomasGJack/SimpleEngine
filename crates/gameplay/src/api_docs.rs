@@ -1052,7 +1052,7 @@ crowd.exit({ exit = porte, state = "blocked" }) -- on le découvre en arrivant d
     ),
     (
         "crowd_fill",
-        "{people: number, asked: number, guides: number, tiers: number, first: EntityId?, last: EntityId?}",
+        "{people: number, asked: number, guides: number, tiers: boolean, first: EntityId?, last: EntityId?}",
         r#"crowd.venue({ width = 12, depth = 12, exits = 2 })
 local foule = crowd.fill({ count = 40, guides = 1 })
 log.info("installés", foule.people)"#,
