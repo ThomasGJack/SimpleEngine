@@ -3838,6 +3838,8 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
 | Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
 | Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
+| Programmes les plus longs | Demandés avant la lecture des modèles, et la suite derrière eux | Sous Windows, les matières et l'eau demandent 4 à 5 s chacune : le navigateur les prépare pendant que la page lit ses modèles |
+| Poids de l'archive d'une page | Tout est compressé, modèles compris (`PakCompression::Smallest`). Un jeu installé garde ses modèles tels quels | Le modèle de voiture passe de 10,4 à 5,5 Mo. Sur un disque la place ne manque pas ; dans une page, chaque mégaoctet retarde la première image |
 | Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
 | Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
 | `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |

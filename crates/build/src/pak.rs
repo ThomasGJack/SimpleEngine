@@ -121,6 +121,9 @@ pub enum PakCompression {
     Zstd,
     /// deflate (format de la phase 16, lisible par tout outil zip).
     Deflate,
+    /// zstd, modèles 3D compris : le plus petit, pour un jeu téléchargé à chaque première partie
+    /// (phase 214). Ailleurs ils sont stockés tels quels, plus rapides à lire.
+    Smallest,
 }
 
 /// Niveau zstd des entrées de l'archive.
@@ -178,7 +181,7 @@ pub fn write_pak_with(
         .last_modified_time(DateTime::default())
         .unix_permissions(0o644);
     let deflated = match compression {
-        PakCompression::Zstd => base
+        PakCompression::Zstd | PakCompression::Smallest => base
             .compression_method(CompressionMethod::Zstd)
             .compression_level(Some(PAK_ZSTD_LEVEL)),
         PakCompression::Deflate => base.compression_method(CompressionMethod::Deflated),
@@ -206,7 +209,8 @@ pub fn write_pak_with(
         let path = assets_dir.join(name);
         let data = std::fs::read(&path).map_err(|e| BuildError::io(&path, &e))?;
         raw_bytes += data.len() as u64;
-        let options = if is_precompressed(name) || data.len() < 64 {
+        let model = compression == PakCompression::Smallest && name.ends_with(".glb");
+        let options = if (is_precompressed(name) && !model) || data.len() < 64 {
             stored
         } else {
             deflated
