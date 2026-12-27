@@ -119,7 +119,7 @@ pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
     ProbeGrid, ReflectionProbe,
 };
-pub use living::{LivingLook, Nature};
+pub use living::{Folds, LivingLook, Nature};
 pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
@@ -148,8 +148,8 @@ pub use myriade::{
 pub use nature::{
     FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassMap, GrassPatch, Heavens,
     LiquidKinds, LiquidLook, MAX_TANK_LAYERS, Meteor, MoonLook, NatureRenderer, OLD_SUN_RADIUS,
-    PlanetBelow, PlanetPoint, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
-    WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
+    PlanetBelow, PlanetPoint, SeaView, Sky, TankLayer, TankSurface, WakeField, WakeTable,
+    WakeTrail, WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};

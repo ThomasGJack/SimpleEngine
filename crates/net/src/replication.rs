@@ -42,6 +42,8 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("AnimGraph", "blending"),
     ("AnimGraph", "state"),
     ("Emote", "time"),
+    // Phase 200 : chaque machine date la phrase à son arrivée.
+    ("LipSync", "time"),
     ("SpriteAnimation", "time"),
     // Pieds posés sur le sol : chaque machine les calcule pour l'image qu'elle montre.
     ("FootIk", "feet"),

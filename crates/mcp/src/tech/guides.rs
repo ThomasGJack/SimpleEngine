@@ -223,12 +223,12 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "fontaine",
             "verser",
         ],
-        use_first: "liquid_surface pour une étendue calme (mer, lac), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
+        use_first: "sea_create pour une mer et sa plage (le vent lève les vagues), liquid_surface pour une étendue calme (lac, étang), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
         recipe: &[
             step(
-                "liquid_surface",
-                r#"{"name": "mer", "position": [0, 0, 0], "size": [400, 400], "depth": 20, "liquid": "eau de mer", "wave_height": 0.5}"#,
-                "Une mer avec sa houle ; les objets y flottent selon leur densité.",
+                "sea_create",
+                r#"{"wind": 9, "beach": true}"#,
+                "Une plage avec du vent : les vagues s'y brisent, mouillent le sable et portent les bateaux.",
             ),
             step(
                 "liquid_flow",
@@ -242,9 +242,9 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             ),
         ],
         realistic: &[
-            "Vagues : 0,1 à 0,3 m sur un lac, 0,5 à 1,5 m en mer par vent moyen.",
+            "Vent en mer : 4 m/s petite brise, 9 vagues de plage, 15 mer de 5 m, 20 tempête de 9 m. La hauteur des vagues ne se règle pas : sea_check la compare aux lois.",
             "Choisir le vrai liquide (« eau de mer », « huile de tournesol », « lave ») : densité, viscosité et couleur viennent de mesures.",
-            "Plage avec des vagues qui se brisent : liquid_flow avec un bord `swell` {level, height, period}.",
+            "Lac ou baie : `fetch_km` de sea_create, la largeur d'eau libre devant le vent.",
             "`cell`, la finesse du calcul, se choisit seule : 0,25 m pour 100 m de côté, 2 m pour 1 km.",
             "Laisser `erosion` à 0 sauf si l'eau doit creuser le terrain.",
         ],
@@ -559,6 +559,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Le vent (set_wind) pousse vraiment voiliers et aéronefs : 3 Beaufort pour débuter.",
             "Un bateau a besoin d'une étendue liquid_surface, un train d'une voie (vehicle_rails, sinon un ovale est tracé).",
             "`assist` de 0 (tout à la main) à 1 (facile).",
+            "Pour débuter en vol : le modèle `avion-ecole`, assist à 1. `cargo` et `petrolier` manœuvrent comme de vrais navires.",
         ],
         cost: &[],
         not_measured: "Le coût de ces engins n'est pas chiffré dans la documentation. Un essai en réseau tient 100 aéronefs à 150 ms de latence sans image figée.",
@@ -567,9 +568,10 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Une remorque traverse les murs, et le godet d'une pelleteuse ne creuse pas le sol.",
             "Ne pas écrire de portance ni de poussée d'Archimède en Luau : les pièces les calculent.",
         ],
-        check: "vehicle_bench avec l'id de l'engin (il compare aux lois du mouvement), puis vehicle_drive, step et vehicle_status.",
+        check: "vehicle_bench avec l'id de l'engin (il compare aux lois du mouvement), puis vehicle_drive, step et vehicle_status. Avion ou bateau : vehicle_compare le met face aux essais réels.",
         also: &[
             "vehicle_catalog",
+            "vehicle_compare",
             "vehicle_part",
             "vehicle_bench",
             "vehicle_drive",
@@ -805,7 +807,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Marche 1,4 m/s, course 3 à 5 m/s ; au-delà de 6 m/s, un pied peut glisser de 2,5 cm.",
             "Laisser les curseurs du corps et du visage entre -0,5 et 0,5 : les extrêmes font caricature.",
             "Portrait : photo_capture à 85 mm, f/1,8, lumière de côté.",
-            "Voix : lipsync_say, ou mirror_from_voice pour une capture faciale depuis un son.",
+            "Parole : lipsync_say (text, et emotion : « avec colère puis regrette ») ; un dialogue ou npc_say le fait déjà seul. face_feel pour l'humeur, face_film pour vérifier en images et en son.",
         ],
         cost: &[cost(
             "Pieds de cent personnages proches (anim_stride)",
