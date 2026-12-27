@@ -38,6 +38,7 @@ pub(crate) fn material_source() -> String {
         .replacen("//#flesh", FLESH_WGSL, 1)
         .replacen("//#pattern", PATTERN_WGSL, 1)
         .replacen("//#ground", GROUND_WGSL, 1)
+        .replacen("//#wear", super::wear::WEAR_WGSL, 1)
         .replacen(
             "//#living",
             &format!(

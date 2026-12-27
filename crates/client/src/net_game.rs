@@ -34,6 +34,9 @@
 //!                         #rrggbb ou « origine »)
 //!   --hosted              ce joueur héberge : le serveur s'arrête quand sa fenêtre se ferme
 //!                         (ajouté par le menu, voir [`crate::online_menu`])
+//! --invite CODE           rejoint la partie d'un ami (code ou lien, phase 215)
+//! --open-invite           ouvre la partie hébergée aux amis dès l'arrivée
+//! --hide-address          ne passe que par le relais : adresse jamais donnée
 //!   --project F.seproj    jeu en cours de création : ses images et son filtre (sinon data.sepak à côté de l'exécutable)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
@@ -83,6 +86,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
+#[cfg(not(target_arch = "wasm32"))]
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{Window, WindowId};
 
@@ -96,6 +100,7 @@ use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
 use crate::frame_blend::{Picture, Shown, View2dState};
 use crate::frame_gap::FrameGap;
+use crate::friends::Friends;
 use crate::game_io::{GameIo, USER_TOUCH_FILE};
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
@@ -126,7 +131,8 @@ const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url, --quality, --size, \
                            --position, --title, --fullscreen, --logic-cost, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
-                           --vr-screenshot, --car, --color, --hosted";
+                           --vr-screenshot, --car, --color, --hosted, --invite, --open-invite, \
+                           --hide-address";
 
 /// Mods des serveurs, gardés d'une partie à l'autre.
 const MODS_CACHE: &str = ".simpleengine/mods_cache";
@@ -244,6 +250,16 @@ pub struct NetOptions {
     pub car: se_race::garage::CarChoice,
     /// Ce joueur héberge la partie : l'entrée standard tient la laisse du serveur.
     pub hosted: bool,
+    /// Phase 215 : code ou lien d'un ami, au lieu d'une adresse.
+    pub invite: Option<se_invite::Invitation>,
+    /// Ouvre la partie aux amis dès l'arrivée.
+    pub open_invite: bool,
+    /// Passe toujours par le relais : l'adresse de ce joueur n'est donnée à personne.
+    pub hide_address: bool,
+    /// Dossier du joueur (absent : celui du système).
+    pub user_dir: Option<PathBuf>,
+    /// Programme `server` (absent : cherché à côté du jeu).
+    pub server_program: Option<PathBuf>,
 }
 
 /// Fichier posé à côté de l'exécutable d'un jeu en ligne distribué : lancé sans option, le
@@ -506,6 +522,11 @@ impl NetOptions {
             project_file: None,
             car: se_race::garage::CarChoice::default(),
             hosted: false,
+            invite: None,
+            open_invite: false,
+            hide_address: false,
+            user_dir: None,
+            server_program: None,
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -614,6 +635,11 @@ impl NetOptions {
                 "--car" => options.car.car = value("--car", args.next())?,
                 "--color" => options.car.color = value("--color", args.next())?,
                 "--hosted" => options.hosted = true,
+                "--invite" => {
+                    options.invite = Some(value("--invite", args.next())?.parse()?);
+                }
+                "--open-invite" => options.open_invite = true,
+                "--hide-address" => options.hide_address = true,
                 "--fullscreen" => options.fullscreen = true,
                 "--logic-cost" => {
                     let ms: f64 = number("--logic-cost", args.next())?;
@@ -636,6 +662,10 @@ impl NetOptions {
                 ),
             }
         }
+        if options.invite.is_some() {
+            // L'invitation tient l'adresse, sur cet ordinateur.
+            server.get_or_insert(options.server);
+        }
         options.server = server.context("--connect IP:PORT est obligatoire en mode multijoueur")?;
         // Un choix explicite passe avant les images et le filtre du projet.
         options.assets = assets.unwrap_or(options.assets);
@@ -653,6 +683,25 @@ impl NetOptions {
         options.mods.clone_from(&self.mods);
         options.connect_token = self.connect_token.clone();
         options
+    }
+
+    /// Phase 215 : de quoi ouvrir la partie à des amis, ou la reprendre.
+    fn friends_setup(&self) -> crate::friends::FriendsSetup {
+        let game = self.project.clone().map(|project| crate::game::GameSource {
+            scene: self.assets.join(&project.start_scene),
+            project,
+            assets: self.assets.clone(),
+            origin: String::new(),
+            mods: None,
+        });
+        crate::friends::FriendsSetup {
+            user_dir: (self.user_dir.clone())
+                .unwrap_or_else(|| crate::friends::user_dir(game.as_ref())),
+            game,
+            name: self.name.clone(),
+            server: self.server_program.clone(),
+            hide_address: self.hide_address,
+        }
     }
 
     /// Phase 88 : télécharge les mods du serveur (`--mods-url`) dans `cache` et les
@@ -837,6 +886,8 @@ pub struct NetSession {
     pub player: Option<PlayerScreens>,
     /// Joueurs de la partie, même loin.
     pub roster: se_net::roster::Roster,
+    /// Phase 215 : amis invités, ou hôte rejoint par un code.
+    pub friends: Friends,
     /// Mods du serveur encore attendus : la connexion ne part qu'après.
     fetching: Option<ModsFetch>,
 }
@@ -896,7 +947,17 @@ impl NetSession {
         false
     }
 
-    fn connect(options: NetOptions) -> Result<Self> {
+    fn connect(mut options: NetOptions) -> Result<Self> {
+        let setup = options.friends_setup();
+        let friends = match options.invite {
+            Some(invitation) => {
+                let friends = Friends::join(setup, invitation)?;
+                options.server = friends.address();
+                options.token = options.token.or_else(|| friends.known_token());
+                friends
+            }
+            None => Friends::new(setup, options.server, options.hosted),
+        };
         let mut net = NetClient::connect(options.client_options())?;
         let walk = se_walk::ClientCharacters::new();
         net.set_walker(walk.walker());
@@ -981,8 +1042,11 @@ impl NetSession {
             eprintln!("{error}");
         }
         // Écrans du projet, pour les scripts client (`ui.open`).
-        let (_, messages) = crate::game_ui::load_flow(&mut engine.world, &options.assets, None);
+        let (_, messages) = crate::game_ui::insert_flow(&mut engine.world, &options.assets, None);
         for message in messages {
+            println!("{message}");
+        }
+        for message in crate::friends::add_pause(&mut engine.world) {
             println!("{message}");
         }
         let chat = ChatOverlay::new(options.assets.clone());
@@ -1003,6 +1067,7 @@ impl NetSession {
             player: None,
             roster: se_net::roster::Roster::default(),
             fetching: None,
+            friends,
             net,
             engine,
             scripts,
@@ -1083,6 +1148,9 @@ impl NetSession {
                 can_menu: self.has_menu(),
             })
         };
+        if let Some(reason) = self.friends.failure() {
+            return failed(FailureKind::Other, &reason);
+        }
         match self.net.state() {
             // Une réponse tardive reste acceptée : la connexion continue derrière le message.
             ClientState::Connecting if self.net.connect_attempts() < SILENT_ATTEMPTS => {
@@ -1123,7 +1191,7 @@ impl NetSession {
             .project
             .as_ref()
             .and_then(|p| p.multiplayer.as_ref())
-            .is_some_and(|m| m.menu)
+            .is_some_and(se_build::MultiplayerSettings::opens_alone)
     }
 
     /// Suit les écrans de l'accord du joueur.
@@ -1168,6 +1236,7 @@ impl NetSession {
         world.insert_resource(se_core::Tick(tick.max(0.0) as u64));
         world.insert_resource(se_core::FixedStep((1.0 / rate) as f32));
         world.insert_resource(crate::flag_view::DisplayClock(tick / rate));
+        world.insert_resource(se_ecs::ShownTick(tick));
         // La voiture conduite est montrée en avance sur les autres.
         let own = self
             .net
@@ -1194,6 +1263,11 @@ impl NetSession {
         // Phase 115 : la prédiction du joueur se heurte aux obstacles du monde miroir.
         self.walk
             .lend(&mut self.engine.world, self.net.mirror_entities());
+        self.friends.step(&mut self.net);
+        self.options.server = self.friends.address();
+        for line in self.friends.messages.drain(..) {
+            println!("{line}");
+        }
         self.net.update(dt, input);
         self.walk.take_back(&mut self.engine.world);
         for message in self.net.drain_extensions_of(se_net::roster::ROSTER_KIND) {
@@ -1223,6 +1297,7 @@ impl NetSession {
             self.engine
                 .world
                 .insert_resource(crate::space_view::ShownTick(tick));
+            crate::machine_view::turn_carried(&mut self.engine.world);
         }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
@@ -1666,6 +1741,10 @@ impl NetSession {
         if let Some(notice) = self.net.update_notice() {
             return notice.text();
         }
+        // Pause, reprise chez un ami : l'adresse locale ne dirait rien au joueur.
+        if self.options.invite.is_some() && !matches!(self.net.state(), ClientState::Connected) {
+            return self.friends.status();
+        }
         match self.net.state() {
             ClientState::Connecting => format!("connexion à {}…", self.options.server),
             ClientState::Connected => {
@@ -2024,6 +2103,10 @@ impl NetApp {
         }
         match code {
             KeyCode::F8 => self.net_graph.toggle(),
+            KeyCode::F6 => {
+                let session = &mut self.session;
+                session.friends.act(&mut session.engine.world, "invite");
+            }
             _ => self.session.key_pressed(code),
         }
     }
@@ -2186,6 +2269,9 @@ impl NetApp {
         }
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
+        if std::mem::take(&mut session.options.open_invite) {
+            session.friends.act(world, "invite");
+        }
         self.cursor_moved = false;
         self.click = false;
         for message in ui.messages.drain(..) {
@@ -2194,6 +2280,7 @@ impl NetApp {
         self.screens.follow(world, &events);
         let quit = session.race.on_ui(world, &events);
         session.follow_player(&events);
+        session.friends.screens(&mut session.engine.world, &events);
         quit
     }
 
@@ -2264,6 +2351,7 @@ impl NetApp {
         }
         self.screens.follow(world, &events);
         session.follow_player(&events);
+        session.friends.screens(&mut session.engine.world, &events);
         for message in se_ui::orders::report(&events) {
             let kind = se_script_api::net::SCRIPT_MESSAGE_KIND;
             session.net.send_extension(kind, message);
@@ -3430,7 +3518,6 @@ pub fn run_session(
         follows_solo,
         quit: false,
     };
-    let hosted = app.session.options.hosted;
     let user_dir = app.user_dir.clone();
     if let Some(dir) = &user_dir {
         app.session.open_choices(dir);
@@ -3449,10 +3536,21 @@ pub fn run_session(
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
+    #[cfg(not(target_arch = "wasm32"))]
     let played = event_loop.run_app_on_demand(&mut app);
-    if hosted {
-        crate::online_menu::release_server();
+    // Une page qui joue en ligne est celle de `se_web`.
+    #[cfg(target_arch = "wasm32")]
+    let played: Result<()> = {
+        let _ = event_loop;
+        Err(anyhow::anyhow!(
+            "ce jeu se joue en ligne : il lui faut un serveur"
+        ))
+    };
+    if let Some(window) = &app.window {
+        // L'hôte transmet sa partie : quelques secondes, fenêtre déjà fermée.
+        window.set_visible(false);
     }
+    app.session.friends.leave();
     played?;
     if let Err(e) = player_data::close(&mut app.session.engine.world) {
         println!("données du joueur : {e}");

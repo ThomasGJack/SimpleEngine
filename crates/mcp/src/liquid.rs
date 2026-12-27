@@ -5,9 +5,9 @@
 
 use se_command::EntityId;
 use se_liquid::{
-    Plan, SpillRequest, describe_cost, describe_drops, describe_flows, describe_optics,
-    describe_state, flow_command, gate_command, source_command, spill_command, surface_command,
-    tank_command,
+    Plan, SeaRequest, SpillRequest, describe_cost, describe_drops, describe_flows, describe_optics,
+    describe_sea, describe_state, flow_command, gate_command, sea_command, source_command,
+    spill_command, surface_command, tank_command,
 };
 use serde_json::{Map, Value, json};
 
@@ -25,6 +25,8 @@ pub(crate) const TOOLS: &[&str] = &[
     "liquid_source",
     "liquid_gate",
     "liquid_pour",
+    "sea_create",
+    "sea_check",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
@@ -201,6 +203,53 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
             hints: ToolHints::CHANGE,
         },
+        ToolDef {
+            name: "sea_create",
+            description: "Crée une vraie mer (sans `id`), ou modifie une mer ou une étendue (`id`) : seuls les champs donnés changent. Seul le vent lève les vagues : leur hauteur ne se règle pas, demandez plus ou moins de `wind` (m/s : 4 petite brise, 9 vagues de plage, 15 mer formée de 5 m, 20 grosse tempête de 9 m) ; c'est le vent de toute la scène (`set_wind`). `toward` : direction [X, Z] où il va. Une mer créée ou réglée ici est déjà établie ; en jeu, elle grossit et se calme avec le vent, en heures de jeu. `beach` : crée aussi une plage de sable du côté +X (`true`, ou sa pente : 0,02 vagues qui moussent de loin, 0,05 défaut, 0,1 rouleaux près du bord) ; les vagues y ralentissent, tournent, se brisent et mouillent le sable. Sans `beach`, le fond est celui de vos terrains et objets solides. `fetch_km` : largeur d'eau libre devant le vent (lac ou baie : petites vagues). `wind_hours` : heures depuis lesquelles il souffle. `swells` : houles venues de loin, d'après un bulletin. Les bateaux, les objets et les nageurs suivent la même surface que l'image, et tous les joueurs voient la même vague. Vérifiez avec `sea_check`. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "name": { "type": "string" },
+                    "position": vec3,
+                    "size": vec2,
+                    "depth": { "type": "number", "exclusiveMinimum": 0 },
+                    "wind": { "type": "number", "minimum": 0, "maximum": 70 },
+                    "toward": vec2,
+                    "beach": { "anyOf": [
+                        { "type": "boolean" },
+                        { "type": "number", "minimum": 0.01, "maximum": 0.3 }
+                    ] },
+                    "fetch_km": { "type": "number", "exclusiveMinimum": 0 },
+                    "wind_hours": { "type": "number", "exclusiveMinimum": 0 },
+                    "swells": { "type": "array", "maxItems": 4, "items": {
+                        "type": "object", "properties": {
+                            "height": { "type": "number", "minimum": 0, "maximum": 30 },
+                            "period": { "type": "number", "minimum": 1, "maximum": 30 },
+                            "toward": vec2 },
+                        "required": ["height", "period"], "additionalProperties": false } },
+                    "confirm": { "type": "boolean" }
+                }),
+                &[],
+            ),
+            permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
+        },
+        ToolDef {
+            name: "sea_check",
+            description: "Vérifie une mer (`id`, sinon la première) : hauteur, période et longueur des vagues, part de mer blanche, puis `table` qui compare une bouée virtuelle de dix minutes aux lois publiées (attendu, mesuré, écart, `ok`). `shore` : au bord, façon dont les vagues se brisent (glissant, plongeant, gonflant), profondeur où elles cèdent, hauteur atteinte sur le sable. `points` : surface, profondeur, courant et déferlement à ces endroits. Joint une image : choisissez la vue avec `eye` et `look_at`, `image: false` pour s'en passer.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "points": { "type": "array", "items": vec3, "maxItems": 256 },
+                    "image": { "type": "boolean" },
+                    "eye": vec3,
+                    "look_at": vec3
+                }),
+                &[],
+            ),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
     ]
 }
 
@@ -282,7 +331,111 @@ impl ToolContext<'_> {
                     format!("aspect de « {} »", out["name"].as_str().unwrap_or(liquid)),
                 ))
             }),
+            "sea_create" => self.sea_create(client, args),
+            "sea_check" => self.sea_check(args),
             _ => return None,
         })
+    }
+
+    fn sea_create(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let mut args = args.clone();
+        let confirm = args.remove("confirm").unwrap_or(json!(false));
+        let slope = match args.remove("beach") {
+            None | Some(Value::Bool(false) | Value::Null) => None,
+            Some(Value::Bool(true)) => Some(0.05),
+            Some(slope) => Some(
+                (slope.as_f64())
+                    .filter(|s| (0.01..=0.3).contains(s))
+                    .ok_or_else(|| {
+                        format!(
+                            "« beach » : true ou une pente de 0,01 à 0,3 attendue, reçu {slope}"
+                        )
+                    })?,
+            ),
+        };
+        let request: SeaRequest = request(&args)?;
+        let level = request.position.map_or(0.0, |p| p[1]);
+        // Le vent pousse les vagues vers la plage si personne n'en décide.
+        let request = SeaRequest {
+            toward: request.toward.or(slope.map(|_| [1.0, 0.15])),
+            ..request
+        };
+        let plan = sea_command(&mut self.engine.world, request)?;
+        if let Some(slope) = slope {
+            self.beach(client, slope, level, &confirm)?;
+        }
+        // La plage a pris des identifiants : la mer est préparée après elle.
+        let plan = if slope.is_some() {
+            let request: SeaRequest = self::request(&args)?;
+            let toward = request.toward.or(Some([1.0, 0.15]));
+            sea_command(&mut self.engine.world, SeaRequest { toward, ..request })?
+        } else {
+            plan
+        };
+        self.execute(client, "sea_create", plan.command)?;
+        let mut out = describe_sea(&mut self.engine.world, Some(plan.id), &[])?;
+        if let Some(out) = out.as_object_mut() {
+            out.remove("points");
+            out.insert("beach".to_owned(), json!(slope));
+            out.insert(
+                "next".to_owned(),
+                json!("« sea_check » compare la mer aux lois et joint une image ; « step » la fait avancer"),
+            );
+        }
+        Ok((vec![json_text(&out)], plan.summary))
+    }
+
+    /// Plage de sable : la mer du côté −X, l'eau au niveau `level` en X = 0.
+    fn beach(
+        &mut self,
+        client: &str,
+        slope: f64,
+        level: f64,
+        confirm: &Value,
+    ) -> Result<(), String> {
+        const PATH: &str = "terrains/plage.seterrain";
+        const SIDE: f64 = 800.0;
+        let recipe = json!({
+            "size": [SIDE, SIDE], "resolution": 2, "base_height": level + 5.0, "roughness": 1.5,
+            "water_level": level,
+            "features": [{ "type": "coast", "side": "west", "width": SIDE / 2.0, "slope": slope }],
+        });
+        let of = |value: Value| value.as_object().cloned().unwrap_or_default();
+        let create = of(json!({ "path": PATH, "recipe": recipe, "confirm": confirm }));
+        self.terrain_create(client, &create)?;
+        self.terrain_bake(client, &of(json!({ "path": PATH, "confirm": confirm })))?;
+        Ok(())
+    }
+
+    fn sea_check(&mut self, args: &Map<String, Value>) -> Out {
+        let id = args.get("id").and_then(Value::as_u64).map(EntityId);
+        let points = args.get("points").cloned().unwrap_or(json!([]));
+        let points: Vec<[f64; 3]> =
+            serde_json::from_value(points).map_err(|e| format!("« points » : {e}"))?;
+        let mut out = describe_sea(&mut self.engine.world, id, &points)?;
+        let summary = format!(
+            "mer : vent {} m/s, vagues de {} m, {}",
+            out["wind"]["speed"],
+            out["height"],
+            if out["all_ok"] == true {
+                "conforme aux lois"
+            } else {
+                "à revoir, voir « table »"
+            }
+        );
+        let mut content = Vec::new();
+        if args.get("image") != Some(&json!(false)) {
+            let view: Map<String, Value> = (args.iter())
+                .filter(|(key, _)| matches!(key.as_str(), "eye" | "look_at"))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            match self.screenshot(&view) {
+                Ok((image, _)) => content = image,
+                // Un serveur sans écran donne quand même le tableau.
+                Err(why) => out["image"] = json!(why),
+            }
+        }
+        content.insert(0, json_text(&out));
+        Ok((content, summary))
     }
 }

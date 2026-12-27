@@ -1348,6 +1348,37 @@ impl Physics3d {
         self.joints.states(&self.world, entity)
     }
 
+    /// Une machine (phase 209) mène la charnière ou la glissière `index` de `entity` à `speed`
+    /// (rad/s ou m/s), sans dépasser `most` (N·m ou N). `None` : l'articulation reprend son propre
+    /// moteur. Rend `false` si elle n'existe pas encore.
+    pub fn lead_joint(&mut self, entity: EntityId, index: usize, lead: Option<[f32; 2]>) -> bool {
+        self.joints.lead(&mut self.world, (entity, index), lead)
+    }
+
+    /// Place (rad ou m) d'une articulation menée, et effort moyen qu'elle a demandé au dernier tick
+    /// (N·m ou N), positif quand il pousse dans le sens des places croissantes.
+    #[must_use]
+    pub fn led_joint(&mut self, entity: EntityId, index: usize) -> Option<[f32; 2]> {
+        self.joints.felt(&self.world, entity, index)
+    }
+
+    /// Masse (kg) du corps de `entity`, et inertie (kg·m²) autour de l'axe `axis` passant par
+    /// `point` (monde).
+    #[must_use]
+    pub fn heft(&self, entity: Entity, point: glam::DVec3, axis: Vec3) -> Option<[f32; 2]> {
+        let body = self
+            .collider_of(entity)
+            .and_then(|c| self.world.colliders.get(c)?.parent())
+            .and_then(|b| self.world.bodies.get(b))?;
+        let mass = body.mass();
+        let own = body.mass_properties().local_mprops.principal_inertia();
+        let c = body.center_of_mass();
+        let off = glam::DVec3::new(c.x, c.y, c.z) - point;
+        let off = off.reject_from_normalized(axis.as_dvec3());
+        let spin = (own.x + own.y + own.z) / 3.0;
+        Some([mass as f32, (spin + mass * off.length_squared()) as f32])
+    }
+
     fn list_warnings(&mut self) {
         let mut list: Vec<&(SortKey, PhysicsError)> =
             self.skipped.values().chain(&self.joints.errors).collect();

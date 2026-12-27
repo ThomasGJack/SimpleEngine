@@ -70,6 +70,7 @@ impl Lab {
             // À chaque serveur d'équipe ses ports : les essais tournent ensemble.
             trial_ports: (ports, ports + 9),
             game_server: self.game_server.clone(),
+            web_client: Some(self.root.join("web")),
             ..TeamConfig::default()
         };
         let team = Arc::new(Team::open(&self.root).unwrap());
@@ -129,4 +130,83 @@ pub fn post(c: &TeamClient, path: &str, body: Value) -> Result<Value, TeamError>
 
 pub fn put(c: &TeamClient, path: &str, body: Value) -> Result<Value, TeamError> {
     c.call("PUT", path, Some(&body))
+}
+
+/// Un navigateur : celui d'un inconnu, ou celui du panneau avec `cookie`.
+pub struct Browser {
+    pub agent: ureq::Agent,
+    pub base: String,
+    cookie: Option<String>,
+}
+
+impl Browser {
+    pub fn stranger(lab: &Lab) -> Self {
+        let agent = ureq::Agent::config_builder()
+            .tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .disable_verification(true)
+                    .build(),
+            )
+            .proxy(None)
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
+        let base = format!("https://127.0.0.1:{}", lab.server().addr().port());
+        Self {
+            agent,
+            base,
+            cookie: None,
+        }
+    }
+
+    pub fn panel(lab: &Lab, name: &str) -> Self {
+        let mut b = Self::stranger(lab);
+        let reply = (b.agent.post(format!("{}/v1/session", b.base)))
+            .header("x-se-panneau", "1")
+            .send_json(json!({ "name": name, "password": PASSWORD }))
+            .unwrap();
+        let cookie = reply.headers()["set-cookie"].to_str().unwrap();
+        b.cookie = Some(cookie.split(';').next().unwrap().to_owned());
+        b
+    }
+
+    pub fn get(&self, path: &str) -> ureq::http::Response<ureq::Body> {
+        let mut r = self.agent.get(format!("{}{path}", self.base));
+        if let Some(c) = &self.cookie {
+            r = r.header("cookie", c);
+        }
+        r.call().unwrap()
+    }
+
+    pub fn text(&self, path: &str) -> (u16, String) {
+        let mut r = self.get(path);
+        (
+            r.status().as_u16(),
+            r.body_mut().read_to_string().unwrap_or_default(),
+        )
+    }
+
+    pub fn post(&self, path: &str, body: &[u8]) -> (u16, Value) {
+        let mut r = (self.agent.post(format!("{}{path}", self.base))).header("x-se-panneau", "1");
+        if let Some(c) = &self.cookie {
+            r = r.header("cookie", c);
+        }
+        let r = r.header("content-type", "application/json").send(body);
+        let mut r = r.unwrap();
+        let text = r.body_mut().read_to_string().unwrap();
+        (
+            r.status().as_u16(),
+            serde_json::from_str(&text).unwrap_or_default(),
+        )
+    }
+}
+
+/// Faux client navigateur : le vrai demande un build à part.
+pub fn web_client(lab: &Lab) {
+    let dir = lab.root.join("web");
+    std::fs::create_dir_all(dir.join("assets/fonts")).unwrap();
+    std::fs::write(dir.join("se_web_bg.wasm"), "\0asm").unwrap();
+    std::fs::write(dir.join("se_web.js"), "// client").unwrap();
+    std::fs::write(dir.join("assets/fonts/Inter.ttf"), "police").unwrap();
 }

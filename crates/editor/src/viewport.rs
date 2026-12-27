@@ -163,6 +163,26 @@ impl Viewport {
         self.timer.as_ref().and_then(se_render::GpuTimer::last_ms)
     }
 
+    /// Temps GPU (ms) d'une image de la vue 3D, lots de commandes partis en avance compris.
+    #[must_use]
+    pub fn image_cost_ms(&self) -> Option<f64> {
+        let inside = self
+            .render_profile()
+            .filter(|p| p.gpu_timing)
+            .map(|p| f64::from(p.gpu_ms));
+        match (self.gpu_frame_ms(), inside) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Plus grande échelle de rendu des prochaines images 3D ; `None` : celle du projet.
+    pub fn cap_scale(&mut self, cap: Option<f32>) {
+        if let Some(three) = self.three.as_mut() {
+            three.renderer.scale_cap = cap;
+        }
+    }
+
     /// Rend la scène à `size` pixels et met à jour la texture egui. `game_camera` : une
     /// scène 3D est vue par la caméra du jeu (pendant la lecture) et non par la caméra libre.
     pub fn render(

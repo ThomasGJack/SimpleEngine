@@ -88,23 +88,24 @@ pub use three::{
     AlphaMode, AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing,
     AverageMaterial, BUILTIN_MODELS, Bloom, CABLE_LAY, Camera3d, ColorGrading, ContactShadows,
     DecalInstance, DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES,
-    EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel,
-    FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, FoliageParams,
-    Frame3d, Gi, GrassMap, GrassPatch, HAIR_BONES, HEAT_POINTS, HairModel, HeatLook, Heavens,
-    Interpolation, KTX2_MIME, LINK_PITCH, LiquidKinds, LiquidLook, LivingLook, LodChain, LodMesh,
-    LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
-    MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer,
-    MassiveStats, MaterialData, MaterialMaps, MaterialOverride, MeshData, Meteor, ModelData,
-    ModelId, ModelInstance, ModelPrep, MoonLook, MorphTarget, MotionBlur, Mover, NITS_PER_UNIT,
-    Nature, NatureRenderer, NodeData, NprStyle, OLD_SUN_RADIUS, ORIGIN_REACH, ORIGIN_STEP,
-    PAGE_SIZE, ParticleParams, ParticleSystem, PlanetBelow, PlanetPoint, PointLight, PostSettings,
-    ProbeGrid, Quality, ROPE_LAY, RayTracingSettings, RayTracingStats, ReflectionProbe,
-    Reflections, Relief, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
-    ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky,
-    SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings, SurfaceImages, SurfaceLayer,
-    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, SurfacePlacement, TankLayer, TankSurface,
-    TextureMap, Tonemap, UvPlace, Vertex3d, Vignette, WILDLIFE, WakeField, WakeTable, WakeTrail,
-    WaterSurface, WindMap, fold_normal, heat_glow, skull, sky_radiance_cpu, sun_transmittance,
+    EffectsRenderer, EmitterKind, Exposure, FLOCK_POSES, FURNITURE, FieldId, FieldLook, FieldModel,
+    FieldSettings, FleshCells, FleshLook, FlowMesh, FlowVertex, FlowingSurface, Folds,
+    FoliageParams, Frame3d, Gi, GrassMap, GrassPatch, HAIR_BONES, HEAT_POINTS, HairModel, HeatLook,
+    Heavens, Interpolation, KTX2_MIME, LINK_PITCH, LiquidKinds, LiquidLook, LivingLook, LodChain,
+    LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS, MAX_MORPH_TARGETS,
+    MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS,
+    MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps, MaterialOverride,
+    MeshData, Meteor, ModelData, ModelId, ModelInstance, ModelPrep, MoonLook, MorphTarget,
+    MotionBlur, Mover, NITS_PER_UNIT, Nature, NatureRenderer, NodeData, NprStyle, OLD_SUN_RADIUS,
+    ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, PartView, ParticleParams, ParticleSystem, PlanetBelow,
+    PlanetPoint, PointLight, PostSettings, ProbeGrid, Quality, ROPE_LAY, RayTracingSettings,
+    RayTracingStats, ReflectionProbe, Reflections, Relief, Renderer3d, SHADOW_MAP_SIZE,
+    ScatterInstance, ScatterSettings, SeaView, ShaderId, ShadingModel, ShadowFilter, Shadows,
+    SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode,
+    StyleSettings, SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette,
+    WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, has_fixed_side,
+    heat_glow, machine_model, skull, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent,
@@ -149,6 +150,7 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
+pub use three::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 #[cfg(not(target_arch = "wasm32"))]
 pub use three::{limit_shader_threads, use_pipeline_cache};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};

@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "pause",
+  "focus": "pause.resume",
+  "overlay": true,
+  "pause": true,
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "center",
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 28,
+        "gap": 10,
+        "children": [
+          {
+            "type": "text",
+            "text": "Pause",
+            "size": 30
+          },
+          {
+            "type": "button",
+            "id": "pause.resume",
+            "text": "Reprendre",
+            "action": "back",
+            "variant": "primary",
+            "width": 320
+          },
+          {
+            "type": "button",
+            "id": "pause.invite",
+            "text": "Inviter des amis",
+            "action": "invite",
+            "variant": "secondary",
+            "width": 320
+          },
+          {
+            "type": "button",
+            "id": "pause.quit",
+            "text": "Quitter la partie",
+            "action": "menu",
+            "variant": "ghost",
+            "width": 320
+          }
+        ]
+      }
+    ]
+  }
+}

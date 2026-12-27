@@ -854,6 +854,7 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
                 features.push(Feature::Coast {
                     side,
                     width: size * 0.18 * s.scale,
+                    slope: None,
                 });
                 notes.push(format!("côte / mer du côté {side:?}"));
             }

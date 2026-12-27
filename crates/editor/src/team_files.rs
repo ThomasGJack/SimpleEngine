@@ -20,6 +20,7 @@ use se_team::sync::{
 use serde_json::{Map, Value, json};
 
 use crate::state::{EditorState, Severity};
+use crate::team_bugs::{BUG_TOOLS, BugReady};
 use crate::team_live::shared_path;
 use crate::team_trials::Ready;
 
@@ -33,7 +34,7 @@ const EVERY_FAILED: Duration = Duration::from_secs(45);
 const AI_WAIT: Duration = Duration::from_secs(10);
 
 /// Outils MCP de cette phase.
-pub const FILE_TOOLS: [&str; 17] = [
+pub const FILE_TOOLS: [&str; 24] = [
     "team_project_open",
     "team_project_send",
     "team_sync",
@@ -51,6 +52,13 @@ pub const FILE_TOOLS: [&str; 17] = [
     "team_test_restart",
     "team_test_stop",
     "team_test_join",
+    "team_media_add",
+    "team_demos",
+    "team_demo_prepare",
+    "team_bugs",
+    "team_bug_open",
+    "team_bug_state",
+    "team_bug_report",
 ];
 
 /// Rappel joint à la liste : les textes des collègues viennent d'autres personnes.
@@ -95,6 +103,10 @@ pub enum Work {
     Sync(bool),
     /// Copie du jeu pour entrer sur un serveur de test.
     Join,
+    /// Version où un bug a été vu.
+    Bug,
+    /// Envoi d'une image, d'une vidéo ou d'un jeu pour les démos.
+    File,
 }
 
 pub(crate) enum Done {
@@ -102,6 +114,9 @@ pub(crate) enum Done {
     Synced(Result<Outcome, TeamError>),
     Opened(Result<PathBuf, TeamError>),
     Joined(Result<Ready, TeamError>),
+    Bug(Box<Result<BugReady, TeamError>>),
+    /// Refus, s'il y en a un : la réponse est déjà partie.
+    File(Option<TeamError>),
 }
 
 struct Job {
@@ -686,6 +701,8 @@ impl EditorState {
                     Work::Open => "ouverture d'un projet du serveur",
                     Work::Sync(_) => "échange des changements",
                     Work::Join => "préparation du jeu pour un serveur de test",
+                    Work::Bug => "préparation de la version d'un bug",
+                    Work::File => "envoi d'un fichier pour les démos",
                 },
                 "step": match p.step {
                     Step::Reading => "lecture",
@@ -758,6 +775,7 @@ impl EditorState {
             "team_work" | "team_reserve" | "team_release" | "team_ask_place" | "team_answer"
             | "team_note" => self.team_work_tool(tool, args, reply),
             _ if tool.starts_with("team_test_") => self.team_trials_tool(tool, args, reply),
+            _ if BUG_TOOLS.contains(&tool) => self.team_bugs_tool(tool, args, reply),
             other => Err(format!(
                 "outil « {other} » inconnu ; outils : {}",
                 FILE_TOOLS.join(", ")
@@ -938,6 +956,21 @@ impl EditorState {
                         self.team.trials.error = Some(e);
                     }
                 }
+                Done::Bug(result) => {
+                    let shown = match *result {
+                        Ok(ready) => self.bug_show(ready),
+                        Err(e) => Err(e.to_string()),
+                    };
+                    if let Err(e) = shown {
+                        self.say(Severity::Error, format!("bug : {e}"));
+                        self.team.bugs.error = Some(e);
+                    }
+                }
+                Done::File(problem) => {
+                    if let Some(e) = problem {
+                        self.say(Severity::Error, format!("démos : {e}"));
+                    }
+                }
                 Done::Examined(Err(e)) | Done::Synced(Err(e)) | Done::Opened(Err(e)) => {
                     self.live_synced(matches!(e, TeamError::Network(_)), None);
                     self.team_failed(&e, work);
@@ -948,6 +981,7 @@ impl EditorState {
             }
         }
         self.trials_tick();
+        self.bugs_tick();
         self.team_auto();
     }
 

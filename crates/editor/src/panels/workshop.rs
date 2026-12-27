@@ -44,10 +44,14 @@ pub struct WorkshopPanel {
     pub part: usize,
     /// Dernier passage au banc.
     pub trial: Option<Trial>,
+    /// Comparaison aux essais réels.
+    pub real: super::real_trials::RealTrials,
     /// Derniers essais de la vidéo de référence.
     pub reference: Option<super::wheels::ReferenceBench>,
     /// Mécanique de la voiture affichée.
     pub mechanics: super::mechanics::MechanicsPanel,
+    /// Moteur demandé par une phrase, ou changé pièce par pièce.
+    pub engine: super::engine_block::EnginePanel,
     /// Dernier choc d'essai.
     pub crash: Option<super::crash::CrashBench>,
     /// Le clavier conduit le véhicule affiché.
@@ -72,8 +76,10 @@ impl Default for WorkshopPanel {
             design: None,
             part: 0,
             trial: None,
+            real: super::real_trials::RealTrials::default(),
             reference: None,
             mechanics: super::mechanics::MechanicsPanel::default(),
+            engine: super::engine_block::EnginePanel::default(),
             crash: None,
             driving: false,
             message: String::new(),
@@ -553,6 +559,10 @@ impl Viewer<'_> {
             ui.label("Choisissez un véhicule de la scène, ou construisez-en un.");
             return;
         };
+        if let Some(mut asked) = super::engine_block::engine_ui(ui, &mut panel.engine, state, id) {
+            asked["id"] = json!(id.0);
+            panel.tool(state, "vehicle_engine", asked);
+        }
         if let Some(mut asked) = super::mechanics::mechanics_ui(ui, &mut panel.mechanics, state, id)
         {
             asked["id"] = json!(id.0);
@@ -593,6 +603,7 @@ impl Viewer<'_> {
             if ui.button("Essayer au banc").clicked() {
                 panel.bench(state);
             }
+            panel.real.button(ui, id, &built);
             if ui.button("Réparer tout").clicked() {
                 panel.tool(state, "vehicle_repair", json!({ "id": id.0 }));
             }
@@ -618,6 +629,8 @@ impl Viewer<'_> {
                 curve_ui(ui, curve);
             }
         }
+
+        panel.real.show(ui, id);
 
         naval_ui(ui, panel, state, id);
         if built.land.arm.is_some() {

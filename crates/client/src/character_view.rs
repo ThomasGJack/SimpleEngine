@@ -1,13 +1,16 @@
 //! Dessin des personnages modulaires (phase 32) : chaque pièce est un modèle à part, toutes
 //! partagent **une seule palette d'os** (calculée une fois depuis le squelette du corps et
 //! désignée par `ModelInstance::joints`), avec les poids de blend shapes propres à l'instance
-//! (`ModelInstance::morph_weights`) : morphs du personnage + bouche du lip sync.
+//! (`ModelInstance::morph_weights`) : traits du personnage et visage du moment
+//! ([`crate::face_view::Face`]).
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use std::path::Path;
 
-use se_character::{Catalog, Character, Figure, LipSync, MOUTH_MORPHS, PartDraw};
+use se_character::{Catalog, Character, Figure, LipSync, PartDraw};
 use se_render::{LivingLook, ModelId, ModelInstance, Renderer3d};
+
+use crate::face_view::Face;
 
 /// Images rassemblées dans un aperçu.
 const PREVIEW_IMAGES: u32 = 8;
@@ -23,8 +26,10 @@ pub struct CharacterSlot {
     pub parts: Vec<PartDraw>,
     /// Clip, temps, boucle (`Animator`) ; `None` = pose de repos.
     pub clip: Option<(String, f32, bool)>,
-    /// Bouche du lip sync (ordre de [`MOUTH_MORPHS`]).
-    pub mouth: Option<[f32; 5]>,
+    /// Visage du moment ; `None` : au repos, ou trop loin pour qu'on le voie.
+    pub face: Option<Face>,
+    /// Centres des yeux dans la tête, gauche puis droit (m).
+    pub eye_centers: [Vec3; 2],
     /// Échelle de l'os « tete ».
     pub head_scale: f32,
     /// Entité du personnage (vêtements simulés).
@@ -59,6 +64,14 @@ pub fn push_character(
     let scaled = transform * Mat4::from_scale(Vec3::new(p.largeur, p.taille, p.largeur));
     let first = instances.len();
     let look = looks.len() as u32;
+    let eye_centers = catalog
+        .eyes
+        .as_ref()
+        .map_or([crate::face_view::EYES; 2], |e| {
+            let traits = parts.iter().find(|p| p.slot == "tete").map(|p| &p.morphs);
+            e.at(traits.unwrap_or(&character.morphs)).map(Vec3::from)
+        });
+    let face = lip.map(|lip| Face::still(Some(lip), None, 0.0));
     let hairdo = crate::people_view::hairdo(&parts, character, figure, asset_root);
     let mut own = crate::people_view::look(character, figure);
     if let Some(style) = (hairdo.as_ref()).and_then(|h| h.hair.or(h.beard)) {
@@ -78,7 +91,8 @@ pub fn push_character(
         count: parts.len(),
         parts,
         clip: None,
-        mouth: lip.map(|l| l.weights_at(l.time)),
+        face,
+        eye_centers,
         head_scale: p.tete,
         entity: None,
         cloth: None,
@@ -91,17 +105,22 @@ pub fn push_character(
 
 /// Calcule la palette d'os partagée et les poids de blend shapes de chaque personnage.
 /// Ajoute à `palette` / `weights` et renseigne `joints` / `morph_weights` des instances.
-/// Renvoie les messages d'erreur (clip inconnu…) ; le personnage est alors au repos.
+/// `now` : instant affiché, pour les visages. Renvoie les messages d'erreur (clip inconnu…) ; le
+/// personnage est alors au repos.
 pub fn resolve_characters(
     renderer: &Renderer3d,
-    slots: &[CharacterSlot],
+    slots: &mut [CharacterSlot],
     instances: &mut [ModelInstance],
     palette: &mut Vec<Mat4>,
     weights: &mut Vec<f32>,
+    now: f64,
 ) -> Vec<String> {
     let mut errors = Vec::new();
-    let (mut jobs, mut heads) = (Vec::new(), Vec::new());
-    for slot in slots {
+    let mut jobs = Vec::new();
+    // Tête de chaque squelette calculé : personnage et bloc de ses yeux dans la palette.
+    let mut heads: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut shapes = crate::face_view::KnownShapes::default();
+    for (rank, slot) in slots.iter_mut().enumerate() {
         let Some(body) = instances.get(slot.first).map(|i| i.model) else {
             continue;
         };
@@ -129,7 +148,7 @@ pub fn resolve_characters(
                 looping,
                 start,
             });
-            heads.push(slot.head_scale);
+            heads.push((rank, None));
             [start as u32, count as u32]
         });
         for (k, part) in slot.parts.iter().enumerate() {
@@ -137,50 +156,85 @@ pub fn resolve_characters(
                 continue;
             };
             instance.joints = joints;
+            // Les yeux ont deux os de plus que le corps : ils tournent dans la tête.
+            if let (Some([_, body]), Some(own)) = (joints, renderer.skeleton(instance.model))
+                && own.joint_count() == body as usize + 2
+                && let Some(head) = heads.last_mut()
+            {
+                let start = palette.len();
+                palette.resize(start + own.joint_count(), Mat4::IDENTITY);
+                head.1 = Some(start);
+                instance.joints = Some([start as u32, own.joint_count() as u32]);
+            }
             let names = renderer.morph_names(instance.model);
             if names.is_empty() {
                 continue;
             }
             let start = weights.len();
-            for name in names {
-                let mouth = MOUTH_MORPHS
-                    .iter()
-                    .position(|m| m == name)
-                    .and_then(|i| slot.mouth.map(|w| w[i]));
-                weights
-                    .push(mouth.unwrap_or_else(|| part.morphs.get(name).copied().unwrap_or(0.0)));
+            weights.extend((names.iter()).map(|n| part.morphs.get(n).copied().unwrap_or(0.0)));
+            if let Some(face) = &mut slot.face {
+                let row = shapes.row(instance.model.0, names, start, &weights[start..]);
+                face.rows.extend(row);
             }
             instance.morph_weights = Some([start as u32, names.len() as u32]);
         }
     }
-    // Poses calculées sur tous les cœurs (phase 126), puis têtes mises à l'échelle.
+    // Poses calculées sur tous les cœurs (phase 126), puis têtes tournées et mises à l'échelle.
     se_anim::sample_poses(&jobs, palette);
-    for (job, scale) in jobs.iter().zip(heads) {
-        scale_head(job.skeleton, &mut palette[job.start..], scale);
+    for (job, (rank, eyes)) in jobs.iter().zip(heads) {
+        let slot = &slots[rank];
+        let pose = slot.face.as_ref().map(|f| f.pose(now));
+        let turn =
+            (slot.face.as_ref().zip(pose.as_ref())).map_or(Quat::IDENTITY, |(f, p)| f.head_turn(p));
+        let count = job.skeleton.joint_count();
+        let head = place_head(
+            job.skeleton,
+            &mut palette[job.start..job.start + count],
+            slot.head_scale,
+            turn,
+        );
+        if let Some(start) = eyes {
+            palette.copy_within(job.start..job.start + count, start);
+            let bones = match (slot.face.as_ref().zip(pose.as_ref()), head) {
+                (Some((f, p)), Some(head)) => f.eye_bones(p, &head),
+                (None, Some(head)) => [head; 2],
+                (_, None) => [Mat4::IDENTITY; 2],
+            };
+            palette[start + count..start + count + 2].copy_from_slice(&bones);
+        }
+        if let Some(face) = &slot.face {
+            face.write(now, weights);
+        }
     }
     errors
 }
 
-/// Agrandit l'os « tete » autour de sa base (proportion `tete`).
-fn scale_head(skeleton: &se_render::Skeleton, pose: &mut [Mat4], scale: f32) {
-    if (scale - 1.0).abs() < 1e-4 {
-        return;
-    }
-    let mut index = 0;
-    for skin in &skeleton.skins {
-        for (joint, inverse_bind) in skin.joints.iter().zip(&skin.inverse_bind) {
-            if skeleton.nodes.get(*joint).is_some_and(|n| n.name == "tete")
-                && let Some(m) = pose.get_mut(index)
-            {
+/// Tourne l'os « tete » de `turn` autour de sa base et l'agrandit de `scale` (proportion `tete`).
+/// Rend sa matrice.
+fn place_head(
+    skeleton: &se_render::Skeleton,
+    pose: &mut [Mat4],
+    scale: f32,
+    turn: Quat,
+) -> Option<Mat4> {
+    let mut found = None;
+    let joints = skeleton
+        .skins
+        .iter()
+        .flat_map(|s| s.joints.iter().zip(&s.inverse_bind));
+    for ((joint, inverse_bind), m) in joints.zip(pose) {
+        if skeleton.nodes.get(*joint).is_some_and(|n| n.name == "tete") {
+            if (scale - 1.0).abs() > 1e-4 || turn != Quat::IDENTITY {
                 let pivot = inverse_bind.inverse().transform_point3(Vec3::ZERO);
                 *m = *m
                     * Mat4::from_translation(pivot)
-                    * Mat4::from_scale(Vec3::splat(scale))
+                    * Mat4::from_scale_rotation_translation(Vec3::splat(scale), turn, Vec3::ZERO)
                     * Mat4::from_translation(-pivot);
             }
-            index += 1;
+            found = Some(*m);
         }
     }
+    found
 }
 
 /// Rendu hors écran de personnages seuls (aperçu MCP, planches, créateur sans fenêtre).
@@ -220,6 +274,29 @@ impl CharacterRenderer {
         pose: Option<(&str, f32)>,
         camera: Option<se_render::Camera3d>,
     ) -> anyhow::Result<se_render::ImageData> {
+        let faces: Vec<_> = characters
+            .iter()
+            .map(|(_, _, lip)| lip.as_ref().map(|l| Face::still(Some(l), None, 0.0)))
+            .collect();
+        self.render_faces(size, characters, &faces, (figure, pose, camera), 0.0)
+    }
+
+    /// Comme [`Self::render`], avec le visage de chacun à l'instant `now` (s).
+    ///
+    /// # Errors
+    /// Pas de GPU, pièce introuvable.
+    pub fn render_faces(
+        &mut self,
+        size: (u32, u32),
+        characters: &[(Character, Mat4, Option<LipSync>)],
+        faces: &[Option<Face>],
+        (figure, pose, camera): (
+            Option<&Figure>,
+            Option<(&str, f32)>,
+            Option<se_render::Camera3d>,
+        ),
+        now: f64,
+    ) -> anyhow::Result<se_render::ImageData> {
         if self
             .renderer
             .as_ref()
@@ -236,7 +313,7 @@ impl CharacterRenderer {
         let catalog = self.models.catalog()?.clone();
         let (mut instances, mut looks) = (Vec::new(), Vec::new());
         let mut slots = Vec::new();
-        for (character, transform, lip) in characters {
+        for (k, (character, transform, _)) in characters.iter().enumerate() {
             let models = &mut self.models;
             let mut load = |path: &str| {
                 models.get_or_load(path, &mut |full: &std::path::Path| {
@@ -248,16 +325,28 @@ impl CharacterRenderer {
                 &catalog,
                 character,
                 *transform,
-                (figure, lip.as_ref()),
+                (figure, None),
                 (&mut looks, &self.asset_root),
                 &mut load,
             )?;
             slot.clip = pose.map(|(clip, t)| (clip.to_owned(), t, true));
+            slot.face = faces
+                .get(k)
+                .cloned()
+                .flatten()
+                .map(|f| f.placed(slot.eye_centers));
             slots.push(slot);
         }
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         let (mut palette, mut weights) = (Vec::new(), Vec::new());
-        let errors = resolve_characters(three, &slots, &mut instances, &mut palette, &mut weights);
+        let errors = resolve_characters(
+            three,
+            &mut slots,
+            &mut instances,
+            &mut palette,
+            &mut weights,
+            now,
+        );
         if let Some(e) = errors.first() {
             anyhow::bail!("{e}");
         }
@@ -268,6 +357,11 @@ impl CharacterRenderer {
             wind: None,
             wait: true,
         };
+        for (slot, look) in slots.iter().zip(&mut looks) {
+            if let Some(face) = &slot.face {
+                crate::face_view::paint(&face.pose(now), look);
+            }
+        }
         self.people.dress(
             (gpu, &mut *three),
             &slots,
@@ -326,7 +420,7 @@ pub fn portrait_camera(character: &Character, transform: Mat4, aspect: f32) -> s
 }
 
 /// Range dans le monde l'aperçu et les portraits des personnages, utilisés par les outils MCP
-/// `character_preview` et `character_portrait`.
+/// `character_preview`, `character_portrait` et `face_film`.
 pub fn install_preview(
     world: &mut se_ecs::world::World,
     asset_root: impl Into<std::path::PathBuf>,
@@ -337,6 +431,18 @@ pub fn install_preview(
         move |character, figure, ask| {
             (studio.take(character, figure, ask))
                 .map_err(|e| format!("portrait impossible : {e:#}"))
+        },
+    )));
+    let mut faces = crate::face_film::FaceStudio::new(asset_root.clone());
+    world.insert_non_send(se_character::CharacterFilmer(Box::new(
+        move |character, figure, ask| {
+            let mut images = Vec::with_capacity(ask.instants.len());
+            (faces.film(character, figure, ask, |_, image| {
+                images.push(image.rgba().to_vec());
+                Ok(())
+            }))
+            .map_err(|e| format!("film impossible : {e:#}"))?;
+            Ok(images)
         },
     )));
     let mut renderer = CharacterRenderer::new(asset_root);

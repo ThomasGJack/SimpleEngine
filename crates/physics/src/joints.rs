@@ -395,6 +395,10 @@ macro_rules! joint_set {
             /// Force la plus forte du dernier tick (N).
             force: f32,
             broken: bool,
+            /// Vitesse imposée par une machine (rad/s ou m/s), et effort le plus fort.
+            lead: Option<[f32; 2]>,
+            /// Effort du moteur, cumulé sur le tick, et sous-pas comptés.
+            effort: [f32; 2],
         }
 
         /// Articulations vivantes.
@@ -607,6 +611,9 @@ macro_rules! joint_set {
                         if link.settings != joint || link.ends != ends {
                             if let Some(j) = rapier.impulse_joints.get_mut(link.handle, true) {
                                 j.data = build(&joint, &ends);
+                                if let Some(lead) = link.lead {
+                                    follow(&mut j.data, joint.kind, lead);
+                                }
                                 if joint.kind == JointKind::Rope {
                                     j.data.set_limits(axis(joint.kind), [0.0, link.reel.into()]);
                                 }
@@ -643,6 +650,8 @@ macro_rules! joint_set {
                         reel: joint.length.unwrap_or(0.0),
                         force: 0.0,
                         broken: false,
+                        lead: None,
+                        effort: [0.0; 2],
                     },
                 );
                 Ok(())
@@ -653,6 +662,9 @@ macro_rules! joint_set {
             pub(crate) fn drive(&mut self, rapier: &mut rp::PhysicsWorld, left: usize) {
                 for link in self.links.values_mut() {
                     let kind = link.settings.kind;
+                    if link.lead.is_some() {
+                        continue;
+                    }
                     if let (JointKind::Rope, Some(length)) = (kind, link.settings.length) {
                         if link.reel != length {
                             link.reel += (length - link.reel) / left.max(1) as f32;
@@ -690,7 +702,60 @@ macro_rules! joint_set {
             pub(crate) fn begin(&mut self) {
                 for link in self.links.values_mut() {
                     link.force = 0.0;
+                    link.effort = [0.0; 2];
                 }
+            }
+
+            #[allow(dead_code, reason = "seules les articulations 3D sont menées")]
+            fn link_mut(&mut self, entity: EntityId, index: usize) -> Option<&mut Linked> {
+                let order = (0, entity.0);
+                self.links
+                    .iter_mut()
+                    .find(|((o, _, i), _)| *o == order && *i == index)
+                    .map(|(_, l)| l)
+            }
+
+            #[allow(dead_code, reason = "seules les articulations 3D sont menées")]
+            /// Impose la vitesse d'une charnière ou d'une glissière, ou lui rend son moteur.
+            pub(crate) fn lead(
+                &mut self,
+                rapier: &mut rp::PhysicsWorld,
+                (entity, index): (EntityId, usize),
+                lead: Option<[f32; 2]>,
+            ) -> bool {
+                let Some(link) = self.link_mut(entity, index) else {
+                    return false;
+                };
+                let kind = link.settings.kind;
+                if !matches!(kind, JointKind::Hinge | JointKind::Slider) {
+                    return false;
+                }
+                if link.lead == lead {
+                    return true;
+                }
+                link.lead = lead;
+                link.speed = 0.0;
+                if let Some(j) = rapier.impulse_joints.get_mut(link.handle, true) {
+                    match lead {
+                        Some(lead) => follow(&mut j.data, kind, lead),
+                        None => j.data = build(&link.settings, &link.ends),
+                    }
+                }
+                true
+            }
+
+            #[allow(dead_code, reason = "seules les articulations 3D sont menées")]
+            /// Place (rad ou m) et effort moyen du moteur au dernier tick (N·m ou N).
+            pub(crate) fn felt(
+                &mut self,
+                rapier: &rp::PhysicsWorld,
+                entity: EntityId,
+                index: usize,
+            ) -> Option<[f32; 2]> {
+                let link = self.link_mut(entity, index)?;
+                let [sum, count] = link.effort;
+                // `rapier` compte l'impulsion du moteur dans l'autre sens.
+                Some([position(rapier, link)?, -sum / count.max(1.0)])
             }
 
             /// Après un sous-pas : relève les efforts et casse ce qui doit casser.
@@ -709,6 +774,11 @@ macro_rules! joint_set {
                             .get(h)
                             .is_none_or(|b| !b.is_dynamic() || b.is_sleeping())
                     };
+                    if link.lead.is_some() {
+                        let motor = &j.data.motors[axis(link.settings.kind) as usize];
+                        link.effort[0] += single(motor.impulse) / inner;
+                        link.effort[1] += 1.0;
+                    }
                     if asleep(link.ends[0].body) && asleep(link.ends[1].body) {
                         // Endormis : l'effort n'a pas changé depuis le dernier calcul.
                         link.force = link.force.max(force_of(j, link.settings.kind) / inner);
@@ -833,6 +903,12 @@ macro_rules! joint_set {
                 }
                 JointKind::Fixed | JointKind::Hinge | JointKind::Ball => single(gap.length()),
             }
+        }
+
+        /// Le moteur suit la vitesse d'une machine.
+        fn follow(data: &mut rp::GenericJoint, kind: JointKind, [speed, most]: [f32; 2]) {
+            data.set_motor_velocity(axis(kind), speed.into(), MOTOR_GAIN.into());
+            data.set_motor_max_force(axis(kind), most.into());
         }
 
         fn axis(kind: JointKind) -> rp::JointAxis {
@@ -987,7 +1063,7 @@ fn rapier2d(
 mod deep {
     use std::collections::{BTreeMap, HashMap};
 
-    use glam::{EulerRot, Quat};
+    use glam::Quat;
     use rapier3d::prelude as rp;
     use se_ecs::Transform3d;
     use se_ecs::entity::Entity;
@@ -1075,8 +1151,7 @@ mod deep {
     }
 
     fn quat(degrees: Vec3) -> Quat {
-        let r = degrees * (std::f32::consts::PI / 180.0);
-        Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
+        se_ecs::quat_from_degrees(degrees)
     }
 
     /// Complète ce qui n'a pas été donné, d'après la position actuelle des deux objets.

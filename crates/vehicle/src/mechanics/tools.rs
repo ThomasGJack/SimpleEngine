@@ -194,7 +194,7 @@ pub fn mechanics_command(
         match key.as_str() {
             "cylinders" => {
                 next.cylinders = u8::try_from(whole(v, key)?)
-                    .map_err(|_| "« cylinders » : de 1 à 12 (0 : ceux de la voiture)")?;
+                    .map_err(|_| "« cylinders » : de 1 à 16 (0 : ceux de la voiture)")?;
             }
             "layout" => {
                 let word = v.as_str().unwrap_or_default();
@@ -373,7 +373,7 @@ fn faults(asked: &Value, own: &mut Faults) -> Result<(), String> {
                     .iter()
                     .map(|n| {
                         u8::try_from(whole(n, key)?)
-                            .map_err(|_| format!("cylindre {n} : numéro de 1 à 12"))
+                            .map_err(|_| format!("cylindre {n} : numéro de 1 à 16"))
                     })
                     .collect::<Result<_, String>>()?;
             }
@@ -808,7 +808,7 @@ mod tests {
             run(json!({ "cylinders": 8, "layout": "v", "gears": [3.2, 1.9, 1.2, 0.8] })).unwrap();
         assert_eq!(given(&c, "VehicleMechanics").unwrap()["layout"], "v");
         assert!(given(&c, "Vehicle").is_some());
-        assert!(run(json!({ "cylinders": 13 })).unwrap_err().contains("12"));
+        assert!(run(json!({ "cylinders": 17 })).unwrap_err().contains("16"));
         assert!(run(json!({ "gears": [1.0, 2.0] })).is_err());
         assert!(
             run(json!({ "gear": 7 }))

@@ -35,6 +35,7 @@ use crate::links::{
     collect_solids,
 };
 use crate::mesh::CLIMB_COST;
+use crate::press::{NavAlarm, NavExit, NavPress, PressMap, PressWorld, nav_step_press};
 use crate::social::{NavGroup, NavQueue, NavQueueTicket, nav_step_groups, nav_step_queues};
 use crate::{
     FlatGround, FlowCache, FlowField, Footprint, Ground, NavConfig, NavError, NavMesh, NavRoute,
@@ -647,7 +648,7 @@ pub fn build_nav_world_sizes(
 
 /// Enregistre les composants de navigation (`NavAgent`, `NavWander`, `NavObstacle`,
 /// `NavSurface`, `NavLink`, `NavDoor`, `NavElevator`, `NavQueue`, `NavQueueTicket`,
-/// `NavGroup`, `NavCover`, `NavCrowd` ; ignore ceux déjà enregistrés).
+/// `NavGroup`, `NavCover`, `NavCrowd`, `NavPress`, `NavExit`, `NavAlarm` ; ignore ceux déjà enregistrés).
 ///
 /// # Errors
 /// Erreur du registre.
@@ -694,6 +695,25 @@ pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), E
             se_ecs::link_id_or_zero(v.get_mut("leader"), map);
         });
     }
+    if !registry.contains("NavPress") {
+        registry.register::<NavPress>("NavPress")?;
+        registry.link_entities("NavPress", |v, map| {
+            for one in ["exit", "helping"] {
+                se_ecs::link_id_or_zero(v.get_mut(one), map);
+            }
+            for list in ["knows", "blocked"] {
+                for id in se_ecs::each(v.get_mut(list)) {
+                    se_ecs::link_id_or_zero(Some(id), map);
+                }
+            }
+        });
+    }
+    if !registry.contains("NavExit") {
+        registry.register::<NavExit>("NavExit")?;
+    }
+    if !registry.contains("NavAlarm") {
+        registry.register::<NavAlarm>("NavAlarm")?;
+    }
     if !registry.contains("NavCover") {
         registry.register::<NavCover>("NavCover")?;
         registry.link_entities("NavCover", |v, map| {
@@ -724,6 +744,8 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
             .get_resource_or_insert_with(se_core::SessionHooks::default)
             .reset("nav", |world, _| {
                 world.remove_resource::<ObstacleSync>();
+                world.remove_resource::<PressWorld>();
+                world.remove_resource::<PressMap>();
                 if let Some(mut nav) = world.get_resource_mut::<NavWorld>() {
                     nav.flows = FlowCache::new(nav.settings.flow_cache);
                     nav.dirty_tiles.clear();
@@ -736,6 +758,7 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
                 nav_step_queues,
                 nav_step_groups,
                 nav_step_cover,
+                nav_step_press,
                 nav_step_agents,
             )
                 .chain(),
@@ -1386,6 +1409,8 @@ struct Moved {
     lane: f32,
     /// Seul au milieu d'une foule qui va en sens inverse.
     swept: bool,
+    /// Attend son tour dans une foule ([`Jam`]).
+    waits: bool,
     /// Ce que l'arrondi de `new` a retiré au pas, loin du centre du monde ([`left_over`]).
     rest: Vec2,
 }
@@ -1434,6 +1459,42 @@ fn sidestep(dir: Vec2, stuck: u32, period: u32, id: u64) -> Vec2 {
         -1.0
     };
     (dir + dir.perp() * side).normalize_or_zero()
+}
+
+/// Ce qui arrête quelqu'un au milieu d'une foule.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Jam {
+    /// Rien de tel : un mur, une porte, des gens à l'arrêt.
+    None,
+    /// Celui de devant va du même côté, et avance ou est coincé lui aussi : il attend son tour.
+    Queue,
+    /// Seul face à plusieurs personnes coincées qui viennent en sens inverse : il les laisse
+    /// passer.
+    Against,
+}
+
+/// Ce qui arrête `i`, qui voudrait aller vers `dir`.
+fn held_by(grid: &Neighbors, snaps: &[Snap], i: usize, dir: Vec2) -> Jam {
+    let me = &snaps[i];
+    let (mut same, mut against) = (0, 0);
+    grid.for_each(snaps, i, |j, _| {
+        let other = &snaps[j];
+        let offset = other.pos - me.pos;
+        let near = me.radius + other.radius + REACH;
+        let ahead = offset.dot(dir) > 0.5 * offset.length();
+        if j == i || (other.y - me.y).abs() > 1.5 || offset.length_squared() > near * near || !ahead
+        {
+            return;
+        }
+        let to = other.blocked.map_or(0.0, |w| w.dot(dir));
+        same += u32::from(to > 0.5 || other.velocity.dot(dir) > 0.2);
+        against += u32::from(to < -0.5);
+    });
+    match (same, against) {
+        (0, 2..) => Jam::Against,
+        (0, _) => Jam::None,
+        _ => Jam::Queue,
+    }
 }
 
 /// Pas de côté d'un agent à l'arrêt qui barre la route à quelqu'un de coincé.
@@ -1547,6 +1608,7 @@ fn walk_to(mesh: &NavMesh, snap: &Snap, step: Vec2, reach: f32) -> Moved {
         Vec2::new(pos.x, pos.y + step.y),
     ];
     let done = |new: Vec2, y| Moved {
+        waits: false,
         new,
         y,
         moved: new.distance(pos),
@@ -1659,6 +1721,7 @@ fn push_apart(
         alone: false,
         lane: now.lane,
         swept: now.swept,
+        waits: now.waits,
         rest: now.rest,
     })
 }
@@ -1742,6 +1805,7 @@ fn step_agent(
                 })
         };
         return Moved {
+            waits: false,
             new,
             y: Some(y),
             moved: new.distance(pos),
@@ -1763,6 +1827,7 @@ fn step_agent(
         })
     };
     Moved {
+        waits: false,
         new,
         y: None,
         moved: new.distance(pos),
@@ -2302,7 +2367,8 @@ type AgentQuery = QueryState<(
     &'static mut NavPath,
     Option<&'static mut NavWander>,
     Option<&'static SimLod>,
-    Has<MoveLock>,
+    // Tenu par une animation, ou mené par la foule serrée.
+    (Has<MoveLock>, Has<NavPress>),
 )>;
 
 /// Un agent pendant le tick : ses composants, et ce que chaque passe laisse à la suivante.
@@ -2496,7 +2562,11 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                     y: transform.translation.y,
                     // Tenu par une animation qui le déplace (phase 125) : il reprendra sa
                     // route après.
-                    ticks: if held { 0 } else { se_core::sim_ticks(lod) },
+                    ticks: if held.0 || held.1 {
+                        0
+                    } else {
+                        se_core::sim_ticks(lod)
+                    },
                     ..Snap::new(entity, id.0)
                 },
                 agent,
@@ -3228,7 +3298,7 @@ impl Row<'_> {
             };
         }
         if sight.yields[index] {
-            let (velocity, lane, swept) = foresee(
+            let (mut velocity, lane, swept) = foresee(
                 around.settings,
                 mesh,
                 (sight.view, sight.currents),
@@ -3236,9 +3306,21 @@ impl Row<'_> {
                 sight.yields,
                 (index, step),
             );
+            let jam = if self.path.held_ticks > INSIST_TICKS {
+                let way = snap.blocked.unwrap_or(step.dir);
+                held_by(sight.grid, sight.snaps, index, way)
+            } else {
+                Jam::None
+            };
+            if jam == Jam::Against
+                && let Some(aside) = step_aside(sight.grid, sight.snaps, index)
+            {
+                velocity = aside * step.speed * 0.5;
+            }
             return Moved {
                 lane,
                 swept,
+                waits: jam != Jam::None,
                 ..walk_to(mesh, &snap, velocity * step.dt, step.speed * step.dt)
             };
         }
@@ -3279,6 +3361,7 @@ impl Row<'_> {
             moved,
             lane,
             swept,
+            waits,
             rest,
             ..
         } = self.moved;
@@ -3318,6 +3401,10 @@ impl Row<'_> {
             agent.stuck_ticks = 0;
         }
         path.track(new, snap.ticks);
+        // Attendre son tour n'est pas être coincé. Un promeneur, lui, change d'idée.
+        if waits && self.wander.is_none() {
+            path.held_ticks = path.held_ticks.min(INSIST_TICKS + 1);
+        }
         if agent.stuck_ticks > 0
             && agent
                 .stuck_ticks

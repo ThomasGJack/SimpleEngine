@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use se_creator::server::{CreatorServer, Rules, register_game, set_rules};
 use se_creator::{
-    CreatorApi, CreatorError, CreatorLink, ENGINE_GAME, ENGINE_KEEP_DAYS, engine_config, now_unix,
+    CreatorApi, CreatorError, CreatorLink, ENGINE_GAME, ENGINE_KEEP_DAYS, ENGINE_REPORTS_URL,
+    engine_config, now_unix,
 };
 use se_debug::crash::{CRASH_VERSION, CrashReport, write_report_to};
 use serde_json::Value;
@@ -450,4 +451,45 @@ fn a_flood_is_refused_and_waits_for_the_next_launch() {
         anyone.crashes(),
         Err(CreatorError::Refused { status: 401, .. })
     ));
+}
+
+/// Le serveur du projet, à travers Internet : un rapport piégé part propre, arrive, puis s'efface.
+/// Sans le jeton de l'équipe, le serveur ne rend que l'empreinte et le nombre des plantages : le
+/// contenu reçu, lui, est vérifié octet par octet par les essais locaux.
+#[test]
+#[ignore = "envoie un rapport d'essai au vrai serveur, puis l'efface"]
+fn the_project_server_receives_a_clean_report_and_erases_it() {
+    let dir = std::env::temp_dir().join(format!("se_moteur_reel_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let team = CreatorApi::new(ENGINE_REPORTS_URL, ENGINE_GAME, None).unwrap();
+    let mut link = open(ENGINE_REPORTS_URL, &dir);
+    link.answer(true, false).unwrap();
+    write_report_to(&dir.join("crashes"), &report(&trapped(1), "Carte d'essai")).unwrap();
+    let shown = link.preview();
+    drop(link);
+    let mut link = open(ENGINE_REPORTS_URL, &dir);
+    assert!(link.wait(LONG));
+    let sent = link.sent();
+    let player = link.consent().player.clone();
+    // La lecture d'abord, l'effacement dans tous les cas, les vérifications ensuite.
+    let kept = team.player_data(&player);
+    link.ask_erase();
+    let start = std::time::Instant::now();
+    while link.is_erasing() && start.elapsed() < LONG {
+        std::thread::sleep(Duration::from_millis(20));
+        link.frame(0.016);
+    }
+    let after = team.player_data(&player);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!((sent.done, sent.last_error), (1, None));
+    assert_eq!(shown.crashes.len(), 1);
+    let text = shown.crashes[0].to_string();
+    for private in PRIVATE {
+        assert!(!text.contains(private), "« {private} » envoyé : {text}");
+    }
+    let count = |data: &Value| data["crashes"].as_object().map(|c| c.len());
+    let (kept, after) = (kept.unwrap(), after.unwrap());
+    assert_eq!(count(&kept), Some(1), "{kept}");
+    assert_eq!(count(&after), Some(0), "{after}");
 }

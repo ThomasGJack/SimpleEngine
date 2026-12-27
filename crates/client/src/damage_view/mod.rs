@@ -10,6 +10,7 @@ mod engine;
 mod lamps;
 mod pieces;
 mod replay;
+mod squash;
 mod wheels;
 mod works;
 
@@ -40,6 +41,7 @@ use se_vehicle::{
 
 use crate::model_cache::ModelCache;
 use crate::view3d::Scene3d;
+use crate::wear_view::WornLook;
 use lamps::{Halo, Shine, Sockets, Torches, beam_profile, halos, is_dark, lit, shine_of, turned};
 use pieces::{CarModel, DOORS, On, Slot, Wreck};
 pub(crate) use replay::OwnCar;
@@ -51,6 +53,8 @@ pub use works::PartLabel;
 /// Au-delà (m), une voiture intacte est dessinée d'un seul bloc : on ne voit plus ses roues
 /// tourner.
 const ROLL_DISTANCE: f32 = 70.0;
+/// Pneus mesurés déformés jusqu'à cette distance (m) : un flanc écrasé fait un à deux centimètres.
+const SQUASH_DISTANCE: f32 = 14.0;
 /// Au-delà (m), les pales d'un aéronef ne tournent plus.
 const BLADES_DISTANCE: f32 = 400.0;
 /// Voitures intactes aux roues animées, au plus.
@@ -138,9 +142,19 @@ enum Kind {
         whole: Vec<(Slot, ModelId)>,
         /// Modèle qui porte les matériaux des autres.
         paint: ModelId,
+        /// Roues dont le pneu se déforme, faites à la première voiture qui en a.
+        soft: Soft,
     },
     /// Ni pièce ni tôle à plier.
     Unfit,
+}
+
+/// Roues aux pneus déformables ([`squash`]) d'un modèle.
+enum Soft {
+    Unasked,
+    Making(Receiver<Vec<(usize, f32, ModelData)>>),
+    /// Modèle, et rayon de la jante en part de celui de la roue.
+    Ready([Option<(ModelId, f32)>; 4]),
 }
 
 /// Ce que l'image retient d'un véhicule.
@@ -206,14 +220,12 @@ struct Row {
 
 fn later<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<Receiver<T>> {
     let (send, receive) = channel();
-    std::thread::Builder::new()
-        .name("carrosserie".to_owned())
-        .spawn(move || {
-            // L'image a pu être abandonnée entre-temps.
-            let _ = send.send(work());
-        })
-        .ok()
-        .map(|_| receive)
+    se_core::beside::spawn("carrosserie", move || {
+        // L'image a pu être abandonnée entre-temps.
+        let _ = send.send(work());
+    })
+    .ok()
+    .map(|_| receive)
 }
 
 /// Résultat prêt : `Ok(None)` s'il faut encore attendre, `Err` si le calcul a échoué.
@@ -364,9 +376,16 @@ impl CarViews {
             );
             if let (Some((sockets, at)), Some(shine)) = (at, shine) {
                 let who = (row.entity, row.distance);
+                let clear = clear_lamps(world, row.entity);
+                let first = scene.point_lights.len();
                 torches.add(scene, who, at, &sockets, shine);
+                let ahead = -at.z_axis.truncate();
+                for light in &mut scene.point_lights[first..] {
+                    let rear = light.shape.axis.dot(ahead) < 0.0;
+                    light.intensity *= clear[usize::from(rear)];
+                }
                 if let Some(eye) = look.nearest(at.w_axis.truncate()) {
-                    let halos = halos(&at, &sockets, shine, eye);
+                    let halos = halos(&at, &sockets, shine, eye, clear);
                     self.show_halos(scene, row, &mut gpu, halos);
                 }
             }
@@ -417,7 +436,12 @@ impl CarViews {
                         paint.get_or_insert(id);
                         whole.push((slot, id));
                     }
-                    paint.map_or(Kind::Unfit, |paint| Kind::Ready { car, whole, paint })
+                    paint.map_or(Kind::Unfit, |paint| Kind::Ready {
+                        car,
+                        whole,
+                        paint,
+                        soft: Soft::Unasked,
+                    })
                 }
                 Ok(Some(None)) | Err(()) => Kind::Unfit,
             };
@@ -425,6 +449,51 @@ impl CarViews {
         match kind {
             Kind::Ready { car, paint, .. } => Some((car.clone(), *paint)),
             _ => None,
+        }
+    }
+
+    /// Roues aux pneus déformables de `path`, faites hors de l'image la première fois.
+    fn soft_wheels(
+        &mut self,
+        path: &str,
+        (gpu, three): &mut (&GpuContext, &mut Renderer3d),
+        wait: bool,
+    ) -> [Option<(ModelId, f32)>; 4] {
+        let Some(Kind::Ready {
+            car, paint, soft, ..
+        }) = self.kinds.get_mut(path)
+        else {
+            return [None; 4];
+        };
+        if matches!(soft, Soft::Unasked) {
+            let car = car.clone();
+            let job = later(move || {
+                let wheels = car.whole().into_iter().filter_map(|(slot, mut data)| {
+                    let Slot::Wheel(i) = slot else { return None };
+                    let rim = squash::soften(&mut data, &car.wheels[i]?)?;
+                    Some((i, rim, data))
+                });
+                wheels.collect()
+            });
+            *soft = job.map_or(Soft::Ready([None; 4]), Soft::Making);
+        }
+        if let Soft::Making(job) = soft {
+            match ready(job, wait) {
+                Ok(None) => return [None; 4],
+                Ok(Some(wheels)) => {
+                    let mut ids = [None; 4];
+                    for (i, rim, data) in wheels {
+                        let id = three.load_part_model(gpu, &data, Vec::new(), Some(*paint));
+                        ids[i] = id.ok().map(|id| (id, rim));
+                    }
+                    *soft = Soft::Ready(ids);
+                }
+                Err(()) => *soft = Soft::Ready([None; 4]),
+            }
+        }
+        match soft {
+            Soft::Ready(ids) => *ids,
+            _ => [None; 4],
         }
     }
 
@@ -467,7 +536,8 @@ impl CarViews {
             let (car, _) = self.kind(&model.model, seen, gpu, look.wait)?;
             let at = scene.instances.get(row.place)?.transform;
             if let Some(shine) = shine.filter(|_| car.lamps) {
-                self.show_far(scene, &model.model, row, shine);
+                let clear = clear_lamps(world, row.entity);
+                self.show_far(scene, &model.model, row, (shine, clear));
             }
             return Some((car.sockets, at));
         }
@@ -542,6 +612,20 @@ impl CarViews {
             self.disc = ModelData::builtin("@cylindre")
                 .and_then(|disc| gpu.1.load_dynamic_model(gpu.0, &disc, None).ok());
         }
+        // Pneus mesurés, vus de près : ils s'écrasent, s'usent et se déforment.
+        let soft = match vehicle.params.real_car() {
+            Some(p) if p.has_measured_tyres() && row.distance < SQUASH_DISTANCE => {
+                let soft = self.soft_wheels(&model.model, gpu, look.wait);
+                let rims = soft.map(|w| w.map_or(squash::RIM, |w| w.1));
+                view.motion.press(world, row.entity, p, rims);
+                soft
+            }
+            _ => {
+                view.motion.tyres = [squash::Shape::default(); 4];
+                view.motion.jolt = 0.0;
+                [None; 4]
+            }
+        };
         view.motion.advance(
             scene,
             world,
@@ -584,6 +668,8 @@ impl CarViews {
         let [r, g, b, a] = base.tint;
         base.tint = [r * burnt, g * burnt, b * burnt, a];
         let instant = scene.instant;
+        let clear = clear_lamps(world, row.entity);
+        let glass = world.get::<WornLook>(row.entity).map(|w| w.glass);
         let mut add = |model, transform, tint, material| {
             scene.instances.push(ModelInstance {
                 model,
@@ -726,7 +812,7 @@ impl CarViews {
             if open_view {
                 paint(base.tint)
             } else {
-                pane(&car, &base, distance)
+                pane(&car, &base, distance, glass)
             }
         };
         let shell = paint(base.tint);
@@ -826,7 +912,7 @@ impl CarViews {
                 }
                 Slot::Glowing(detail, _) => {
                     // La peinture posée sur la voiture ne couvre pas ses feux.
-                    let material = shine.map_or(lit(0.0), |s| s.material(detail));
+                    let material = shine.map_or(lit(0.0), |s| s.material(detail, clear));
                     add(*id, part_at(*slot), [1.0; 4], Some(material));
                 }
                 Slot::Door { .. } | Slot::Lid { .. } | Slot::Hanging(_) => {
@@ -838,6 +924,7 @@ impl CarViews {
         }
         // Les roues ne plient pas : toujours celles du modèle intact.
         let mut wheels = Vec::new();
+        let mut pressed = Vec::new();
         if let Some(Kind::Ready { whole, .. }) = self.kinds.get(&model.model) {
             for (slot, id) in whole {
                 if alone {
@@ -897,7 +984,12 @@ impl CarViews {
                     _ => 0.0,
                 };
                 let pose = Rolling::pose(&hub, turn, seat, Vec3::X);
-                let index = add(*id, pose, base.tint, base.material);
+                let tyre = soft[i].filter(|_| matches!(slot, Slot::Wheel(_)));
+                let index = add(tyre.map_or(*id, |t| t.0), pose, base.tint, base.material);
+                if let Some((_, rim)) = tyre {
+                    let (shape, side) = (view.motion.tyres[i], seat.x.signum());
+                    pressed.push((index, shape, (wheel, rim), turn, side));
+                }
                 if matches!(slot, Slot::Wheel(_)) {
                     wheels.push(Rolling {
                         index,
@@ -910,6 +1002,14 @@ impl CarViews {
             }
         }
         scene.wheels.append(&mut wheels);
+        for (index, shape, (wheel, rim), turn, side) in pressed {
+            let start = scene.joint_palette.len() as u32;
+            let turn = turn.rem_euclid(std::f64::consts::TAU) as f32;
+            shape.bones((&wheel, rim), turn, side, &mut scene.joint_palette);
+            if let Some(tyre) = scene.instances.get_mut(index) {
+                tyre.joints = Some([start, squash::BONES as u32]);
+            }
+        }
         // Ceux qui sont à bord penchent avec la caisse.
         let shift = body_at * car_at.inverse();
         for (_, place, aboard) in riders.iter().filter(|r| r.0 == row.entity) {
@@ -989,14 +1089,23 @@ impl CarViews {
     }
 
     /// Voiture lointaine : un seul modèle, feux éteints, et ses feux par-dessus.
-    fn show_far(&self, scene: &mut Scene3d, path: &str, row: &Row, shine: Shine) {
+    fn show_far(
+        &self,
+        scene: &mut Scene3d,
+        path: &str,
+        row: &Row,
+        (shine, clear): (Shine, [f32; 2]),
+    ) {
         let (Some(Kind::Ready { whole, .. }), Some(base)) =
             (self.kinds.get(path), scene.instances.get_mut(row.place))
         else {
             return;
         };
-        if base.material.is_none() {
-            base.material = Some(lit(0.0));
+        match &mut base.material {
+            None => base.material = Some(lit(0.0)),
+            // Usée ou salie, elle garde les couleurs de son modèle, pas ses feux allumés.
+            Some(m) if m.keep_model_color => m.glow = 0.0,
+            Some(_) => {}
         }
         let base = *base;
         // Un peu plus grands que la voiture : ils passent devant la même surface éteinte.
@@ -1009,7 +1118,7 @@ impl CarViews {
                 model: *id,
                 transform: out,
                 tint: [1.0; 4],
-                material: Some(shine.material(detail)),
+                material: Some(shine.material(detail, clear)),
                 ..base
             });
             scene.entities.push(row.entity);
@@ -1235,11 +1344,17 @@ impl CarViews {
     }
 }
 
-/// Teinte et matériau d'une vitre : du vrai verre de près.
+/// Lumière que les feux sales de `car` laissent passer, à l'avant et à l'arrière (phase 206).
+fn clear_lamps(world: &World, car: Entity) -> [f32; 2] {
+    world.get::<WornLook>(car).map_or([1.0; 2], |w| w.lamps)
+}
+
+/// Teinte et matériau d'une vitre : du vrai verre de près. `worn` : carte de sa saleté.
 fn pane(
     car: &CarModel,
     base: &ModelInstance,
     distance: f32,
+    worn: Option<u32>,
 ) -> ([f32; 4], Option<MaterialOverride>) {
     let glass = car
         .glass_color()
@@ -1254,6 +1369,7 @@ fn pane(
             opacity: 0.02,
             ior: 1.52,
             layers: base.material.map(|m| m.layers).unwrap_or_default(),
+            wear: worn,
             ..MaterialOverride::default()
         });
     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };

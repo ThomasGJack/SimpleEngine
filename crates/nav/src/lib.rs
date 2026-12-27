@@ -23,6 +23,7 @@ mod hier;
 mod levels;
 mod links;
 mod mesh;
+mod press;
 mod rng;
 mod shape;
 mod social;
@@ -46,6 +47,10 @@ pub use links::{
     jump_flight, jump_position, ladder_position,
 };
 pub use mesh::{CLIMB_COST, CellRect, NavConfig, NavMesh, NavRoute, NavStats, PolyId, RouteLink};
+pub use press::{
+    ExitState, NavAlarm, NavExit, NavPress, PressDoor, PressLevel, PressMap, PressSpot,
+    PressStance, PressState, PressWorld, nav_step_press, press_door, press_overlap, press_walls,
+};
 pub use rng::Rng;
 pub use shape::{Footprint, ObstacleShape};
 pub use social::{

@@ -36,7 +36,7 @@ use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
 use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
-use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
+use crate::three::cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
     StyleSettings,
@@ -74,8 +74,8 @@ use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
-    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, Sky,
-    TankSurface, WaterSurface,
+    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, SeaEye,
+    Sky, TankSurface, WaterSurface,
 };
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
@@ -181,6 +181,8 @@ pub struct Renderer3d {
     custom: HashMap<ShaderId, CustomShader>,
     overrides: wgpu::Buffer,
     override_capacity: usize,
+    /// Cartes d'usure des objets (phase 206), au début de `overrides`.
+    wear: super::wear::WearArena,
     effects: EffectsRenderer,
     /// Phase 144 : créé au premier panneau d'interface placé dans la scène.
     panels: Option<crate::three::PanelRenderer>,
@@ -294,6 +296,9 @@ pub struct Renderer3d {
     /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
     /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
     pub(crate) patient: bool,
+    /// Phase 220 : plus grande échelle de rendu permise, pour borner la durée d'une image. Le
+    /// reste est agrandi jusqu'à la taille demandée.
+    pub scale_cap: Option<f32>,
     /// Phase 173 : un rendu hors écran compile aussi l'éclairage ultra taillé pour la scène avant
     /// de la dessiner (jusqu'à quelques minutes la première fois) ; sinon, il garde le programme
     /// général, dont l'image est la même. Pour les bancs qui mesurent des temps.
@@ -431,6 +436,20 @@ impl Renderer3d {
         self.myriade.write_profile(&gpu.queue, id, &profile.table);
         self.light_profiles.push(profile);
         Some(id)
+    }
+
+    /// Numéro de ce moteur de rendu : celui qui le remplace après une panne de la carte graphique
+    /// n'a plus aucune carte d'usure.
+    #[must_use]
+    pub fn wear_id(&self) -> u64 {
+        self.wear.id
+    }
+
+    /// Écrit la carte d'usure de la place `slot` (phase 206), que
+    /// [`crate::MaterialOverride::wear`] désigne. Une place est gardée jusqu'à la prochaine
+    /// écriture ; les numéros se suivent depuis 0 et se réutilisent.
+    pub fn set_wear(&mut self, slot: u32, skin: &super::wear::WearSkin) {
+        self.wear.set(slot, skin);
     }
 
     /// Remplace un profil déjà chargé (fichier modifié).

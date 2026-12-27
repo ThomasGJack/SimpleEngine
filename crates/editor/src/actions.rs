@@ -38,6 +38,58 @@ const fn tools(names: &'static [&'static str]) -> Mcp {
 
 /// Toutes les actions de l'éditeur.
 pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Visage (phase 200)
+    EditorAction {
+        label: "Dire",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["lipsync_say"]),
+    },
+    EditorAction {
+        label: "Tout relâcher",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["face_feel", "face_muscles"]),
+    },
+    // Créatures (phase 177)
+    EditorAction {
+        label: "Effacer le dernier trait",
+        place: "Créatures",
+        mcp: tools(&["creature_create"]),
+    },
+    EditorAction {
+        label: "Tout effacer",
+        place: "Créatures",
+        mcp: tools(&["creature_create"]),
+    },
+    EditorAction {
+        label: "Arrêter la leçon",
+        place: "Créatures",
+        mcp: tools(&["creature_train"]),
+    },
+    EditorAction {
+        label: "Examiner",
+        place: "Créatures",
+        mcp: tools(&["creature_train"]),
+    },
+    EditorAction {
+        label: "Tout droit",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "Venir ici",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "S'arrêter",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "Bousculer",
+        place: "Créatures",
+        mcp: tools(&["creature_push"]),
+    },
     // Écran d'accueil (phase 108)
     EditorAction {
         label: "Nouveau projet ou ouvrir…",
@@ -71,8 +123,9 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Revenir au projet",
-        place: "Écran d'accueil",
-        mcp: Mcp::UiOnly("disposition : ferme l'écran d'accueil, le projet ouvert ne change pas"),
+        // Sur l'accueil, il ne fait que fermer l'écran.
+        place: "Écran d'accueil, Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
     },
     // Tutoriel (phase 109)
     EditorAction {
@@ -641,6 +694,82 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
     },
+    // Fenêtre Publier (phase 214)
+    EditorAction {
+        label: "Publier…",
+        place: "Barre d'outils > Exporter (phase 214)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Vérifier le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Vérifier de nouveau",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Oui, publier",
+        place: "Publier",
+        mcp: tools(&["publish_game"]),
+    },
+    EditorAction {
+        label: "Pas maintenant",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Retour à la page du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Prendre l'image du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Exporter la page",
+        place: "Publier",
+        mcp: tools(&["publish_export"]),
+    },
+    EditorAction {
+        label: "Remettre en ligne",
+        place: "Publier",
+        mcp: tools(&["publish_version"]),
+    },
+    EditorAction {
+        label: "Retirer le jeu…",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Oui, retirer",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Garder le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Enlever",
+        place: "Publier (commandes de la page)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Ajouter une commande",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Ouvrir la page",
+        place: "Publier",
+        mcp: tools(&["publish_status"]),
+    },
     // Fenêtre Joueurs et plantages (phase 164)
     EditorAction {
         label: "Joueurs et plantages…",
@@ -985,6 +1114,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["electric_cable"]),
     },
     EditorAction {
+        label: "Caler les pièces",
+        place: "Inspecteur (Machine)",
+        mcp: tools(&["machine_snap"]),
+    },
+    EditorAction {
+        label: "Réparer la pièce",
+        place: "Inspecteur (Machine)",
+        mcp: tools(&["machine_set"]),
+    },
+    EditorAction {
         label: "Remettre à 20 °C",
         place: "Inspecteur (Chaleur et feu)",
         mcp: tools(&["heat_object"]),
@@ -1217,6 +1356,48 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Profileur",
         mcp: tools(&["export_profile"]),
     },
+    // Atelier : avions et navires (phase 208)
+    EditorAction {
+        label: "Face aux essais réels",
+        place: "Atelier des véhicules",
+        mcp: tools(&["vehicle_compare"]),
+    },
+    // Panneau Testeur (phase 217)
+    EditorAction {
+        label: "Tester mon jeu",
+        place: "Testeur, barre d'outils (menu Exporter)",
+        mcp: tools(&["tester_play", "tester_status", "tester_report"]),
+    },
+    EditorAction {
+        label: "Arrêter le test",
+        place: "Testeur",
+        mcp: tools(&["tester_stop"]),
+    },
+    EditorAction {
+        label: "Me montrer",
+        place: "Testeur",
+        mcp: tools(&["tester_show"]),
+    },
+    EditorAction {
+        label: "Corriger",
+        place: "Testeur",
+        mcp: tools(&["tester_fix"]),
+    },
+    EditorAction {
+        label: "Copier la demande pour l'IA",
+        place: "Testeur",
+        mcp: tools(&["tester_show"]),
+    },
+    EditorAction {
+        label: "Vérifier",
+        place: "Testeur",
+        mcp: tools(&["tester_check"]),
+    },
+    EditorAction {
+        label: "Ouvrir le script",
+        place: "Testeur",
+        mcp: tools(&["read_script"]),
+    },
     // Panneau Fidélité (phase 192)
     EditorAction {
         label: "Vérifier le moteur",
@@ -1350,6 +1531,42 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(case) Réseau local",
         place: "Collaboration",
         mcp: tools(&["collab_host"]),
+    },
+    // Inviter par un code (phase 215)
+    EditorAction {
+        label: "Inviter à jouer",
+        place: "Collaboration",
+        mcp: tools(&["invite_open", "invite_status"]),
+    },
+    EditorAction {
+        label: "Inviter à créer",
+        place: "Collaboration",
+        mcp: tools(&["invite_open", "invite_status"]),
+    },
+    EditorAction {
+        label: "Entrer avec un code",
+        place: "Collaboration",
+        mcp: tools(&["invite_join"]),
+    },
+    EditorAction {
+        label: "Accepter",
+        place: "Collaboration",
+        mcp: tools(&["invite_accept"]),
+    },
+    EditorAction {
+        label: "Copier le lien",
+        place: "Collaboration, Publier",
+        mcp: tools(&["invite_status", "publish_status"]),
+    },
+    EditorAction {
+        label: "Changer le code",
+        place: "Collaboration",
+        mcp: tools(&["invite_revoke"]),
+    },
+    EditorAction {
+        label: "Fermer l'invitation",
+        place: "Collaboration",
+        mcp: tools(&["invite_close"]),
     },
     // Serveur d'équipe (phase 221)
     EditorAction {
@@ -1579,6 +1796,77 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Serveurs de test",
         mcp: Mcp::UiOnly("disposition : referme le journal"),
     },
+    // Démos et bugs (phase 225)
+    EditorAction {
+        label: "Aperçus et démos",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_demos", "team_media_add", "team_demo_prepare"]),
+    },
+    EditorAction {
+        label: "Bugs signalés",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Bugs signalés…",
+        place: "Fichier",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Tous les bugs",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Ouvrir le bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Voir dans l'état actuel",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Revenir sans garder les changements",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Je m'en occupe",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Bug corrigé",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Sans suite",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Rouvrir",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Signaler un bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_report"]),
+    },
+    EditorAction {
+        label: "Envoyer le bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_report"]),
+    },
+    EditorAction {
+        label: "Ne pas l'envoyer",
+        place: "Bugs signalés",
+        mcp: Mcp::UiOnly("disposition : referme le texte"),
+    },
     // Git (phase 58)
     EditorAction {
         label: "Actualiser Git",
@@ -1729,6 +2017,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Patine",
         mcp: tools(&["patine_import"]),
     },
+    // Photo en objet (phase 216)
+    EditorAction {
+        label: "(glisser une photo sur l'éditeur) faire un objet, Refaire avec ces réglages",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object"]),
+    },
+    EditorAction {
+        label: "Avancement, Arrêter",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object_status"]),
+    },
+    EditorAction {
+        label: "Télécharger les modèles",
+        place: "Photo en objet",
+        mcp: tools(&["photo_models"]),
+    },
     // Écran de chargement (phase 180)
     EditorAction {
         label: "Écrire les réglages de l'écran de chargement (style, couleurs, logo, astuces…)",
@@ -1834,6 +2138,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Comparer à la référence",
         place: "Atelier",
         mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Poser le moteur",
+        place: "Atelier",
+        mcp: tools(&["vehicle_engine"]),
     },
     EditorAction {
         label: "Tout remonter et réparer",

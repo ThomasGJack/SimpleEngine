@@ -2,7 +2,8 @@
 //! (animation sur GPU, LOD, imposteurs, équipements fusionnés, amis), créés par l'outil MCP
 //! `crowd_spawn_test` comme le ferait l'IA. Phase 81 (Cohue) : `--unique` crée par
 //! `crowd_spawn_unique` des passants tous différents (apparence, tenue, taille, carrure)
-//! qui se promènent avec la démarche `CrowdGait`.
+//! qui se promènent avec la démarche `CrowdGait`. Phase 203 : `--stadium` remplit un stade de
+//! N personnes et déclenche l'alarme ; comparer avec `--count 1` donne le prix de la foule.
 //!
 //! ```text
 //! cargo run -p client --release --example crowd -- --count 1000
@@ -15,7 +16,7 @@
 //! écrit `crowd_bench.json` puis quitte), `--offscreen` (sans fenêtre), `--size 1280x720`,
 //! `--friends N` (défaut 3), `--debug` (couleurs par niveau), `--vsync`,
 //! `--out fichier.json`, `--png fichier.png` (hors écran : dernière image),
-//! `--assets dossier`, `--unique` (phase 81 : foule de passants tous différents).
+//! `--assets dossier`, `--unique` (phase 81 : foule de passants tous différents), `--stadium`.
 //!
 //! La fenêtre affiche les FPS et la répartition LOD dans son titre (et chaque seconde dans
 //! la console). Échap ou fermer : quitter.
@@ -54,6 +55,7 @@ struct Options {
     png: Option<PathBuf>,
     assets: PathBuf,
     unique: bool,
+    stadium: bool,
 }
 
 fn parse_options() -> Result<Options> {
@@ -69,6 +71,7 @@ fn parse_options() -> Result<Options> {
         png: None,
         assets: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets")),
         unique: false,
+        stadium: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -98,30 +101,59 @@ fn parse_options() -> Result<Options> {
             "--debug" => options.debug = true,
             "--vsync" => options.vsync = true,
             "--unique" => options.unique = true,
+            "--stadium" => options.stadium = true,
             other => bail!(
                 "option « {other} » inconnue ; options : --count N, --bench N, --offscreen, \
                  --size LxH, --friends N, --debug, --vsync, --out f.json, --png f.png, --assets d, \
-                 --unique"
+                 --unique, --stadium"
             ),
         }
     }
     Ok(options)
 }
 
-/// Crée la foule par l'outil MCP `crowd_spawn_test` (même chemin que l'IA).
+/// Crée la foule par les outils MCP (même chemin que l'IA).
 fn spawn(engine: &mut Engine, options: &Options) -> Result<()> {
+    if options.stadium {
+        se_anim::install_anim(engine, &options.assets, true).map_err(anyhow::Error::msg)?;
+        se_physics::install_physics3d(engine, se_physics::Physics3dConfig::default())?;
+        se_nav::install_nav(engine)?;
+        let config = se_gameplay::GameplayConfig::new(options.assets.join("resources"));
+        se_gameplay::install(engine, config)?;
+        call(engine, options, "crowd_venue", json!({ "kind": "stadium" }))?;
+        call(
+            engine,
+            options,
+            "crowd_fill",
+            json!({ "count": options.count }),
+        )?;
+        call(engine, options, "crowd_alarm", json!({}))?;
+        // Vue d'ensemble, au moment où tout le monde s'est mis en route.
+        let view = json!({ "components": {
+            "Transform3d": { "translation": [24.0, 20.0, 30.0] },
+            "Camera3d": { "fov": 60.0, "far": 400.0, "target": [0.0, 0.0, -4.0] }
+        }});
+        call(engine, options, "create_entity", view)?;
+        let sun = json!({ "components": {
+            "DirectionalLight": { "direction": [-0.4, -1.0, -0.3], "intensity": 2.0 }
+        }});
+        call(engine, options, "create_entity", sun)?;
+        engine.run_ticks(300);
+        return Ok(());
+    }
+    if options.unique {
+        se_anim::install_anim(engine, &options.assets, true).map_err(anyhow::Error::msg)?;
+        let args = json!({ "count": options.count });
+        return call(engine, options, "crowd_spawn_unique", args);
+    }
+    let args = json!({ "count": options.count, "friends": options.friends });
+    call(engine, options, "crowd_spawn_test", args)
+}
+
+fn call(engine: &mut Engine, options: &Options, tool: &str, args: serde_json::Value) -> Result<()> {
     let mut history = CommandHistory::default();
     let mut run = RunState::default();
     let mut log = McpLog::default();
-    let (tool, args) = if options.unique {
-        se_anim::install_anim(engine, &options.assets, true).map_err(anyhow::Error::msg)?;
-        ("crowd_spawn_unique", json!({ "count": options.count }))
-    } else {
-        (
-            "crowd_spawn_test",
-            json!({ "count": options.count, "friends": options.friends }),
-        )
-    };
     let (request, rx) = McpRequest::new("crowd_example", tool, args);
     let mut ctx = ToolContext {
         engine,

@@ -30,6 +30,7 @@
 //! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
+pub mod block;
 pub mod bots;
 pub mod cabin;
 pub mod collide;
@@ -80,6 +81,7 @@ pub mod wheels;
 mod wind;
 pub mod workshop;
 
+pub use block::EngineHeat;
 pub use bots::{ai_input, bot_start};
 pub use cabin::{Cabin, SeatPlace};
 pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};
@@ -89,7 +91,7 @@ pub use components::{
 };
 pub use damage::{
     BlackBox, EngineTrouble, Shock, VehicleDamage, VehicleDebris, VehicleShell,
-    step::{Crashes, damage_system},
+    step::{Crashes, LastCrashes, damage_system},
 };
 pub use dashboard::Dashboard;
 pub use equipment::{Gearbox, VehicleEquipment, Wipers};
@@ -131,5 +133,5 @@ pub use systems::{
     REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
     replicate_vehicles, vehicle_step_system,
 };
-pub use wheels::{WHEEL_LABELS, WheelReport, WheelView, Wheels, compare_to_reference};
+pub use wheels::{WHEEL_LABELS, WheelReport, WheelView, Wheels, compare_to_reference, felt_shake};
 pub use workshop::{Design, PartKind};

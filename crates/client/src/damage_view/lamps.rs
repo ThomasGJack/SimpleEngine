@@ -169,9 +169,16 @@ impl Shine {
         if on { strength } else { 0.0 }
     }
 
-    /// Matériau d'une surface lumineuse : celui du modèle, plus ou moins allumé.
-    pub(super) fn material(&self, detail: Detail) -> MaterialOverride {
-        lit(self.glow(detail))
+    /// Matériau d'une surface lumineuse : celui du modèle, plus ou moins allumé, et plus ou moins
+    /// sale (`clear`, voir [`halos`]).
+    pub(super) fn material(&self, detail: Detail, clear: [f32; 2]) -> MaterialOverride {
+        let through = match detail {
+            Detail::Lamp(Lamp::Tail | Lamp::Brake | Lamp::Reverse) => clear[1],
+            Detail::Lamp(Lamp::Indicator(_)) => 0.5 * (clear[0] + clear[1]),
+            Detail::Lamp(_) => clear[0],
+            _ => 1.0,
+        };
+        lit(self.glow(detail) * through)
     }
 }
 
@@ -221,7 +228,15 @@ pub(super) struct Halo {
 }
 
 /// Halos de la voiture posée en `at`, vue depuis `eye`.
-pub(super) fn halos(at: &Mat4, sockets: &Sockets, shine: Shine, eye: Vec3) -> Vec<Halo> {
+///
+/// `clear` : lumière que la saleté laisse passer à l'avant et à l'arrière (phase 206).
+pub(super) fn halos(
+    at: &Mat4,
+    sockets: &Sockets,
+    shine: Shine,
+    eye: Vec3,
+    clear: [f32; 2],
+) -> Vec<Halo> {
     let ahead = -at.z_axis.truncate().normalize_or(Vec3::Z);
     let glare = |color: [f32; 3], strength: f32| MaterialOverride {
         shading: ShadingModel::Unlit,
@@ -240,8 +255,20 @@ pub(super) fn halos(at: &Mat4, sockets: &Sockets, shine: Shine, eye: Vec3) -> Ve
         return out;
     }
     for (points, axis, color, glow, size) in [
-        (sockets.front, ahead, [1.0, 0.94, 0.84], white, 0.0016),
-        (sockets.rear, -ahead, [1.0, 0.03, 0.02], red, 0.0011),
+        (
+            sockets.front,
+            ahead,
+            [1.0, 0.94, 0.84],
+            white * clear[0],
+            0.0016,
+        ),
+        (
+            sockets.rear,
+            -ahead,
+            [1.0, 0.03, 0.02],
+            red * clear[1],
+            0.0011,
+        ),
     ] {
         for point in points.into_iter().flatten() {
             let at = at.transform_point3(point);

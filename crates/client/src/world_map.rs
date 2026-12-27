@@ -854,9 +854,8 @@ fn refresh_ground(world: &mut World, assets: &Path, now: bool) {
                 map.ground = draw_scenery(&scenery);
             } else {
                 let (tx, rx) = mpsc::channel();
-                let job = std::thread::Builder::new()
-                    .name("carte".into())
-                    .spawn(move || drop(tx.send(draw_scenery(&scenery))));
+                let job =
+                    se_core::beside::spawn("carte", move || drop(tx.send(draw_scenery(&scenery))));
                 if job.is_ok() {
                     map.job = Some(Mutex::new(rx));
                 }

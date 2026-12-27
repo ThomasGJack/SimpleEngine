@@ -26,11 +26,15 @@
 //! Phase 110 : objets attachés ([`Parent`], placement local et monde) et identifiants stables
 //! ([`EntityId`]).
 //!
+//! Phase 196 : mer réelle ([`Sea`], [`SeaState`]).
+//!
 //! Phase 144 : interface reliée au monde ([`MapMarker`], [`WorldPanel`]).
 //!
 //! Phase 218 : la porte unique vers l'ECS. Les modules [`component`], [`entity`], [`query`],
 //! [`resource`], [`schedule`], [`system`], [`world`]… et les dérivations (`Component`,
 //! `Resource`…) viennent d'ici, jamais du crate d'origine (`src/door.rs`).
+//!
+//! Phase 206 : usure ([`Wear`], [`WearSettings`]).
 //!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
@@ -45,6 +49,7 @@ mod color_text;
 mod components;
 mod components2d;
 mod components3d;
+mod creature;
 mod crowd;
 mod door;
 mod ecs_error;
@@ -63,6 +68,7 @@ mod liquid;
 mod liquid_flow;
 mod living_sky;
 mod loose_ground;
+mod machine;
 mod maille;
 mod material;
 mod material_text;
@@ -76,6 +82,7 @@ mod removals;
 mod render_settings;
 mod rope;
 mod scatter;
+mod sea;
 mod seasons;
 mod smoke_fire;
 mod smoke_fire_text;
@@ -84,6 +91,7 @@ mod turn;
 mod ui_label;
 mod ui_world;
 mod unknown;
+mod wear;
 mod wind;
 
 pub use aim_target::AimTarget;
@@ -106,6 +114,7 @@ pub use components3d::{
     Animator, Camera3d, DirectionalLight, FINE_FROM, LOCAL_STEP, Model3d, MoveLock, Transform3d,
     join_position, local_origin, look_rotation, split_position,
 };
+pub use creature::{CreaturePose, CreatureTrail, ShownTick, follow_creature_poses};
 pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
@@ -149,6 +158,10 @@ pub use living_sky::{
     evaporation, saturation_pressure, wind_aloft,
 };
 pub use loose_ground::{LooseGround, Mound, SoilBench, SoilKind, SoilTrial};
+pub use machine::{
+    Follow, LinkKind, MachineMotion, MachinePart, MachineState, MachineTurn, PartKind, PartLink,
+    Port, Push, ToolKind,
+};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
@@ -180,9 +193,10 @@ pub use render_settings::{
 };
 pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;
+pub use sea::{Sea, SeaMoment, SeaState, SeaTrain};
 pub use seasons::{
-    BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
-    Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
+    Breed, BurningCell, Climate, Cohort, Flock, Herd, HerdMember, IceCover, PlantLife, PlantView,
+    PlantZone, Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
@@ -192,4 +206,8 @@ pub use trial::PhysicsTrial;
 pub use turn::{degrees_from_quat, quat_from_degrees};
 pub use ui_label::{LabelAnchor, UiLabel};
 pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};
+pub use wear::{
+    MAX_SCRATCHES, Scratch, Tarnish, WEAR_CELLS, WEAR_FACE, WEAR_SIDE, Wear, WearMap, WearPlace,
+    WearSettings,
+};
 pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

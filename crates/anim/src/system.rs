@@ -65,7 +65,8 @@ impl Default for AnimSettings {
 
 /// Enregistre les composants de l'animation avancée (scènes, MCP, réplication) :
 /// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`, `Allure`,
-/// `Stride` et `GaitProbe` (phase 190), `CrowdGait`, `Stroll` (phase 81).
+/// `Stride` et `GaitProbe` (phase 190), `CrowdGait`, `Stroll` (phase 81),
+/// `BeastGait` (phase 199).
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] si déjà enregistrés.
@@ -83,6 +84,7 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<crate::flesh::BodyStudy>("BodyStudy")?;
     registry.register::<Allure>("Allure")?;
     registry.register::<Stride>("Stride")?;
+    registry.register::<crate::beast::BeastGait>("BeastGait")?;
     registry.register::<crate::gait::GaitProbe>("GaitProbe")?;
     registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;
     registry.register::<crate::cohue::Stroll>("Stroll")
