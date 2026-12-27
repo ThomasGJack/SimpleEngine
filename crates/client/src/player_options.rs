@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use se_audio::{AudioEngine, Bus};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
-use se_ecs::{RenderInfo, RenderQuality};
+use se_ecs::{AutoTune, RenderInfo, RenderQuality, TuneRequest};
 use se_render::{PostSettings, Quality, TextureFilter};
 use se_script::{InputRequest, ScriptActions};
 use se_ui::{FlowEvent, Node, UiFlow, UiValue};
@@ -27,6 +27,8 @@ pub const USER_OPTIONS_FILE: &str = "options_user.json";
 const AUDIO: &str = "options.audio";
 const GRAPHICS: &str = "options.graphics";
 const CONTROLS: &str = "options.controls";
+/// Bouton « Régler pour mon PC » (phase 175).
+const TUNE: &str = "auto_tune";
 const RESOLUTION: &str = "options.graphics.resolution";
 const MOUSE: &str = "options.controls.mouse";
 const INVERT: &str = "options.controls.invert";
@@ -180,6 +182,16 @@ impl PlayerOptions {
     /// Oublie le préréglage choisi dans les écrans du jeu : l'éditeur vient d'en choisir un autre.
     pub fn forget_quality(&mut self) {
         self.chosen.remove(&format!("{GRAPHICS}.preset"));
+    }
+
+    /// Oublie les choix de graphismes que le réglage automatique remplace. Renvoie une ligne pour
+    /// la console si l'enregistrement échoue.
+    pub(crate) fn leave_graphics_to_tuning(&mut self) -> Option<String> {
+        let before = self.chosen.len();
+        for name in ["preset", "scale", "shadows", "view"] {
+            self.chosen.remove(&format!("{GRAPHICS}.{name}"));
+        }
+        (self.chosen.len() != before).then(|| self.save())?
     }
 
     /// Réglages fins par-dessus ceux du jeu : échelle, ombres, distance des détails.
@@ -455,6 +467,7 @@ pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
     let mut options = world.remove_resource::<PlayerOptions>().unwrap_or_default();
     let mut changed = false;
     let mut requests = Vec::new();
+    let mut error = None;
     for event in events {
         match event {
             FlowEvent::Changed { key, value } if is_ours(key) && !key.starts_with(KEY) => {
@@ -478,7 +491,22 @@ pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
                 screen,
                 widget,
             } if is_ours(&format!("{screen}.")) => {
-                if action == "defaults" {
+                if action == TUNE {
+                    let fps = options.fps_limit().filter(|f| *f >= 10.0).unwrap_or(60.0);
+                    let mut tune = world.get_resource_or_insert_with(AutoTune::default);
+                    if tune.busy() {
+                        tune.stop = true;
+                    } else if let Err(e) = tune.ask(TuneRequest {
+                        fps,
+                        ..TuneRequest::default()
+                    }) {
+                        error = Some(format!("réglage automatique : {e}"));
+                    }
+                } else if action == "defaults" {
+                    if screen == GRAPHICS {
+                        // Le jeu reprend aussi la qualité voulue par son créateur.
+                        (world.get_resource_or_insert_with(AutoTune::default)).forget = true;
+                    }
                     let prefix = format!("{screen}.");
                     options.chosen.retain(|k, _| !k.starts_with(&prefix));
                     changed = true;
@@ -504,7 +532,9 @@ pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
             _ => {}
         }
     }
-    let mut error = if changed { options.save() } else { None };
+    if changed {
+        error = options.save().or(error);
+    }
     world.insert_resource(options);
     if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
         for request in requests {

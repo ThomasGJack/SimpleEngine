@@ -17,6 +17,7 @@ mod asset_links;
 mod assetpipe;
 mod audio;
 mod audio_space;
+mod auto_tune;
 mod body;
 mod bounds;
 mod brain;

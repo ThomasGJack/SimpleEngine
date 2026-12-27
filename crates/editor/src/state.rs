@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
+use client::auto_tune::AutoTuner;
 use client::capture::Capturer;
 use client::view_quality::at_game_quality;
 use se_command::{
@@ -187,6 +188,11 @@ pub struct EditorState {
     pub mcp_log: McpLog,
     /// À part en mémoire : une dizaine de Ko.
     capturer: Box<Capturer>,
+    /// Phase 175 : réglage automatique des graphismes.
+    pub(crate) tuner: AutoTuner,
+    /// Taille de l'image mesurée par le réglage automatique, si la demande n'en dit rien ;
+    /// `None` : 1920 × 1080.
+    pub tune_size: Option<(u32, u32)>,
     /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
     build_seen: u64,
     /// Dernier déploiement (bouton « Déployer » ou outil `deploy_server`) déjà annoncé.
@@ -410,6 +416,7 @@ impl EditorState {
             .parent()
             .map_or_else(PathBuf::new, std::path::Path::to_path_buf);
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
+        let tuner = AutoTuner::new(&mut engine.world, &assets_root);
         // Phase 192 : tableau de fidélité, avec les scènes et le rendu du moteur.
         engine
             .world
@@ -437,6 +444,8 @@ impl EditorState {
             said: 0,
             script_log_seq: 0,
             capturer: Box::new(Capturer::new(assets_root.clone(), TextureFilter::Nearest)),
+            tuner,
+            tune_size: None,
             build_seen: 0,
             deploy_seen: 0,
             assets_root,
@@ -1377,7 +1386,8 @@ impl EditorState {
             self.pump_mcp();
         }
         let _s = profiler.scope("logique");
-        if !self.run.paused {
+        self.tune_step();
+        if !self.run.paused && !self.tuner.running() {
             // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
             self.remember_scene();
             self.game_io.before_ticks(&mut self.engine.world, elapsed);

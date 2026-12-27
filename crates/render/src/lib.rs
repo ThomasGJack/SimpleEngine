@@ -49,7 +49,9 @@ mod window;
 pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
-pub use compare::{CompareSettings, Comparison, DiffRegion, HdrImage, compare_images};
+pub use compare::{
+    CompareSettings, CompareTarget, Comparison, DiffRegion, HdrImage, compare_images,
+};
 pub use error::RenderError;
 pub use eye::EyeImage;
 pub use filter::TextureFilter;

@@ -40,6 +40,8 @@ pub fn visible_labels(engine: &mut Engine) -> Vec<PlacedLabel> {
     let mut labels = labels;
     // Phase 169 : tableau de bord de l'aéronef piloté ici.
     labels.extend(se_vehicle::instruments::local_labels(&mut engine.world));
+    // Phase 175 : réglage automatique en cours.
+    labels.extend(crate::auto_tune::label(&engine.world));
     if labels.is_empty() {
         return Vec::new();
     }
