@@ -134,16 +134,23 @@ Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité,
 | Bague | 0,025 | 0,013 |
 | Prisme | 0,022 | 0,014 |
 
-Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit ce4c059e5) :
+Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit 6504dddc8) :
 
-| Mesure | Résultat | But |
+| Écart à la référence (4 096 tirages) | Haute, immobile | Haute, en mouvement | Ultra, immobile | Ultra, en mouvement |
+|---|---|---|---|---|
+| Piscine carrelée vue du fond (`piscine`) | 0,089 | 0,092 | 0,057 | 0,064 |
+| Verres et métal poli au soleil (`verres_soleil`) | 0,030 | 0,029 | 0,018 | 0,035 |
+
+| Coût | Résultat | But |
 |---|---|---|
-| Une piscine et dix verres, en haute | 0,62 ms par image | moins de 1 ms |
+| Une piscine et dix verres, en haute | 0,64 à 0,65 ms par image | moins de 1 ms |
 | Les mêmes, dos tourné | 0 ms | rien |
-| Éclairage ultra d'une rue sans eau, sans puis avec la phase | 6,41 et 6,41 ms | pas de perte |
+| Éclairage ultra d'une rue sans eau, sans puis avec la phase (ce4c059e5) | 6,41 et 6,41 ms | pas de perte |
 
 **Limites.**
 
+- Vu de sous l'eau, une bande claire suit la ligne d'eau sur les murs, plus large en haute ; la référence n'y montre qu'un trait fin.
+- En mouvement, du grain reste sur les murs, surtout au bord de l'image qui vient d'y entrer. Les lignes de lumière du fond sont un peu plus floues que dans la référence.
 - La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.
 - Concentrent : l'eau, les cuves, le verre et le métal poli de moins de 1,5 m de rayon, sur des modèles immobiles ou déplacés d'un bloc. Pas les personnages, les objets déformés, ni les parois trop fines pour dévier la lumière.
 - Lampes : 8 au plus en référence et en ultra, 2 en haute. Au-delà, aucune ne concentre.

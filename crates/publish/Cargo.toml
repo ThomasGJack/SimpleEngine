@@ -1,0 +1,48 @@
+[package]
+name = "se_publish"
+description = "Publier un jeu en un clic : vérification avant l'envoi, page du jeu, lien, versions, et service qui le sert"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Service de publication (axum) : binaire `se_publish`, serveur d'essai de l'éditeur.
+server = ["dep:axum", "dep:tokio", "dep:tokio-util", "dep:zip"]
+
+[[bin]]
+name = "se_publish"
+required-features = ["server"]
+
+[[test]]
+name = "service"
+required-features = ["server"]
+
+[dependencies]
+se_access.workspace = true
+se_assetpipe.workspace = true
+se_build.workspace = true
+se_core.workspace = true
+se_creator.workspace = true
+se_input.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+zip = { workspace = true, optional = true }
+ureq = { workspace = true, features = ["rustls"] }
+axum = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["fs", "io-util"], optional = true }
+tokio-util = { workspace = true, features = ["io"], optional = true }
+# Déjà dans le moteur (serveur d'équipe) : le code à photographier avec un téléphone.
+qrcodegen = "1.8"
+
+[dev-dependencies]
+se_starter = { workspace = true, features = ["course"] }
+
+[lints]
+workspace = true

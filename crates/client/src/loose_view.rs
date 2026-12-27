@@ -459,6 +459,7 @@ fn model(mesh: MeshData, kind: SoilKind, images: Vec<ImageData>) -> ModelData {
     };
     ModelData {
         notes: Vec::new(),
+        lods: Vec::new(),
         origin: "sol meuble".to_owned(),
         meshes: vec![mesh],
         materials: vec![MaterialData {

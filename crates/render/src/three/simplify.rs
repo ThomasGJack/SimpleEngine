@@ -47,10 +47,13 @@ impl Default for LodBuild {
 }
 
 /// Génère les niveaux de détail de `model` (vide si le modèle est animé ou a des blend shapes,
-/// sauf les têtes et les yeux de la phase 193, ou s'il est déjà très simple). Chaque niveau part du précédent ; la génération s'arrête quand
+/// sauf les têtes et les yeux de la phase 193, ou s'il est déjà très simple). Un modèle livré avec ses niveaux garde les siens. Chaque niveau part du précédent ; la génération s'arrête quand
 /// un niveau ne retire presque plus rien.
 #[must_use]
 pub fn build_lods(model: &ModelData, build: LodBuild) -> Vec<LodLevel> {
+    if !model.lods.is_empty() {
+        return model.lods.clone();
+    }
     let animated = model
         .meshes
         .iter()

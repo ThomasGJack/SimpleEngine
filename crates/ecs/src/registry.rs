@@ -337,6 +337,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::WetFilm>("WetFilm");
         // Phase 176 : sable, neige et boue.
         let _ = registry.register::<crate::LooseGround>("LooseGround");
+        let _ = registry.register::<crate::LooseDebris>("LooseDebris");
         let _ = registry.register::<crate::SoilBench>("SoilBench");
         // Phase 154 : chaleur et feu.
         let _ = registry.register::<crate::Heat>("Heat");
@@ -353,6 +354,9 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Power>("Power");
         let _ = registry.register::<crate::Shock>("Shock");
         let _ = registry.register::<crate::Bolt>("Bolt");
+        // Phase 206 : usure.
+        let _ = registry.register::<crate::Wear>("Wear");
+        let _ = registry.register::<crate::WearSettings>("WearSettings");
         // Phase 177 : pose des créatures qui marchent.
         let _ = registry.register::<crate::CreaturePose>("CreaturePose");
         // Phase 209 : engrenages, treuils, vérins et moteurs.
@@ -756,6 +760,17 @@ mod tests {
 
     #[test]
     fn unknown_component_lists_known_names() {
+        let mut registry = ComponentRegistry::new();
+        registry.register::<Name>("Name").unwrap();
+        registry.register::<Transform>("Transform").unwrap();
+        assert_eq!(
+            registry.unknown("Nam").to_string(),
+            "composant « Nam » inconnu ; noms proches : Name ; composants enregistrés : Name, Transform"
+        );
+    }
+
+    #[test]
+    fn a_long_list_of_components_stays_out_of_the_error() {
         let registry = ComponentRegistry::with_base_components();
         let mut world = World::new();
         let mut entity = world.spawn_empty();
@@ -764,23 +779,8 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with(
-                "composant « Health » inconnu ; noms proches : Heat ; composants enregistrés : "
-            ) && [
-                "Model3d",
-                "Material3d",
-                "Name",
-                "ParticleEmitter",
-                "Occluder2d",
-                "ScatterField",
-                "SmokeFire",
-                "Sprite",
-                "Tilemap",
-                "Transform3d",
-                "Water",
-            ]
-            .iter()
-            .all(|c| err.contains(c)),
+            err.starts_with("composant « Health » inconnu ; noms proches : Heat ; ")
+                && err.ends_with(" composants existent, describe_component les décrit"),
             "{err}"
         );
     }

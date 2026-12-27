@@ -30,6 +30,40 @@ Pour citer aussi des polices, des sons ou des images, crée un `LICENCES.txt` à
 
 Vérifie aussi la licence des images, sons et modèles que tu n'as pas faits toi-même.
 
+## Donner un lien vers ton jeu
+
+Tes joueurs ouvrent un lien et jouent dans leur navigateur, sans rien installer.
+
+1. Dans l'éditeur, ouvre **Exporter → Publier…**.
+2. Relis la page du jeu. Titre, présentation, âge et commandes sont déjà proposés ; **Prendre l'image du jeu** photographie la scène ouverte.
+3. Choisis qui peut y jouer :
+
+| Choix | Qui trouve ton jeu |
+|---|---|
+| Privé | ceux à qui tu donnes le lien, impossible à deviner |
+| À partager | ceux qui ont le lien, plus court ; il n'est dans aucune liste |
+| Public | tout le monde, une fois le jeu relu par une personne |
+
+4. Clique sur **Vérifier le jeu**. L'éditeur le lance quelques secondes et montre ce qui empêcherait d'y jouer : un fichier absent, une erreur dans un script, un jeu trop lourd.
+5. Clique sur **Oui, publier**. Rien ne part avant ce clic.
+
+Publier de nouveau garde le même lien et les parties de tes joueurs. Une version précédente se remet en ligne d'un bouton, et **Retirer le jeu…** efface tout du service.
+
+> L'hébergement public n'est pas encore ouvert. Pour l'instant, le jeu est publié sur ton propre ordinateur et le lien ne marche que depuis lui. Pour le montrer à d'autres, utilise l'export ci-dessous.
+
+Avec une IA : « publie mon jeu en lien privé ». Elle prépare la page et la vérification, et c'est toi qui réponds.
+
+### Chez ton propre hébergeur
+
+**Exporter la page** écrit le dossier `dist/page` à côté de ton projet. Dépose tout son contenu chez un hébergeur de pages web : il ne dépend d'aucun service.
+
+### Ce qu'il faut savoir
+
+- Un jeu en 3D demande WebGPU : Chrome ou Edge à jour, sur ordinateur et sur Android, ou Safari 26. Un jeu en 2D marche aussi sans.
+- Un jeu qui rejoint un serveur au lancement ne se publie pas ainsi : voir [Multijoueur](Multijoueur).
+- Un jeu pèse 200 Mo au plus. En dessous de 45 Mo, il s'ouvre en quelques secondes avec une bonne connexion.
+- Les parties restent dans le navigateur du joueur, sur son appareil.
+
 ## Construire ton jeu
 
 Dans l'éditeur, clique sur **Exporter → Jeu pour ordinateur** (Ctrl+B). Le résultat est dans `dist`, dans le dossier de ton projet : le programme du jeu, sans éditeur ni accès pour une IA, et tes fichiers réunis dans `data.sepak`. Il se lance sur un PC où rien d'autre n'est installé.

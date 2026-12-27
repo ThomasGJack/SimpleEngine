@@ -694,6 +694,82 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
     },
+    // Fenêtre Publier (phase 214)
+    EditorAction {
+        label: "Publier…",
+        place: "Barre d'outils > Exporter (phase 214)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Vérifier le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Vérifier de nouveau",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Oui, publier",
+        place: "Publier",
+        mcp: tools(&["publish_game"]),
+    },
+    EditorAction {
+        label: "Pas maintenant",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Retour à la page du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Prendre l'image du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Exporter la page",
+        place: "Publier",
+        mcp: tools(&["publish_export"]),
+    },
+    EditorAction {
+        label: "Remettre en ligne",
+        place: "Publier",
+        mcp: tools(&["publish_version"]),
+    },
+    EditorAction {
+        label: "Retirer le jeu…",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Oui, retirer",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Garder le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Enlever",
+        place: "Publier (commandes de la page)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Ajouter une commande",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Ouvrir la page",
+        place: "Publier",
+        mcp: tools(&["publish_status"]),
+    },
     // Fenêtre Joueurs et plantages (phase 164)
     EditorAction {
         label: "Joueurs et plantages…",
@@ -1479,8 +1555,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Copier le lien",
-        place: "Collaboration",
-        mcp: tools(&["invite_status"]),
+        place: "Collaboration, Publier",
+        mcp: tools(&["invite_status", "publish_status"]),
     },
     EditorAction {
         label: "Changer le code",
@@ -1874,6 +1950,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Voir un essai",
         place: "Instinct",
         mcp: tools(&["brain_eval"]),
+    },
+    // Arbres (phase 178)
+    EditorAction {
+        label: "Un autre",
+        place: "Arbres",
+        mcp: tools(&["trees_grow"]),
+    },
+    EditorAction {
+        label: "Poser cet arbre",
+        place: "Arbres",
+        mcp: tools(&["trees_grow"]),
+    },
+    EditorAction {
+        label: "Reprendre ses réglages",
+        place: "Arbres",
+        mcp: tools(&["trees_state"]),
+    },
+    EditorAction {
+        label: "Changer l'arbre sélectionné",
+        place: "Arbres",
+        mcp: tools(&["trees_change"]),
+    },
+    EditorAction {
+        label: "Enregistrer la recette",
+        place: "Arbres",
+        mcp: tools(&["tree_export"]),
+    },
+    EditorAction {
+        label: "Exporter l'arbre en .glb",
+        place: "Arbres",
+        mcp: tools(&["tree_export"]),
     },
     // Patine (phase 172)
     EditorAction {

@@ -14,7 +14,7 @@ use crate::three::pipelines::{ComputePipeline, Job, Later};
 pub(crate) struct Features(u32);
 
 /// Noms dans `trace.wgsl`, dans l'ordre des bits.
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 19] = [
     "MOVING",
     "SUN",
     "LAMPS",
@@ -30,6 +30,7 @@ const NAMES: [&str; 18] = [
     "AIMS",
     "LIVING",
     "METER",
+    "WEAR",
     "CASTERS",
     "WATER",
     "CAUSTICS",
@@ -63,11 +64,14 @@ impl Features {
     /// Luxmètre : jamais utile à l'image d'un jeu.
     const METER: Self = Self(1 << 14);
     /// Phase 212 : surfaces dont la lumière est lancée en photons.
-    pub(crate) const CASTERS: Self = Self(1 << 15);
+    pub(crate) const CASTERS: Self = Self(1 << 16);
     /// Eau dont la lumière est lancée en photons.
-    pub(crate) const WATER: Self = Self(1 << 16);
+    pub(crate) const WATER: Self = Self(1 << 17);
     /// Lecture des photons rangés dans le monde, par l'image de référence seulement.
-    pub(crate) const CAUSTICS: Self = Self(1 << 17);
+    pub(crate) const CAUSTICS: Self = Self(1 << 18);
+
+    /// Objets usés (phase 206).
+    pub(crate) const WEAR: Self = Self(1 << 15);
 
     /// Programme de référence d'une scène sans caustique.
     pub(crate) const ALL: Self = Self(Self::CAUSTICS.0 - 1);
@@ -133,11 +137,7 @@ pub(crate) enum Fit {
 }
 
 /// Prépare le programme de certaines parties.
-#[cfg(not(target_arch = "wasm32"))]
 type Make = dyn Fn(Features) -> Later<ComputePipeline> + Send + Sync;
-/// Le navigateur n'a qu'un fil, et ses objets de rendu n'en changent pas.
-#[cfg(target_arch = "wasm32")]
-type Make = dyn Fn(Features) -> Later<ComputePipeline>;
 
 /// Programmes taillés pour les scènes déjà montrées.
 pub(crate) struct Fitted {

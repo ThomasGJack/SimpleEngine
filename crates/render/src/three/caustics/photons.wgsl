@@ -180,7 +180,7 @@ fn cs_photons(@builtin(global_invocation_id) id: vec3<u32>) {
     let u = spaced(rank / bands, launch);
     let part = 1.0 / f32(max(job.count, 1u));
     let wave = select(wave_of((f32(rank % BANDS) + rand()) / f32(BANDS)), WHITE_WAVE, white);
-    photon_bit = select(256u, 128u, job.light == 0u);
+    photon_bit = select(512u, 256u, job.light == 0u);
 
     var origin: vec3<f32>;
     var dir: vec3<f32>;
@@ -371,7 +371,7 @@ fn cs_photons(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Part de la source qui arrive en `p`, à travers les vitres plates.
 fn source_reaches(p: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec3<f32> {
-    if photon_bit == 128u {
+    if photon_bit == 256u {
         return transmittance(p, dir, FAR);
     }
     return lamp_transmittance(p, dir, dist);

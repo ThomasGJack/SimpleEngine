@@ -36,7 +36,7 @@ struct Params {
     prev_camera: vec4<f32>,
     // x : 1 si des objets bougent (`tlas_moving` n'est pas vide) ; y : 1 si `cs_surface` s'occupe des
     // pixels qui ne sont pas éclairés à cette image ; z : lumière d'un blanc dessiné sans éclairage
-    // (nombre à virgule).
+    // (nombre à virgule) ; w : taille d'un pixel à un mètre (nombre à virgule).
     rays: vec4<u32>,
     // Phase 212 — eau dont la lumière est lancée en photons (`caustics/shade.wgsl`).
     water: array<vec4<f32>, 13>,
@@ -62,14 +62,17 @@ struct Instance {
     params: vec4<f32>,
     // Premier mot des sommets, premier mot des indices, triangles, drapeaux
     // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard, 8 lampe : ne
-    // brille que du côté de ses normales, 64 feuille sans épaisseur, 128 et 256 : la lumière du
-    // soleil, celle des lampes, y est lancée en photons).
+    // brille que du côté de ses normales, 64 feuille sans épaisseur, 128 vitre ou pneu, qui se salit
+    // sans s'user, 256 et 512 : la lumière du soleil, celle des lampes, y est lancée en photons).
     mesh: vec4<u32>,
     // Premier texel, largeur, hauteur (0 = sans texture).
     texture: vec4<u32>,
+    // `outline.w` : place de sa carte d'usure plus un (0 : neuf).
     material: Override,
 };
 
+// Phase 206 : tampon des matériaux de l'image tramée, où sont les cartes d'usure.
+@group(0) @binding(20) var<storage, read> worn_objects: array<vec4<f32>>;
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tlas: acceleration_structure;
 // Objets qui bougent : chaque rayon interroge les deux structures, sauf si celle-ci est vide.
@@ -471,6 +474,46 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
     return surface_of(shape_at(index, triangle, bary), index, triangle, bary, dir);
 }
 
+// Ligne `row` des cartes d'usure, dans le tampon des matériaux de l'image tramée.
+fn wear_row(row: u32) -> vec4<f32> {
+    return worn_objects[7u + row];
+}
+
+//#wear
+
+// Usure d'un objet (phase 206), comme `shade` de `pbr.wgsl`. Ce que l'œil voit est dessiné au
+// grain du pixel ; un rebond de lumière n'a besoin que de la couleur moyenne de l'endroit.
+fn wear_surface(s: ptr<function, Surface>, p: ptr<function, Point>, index: u32, local: vec3<f32>) {
+    let glass = (*p).shading == 4u;
+    let clear = (*s).opacity;
+    let polish = (*s).roughness;
+    if !glass {
+        (*s).opacity = 1.0;
+    }
+    let n = (*p).geometric;
+    let r0 = instances[index].rows[0].xyz;
+    let r1 = instances[index].rows[1].xyz;
+    let r2 = instances[index].rows[2].xyz;
+    let side = r0 * n.x + r1 * n.y + r2 * n.z;
+    var grain = 0.05;
+    if HAS_METER || !first.seen || first.glass {
+        let gap = params.camera.xyz - (*p).position;
+        let far = length(gap);
+        let slant = max(abs(dot(gap, n)) / max(far, 1e-6), 0.05);
+        grain = far * bitcast<f32>(params.rays.w) / sqrt(slant);
+    }
+    (*p).coat = apply_wear(
+        s, u32(instances[index].material.outline.w + 0.5) - 1u, local, side / max(length(side), 1e-20), (*p).normal.y,
+        grain, 0.0, (*p).coat, (instances[index].mesh.w & 128u) != 0u,
+    );
+    if glass {
+        // Entre les saletés, le verre reste poli.
+        (*s).roughness = polish;
+    } else {
+        (*s).opacity = clear;
+    }
+}
+
 fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> Point {
     let mesh = instances[index].mesh;
     let w = 1.0 - bary.x - bary.y;
@@ -563,6 +606,9 @@ fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec
             apply_pattern(&s, o, shape.local);
         }
     }
+    if HAS_WEAR && instances[index].material.outline.w > 0.5 {
+        wear_surface(&s, &p, index, shape.local);
+    }
     // Une vitre faite d'une simple feuille n'a ni dedans ni dehors : vue de derrière comme de devant,
     // le rayon y entre depuis l'air. Prise pour la sortie d'un bloc de verre, elle réfléchissait tout
     // au-delà de 41° : un pare-brise vu du volant montrait l'habitacle.
@@ -613,7 +659,7 @@ fn fresnel_dielectric(cos_i: f32, eta: f32) -> f32 {
     return 0.5 * (rs * rs + rp * rp);
 }
 
-// Phase 212 — lumière cherchée par un rayon d'ombre : 128 le soleil, 256 une lampe, 0 une autre. Une
+// Phase 212 — lumière cherchée par un rayon d'ombre : 256 le soleil, 512 une lampe, 0 une autre. Une
 // surface qui porte ce drapeau (`Instance.mesh`) l'arrête : des photons apportent cette lumière.
 var<private> photon_bit: u32;
 
@@ -696,7 +742,7 @@ fn water_leaves(p: vec3<f32>, dir: vec3<f32>) -> WaterOut {
 //#caustics
 
 fn casts_photons(instance: u32) -> bool {
-    return HAS_CASTERS && (instances[instance].mesh.w & 384u) != 0u;
+    return HAS_CASTERS && (instances[instance].mesh.w & 768u) != 0u;
 }
 
 // Métal poli courbe, dont les photons suivent le reflet.
@@ -1003,7 +1049,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
             // Une image en temps réel ne connaît les photons que sur ce que voit la caméra.
-            photon_bit = select(0u, 128u, HAS_CAUSTICS || spread_bounce == 0u);
+            photon_bit = select(0u, 256u, HAS_CAUSTICS || spread_bounce == 0u);
             let open = transmittance(fiber_leave(origin, s.position, l), l, FAR);
             let light = f * open;
             sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
@@ -1071,7 +1117,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             let start = fiber_leave(origin, s.position, normalize(chosen_to));
             let to = s.position + chosen_to - start;
             let dist = length(to);
-            photon_bit = select(0u, 256u, HAS_CAUSTICS || spread_bounce == 0u);
+            photon_bit = select(0u, 512u, HAS_CAUSTICS || spread_bounce == 0u);
             let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * lamp_transmittance(start, to / dist, dist);
             split_light(m, s, v, normalize(chosen_to), light, dist);
             sum += light;

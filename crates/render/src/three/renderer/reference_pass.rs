@@ -47,6 +47,7 @@ impl Renderer3d {
                             roughness: 0.9,
                             emissive: [0.0; 3],
                             nature: Nature::None,
+                            only_soils: false,
                             texture: None,
                         },
                         maps: None,
@@ -62,6 +63,7 @@ impl Renderer3d {
                     coated: false,
                     casts: 0,
                     living: None,
+                    wear: None,
                     radius: 0.0,
                     center: Vec3::ZERO,
                 });
@@ -122,6 +124,7 @@ impl Renderer3d {
                 open: mesh.open,
                 living: (mesh.living && instance.material.is_none())
                     .then(|| frame.living_look(instance).copied().unwrap_or_default()),
+                wear: instance.material.as_ref().and_then(|m| m.wear),
                 cut: mesh.cut
                     && instance
                         .material
@@ -136,10 +139,9 @@ impl Renderer3d {
                         .as_ref()
                         .is_none_or(|m| m.keep_model_color),
                 // Peau, yeux et cheveux gardent leur rendu ordinaire en « ultra ».
-                approximate: instance
-                    .material
-                    .as_ref()
-                    .map_or(mesh.living, |m| !m.matches_reference()),
+                approximate: instance.material.as_ref().map_or(mesh.living, |m| {
+                    !m.matches_reference() || (mesh.living && m.keep_model_color)
+                }),
                 radius: model.radius
                     * placed
                         .transform
@@ -185,6 +187,7 @@ impl Renderer3d {
                 background,
                 drawn_light: frame.drawn_light,
                 snow: frame.sky.map_or(0.0, |s| s.snow_cover),
+                worn: (&self.overrides, self.wear.revision),
             },
             &mut rt.sky,
         )

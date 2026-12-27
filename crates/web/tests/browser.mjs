@@ -381,7 +381,14 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
           seen = after.frames;
           // Une touche tenue se répète, comme sur un vrai clavier : le premier appui peut tomber
           // pendant l'écran de chargement, qui le garde pour lui.
-          for (let i = 0; i < 5; i++) {
+          // Tenue au moins une image entière : sans carte graphique, une image peut durer plus que
+          // l'appui, et une touche enfoncée puis relâchée entre deux images ne compte pas.
+          await page.evaluate(() => {
+            window.seImages = 0;
+            const count = () => { if (++window.seImages < 2) requestAnimationFrame(count); };
+            requestAnimationFrame(count);
+          });
+          for (let i = 0; i < 5 || (i < 60 && await page.evaluate(() => window.seImages) < 2); i++) {
             await page.keyboard.down("ArrowRight");
             await sleep(300);
           }

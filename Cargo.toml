@@ -1,7 +1,8 @@
 [workspace]
-exclude = ["vendor"]
+exclude = ["vendor", "crates/page"]
 resolver = "3"
 members = [
+    "crates/publish",
     "crates/astro",
     "crates/matter",
     "crates/fidelity",
@@ -12,6 +13,7 @@ members = [
     "crates/liquid",
     "crates/grains",
     "crates/space",
+    "crates/wear",
     "crates/wind",
     "crates/loading",
     "crates/look",
@@ -30,6 +32,7 @@ members = [
     "crates/script_api",
     "crates/mcp",
     "crates/physics",
+    "crates/solver",
     "crates/input",
     "crates/audio",
     "crates/ui",
@@ -73,6 +76,7 @@ members = [
     "crates/sea",
     "crates/machine",
     "crates/seasons",
+    "crates/tree",
     "crates/sky",
     "crates/brain",
     "crates/installer",
@@ -187,6 +191,7 @@ se_creature = { path = "crates/creature" }
 se_sea = { path = "crates/sea" }
 se_machine = { path = "crates/machine" }
 se_seasons = { path = "crates/seasons" }
+se_tree = { path = "crates/tree" }
 se_sky = { path = "crates/sky" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
@@ -196,6 +201,7 @@ se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
 se_creator = { path = "crates/creator" }
 se_portal = { path = "crates/portal" }
+se_publish = { path = "crates/publish" }
 se_team = { path = "crates/team" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
@@ -208,6 +214,7 @@ se_detail = { path = "crates/detail" }
 se_grains = { path = "crates/grains" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
+se_wear = { path = "crates/wear" }
 se_wind = { path = "crates/wind" }
 se_trials = { path = "crates/trials" }
 se_loading = { path = "crates/loading" }
@@ -222,7 +229,9 @@ xkbcommon-dl = { version = "0.4.2", features = ["x11"] }
 # Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
 accesskit = "0.25"
 accesskit_winit = "0.34"
-wgpu = "30"
+libm = "0.2"
+# Une page n'a qu'un fil : ses objets de la carte graphique peuvent se dire partageables, comme ailleurs.
+wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm"] }
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
 texture2ddecoder = "0.1.2"
@@ -421,6 +430,10 @@ opt-level = 2
 [profile.dev.package.se_rope]
 opt-level = 2
 
+# Phase 206 : vingt ans se calculent jour par jour.
+[profile.dev.package.se_wear]
+opt-level = 2
+
 # Phase 177 : une créature s'entraîne sur des heures de physique simulée.
 [profile.dev.package.se_creature]
 opt-level = 2
@@ -431,6 +444,10 @@ opt-level = 2
 
 [profile.dev.package.se_terrain]
 opt-level = 2
+
+# Phase 178 : un arbre, c'est des milliers de branches et deux millions de pixels d'écorce.
+[profile.dev.package.se_tree]
+opt-level = 3
 
 # Phase 176 : des dizaines de milliers de grains, des centaines de pas par seconde simulée.
 [profile.dev.package.se_grains]

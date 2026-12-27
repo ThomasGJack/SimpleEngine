@@ -21,8 +21,8 @@ pub(crate) use screen::{CausticScreen, ScreenInput};
 pub(crate) use screen::{screen_source_add, screen_source_compute};
 
 /// Drapeaux d'un objet dont la lumière est lancée en photons (`Instance.mesh.w` de `trace.wgsl`).
-pub(crate) const CASTS_SUN: u32 = 128;
-pub(crate) const CASTS_LAMPS: u32 = 256;
+pub(crate) const CASTS_SUN: u32 = 256;
+pub(crate) const CASTS_LAMPS: u32 = 512;
 
 /// Étendues d'eau et cuves suivies (`MOST_WATERS`).
 pub(crate) const MOST_WATERS: usize = 4;

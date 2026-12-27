@@ -3526,6 +3526,103 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 
 Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 
+## Solveur de physique maison (phase 174) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Méthode sur le processeur | Impulsions successives à petits pas (Macklin et al. 2019), pas la descente par blocs augmentée (AVBD) | Une impulsion rend exactement la quantité de mouvement qu'elle prend. Les longues chaînes et les charges lourdes, points forts d'AVBD, passent par le système exact ci-dessous |
+| Partage du travail | Un groupe d'objets qui se touchent se résout en entier sur un fil ; les petits sont réunis. Le partage ne dépend que de la scène | Aucune attente entre les fils, et le même résultat de 1 à 16 |
+| Recherche des contacts | À chaque pas jusqu'à 1 000 corps éveillés, une fois par tick au-delà. Entre deux recherches, chaque point suit la rotation exacte de son corps ; un corps rond roule sans que sa surface bouge | La recherche coûte plus que le calcul dans une foule. Dans un petit monde, chocs et frottements y perdraient |
+| Articulations | Système direct creux, fermé à l'arrivée puis en vitesse (RATTLE, Andersen 1983) ; butées, moteurs et charges trouvés par une recherche convexe | Une chaîne ne s'étire pas, et la recherche finit toujours au même endroit |
+| Membre léger qui tourne d'un grand angle en un sous-pas | Le sous-pas reprend du début avec les vitesses seules | Viser l'arrivée ne menait nulle part : un personnage poussé partait à 360 m/s |
+| Charges lourdes | Les appuis sous un objet 8 fois plus lourd que ce qui le porte rejoignent ce système, 96 au plus par groupe | Au-delà, c'est un tas de gravats : aucun appui n'y porte seul une charge |
+| Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
+| Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
+| Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
+| Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
+| Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
+| Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
+| Forme des gravats | Boîtes aux coins cassés à l'image ; ombre du soleil seulement | Une boîte se teste vite. Les ombres des lampes coûteraient un dessin de plus par lampe |
+| Dépendance | `wide` 1, déjà présent par Rapier | Quatre appuis à la fois sans `unsafe` |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a3551c6), Rapier et solveur maison en alternance :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| 20 000 corps dont 5 000 actifs, 16 fils | 4,67 ms par tick, médiane de six séances (4,66 à 5,07 : une séance au-dessus) ; Rapier : 9,1 à 9,8 ms | 5 ms |
+| Même banc, 1, 2, 4, 8, 12 et 16 fils | 24,7, 13,4, 7,8, 5,1, 4,9 et 4,7 ms ; même empreinte partout | même empreinte |
+| 50 000 débris, chute, choc et tas | 3,9 ms par image en médiane ; 4,6 ms en moyenne pendant la seconde du choc, où des images isolées montent à 7,6 ms | 6 ms |
+
+La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
+
+**Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
+
+Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
+
+## Créateur d'arbres (phase 178)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme | Colonisation de l'espace, écrite en Rust dans `se_tree` ; épaisseurs déduites de ce que chaque branche porte | Les branches se disputent la place comme dans la nature : la silhouette d'une espèce sort de quelques nombres, sans modèle à dessiner |
+| Tailles | Fourchettes publiées par espèce et par âge, avec leur source ; la graine place l'arbre dans la fourchette | Une taille juste sans réglage, et vérifiable par un test |
+| `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
+| Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
+| Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
+| Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
+| Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |
+| Branches fines | Sans collision sous 3,5 cm de rayon | Elles s'écrasent sous le tronc ; solides, elles le tenaient debout |
+| Souche pendant la chute | Traversable, puis solide 10 s plus tard | Le tronc et la souche se touchent à la coupe : leurs chocs feraient sauter l'arbre |
+| Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
+| Détail dans une forêt | Près : 8 000 gerbes de feuilles pointues ; à partir de 1,6 fois la hauteur de l'arbre : 1 600 ; à partir de 5 fois : son image ; la forêt s'éclaircit à partir de 26 fois. La couronne commence au-dessus du sol. Les niveaux se dessinent du plus proche au plus loin, tous champs confondus | Avec les distances des modèles simples (81 m au lieu de 52), un million d'arbres tournait à 71 % de la vitesse de la forêt d'avant (RTX 5070 Ti, 1080p) et le feuillage proche ressemblait à du papier découpé. Les branches basses touchant le sol donnaient aux images de loin un bas coupé droit ; sans distance propre pour l'éclaircie, la forêt perdait un tiers de ses arbres |
+| Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
+| Navigateur | Une version simplifiée, sans balancement | La page reste légère |
+
+**Mesuré** le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, Ryzen 7 9800X3D), 1920 × 1080 :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Arbre détaillé, de la phrase à la carte graphique | 0,39 s au pire (pommier), neuf espèces, trois séries | 2 s |
+| Forêt d'un million d'arbres, 4 espèces × 8 variantes | 264,6 images par seconde contre 260,2 pour la forêt d'avant, soit 101,7 % (médianes de cinq passages alternés) | 90 % |
+| Même graine, même fichier | Empreintes égales sous Windows et sous Linux | égales |
+
+Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l'image de loin : 190 arbres en 3D contre 1 350.
+
+**Limites.** De tout près, les sapins d'une forêt (`ScatterField`) ont encore des feuilles en lames, et le passage au niveau suivant se voit ; un arbre posé seul garde ses vraies aiguilles.
+
+## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'usure | Un composant `Wear` par objet : six faces de 4 × 4 cases, douze rayures au plus, moins de 1 Ko dans une sauvegarde | « Le bas des portes » ou « l'aile gauche » se disent en 96 cases ; le grain fin vient du shader et ne se stocke pas |
+| Corrosion | Équations de l'ISO 9223:2012 pour la première année, puissances de l'ISO 9224 ensuite (acier 0,523, zinc 0,813, cuivre 0,667) | La norme donne la perte d'après la température, l'humidité, le soufre et le sel, donc d'après le lieu |
+| Temps vécu ou rattrapé | On additionne une dose, et la perte vaut `dose^b` ; poussière et pluie se calculent jour par jour avec des formules exactes | Vingt ans d'un coup ou jour après jour donnent le même objet : aucun écart mesuré |
+| Rayures | Il faut être 1,2 fois plus dur (Tabor) ; largeur `√(8F/πH)` ; peinture de 105 µm et 150 MPa | Une clé marque la peinture et l'aluminium, pas le verre, sans liste d'exceptions |
+| Saleté | Poussière 0,02 g/m² par jour loin des sources, 0,06 à 0,1 près d'elles ; 6,8 % de lumière perdue par g/m² ; 23 kg de boue en 650 m de piste ; un jet en retire 83 % | Agence danoise de l'environnement ; PMC6469610 ; armée américaine, ERDC/CERL TN-08-1 |
+| Quand le composant change | Seulement si la différence se voit (2 %) ou tous les 30 jours de jeu ; quatre objets regardés par tick | Le composant voyage vers les joueurs et la carte vers la carte graphique : un objet que rien ne touche ne coûte rien |
+| Image | Une petite carte par objet, dans le tampon des matériaux d'instance ; taches, coulures et gouttes tirées de la position | Aucune texture de plus, et les taches gardent leur vraie taille sur un objet agrandi |
+| Vitres, pneus, cuir | Reconnus au nom de leur matière dans le modèle ou à leur transparence : ils se salissent sans rouiller | Un modèle de voiture est un seul objet ; sa carte d'usure est commune à toutes ses matières |
+| Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
+| Usure dans l'« ultra » | Un seul dessin (`wear.wgsl`) pour l'image tramée et pour les rayons, qui lisent la même carte sur la carte graphique | Avant, l'« ultra » gardait le rendu ordinaire de ces objets et payait les deux lumières : 6,2 ms de plus pour 500 objets sur la RTX 5070 Ti |
+| Usure vue de loin | Au-delà de 5 cm par pixel, et dans les rebonds de lumière, chaque endroit prend sa couleur moyenne | Les taches y sont plus petites qu'un pixel : les calculer scintille et ne se voit pas |
+| Coût du dessin | Chaque bruit s'efface dès que son grain est plus petit qu'un pixel, la boue relit les bruits de la rouille, et une rayure n'est calculée que près de son trait | En haute qualité, 500 objets usés coûtaient 0,39 à 0,42 ms par image sur la RTX 5070 Ti, pour 0,3 permis |
+| Banc de l'usure | L'usé est comparé à un neuf aussi mat | Un métal neuf brille et demande des rayons de reflet que la rouille ne demande plus : l'écart avec lui mesurait la brillance |
+| Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
+
+**Choix faits sans mesure publiée** : durée de vie d'une peinture selon le lieu (7 à 60 ans) et cadence où elle cloque, poids d'un jour de pluie, corrosion deux fois moindre sous un toit ouvert, seuils où la rouille se voit, cône de 20° d'une pointe, cinq aspérités sous un objet qui glisse, boue emportée par la pluie, lustre d'une main, air marin à moins de 1 000 m d'un océan. L'exposant de l'aluminium (0,728) et l'usure du bois (6 mm par siècle) viennent de la mémoire de l'auteur : la source n'a pas pu être relue.
+
+**Coût.** RTX 5070 Ti, Ryzen 7 9800X3D, 1920 × 1080, `banc_usure`, 500 objets usés, sales et rayés autour du joueur, moins les mêmes objets neufs et mats (médiane des passages) :
+
+| Quoi | Résultat | Permis |
+|---|---|---|
+| Image, haute qualité | 0,24 ms, puis 0,19 ms dans une seconde série ; un passage sur cinq monte à 0,56 | 0,3 ms |
+| Image, « ultra » | pas de surcoût (−0,39 ms : une surface sale demande moins de rayons) | 0,3 ms |
+| Usure dans un tick | 0,009 ms au plus | 0,2 ms |
+| Sauvegarde | 463 octets au plus par objet, 346 en moyenne | 1 Ko |
+
+**Limites.** En haute qualité, les reflets par rayons montrent l'objet neuf ; l'« ultra » et l'image de référence le montrent usé. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.
+
 ## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
 
 | Sujet | Décision | Pourquoi |
@@ -3538,6 +3635,7 @@ Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 | Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
 | Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
 | Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
 | Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
 | En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
 | Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
@@ -3651,6 +3749,12 @@ Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre e
 | Matière principale, avec les réseaux | 18 objets sur 20 | 15 |
 
 Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos reliées sur 20, refusé avec un message) et des gants noirs (hauteur +27 %). Le volume est juste pour les objets pleins, et trop grand quand un creux ou un dessous n'est montré par aucune photo : chaussures (+30 à +54 %), torchon (+14 %), petit autobus à trous (+111 %), chapeau posé à plat (+415 %). Pour le poids, le genre reconnu corrige ces creux ; seuls de vrais objets pesés diront de combien.
+
+**Une seule photo**, de trois quarts, feuille A4 à côté (mêmes vingt objets) : les trois dimensions sont à 10 % pour 5 objets, la longueur seule pour 10. La feuille donne la place de l'appareil à 1 % près ; l'écart vient de la forme que le réseau devine. Une boîte droite est donc mesurée par ses arêtes. Le critère (dimensions visibles à 10 %) n'est pas tenu : souples, plats ou allongés, beaucoup d'objets ont plusieurs formes possibles pour la même silhouette. L'objet le dit dans ses notes et conseille dix photos.
+
+**Mesures sur PC-THOMAS** (RTX 5070 Ti, photos JPEG, six objets) : 8 à 9 s pour une photo, 46 à 58 s pour vingt, dont 34 s de détourage. Demandé : 30 s et 3 min. Avec vingt photos, les dimensions des six objets sont à 3 % près. Avec une seule, un mètre en forme d'escargot sort 44 % trop court et une chaussure 25 %.
+
+**Masse du tissu et de l'ABS** : la bibliothèque n'a pas leur masse volumique. Valeurs courantes, estimées : 450 kg/m³ pour un tissu avec l'air entre ses fils, 1050 kg/m³ pour l'ABS.
 
 Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 
@@ -3839,6 +3943,41 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Sujet | Décision | Raison |
 |---|---|---|
 | Un point qui entre dans l'image | Il garde d'autant moins d'images passées que sa place d'avant était dehors, aucune au-delà d'un pixel tracé (`Past.inside`, `denoise.wgsl`) | Même règle qu'en ultra. Le bord recopié à chaque pas s'étirait vers l'intérieur : 134,4 au lieu de 135,7 sur 255 au pied d'un muret, 135,6 après la correction |
+
+## Publier en un clic (phase 214) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Le jeu dans la page | Le programme du PC (`crates/client`), compilé en `wasm32-wasip1` par `crates/page`, et non le client en ligne `se_web` | Le même jeu, avec ses scripts Luau, ses menus, son son et ses parties. Un second lecteur de jeux aurait toujours eu des fonctions en retard |
+| WASI | Fourni par la page (`crates/page/web/wasi.js`) : fichiers en mémoire, dossier du joueur gardé | Luau est du C++ : il lui faut une bibliothèque C, que `wasm32-unknown-unknown` n'a pas |
+| Dépendances corrigées | `scripts/moteur-navigateur.sh` copie sept paquets de `Cargo.lock` et y remplace la condition « WASI » | Ils supposent qu'un programme WASI n'est jamais dans un navigateur. Rien n'est recopié dans le dépôt |
+| Publier ne compile rien | Un moteur unique, livré avec l'installation, sert à tous les jeux | Moins de 3 minutes du clic au lien, sans Rust ni terminal |
+| Isolement | Le jeu tourne dans un cadre sans origine (`sandbox`, sans `allow-same-origin`) et sans réseau. La page lui donne ses fichiers et range ses parties, une armoire par jeu | Un jeu ne voit ni le site ni les parties d'un autre, même servi à la même adresse |
+| Ce que reçoit le service | Archive, image et fiche. La page et le programme viennent du service | Un auteur ne peut pas y déposer une page ou un programme à lui |
+| Compte | Une clé au hasard, créée au premier envoi et gardée hors du projet. Ni adresse ni mot de passe | Rien de technique à créer pour un débutant, aucune donnée personnelle à protéger. Le prix : une clé perdue ne se retrouve pas |
+| Le « oui » | Dans l'éditeur, seul un clic dans la fenêtre « Publier » envoie. Sans fenêtre, l'outil MCP montre le résumé et attend `confirm: true` | Une IA prépare tout, mais ne répond jamais à la place de la personne |
+| Lien | Privé par défaut, avec 128 bits au hasard. Changer entre privé et partagé change le lien | Un lien privé déjà donné ne doit pas mener à un jeu devenu public |
+| Public | Servi et listé seulement après relecture ; une nouvelle version repasse en relecture. Trois signalements de personnes différentes cachent le jeu jusqu'à la relecture | Rien d'inconnu n'est mis en avant par le site. À revoir par le mainteneur avant l'ouverture |
+| Signalements | L'adresse du joueur sert à ne compter qu'une fois la même personne, hachée avec un sel du jour, jamais écrite | Rien à protéger ni à effacer |
+| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
+| Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
+| Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
+| Programmes les plus longs | Demandés avant la lecture des modèles, et la suite derrière eux | Sous Windows, les matières et l'eau demandent 4 à 5 s chacune : le navigateur les prépare pendant que la page lit ses modèles |
+| Programme du jeu | Compilé dans le cadre à mesure qu'il se télécharge | La page attendait la fin du téléchargement pour le compiler : environ une seconde perdue à la première visite |
+| Capture des sondes | Le programme des personnages n'est créé que si la scène en montre un, dans une page comme sur PC | 5 s de compilation sous Windows pour un programme qui ne servait pas |
+| Poids de l'archive d'une page | Tout est compressé, modèles compris (`PakCompression::Smallest`). Un jeu installé garde ses modèles tels quels | Le modèle de voiture passe de 10,4 à 5,5 Mo. Sur un disque la place ne manque pas ; dans une page, chaque mégaoctet retarde la première image |
+| Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
+| Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
+| `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |
+
+À décider par le mainteneur avant d'ouvrir le service à d'autres (rien n'est en ligne) :
+
+| Choix | Proposition | Autre voie |
+|---|---|---|
+| Hébergement | Un serveur déjà loué en Europe, avec une adresse réservée aux jeux, distincte du site | Stockage objet avec diffusion gratuite, pour des milliers de joueurs par jour (Cloudflare R2 : 0,015 $ par Go et par mois, 0,0185 $ à partir de 2027, diffusion comprise) |
+| Poids d'une première partie | Le moteur pour navigateur, gardé ensuite par le navigateur et commun à tous les jeux, plus le jeu | |
+| Relecture | Liens privés et partagés ouverts tout de suite ; public après l'accord d'une personne | Aucun jeu public au début : liens seulement |
+| Règles | Une page de conditions, un contact, le bouton « Signaler », un motif écrit pour chaque retrait : le règlement européen sur les services numériques les demande aussi aux petits hébergeurs | |
 
 ## Avions et bateaux face aux vraies données (phase 208) — 2026-12-27
 

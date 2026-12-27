@@ -101,6 +101,7 @@ pub fn billboard_model(image: &ImageData, name: &str) -> Result<Option<ModelData
     }
     Ok(Some(ModelData {
         notes: Vec::new(),
+        lods: Vec::new(),
         origin: format!("sprite 2.5D « {name} »"),
         meshes: vec![MeshData {
             name: name.to_owned(),

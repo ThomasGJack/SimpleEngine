@@ -14,6 +14,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use glam::{DVec3, Vec2, Vec3};
 use se_core::blades::{BladeSpin, Blades};
@@ -31,6 +32,8 @@ use crate::session::{DrawEntity, WebScene};
 
 /// Hauteur visible en 2D (m), comme le client PC.
 const VIEW_HEIGHT: f32 = 14.0;
+/// Finesse d'un arbre dans la page : la silhouette du proche, quatre fois moins de triangles.
+const WEB_TREE: se_tree::Detail = se_tree::Detail::Step(1);
 /// Côté d'un repère (m).
 const MARKER_SIZE: f32 = 0.9;
 /// Caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus, comme le client PC.
@@ -139,7 +142,10 @@ impl Assets {
             Some(Slot::Ready(id)) => Some(*id),
             Some(_) => None,
             None => {
-                if let Some(data) = ModelData::builtin(path) {
+                // Un arbre `@pousse:` se fait ici ; un fichier `.setree` se télécharge d'abord.
+                let grown = se_tree::Shape::from_model(path)
+                    .and_then(|shape| se_look::tree_model(&shape.ok()?, WEB_TREE, path).ok());
+                if let Some(data) = grown.or_else(|| ModelData::builtin(path)) {
                     let slot = three
                         .load_model(gpu, &data)
                         .map_or(Slot::Failed, Slot::Ready);
@@ -296,7 +302,7 @@ pub struct Renderer {
     pub report: RenderReport,
     /// Capture demandée par la page (`window.__toile_want_capture = true`) : PNG publié
     /// dans `window.__toile_capture` (octets) une fois lu sur le GPU.
-    capture: Option<Rc<RefCell<Option<CaptureReadback>>>>,
+    capture: Option<Arc<Mutex<Option<CaptureReadback>>>>,
     /// Format de dessin (sRGB), vue de la surface.
     render_format: wgpu::TextureFormat,
     /// Qualité et effets de la 3D.
@@ -453,7 +459,7 @@ impl Renderer {
             .map_err(|e| format!("périphérique GPU : {e}"))?;
         // Erreurs GPU et perte du périphérique : dans la console (et dans `__toile` par les
         // journaux), sinon WebGPU les tait.
-        device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| {
+        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| {
             crate::log(&format!("Toile : erreur GPU : {e}"));
             let first = e.to_string().lines().next().unwrap_or_default().to_owned();
             if let Ok(mut errors) = GPU_ERRORS.lock()
@@ -599,7 +605,12 @@ impl Renderer {
                     let Some(Ok(three)) = self.three.as_mut() else {
                         continue;
                     };
-                    let loaded = ModelData::from_glb_bytes(&bytes, &path).and_then(|mut data| {
+                    let text = || String::from_utf8(bytes.clone()).map_err(std::io::Error::other);
+                    let read = match se_look::tree_shape(&path, text) {
+                        Some(shape) => shape.and_then(|s| se_look::tree_model(&s, WEB_TREE, &path)),
+                        None => ModelData::from_glb_bytes(&bytes, &path),
+                    };
+                    let loaded = read.and_then(|mut data| {
                         let mut turning = (Vec::new(), Vec::new());
                         for (blades, part) in se_look::take_blades(&bytes, &mut data) {
                             turning.1.push(three.load_model(&self.gpu, &part)?);
@@ -885,14 +896,15 @@ impl Renderer {
         }
         self.gpu.queue.present(frame);
         if let Some(readback) = readback {
-            let slot = Rc::new(RefCell::new(Some(readback)));
+            let slot = Arc::new(Mutex::new(Some(readback)));
             let done = slot.clone();
-            if let Some(r) = slot.borrow().as_ref() {
+            if let Some(r) = slot.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
                 r.buffer
                     .slice(..)
                     .map_async(wgpu::MapMode::Read, move |result| {
                         if result.is_ok()
-                            && let Some(r) = done.borrow_mut().take()
+                            && let Some(r) =
+                                done.lock().unwrap_or_else(PoisonError::into_inner).take()
                         {
                             finish_capture(&r);
                         }
@@ -905,7 +917,11 @@ impl Renderer {
             let _ = self.gpu.device.poll(wgpu::PollType::Poll);
         }
         // Capture lue : une autre peut être demandée.
-        if self.capture.as_ref().is_some_and(|c| c.borrow().is_none()) {
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|c| c.lock().is_ok_and(|read| read.is_none()))
+        {
             self.capture = None;
         }
     }

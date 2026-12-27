@@ -360,6 +360,8 @@ pub(crate) fn game_engine(
     );
     // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
     se_rope::install_ropes(&mut engine);
+    // Phase 206 : rouille, poussière, boue et rayures, d'après ce que les objets vivent.
+    se_wear::install_wear(&mut engine);
     // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
     se_creature::install_creatures(&mut engine, assets_root.to_path_buf())?;
     // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.

@@ -24,7 +24,7 @@ tracing.workspace = true
 zstd.workspace = true
 
 # Envoi de l'eau aux joueurs : le client navigateur n'a ni serveur ni client natif.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(any(not(target_arch = "wasm32"), target_os = "wasi"))'.dependencies]
 se_net.workspace = true
 
 [lints]

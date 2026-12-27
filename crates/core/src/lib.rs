@@ -5,6 +5,7 @@
 
 mod animation;
 mod asset_ids;
+pub mod beside;
 pub mod blades;
 mod cell_map;
 mod ecs_bench;
@@ -94,9 +95,10 @@ pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Fichiers d'un jeu qu'un navigateur peut télécharger : images, modèles 3D, terrains, sons,
 /// écrans et polices. Les scripts et les réglages du serveur n'en font pas partie.
-pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
+pub const WEB_ASSET_EXTENSIONS: [&str; 9] = [
     "png",
     "glb",
+    "setree",
     "seterrain",
     "serelief",
     "ogg",
