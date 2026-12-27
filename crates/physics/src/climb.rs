@@ -49,7 +49,7 @@ const GAP: f32 = 0.03;
 /// Dit si l'on grimpe sur cet objet, quand sa forme ne le montre pas : un grillage est une boîte
 /// lisse pour la physique (`true`), une vitrine à moulures ne se grimpe pas (`false`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Climbable {
     /// On y grimpe partout, ou nulle part.
     pub everywhere: bool,
