@@ -618,7 +618,7 @@ log.info(demande.prompt)"#,
     ),
     (
         "npc_say",
-        "{npc: EntityId, said: string}",
+        "{npc: EntityId, said: string, seconds: number?}",
         r#"npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
 npc.say({ npc = self, text = "Il sort du four !" })"#,
     ),
@@ -1253,11 +1253,24 @@ end"#,
     ),
     (
         "animals_state",
-        "{groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}",
+        "{groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}}",
         r#"animals.add({ species = "sheep", count = 20 })
 for _, groupe in animals.state().groups do
     log.info(groupe.species, groupe.count)
 end"#,
+    ),
+    (
+        "animals_scene",
+        "{groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}}",
+        r#"local scene = animals.scene({ phrase = "douze moutons au bord de l'eau" })
+log.info(scene.groups[1].label, scene.groups[1].count)"#,
+    ),
+    (
+        "animals_check",
+        "{groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number}",
+        r#"local cerfs = animals.add({ species = "deer", count = 12 })
+local essai = animals.check({ entity = cerfs.entity })
+log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")"#,
     ),
     (
         "animals_hunt",

@@ -3505,6 +3505,43 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Solveur | Celui de Rapier, avec 120 sous-pas par seconde et quatre itérations de plus pour ces corps (huit au départ : mêmes notes à l'examen pour six corps, un quart de temps en plus) | La phase 174 (nouveau solveur) se code en parallèle. Le corps n'utilise que des articulations à moteur : il changera de solveur sans changer de cerveau |
+| Un instinct, puis un apprentissage | Une démarche calculée pose chaque patte sous le corps et rattrape le déséquilibre ; le réseau ne fait que la corriger | Un réseau parti de rien demande des heures. Ici un corps à trois pattes ou plus marche dès la naissance, et la leçon sert à ce qui est difficile |
+| Un seul petit réseau pour toutes les pattes | 25 sens, 24 neurones, 7 gestes, en miroir à gauche et à droite, sans unités (longueur de patte, √(L/g)) | Le même cerveau marche sur un autre corps de la famille : appris par une autruche, il fait marcher un oiseau géant, un robot et un petit dinosaure sans leçon |
+| Ce que sait chaque famille | Cinq cerveaux d'un kilo-octet dans `crates/creature/brains/` : marche à deux et à trois pattes, relevé à trois, quatre et huit | « Départ sur des allures déjà apprises pour des corps proches » |
+| Apprendre à se relever | Sept réglages cherchés par entropie croisée, pas le réseau entier | Une chute est chaotique : la note d'un essai est trop bruitée pour mille poids |
+| Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
+| Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
+| Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
+| En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
+| Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
+| Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
+
+## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Animaux et créatures | Un animal (phase 199) est une pose calculée depuis son déplacement ; une créature (phase 177) est un corps physique avec ses muscles | Une créature coûte 0,3 ms par tick : un troupeau de soixante n'y tiendrait pas. Les deux se complètent |
+| Allures | Lois sans unités, par nombre de Froude : trot à 0,35 (Griffin et coll. 2004), galop à 2,5 (milieu de la plage de 2 à 3, Alexander et Jayes 1983), foulée 2,3·h·Fr^0,3 (Alexander 1976), appui 0,39·Fr^-0,27 | Une seule règle fait marcher un lapin, un cheval et une bête inventée |
+| Pas de clip | Chaque écran fait les pas d'après la place montrée ; un sabot posé garde sa place dans le monde | Le pied ne glisse pas, quelle que soit la vitesse, et le réseau n'envoie rien de plus que la position et ce que fait l'animal (`BeastGait`) |
+| Détail | Pieds qui cherchent le sol jusqu'à 40 hauteurs au garrot, allure seule jusqu'à 130, modèle fixe au-delà | À 130 hauteurs, une patte fait un pixel ou deux |
+| Troupeau | Décidé par le serveur, animal par animal, jusqu'à 60 visibles par groupe et 1 200 en tout | Tous les joueurs voient la même fuite |
+| Fuite | Une seule direction par groupe, à l'opposé de la peur, qui gagne de proche en proche à 20 m/s | Un troupeau qui fuit part ensemble, les plus proches d'abord |
+| Nuée | 6 ou 7 voisins suivis selon l'individu, choisis par rang et non par distance (Ballerini et coll. 2008) | C'est ce que montrent les photos de Rome : la nuée se referme après le passage d'un rapace |
+| Nuée en ligne | Le serveur n'envoie que `Flock` : espèce, nombre, rayon, graine. Chaque écran calcule les individus | 5 000 oiseaux envoyés coûteraient plus que tout le reste du jeu. La place de chaque oiseau peut différer d'un écran à l'autre, pas le chemin de la nuée |
+| Hauteur du dos | Elle suit les appuis à venir, pas seulement ceux du moment : une patte prépare son lever et sa pose | Sans cela le dos sautait d'un cran à chaque pas (jusqu'à 12 % de la hauteur des pattes au galop). Il reste au plus 3,5 % entre deux images, 5 % pour un lapin |
+| Première image | Une bête découverte en pleine course rejoue deux secondes de pas avant d'être montrée | Sinon elle apparaissait debout au repos, en jeu comme sur une capture demandée par une IA |
+| Oiseau plus petit qu'un pixel ou deux | Toujours dessiné, à l'inverse des autres objets | C'est le nombre qui se voit : en qualité basse, une nuée entière disparaissait à 150 m |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, dessinées par lots | Aucun os à calculer pour cinq mille ailes |
+| Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
+| Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
+
+
 ## Visages qui ressentent et parlent (phase 200) — 2026-12-26
 
 | Sujet | Décision | Raison |

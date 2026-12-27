@@ -7,6 +7,14 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Des animaux qui marchent vraiment (phase 199).** Cerfs, moutons, vaches, chevaux, lapins et loups passent du pas au trot puis au galop selon leur vitesse et leur taille, posent leurs sabots sans glisser, bougent la tête, les oreilles et la queue, et sautent les petits obstacles. Aucune animation à fournir.
+- **« Un troupeau de cerfs à l'orée du bois »** : une phrase place les animaux, plante le bois s'il n'y en a pas, et le troupeau broute, lève la tête quand on approche, puis s'enfuit d'un même élan. Il entend les bruits, sent l'odeur portée par le vent et craint le feu ; une meute de loups le chasse. Outil MCP `animals_scene`, `animals.scene` en Luau.
+- **Nuées d'étourneaux, mouettes, vols d'oies en V et bancs de sardines**, jusqu'à 20 000 individus, qui se referment après le passage d'un rapace. Composant `Flock`.
+- **Une espèce inventée** par sa taille, sa masse, ses pattes et sa couleur : « des gloutons rouges de 2 m et 300 kg à six pattes ».
+- **`animals_check`** mesure allures, glissement des pieds, voisins suivis et distances, face aux valeurs publiées par les biologistes.
+- **Invente une créature, elle marche (phase 177).** « Une araignée à six pattes, lourde devant » devient un corps avec ses os, son poids et ses muscles. Elle avance, tourne, suit quelqu'un, passe les bosses et encaisse les bousculades par la physique, sans animation enregistrée. Une créature à deux pattes qui tombe ne sait pas encore se relever.
+- **Dessiner une créature** : un ovale, un trait par patte, une tête, une queue, dans le nouveau panneau « Créatures » de l'éditeur ou par une IA.
+- **Une créature s'entraîne toute seule** pendant qu'on travaille, puis passe un examen : 20 m de bosses, chocs, promenade, relevés. Outils MCP `creature_create`, `creature_train`, `creature_order`, `creature_push`, `creature_state`, module Luau `creature`.
 - **Une photo devient un objet du jeu (phase 216).** Dépose une photo dans l'onglet **Photo en objet** : l'objet arrive dans la scène, à sa taille, avec sa matière, son poids, ses collisions, son bruit et ses niveaux de détail. Avec huit à quarante photos prises tout autour, sa forme est mesurée. Une feuille A4 posée à côté, ou « il fait 80 cm », donne l'échelle.
 - **Tout se calcule sur ta machine.** Les photos n'en sortent pas. Trois modèles d'IA libres se téléchargent en option (2,2 Go), avec reprise et vérification. Pour une IA : `photo_object`, `photo_object_status`, `photo_models`.
 - **Des visages qui ressentent (phase 200).** Trente-six commandes musculaires bougent les sourcils, les paupières, les joues, le nez, les lèvres et la mâchoire ; le front se plisse, les joues rougissent ou pâlissent. Joie, tristesse, peur, colère, surprise, dégoût, gêne et fatigue se dosent, se mélangent, montent et retombent.

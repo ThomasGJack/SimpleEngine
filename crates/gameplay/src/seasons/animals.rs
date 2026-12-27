@@ -1,29 +1,16 @@
 //! `animals.*` : troupeaux, meutes et volées, et les animaux visibles près des joueurs.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use se_command::EntityId;
-use se_core::{FixedStep, Tick};
-use se_ecs::entity::Entity;
-use se_ecs::world::World;
-use se_ecs::{Herd, HerdMember, Model3d, Name, Transform3d, ensure_id};
+use se_ecs::{Herd, HerdMember, Name, Transform3d};
 use se_seasons::animals::{ages, take};
-use se_seasons::{ANIMALS, Animal, SeasonViewers, animal, roll};
+use se_seasons::{ANIMALS, animal};
 use serde_json::{Value, json};
 
-use super::{between, ground, place, round};
+use super::{HerdAlarm, between, place, round};
 use crate::service::{Args, ServiceDef, opt, req};
 use crate::tx::{Tx, staged};
 use crate::{GameResult, GameplayError, service};
-
-/// Animaux visibles au plus par groupe, et en tout.
-const SHOWN: u32 = 30;
-const SHOWN_ALL: usize = 600;
-/// Distance (m) aux joueurs où les animaux d'un groupe apparaissent.
-const APPEAR: f32 = 220.0;
-/// Taille d'un petit.
-const YOUNG: f32 = 0.55;
 
 pub(super) fn services() -> Vec<ServiceDef> {
     vec![
@@ -58,7 +45,7 @@ pub(super) fn services() -> Vec<ServiceDef> {
             "animals",
             "state",
             Read,
-            "État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position.",
+            "État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position.",
             [opt("entity", "integer", "ID d'un groupe (défaut : tous)")],
             s_state
         ),
@@ -118,6 +105,8 @@ fn s_add(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         born: 0,
         died: 0,
         seed,
+        shyness: 1.0,
+        breed: None,
     };
     let name = a.opt_str("name")?.unwrap_or(kind.label).to_owned();
     let id = tx.create(vec![
@@ -142,9 +131,24 @@ fn s_state(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         let at = tx
             .get::<Transform3d>(id)?
             .map_or(Vec3::ZERO, |t| t.translation);
+        let tick = tx.tick();
+        let alarm = (se_ecs::find_entity(tx.world_mut(), id))
+            .and_then(|e| tx.world().get::<HerdAlarm>(e).copied())
+            .unwrap_or_default();
+        let doing = if alarm.flees(tick) {
+            "flees"
+        } else if alarm.hunts(tick) {
+            "hunts"
+        } else if alarm.listens(tick) {
+            "listens"
+        } else {
+            "grazes"
+        };
         groups.push(json!({
             "entity": id,
             "species": herd.species,
+            "breed": herd.breed.as_ref().map(|b| b.label.clone()),
+            "doing": doing,
             "count": herd.count(),
             "young": herd.ages.first().copied().unwrap_or(0),
             "health": round(herd.condition, 2),
@@ -196,181 +200,4 @@ fn s_species(_: &mut Tx<'_>, _: &Args<'_>) -> GameResult<Value> {
         })
         .collect();
     Ok(json!({ "species": list }))
-}
-
-/// Un groupe pendant un tick.
-struct Pack {
-    id: u64,
-    kind: &'static Animal,
-    center: Vec3,
-    seed: u64,
-    adults: u32,
-    shown: u32,
-}
-
-impl Pack {
-    /// Rayon où les animaux se dispersent (m).
-    fn spread(&self) -> f32 {
-        3.0 + 2.6 * (self.shown as f32).sqrt()
-    }
-
-    /// Où l'animal `index` va brouter en ce moment.
-    fn spot(&self, index: u32, tick: u64) -> Vec2 {
-        let pause = 240 + (roll(self.seed, u64::from(index), 51) * 240.0) as u64;
-        let turn = tick / pause;
-        let dice = |channel| roll(self.seed ^ u64::from(index), turn, channel);
-        Vec2::new(self.center.x, self.center.z)
-            + Vec2::from_angle(dice(52) * std::f32::consts::TAU) * dice(53).sqrt() * self.spread()
-    }
-}
-
-/// Système : fait apparaître les animaux des groupes proches d'un joueur (ou de tous, sans
-/// joueur), les fait marcher, brouter et fuir, et les retire quand on s'éloigne.
-pub fn herd_members_system(world: &mut World) {
-    let mut herds = world.query::<(Entity, Option<&EntityId>, &Herd, &Transform3d)>();
-    let mut members = world.query::<(Entity, &HerdMember, &Transform3d)>();
-    if herds.iter(world).next().is_none() && members.iter(world).next().is_none() {
-        return;
-    }
-    let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
-    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    let viewers: Vec<Vec3> = world
-        .get_resource::<SeasonViewers>()
-        .map(|v| v.0.clone())
-        .unwrap_or_default();
-    let nearest = |p: Vec3| {
-        viewers
-            .iter()
-            .map(|v| Vec2::new(v.x - p.x, v.z - p.z))
-            .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
-    };
-
-    let mut packs: BTreeMap<u64, Pack> = BTreeMap::new();
-    for (_, id, herd, t) in herds.iter(world) {
-        let (Some(id), Ok(kind)) = (id, animal(&herd.species)) else {
-            continue;
-        };
-        let close = nearest(t.translation).is_none_or(|d| d.length() < APPEAR);
-        let count = herd.count();
-        packs.insert(
-            id.0,
-            Pack {
-                id: id.0,
-                kind,
-                center: t.translation,
-                seed: herd.seed ^ (id.0 << 20),
-                adults: count - herd.ages.first().copied().unwrap_or(0).min(count),
-                shown: if close { count.min(SHOWN) } else { 0 },
-            },
-        );
-    }
-
-    let mut there: BTreeMap<u64, BTreeSet<u32>> = BTreeMap::new();
-    let mut gone = Vec::new();
-    let mut moves = Vec::new();
-    for (entity, member, t) in members.iter(world) {
-        let at = t.translation;
-        let Some(pack) = packs.get(&member.herd) else {
-            gone.push(entity);
-            continue;
-        };
-        let away = nearest(at);
-        let far = Vec2::new(at.x - pack.center.x, at.z - pack.center.z).length();
-        let unseen = away.is_none_or(|d| d.length() > 60.0);
-        if member.index >= pack.shown && unseen
-            || far > 150.0 && unseen
-            || !there.entry(member.herd).or_default().insert(member.index)
-        {
-            gone.push(entity);
-            continue;
-        }
-        let here = Vec2::new(at.x, at.z);
-        let spot = pack.spot(member.index, tick);
-        let (way, speed) = match away {
-            // `d` va de l'animal au joueur : il part à l'opposé.
-            Some(d) if d.length() < pack.kind.shy => {
-                (-d.normalize_or(Vec2::X) * 10.0, pack.kind.speed * 4.5)
-            }
-            _ => {
-                let way = spot - here;
-                let hurry = (way.length() / (pack.spread() * 2.0)).clamp(1.0, 4.0);
-                (way, pack.kind.speed * hurry)
-            }
-        };
-        if way.length() > 0.3 {
-            moves.push((entity, *t, way, speed));
-        }
-    }
-    for entity in gone {
-        world.despawn(entity);
-    }
-    for (entity, mut t, way, speed) in moves {
-        let wanted = (-way.x).atan2(-way.y).to_degrees();
-        let turn = (wanted - t.rotation.y + 180.0).rem_euclid(360.0) - 180.0;
-        let most = 260.0 * dt;
-        t.rotation.y += turn.clamp(-most, most);
-        // Il avance devant lui : il tourne avant de partir.
-        let ahead = (1.0 - turn.abs() / 90.0).clamp(0.0, 1.0);
-        let yaw = t.rotation.y.to_radians();
-        let step = Vec2::new(-yaw.sin(), -yaw.cos()) * (speed * dt * ahead).min(way.length());
-        t.translate(Vec3::new(step.x, 0.0, step.y));
-        if let Some(y) = se_physics::ground_height_3d(world, t.translation + Vec3::Y * 2.0) {
-            t.translation.y = y;
-        }
-        if let Some(mut kept) = world.get_mut::<Transform3d>(entity) {
-            *kept = t;
-        }
-    }
-
-    if !tick.is_multiple_of(10) && !there.is_empty() {
-        return;
-    }
-    let mut room = SHOWN_ALL.saturating_sub(there.values().map(BTreeSet::len).sum());
-    for pack in packs.values() {
-        let known = there.get(&pack.id);
-        for index in 0..pack.shown {
-            if room == 0 {
-                return;
-            }
-            if known.is_some_and(|k| k.contains(&index)) {
-                continue;
-            }
-            room -= 1;
-            let spot = pack.spot(index, tick);
-            let y = ground(world, spot.x, spot.y).unwrap_or(pack.center.y);
-            let young = index % pack_ratio(pack) == 1 && pack.adults > 0;
-            let scale = if young { YOUNG } else { 1.0 };
-            let entity = world
-                .spawn((
-                    Name(pack.kind.label.to_owned()),
-                    HerdMember {
-                        herd: pack.id,
-                        index,
-                        young,
-                    },
-                    Transform3d {
-                        translation: Vec3::new(spot.x, y, spot.y),
-                        rotation: Vec3::new(
-                            0.0,
-                            roll(pack.seed, u64::from(index), 54) * 360.0,
-                            0.0,
-                        ),
-                        scale: Vec3::splat(scale),
-                        ..Transform3d::IDENTITY
-                    },
-                    Model3d::new(pack.kind.model),
-                ))
-                .id();
-            ensure_id(world, entity);
-        }
-    }
-}
-
-/// Un visible sur combien est un petit, comme dans le groupe.
-fn pack_ratio(pack: &Pack) -> u32 {
-    let young = pack.shown.saturating_sub(pack.adults.min(pack.shown));
-    if young == 0 {
-        return u32::MAX;
-    }
-    (pack.shown / young).max(2)
 }

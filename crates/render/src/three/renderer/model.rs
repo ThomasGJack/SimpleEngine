@@ -218,6 +218,9 @@ pub(super) struct GpuModel {
     pub(super) living: bool,
     /// Carré de décor lointain fusionné (HLOD).
     pub(super) merged: bool,
+    /// Oiseau ou poisson d'une nuée (phase 199) : dessiné même plus petit qu'un pixel ou deux,
+    /// car c'est l'ensemble qui se voit.
+    pub(super) swarm: bool,
     pub(super) origin: String,
     /// Change quand la géométrie change sous le même numéro (phase 119) : les ombres gardées
     /// en cache sont alors redessinées.
@@ -1360,6 +1363,7 @@ impl Renderer3d {
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
             merged: merged.is_some(),
+            swarm: crate::three::flocking::is_swarm(&model.origin),
             origin: if normal {
                 model.origin.clone()
             } else {

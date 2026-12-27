@@ -1235,6 +1235,7 @@ impl NetSession {
         world.insert_resource(se_core::Tick(tick.max(0.0) as u64));
         world.insert_resource(se_core::FixedStep((1.0 / rate) as f32));
         world.insert_resource(crate::flag_view::DisplayClock(tick / rate));
+        world.insert_resource(se_ecs::ShownTick(tick));
         // La voiture conduite est montrée en avance sur les autres.
         let own = self
             .net
