@@ -567,3 +567,8 @@ rapier3d-f64 = { path = "vendor/rapier/rapier3d-f64" }
 # Phase 121 : wgpu-core relisait tous les objets de la scène à chaque passe de rayons
 # (vendor/wgpu-core/LISEZ-MOI.md).
 wgpu-core = { path = "vendor/wgpu-core" }
+# Lecteur d'écran sous Linux : passé à zbus 6.9, qui corrige RUSTSEC-2026-0724, avant qu'AccessKit
+# ne le fasse (vendor/accesskit/LISEZ-MOI.md).
+accesskit_unix = { path = "vendor/accesskit/accesskit_unix" }
+accesskit_atspi_common = { path = "vendor/accesskit/accesskit_atspi_common" }
+atspi-common = { path = "vendor/accesskit/atspi-common" }

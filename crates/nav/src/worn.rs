@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glam::Vec2;
-use se_ecs::prelude::Resource;
+use se_ecs::prelude::{QueryState, Resource};
 use se_ecs::world::World;
 use se_terrain::TerrainWear;
 
@@ -40,6 +40,8 @@ impl Ground for Worn {
 #[derive(Resource, Default)]
 pub(crate) struct WornNav {
     clock: u32,
+    /// Gardée d'un regard à l'autre : la créer alloue, même sans terrain usé.
+    query: Option<QueryState<&'static TerrainWear>>,
     /// Terrain de l'auteur, et version du navmesh qui en est né.
     base: Option<Arc<dyn Ground>>,
     seen: TerrainWear,
@@ -58,15 +60,12 @@ pub(crate) fn sync_wear(world: &mut World) {
 }
 
 fn look(world: &mut World, state: &mut WornNav) {
-    let worn = {
-        let mut query = world.query::<&TerrainWear>();
-        // Une copie ne coûte que des pointeurs : les carreaux sont partagés.
-        query.iter(world).find(|w| !w.is_empty()).cloned()
-    };
+    let query = (state.query).get_or_insert_with(|| world.query::<&TerrainWear>());
+    // Une copie ne coûte que des pointeurs : les carreaux sont partagés.
+    let worn = (query.iter(world).find(|w| !w.is_empty()))
+        .filter(|w| w.revision() != state.revision)
+        .cloned();
     let Some(worn) = worn else { return };
-    if worn.revision() == state.revision {
-        return;
-    }
     let Some(mut nav) = world.get_resource_mut::<NavWorld>() else {
         return;
     };

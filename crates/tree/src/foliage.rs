@@ -149,7 +149,7 @@ pub(crate) fn parts(growth: &Growth, detail: Detail, joints: &[u32]) -> (Vec<Par
         Detail::Stand => sprays(growth, &cards, STAND_CLUMPS),
         Detail::StandFar => sprays(growth, &cards, STAND_CLUMPS / 5),
         Detail::Mass => clumps(growth, &cards, CLUMPS),
-        Detail::MassFar => clumps(growth, &cards, CLUMPS / 3),
+        Detail::MassFar | Detail::Distant(_) => clumps(growth, &cards, CLUMPS / 3),
     };
     leaves.thin = 1.0;
     let mut parts = vec![leaves];
@@ -451,7 +451,7 @@ fn palm(growth: &Growth, detail: Detail, joints: &[u32]) -> Vec<Part> {
         let mut at = top.at + out * (top.radius * 0.6) + Vec3::Y * (0.25 * (1.0 - age));
         let pieces = match detail {
             Detail::Stand | Detail::Mass => 9,
-            Detail::StandFar | Detail::MassFar => 4,
+            Detail::StandFar | Detail::MassFar | Detail::Distant(_) => 4,
             _ => [46, 23, 14, 9][coarse],
         };
         // Les folioles ont leur propre hasard : la palme garde sa forme à tous les niveaux.
@@ -485,9 +485,14 @@ fn palm(growth: &Growth, detail: Detail, joints: &[u32]) -> Vec<Part> {
             let quad = [0, 1, 2, 0, 2, 3].map(|v| start + v);
             stems.indices.extend(quad);
             if t > 0.13 {
-                let reach = kind.leaf_length * size * pow(sin(PI * (0.12 + 0.83 * t)), 0.6);
+                let floor = detail.thinnest(growth.height);
+                let reach = (kind.leaf_length * size * pow(sin(PI * (0.12 + 0.83 * t)), 0.6))
+                    .max(floor * 0.8);
                 let wide = if near {
                     0.028 * 46.0 / pieces as f32
+                } else if floor > 0.0 {
+                    // Une palme pleine : des folioles séparées se perdraient.
+                    step * 0.7
                 } else {
                     step * 0.42
                 };

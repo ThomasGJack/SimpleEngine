@@ -167,6 +167,9 @@ pub struct Frame3d<'a> {
     /// Personnages de foule (phase 33) : animation sur GPU, LOD, imposteurs ; voir
     /// [`Renderer3d::load_crowd_model`].
     pub crowd: &'a [CrowdAgent],
+    /// Oiseaux et poissons des nuées et des bancs (phase 199), espèce par espèce. Dessinés en un
+    /// lot : ni ombre portée, ni reflet par rayons.
+    pub swarms: &'a [crate::three::swarm::SwarmBody],
     /// Poids de blend shapes désignés par [`ModelInstance::morph_weights`].
     pub morph_weights: &'a [f32],
     /// Peaux, yeux et cheveux désignés par [`ModelInstance::living`] (phase 193).
@@ -276,6 +279,7 @@ impl<'a> Frame3d<'a> {
             flesh: &[],
             living: &[],
             crowd: &[],
+            swarms: &[],
             morph_weights: &[],
             sky: None,
             clouds: None,

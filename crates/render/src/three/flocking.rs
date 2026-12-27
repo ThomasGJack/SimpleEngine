@@ -9,7 +9,7 @@ use glam::Vec3;
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Poses d'un battement complet.
-pub const FLOCK_POSES: usize = 8;
+pub(super) const FLOCK_POSES: usize = 8;
 
 /// Mesures d'un oiseau (m) : envergure, longueur, épaisseur, largeur d'aile, cou.
 struct Bird {
@@ -65,19 +65,15 @@ const FALCON: Bird = Bird {
     belly: [0.60, 0.52, 0.42],
 };
 
-/// `true` si le modèle `name` est celui d'une nuée ou d'un banc.
-pub(super) fn is_swarm(name: &str) -> bool {
-    let kind = name.trim_end_matches(|c: char| c.is_ascii_digit());
-    [
-        "@etourneau",
-        "@mouette",
-        "@oie_vol",
-        "@faucon",
-        "@sardine",
-        "@thon",
-    ]
-    .contains(&kind)
-}
+/// Débuts des noms de ces modèles.
+pub(super) const SWARM_MODELS: [&str; 6] = [
+    "@etourneau",
+    "@mouette",
+    "@oie_vol",
+    "@faucon",
+    "@sardine",
+    "@thon",
+];
 
 /// Modèle nommé `name`, s'il est ici.
 pub(super) fn flocking(name: &str) -> Option<ModelData> {

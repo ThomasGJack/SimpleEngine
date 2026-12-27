@@ -45,6 +45,8 @@ pub fn post(
     let mut buf = [0u8; 8192];
     loop {
         match stream.read(&mut buf) {
+            // Processus figé puis relancé (essais de gel) : la lecture reprend.
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Ok(0) | Err(_) => break,
             Ok(n) => raw.extend_from_slice(&buf[..n]),
         }

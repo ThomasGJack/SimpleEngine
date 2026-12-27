@@ -322,6 +322,15 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
+        if self.swarm.is_none() && !frame.swarms.is_empty() {
+            let mut swarm = SwarmRenderer::new(gpu, &self.scene_layout);
+            swarm.ensure_samples(&gpu.device, msaa);
+            self.swarm = Some(swarm);
+        }
+        if let Some(swarm) = self.swarm.as_mut() {
+            let camera = frame.camera.projection(aspect) * frame.camera.view();
+            swarm.prepare(gpu, frame.swarms, &Frustum::from_view_proj(camera));
+        }
         // Phase 73 : les modèles Maille comptent pour le volume des ombres.
         if let Some((lo, hi)) = self.maille.bounds() {
             bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
@@ -1228,6 +1237,13 @@ impl Renderer3d {
             camera.depth_blur = false;
         }
 
+        let settled = self
+            .rt
+            .as_ref()
+            .and_then(|rt| rt.light.as_ref())
+            .filter(|_| rt_light)
+            .map(|light| light.settled());
+        let settled = settled.map(|frames| self.settled_whole(frame, frames));
         let post_frame = PostFrame {
             view,
             proj,
@@ -1257,12 +1273,7 @@ impl Renderer3d {
             },
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
-            settled: self
-                .rt
-                .as_ref()
-                .and_then(|rt| rt.light.as_ref())
-                .filter(|_| rt_light)
-                .map(|light| light.settled()),
+            settled,
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.

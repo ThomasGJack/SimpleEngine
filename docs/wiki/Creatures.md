@@ -44,4 +44,5 @@ Une créature neuve sait déjà marcher, et s'exerce quelques minutes en arrièr
 ## Limites
 
 - Une créature à deux pattes qui tombe ne se relève pas encore.
+- Les autres ne se relèvent pas à tous les coups : 9 fois sur 10 pour un chien, 8 pour une araignée, 5 pour un insecte à six pattes, sur les terrains de l'examen.
 - Chaque créature est calculée os par os : compte une dizaine de créatures actives, pas une foule. Pour des passants ou des troupeaux, voir [PNJ et foules](PNJ-et-foules).

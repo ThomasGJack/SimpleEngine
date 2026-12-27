@@ -32,7 +32,7 @@ pub(crate) use hybrid::{
 };
 #[cfg(test)]
 pub(crate) use light::light_filters_source;
-pub(crate) use light::{LightFilters, LightRequest, PathLight};
+pub(crate) use light::{LightFilters, LightRequest, PathLight, SunMaps};
 
 use super::keyed::KeyMap;
 use super::renderer::parallel::par_chunks;

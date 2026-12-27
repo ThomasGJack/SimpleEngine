@@ -831,6 +831,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
 | Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
 | Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
+| Lecteur d'écran sous Linux passé à zbus 6.9 (27 décembre 2026) | `vendor/accesskit` remplace `accesskit_unix`, `accesskit_atspi_common` et `atspi-common` par des copies adaptées à zbus 6.9 officiel | Règle du mainteneur : ne jamais laisser une faille passer. RUSTSEC-2026-0724 n'est corrigée qu'en 6.9 et AccessKit demande encore zbus 5. Corriger zbus 5 chez nous aurait laissé la faille dans la liste d'exceptions de `cargo audit`, qui ne lit que les numéros de version : écarté. Une vraie faille n'entre donc jamais dans `.cargo/audit.toml`, même corrigée de notre côté. Les copies disparaissent dès qu'AccessKit suit |
 | Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
 | Fichiers `.glb` | Contrôlés par `se_anim::glb::open_glb` avant le crate `gltf`, qui panique sur un fichier abîmé | Un modèle téléchargé ou mal exporté ne doit pas fermer l'éditeur ; garder le crate évite de réécrire un lecteur |
 | Édition à plusieurs | Aucune commande de fichier n'est acceptée du réseau, 32 connexions au plus, 5 s pour se présenter ou lire | Rejoindre une session ne donne pas accès au disque des autres |
@@ -3664,6 +3665,7 @@ Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudié
 | `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
 | Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
 | Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Tronc tout au loin | Cinq niveaux de plus (`Detail::Distant`), où le tronc ne descend jamais sous un pixel de large, dans l'écart que le niveau annonce déjà | Les palmes suivent la même règle. Le lissage entre images efface tout trait plus fin qu'un pixel : à 300 m, dans une image de 256 pixels, la couronne d'un pin flottait sans tronc. Limite : en qualité ultra, dont l'écart admis est d'un demi-pixel, un tronc très lointain peut encore s'effacer quand la caméra bouge |
 | Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
 | Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
 | Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |
@@ -3733,8 +3735,22 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 | Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
 | Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
 | En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
-| Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
-| Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, 8 cœurs) :
+
+| Corps | Leçon | 20 m de bosses sans tomber | Choc de côté | Promenade | Relevé |
+|---|---|---|---|---|---|
+| Autruche, 2 pattes | 5 min 14 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 0 sur 10 |
+| Chien à trois pattes | 38 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Chien, 4 pattes | 1 s, déjà reçu | 10 sur 10 | 10 sur 10 | 10 sur 10 | 9 sur 10 |
+| Insecte, 6 pattes | 1 min 23 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 5 sur 10 |
+| Araignée, 8 pattes | 45 s | 10 sur 10 | 10 sur 10 | 10 sur 10 | 8 sur 10 |
+
+- 50 créatures : 0,19 ms de cerveau par tick sur un fil, pour une limite de 1 ms. Le tick entier prend 7,5 ms, soit 0,15 ms par créature : presque tout est dans la physique de leurs articulations.
+- Les leçons partent des cerveaux de famille. Avant la leçon, les cinq corps finissaient déjà les 20 m ; elle apprend surtout la promenade à l'autruche et le relevé aux autres.
+- Sans cerveau de famille, en partant du seul réflexe de marche, les cinq corps sont reçus aussi : autruche en 5 min 14 s, chien à trois pattes en 3 min, insecte en 1 min 24 s, araignée en 48 s, chien en 40 s.
+- Le même parcours fait par une IA, avec une phrase par créature et les outils `creature_create` et `creature_train`, a tourné dans un conteneur sans optimisation, plus lent que le PC fixe : les cinq créatures sont prêtes en moins de 4 min 40 s chacune, avec 10 traversées sur 10, et au moins 9 chocs sur 10 encaissés (`crates/mcp/tests/creature_tools.rs`, essai à lancer à la main).
+- **Limite :** se relever n'est pas acquis pour tous. L'insecte réussit ses contrôles pendant la leçon, puis une fois sur deux sur les terrains neufs de l'examen.
 
 ## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
 
@@ -3751,9 +3767,23 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 | Hauteur du dos | Elle suit les appuis à venir, pas seulement ceux du moment : une patte prépare son lever et sa pose | Sans cela le dos sautait d'un cran à chaque pas (jusqu'à 12 % de la hauteur des pattes au galop). Il reste au plus 3,5 % entre deux images, 5 % pour un lapin |
 | Première image | Une bête découverte en pleine course rejoue deux secondes de pas avant d'être montrée | Sinon elle apparaissait debout au repos, en jeu comme sur une capture demandée par une IA |
 | Oiseau plus petit qu'un pixel ou deux | Toujours dessiné, à l'inverse des autres objets | C'est le nombre qui se voit : en qualité basse, une nuée entière disparaissait à 150 m |
-| Oiseaux et poissons | Huit poses toutes faites par espèce, dessinées par lots | Aucun os à calculer pour cinq mille ailes |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, que la carte graphique mélange selon le battement de chacun | Aucun os à calculer pour cinq mille ailes |
+| Dessin d'une nuée | Un seul dessin par nuée, 32 octets par individu (`three::swarm`), à côté des objets de la scène | Cinq mille objets ordinaires coûtaient 2 ms de processeur par image en « haut » et 7 ms en « ultra », surtout pour les trier, les cacher et les donner aux rayons. Un essai compare un oiseau au modèle ordinaire, pixel par pixel |
+| Ombre et reflet d'une nuée | Aucun | Le soleil fait un disque d'un demi-degré : l'ombre d'un oiseau de 20 cm se dissout au-delà d'une vingtaine de mètres de haut. **Limite :** un oiseau ou un poisson tout près d'un sol ou d'un mur n'y fait pas d'ombre, et un miroir ne montre pas la nuée |
+| Animal au loin | Deux modèles plus simples par espèce, choisis quand leur écart passe sous un pixel | Un cerf à 26 m avait des facettes plus petites qu'un pixel, que la carte graphique calcule plusieurs fois chacune |
 | Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
 | Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
+
+Coût mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti) :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Mille animaux au serveur | 0,11 ms par tick | 1 ms |
+| Cent cerfs proches, 1080p, qualité haute, image avec moins image sans | 0,98 ms de carte graphique et 0,43 ms de processeur, soit 1,41 ms | 1,5 ms |
+| Une nuée de 5 000 étourneaux, mêmes conditions | 0,09 ms de carte graphique et 0,23 ms de processeur, soit 0,33 ms | 0,5 ms |
+| Un banc de 5 000 sardines, mêmes conditions | 0,09 ms de carte graphique et 0,18 ms de processeur, soit 0,26 ms | 0,5 ms |
+
+Médianes de trois passages de 300 images (`banc_animaux_image`). Les limites sont tenues en qualité haute. **En « ultra », non :** cent cerfs coûtent 3,8 ms et une nuée 1,2 ms. Autre limite en « ultra » : au ras du sol, un sabot ou le museau d'une bête qui broute prend la couleur de l'herbe.
 
 ## Foule en mouvement réel (phase 203) — 2026-12-26
 
@@ -4198,3 +4228,11 @@ Il fallait diviser par 2 pour 100 personnages. Sur la RTX 5070 Ti, l'essai étai
 | Verre | 4,37 | 4,38 | 4,78 | 1,33 |
 
 Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue), et trois scènes sur quatre ralentissent. Dehors, le but est presque hors d'atteinte par principe : sans aucun rayon, il resterait 1,09 ms sur 1,66.
+
+## Ombre des corps animés en « ultra » (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Ombre du soleil des squelettes, formes et foules | Retirée de la lumière des rayons au moment de la poser sur l'image, d'après la carte d'ombre des seuls objets animés | Mettre ces corps dans la structure des rayons la referait à chaque image pour chacun. La carte existe déjà : « haute » s'en sert pour la même raison. |
+| Caméra immobile | La moyenne des images repart quand ce que les rayons ignorent change (`settled_whole`) | L'empreinte des rayons disait la vue posée : un corps qui marche y laissait des silhouettes. |
+| Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |

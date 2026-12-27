@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 13 | 0 | 2 |
+| D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -589,10 +589,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** matière en grains calculée par la méthode des points matériels ([principes sur carte graphique](https://arxiv.org/pdf/2111.00699)) : le sable coule et s'entasse, la neige se tasse et se casse en blocs, la boue colle ; valeurs tirées des matériaux réels (phase 152) ; échange de forces avec les objets, roues et personnages ; loin du joueur, la matière au repos redevient du terrain creusé, sans perte de volume ; le serveur garde seulement la forme du sol, les grains sont dessinés chez chaque joueur. Outils MCP « mets une dune », « une pelle creuse un trou ».
 - **Validé si :** un tas de sable versé s'arrête à l'angle de talus mesuré pour ce sable, à 2° près ; la masse est conservée à 0,1 % près après 60 s ; une voiture laisse des ornières et s'enlise dans la neige profonde, avec le même sol chez deux joueurs ; 200 000 grains en moins de 4 ms par image sur le PC fixe.
 
-### [ ] Phase 177 — Créatures qui apprennent à marcher
+### [x] Phase 177 — Créatures qui apprennent à marcher
 - **Vague :** 5 (après la phase 174)
 - **Livrables :** un corps dessiné ou décrit (« une araignée à six pattes, lourde devant ») devient un squelette articulé avec masses et muscles plausibles ; un cerveau `se_brain` apprend, par la simulation physique, à se tenir debout, avancer, tourner et se relever ; une fois figé, il réagit aux bosses, aux chocs et aux pentes sans animation enregistrée ; départ sur des allures déjà apprises pour des corps proches. Création, entraînement et essai par MCP et dans l'éditeur.
 - **Validé si :** cinq corps différents (2, 4, 6 et 8 pattes, et un corps asymétrique), créés chacun d'une phrase par MCP, apprennent en moins de 10 minutes sur le PC fixe à parcourir 20 m de terrain bosselé sans tomber, dans au moins 9 essais sur 10 ; un choc latéral ne les fait pas tomber ou ils se relèvent ; 50 créatures figées coûtent moins de 1 ms de cerveau par tick, sur un fil.
+- **Résultat :** sur le PC fixe, autruche, chien, insecte, araignée et chien à trois pattes apprennent en 5 min 14 s au plus, traversent 10 fois sur 10 et encaissent 10 chocs sur 10 ; 50 cerveaux prennent 0,19 ms par tick sur un fil (`banc_creatures`). Les cinq refaits par MCP, d'une phrase chacun, sont reçus au même examen (`crates/mcp/tests/creature_tools.rs`). Une créature à deux pattes tombée ne se relève pas encore.
 
 # Feuille de route 3
 
@@ -1258,7 +1259,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** une phrase suffit, le terrain est praticable à pied et en voiture dès sa création ;
   - par MCP, « une vallée de montagne avec une falaise en strates » crée, vérifie et montre le résultat, annulable d'un coup.
 
-### [ ] Phase 199 — Animaux, troupeaux, nuées et bancs
+### [x] Phase 199 — Animaux, troupeaux, nuées et bancs
 - **Vague :** feuille de route 3 (après les phases 177, 181 et 190)
 - **Pourquoi :** les animaux du moteur naissent, migrent et meurent (phase 162), mais ils se déplacent sans vraie allure, et aucun oiseau ne vole en groupe ni poisson ne nage en banc.
 - **Référence :** [nuées d'étourneaux de Rome](https://pmc.ncbi.nlm.nih.gov/articles/PMC2234121) (Ballerini et al., 2008), reconstruites en 3D jusqu'à 2 600 oiseaux ; [similitude des allures du cheval](https://cob.silverchair.com/jeb/article/209/3/455/16439/Dynamically-similar-locomotion-in-horses), par le nombre de Froude (vitesse² / (pesanteur × longueur de jambe)). Les valeurs du passage du pas au trot et au galop restent à relever dans une publication avant de coder.
@@ -1285,6 +1286,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent animaux proches sous 1,5 ms par image, une nuée ou un banc de 5 000 sous 0,5 ms, et moins de 1 ms par tick au serveur pour 1 000 animaux, sur le PC fixe ;
   - **débutant :** « un troupeau de cerfs à l'orée du bois » broute, écoute et s'enfuit sans rien régler ;
   - par MCP, la même phrase rend la scène et ses mesures ; deux joueurs voient le même troupeau fuir du même côté.
+- **Résultat :** la nuée suit 6,5 voisins, à 1,2 m du plus proche et 9,9 m/s ; un sabot posé glisse de 0,2 mm ; cerfs au trot à un nombre de Froude de 0,35 et au galop à 2,5, tout cela rendu par MCP avec la scène (`crates/client/tests/animaux_mcp.rs`). Deux joueurs voient la même fuite (`crates/server/tests/decor_en_ligne.rs`). Sur le PC fixe, en qualité haute : 1,41 ms par image pour cent cerfs proches, 0,33 ms pour 5 000 étourneaux, 0,11 ms par tick pour mille animaux. En « ultra », cent cerfs coûtent 3,8 ms et une nuée 1,2 ms.
 
 ## Bloc AX — Personnages vivants
 
