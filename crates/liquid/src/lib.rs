@@ -65,7 +65,7 @@ pub use drops::{
     Dressed, Droplet, LiquidDetail, LiquidDrops, LiquidEye, MAX_DROPS, OpenLip, Shown, SkinDresser,
     ThreadPoint, open_lips,
 };
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), target_os = "wasi"))]
 pub use flow::stream;
 pub use flow::{
     Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,

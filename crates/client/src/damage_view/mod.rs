@@ -219,14 +219,12 @@ struct Row {
 
 fn later<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<Receiver<T>> {
     let (send, receive) = channel();
-    std::thread::Builder::new()
-        .name("carrosserie".to_owned())
-        .spawn(move || {
-            // L'image a pu être abandonnée entre-temps.
-            let _ = send.send(work());
-        })
-        .ok()
-        .map(|_| receive)
+    se_core::beside::spawn("carrosserie", move || {
+        // L'image a pu être abandonnée entre-temps.
+        let _ = send.send(work());
+    })
+    .ok()
+    .map(|_| receive)
 }
 
 /// Résultat prêt : `Ok(None)` s'il faut encore attendre, `Err` si le calcul a échoué.

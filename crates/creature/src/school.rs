@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use se_brain::math::BrainRng;
-use se_brain::{BrainSpec, Network, TrainProgress, save_brain, train_custom};
+use se_brain::{Network, TrainProgress, export_brain, train_custom};
 use serde::Serialize;
 use web_time::Instant;
 
@@ -277,8 +277,11 @@ pub struct Progress {
 struct Board {
     progress: Mutex<Progress>,
     stop: AtomicBool,
-    /// Change quand des cerveaux meilleurs sont écrits.
+    /// Change quand les cerveaux écrits ne sont plus les mêmes.
     version: AtomicU64,
+    desk: Desk,
+    /// Ce que la leçon a laissé sur le disque ; `None` : elle n'a plus rien à y écrire.
+    pages: Mutex<Option<Vec<Page>>>,
 }
 
 /// Une leçon en cours ou finie.
@@ -288,6 +291,9 @@ pub struct Lesson {
     /// Les deux cerveaux écrits (marche, relevé), relatifs à la racine des assets.
     pub files: [String; 2],
 }
+
+/// Un fichier de cerveau : son chemin complet et son contenu.
+pub type Page = (PathBuf, Vec<u8>);
 
 /// Où écrire ce qu'elle apprend.
 #[derive(Debug, Clone)]
@@ -301,31 +307,59 @@ pub struct Desk {
 }
 
 impl Desk {
+    /// Les fichiers des deux cerveaux, sans rien écrire : à l'appelant de les créer avant la
+    /// leçon, par une commande annulable s'il le peut.
+    ///
+    /// # Errors
+    /// Cerveau d'une autre forme que celui d'une créature.
+    pub fn pages(&self, brains: &Brains) -> Result<Vec<Page>, String> {
+        let mut pages = Vec::with_capacity(4);
+        let mut add = |file: &str, net: &Network| {
+            let name = Path::new(file)
+                .file_stem()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let mut spec = brain_spec(&name);
+            let (text, weights) = export_brain(&mut spec, net, file).map_err(|e| e.to_string())?;
+            let path = self.root.join(file);
+            let beside = path.with_file_name(&spec.weights);
+            pages.extend([(path, text.into_bytes()), (beside, weights)]);
+            Ok::<(), String>(())
+        };
+        add(&self.walk, &brains.walk)?;
+        if let Some(net) = &brains.rise {
+            add(&self.rise, net)?;
+        }
+        Ok(pages)
+    }
+
     /// Écrit les deux cerveaux.
     ///
     /// # Errors
     /// Disque plein ou dossier interdit.
     pub fn write(&self, brains: &Brains) -> Result<(), String> {
-        let save = |file: &str, net: &Network| {
-            let name = Path::new(file)
-                .file_stem()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            let mut spec: BrainSpec = brain_spec(&name);
-            save_brain(&self.root, file, &mut spec, net).map_err(|e| e.to_string())
-        };
-        save(&self.walk, &brains.walk)?;
-        match &brains.rise {
-            Some(net) => save(&self.rise, net),
-            None => Ok(()),
-        }
+        write(&self.pages(brains)?)
     }
+}
+
+fn write(pages: &[Page]) -> Result<(), String> {
+    for (path, bytes) in pages {
+        let fail = |e: std::io::Error| format!("écriture de « {} » : {e}", path.display());
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(fail)?;
+        }
+        se_core::write_atomic(path, bytes).map_err(fail)?;
+    }
+    Ok(())
 }
 
 impl Lesson {
     /// Lance une leçon de `minutes` au plus, à partir de ce que `brains` sait déjà.
     ///
+    /// Les fichiers de `desk` contiennent déjà `brains` ([`Desk::pages`]). S'ils disparaissent ou
+    /// changent (création annulée, projet nettoyé), la leçon s'arrête sans rien réécrire.
+    ///
     /// # Errors
-    /// Cerveaux impossibles à écrire, ou plus de fil disponible.
+    /// Corps ou cerveaux impossibles, ou plus de fil disponible.
     pub fn start(
         plan: Arc<CreaturePlan>,
         brains: Brains,
@@ -333,8 +367,9 @@ impl Lesson {
         desk: Desk,
     ) -> Result<Self, String> {
         plan.validate().map_err(|e| e.to_string())?;
-        desk.write(&brains)?;
+        let pages = desk.pages(&brains)?;
         let lesson = Self {
+            files: [desk.walk.clone(), desk.rise.clone()],
             board: Arc::new(Board {
                 progress: Mutex::new(Progress {
                     step: "examen",
@@ -343,15 +378,16 @@ impl Lesson {
                 }),
                 stop: AtomicBool::new(false),
                 version: AtomicU64::new(1),
+                desk,
+                pages: Mutex::new(Some(pages)),
             }),
-            files: [desk.walk.clone(), desk.rise.clone()],
         };
         let board = Arc::clone(&lesson.board);
         std::thread::Builder::new()
             .name("lecon-creature".to_owned())
             .spawn(move || {
                 let started = Instant::now();
-                let done = board.teach(&plan, brains, minutes * 60.0, started, &desk);
+                let done = board.teach(&plan, brains, minutes * 60.0, started);
                 let mut p = board.progress();
                 p.elapsed_s = started.elapsed().as_secs_f32();
                 p.step = match done {
@@ -384,6 +420,12 @@ impl Lesson {
         self.board.stop.store(true, Ordering::Relaxed);
     }
 
+    /// L'arrête sans qu'elle écrive plus rien : une autre leçon prend ses fichiers.
+    pub fn abandon(&self) {
+        *self.board.pages() = None;
+        self.stop();
+    }
+
     /// Change à chaque écriture de cerveaux meilleurs.
     #[must_use]
     pub fn version(&self) -> u64 {
@@ -396,13 +438,47 @@ impl Board {
         self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn pages(&self) -> MutexGuard<'_, Option<Vec<Page>>> {
+        self.pages.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `true` si les fichiers sont tels que la leçon les a laissés ; sinon elle s'arrête.
+    fn in_place(&self) -> bool {
+        self.untouched(self.pages().as_deref())
+    }
+
+    fn untouched(&self, pages: Option<&[Page]>) -> bool {
+        let same = pages.is_some_and(|pages| {
+            pages
+                .iter()
+                .all(|(path, bytes)| std::fs::read(path).is_ok_and(|now| now == *bytes))
+        });
+        if !same && !self.stop.swap(true, Ordering::Relaxed) {
+            // Le jeu relit ce qui a remplacé ses cerveaux.
+            self.version.fetch_add(1, Ordering::Release);
+        }
+        same
+    }
+
+    /// Écrit de meilleurs cerveaux, sauf si leurs fichiers ne sont plus ceux de la leçon.
+    fn publish(&self, brains: &Brains) -> Result<bool, String> {
+        let new = self.desk.pages(brains)?;
+        let mut pages = self.pages();
+        if !self.untouched(pages.as_deref()) {
+            return Ok(false);
+        }
+        write(&new)?;
+        *pages = Some(new);
+        self.version.fetch_add(1, Ordering::Release);
+        Ok(true)
+    }
+
     fn teach(
         &self,
         plan: &Arc<CreaturePlan>,
         mut brains: Brains,
         allowed: f32,
         started: Instant,
-        desk: &Desk,
     ) -> Result<(), String> {
         let spent = || started.elapsed().as_secs_f32();
         let stopped = || self.stop.load(Ordering::Relaxed);
@@ -415,7 +491,7 @@ impl Board {
         let mut round = 0;
         // Un corps qui n'arrive à rien après une leçon entière apprend plutôt à ne pas tomber.
         let mut hopeless = false;
-        while spent() < 0.9 * allowed && !stopped() {
+        while spent() < 0.9 * allowed && !stopped() && self.in_place() {
             round += 1;
             let steady =
                 report.crossed.min(report.strolls) == TRIES && 10 * report.steady >= 9 * TRIES;
@@ -438,11 +514,9 @@ impl Board {
             };
             let marks = sit(plan, &next, CHECK)?;
             hopeless |= !walking && marks.rises == 0;
-            if marks.mark() >= report.mark() {
+            if marks.mark() >= report.mark() && self.publish(&next)? {
                 (brains, report) = (next, marks);
                 self.progress().report = Some(marks);
-                desk.write(&brains)?;
-                self.version.fetch_add(1, Ordering::Release);
             }
             self.progress().elapsed_s = spent();
         }
@@ -475,6 +549,7 @@ impl Board {
         }
         let leg = plan.leg_length();
         let make = |map: u64| {
+            self.in_place();
             let mut ground = Ground::bumpy(1 + map + 100 * u64::from(round), leg);
             // Du plat aux bosses de l'examen, et un peu plus.
             ground.bumps *= (map % 4) as f32 / 2.7;
@@ -506,7 +581,11 @@ impl Board {
             return Ok(brains.clone());
         };
         let mut best = (f32::MIN, old.as_ref().clone());
-        let over = || started.elapsed().as_secs_f32() > until || self.stop.load(Ordering::Relaxed);
+        let over = || {
+            started.elapsed().as_secs_f32() > until
+                || !self.in_place()
+                || self.stop.load(Ordering::Relaxed)
+        };
         style(plan, brains, &old, &over, |net, mark| {
             let mut p = self.progress();
             p.elapsed_s = started.elapsed().as_secs_f32();

@@ -55,6 +55,7 @@ se_race.workspace = true
 se_living_city.workspace = true
 se_brain.workspace = true
 se_creator.workspace = true
+se_publish = { workspace = true, features = ["server"] }
 se_deploy.workspace = true
 se_physics.workspace = true
 se_combat.workspace = true

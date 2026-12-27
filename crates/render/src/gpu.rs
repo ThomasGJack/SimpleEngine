@@ -143,6 +143,11 @@ impl GpuContext {
             .limits()
             .max_color_attachment_bytes_per_sample
             .clamp(base_limits.max_color_attachment_bytes_per_sample, 64);
+        // Navigateur sans WebGPU : assez pour la 2D.
+        if cfg!(target_arch = "wasm32") && adapter.get_info().backend == wgpu::Backend::Gl {
+            base_limits =
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        }
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.

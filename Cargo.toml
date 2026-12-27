@@ -1,7 +1,8 @@
 [workspace]
-exclude = ["vendor"]
+exclude = ["vendor", "crates/page"]
 resolver = "3"
 members = [
+    "crates/publish",
     "crates/astro",
     "crates/matter",
     "crates/fidelity",
@@ -197,6 +198,7 @@ se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
 se_creator = { path = "crates/creator" }
 se_portal = { path = "crates/portal" }
+se_publish = { path = "crates/publish" }
 se_team = { path = "crates/team" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
@@ -224,7 +226,8 @@ xkbcommon-dl = { version = "0.4.2", features = ["x11"] }
 # Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
 accesskit = "0.25"
 accesskit_winit = "0.34"
-wgpu = "30"
+# Une page n'a qu'un fil : ses objets de la carte graphique peuvent se dire partageables, comme ailleurs.
+wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm"] }
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
 texture2ddecoder = "0.1.2"

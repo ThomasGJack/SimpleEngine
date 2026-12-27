@@ -465,6 +465,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::platform::defs());
     // Phase 164 : outils pour les créateurs, parties enregistrées.
     defs.extend(crate::creator::defs());
+    // Phase 214 : publier en un clic.
+    defs.extend(crate::publish::defs());
     // Phase 147 : jeu sur téléphone.
     defs.extend(crate::mobile::defs());
     // Phase 180 : écran de chargement.

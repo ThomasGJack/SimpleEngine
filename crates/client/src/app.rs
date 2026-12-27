@@ -86,6 +86,7 @@ use se_resources::{ResourceManager, Side};
 use se_script::{InputRequest, ScriptActions, ScriptHost, register_script_component, run_scripts};
 use se_script_api::creator::PlayerData;
 use winit::application::ApplicationHandler;
+#[cfg(not(target_os = "wasi"))]
 use winit::dpi::PhysicalSize;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, Touch,
@@ -93,11 +94,17 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+#[cfg(not(target_arch = "wasm32"))]
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 #[path = "local_vr.rs"]
 mod local_vr;
+#[cfg(target_os = "wasi")]
+#[path = "page.rs"]
+mod page;
+#[cfg(target_os = "wasi")]
+pub use page::{PageEvent, run_page};
 
 /// Intervalle de vérification des images modifiées sur le disque.
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
@@ -1187,6 +1194,10 @@ fn run_without_window(options: &mut Options) -> Result<()> {
         }
         return run_headless_mcp(options, engine, mcp, streamer.as_ref().map(|(s, _)| s));
     }
+    // Sans fenêtre, les scripts trouvent quand même les touches et les textes du jeu.
+    for message in crate::game_io::GameIo::load(&mut engine.world, &asset_root(options)).messages {
+        say!("{message}");
+    }
     if let Some(console) = start_console(options) {
         return run_headless_console(options, engine, &console);
     }
@@ -1244,6 +1255,8 @@ struct App {
     lit2d: Option<(se_render2d::Renderer2d, crate::view2d::Scene2d)>,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
+    #[cfg(target_os = "wasi")]
+    page: page::Page,
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
     /// Écran de chargement (phase 180) ; il prépare aussi le moteur 3D sur un autre fil.
@@ -1394,6 +1407,8 @@ impl App {
         let now = Instant::now();
         let mut game_io = crate::game_io::GameIo::load(&mut engine.world, &asset_root);
         game_io.motion = options.motion.take();
+        game_io.touch.phone =
+            (engine.world.get_resource::<Platform>()).is_some_and(|p| p.device().mobile);
         let mut user_dir = None;
         if let Some(game) = &options.game {
             let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
@@ -1495,6 +1510,8 @@ impl App {
             fps_overlay: crate::fps_view::FpsOverlay::new(asset_root.clone(), show_fps),
             window: None,
             renderer: None,
+            #[cfg(target_os = "wasi")]
+            page: page::Page::default(),
             gpu: GpuRecovery::default(),
             loading,
             launched: now,
@@ -1556,6 +1573,10 @@ impl App {
             .map_or((DeviceProfile::desktop(), false), |p| {
                 (p.profile(), p.device().steam_deck && !self.options.deck)
             });
+        // Dans une page, la feuille de style donne sa taille au jeu.
+        #[cfg(target_os = "wasi")]
+        let mut attributes = page::window(title);
+        #[cfg(not(target_os = "wasi"))]
         let mut attributes = Window::default_attributes()
             .with_title(title)
             .with_inner_size(self.options.window_size.map_or_else(
@@ -1575,7 +1596,17 @@ impl App {
                 .context("création de la fenêtre impossible")?,
         );
         self.reader = Some(crate::reader::ScreenReader::attach(event_loop, &window));
-        let mut renderer = WindowRenderer::new(window.clone())?;
+        #[cfg(target_os = "wasi")]
+        self.page.open(window);
+        #[cfg(not(target_os = "wasi"))]
+        {
+            let renderer = WindowRenderer::new(window.clone())?;
+            self.show_window(window, renderer);
+        }
+        Ok(())
+    }
+
+    fn show_window(&mut self, window: Arc<Window>, mut renderer: WindowRenderer) {
         // Montrée une fois la carte graphique ouverte (plus d'une seconde parfois) : jusque-là,
         // elle resterait blanche et ne répondrait pas.
         window.set_visible(true);
@@ -1601,7 +1632,6 @@ impl App {
         self.started = now;
         self.last_frame = now;
         self.fps_window = now;
-        Ok(())
     }
 
     /// Phase 147 : une autre application passe devant. Le système reprend la fenêtre et peut
@@ -2740,6 +2770,11 @@ impl ApplicationHandler for App {
         self.go_to_background();
     }
 
+    #[cfg(target_os = "wasi")]
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.leave_page();
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
             reader.window_event(window, &event);
@@ -2870,16 +2905,25 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "wasi")]
+        if let Err(e) = self.page_turn() {
+            self.error = Some(e);
+            event_loop.exit();
+        }
         if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }
         let pause = self.frame_gap.wait_until(Instant::now());
         // En arrière-plan, rien à dessiner : ne pas user la batterie.
-        event_loop.set_control_flow(if self.background {
-            ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
-        } else {
-            pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
-        });
+        event_loop.set_control_flow(
+            if self.background || (cfg!(target_os = "wasi") && pause.is_none()) {
+                // Dans une page, le navigateur réveille le jeu à chaque image : tourner entre deux lui
+                // prendrait le temps de préparer la suivante.
+                ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
+            } else {
+                pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
+            },
+        );
         if let Some(window) = self
             .window
             .as_ref()
@@ -2901,6 +2945,7 @@ pub(crate) fn back_as_escape(mut event: KeyEvent) -> KeyEvent {
     event
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn run_with_window(
     mut options: Options,
     open_event_loop: impl FnOnce() -> Result<EventLoop<()>>,
@@ -3030,8 +3075,12 @@ pub fn run() -> Result<()> {
 fn run_local() -> Result<()> {
     let mut options = Options::parse()?;
     if options.headless {
-        run_without_window(&mut options)
-    } else {
+        return run_without_window(&mut options);
+    }
+    #[cfg(target_arch = "wasm32")]
+    bail!("une page web lance son jeu par `run_page`");
+    #[cfg(not(target_arch = "wasm32"))]
+    {
         run_with_window(options, || {
             se_starter::check_window_libraries()?;
             EventLoop::new().context("création de la boucle d'événements impossible")
