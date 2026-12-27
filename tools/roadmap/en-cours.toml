@@ -77,3 +77,7 @@ reste = "Mesurer de nouveau une capture 4K dans une partie très lourde : la vra
 [226]
 etat = "mesure"
 reste = "Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet."
+
+[215]
+etat = "mesure"
+reste = "Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais."

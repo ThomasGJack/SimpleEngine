@@ -7,6 +7,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Jouer entre amis avec un code (phase 215).** « Inviter des amis », dans le menu de pause de tout jeu en ligne, donne six caractères, un lien et un QR code. L'ami tape le code et entre, sans adresse ni port à ouvrir. Tout est chiffré, le code se change et s'annule, et le jeu ne montre l'adresse de personne. Dans la même maison, internet n'est pas nécessaire ; ailleurs, il faut un relais (`serelais`), que personne n'héberge encore.
+- **La partie survit au départ de l'hôte** : elle reprend chez un ami avec les scores et les objets, sous le même code.
+- **Créer à deux avec le même genre de code** : **Fichier > Collaboration… > Inviter à créer**. Pour une IA : `invite_open`, `invite_status`, `invite_accept`, `invite_revoke`, `invite_close`, `invite_join`.
+- **Un ami peut entrer depuis son navigateur** : la page d'un jeu (`sebuild --web`) accepte un code, à travers le relais.
 - **Des pneus comparés à de vraies mesures (phase 207).** Un pneu « mesuré » se monte d'un mot, sans rien régler : il chauffe en surface et au cœur, s'use comme sur une vraie route (environ 1 mm pour 10 000 km) et colle moins à froid. Son flanc s'écrase à l'écran ; un trottoir lui fait une hernie, une roue bloquée un méplat, que l'on voit et que l'on sent dans la manette. Les voitures d'avant gardent leurs pneus et leur conduite.
 - **Un banc de pneu** : « fais chauffer ce pneu puis donne sa courbe » rend un tableau, les mesures publiées en face et l'image de la courbe. Pour une IA : `tyre_bench`, et `vehicle_tyre` avec `measured`, `wear`, `bulge`, `flat_mm`.
 - **Une peau, des yeux et des cheveux calculés.** La lumière entre dans la peau et ressort plus loin, surtout dans le rouge : les oreilles rougissent à contre-jour, le bord d'une ombre reste doux. La cornée est bombée, la pupille suit la lumière, et chaque chevelure est faite de mèches qui brillent, laissent passer le jour et font de l'ombre sur le front. Tous les personnages en profitent sans réglage, ceux déjà créés compris, et toutes les couleurs de peau sont jugées avec la même mesure.

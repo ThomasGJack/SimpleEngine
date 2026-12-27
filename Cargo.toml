@@ -33,6 +33,7 @@ members = [
     "crates/audio",
     "crates/ui",
     "crates/i18n",
+    "crates/invite",
     "crates/net",
     "crates/server",
     "crates/assets",
@@ -132,6 +133,7 @@ se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui", default-features = false }
 se_i18n = { path = "crates/i18n" }
+se_invite = { path = "crates/invite", default-features = false }
 se_net = { path = "crates/net" }
 se_resources = { path = "crates/resources" }
 se_assets = { path = "crates/assets" }

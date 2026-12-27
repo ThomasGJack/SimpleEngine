@@ -1063,6 +1063,7 @@ dependencies = [
  "se_heat",
  "se_i18n",
  "se_input",
+ "se_invite",
  "se_liquid",
  "se_living",
  "se_living_city",
@@ -1822,6 +1823,7 @@ dependencies = [
  "se_grains",
  "se_heat",
  "se_input",
+ "se_invite",
  "se_liquid",
  "se_living_city",
  "se_loading",
@@ -6368,6 +6370,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_invite"
+version = "0.2.3"
+dependencies = [
+ "chacha20poly1305",
+ "curve25519-dalek",
+ "futures-util",
+ "qrcodegen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tungstenite",
+ "webpki-roots",
+ "zstd",
+]
+
+[[package]]
 name = "se_liquid"
 version = "0.2.3"
 dependencies = [
@@ -7201,6 +7224,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_invite",
  "se_living_city",
  "se_loading",
  "se_look",

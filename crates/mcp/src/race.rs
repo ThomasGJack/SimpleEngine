@@ -799,13 +799,17 @@ impl ToolContext<'_> {
                         file.pipeline.keep.push(keep.to_owned());
                     }
                 }
+                let known = file.multiplayer.take();
                 file.multiplayer = Some(se_build::MultiplayerSettings {
                     names: true,
                     server: SERVER_FILE.to_owned(),
-                    address: file
-                        .multiplayer
-                        .map_or_else(|| "127.0.0.1:5000".to_owned(), |m| m.address),
+                    address: known
+                        .as_ref()
+                        .map_or_else(|| "127.0.0.1:5000".to_owned(), |m| m.address.clone()),
                     menu: true,
+                    friends: false,
+                    relay: known.as_ref().and_then(|m| m.relay.clone()),
+                    page: known.and_then(|m| m.page),
                 });
                 (only.clone(), file.to_toml().map_err(|e| e.to_string())?)
             }

@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 1 | 0 | 14 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 2 | 4 |
+| Aides pour les débutants | 1 | 3 | 3 |
 | Créer en équipe | 4 | 0 | 1 |
 
 **En cours**
@@ -48,6 +48,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
+| [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 | [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer de nouveau une capture 4K dans une partie très lourde : la vraie 4K y fige le jeu plus de 100 ms. |
 | [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet. |
@@ -1757,6 +1758,8 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** du code saisi au jeu, moins de 5 s ; en direct, aucune latence ajoutée ; par relais, moins de 30 ms de plus en Europe ; le relais tient sous 20 Ko/s par joueur, comme le reste du réseau ;
   - **débutant :** tout modèle de jeu multijoueur a le bouton « Inviter » dès sa création, sans ouvrir de port ni écrire de ligne ;
   - par MCP, « ouvre ma partie à deux amis » rend le code et la liste des joueurs.
+- **Fait (27 décembre 2026) :** tout est codé et essayé sur une seule machine Linux. Sur chacun des huit réseaux simulés, la partie s'ouvre 100 fois sur 100 ; un million de codes au hasard n'ouvrent rien. Du code tapé à la partie, environ 1 s. L'hôte coupé net, elle reprend chez un ami en 5,6 s avec les scores (0,7 s s'il quitte), et une page dans Chromium la retrouve en 4,7 s. Le modèle d'arène et les jeux passés en ligne ont le bouton dès leur création ; `invite_open` rend le code et la liste des joueurs.
+- **Reste :** les quatre joueurs sur Windows, Linux, Android et navigateur pendant 30 minutes (Android n'a pas été essayé) ; le délai et le débit par un relais sur de vraies connexions ; le choix de l'hébergement du relais.
 
 ### [ ] Phase 216 — Une photo devient un objet du jeu
 - **Vague :** feuille de route 3 (après la phase 192)

@@ -15,6 +15,7 @@ pub mod gfx;
 pub mod guides;
 pub mod headless;
 pub mod icons;
+pub mod invites;
 pub mod journey;
 pub mod mcp_tools;
 pub mod moving;
