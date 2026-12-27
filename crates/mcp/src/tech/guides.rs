@@ -767,8 +767,30 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Un troupeau de cerfs compte 8 à 20 bêtes, une meute 4 à 8 loups, une nuée 500 à 3 000 oiseaux.",
             "« craintifs » pour une chasse à l'approche, « apprivoisés » pour une ferme.",
         ],
-        cost: &[],
-        not_measured: "Cent animaux proches, une nuée de 5 000 et mille animaux au serveur sur un PC de joueur.",
+        cost: &[
+            cost(
+                "Mille animaux au serveur",
+                "0,11 ms par tick",
+                FIXED_CPU,
+                DECISIONS,
+                "| Mille animaux au serveur | 0,11 ms par tick |",
+            ),
+            cost(
+                "Cent cerfs proches, qualité haute",
+                "1,41 ms par image",
+                FIXED_PC,
+                DECISIONS,
+                "0,98 ms de carte graphique et 0,43 ms de processeur, soit 1,41 ms",
+            ),
+            cost(
+                "Une nuée de 5 000 étourneaux, qualité haute",
+                "0,33 ms par image",
+                FIXED_PC,
+                DECISIONS,
+                "0,09 ms de carte graphique et 0,23 ms de processeur, soit 0,33 ms",
+            ),
+        ],
+        not_measured: "Les mêmes animaux sur un PC portable ou un téléphone.",
         lighter: "Moins de groupes à portée des joueurs : seuls ceux à moins de 220 m sont animés.",
         avoid: &[
             "Une bête qui doit se battre, tomber ou être poussée est une créature : creature_create.",
