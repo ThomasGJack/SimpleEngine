@@ -17,10 +17,12 @@ pub use server::ServerCharacters;
 
 use glam::{Quat, Vec3};
 use se_net::{
-    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NetPose, WalkState,
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NetPose, WalkClimb,
+    WalkState,
 };
 use se_physics::{
-    CharacterConfig, CharacterInput, CharacterMotion, CharacterState, CharacterView, turn_toward,
+    CharacterConfig, CharacterInput, CharacterMotion, CharacterState, CharacterView, Climb,
+    ClimbKind, turn_toward,
 };
 use se_wind::WindField;
 use serde::{Deserialize, Serialize};
@@ -81,6 +83,17 @@ fn to_state(walk: &WalkState) -> CharacterState {
         moving: walk.moving,
         effort: walk.effort,
         winded: walk.winded,
+        load: walk.load[0],
+        load_volume: walk.load[1],
+        push: walk.push,
+        climb: walk.climb.map(|c| Climb {
+            kind: KINDS.get(usize::from(c.kind)).copied().unwrap_or_default(),
+            normal: Vec3::new(c.normal[0], 0.0, c.normal[1]),
+            top: c.span[0],
+            low: c.span[1],
+            drift: c.drift,
+            left: c.left,
+        }),
         ground: None,
     }
 }
@@ -98,8 +111,25 @@ fn from_state(state: &CharacterState, ride: Option<(u32, Vec3)>) -> WalkState {
         moving: state.moving,
         effort: state.effort,
         winded: state.winded,
+        load: [state.load, state.load_volume],
+        push: state.push,
+        climb: state.climb.map(|c| WalkClimb {
+            kind: KINDS.iter().position(|k| *k == c.kind).unwrap_or(0) as u8,
+            normal: [c.normal.x, c.normal.z],
+            span: [c.top, c.low],
+            drift: c.drift,
+            left: c.left,
+        }),
     }
 }
+
+/// Rang réseau de ce qu'un corps tient.
+const KINDS: [ClimbKind; 4] = [
+    ClimbKind::Wall,
+    ClimbKind::Ladder,
+    ClimbKind::Pole,
+    ClimbKind::Ledge,
+];
 
 /// Entrée du réseau → intention. Plan réseau (X, −Z) en 3D, (X, Y) en 2D.
 fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
@@ -163,10 +193,15 @@ fn face(
     state: &CharacterState,
     dt: f32,
 ) {
+    let yaw = |way: Vec3| (-way.x).atan2(-way.z);
+    // Accroché, il fait face à la paroi.
+    if let Some(climb) = state.climb {
+        pose.transform.rotation = yaw(-climb.normal);
+        return;
+    }
     if wanted.wish == Vec3::ZERO {
         return;
     }
-    let yaw = |way: Vec3| (-way.x).atan2(-way.z);
     if config.is_some_and(|c| c.motion == CharacterMotion::Realistic) {
         let from = Quat::from_rotation_y(pose.transform.rotation) * Vec3::NEG_Z;
         let speed = state.moving.length();

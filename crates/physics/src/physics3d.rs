@@ -856,6 +856,8 @@ pub struct Physics3d {
     tick_dt: f32,
     /// Objets attachés les uns aux autres.
     pub(crate) families: Families,
+    /// Objets marqués [`crate::Climbable`] : grimpables partout, ou nulle part.
+    pub(crate) climbables: HashMap<Entity, bool>,
     /// Vrais matériaux des objets (phase 116).
     pairs: Pairs,
     /// Articulations (phase 116).
@@ -947,6 +949,7 @@ impl Default for Physics3d {
             glides: Vec::new(),
             tick_dt: Default::default(),
             families: Default::default(),
+            climbables: HashMap::new(),
             pairs: Default::default(),
             joints: Default::default(),
             lines: Default::default(),
@@ -1380,6 +1383,12 @@ impl Physics3d {
         self.kinematic_moves.clear();
         self.tick_dt = dt;
         self.drop_orphan_statics(world);
+        self.climbables.clear();
+        if world.component_id::<crate::Climbable>().is_some() {
+            let mut query = world.query::<(Entity, &crate::Climbable)>();
+            self.climbables
+                .extend(query.iter(world).map(|(e, c)| (e, c.everywhere)));
+        }
         let mut since = if config.incremental_sync {
             self.since
         } else {
