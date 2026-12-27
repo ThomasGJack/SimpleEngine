@@ -150,6 +150,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Qualité élevée : plus de traînée légère au bord de l'image.** Quand la caméra bougeait, l'ombre douce, les rebonds et les reflets du bord s'étiraient vers l'intérieur ; le sol tout juste entré était 1 % trop sombre.
 - **L'éditeur ne plante plus en se fermant** après avoir montré le panneau de l'écran de chargement. L'aperçu gardait la carte graphique ouverte pendant que le programme se terminait.
 - Une corde courte entièrement couchée contre l'objet qu'elle tient pouvait arrêter la partie.
 - **Édition à plusieurs : deux objets pouvaient recevoir le même numéro** après un enregistrement, quand un autre éditeur avait déjà créé des objets.

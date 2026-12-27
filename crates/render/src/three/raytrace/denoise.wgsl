@@ -166,6 +166,8 @@ fn with_bounce() -> bool {
 struct Past {
     // Part des quatre voisins encore valables (0 : rien à garder).
     weight: f32,
+    // Part de l'endroit qui était dans l'image d'avant.
+    inside: f32,
     count: f32,
     z: f32,
     refl: vec4<f32>,
@@ -179,6 +181,7 @@ struct Past {
 fn recall(uv: vec2<f32>, n: vec3<f32>, z: f32) -> Past {
     var out: Past;
     out.z = z;
+    out.inside = 1.0;
     let size = vec2<i32>(params.size.xy);
     // Le texel q a été tracé au pixel q × facteur du G-buffer.
     let at = (uv * vec2<f32>(params.full.xy) - 0.5) / f32(params.size.z);
@@ -187,14 +190,15 @@ fn recall(uv: vec2<f32>, n: vec3<f32>, z: f32) -> Past {
     for (var k = 0; k < 4; k++) {
         let o = vec2<i32>(k & 1, k >> 1u);
         let q = base + o;
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
         if any(q < vec2<i32>(0)) || any(q >= size) {
+            out.inside -= w;
             continue;
         }
         let m = textureLoad(meta_hist, q, 0);
         if m.y <= 0.0 || abs(m.x - z) > 0.03 * z + 0.02 || dot(unfold(m.zw), n) < 0.85 {
             continue;
         }
-        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
         out.weight += w;
         out.count += w * m.y;
         let refl = textureLoad(refl_hist, q, 0);
@@ -398,7 +402,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         // Même surface qu'à l'image précédente (profondeur et normale cohérentes) : on accumule.
         let past = recall(past_uv, n, (params.prev_view_proj * vec4<f32>(world, 1.0)).w - moved.z);
         if past.weight > 0.0 {
-            count = past.count + 1.0;
+            // Ce qui entre dans l'image n'a pas de passé : le bord de l'image d'avant, recopié à
+            // chaque pas, s'étirait vers l'intérieur.
+            count = past.count * past.inside + 1.0;
             out_ao.r = mix(past.ao.r, ao.r, 1.0 / min(count, params.tune.z));
             if bounce.a > 0.0 && past.bounce.a > 0.0 {
                 bounce = mix(past.bounce, bounce, 1.0 / min(count, params.tune.z));
@@ -425,7 +431,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
             if seen.refl_weight > 0.01 && refl.a > 0.0 {
-                out_refl = mix(seen.refl, refl, 1.0 / min(count, most));
+                out_refl = mix(seen.refl, refl, 1.0 / min(past.count * seen.inside + 1.0, most));
             }
         }
     }

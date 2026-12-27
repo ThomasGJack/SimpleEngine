@@ -3511,3 +3511,9 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Conservation | 90 jours. Copie du serveur chaque jour, gardée 7 jours. Une demande efface aussitôt le serveur, ses copies et la part de la personne dans les totaux ; 14 jours au plus pour les sauvegardes de l'hébergeur | Le délai annoncé doit tenir même avec une sauvegarde faite hors de notre programme : à l'installation, elle ne doit pas garder plus de 14 jours |
 | Limites | 128 Ko par envoi, 30 par minute et par adresse, 60 par jour et par personne, 50 000 par jour en tout. Les adresses restent en mémoire | Un envoi en boucle ne remplit pas le disque |
 | GitHub | L'équipe ouvre une adresse déjà remplie et valide avec son compte. Le serveur n'a pas de clé GitHub | Aucune clé à protéger, et rien ne devient public sans qu'une personne l'ait relu |
+
+## Bord de l'image en mouvement, qualité élevée — 2026-12-27
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un point qui entre dans l'image | Il garde d'autant moins d'images passées que sa place d'avant était dehors, aucune au-delà d'un pixel tracé (`Past.inside`, `denoise.wgsl`) | Même règle qu'en ultra. Le bord recopié à chaque pas s'étirait vers l'intérieur : 134,4 au lieu de 135,7 sur 255 au pied d'un muret, 135,6 après la correction |
