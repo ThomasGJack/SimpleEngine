@@ -3455,6 +3455,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Hauteur des vagues | Aucun réglage : elle vient du vent de la scène, de sa durée et de l'eau libre devant lui (JONSWAP puis Pierson-Moskowitz, Shore Protection Manual, 1984) | Un débutant ne peut pas faire une mer fausse. `Water.wave_height` reste pour les étendues sans `Sea` : aucune scène existante ne change |
+| Période donnée par `sea_check` | Période d'énergie entre 0,03 et 0,5 Hz, comme une bouée de mesure | Compter les crêtes juge surtout les vaguelettes : les coques lisent les 96 vagues les plus fortes, et l'image seule porte les petites |
 | Houles lointaines | Facultatives, données comme dans un bulletin (hauteur, période, direction) | La tempête qui les a levées est hors de la carte |
 | Surface | Somme de 96 vagues tirées d'une réserve fixe de 768, fonction pure de l'heure et du vent | Le serveur, l'image et chaque joueur la refont sans rien s'envoyer. Aucune transformée de Fourier : une grille se répète, et un bateau devrait la calculer en entier pour lire un point |
 | Réseau | Le serveur envoie deux états de la mer distants de 10 s ; chacun glisse de l'un à l'autre | Quelques octets toutes les dix secondes, et rien quand le vent ne change pas |

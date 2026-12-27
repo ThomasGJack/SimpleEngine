@@ -321,7 +321,7 @@ Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des 
 
 Composants `Sea`, `SeaTrain`, `SeaState`, `SeaMoment` : `crates/ecs/src/sea.rs`. Dans le jeu : `crates/liquid/src/sea.rs` (`sea_now`, `sea_key`, `prepare_seas`), `crates/liquid/src/sea_authoring.rs` (`SeaRequest`, `sea_command`, `describe_sea`). Image : `crates/render/src/three/nature/sea.rs` (`SeaView`), `sea_sheets.wgsl` (nappes de vagues), `sea.wgsl` (dessin), `sea_data.wgsl` (lois communes).
 
-Tests : `crates/sea/tests/lois.rs` (lois et bouée réelle), `crates/liquid/tests/mer.rs` (dans une scène), `crates/mcp/tests/liquid_tools.rs`, sonde `crates/fidelity/src/probes/sea.rs`.
+Tests : `crates/sea/tests/lois.rs` (lois et bouée réelle), `crates/liquid/tests/mer.rs` (dans une scène), `crates/mcp/tests/liquid_tools.rs`, sonde `crates/fidelity/src/probes/sea.rs`. Coût à l'image : `cargo run --release -p client --example banc_mer`.
 
 ### grains (`se_grains`) : sable, neige et boue (phase 176)
 
