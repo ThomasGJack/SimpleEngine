@@ -3511,6 +3511,26 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 
 **Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Les trois enregistrements n'ont ni régime, ni distance, ni micro connus, et la cylindrée du camion est supposée : un moteur connu, enregistré à 1 m, jugerait mieux.
 
+## Machines : engrenages, grues, treuils et hydraulique (phase 209) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un train d'engrenages | Une seule rotation, tenue en double précision ; chaque pièce en est un multiple exact | Rien ne dérive : une horloge de vingt roues finit son heure à moins d'un millième de battement |
+| Dents | Dessinées, jamais heurtées par la physique | Le contact de vraies dents coûte cher et finit par sauter |
+| Pertes d'un moufle | Règle additive du guide de levage : poids × (1 + réas × perte) / brins | C'est l'abaque des grutiers (2,7 t pour dix tonnes) ; le produit exact des poulies donnerait 2,55 t |
+| Pertes des dents | Anderson et Loewenthal, NASA, 1981 ; elles changent de sens quand la charge entraîne la machine | Une vis sans fin tient sa charge moteur coupé, sans réglage |
+| Trop d'effort | La courroie patine ; les dents sautent, passent 30 % de leur limite, puis cassent au dixième saut | On voit et on entend le problème avant la casse |
+| Hydraulique | Débit de la pompe, soupape, fuite, huile qui chauffe et se fluidifie ; joints à 98,5 %, pompe à 92 % | Valeurs courantes des fiches de fabricants |
+| Descente d'un vérin chargé | Au débit de la pompe, comme avec une valve d'équilibrage | Une charge ne tombe pas quand on ouvre le distributeur |
+| Machines toutes faites | Une courroie avant l'outil ou le treuil | Si l'outil se bloque, elle patine et protège les dents |
+| Matière d'office | Chêne pour les roues de plus de 60 cm et les moulins, acier pour le reste | Ce qu'on voit dans un vrai moulin |
+| Modèles | Tirés des mesures de chaque pièce, sans fichier | Changer le nombre de dents change la roue tout de suite |
+| Réseau | Le serveur n'envoie que l'angle et la vitesse de chaque rotation, quand ils changent | Deux joueurs voient la même roue au même angle ; une machine lancée n'envoie presque rien |
+| Pièce lâchée à la souris | Elle se cale contre la denture la plus proche, à moins de 40 % de son rayon | Un débutant n'a pas de distance à calculer |
+| Navigateur | Les pièces de machine n'y sont pas encore dessinées, comme les cordes | Le client de la page ne tient pas de monde complet ; à faire avec les cordes |
+| `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
+| Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
+
 ## Pneus mesurés (phase 207) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |

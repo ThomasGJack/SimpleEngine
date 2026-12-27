@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 2 | 0 | 13 |
+| D. Nature, gestes et machines | 3 | 0 | 12 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 1 | 3 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1531,7 +1531,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** l'avion léger du catalogue décolle, vire et se pose au clavier avec l'aide de base ; le bateau tient la mer sans réglage de lest ;
   - par MCP, « compare cet avion à la référence » rend le tableau et la trajectoire superposée.
 
-### [ ] Phase 209 — Machines : engrenages, grues, treuils et hydraulique
+### [x] Phase 209 — Machines : engrenages, grues, treuils et hydraulique
 - **Vague :** feuille de route 3 (après les phases 183 et 205)
 - **Pourquoi :** charnières, glissières, ressorts, cordes et treuils existent (phase 116), ainsi que les vérins à gaz (156) et les pelles (167). Il n'y a ni engrenage, ni courroie, ni poulie, ni circuit d'huile : on ne peut pas construire une machine qui transmet un effort.
 - **Référence :** lois exactes : rapport de dents, conservation de l'énergie, force d'un vérin = pression × surface ; pertes des poulies, de 3 à 5 % par réa, et exemple chiffré du [guide de levage de Nouvelle-Galles du Sud](https://www.nsw.gov.au/employment/dogging-and-rigging/guide/part-1-general-rigging-principles/lifting-equipment/winches-sheaves-and-purchases-flexible-steel-wire-rope/mechanical-advantage). Rendement des engrenages : mesures à relever.
@@ -1559,6 +1559,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent machines de vingt pièces prennent moins de 1 ms par tick sur le PC fixe, et rien à l'arrêt ;
   - **débutant :** « un moulin à eau qui fait tourner une scie » fonctionne du premier coup, et ses pièces se remplacent à la souris ;
   - par MCP, la même phrase puis « pourquoi elle ralentit ? » rend la machine, les efforts et la cause ; deux joueurs voient la même position des roues.
+- **Fait (27 décembre 2026) :** tous les essais sont dans leur tolérance. Cent machines de vingt pièces : 0,045 ms par tick sur une Ryzen 7 9800X3D, 0,002 ms à l'arrêt. Les pièces ne sont pas encore dessinées dans le navigateur. Choix, sources et limites : `docs/decisions.md`, « Machines ».
 
 ### [x] Phase 219 — Blocs moteur complets, avec leur vrai son
 - **Vague :** feuille de route 3 (à venir ; après les phases 183 et 195)

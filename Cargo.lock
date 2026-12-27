@@ -1069,6 +1069,7 @@ dependencies = [
  "se_living_city",
  "se_loading",
  "se_look",
+ "se_machine",
  "se_matter",
  "se_mcp",
  "se_mods",
@@ -1827,6 +1828,7 @@ dependencies = [
  "se_liquid",
  "se_living_city",
  "se_loading",
+ "se_machine",
  "se_matter",
  "se_mcp",
  "se_mods",
@@ -6221,6 +6223,7 @@ dependencies = [
  "se_grains",
  "se_liquid",
  "se_living",
+ "se_machine",
  "se_matter",
  "se_physics",
  "se_rope",
@@ -6483,6 +6486,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_machine"
+version = "0.2.3"
+dependencies = [
+ "anyhow",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "se_rope",
+ "se_wind",
+ "serde",
+ "serde_json",
+ "web-time",
+]
+
+[[package]]
 name = "se_matter"
 version = "0.2.3"
 dependencies = [
@@ -6537,6 +6559,7 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_loading",
+ "se_machine",
  "se_matter",
  "se_mods",
  "se_nav",
@@ -7471,6 +7494,7 @@ dependencies = [
  "se_liquid",
  "se_living_city",
  "se_lobby",
+ "se_machine",
  "se_mcp",
  "se_mods",
  "se_nav",

@@ -986,6 +986,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["electric_cable"]),
     },
     EditorAction {
+        label: "Caler les pièces",
+        place: "Inspecteur (Machine)",
+        mcp: tools(&["machine_snap"]),
+    },
+    EditorAction {
+        label: "Réparer la pièce",
+        place: "Inspecteur (Machine)",
+        mcp: tools(&["machine_set"]),
+    },
+    EditorAction {
         label: "Remettre à 20 °C",
         place: "Inspecteur (Chaleur et feu)",
         mcp: tools(&["heat_object"]),
