@@ -45,7 +45,7 @@ impl SkyTable {
             bake: pipeline(
                 device,
                 "se_render.sky_table",
-                &layout,
+                &[&layout],
                 sky_source(),
                 "cs_sky",
             ),

@@ -64,6 +64,12 @@ struct Lights {
     probe: vec4<f32>,
     // Phase 149 : table d'énergie des matériaux (`brdf.wgsl`), 4 valeurs par vec4.
     brdf_table: array<vec4<u32>, 264>,
+    // Phase 212 : étendue d'eau la plus proche ; milieu de sa surface (w : 0 si elle manque, sinon 1 plus
+    // le rouge que le bassin garde à chaque rebond), puis largeur, profondeur, longueur (w : son vert).
+    pool_center: vec4<f32>,
+    pool_size: vec4<f32>,
+    // Part de la lumière absorbée par mètre d'eau ; w : bleu du bassin.
+    pool_sigma: vec4<f32>,
 };
 
 struct Material {
@@ -1312,6 +1318,40 @@ fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, glow: vec3<f32
     return scene_out(light, base.a, n, roughness);
 }
 
+// Phase 212 : lumière indirecte `light` d'une surface, comme l'eau la laisse arriver.
+// `open` : ce que le ciel donnerait seul au même endroit ; le reste est renvoyé par le décor.
+//
+// Le ciel tient sous l'eau dans un cône de 48,6° (Snell) : un fond plat en reçoit autant, à 7 % de
+// reflet près, une paroi 2,5 fois moins, un plafond rien. La lumière renvoyée par le fond et les parois
+// reste dans l'eau : le dessous de la surface et les parois en rendent six dixièmes (reflet total, moyenne sur les
+// directions), et l'eau l'absorbe en route. L'absorption jusqu'à la surface est comptée avec le liquide.
+fn under_water(p: vec3<f32>, up: f32, light: vec3<f32>, open: vec3<f32>) -> vec3<f32> {
+    let away = abs(p - lights.pool_center.xyz);
+    let size = lights.pool_size.xyz;
+    if lights.pool_center.w < 0.5 || p.y > lights.pool_center.y || away.y > size.y + 0.5
+        || away.x > size.x * 0.5 + 0.01 || away.z > size.z * 0.5 + 0.01 {
+        return light;
+    }
+    let seen = select(max(0.4 + 0.6 * up, 0.0), 2.0 * up / (1.0 + up), up > 0.66);
+    // Dans l'air, les parois cacheraient au fond une part du ciel (un disque de même aire que l'eau, vu
+    // de cette profondeur) ; sous l'eau, le cône passe presque toujours entre elles.
+    let opening = size.x * size.z / PI;
+    let clear = opening / (opening + away.y * away.y);
+    let own = min(light, open * clear);
+    // Dans ce cône, la lumière du ciel fait en moyenne un chemin d'un cinquième plus long que la verticale.
+    let from_sky = own * exp(-0.205 * away.y * lights.pool_sigma.rgb);
+    // Du soleil au fond, puis du fond jusqu'ici.
+    let path = size.y + min(0.55 * min(size.x, size.z), 2.0 * size.y);
+    let bounced = (light - own) * exp(-lights.pool_sigma.rgb * max(path - away.y, 0.0));
+    if scene.camera_pos.y > lights.pool_center.y {
+        // Vu du bord, le liquide compte lui-même la surface (`soaking`).
+        return from_sky / clear * seen + bounced;
+    }
+    let around = vec3<f32>(lights.pool_center.w - 1.0, lights.pool_size.w, lights.pool_sigma.w);
+    let kept = 1.0 / (vec3<f32>(1.0) - around);
+    return 0.934 * (from_sky / clear * seen + bounced * kept);
+}
+
 // Part de lumière réfléchie sous laquelle une matière vivante ne cherche pas son reflet par un rayon
 // (`living_pbr.wgsl`) ; 0 : elle le cherche toujours.
 var<private> mirror_least: f32;
@@ -1320,6 +1360,8 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
     var ambient_diffuse = scene.ambient.rgb * sky * base * (1.0 - metallic);
+    // Sans éclairage global, trois dixièmes de l'ambiante comptent comme renvoyés par le décor.
+    var open = 0.7 * ambient_diffuse;
     let lueur_on = (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5;
     // Éclair : l'ambiante le contient déjà. Lueur et les sondes s'étalent sur plusieurs images :
     // il s'ajoute à part, selon la part de ciel que voit la surface.
@@ -1336,6 +1378,7 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
             let sky_light = dot(lueur.sky.rgb, luma) * lueur.sky.w * PI;
             flash *= clamp(dot(li.rgb, luma) / max(sky_light, 1e-4), 0.0, 1.0);
             ambient_diffuse = (li.rgb * lueur.settings.w / PI + flash) * m.diffuse_albedo;
+            open = (lueur.sky.rgb * lueur.sky.w * (0.5 + 0.5 * n.y) + flash) * m.diffuse_albedo;
         }
     }
     let probes_on = !lueur_on && lights.ambient.w > 0.5;
@@ -1344,6 +1387,7 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
         let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
         ambient_diffuse = (e / PI + flash) * m.diffuse_albedo;
     }
+    ambient_diffuse = under_water(world_pos, n.y, ambient_diffuse, open);
     // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
     // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
     let reflected = reflect(-v, n);

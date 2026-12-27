@@ -14,7 +14,7 @@ use crate::three::pipelines::{ComputePipeline, Job, Later};
 pub(crate) struct Features(u32);
 
 /// Noms dans `trace.wgsl`, dans l'ordre des bits.
-const NAMES: [&str; 16] = [
+const NAMES: [&str; 19] = [
     "MOVING",
     "SUN",
     "LAMPS",
@@ -31,6 +31,9 @@ const NAMES: [&str; 16] = [
     "LIVING",
     "METER",
     "WEAR",
+    "CASTERS",
+    "WATER",
+    "CAUSTICS",
 ];
 
 impl Features {
@@ -60,12 +63,20 @@ impl Features {
     pub(crate) const LIVING: Self = Self(1 << 13);
     /// Luxmètre : jamais utile à l'image d'un jeu.
     const METER: Self = Self(1 << 14);
+    /// Phase 212 : surfaces dont la lumière est lancée en photons.
+    pub(crate) const CASTERS: Self = Self(1 << 16);
+    /// Eau dont la lumière est lancée en photons.
+    pub(crate) const WATER: Self = Self(1 << 17);
+    /// Lecture des photons rangés dans le monde, par l'image de référence seulement.
+    pub(crate) const CAUSTICS: Self = Self(1 << 18);
 
     /// Objets usés (phase 206).
     pub(crate) const WEAR: Self = Self(1 << 15);
 
-    /// Programme de référence.
-    pub(crate) const ALL: Self = Self((1 << NAMES.len()) - 1);
+    /// Programme de référence d'une scène sans caustique.
+    pub(crate) const ALL: Self = Self(Self::CAUSTICS.0 - 1);
+    /// Programmes qui lancent ou lisent des photons rangés dans le monde.
+    pub(crate) const PHOTONS: Self = Self(Self::ALL.0 | Self::CAUSTICS.0);
     /// Tout ce qu'un jeu peut montrer.
     pub(crate) const GAME: Self = Self(Self::ALL.0 & !Self::METER.0);
 
@@ -74,6 +85,16 @@ impl Features {
         if present {
             self.0 |= part.0;
         }
+    }
+
+    /// Ajoute ou retire `part`.
+    pub(crate) fn set(&mut self, part: Self, present: bool) {
+        self.0 &= !part.0;
+        self.note(part, present);
+    }
+
+    pub(crate) fn has(self, part: Self) -> bool {
+        self.0 & part.0 != 0
     }
 
     fn covers(self, needed: Self) -> bool {

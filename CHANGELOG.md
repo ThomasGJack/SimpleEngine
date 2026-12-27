@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **La lumière danse au fond de la piscine (phase 212).** L'eau, le verre et le métal poli concentrent la lumière du soleil et des lampes : réseau mouvant au fond et sur les murs, tache claire derrière un verre ou une loupe, courbe dans une bague, arc-en-ciel d'un prisme. Sous l'eau, le ciel tient dans un cercle et le reste de la surface est un miroir ; en eau trouble, des rayons se voient. Rien à cocher. L'image de référence suit les lois de l'optique à 1 % près, et le tableau de fidélité le vérifie. Sans ray tracing, un dessin plus simple suit les vagues.
+- **Plus de rayures sous l'eau** quand le fond est exactement à la profondeur donnée.
 - **Un arbre d'une phrase (phase 178).** « Un vieux sapin enneigé », « un jeune bouleau penché par le vent », en français ou en anglais : l'arbre pousse branche par branche, à la taille mesurée dans la nature pour son espèce et son âge. Neuf espèces : sapin, épicéa, pin, chêne, hêtre, bouleau, érable, pommier, palmier. Même phrase et même graine, même arbre partout.
 - **Des arbres qui vivent sans réglage** : les branches bougent selon leur épaisseur, la neige les fait plier puis tombe quand on les secoue. Un arbre s'entaille là où on le frappe, tombe de ce côté, se débite en bûches, et sa souche repousse. Le serveur décide de tout, y compris pour un arbre posé comme simple modèle.
 - **Panneau « Arbres » dans l'éditeur** : la phrase, les réglages, l'aperçu qui suit, puis poser, enregistrer la recette (`.setree`) ou exporter en `.glb` pour Blender. Outils MCP et fonctions Luau `trees_*` (`trees.grow`, `trees.strike`, `trees.forest`…), et `tree_export`.
