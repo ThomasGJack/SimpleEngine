@@ -27,6 +27,17 @@ Une option s'ajoute après `sudo sh -s --`.
 
 **Le navigateur affiche un avertissement ?** Le serveur demande tout seul un certificat public gratuit. Il faut pour cela le port 443, ouvert sur Internet. Sans lui, la connexion reste chiffrée, et l'éditeur reconnaît le serveur à son empreinte.
 
+### Le port 443 sert déjà à un site
+
+Ajoute `--derriere-un-proxy` à la commande, avec `--port 8443`. Le serveur d'équipe n'écoute plus que sur la machine elle-même, et ton serveur web lui transmet les demandes. Il n'y a aucun port de plus à ouvrir, sauf 27100 à 27109 en UDP pour les serveurs de test.
+
+Avec Caddy, `site/deploy/equipe/install.sh` du dépôt fait tout : il installe, ajoute le site à côté des autres et remet l'ancien réglage si Caddy le refuse. Avec un autre serveur web, pars de `site/deploy/equipe/equipe.caddy`. Il faut deux sites vers `https://127.0.0.1:8443` :
+
+- ton adresse publique, avec son certificat habituel, pour les navigateurs ;
+- `equipe.simpleengine.internal`, avec le certificat du dossier `/var/lib/simpleengine-equipe/tls`, pour les éditeurs.
+
+Le serveur web doit aussi transmettre l'adresse de chaque personne dans `X-Forwarded-For` : le blocage après des mots de passe ratés s'en sert.
+
 ## Ajouter quelqu'un
 
 1. Dans le panneau, page **Comptes**, crée un compte. Le panneau donne un lien d'invitation, valable 48 heures et une seule fois.

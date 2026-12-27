@@ -71,7 +71,7 @@ fn run() -> Result<(), TeamError> {
             println!(
                 "  {}/#invitation={code}&empreinte={}",
                 config.url(),
-                se_team::fingerprint(&root, &config.address)?
+                se_team::fingerprint(&root, &config)?
             );
             Ok(())
         }

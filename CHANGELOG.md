@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Le serveur d'équipe à côté d'un site déjà en ligne** : `equipe.sh --derriere-un-proxy` le place derrière le serveur web de la machine, sans port de plus pour le panneau et les éditeurs. Avec Caddy, `site/deploy/equipe/install.sh` fait tout.
 - **La lumière danse au fond de la piscine (phase 212).** L'eau, le verre et le métal poli concentrent la lumière du soleil et des lampes : réseau mouvant au fond et sur les murs, tache claire derrière un verre ou une loupe, courbe dans une bague, arc-en-ciel d'un prisme. Sous l'eau, le ciel tient dans un cercle et le reste de la surface est un miroir ; en eau trouble, des rayons se voient. Rien à cocher. L'image de référence suit les lois de l'optique à 1 % près, et le tableau de fidélité le vérifie. Sans ray tracing, un dessin plus simple suit les vagues.
 - **Plus de rayures sous l'eau** quand le fond est exactement à la profondeur donnée.
 - **Un arbre d'une phrase (phase 178).** « Un vieux sapin enneigé », « un jeune bouleau penché par le vent », en français ou en anglais : l'arbre pousse branche par branche, à la taille mesurée dans la nature pour son espèce et son âge. Neuf espèces : sapin, épicéa, pin, chêne, hêtre, bouleau, érable, pommier, palmier. Même phrase et même graine, même arbre partout.
