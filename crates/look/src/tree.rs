@@ -75,6 +75,14 @@ pub fn tree_shape(
     Some(recipe.map(Shape::from).map_err(|e| wrong(path, &e)))
 }
 
+/// Où un champ d'arbres hauts de `height` mètres passe à sa version simplifiée, puis à son image
+/// de loin (m). Un arbre qui a poussé porte bien plus de triangles qu'un modèle simple, et son
+/// image de loin est assez fine pour prendre la suite dès cinq fois sa hauteur.
+#[must_use]
+pub fn tree_distances(height: f32) -> (f32, f32) {
+    (height * 1.6, (height * 5.0).max(20.0))
+}
+
 /// Les `count` arbres légers d'une même famille, pour en semer des milliers. `living` : garde les
 /// fleurs et les fruits que la saison de la plantation montre ou cache ; sinon, seulement ceux de
 /// la saison de l'arbre.
@@ -89,7 +97,7 @@ pub fn tree_family(shape: &Shape, count: u32, living: bool) -> Result<Vec<ModelD
         })
         .collect();
     se_core::par_map(&kin, 1, |_, one| {
-        let mut model = tree_model(one, Detail::Mass, &one.model())?;
+        let mut model = tree_model(one, Detail::Stand, &one.model())?;
         if !living {
             let season = one.recipe.season;
             let kept = |m: &MeshData| match m.name.as_str() {
@@ -130,6 +138,7 @@ pub fn tree_model(shape: &Shape, detail: Detail, origin: &str) -> Result<ModelDa
                 ])
                 .collect()
         }
+        Detail::Stand => vec![(Detail::StandFar, growth.height * 0.02)],
         Detail::Mass => vec![(Detail::MassFar, growth.height * 0.02)],
         _ => Vec::new(),
     };
@@ -280,5 +289,39 @@ fn part_mesh(part: Part, material: usize, bends: bool) -> MeshData {
                 DetailVertex::new(v.tangent, 1.0, [r, g, b, 1.0], [0.0; 2])
             })
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Une forêt se dessine par milliers : chaque arbre reste léger, encore plus au loin, et
+    /// garde sa hauteur en changeant de niveau.
+    #[test]
+    fn forest_trees_stay_light_and_keep_their_height() {
+        let triangles =
+            |meshes: &[MeshData]| meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>();
+        let top = |meshes: &[MeshData]| {
+            (meshes.iter().flat_map(|m| &m.vertices)).fold(0.0f32, |t, v| t.max(v.position[1]))
+        };
+        for phrase in ["un vieux sapin", "un chêne", "un pommier", "un palmier"] {
+            let shape = Shape::from(Recipe::from_phrase(phrase, Some(3)).unwrap());
+            for tree in tree_family(&shape, 2, false).unwrap() {
+                let far = &tree.lods.first().unwrap().meshes;
+                let (near_cost, far_cost) = (triangles(&tree.meshes), triangles(far));
+                assert!(near_cost < 24_000, "{phrase} : {near_cost} triangles");
+                assert!(far_cost < 3_000, "{phrase} : {far_cost} triangles au loin");
+                let (high, low) = (top(&tree.meshes), top(far));
+                assert!(
+                    (high - low).abs() < high * 0.08,
+                    "{phrase} : {high} m puis {low} m"
+                );
+            }
+        }
+        let (simple, picture) = tree_distances(20.0);
+        assert!(simple < picture);
     }
 }

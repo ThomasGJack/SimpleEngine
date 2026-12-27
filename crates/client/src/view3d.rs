@@ -523,6 +523,15 @@ pub fn sync_fields(
             settings.impostor_distance = Some(cutoff);
             settings.near_cutoff = cutoff;
         }
+        if se_look::is_tree(&field.model)
+            && let Some(first) = family.first()
+        {
+            let top = (first.meshes.iter().flat_map(|m| &m.vertices))
+                .fold(0.0f32, |top, v| top.max(v.position[1]));
+            let (simple, picture) = se_look::tree_distances(top * field.scale[1]);
+            settings.lod1_distance = settings.lod1_distance.or(Some(simple));
+            settings.impostor_distance = settings.impostor_distance.or(Some(picture));
+        }
         // Autant de champs que d'arbres différents, dans des cellules plus grandes : chacune garde
         // assez d'occurrences pour remplir ses pages.
         settings.cell_size *= (family.len() as f32).sqrt();

@@ -3504,6 +3504,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Branches fines | Sans collision sous 3,5 cm de rayon | Elles s'écrasent sous le tronc ; solides, elles le tenaient debout |
 | Souche pendant la chute | Traversable, puis solide 10 s plus tard | Le tronc et la souche se touchent à la coupe : leurs chocs feraient sauter l'arbre |
 | Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
+| Détail dans une forêt | Près : 4 000 gerbes de feuilles pointues ; à partir de 1,6 fois la hauteur de l'arbre : 500 ; à partir de 5 fois : son image. Les niveaux se dessinent du plus proche au plus loin, tous champs confondus | Avec les distances des modèles simples (81 m au lieu de 52), un million d'arbres tournait à 71 % de la vitesse de la forêt d'avant (RTX 5070 Ti, 1080p) et le feuillage proche ressemblait à du papier découpé |
 | Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
 | Navigateur | Une version simplifiée, sans balancement | La page reste légère |
 

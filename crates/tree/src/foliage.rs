@@ -13,6 +13,9 @@ use crate::species::{Habit, Leaf, TreeKind};
 const CELL: usize = 512;
 /// Rameaux au plus dans la version légère.
 const CLUMPS: usize = 900;
+/// Touffes au plus des arbres les plus proches d'une forêt : plus petites, elles ne ressemblent
+/// plus à du papier découpé.
+const STAND_CLUMPS: usize = 4000;
 
 /// Un rameau à poser.
 #[derive(Debug, Clone, Copy)]
@@ -143,6 +146,8 @@ pub(crate) fn parts(growth: &Growth, detail: Detail, joints: &[u32]) -> (Vec<Par
     let cards = thinned(cards, detail.share(growth.height / growth.kind.sprig));
     let mut leaves = match detail {
         Detail::Near | Detail::Step(_) => near(growth, &cards, detail),
+        Detail::Stand => sprays(growth, &cards, STAND_CLUMPS),
+        Detail::StandFar => sprays(growth, &cards, STAND_CLUMPS / 8),
         Detail::Mass => clumps(growth, &cards, CLUMPS),
         Detail::MassFar => clumps(growth, &cards, CLUMPS / 3),
     };
@@ -151,8 +156,8 @@ pub(crate) fn parts(growth: &Growth, detail: Detail, joints: &[u32]) -> (Vec<Par
     if growth.kind.name == "apple" {
         match detail {
             Detail::Near | Detail::Step(1) => parts.extend(apples(growth, joints)),
-            Detail::Mass | Detail::MassFar => parts.extend(orchard(growth, &cards, detail)),
             Detail::Step(_) => {}
+            _ => parts.extend(orchard(growth, &cards, detail)),
         }
     }
     (parts, cards)
@@ -225,8 +230,18 @@ fn near(growth: &Growth, cards: &[Card], detail: Detail) -> Part {
     part
 }
 
-/// Version légère : chaque touffe est une petite étoile de triangles.
+/// Version légère vue de loin : chaque touffe est une petite étoile pleine.
 fn clumps(growth: &Growth, cards: &[Card], most: usize) -> Part {
+    tufts(growth, cards, most, false)
+}
+
+/// Version légère d'une forêt où l'on marche : chaque touffe est une gerbe de feuilles pointues,
+/// séparées, qui laissent voir le ciel entre elles.
+fn sprays(growth: &Growth, cards: &[Card], most: usize) -> Part {
+    tufts(growth, cards, most, true)
+}
+
+fn tufts(growth: &Growth, cards: &[Card], most: usize, split: bool) -> Part {
     let kind = growth.kind;
     let mut part = Part::new("feuillage", [1.0; 3], 0.8);
     let (_, turned) = calendar(growth);
@@ -273,6 +288,36 @@ fn clumps(growth: &Growth, cards: &[Card], most: usize) -> Part {
         };
         let (long, wide) = if needles { (1.9, 0.62) } else { (1.25, 1.0) };
         let tilt = card.up * (size * 0.22);
+        if split {
+            for k in 0..4 {
+                // En éventail vers l'avant, chacune penchée à sa façon.
+                let a = (k as f32 - 1.5) * 0.8 + 0.35 * dice.around();
+                let way = card.along * (cos(a) * if needles { 1.5 } else { 1.25 })
+                    + side * (sin(a) * 1.15);
+                let r = size * dice.range(0.8, 1.35);
+                let across = unit(way.cross(card.up + side * (0.7 * dice.around())), side);
+                let half = across * (r * if needles { 0.26 } else { 0.36 });
+                let heart = card.base + way * (r * 0.28);
+                let lift = tilt * (dice.around() * 1.6);
+                let start = part.vertices.len() as u32;
+                for at in [
+                    heart - half + lift * 0.4,
+                    heart + half + lift * 0.4,
+                    card.base + way * r + lift,
+                ] {
+                    part.vertices.push(Vertex {
+                        at,
+                        normal: unit(card.up * 0.4 + round * 0.8, Vec3::Y),
+                        tangent: side,
+                        uv: Vec2::ZERO,
+                        tint,
+                        joint: card.joint,
+                    });
+                }
+                part.indices.extend([start, start + 1, start + 2]);
+            }
+            continue;
+        }
         push(card.base);
         for k in 0..5 {
             let a = (k as f32 / 5.0 + 0.1 * dice.around()) * TAU;
@@ -292,10 +337,10 @@ fn clumps(growth: &Growth, cards: &[Card], most: usize) -> Part {
 fn orchard(growth: &Growth, cards: &[Card], detail: Detail) -> [Part; 2] {
     let mut flowers = Part::new("fleurs", [0.72, 0.60, 0.60], 0.7);
     let mut fruits = Part::new("fruits", [0.42, 0.06, 0.02], 0.4);
-    let (count, wide) = if detail == Detail::Mass {
-        (170, 0.10)
-    } else {
+    let (count, wide) = if detail.sparse() {
         (45, 0.19)
+    } else {
+        (170, 0.10)
     };
     let mut dice = Dice::new(growth.recipe.seed, 24);
     for card in cards.iter().step_by(cards.len().div_ceil(count).max(1)) {
@@ -398,8 +443,8 @@ fn palm(growth: &Growth, detail: Detail, joints: &[u32]) -> Vec<Part> {
         let tint = base.map(|c| c * tone * mix(1.15, 0.85, age));
         let mut at = top.at + out * (top.radius * 0.6) + Vec3::Y * (0.25 * (1.0 - age));
         let pieces = match detail {
-            Detail::Mass => 9,
-            Detail::MassFar => 4,
+            Detail::Stand | Detail::Mass => 9,
+            Detail::StandFar | Detail::MassFar => 4,
             _ => [46, 23, 14, 9][coarse],
         };
         // Les folioles ont leur propre hasard : la palme garde sa forme à tous les niveaux.

@@ -29,7 +29,7 @@ fn main() -> Result<()> {
             "--graine" => seed = Some(value()?.parse()?),
             "--angle" => angle = value()?.parse()?,
             "--morceau" => piece = serde_json::from_str(&value()?)?,
-            "--leger" => detail = Detail::Mass,
+            "--leger" => detail = Detail::Stand,
             "--niveau" => level = Some(value()?.parse::<usize>()?),
             "--vise" => aim = Some(value()?.parse::<f32>()?),
             "--haut" => high = true,
@@ -65,8 +65,12 @@ fn main() -> Result<()> {
         start.elapsed().as_secs_f32(),
     );
     let mut renderer = OffscreenRenderer::new(size.0, size.1)?;
+    let start = Instant::now();
     let mut model = tree_model(&shape, detail, phrase)?;
-    println!("modèle prêt en {:.2} s", start.elapsed().as_secs_f32());
+    println!(
+        "modèle prêt en {:.2} s, niveaux de détail et images compris",
+        start.elapsed().as_secs_f32()
+    );
     if let Some(level) = level {
         let mut levels = std::mem::take(&mut model.lods);
         for l in &levels {
@@ -81,6 +85,10 @@ fn main() -> Result<()> {
         }
     }
     let tree = renderer.load_model(&model)?;
+    println!(
+        "arbre dans la carte graphique en {:.2} s depuis la recette",
+        start.elapsed().as_secs_f32()
+    );
     let white = recipe.snow > 0.0;
     let color = if white {
         [0.80, 0.83, 0.88, 1.0]

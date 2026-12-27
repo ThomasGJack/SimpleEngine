@@ -34,6 +34,7 @@ pub use photo::{photo_reading, physical_camera};
 pub use rubble::{RubbleScene, RubbleViews};
 pub use scene::{grass_patch, sky_from_environment, sun, to_render_camera};
 pub use tree::{
-    TREE_VARIANTS, is_tree, tree_family, tree_mesh_model, tree_model, tree_shape, tree_sway,
+    TREE_VARIANTS, is_tree, tree_distances, tree_family, tree_mesh_model, tree_model, tree_shape,
+    tree_sway,
 };
 pub use tree_glb::tree_glb;

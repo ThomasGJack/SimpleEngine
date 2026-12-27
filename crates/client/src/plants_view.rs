@@ -349,13 +349,17 @@ impl Drawn {
                     // Des brins simplifiés deviendraient de grosses lames : l'herbe et les cultures
                     // passent directement à l'image de loin.
                     lod1_distance: Some(if grown {
-                        height * 1.6
+                        se_look::tree_distances(height).0
                     } else if height < 3.0 {
                         (height * 9.0).max(20.0)
                     } else {
                         height * 3.0
                     }),
-                    impostor_distance: Some((height * if grown { 5.0 } else { 9.0 }).max(20.0)),
+                    impostor_distance: Some(if grown {
+                        se_look::tree_distances(height).1
+                    } else {
+                        (height * 9.0).max(20.0)
+                    }),
                     looks,
                     spare_pages: pages,
                     crown_shade,

@@ -20,6 +20,11 @@ pub enum Detail {
     /// Vu de plus loin (1 à [`STEPS`]) : moins de rameaux, plus grands, qui couvrent autant de
     /// ciel. Les matières sont celles de [`Detail::Near`], sans leurs images.
     Step(u8),
+    /// Les arbres les plus proches d'une forêt semée : beaucoup de petites touffes, couleurs par
+    /// sommet.
+    Stand,
+    /// Les suivants, jusqu'à l'image de loin.
+    StandFar,
     /// Semé par milliers : quelques milliers de triangles, couleurs par sommet.
     Mass,
     /// Le même, plus loin : quelques centaines de triangles.
@@ -34,13 +39,21 @@ impl Detail {
     pub(crate) fn step(self) -> u8 {
         match self {
             Self::Step(n) => n.min(STEPS),
-            Self::Near | Self::Mass | Self::MassFar => 0,
+            Self::Near | Self::Stand | Self::StandFar | Self::Mass | Self::MassFar => 0,
         }
     }
 
     /// Arbre semé : couleurs par sommet, sans images.
     pub(crate) fn seeded(self) -> bool {
-        matches!(self, Self::Mass | Self::MassFar)
+        matches!(
+            self,
+            Self::Stand | Self::StandFar | Self::Mass | Self::MassFar
+        )
+    }
+
+    /// Arbre semé vu de loin : peu de branches.
+    pub(crate) fn sparse(self) -> bool {
+        matches!(self, Self::StandFar | Self::MassFar)
     }
 
     /// Un rameau gardé sur combien ; `slender` : hauteur de l'arbre en longueurs de rameau. Sur un
@@ -388,7 +401,7 @@ impl Growth {
             };
             limits[step].min(self.trunk * 0.2)
         } else {
-            let part = if detail == Detail::Mass { 0.09 } else { 0.2 };
+            let part = if detail.sparse() { 0.2 } else { 0.09 };
             (self.trunk * part).max(0.012)
         };
         for chain in chains(&self.nodes) {
@@ -397,8 +410,8 @@ impl Growth {
                 continue;
             }
             let skip = match detail {
-                Detail::Mass => 4,
-                Detail::MassFar => 12,
+                Detail::Stand | Detail::Mass => 4,
+                Detail::StandFar | Detail::MassFar => 12,
                 _ => [1, 2, 3, 4][step],
             };
             let last = chain.len() - 1;
@@ -407,7 +420,8 @@ impl Growth {
                 .enumerate()
                 .filter(|(i, n)| {
                     let node = self.nodes[**n as usize];
-                    let foot = node.trunk && *i < 6 && detail == Detail::Mass;
+                    let foot =
+                        node.trunk && *i < 6 && matches!(detail, Detail::Stand | Detail::Mass);
                     *i == 0
                         || *i == last
                         || self.cut.holds(**n)
@@ -443,7 +457,7 @@ impl Growth {
             (true, r) if r > 0.02 => 7,
             (true, r) if r > 0.007 => 4,
             (true, _) => 3,
-            (false, _) if first.trunk && detail == Detail::Mass => 6,
+            (false, _) if first.trunk && matches!(detail, Detail::Stand | Detail::Mass) => 6,
             (false, _) => 3,
         };
         let sides = (sides >> detail.step()).max(3);

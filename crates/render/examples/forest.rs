@@ -120,7 +120,11 @@ fn grown(o: &Options, settings: FieldSettings) -> Result<Vec<Field>> {
         for (i, tree) in all.into_iter().enumerate() {
             shares[se_tree::pick(i as u64, family.len())].push(tree);
         }
+        // Comme dans un jeu (`se_look::tree_distances`), pour les plus grands du champ.
+        let (simple, picture) = se_look::tree_distances(7.5 * 1.4);
         let settings = FieldSettings {
+            lod1_distance: Some(simple),
+            impostor_distance: settings.impostor_distance.or(Some(picture)),
             cell_size: settings.cell_size * (family.len() as f32).sqrt(),
             ..settings
         };

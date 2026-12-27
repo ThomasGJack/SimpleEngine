@@ -92,7 +92,7 @@ pub(crate) fn parts(
         }
         (true, _) => {}
         (false, _) => {
-            let most = if detail == Detail::Mass { 420 } else { 110 };
+            let most = if detail.sparse() { 110 } else { 420 };
             out.push(flakes(growth, cards, most, &open));
         }
     }

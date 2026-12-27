@@ -2450,7 +2450,7 @@ Test `crates/race/tests/hostile.rs` : tracés et réglages absurdes, construits 
 | `cut` | `crates/tree/src/cut.rs` | `Shape` (`model`, `from_model`, `grow`), `Piece`, `MODEL_PREFIX`, `Bone`, `Growth::{bones, piece, trunk_at, mass}` | Entaille, souche, partie qui tombe, bûche ; modèle `@pousse:` |
 | `math` | `crates/tree/src/math.rs` | `pick` | Calculs identiques sur toutes les machines (`libm`) |
 
-Dessin : `tree_model`, `tree_shape` (`crates/look/src/tree.rs`), `tree_glb` (`crates/look/src/tree_glb.rs`), `ModelData::lods`. Mouvement au vent et morceaux préparés : `crates/client/src/tree_view.rs`. Forêts des saisons : `crates/client/src/plants_view.rs`. Semis : `forest_species`, `tree_kind` (`crates/proc/src/forest.rs`). Panneau : `crates/editor/src/panels/trees.rs`. Tests : `crates/tree/tests/`, `crates/gameplay/tests/arbres.rs`, `crates/server/tests/arbre_a_deux.rs`, `crates/editor/tests/arbres.rs`. Mesure : `cargo run --release -p se_render --example forest -- --arbres 8`.
+Dessin : `tree_model`, `tree_shape`, `tree_family`, `tree_distances` (`crates/look/src/tree.rs`), `tree_glb` (`crates/look/src/tree_glb.rs`), `ModelData::lods`. Mouvement au vent et morceaux préparés : `crates/client/src/tree_view.rs`. Forêts des saisons : `crates/client/src/plants_view.rs`. Semis : `forest_species`, `tree_kind` (`crates/proc/src/forest.rs`). Panneau : `crates/editor/src/panels/trees.rs`. Tests : `crates/tree/tests/`, `crates/gameplay/tests/arbres.rs`, `crates/server/tests/arbre_a_deux.rs`, `crates/editor/tests/arbres.rs`. Mesure : `cargo run --release -p se_render --example forest -- --arbres 8`.
 
 ### patine (`se_patine`) — phase 172 (Patine)
 
