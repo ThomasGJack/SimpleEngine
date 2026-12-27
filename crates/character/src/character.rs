@@ -37,6 +37,19 @@ pub const MOUTH_MORPHS: [&str; 5] = [
     "levres_dents",
 ];
 
+/// Blend shapes des traits d'une tête : sexe, âge, origines, forme des yeux.
+pub const TRAIT_MORPHS: [&str; 9] = [
+    "feminin",
+    "masculin",
+    "age",
+    "africain",
+    "asiatique",
+    "europeen",
+    "paupieres",
+    "yeux_grands",
+    "yeux_amande",
+];
+
 /// Bornes des proportions.
 pub const PROPORTION_RANGE: (f32, f32) = (0.8, 1.25);
 
@@ -127,12 +140,29 @@ pub fn parse_hex(text: &str) -> Result<[f32; 3], String> {
     Ok([byte(0), byte(2), byte(4)])
 }
 
-fn srgb_to_linear(c: f32) -> f32 {
+/// Composante sRGB (0 à 1) → linéaire.
+#[must_use]
+pub fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.040_45 {
         c / 12.92
     } else {
         ((c + 0.055) / 1.055).powf(2.4)
     }
+}
+
+/// Couleur linéaire → « #rrggbb ».
+#[must_use]
+pub fn to_hex(linear: [f32; 3]) -> String {
+    let [r, g, b] = linear.map(|c| {
+        let c = c.clamp(0.0, 1.0);
+        let s = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        (s * 255.0).round() as u8
+    });
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 /// Clé de couleur d'un emplacement.
@@ -237,6 +267,30 @@ const NAMES: [&str; 24] = [
     "Nils",
 ];
 
+/// Part de traits féminins (0 à 1) → blend shapes de la tête, neutre à 0,5.
+pub(crate) fn gender(feminine: f32) -> BTreeMap<String, f32> {
+    let side = (feminine.clamp(0.0, 1.0) - 0.5) * 2.0;
+    BTreeMap::from([
+        ("feminin".to_owned(), side.max(0.0)),
+        ("masculin".to_owned(), (-side).max(0.0)),
+    ])
+}
+
+/// Origines du visage tirées au hasard, plus souvent accordées à la peau `tint` (« #rrggbb »).
+pub(crate) fn origins(tint: &str, rng: &mut Rng) -> BTreeMap<String, f32> {
+    let color = parse_hex(tint).unwrap_or([0.75, 0.6, 0.5]);
+    let (melanin, _) = se_living::skin::composition(color.map(srgb_to_linear));
+    let dark = ((melanin - 0.10) / 0.18).clamp(0.0, 1.0);
+    let african = dark * rng.range(0.6, 1.0);
+    let split = rng.unit();
+    let rest = 1.0 - african;
+    BTreeMap::from([
+        ("africain".to_owned(), african),
+        ("asiatique".to_owned(), rest * split * split),
+        ("europeen".to_owned(), rest * (1.0 - split * split)),
+    ])
+}
+
 fn random_color(rng: &mut Rng) -> String {
     // Teinte au hasard, saturation et luminosité modérées (vêtements).
     let h = rng.unit() * 6.0;
@@ -322,12 +376,22 @@ impl Character {
             },
         };
         for name in character.available_morphs(catalog) {
-            if !MOUTH_MORPHS.contains(&name.as_str()) {
+            if !MOUTH_MORPHS.contains(&name.as_str()) && !TRAIT_MORPHS.contains(&name.as_str()) {
                 let max = if name == "sourire" { 0.6 } else { 1.0 };
                 character
                     .morphs
                     .insert(name, (rng.range(0.0, max) * 100.0).round() / 100.0);
             }
+        }
+        // Des traits qui vont ensemble : un sexe, un âge, des origines.
+        let tint = character.colors.get("peau").cloned().unwrap_or_default();
+        let feminine = rng.unit();
+        let mut traits = origins(&tint, &mut rng);
+        traits.extend(gender(feminine));
+        traits.insert("age".to_owned(), rng.range(0.0, 0.5));
+        let known = character.available_morphs(catalog);
+        for (name, w) in traits.into_iter().filter(|(n, _)| known.contains(n)) {
+            character.morphs.insert(name, (w * 100.0).round() / 100.0);
         }
         character
     }
@@ -460,11 +524,15 @@ impl Character {
                 .get(color_key(slot))
                 .and_then(|c| parse_hex(c).ok())
                 .unwrap_or([1.0; 3]);
+            let eyes = self.parts.get("yeux");
             let morphs = part
                 .morphs
                 .iter()
                 .map(|m| {
-                    let extra = if slot == "corps" {
+                    // Les paupières prennent la forme de la pièce « yeux ».
+                    let extra = if slot == "tete" && eyes == Some(m) {
+                        1.0
+                    } else if slot == "corps" {
                         0.0
                     } else {
                         fit.get(m).copied().unwrap_or(0.0)
@@ -475,16 +543,16 @@ impl Character {
                     )
                 })
                 .collect();
+            let mut color = rgb.map(srgb_to_linear);
+            if color_key(slot) == "peau" {
+                color = se_living::skin::plausible(color);
+            }
+            let [red, green, blue] = color;
             out.push(PartDraw {
                 slot: slot.to_owned(),
                 part: part.id.clone(),
                 model: part.model_path(),
-                tint: [
-                    srgb_to_linear(rgb[0]),
-                    srgb_to_linear(rgb[1]),
-                    srgb_to_linear(rgb[2]),
-                    1.0,
-                ],
+                tint: [red, green, blue, 1.0],
                 morphs,
                 soft: part.soft,
             });

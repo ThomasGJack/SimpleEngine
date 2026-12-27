@@ -87,6 +87,10 @@ client = { path = "../client" }
 se_web = { path = "../web" }
 renet2_netcode.workspace = true
 editor = { path = "../editor" }
+ureq.workspace = true
+# Phase 224 : serveurs de test lancés par le serveur d'équipe (test essais_equipe).
+se_team = { workspace = true, features = ["server"] }
+egui.workspace = true
 se_compat.workspace = true
 se_render.workspace = true
 # Phase 100 : entraînement du dictionnaire zstd (exemple train_net_dictionary).

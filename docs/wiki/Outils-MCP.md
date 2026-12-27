@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 827 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 834 outils, en 76 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -235,6 +235,11 @@ Elle est produite à partir du moteur de la branche `main` : 827 outils, en 76 g
 | `team_restore` | scenes | Remet le projet partagé, ou seulement les fichiers `paths`, comme à la version `version`, pour toute l'équipe |
 | `team_status` | read | Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun |
 | `team_sync` | scenes | Échange tout de suite les changements enregistrés du projet ouvert avec l'équipe (sinon : toutes les 15 s) |
+| `team_test_join` | run | Ouvre le jeu sur ce PC et entre sur le serveur de test `id`, dans la version exacte qui y tourne |
+| `team_test_restart` | run | Redémarre le serveur de test `id`, avec la même version du jeu et le même monde ; les joueurs reviennent seuls |
+| `team_test_servers` | read | Serveurs de test du projet partagé, qui tournent sur le serveur d'équipe : numéro, version du jeu, état (`starting`, `open`, `stopping`, `over`), `why` (pourquoi il s'est arrêté), joueurs, mémoire, adresse et mot de passe, limites du projet |
+| `team_test_start` | run | Déploie un serveur de test : le jeu du projet partagé tourne sur le serveur d'équipe, sur une copie, et les collègues peuvent y jouer ensemble |
+| `team_test_stop` | run | Arrête le serveur de test `id` : les joueurs sont déconnectés et le monde de cette partie est effacé |
 | `team_version_name` | scenes | Donne le nom `name` à la version `version` du projet partagé, pour la retrouver (ex. « Démo du lundi ») |
 | `team_work` | read | « Qui fait quoi » dans le projet partagé : `people` (personnes et IA, scène ouverte, note), `holds` (réservations : quoi, par qui, note, jusqu'à quand sans activité, demandes de place, réponse) et `this_editor` (scène modifiée en direct, derniers changements refusés) |
 
@@ -934,6 +939,7 @@ Elle est produite à partir du moteur de la branche `main` : 827 outils, en 76 g
 |---|---|---|
 | `character_create` | scenes | Crée un personnage (entité avec Character + Transform3d) |
 | `character_list_parts` | read | Liste les pièces de personnage par emplacement (corps, tete, yeux obligatoires ; cheveux, haut, bas, chaussures, chapeau, cape), leurs blend shapes, les clés de couleur et les bornes des proportions |
+| `character_portrait` | read | Portrait d'un personnage (`id` d'une entité ou `path` d'un .secharacter), dessiné par le jeu et par l'image de référence qui suit la lumière sans raccourci |
 | `character_preview` | read | Image PNG d'un personnage seul, de face (`id` d'une entité ou `path` d'un .secharacter), pour vérifier le résultat |
 | `character_randomize` | scenes | Tire au hasard un personnage existant avec `seed` |
 | `character_save` | scenes | Sauvegarde un personnage dans un fichier .secharacter (JSON versionné, relatif aux assets, ex. "characters/pnj/alix.secharacter") |
@@ -1033,6 +1039,7 @@ Elle est produite à partir du moteur de la branche `main` : 827 outils, en 76 g
 | `open_example` | scenes | Copie un exemple du moteur dans `folder` (défaut Documents/SimpleEngine) et ouvre la copie |
 | `open_project` | scenes | Ouvre un projet existant à la place du projet actuel |
 | `read_console` | read | Dernières lignes de la console de l'éditeur (moteur, scripts, build, serveur et joueurs de play_multiplayer) |
+| `reports_status` | read | Rapports envoyés à l'équipe du moteur : état des deux choix de la personne, `crashes` (plantages et journaux) et `usage` (statistiques d'usage), tous deux refusés par défaut, durée de conservation, et `preview` : le contenu exact qui partirait |
 | `run_built_game` | run | Lance sur cet ordinateur le jeu produit par le dernier build_game réussi de la session |
 | `search_help` | read | Cherche dans l'aide de l'éditeur, avec des mots simples (« éclairer », « jouer à plusieurs ») |
 | `set_start_scene` | scenes | Choisit la scène sur laquelle le jeu démarre (ligne start_scene du .seproj) |

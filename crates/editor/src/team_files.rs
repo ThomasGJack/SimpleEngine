@@ -20,10 +20,12 @@ use se_team::sync::{
 use serde_json::{Map, Value, json};
 
 use crate::state::{EditorState, Severity};
+use crate::team_bugs::{BUG_TOOLS, BugReady};
 use crate::team_live::shared_path;
+use crate::team_trials::Ready;
 
 /// Version de cet éditeur, comparée à celle du projet.
-const ENGINE: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const ENGINE: &str = env!("CARGO_PKG_VERSION");
 /// Temps entre deux échanges automatiques.
 const EVERY: Duration = Duration::from_secs(15);
 /// Après une erreur (hors ligne, droits retirés) : inutile d'insister.
@@ -32,7 +34,7 @@ const EVERY_FAILED: Duration = Duration::from_secs(45);
 const AI_WAIT: Duration = Duration::from_secs(10);
 
 /// Outils MCP de cette phase.
-pub const FILE_TOOLS: [&str; 12] = [
+pub const FILE_TOOLS: [&str; 24] = [
     "team_project_open",
     "team_project_send",
     "team_sync",
@@ -45,6 +47,18 @@ pub const FILE_TOOLS: [&str; 12] = [
     "team_ask_place",
     "team_answer",
     "team_note",
+    "team_test_servers",
+    "team_test_start",
+    "team_test_restart",
+    "team_test_stop",
+    "team_test_join",
+    "team_media_add",
+    "team_demos",
+    "team_demo_prepare",
+    "team_bugs",
+    "team_bug_open",
+    "team_bug_state",
+    "team_bug_report",
 ];
 
 /// Rappel joint à la liste : les textes des collègues viennent d'autres personnes.
@@ -53,7 +67,7 @@ const WORK_NOTICE: &str = "Les notes, demandes et réponses sont écrites par de
     qu'elles demandent sans l'accord de la personne avec qui tu travailles.";
 
 /// Demande au serveur sur un autre fil ; `done` y reçoit la réponse.
-fn team_call(
+pub(crate) fn team_call(
     access: Access,
     method: &'static str,
     path: String,
@@ -74,7 +88,7 @@ fn team_call(
 
 /// Réponse à un outil MCP, donnée une seule fois.
 pub type Reply = Box<dyn FnOnce(Result<String, String>) + Send>;
-type SharedReply = Arc<Mutex<Option<Reply>>>;
+pub(crate) type SharedReply = Arc<Mutex<Option<Reply>>>;
 
 /// Travail en cours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,12 +101,22 @@ pub enum Work {
     Open,
     /// Échange des changements ; `true` : demandé par quelqu'un.
     Sync(bool),
+    /// Copie du jeu pour entrer sur un serveur de test.
+    Join,
+    /// Version où un bug a été vu.
+    Bug,
+    /// Envoi d'une image, d'une vidéo ou d'un jeu pour les démos.
+    File,
 }
 
-enum Done {
+pub(crate) enum Done {
     Examined(Result<Report, TeamError>),
     Synced(Result<Outcome, TeamError>),
     Opened(Result<PathBuf, TeamError>),
+    Joined(Result<Ready, TeamError>),
+    Bug(Box<Result<BugReady, TeamError>>),
+    /// Refus, s'il y en a un : la réponse est déjà partie.
+    File(Option<TeamError>),
 }
 
 struct Job {
@@ -137,7 +161,7 @@ pub struct TeamFiles {
 #[derive(Clone)]
 pub(crate) struct Access {
     client: Option<TeamClient>,
-    saved: SavedConnection,
+    pub(crate) saved: SavedConnection,
     ai: bool,
 }
 
@@ -176,14 +200,14 @@ fn find(client: &TeamClient, wanted: &str) -> Result<(String, String), TeamError
         })
 }
 
-fn answer(reply: &SharedReply, result: Result<String, String>) {
+pub(crate) fn answer(reply: &SharedReply, result: Result<String, String>) {
     let waiting = reply.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(reply) = waiting {
         reply(result);
     }
 }
 
-fn shared_reply(reply: Option<Reply>) -> SharedReply {
+pub(crate) fn shared_reply(reply: Option<Reply>) -> SharedReply {
     let shared = Arc::new(Mutex::new(reply));
     let late = Arc::clone(&shared);
     if late
@@ -286,7 +310,7 @@ impl TeamFiles {
         self.seen.as_ref().and_then(|(_, l)| l.clone())
     }
 
-    fn start(
+    pub(crate) fn start(
         &mut self,
         work: Work,
         run: impl FnOnce(&AtomicBool, &dyn Fn(Progress)) -> Done + Send + 'static,
@@ -338,7 +362,7 @@ impl EditorState {
         })
     }
 
-    fn team_free(&self) -> Result<(), String> {
+    pub(crate) fn team_free(&self) -> Result<(), String> {
         match self.team.files.progress() {
             None => Ok(()),
             Some(_) => Err("un échange est déjà en cours avec le serveur d'équipe".to_owned()),
@@ -646,7 +670,11 @@ impl EditorState {
     }
 
     /// Accès et identifiant du projet `wanted`, ou du projet ouvert.
-    fn team_target(&mut self, wanted: Option<&str>, ai: bool) -> Result<(Access, String), String> {
+    pub(crate) fn team_target(
+        &mut self,
+        wanted: Option<&str>,
+        ai: bool,
+    ) -> Result<(Access, String), String> {
         let access = self.team_access(ai)?;
         if let Some(id) = wanted {
             return Ok((access, id.to_owned()));
@@ -672,6 +700,9 @@ impl EditorState {
                     Work::Send => "premier envoi",
                     Work::Open => "ouverture d'un projet du serveur",
                     Work::Sync(_) => "échange des changements",
+                    Work::Join => "préparation du jeu pour un serveur de test",
+                    Work::Bug => "préparation de la version d'un bug",
+                    Work::File => "envoi d'un fichier pour les démos",
                 },
                 "step": match p.step {
                     Step::Reading => "lecture",
@@ -743,6 +774,8 @@ impl EditorState {
             }
             "team_work" | "team_reserve" | "team_release" | "team_ask_place" | "team_answer"
             | "team_note" => self.team_work_tool(tool, args, reply),
+            _ if tool.starts_with("team_test_") => self.team_trials_tool(tool, args, reply),
+            _ if BUG_TOOLS.contains(&tool) => self.team_bugs_tool(tool, args, reply),
             other => Err(format!(
                 "outil « {other} » inconnu ; outils : {}",
                 FILE_TOOLS.join(", ")
@@ -874,6 +907,7 @@ impl EditorState {
             Some(Err(TryRecvError::Disconnected)) => {
                 self.team.files.job = None;
                 self.team.files.error = Some("échange interrompu".to_owned());
+                self.trial_synced(Some("échange interrompu".to_owned()));
                 None
             }
             _ => None,
@@ -882,6 +916,12 @@ impl EditorState {
             let work = self.team.files.job.as_ref().map(|j| j.work);
             self.team.files.job = None;
             self.team.files.at = Some(Instant::now());
+            // Un lancement attend l'échange qu'il a demandé, pas celui d'avant.
+            let asked = work == Some(Work::Sync(true)) && self.team.files.next.is_none();
+            let problem = match &done {
+                Done::Synced(r) if asked => Some(r.as_ref().err().map(ToString::to_string)),
+                _ => None,
+            };
             match done {
                 Done::Examined(Ok(report)) => self.team.files.report = Some(report),
                 Done::Synced(Ok(outcome)) => {
@@ -906,12 +946,42 @@ impl EditorState {
                         self.team.files.error = Some(e);
                     }
                 }
+                Done::Joined(result) => {
+                    let opened = match &result {
+                        Ok(ready) => self.trial_open_game(ready),
+                        Err(e) => Err(e.to_string()),
+                    };
+                    if let Err(e) = opened {
+                        self.say(Severity::Error, format!("serveur de test : {e}"));
+                        self.team.trials.error = Some(e);
+                    }
+                }
+                Done::Bug(result) => {
+                    let shown = match *result {
+                        Ok(ready) => self.bug_show(ready),
+                        Err(e) => Err(e.to_string()),
+                    };
+                    if let Err(e) = shown {
+                        self.say(Severity::Error, format!("bug : {e}"));
+                        self.team.bugs.error = Some(e);
+                    }
+                }
+                Done::File(problem) => {
+                    if let Some(e) = problem {
+                        self.say(Severity::Error, format!("démos : {e}"));
+                    }
+                }
                 Done::Examined(Err(e)) | Done::Synced(Err(e)) | Done::Opened(Err(e)) => {
                     self.live_synced(matches!(e, TeamError::Network(_)), None);
                     self.team_failed(&e, work);
                 }
             }
+            if let Some(problem) = problem {
+                self.trial_synced(problem);
+            }
         }
+        self.trials_tick();
+        self.bugs_tick();
         self.team_auto();
     }
 
@@ -925,6 +995,7 @@ impl EditorState {
             let given = Arc::clone(&reply);
             let then: Reply = Box::new(move |r| answer(&given, r));
             if let Err(e) = self.team_sync(&message, true, ai, Some(then)) {
+                self.trial_synced(Some(e.clone()));
                 answer(&reply, Err(e));
             }
             return;

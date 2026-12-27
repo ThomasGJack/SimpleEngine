@@ -88,6 +88,9 @@ pub struct AccountProof {
 /// octets), éléments changés d'une liste dans les correctifs (`"#"`, voir [`crate::patch`]) ;
 /// 32 = phase 189 : tenue d'un personnage (composant `Clothes`), étoffe d'un drapeau ;
 /// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176) ;
+/// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` ;
+/// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
+/// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
 /// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`).
 pub const PROTOCOL_VERSION: u32 = 37;
 

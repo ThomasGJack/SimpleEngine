@@ -429,6 +429,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());
     defs.extend(crate::rain::defs());
+    defs.extend(crate::tyre_bench::defs());
     defs.extend(crate::heavens::defs());
     defs.extend(crate::liquid::defs());
     defs.extend(crate::loose_ground::defs());

@@ -41,6 +41,8 @@ pub mod flag_view;
 pub mod flesh_view;
 mod flow_view;
 pub mod machine_view;
+pub mod people_view;
+pub mod portrait;
 mod rope_view;
 // Le tableau de fidélité (phase 192) reste hors des jeux distribués.
 #[cfg(feature = "mcp")]
@@ -48,6 +50,7 @@ pub mod fidelity;
 pub mod fps_view;
 pub mod frame_blend;
 mod frame_gap;
+pub mod friends;
 pub mod game;
 pub mod game_io;
 pub mod game_ui;

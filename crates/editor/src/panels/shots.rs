@@ -9,7 +9,7 @@ use super::EditorUi;
 use crate::fx::{self, Toast, ToastKind};
 use crate::icons::Icon;
 use crate::prefs::Prefs;
-use crate::shot::{Shortcut, ShotPrefs, ShotSize, Taken};
+use crate::shot::{Shortcut, ShotPrefs, ShotSize, Taken, Wanted};
 use crate::state::{EditorState, Severity};
 use crate::theme::{self, color};
 
@@ -48,9 +48,16 @@ impl EditorUi {
     /// Prend une capture avec les réglages de la personne.
     pub fn take_shot(&mut self, state: &mut EditorState) {
         let ShotPrefs {
-            size, with_editor, ..
+            size,
+            with_editor,
+            all_pixels,
+            ..
         } = self.prefs.shot;
-        state.take_shot(size, with_editor);
+        state.take_shot(Wanted {
+            size,
+            with_editor,
+            all_pixels,
+        });
     }
 
     /// Raccourci choisi pour les captures.
@@ -170,6 +177,14 @@ impl EditorUi {
                 shot.size = size;
             }
         });
+        if shot.size != ShotSize::View && !shot.with_editor {
+            ui.checkbox(&mut shot.all_pixels, "Toujours calculer tous les pixels");
+            ui.label(muted(if shot.all_pixels {
+                "Une partie très lourde peut se figer un court instant."
+            } else {
+                "Dans une partie très lourde, l'image est calculée plus petite puis agrandie, sans figer le jeu."
+            }));
+        }
         ui.checkbox(
             &mut shot.with_editor,
             "Garder la grille, les poignées et les panneaux",
@@ -338,6 +353,13 @@ impl EditorUi {
                         let (width, height) = card.taken.size;
                         let text = format!("{} · {width} × {height}", name.to_string_lossy());
                         ui.label(RichText::new(text).color(color::muted()).small());
+                        if card.taken.scale < 1.0 {
+                            let drawn = (width as f32 * card.taken.scale).round();
+                            let text = format!(
+                                "Calculée sur {drawn} pixels de large puis agrandie, pour ne pas figer la partie. « Toujours calculer tous les pixels » est dans le menu des captures."
+                            );
+                            ui.label(RichText::new(text).color(color::muted()).small());
+                        }
                         ui.horizontal(|ui| {
                             if ui.button("Ouvrir le dossier").clicked()
                                 && let Some(folder) = card.taken.path.parent()

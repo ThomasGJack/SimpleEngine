@@ -429,7 +429,7 @@ pub(super) fn smooth(points: &[Vec3], faces: &[[u32; 3]]) -> Vec<Vec3> {
 }
 
 /// Premier sommet confondu avec chacun.
-fn welded(points: &[Vec3]) -> Vec<u32> {
+pub(super) fn welded(points: &[Vec3]) -> Vec<u32> {
     let mut known = std::collections::HashMap::new();
     points
         .iter()

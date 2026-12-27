@@ -1400,6 +1400,17 @@ impl App {
             crate::game_ui::GameUi::load(&mut engine.world, &asset_root, options.ui.as_deref());
         if let Some(game) = &options.game {
             let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
+            // Phase 215 : un jeu en ligne a l'écran « Jouer entre amis » ; il s'y ouvre s'il n'a
+            // pas de menu à lui.
+            if let Some(online) = &game.project.multiplayer {
+                if game_ui.is_none() {
+                    let (ui, more) = crate::game_ui::GameUi::attach(&mut engine.world, &asset_root);
+                    game_ui = ui;
+                    ui_messages.extend(more);
+                }
+                let first = online.friends && options.ui.is_none();
+                ui_messages.extend(crate::friends::add_home(&mut engine.world, first));
+            }
             ui_messages.extend(crate::menu_memory::open(&mut engine.world, &dir));
             crate::online_menu::OnlineMenu::show_address(&mut engine.world, Some(game));
         }
@@ -3072,7 +3083,7 @@ pub fn run_android(
     };
     let closed: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(closed);
     let multiplayer = game.project.multiplayer.as_ref();
-    if multiplayer.is_some_and(|m| !m.menu) {
+    if multiplayer.is_some_and(|m| !m.opens_alone()) {
         let session = crate::net_game::NetSession::behind_screen(crate::net_game::phone_options(
             &game,
             crate::net_game::online_args(Some(&game), None)?,

@@ -9,6 +9,9 @@ struct ShadowUniform {
 // Matériaux remplacés, comme `overrides` de pbr.wgsl.
 @group(0) @binding(2) var<storage, read> overrides: array<vec4<f32>>;
 
+// Poids des blend shapes, comme `morph_weights` de pbr.wgsl.
+@group(0) @binding(3) var<storage, read> morph_weights: array<f32>;
+
 struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(3) model_0: vec4<f32>,
@@ -66,6 +69,38 @@ fn placed_skinned(in: VertexIn, skin: SkinIn) -> vec4<f32> {
 @vertex
 fn vs_shadow_skinned(in: VertexIn, skin: SkinIn) -> @builtin(position) vec4<f32> {
     return placed_skinned(in, skin);
+}
+
+// Blend shapes d'un maillage : mêmes données que dans pbr.wgsl. Sans elles, l'ombre d'un visage
+// était celle d'un autre visage, et le menton ou la bouche se faisaient de l'ombre à eux-mêmes.
+struct MorphInfo {
+    // x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    counts: vec4<u32>,
+    // Indice du poids de chaque blend shape du maillage.
+    map: array<vec4<u32>, 16>,
+};
+@group(1) @binding(0) var<uniform> morph: MorphInfo;
+@group(1) @binding(1) var<storage, read> morph_deltas: array<vec4<f32>>;
+
+fn morphed(in: VertexIn, vertex: u32) -> VertexIn {
+    var out = in;
+    for (var t = 0u; t < morph.counts.y; t++) {
+        let w = morph_weights[in.joint_info.y + morph.map[t / 4u][t % 4u]];
+        if w != 0.0 {
+            out.position += morph_deltas[(t * morph.counts.x + vertex) * 2u].xyz * w;
+        }
+    }
+    return out;
+}
+
+@vertex
+fn vs_shadow_morph(in: VertexIn, @builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
+    return placed(morphed(in, vertex));
+}
+
+@vertex
+fn vs_shadow_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
+    return placed_skinned(morphed(in, vertex), skin);
 }
 
 // Matières découpées (feuilles, grilles, cheveux en cartes) : l'ombre a les mêmes trous.

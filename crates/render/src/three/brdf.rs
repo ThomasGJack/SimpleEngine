@@ -38,6 +38,15 @@ pub(crate) fn material_source() -> String {
         .replacen("//#flesh", FLESH_WGSL, 1)
         .replacen("//#pattern", PATTERN_WGSL, 1)
         .replacen("//#ground", GROUND_WGSL, 1)
+        .replacen(
+            "//#living",
+            &format!(
+                "{}\n{}",
+                super::living::LIVING_WGSL,
+                super::living::LIVING_PBR_WGSL
+            ),
+            1,
+        )
         .replacen("//#leaf", LEAF_WGSL, 1)
 }
 
