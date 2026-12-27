@@ -1,0 +1,60 @@
+# Machines : engrenages, moufles, vérins (phase 209) face aux lois exactes de la mécanique et aux
+# abaques de levage. Les mêmes montages servent aux tests de `se_machine` (crates/machine/tests).
+version = 1
+id = "machines"
+title = "Engrenages, treuils et vérins"
+order = 79
+
+[[line]]
+id = "train-vitesse"
+title = "Roues de 12, 36 et 60 dents : vitesse divisée par"
+unit = "×"
+tolerance = "0,1 %"
+probe = "machine"
+measure = "train_speed"
+source = "60 / 12 = 5 : la roue du milieu ne compte pas"
+
+[[line]]
+id = "train-couple"
+title = "Le même train : couple multiplié par"
+unit = "×"
+tolerance = "1 %"
+probe = "machine"
+measure = "train_torque"
+source = "5 × rendement des dents, Anderson et Loewenthal, NASA, 1981"
+
+[[line]]
+id = "moufle-cinq-brins"
+title = "Dix tonnes, cinq brins, sept réas à 5 % : traction au treuil"
+unit = "t"
+tolerance = "2 %"
+probe = "machine"
+measure = "five_falls"
+source = "abaque de levage : 10 t × (1 + 7 × 5 %) / 5 = 2,7 t"
+
+[[line]]
+id = "verin-poussee"
+title = "Vérin de 50 mm à 100 bar : poussée"
+unit = "N"
+tolerance = "2 %"
+probe = "machine"
+measure = "cylinder"
+source = "pression × π d² / 4 = 19 635 N"
+
+[[line]]
+id = "energie"
+title = "Vérin qui lève 1,5 t : énergie rendue et perdue, pour une reçue"
+unit = "×"
+tolerance = "1 %"
+probe = "machine"
+measure = "energy"
+source = "conservation de l'énergie"
+
+[[line]]
+id = "vingt-roues"
+title = "Vingt roues pendant une heure : tours de la dernière"
+unit = "tr"
+tolerance = "0,01 %"
+probe = "machine"
+measure = "twenty_wheels"
+source = "tours de la première ÷ 2¹⁰"

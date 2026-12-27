@@ -1296,6 +1296,7 @@ impl NetSession {
             self.engine
                 .world
                 .insert_resource(crate::space_view::ShownTick(tick));
+            crate::machine_view::turn_carried(&mut self.engine.world);
         }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());

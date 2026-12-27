@@ -1,0 +1,2256 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 10.5,
+          "day_length": 1440.0,
+          "weather": "clear",
+          "wind": [6.0, 1.0],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05
+        },
+        "Name": "ciel"
+      }
+    },
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 50.0,
+          "near": 0.1,
+          "far": 500.0,
+          "target": [3.0, 1.5, 0.0]
+        },
+        "Name": "vue",
+        "Transform3d": {
+          "translation": [9.0, 5.0, 16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.16, 0.24, 0.08, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "pré",
+        "Transform3d": {
+          "translation": [0.0, -0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [80.0, 0.5, 60.0]
+        }
+      }
+    },
+    {
+      "id": 1,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "water_wheel": {
+              "radius": 2.0,
+              "width": 1.0,
+              "flow": 0.15
+            }
+          }
+        },
+        "Name": "roue à eau",
+        "Transform3d": {
+          "translation": [0.0, 2.3, 0.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "canal",
+        "Transform3d": {
+          "translation": [1.4, 4.5, 0.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [3.2, 0.12, 0.9]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [2.4, 2.22, -0.4],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 4.44, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [2.4, 2.22, 0.4],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 4.44, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [2.9, 2.22, -0.4],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 4.44, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [2.9, 2.22, 0.4],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 4.44, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.1, 0.22, 0.24, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "eau",
+        "Transform3d": {
+          "translation": [1.37, 4.58, 0.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [3.2, 0.05, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.1, 0.22, 0.24, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "eau",
+        "Transform3d": {
+          "translation": [-0.24, 4.38, 0.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.05, 0.42, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [0.0, 1.15, -0.62],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 2.3, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 85,
+              "module": 0.008,
+              "width": 0.048
+            }
+          },
+          "links": [
+            {
+              "to": 1,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "roue de 85",
+        "Transform3d": {
+          "translation": [0.0, 2.3, 0.75],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 16,
+              "module": 0.008,
+              "width": 0.048
+            }
+          }
+        },
+        "Name": "roue de 16",
+        "Transform3d": {
+          "translation": [0.404, 2.3, 0.75],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [0.404, 1.15, 0.874],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 2.3, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 85,
+              "module": 0.008,
+              "width": 0.048
+            }
+          },
+          "links": [
+            {
+              "to": 2,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "roue de 85",
+        "Transform3d": {
+          "translation": [0.404, 2.3, 0.628],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 16,
+              "module": 0.008,
+              "width": 0.048
+            }
+          }
+        },
+        "Name": "roue de 16",
+        "Transform3d": {
+          "translation": [0.808, 2.3, 0.628],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [0.808, 1.15, 0.752],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 2.3, 0.14]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "wheel": {
+              "radius": 0.29072842,
+              "width": 0.11807512
+            }
+          },
+          "links": [
+            {
+              "to": 3,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "poulie",
+        "Transform3d": {
+          "translation": [0.808, 2.3, 0.56503755],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "wheel": {
+              "radius": 0.14536421,
+              "width": 0.11807512
+            }
+          },
+          "links": [
+            {
+              "to": 4,
+              "by": "belt"
+            }
+          ]
+        },
+        "Name": "poulie menée",
+        "Transform3d": {
+          "translation": [2.4982316, 1.0, 0.56503755],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [2.4982316, 0.5, 0.386],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 1.0, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "tool": {
+              "kind": "saw",
+              "radius": 0.45,
+              "watts": 2880.0,
+              "rpm": 420.43018,
+              "load": 1.0
+            }
+          },
+          "links": [
+            {
+              "to": 5,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "scie",
+        "Transform3d": {
+          "translation": [2.4982316, 1.0, 0.8740751],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "établi",
+        "Transform3d": {
+          "translation": [2.4982316, 1.105, 0.59657514],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.62, 0.06, 0.49499997]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "pied d'établi",
+        "Transform3d": {
+          "translation": [1.7482315, 0.5375, 0.44807515],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.09, 1.075, 0.09]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "pied d'établi",
+        "Transform3d": {
+          "translation": [3.2482316, 0.5375, 0.44807515],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.09, 1.075, 0.09]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "établi",
+        "Transform3d": {
+          "translation": [2.4982316, 1.105, 1.1515751],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.62, 0.06, 0.49499997]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "pied d'établi",
+        "Transform3d": {
+          "translation": [1.7482315, 0.5375, 1.300075],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.09, 1.075, 0.09]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "pied d'établi",
+        "Transform3d": {
+          "translation": [3.2482316, 0.5375, 1.300075],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.09, 1.075, 0.09]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.42, 0.24, 1.0]
+        },
+        "Name": "planche",
+        "Transform3d": {
+          "translation": [3.1057315, 1.155, 0.97407514],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.85499996, 0.04, 0.225]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "windmill": {
+              "radius": 5.0,
+              "blades": 4
+            }
+          }
+        },
+        "Name": "ailes",
+        "Transform3d": {
+          "translation": [-14.0, 6.5, -6.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [-14.0, 3.25, -6.24],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 6.5, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 40,
+              "module": 0.008,
+              "width": 0.048,
+              "bevel": 45.0
+            }
+          },
+          "links": [
+            {
+              "to": 6,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "rouet",
+        "Transform3d": {
+          "translation": [-14.0, 6.5, -5.63],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 40,
+              "module": 0.008,
+              "width": 0.048,
+              "bevel": 45.0
+            }
+          }
+        },
+        "Name": "lanterne",
+        "Transform3d": {
+          "translation": [-14.0, 6.34, -5.47],
+          "rotation": [-90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "shaft": {
+              "radius": 0.06,
+              "length": 0.3
+            }
+          },
+          "links": [
+            {
+              "to": 7,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "grand arbre",
+        "Transform3d": {
+          "translation": [-14.0, 1.0, -5.47],
+          "rotation": [-90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 71,
+              "module": 0.008,
+              "width": 0.048
+            }
+          },
+          "links": [
+            {
+              "to": 8,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "roue de 71",
+        "Transform3d": {
+          "translation": [-14.0, 0.7, -5.47],
+          "rotation": [-90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 9,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 16,
+              "module": 0.008,
+              "width": 0.048
+            }
+          }
+        },
+        "Name": "roue de 16",
+        "Transform3d": {
+          "translation": [-13.652, 0.7, -5.47],
+          "rotation": [-90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "tool": {
+              "kind": "millstone",
+              "radius": 0.6,
+              "watts": 1800.0,
+              "rpm": 110.17501,
+              "load": 1.0
+            }
+          },
+          "links": [
+            {
+              "to": 9,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "meule",
+        "Transform3d": {
+          "translation": [-13.652, 0.828, -5.47],
+          "rotation": [-90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 10,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 833.3333,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "châssis",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [16.0, 0.4, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [3.0, 0.8, 3.0]
+        }
+      }
+    },
+    {
+      "id": 11,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "motor": {
+              "watts": 5500.0,
+              "rpm": 1500.0,
+              "on": 1.0
+            }
+          }
+        },
+        "Name": "moteur du treuil",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.5166667, 1.4625001, -0.2],
+            "rotation": [0.0, -90.0, 0.0],
+            "scale": [0.33333334, 1.25, 0.33333334]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.45, 1.57, 1.4],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "worm": {
+              "starts": 1,
+              "module": 0.006,
+              "radius": 0.05
+            }
+          },
+          "links": [
+            {
+              "to": 11,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "vis sans fin",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.33333334, 1.4625001, -0.2],
+            "rotation": [0.0, -90.0, 0.0],
+            "scale": [0.33333334, 1.25, 0.33333334]
+          }
+        },
+        "Transform3d": {
+          "translation": [15.0, 1.57, 1.4],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 12,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 40,
+              "module": 0.006,
+              "width": 0.05
+            }
+          }
+        },
+        "Name": "roue de vis",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.33333334, 1.25, -0.2],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.33333334, 1.25, 0.33333334]
+          }
+        },
+        "Transform3d": {
+          "translation": [15.0, 1.4, 1.4],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 13,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "drum": {
+              "radius": 0.12,
+              "width": 0.6,
+              "rope": 20,
+              "sheave_loss": 0.05
+            }
+          },
+          "links": [
+            {
+              "to": 12,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "tambour",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.33333334, 1.25, 0.0],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.33333334, 1.25, 0.33333334]
+          }
+        },
+        "Transform3d": {
+          "translation": [15.0, 1.4, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "bâti du treuil",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.39999995, 0.90000004, -0.049999993],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.33333334, 0.14999999, 0.4333333]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.8, 1.12, 1.85],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 0.12, 1.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "bâti du treuil",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.3833332, 0.66249996, -0.049999993],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.2, 0.325, 0.33333334]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.85, 0.92999995, 1.85],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.6, 0.26, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "bâti du treuil",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.5166667, 1.125, -0.2],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.1, 0.325, 0.08]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.45, 1.3000001, 1.4],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.3, 0.26, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "bâti du treuil",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.33333334, 1.1500001, 0.11999997],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.04, 0.375, 0.02]
+          }
+        },
+        "Transform3d": {
+          "translation": [15.0, 1.32, 2.36],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.12, 0.3, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "bâti du treuil",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [-0.33333334, 1.1500001, -0.13999999],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.04, 0.375, 0.02]
+          }
+        },
+        "Transform3d": {
+          "translation": [15.0, 1.32, 1.58],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.12, 0.3, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "mât",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [0.0, 4.875, 0.0],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.13333334, 8.75, 0.13333334]
+          }
+        },
+        "Transform3d": {
+          "translation": [16.0, 4.3, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.40000004, 7.0, 0.40000004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "flèche",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [0.7333336, 9.25, 0.0],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [1.9666667, 0.375, 0.1]
+          }
+        },
+        "Transform3d": {
+          "translation": [18.2, 7.8, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [5.9, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "id": 14,
+      "components": {
+        "Name": "poulie",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [1.5600001, 8.75, 0.0],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.33333334, 1.25, 0.33333334]
+          }
+        },
+        "Pulley": {
+          "radius": 0.15,
+          "axis": [0.0, 0.0, 1.0],
+          "center": [0.0, 0.0, 0.0],
+          "efficiency": 0.96
+        },
+        "Transform3d": {
+          "translation": [20.68, 7.4, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "réa",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [1.5600001, 8.75, 0.0],
+            "rotation": [90.0, -0.0, 0.0],
+            "scale": [0.096666664, 0.0625, 0.096666664]
+          }
+        },
+        "Transform3d": {
+          "translation": [20.68, 7.4, 2.0],
+          "rotation": [90.0, -0.0, 0.0],
+          "scale": [0.29, 0.05, 0.29]
+        }
+      }
+    },
+    {
+      "id": 15,
+      "components": {
+        "Name": "poulie",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [1.6666666, 8.75, 0.0],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.33333334, 1.25, 0.33333334]
+          }
+        },
+        "Pulley": {
+          "radius": 0.15,
+          "axis": [0.0, 0.0, 1.0],
+          "center": [0.0, 0.0, 0.0],
+          "efficiency": 0.96
+        },
+        "Transform3d": {
+          "translation": [21.0, 7.4, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "réa",
+        "Parent": {
+          "id": 10,
+          "local": {
+            "translation": [1.6666666, 8.75, 0.0],
+            "rotation": [90.0, -0.0, 0.0],
+            "scale": [0.096666664, 0.0625, 0.096666664]
+          }
+        },
+        "Transform3d": {
+          "translation": [21.0, 7.4, 2.0],
+          "rotation": [90.0, -0.0, 0.0],
+          "scale": [0.29, 0.05, 0.29]
+        }
+      }
+    },
+    {
+      "id": 16,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1269.8413,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "crochet",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 1.0,
+          "angular_damping": 2.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [21.0, 1.5, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.7, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "id": 17,
+      "components": {
+        "Name": "poulie",
+        "Parent": {
+          "id": 16,
+          "local": {
+            "translation": [-0.22857122, 0.8333333, 0.0],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [1.4285715, 3.3333333, 3.3333333]
+          }
+        },
+        "Pulley": {
+          "radius": 0.15,
+          "axis": [0.0, 0.0, 1.0],
+          "center": [0.0, 0.0, 0.0],
+          "efficiency": 0.96
+        },
+        "Transform3d": {
+          "translation": [20.84, 1.75, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "réa",
+        "Parent": {
+          "id": 16,
+          "local": {
+            "translation": [-0.22857122, 0.8333333, 0.0],
+            "rotation": [90.0, -0.0, 0.0],
+            "scale": [0.41428572, 0.16666666, 0.9666666]
+          }
+        },
+        "Transform3d": {
+          "translation": [20.84, 1.75, 2.0],
+          "rotation": [90.0, -0.0, 0.0],
+          "scale": [0.29, 0.05, 0.29]
+        }
+      }
+    },
+    {
+      "id": 18,
+      "components": {
+        "Name": "poulie",
+        "Parent": {
+          "id": 16,
+          "local": {
+            "translation": [0.22857122, 0.8333333, 0.0],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [1.4285715, 3.3333333, 3.3333333]
+          }
+        },
+        "Pulley": {
+          "radius": 0.15,
+          "axis": [0.0, 0.0, 1.0],
+          "center": [0.0, 0.0, 0.0],
+          "efficiency": 0.96
+        },
+        "Transform3d": {
+          "translation": [21.16, 1.75, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "réa",
+        "Parent": {
+          "id": 16,
+          "local": {
+            "translation": [0.22857122, 0.8333333, 0.0],
+            "rotation": [90.0, -0.0, 0.0],
+            "scale": [0.41428572, 0.16666666, 0.9666666]
+          }
+        },
+        "Transform3d": {
+          "translation": [21.16, 1.75, 2.0],
+          "rotation": [90.0, -0.0, 0.0],
+          "scale": [0.29, 0.05, 0.29]
+        }
+      }
+    },
+    {
+      "id": 19,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "caisse",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 2.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [21.0, 0.5, 2.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "câble",
+        "Rope": {
+          "kind": "steel_cable",
+          "length": 0.4,
+          "from": 16,
+          "from_anchor": [0.0, -0.5, 0.0],
+          "to": 19,
+          "to_anchor": [0.0, 0.5, 0.0]
+        },
+        "Transform3d": {
+          "translation": [21.0, 1.2, 2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 20,
+      "components": {
+        "Name": "câble",
+        "Rope": {
+          "kind": "steel_cable",
+          "from": 13,
+          "from_anchor": [0.0, 0.12, 0.0],
+          "to": 10,
+          "to_anchor": [1.7733333, 8.75, 0.0],
+          "via": [14, 17, 15, 18],
+          "winch_min": 13.0
+        },
+        "Transform3d": {
+          "translation": [15.0, 1.4, 1.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 21,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "motor": {
+              "watts": 3000.0,
+              "rpm": 1500.0,
+              "on": 1.0
+            }
+          }
+        },
+        "Name": "moteur de la pompe",
+        "Transform3d": {
+          "translation": [8.0, 0.4, 8.7],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 22,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "pump": {
+              "displacement": 8.0,
+              "max_bar": 120.0
+            }
+          },
+          "links": [
+            {
+              "to": 21,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "pompe",
+        "Transform3d": {
+          "translation": [8.0, 0.4, 9.1],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 23,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "valve": {
+              "open": 1.0,
+              "check": true
+            }
+          },
+          "links": [
+            {
+              "to": 22,
+              "by": "hose"
+            }
+          ]
+        },
+        "Name": "distributeur",
+        "Transform3d": {
+          "translation": [7.4, 0.6, 9.1],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "socle",
+        "Transform3d": {
+          "translation": [8.0, 0.13, 8.85],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.4, 0.26, 0.75]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [7.4, 0.265, 9.1],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 0.53, 0.14]
+        }
+      }
+    },
+    {
+      "id": 24,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 3906.25,
+          "sensor": false
+        },
+        "Joints3d": {
+          "links": [
+            {
+              "kind": "slider",
+              "anchor": [0.0, 0.0, 0.0],
+              "axis": [0.0, 1.0, 0.0],
+              "limits": [0.0, 0.8]
+            }
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "plateau",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [6.0, 1.09, 9.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.6, 0.1, 1.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "cylinder": {
+              "bore": 0.05,
+              "rod": 0.028,
+              "stroke": 0.8
+            }
+          },
+          "links": [
+            {
+              "to": 23,
+              "by": "hose"
+            }
+          ],
+          "moves": 24
+        },
+        "Name": "vérin",
+        "Transform3d": {
+          "translation": [6.0, 0.0, 9.0],
+          "rotation": [-0.0, 0.0, 90.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 25,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "spring": {
+              "torque": 20.0,
+              "rate": 2.0,
+              "turns": 8.0
+            }
+          }
+        },
+        "Name": "ressort",
+        "Transform3d": {
+          "translation": [0.0, 0.8, 8.95],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 60,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 25,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "barillet (60 dents)",
+        "Transform3d": {
+          "translation": [0.0, 0.8, 9.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 26,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 15,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "heures (15 dents)",
+        "Transform3d": {
+          "translation": [0.01953542, 0.91079086, 9.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 48,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 26,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "heures (48 dents)",
+        "Transform3d": {
+          "translation": [0.01953542, 0.91079086, 9.015],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 27,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 12,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "renvoi des heures (12 dents)",
+        "Transform3d": {
+          "translation": [0.06453542, 0.9887332, 9.015],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 45,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 27,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "renvoi des heures (45 dents)",
+        "Transform3d": {
+          "translation": [0.06453542, 0.9887332, 9.03],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 28,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 15,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "minutes (15 dents)",
+        "Transform3d": {
+          "translation": [0.033753607, 1.0733055, 9.03],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 75,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 28,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "minutes (75 dents)",
+        "Transform3d": {
+          "translation": [0.033753607, 1.0733055, 9.045],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 29,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 10,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "renvoi des minutes (10 dents)",
+        "Transform3d": {
+          "translation": [0.15356442, 1.1169131, 9.045],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 80,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 29,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "renvoi des minutes (80 dents)",
+        "Transform3d": {
+          "translation": [0.15356442, 1.1169131, 9.06],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 30,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 10,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "secondes (10 dents)",
+        "Transform3d": {
+          "translation": [0.19973713, 1.2437716, 9.06],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 15,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 26,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "heures (15 dents)",
+        "Transform3d": {
+          "translation": [0.01953542, 0.91079086, 9.075],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 31,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 30,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "jour (30 dents)",
+        "Transform3d": {
+          "translation": [-0.04796458, 0.91079086, 9.075],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 10,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 31,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "jour (10 dents)",
+        "Transform3d": {
+          "translation": [-0.04796458, 0.91079086, 9.09],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 70,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "semaine (70 dents)",
+        "Transform3d": {
+          "translation": [-0.1607277, 0.8697485, 9.09],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 10,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 31,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "jour (10 dents)",
+        "Transform3d": {
+          "translation": [-0.04796458, 0.91079086, 9.105],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 32,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 59,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "renvoi de la lune (59 dents)",
+        "Transform3d": {
+          "translation": [-0.08336367, 1.008049, 9.105],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 12,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 32,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "renvoi de la lune (12 dents)",
+        "Transform3d": {
+          "translation": [-0.08336367, 1.008049, 9.12],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 60,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "lune (60 dents)",
+        "Transform3d": {
+          "translation": [-0.17689441, 1.062049, 9.12],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 30,
+              "module": 0.003,
+              "width": 0.008
+            }
+          },
+          "links": [
+            {
+              "to": 28,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "minutes (30 dents)",
+        "Transform3d": {
+          "translation": [0.033753607, 1.0733055, 9.135],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 30,
+              "module": 0.003,
+              "width": 0.008
+            }
+          }
+        },
+        "Name": "minuterie (30 dents)",
+        "Transform3d": {
+          "translation": [0.12375361, 1.0733055, 9.135],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "escapement": {
+              "teeth": 30,
+              "pendulum": 0.994
+            }
+          },
+          "links": [
+            {
+              "to": 30,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "échappement",
+        "Transform3d": {
+          "translation": [0.19973713, 1.2437716, 8.95],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "boîtier",
+        "Transform3d": {
+          "translation": [0.011421364, 0.7718858, 8.84],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.87663156, 1.5437716, 0.04]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "pied du boîtier",
+        "Transform3d": {
+          "translation": [0.011421364, 0.04, 9.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.9766316, 0.08, 0.45]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "aiguille",
+        "Parent": {
+          "id": 26,
+          "local": {
+            "translation": [0.0, 0.036000013, 0.18999958],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.008, 0.09, 0.004]
+          }
+        },
+        "Transform3d": {
+          "translation": [0.01953542, 0.9467909, 9.19],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.008, 0.09, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "aiguille",
+        "Parent": {
+          "id": 28,
+          "local": {
+            "translation": [0.0, 0.052000046, 0.15999985],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.008, 0.13, 0.004]
+          }
+        },
+        "Transform3d": {
+          "translation": [0.033753607, 1.1253055, 9.19],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.008, 0.13, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "aiguille",
+        "Parent": {
+          "id": 30,
+          "local": {
+            "translation": [0.0, 0.03999996, 0.12999916],
+            "rotation": [-0.0, 0.0, 0.0],
+            "scale": [0.008, 0.1, 0.004]
+          }
+        },
+        "Transform3d": {
+          "translation": [0.19973713, 1.2837715, 9.19],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.008, 0.1, 0.004]
+        }
+      }
+    },
+    {
+      "id": 33,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "motor": {
+              "watts": 1500.0,
+              "rpm": 300.0,
+              "on": 1.0
+            }
+          }
+        },
+        "Name": "moteur",
+        "Transform3d": {
+          "translation": [-6.0, 1.0, 8.6],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 12,
+              "module": 0.012,
+              "width": 0.06
+            }
+          },
+          "links": [
+            {
+              "to": 33,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "roue de 12",
+        "Transform3d": {
+          "translation": [-6.0, 1.0, 9.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 36,
+              "module": 0.012,
+              "width": 0.06
+            }
+          }
+        },
+        "Name": "roue de 36",
+        "Transform3d": {
+          "translation": [-5.712, 1.0, 9.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 34,
+      "components": {
+        "MachinePart": {
+          "part": {
+            "gear": {
+              "teeth": 60,
+              "module": 0.012,
+              "width": 0.06
+            }
+          }
+        },
+        "Name": "roue de 60",
+        "Transform3d": {
+          "translation": [-5.136, 1.0, 9.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "MachinePart": {
+          "part": {
+            "tool": {
+              "kind": "generator",
+              "radius": 0.2,
+              "watts": 1200.0,
+              "rpm": 60.0,
+              "load": 1.0
+            }
+          },
+          "links": [
+            {
+              "to": 34,
+              "by": "shaft"
+            }
+          ]
+        },
+        "Name": "dynamo",
+        "Transform3d": {
+          "translation": [-5.136, 1.0, 9.4],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [-6.0, 0.5, 8.85],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 1.0, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [-5.712, 0.5, 8.85],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 1.0, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.42, 0.27, 0.14, 1.0]
+        },
+        "Name": "montant",
+        "Transform3d": {
+          "translation": [-5.136, 0.5, 8.85],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.14, 1.0, 0.14]
+        }
+      }
+    }
+  ]
+}

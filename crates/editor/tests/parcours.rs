@@ -75,6 +75,7 @@ journeys! {
     nouveau_projet => "nouveau-projet",
     objets_3d => "objets-3d",
     outils_au_clavier => "outils-au-clavier",
+    machine_a_la_souris => "machine-a-la-souris",
     ouvrir_un_exemple => "ouvrir-un-exemple",
     palette => "palette",
     pause_et_pas_a_pas => "pause-et-pas-a-pas",
