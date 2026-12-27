@@ -647,6 +647,7 @@ impl Renderer3d {
             || !frame.water.is_empty()
             || !frame.tanks.is_empty()
             || !frame.panels.is_empty()
+            || !frame.swarms.is_empty()
             || self.grains.is_some()
             || self.rubble.is_some();
         if let Some(sky) = &frame.sky {
