@@ -203,6 +203,16 @@ impl View {
             .into_par_iter()
             .map(|i| hidden(self, i))
             .collect();
+        // La feuille n'est pas dans le détourage : tout ce qu'il montre là est l'objet.
+        let all = gone.iter().filter(|g| **g).count();
+        let kept = gone
+            .iter()
+            .zip(&self.mask)
+            .filter(|(g, m)| **g && **m >= 0.5)
+            .count();
+        if kept * 5 < all * 3 {
+            return;
+        }
         for (i, gone) in gone.iter().enumerate() {
             if *gone && self.mask[i] >= 0.5 {
                 self.edge[i] = f32::NAN;

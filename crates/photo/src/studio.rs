@@ -161,7 +161,14 @@ impl<'a> Shoot<'a> {
                             let n = n[0] * (1.0 - hit.uv[0] - hit.uv[1])
                                 + n[1] * hit.uv[0]
                                 + n[2] * hit.uv[1];
-                            let n = n.try_normalize().unwrap_or(Vec3::Z);
+                            let [a, b, c] = self.model.surface.faces[f]
+                                .map(|i| self.model.surface.points[i as usize]);
+                            let flat = (b - a).cross(c - a).normalize_or(Vec3::Z);
+                            // Arête vive : la face garde sa propre normale.
+                            let n = n
+                                .try_normalize()
+                                .filter(|n| n.dot(flat) > 0.85)
+                                .unwrap_or(flat);
                             let n = if n.dot(dir) > 0.0 { -n } else { n };
                             (hit.t, self.model.texture.wrap(uv), n)
                         }
@@ -178,13 +185,14 @@ impl<'a> Shoot<'a> {
                     // Ciel de la pièce, assombri près du contact par un rayon au hasard.
                     let around = Vec3::new(jitter(1) - 0.5, jitter(2) - 0.5, jitter(3) - 0.5) * 1.8;
                     let around = (normal + around).normalize_or(normal);
-                    let open = if self.bvh.blocked(p, around, 0.6 * s)
-                        || (around.z < 0.0 && p.z < 0.3 * s)
-                    {
+                    let open = if self.bvh.blocked(p, around, 0.6 * s) {
                         0.35
                     } else {
                         1.0
                     };
+                    // La table cache le bas de la pièce aux faces proches d'elle, sans grain.
+                    let low = (1.0 - p.z / (0.3 * s)).clamp(0.0, 1.0);
+                    let open = open * (1.0 - 0.65 * low * 0.5 * (1.0 - normal.z));
                     let mut light = Vec3::splat(0.32 + 0.12 * normal.z) * open;
                     for (at, size, power) in lamps {
                         let at = at

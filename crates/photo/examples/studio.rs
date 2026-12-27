@@ -1,11 +1,11 @@
 //! Séance simulée d'un objet numérisé (Google Scanned Objects, CC BY 4.0, ou tout `.obj`
-//! texturé en mètres) : `studio <objet.obj> <texture.png> <sortie> [photos] [largeur]`.
+//! texturé en mètres), ou d'un objet d'essai (`@boite`, `@quille`) : `studio <objet.obj> <texture.png> <sortie> [photos] [largeur]`.
 
 use anyhow::{Context, bail};
 use glam::{Vec2, Vec3};
 use se_photo::Picture;
 use se_photo::geom::Surface;
-use se_photo::studio::{Model, Set, Shoot, orbit};
+use se_photo::studio::{Model, Set, Shoot, orbit, parcel, skittle};
 
 fn load(obj: &str, texture: &str) -> anyhow::Result<Model> {
     let (mut v, mut vt, mut faces, mut uvs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -65,7 +65,11 @@ fn main() -> anyhow::Result<()> {
     };
     let n: usize = rest.first().map_or(Ok(20), |s| s.parse())?;
     let wide: u32 = rest.get(1).map_or(Ok(1200), |s| s.parse())?;
-    let model = load(obj, texture)?;
+    let model = match obj.as_str() {
+        "@boite" => parcel(Vec3::new(0.24, 0.12, 0.15)),
+        "@quille" => skittle(0.3),
+        _ => load(obj, texture)?,
+    };
     let size = model.surface.size().context("objet vide")?;
     let seed = obj
         .bytes()
