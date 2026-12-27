@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 0 | 0 | 15 |
+| D. Nature, gestes et machines | 1 | 0 | 14 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 2 | 4 |
 | Créer en équipe | 4 | 0 | 1 |
@@ -1477,7 +1477,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AZ — Véhicules et machines
 
-### [ ] Phase 207 — Pneus comparés aux mesures
+### [x] Phase 207 — Pneus comparés aux mesures
 - **Vague :** feuille de route 3 (après les phases 182 et 194)
 - **Pourquoi :** le pneu du moteur chauffe, s'use, se dégonfle et éclate (phase 118). Ses courbes, dont l'adhérence selon la température, sont des choix raisonnables, sans mesure en face. La phase 182 juge la voiture ; ici, on juge le pneu seul.
 - **Référence :** [usure mesurée sur route](https://publications.jrc.ec.europa.eu/repository/handle/JRC139217) par le centre de recherche de la Commission européenne ; relation de Horne (phase 194). Adhérence selon la charge, la dérive et la température : jeu de mesures à trouver ou à fournir, aucun n'étant retenu à ce jour.
@@ -1505,6 +1505,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le pneu complet coûte moins de 15 % de plus que celui d'aujourd'hui pour cent voitures ;
   - **débutant :** les voitures du catalogue ont un pneu adapté ; aucune valeur à choisir, et les pneus ne s'usent vite que si on le demande ;
   - par MCP, « fais chauffer ce pneu puis donne sa courbe » rend le tableau et la capture du banc.
+- **Fait (26 décembre 2026) :** les 21 lignes « pneu » du tableau de fidélité sont dans leur tolérance ; le trajet moyen perd 11 % de gomme de plus que la mesure (25 % permis). Cent voitures qui ne se touchent pas, sur une Ryzen 7 9800X3D : +1,8 % sur sol plat et +1,7 % sur collines avec tous les cœurs, +2,0 % et +8,3 % sur un seul. Choix, sources et limites : `docs/decisions.md`, « Pneus mesurés ».
 
 ### [ ] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
