@@ -435,7 +435,7 @@ impl ToolContext<'_> {
         let summary = format!("{} objets posés", made.len());
         Ok((
             vec![json_text(
-                &json!({ "objects": made, "next": "hand_take {id: personnage, item: objet}" }),
+                &json!({ "id": ids.first(), "objects": made, "next": "hand_take {id: personnage, item: objet}" }),
             )],
             summary,
         ))
