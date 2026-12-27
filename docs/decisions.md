@@ -3351,6 +3351,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
 
+
 ## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
 
 | Sujet | Décision | Raison |
@@ -3533,6 +3534,71 @@ Coût mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti), 2 000 personnes
 
 Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre et par seconde, pour 1,61, 1,90 et 1,97 mesurés. Salle de 1 000 personnes : 81 s par quatre sorties, 106 s par trois.
 
+## Visages qui ressentent et parlent (phase 200) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Muscles | Trente-six commandes classées selon le système FACS (l'« AU » de chacune est écrit dans `muscles.rs`), faites depuis les cibles du corps de base MakeHuman (CC0) | Mêmes têtes que la phase 193. Aucune photo de personne |
+| Émotions | Une recette de muscles par émotion, avec sa montée, sa tenue et sa retombée ; les mélanges s'ajoutent muscle par muscle, puis se bornent | On peut être surpris et heureux ; aucun mélange ne casse un visage |
+| Texte en sons | Règles écrites pour chacune des treize langues, sans modèle appris | Marche hors ligne, sur un téléphone, et se corrige ligne par ligne. Comparées à des dictionnaires, les lèvres fermées manquent dans moins de 2 % des cas, 12 % en japonais (kanji) |
+| Chinois et japonais | Tables de lecture tirées d'Unihan (licence Unicode v3), jointe aux jeux | Aucune règle ne donne le son d'un sinogramme |
+| Calage sur une voix | Alignement par programmation dynamique entre les sons attendus et le timbre entendu | Pas de reconnaissance vocale à embarquer |
+| Coarticulation | Chaque son a une force sur chaque forme de bouche ; p, b et m gagnent toujours sur les lèvres, qui se ferment vraiment | Une moyenne entre voisins laissait la bouche entrouverte sur un « m » |
+| Avance des lèvres | 15 ms sur le son ; un « p » s'ouvre à son éclat, pas à la fin du son | La norme supporte 125 ms de son en retard mais 45 ms d'avance, et une image reste affichée après son instant |
+| Instant affiché | Le visage se recalcule à l'instant exact de l'image, pas au tick | Un clignement ou un « p » dure moins de deux ticks : il disparaissait entre deux |
+| Clignements | 17 par minute au repos, 4,5 en lisant, 26 en parlant (Bentivoglio, 1997), espacés au hasard | Un rythme régulier se remarque |
+| Regard | L'œil part d'abord, la tête la suit au-delà de 10° et prend les deux tiers du reste ; durée d'une saccade selon son angle | Mesures publiées de l'œil humain |
+| Détail | Tout en gros plan ; mâchoire, lèvres et paupières à 10 m ; rien au-delà | Le reste ne se voit pas |
+| Plis | Calculés dans le shader de la peau, à partir des muscles, sans texture | Les seize textures de la passe sont déjà prises |
+| Dents | Vingt-huit couronnes aux dimensions moyennes de l'anatomie (Wheeler), gencives comprises, faites par `tools/corps/tetes.py` | Le corps de base n'a qu'une bande qui sert de repère : une bouche ouverte montrait une coquille |
+| Un seul chemin | Dialogue, `npc.say`, voix maison, MCP et Luau passent par `se_character::say` | Tout ce qui parle a le même visage, sans rien régler |
+| Webcam | `FaceCapture` reste sur la machine du joueur : jamais répliqué, `live` jamais enregistré, rien n'en est recopié dans `Character` | Critère de la phase |
+| Réseau | Protocole 39 (35 à 38 : phases 219, 207, 209 et 206) | Un client d'avant ne connaît pas `Expression` et `LipSync` |
+| Voix d'essai | Une voix de synthèse simple, dans le moteur, quand aucun son n'est donné à `face_film` | L'écart se mesure sur un vrai signal, sans service extérieur. Elle sert aux essais, pas aux jeux |
+
+**Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : chaque son est placé à 15 ms près en moyenne, 86 ms au plus, trop tôt. Avec l'avance des lèvres, le son arrive donc au pire 101 ms après elles (la norme en accepte 125). Sur la voix d'essai du moteur, ralentie sans le dire à la bouche, aucun p, b ou m ne sort de -30 à +60 ms. Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médiane de trois passages, visages qui parlent et ressentent moins les mêmes au repos : dix visages en gros plan, 0,45 ms de carte graphique et 0,28 ms de processeur ; cent personnages, 0,54 ms et 0,71 ms (`banc_paroles`).
+
+**Reconnaissance des émotions.** Le critère prévoyait le mainteneur ; il a demandé, le 27 décembre 2026, de faire l'essai à sa place. Deux lectures d'IA séparées ont regardé deux planches (un homme, une femme) sans légende, dans le désordre, sans recevoir les réponses : 8 sur 8 sur chaque visage, pour les deux. Limites : ce ne sont pas des personnes, elles connaissaient la liste des huit émotions, et la peur est la moins sûre (la bouche se lit aussi comme un sourire forcé).
+
+**Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ont été mesurés avant ces retouches, qui n'ajoutent que quelques opérations par pixel de bouche.
+
+**Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
+
+## Une photo devient un objet (phase 216) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Modèles d'IA | [TripoSR](https://huggingface.co/stabilityai/TripoSR) (forme, MIT, 1,7 Go), [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (détourage, MIT, 178 Mo), [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (matière et genre, Apache 2.0, 372 Mo, partie image seulement) | Licences du code **et** des poids lues : ni redevance, ni plafond de revenu, ni inscription. Écartés pour leur licence : SF3D, Hunyuan3D, RMBG-1.4, SAM 3D |
+| Livraison | Téléchargement facultatif depuis le site d'origine, version et empreinte SHA-256 fixées, reprise après coupure | Rien d'ajouté à l'installeur, et SimpleGames ne redistribue pas ces poids |
+| Réseaux | Réécrits en Rust, une seule fois, sur une interface `Compute` : processeur ou `wgpu` | Aucun Python. Comparés aux originaux, même résultat aux arrondis près. Sans vraie carte graphique, le processeur prend le relais |
+| Lecture des poids | Notre lecteur du format `pickle` ne connaît que des tableaux de nombres et n'exécute rien | Un fichier `pickle` peut contenir un programme |
+| Une photo ou plusieurs | Moins de 8 photos : forme devinée sur la première. De 8 à 40 : forme mesurée | En dessous de 8, les photos se recoupent trop peu |
+| Mesure | Points communs, ajustement de l'ensemble, enveloppe des silhouettes, puis profondeurs par ressemblance (PatchMatch) réunies dans une grille | Méthodes publiées, calculables sur toute machine. Une grande IA de plus n'est pas nécessaire |
+| Échelle | Mesure dite en une phrase, sinon feuille A4, sinon taille courante d'un tel objet, avec un avertissement. Pièce de monnaie : seulement avec plusieurs photos | Sur une seule photo, une pièce est trop petite pour être lue juste |
+| Feuille A4 | Lue par la droite que suit chacun de ses bords, pas par sa surface | Une ombre ou un coin caché par l'objet faussaient l'échelle de 4,5 % ; il reste 0,03 % sur le même essai |
+| Matière | Proposée avec ses concurrentes, corrigée par `material` | Une photo ne dit pas tout : cuir et tissu enduit se ressemblent |
+| Poids | Volume de matière × masse volumique. Les objets creux (boîte, bouteille) comptent une paroi | Un carton plein pèserait vingt fois trop |
+| Détourage à la main | `<photo>.masque.png` à côté de la photo | Le seul moyen simple de corriger, et il permet d'essayer la chaîne sans aucun modèle |
+| Pose | Fichiers, prefab et entité dans une seule commande | Une annulation retire tout |
+| Vidéo et HEIC | Pas lus ; le message dit quoi faire (exporter vingt images, réglage de l'iPhone) | Les décodeurs demandent du C ou des brevets |
+| Portes et tiroirs | Restent soudés, et c'est dit | Une photo d'un meuble fermé ne montre pas ce qu'il y a derrière |
+
+**Mesuré.** Vingt objets numérisés jamais vus ([Google Scanned Objects](https://research.google/blog/scanned-objects-by-google-research-a-dataset-of-3d-scanned-common-household-items/), CC BY 4.0), photographiés vingt fois dans un studio simulé, feuille A4 à côté, vrai détourage, processeur à 4 cœurs :
+
+| Quoi | Résultat | Demandé |
+|---|---|---|
+| Longueur, largeur et hauteur à 3 % | 18 objets sur 20, dont 17 à 1,5 % | 20 |
+| Volume à 10 % | 7 objets sur 20 | 20 |
+| Matière principale, avec les réseaux | 18 objets sur 20 | 15 |
+
+Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos reliées sur 20, refusé avec un message) et des gants noirs (hauteur +27 %). Le volume est juste pour les objets pleins, et trop grand quand un creux ou un dessous n'est montré par aucune photo : chaussures (+30 à +54 %), torchon (+14 %), petit autobus à trous (+111 %), chapeau posé à plat (+415 %). Pour le poids, le genre reconnu corrige ces creux ; seuls de vrais objets pesés diront de combien.
+
+Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
+
+**Limites.** BiRefNet a été entraîné sur DIS5K, un jeu d'images réservé à la recherche ; ses auteurs publient les poids sous MIT, et SimpleEngine ne les redistribue pas. Un dessous ou un creux que rien ne montre est deviné : le volume peut alors être très faux. Une table sans motif empêche de relier les photos ; le message le dit.
+
 ## Blocs moteur (phase 219) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3691,6 +3757,8 @@ Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du cli
 | Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
 | Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
 | Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
 
 Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`. Sous Windows, elle emporte en plus la table des fuseaux horaires (`jiff-tzdb`), que ce système n'a pas : sans elle, le nom portait l'heure d'UTC.
 

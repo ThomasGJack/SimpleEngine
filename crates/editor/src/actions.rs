@@ -38,6 +38,17 @@ const fn tools(names: &'static [&'static str]) -> Mcp {
 
 /// Toutes les actions de l'éditeur.
 pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Visage (phase 200)
+    EditorAction {
+        label: "Dire",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["lipsync_say"]),
+    },
+    EditorAction {
+        label: "Tout relâcher",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["face_feel", "face_muscles"]),
+    },
     // Écran d'accueil (phase 108)
     EditorAction {
         label: "Nouveau projet ou ouvrir…",
@@ -1888,6 +1899,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Importer un .ptex",
         place: "Patine",
         mcp: tools(&["patine_import"]),
+    },
+    // Photo en objet (phase 216)
+    EditorAction {
+        label: "(glisser une photo sur l'éditeur) faire un objet, Refaire avec ces réglages",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object"]),
+    },
+    EditorAction {
+        label: "Avancement, Arrêter",
+        place: "Photo en objet",
+        mcp: tools(&["photo_object_status"]),
+    },
+    EditorAction {
+        label: "Télécharger les modèles",
+        place: "Photo en objet",
+        mcp: tools(&["photo_models"]),
     },
     // Écran de chargement (phase 180)
     EditorAction {
