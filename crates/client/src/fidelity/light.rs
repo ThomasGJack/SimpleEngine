@@ -315,6 +315,31 @@ fn measure(
     step("caméra immobile et deux trajets");
     let moving = compare_images(&truth, &first, compare)?.mean;
     let grain = compare_images(&first, &second, compare)?.mean;
+    let map = compare_images(&truth, &first, compare)?.errors;
+    let (w, h) = (truth.width() as usize, truth.height() as usize);
+    for what in ["ecart", "clarte"] {
+        eprintln!("{what} {name}");
+        for ty in 0..9 {
+            let mut line = String::new();
+            for tx in 0..16 {
+                let (mut sum, mut a, mut b, mut n) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+                for y in ty * h / 9..(ty + 1) * h / 9 {
+                    for x in tx * w / 16..(tx + 1) * w / 16 {
+                        let i = y * w + x;
+                        sum += f64::from(map[i]);
+                        n += 1.0;
+                        for c in 0..3 {
+                            a += (f64::from(truth.rgba()[i * 4 + c]) / 255.0).powf(2.2);
+                            b += (f64::from(first.rgba()[i * 4 + c]) / 255.0).powf(2.2);
+                        }
+                    }
+                }
+                let v = if what == "ecart" { sum / n * 1e4 } else { b / a.max(1e-9) * 1e3 };
+                line += &format!("{v:.0} ");
+            }
+            eprintln!("{line}");
+        }
+    }
 
     let mut times: BTreeMap<String, Vec<f32>> = BTreeMap::new();
     let mut totals = Vec::new();
