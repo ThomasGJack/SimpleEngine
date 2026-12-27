@@ -396,3 +396,38 @@ fn the_push_does_not_depend_on_threads() {
     let one = se_core::par_aside(usize::MAX, run);
     assert_eq!(one, run());
 }
+
+/// Chacun son but, de l'autre côté d'un mur percé de deux portes : pas une carte de distances
+/// par personne, et tout le monde arrive.
+#[test]
+fn everyone_can_have_their_own_goal() {
+    let mut engine = engine(Vec2::splat(20.0));
+    for (a, b) in [(-20.0, -8.0), (-6.0, 6.0), (8.0, 20.0)] {
+        wall(&mut engine, Vec2::new(a, -0.2), Vec2::new(b, 0.2));
+    }
+    let mut rng = Rng::new(9);
+    for i in 0..160 {
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let mut spot =
+            |side: f32| Vec3::new(rng.range(-18.0, 18.0), 0.0, side * rng.range(3.0, 18.0));
+        let (from, goal) = (spot(side), spot(-side));
+        let press = NavPress {
+            goal: Some(goal),
+            ..NavPress::default()
+        };
+        engine.world.spawn((at(from.x, from.z), press));
+    }
+    assign_ids(&mut engine.world, &engine.registry);
+    let mut left = 160;
+    for _ in 0..180 * 20 {
+        engine.tick();
+        let mut q = engine.world.query::<&NavPress>();
+        left = q.iter(&engine.world).filter(|p| p.goal.is_some()).count();
+        if left == 0 {
+            break;
+        }
+    }
+    let (body, wall) = press_overlap(&mut engine.world);
+    assert!(body < 0.03 && wall < 0.03, "{body} {wall}");
+    assert!(left <= 3, "{left} personnes encore en chemin");
+}

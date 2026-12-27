@@ -111,7 +111,7 @@ De loin, un personnage est remplacé par une version plus légère, puis par une
 
 ## Une foule serrée, une évacuation
 
-« Remplis le stade puis déclenche l'alarme » suffit à l'IA : `crowd_evacuate` construit le lieu s'il n'existe pas, le remplit, sonne l'alarme et rend le temps de sortie, le plan des densités et une courte vidéo. Il n'y a aucune force à régler.
+« Remplis le stade puis déclenche l'alarme » suffit à l'IA : `crowd_evacuate` construit le lieu s'il n'existe pas, le remplit, sonne l'alarme et rend le temps de sortie, le plan des densités et une courte vidéo. Il n'y a aucune force à régler. Dans l'éditeur, le lieu et les gens restent posés et reviennent à leur place après l'essai ; appuie sur Lecture puis demande `crowd_alarm` pour voir la sortie en direct.
 
 En Luau, le module `crowd` fait la même chose pas à pas :
 

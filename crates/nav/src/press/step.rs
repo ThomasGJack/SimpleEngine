@@ -400,11 +400,14 @@ fn walk(place: &mut PressWorld, rows: &mut [Row], guests: &[Body]) {
             if j == i {
                 return;
             }
-            let (pos, y, lying) = match people.get(j) {
-                Some(o) => (o.pos, o.y, o.press.stance != PressStance::Standing),
+            let (pos, y, speed, lying) = match people.get(j) {
+                Some(o) => {
+                    let lying = o.press.stance != PressStance::Standing;
+                    (o.pos, o.y, o.press.velocity, lying)
+                }
                 None => {
                     let g = &guests[j - people.len()];
-                    (g.pos, g.y, false)
+                    (g.pos, g.y, g.velocity, false)
                 }
             };
             let offset = pos - r.pos;
@@ -413,7 +416,15 @@ fn walk(place: &mut PressWorld, rows: &mut [Row], guests: &[Body]) {
                 && offset.length_squared() < view * view
                 && offset.dot(dir) > -0.35 * offset.length()
             {
-                seen.push(j as u32, Seen { offset, lying });
+                let drift = speed - r.press.velocity;
+                seen.push(
+                    j as u32,
+                    Seen {
+                        offset,
+                        drift,
+                        lying,
+                    },
+                );
             }
         });
         let wall = here.walls.nearest(r.pos, r.y, 0.7);

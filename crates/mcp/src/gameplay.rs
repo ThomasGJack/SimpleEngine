@@ -18,7 +18,6 @@ const WRITES: &[(ToolHints, &[&str])] = &[
         ToolHints::SET,
         &[
             "crowd_alarm",
-            "crowd_exit",
             "crowd_join",
             "crowd_leave",
             "crowd_style",
@@ -70,6 +69,7 @@ const WRITES: &[(ToolHints, &[&str])] = &[
             "auction_buy",
             "auction_list",
             "craft_start",
+            "crowd_exit",
             "crowd_fill",
             "crowd_group",
             "crowd_queue",

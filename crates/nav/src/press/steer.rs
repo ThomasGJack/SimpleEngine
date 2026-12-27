@@ -19,6 +19,10 @@ const BEHIND: (f32, f32) = (0.15, 0.30);
 const AWAY: (f32, f32) = (3.0, 0.1);
 /// Portée (m) de l'envie de s'écarter d'un mur.
 const WALL_M: f32 = 0.08;
+/// Quelqu'un arrive en face ou de côté : on s'écarte dès que l'on prévoit de passer à moins de
+/// `.0` mètres dans les `.1` secondes, s'il se rapproche à plus de `.2` m/s. Dans une foule qui
+/// va dans le même sens, personne ne se rapproche aussi vite.
+const CROSS: (f32, f32, f32) = (0.75, 1.6, 0.8);
 /// Directions essayées quand la voie est prise (rad).
 const TURNS: [f32; 6] = [0.45, -0.45, 0.9, -0.9, 1.4, -1.4];
 /// Voisins regardés au plus.
@@ -29,6 +33,8 @@ const SEEN: usize = 16;
 pub(crate) struct Seen {
     /// De soi vers lui (m).
     pub offset: Vec2,
+    /// Sa vitesse, vue de soi (m/s).
+    pub drift: Vec2,
     /// Allongé : on le contourne, on ne le suit pas.
     pub lying: bool,
 }
@@ -62,6 +68,27 @@ impl Mood {
     }
 }
 
+/// Envie de s'écarter (vers le côté, sans unité) de quelqu'un dont le chemin croise le sien.
+fn dodge(dir: Vec2, s: &Seen) -> Vec2 {
+    let fast = s.drift.length_squared();
+    let closing = -s.offset.dot(s.drift);
+    if s.lying || fast < CROSS.2 * CROSS.2 || closing <= 0.0 {
+        return Vec2::ZERO;
+    }
+    let time = closing / fast;
+    // Écart au moment où ils sont le plus près l'un de l'autre.
+    let pass = s.offset + s.drift * time;
+    let side = dir.perp();
+    let aside = pass.dot(side);
+    let miss = pass.length();
+    if time > CROSS.1 || miss >= CROSS.0 {
+        return Vec2::ZERO;
+    }
+    // Nez à nez : chacun prend sa droite.
+    let away = if aside > 0.02 { -1.0 } else { 1.0 };
+    side * away * (1.0 - miss / CROSS.0) * (1.0 - 0.5 * time / CROSS.1)
+}
+
 /// Vitesse possible dans la direction `dir`.
 fn speed_along(mood: Mood, dir: Vec2, seen: &[Seen]) -> f32 {
     let mut best = mood.speed;
@@ -93,6 +120,7 @@ pub(crate) fn steer(
     for s in seen {
         let d = s.offset.length().max(1e-3);
         way -= s.offset / d * AWAY.0 * ((mood.still() - d) / AWAY.1).min(0.0).exp() * 0.33;
+        way += dodge(dir, s);
     }
     if let Some((d, normal)) = wall {
         way += normal * ((0.24 - d) / WALL_M).min(0.0).exp();

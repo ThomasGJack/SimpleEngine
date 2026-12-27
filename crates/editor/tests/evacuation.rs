@@ -40,6 +40,8 @@ fn a_stadium_empties_on_film() {
     bench.tool("new_scene", json!({ "confirm": true }));
     bench.tool("crowd_venue", json!({ "kind": "stadium" }));
     bench.tool("crowd_fill", json!({ "count": 600, "guides": 4 }));
+    // Partie lancée : l'essai s'y joue et ne revient pas en arrière.
+    bench.tool("step", json!({ "count": 1 }));
     // Une première partie de l'évacuation, puis la fin filmée.
     let first = bench.tool("crowd_evacuate", json!({ "seconds": 25 }));
     assert!(report(&first)["total_s"].is_null(), "il en reste à 25 s");
@@ -48,4 +50,17 @@ fn a_stadium_empties_on_film() {
     let film = bench.tool("crowd_evacuate", json!({ "seconds": 10, "view": "3d" }));
     let film = report(&film);
     assert!(film["video"]["frames"].as_u64().unwrap() > 5, "{film}");
+}
+
+#[test]
+fn a_trial_in_the_editor_leaves_people_in_place() {
+    let mut bench = Bench::new("vide");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    let ask = json!({ "venue": "room", "people": 60 });
+    let first = report(&bench.tool("crowd_evacuate", ask.clone()));
+    assert!(first["total_s"].as_f64().is_some(), "{first}");
+    // Le lieu et les gens restent, l'alarme n'a pas sonné : le même essai donne le même temps.
+    let again = report(&bench.tool("crowd_evacuate", ask));
+    assert_eq!(first["people"], again["people"]);
+    assert_eq!(first["total_s"], again["total_s"]);
 }

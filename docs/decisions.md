@@ -3463,6 +3463,9 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Fumée | Visibilité = 3 / extinction. Marche ralentie sous 3 m de visibilité, jusqu'à 0,2 m/s | La visibilité est publiée. **La pente du ralentissement est estimée** : la courbe d'origine n'a pas pu être relue |
 | Valeurs estimées | Temps de réaction, part des gens qui aident, durée d'une chute et d'un relevé, écart gardé derrière soi | Aucune mesure sûre trouvée ; elles se lisent en haut de `crates/nav/src/press/` |
 | Foule lointaine | Loin des joueurs, au large et loin d'un mur, une personne suit le courant (loi de Weidmann, 1993) ; près d'une porte, le calcul reste complet | Une porte se joue au centimètre : c'est elle qui fait le temps de sortie |
+| Buts différents | Douze buts au plus, ou un but visé par huit personnes, ont une carte des distances. Les autres gens suivent chacun leur trajet | 1 700 personnes qui vont chacune ailleurs demandaient 1 700 cartes : 58 ms par tick, contre 4,5 ms maintenant dans la même machine |
+| Se croiser | Chacun s'écarte dès qu'il prévoit de passer à moins de 75 cm de quelqu'un qui vient vers lui, à droite s'ils sont nez à nez | Trois fois moins d'épaules qui se touchent, et le débit des portes ne change pas. **Limite :** une porte de 2 m prise des deux côtés à la fois se débouche plus lentement qu'en vrai |
+| Essai dans l'éditeur | `crowd_evacuate` pose d'abord le lieu et les gens (annulable), puis remet la scène à l'instant d'avant l'alarme | Un essai est une mesure : il ne doit ni déplacer les objets de la scène, ni changer celle d'un collègue. Pendant une partie, il se joue pour de bon |
 | Personne tombée | L'entité bascule d'un bloc vers l'avant | Le modèle de foule n'a que deux clips, marche et repos. Une vraie chute articulée reste possible pour un personnage proche, avec `body_fall` |
 | Sécurité | Chaque mesure rappelle que c'est un repère de jeu | Personne ne doit s'en servir pour un vrai bâtiment |
 

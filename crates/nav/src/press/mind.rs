@@ -5,6 +5,8 @@
 //! les voyant, d'un guide, ou en suivant les autres ; devant une porte bloquée, il fait
 //! demi-tour et la nouvelle remonte la file.
 
+use std::collections::BTreeMap;
+
 use glam::{DVec2, Vec2, Vec3};
 use se_ecs::prelude::Entity;
 
@@ -90,6 +92,22 @@ fn way_to(goal: Vec3) -> Way {
     Way::Place((goal * 2.0).round().as_ivec3().to_array())
 }
 
+/// Buts qui ont droit à une carte des distances : au-delà, ceux que peu de gens visent se
+/// rejoignent chacun par son trajet. Une carte sert à tous ceux qui vont au même endroit.
+const SHARED: usize = 12;
+const MANY: usize = 8;
+
+/// Buts partagés, triés.
+fn shared_goals(rows: &[Row]) -> Vec<Way> {
+    let mut count: BTreeMap<Way, usize> = BTreeMap::new();
+    for goal in rows.iter().filter_map(|r| r.press.goal) {
+        *count.entry(way_to(goal)).or_default() += 1;
+    }
+    let few = count.len() <= SHARED;
+    let kept = count.into_iter().filter(|(_, n)| few || *n >= MANY);
+    kept.map(|(way, _)| way).collect()
+}
+
 /// Choisit pour chacun où il va et à quelle allure.
 pub(super) fn decide(
     place: &mut PressWorld,
@@ -119,6 +137,8 @@ pub(super) fn decide(
         crowd_ahead(place, rows, gates);
     }
     let alarm = alarm.filter(|a| a.active).map(|a| &*a);
+    let shared = shared_goals(rows);
+    place.renew_walks(tick);
     for i in 0..rows.len() {
         rows[i].pace = 0.0;
         if rows[i].press.stance != PressStance::Standing {
@@ -130,7 +150,7 @@ pub(super) fn decide(
         {
             flee(place, rows, gates, alarm, i, tick, dt);
         } else {
-            stroll(place, &mut rows[i], origin);
+            stroll(place, &mut rows[i], &shared, origin, tick);
         }
         let r = &mut rows[i];
         if r.press.harm > 0.3 {
@@ -145,7 +165,7 @@ pub(super) fn decide(
 }
 
 /// Sans alarme, ou dehors : vers son but.
-fn stroll(place: &mut PressWorld, r: &mut Row, origin: DVec2) {
+fn stroll(place: &mut PressWorld, r: &mut Row, shared: &[Way], origin: DVec2, tick: u64) {
     let p = &mut r.press;
     p.exit = 0;
     p.helping = 0;
@@ -157,16 +177,18 @@ fn stroll(place: &mut PressWorld, r: &mut Row, origin: DVec2) {
     };
     let at = (DVec2::new(f64::from(goal.x), f64::from(goal.z)) - origin).as_vec2();
     let way = way_to(goal);
-    place.ask(
-        way,
-        Spot {
-            center: at,
-            y: goal.y,
-            axis: Vec2::X,
-            half: Vec2::splat(0.3),
-        },
-    );
-    r.way = Some(way);
+    if shared.binary_search(&way).is_ok() {
+        place.ask(
+            way,
+            Spot {
+                center: at,
+                y: goal.y,
+                axis: Vec2::X,
+                half: Vec2::splat(0.3),
+            },
+        );
+        r.way = Some(way);
+    }
     let outside = p.state == PressState::Out;
     // Dehors, chacun a sa place autour du point de rassemblement au lieu de s'y empiler.
     let own = Vec2::from_angle(chance(r.id.rotate_left(29)) * std::f32::consts::TAU)
@@ -182,6 +204,8 @@ fn stroll(place: &mut PressWorld, r: &mut Row, origin: DVec2) {
     }
     if outside && at.distance(r.pos) < GATHER_M + 1.0 {
         r.aim = Some(to);
+    } else if r.way.is_none() {
+        r.aim = place.walk_to(r.id, (r.pos, r.y), (at, goal), tick);
     }
     r.pace = p.speed;
     if !outside {

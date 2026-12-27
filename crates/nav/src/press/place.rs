@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use glam::{DVec2, Vec2};
+use glam::{DVec2, Vec2, Vec3};
 use se_ecs::prelude::Resource;
 
 use super::body::{Body, Solver};
@@ -11,7 +11,7 @@ use super::field::{Field, Surface};
 use super::grid::Grid;
 use super::walls::Walls;
 use crate::levels::NavSolid;
-use crate::{Footprint, NavConfig, NavMesh};
+use crate::{Footprint, LinkMask, NavConfig, NavMesh};
 
 /// Côté d'une case du sol fin (m).
 const CELL: f32 = 0.2;
@@ -28,6 +28,14 @@ const GROW: usize = 8_000;
 const REREAD: u32 = 20;
 /// Ticks sans que personne ne le suive avant d'oublier un champ de distances.
 const FORGET: u32 = 1200;
+
+/// Trajets propres à une personne calculés par tick : les autres attendent leur tour.
+const WALKS: u32 = 48;
+/// Un coin est passé à cette distance (m).
+const TURN_M: f32 = 0.5;
+/// Ticks entre deux regards vers le prochain coin, et avant d'oublier un trajet.
+const LOOK: u64 = 20;
+const LEFT: u64 = 200;
 
 /// Où mène un champ de distances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,6 +90,16 @@ struct Track {
     idle: u32,
 }
 
+/// Trajet d'une personne vers un but qu'elle est seule, ou presque, à viser.
+#[derive(Debug, Default)]
+struct Walk {
+    goal: Vec3,
+    /// Coins qui restent, le prochain à la fin (repère local, hauteur du sol) ; vide :
+    /// injoignable.
+    turns: Vec<(Vec2, f32)>,
+    used: u64,
+}
+
 /// Lieu et tampons de la foule serrée (ressource, recalculable).
 #[derive(Resource, Default)]
 pub struct PressWorld {
@@ -96,6 +114,10 @@ pub struct PressWorld {
     pub(crate) surface: Surface,
     pub(crate) walls: Walls,
     tracks: BTreeMap<Way, Track>,
+    /// Trajets propres à une personne (`EntityId`).
+    walks: BTreeMap<u64, Walk>,
+    /// Trajets encore calculables pendant ce tick.
+    walks_left: u32,
     /// Cases à éviter (abords d'un feu).
     avoid: Vec<bool>,
     hazes: Vec<Haze>,
@@ -187,6 +209,7 @@ impl PressWorld {
         (self.obstacles, self.solids) = (obstacles, solids);
         self.avoid.clear();
         self.tracks.clear();
+        self.walks.clear();
     }
 
     /// Case du sol sous `p` (repère local).
@@ -212,6 +235,97 @@ impl PressWorld {
                 idle: 0,
             },
         );
+    }
+
+    /// Nouveau tick : des trajets redeviennent calculables, les anciens s'oublient.
+    pub(crate) fn renew_walks(&mut self, tick: u64) {
+        self.walks_left = WALKS;
+        if tick.is_multiple_of(LEFT) {
+            self.walks.retain(|_, w| w.used + LEFT > tick);
+        }
+    }
+
+    /// Point vers lequel `id` marche maintenant pour aller en `goal`, par son propre trajet.
+    /// `None` : injoignable, ou pas encore calculé.
+    pub(crate) fn walk_to(
+        &mut self,
+        id: u64,
+        (pos, y): (Vec2, f32),
+        (at, goal): (Vec2, Vec3),
+        tick: u64,
+    ) -> Option<Vec2> {
+        let known = self.walks.get_mut(&id).filter(|w| w.goal == goal);
+        let mut fresh = false;
+        if let Some(walk) = known {
+            walk.used = tick;
+            while walk.turns.len() > 1
+                && walk
+                    .turns
+                    .last()
+                    .is_some_and(|t| t.0.distance(pos) < TURN_M)
+            {
+                walk.turns.pop();
+            }
+            let next = walk.turns.last().copied();
+            // Poussé hors de son chemin : le prochain coin est derrière un mur.
+            let lost = (tick + id).is_multiple_of(LOOK)
+                && next
+                    .is_some_and(|(p, h)| (h - y).abs() < 0.6 && !self.walls.sees(pos, p, y + 0.5));
+            if !lost {
+                return next.map(|t| t.0).map(|p| self.skirt(pos, y, p));
+            }
+            fresh = true;
+        }
+        if self.walks_left == 0 {
+            let old = self.walks.get(&id).filter(|_| fresh);
+            return old.and_then(|w| w.turns.last()).map(|t| t.0);
+        }
+        let mesh = self.mesh.as_ref()?;
+        let (from, to) = (self.world(pos), self.world(at));
+        let turns = if !mesh.has_levels() && mesh.segment_walkable(from, to) {
+            vec![(at, goal.y)]
+        } else {
+            self.walks_left -= 1;
+            let path = mesh.find_path_3d(
+                Vec3::new(from.x, y, from.y),
+                Vec3::new(to.x, goal.y, to.y),
+                LinkMask::ALL,
+            );
+            path.map(|route| {
+                let corners = route.points.iter().zip(&route.heights).skip(1).rev();
+                corners
+                    .map(|(p, h)| ((p.as_dvec2() - self.origin).as_vec2(), *h))
+                    .collect()
+            })
+            .unwrap_or_default()
+        };
+        let next = turns.last().map(|t: &(Vec2, f32)| t.0);
+        let walk = Walk {
+            goal,
+            turns,
+            used: tick,
+        };
+        self.walks.insert(id, walk);
+        next.map(|p| self.skirt(pos, y, p))
+    }
+
+    /// Contourne un feu qui se trouve entre `pos` et `to`.
+    fn skirt(&self, pos: Vec2, y: f32, to: Vec2) -> Vec2 {
+        const NEAR_M: f32 = 1.0;
+        let Some(dir) = (to - pos).try_normalize() else {
+            return to;
+        };
+        for h in self.hazes.iter().filter(|h| h.hot > 0.0 && h.reaches(y)) {
+            let away = pos - h.center;
+            let Some(out) = away.try_normalize() else {
+                continue;
+            };
+            if away.length() < h.hot + NEAR_M && dir.dot(out) < 0.0 {
+                let side = if dir.dot(out.perp()) < 0.0 { -1.0 } else { 1.0 };
+                return pos + (out.perp() * side + out * 0.2) * 2.0;
+            }
+        }
+        to
     }
 
     /// Champ de distances à calculer pour une arrivée.

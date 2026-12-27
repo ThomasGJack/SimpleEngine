@@ -18,6 +18,9 @@ use crate::{Permission, ScreenshotRequest, ToolContent, ToolDef, ToolHints};
 
 /// Durée d'un essai au plus (s).
 const MAX_SECONDS: u64 = 900;
+/// Temps de calcul au plus (s) : une IA attend sa réponse, et l'éditeur est figé pendant
+/// l'essai.
+const MAX_COMPUTE_S: u64 = 45;
 /// Images gardées dans la vidéo : au-delà, une sur deux est retirée et le pas double.
 const FRAMES: usize = 48;
 /// Marge du plan (m).
@@ -29,7 +32,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "crowd_evacuate",
-            description: "« Remplis le stade puis déclenche l'alarme » en un appel : construit le lieu (`venue` : stadium ou room) s'il n'y a ni gens ni sorties, le remplit de `people` personnes (défaut 500), sonne l'alarme et fait avancer le jeu jusqu'à ce que tout le monde soit dehors. Aucune force à régler. Renvoie le temps de sortie, le débit de chaque sortie, les chutes, l'endroit le plus serré, le plan en couleurs des densités et une courte vidéo GIF. Pour comparer : crowd_exit ferme ou bloque une sortie, puis rappeler avec `refill` : true. Repère de jeu, jamais une étude de sécurité d'un vrai bâtiment.",
+            description: "« Remplis le stade puis déclenche l'alarme » en un appel : construit le lieu (`venue` : stadium ou room) s'il n'y a ni gens ni sorties, le remplit de `people` personnes (défaut 500), sonne l'alarme et fait avancer le jeu jusqu'à ce que tout le monde soit dehors. Aucune force à régler. Renvoie le temps de sortie, le débit de chaque sortie, les chutes, l'endroit le plus serré, le plan en couleurs des densités et une courte vidéo GIF. Dans l'éditeur, le lieu et les gens posés restent et la scène revient à l'instant d'avant l'alarme. Pour comparer : crowd_exit ferme ou bloque une sortie, puis rappeler avec `refill` : true. Repère de jeu, jamais une étude de sécurité d'un vrai bâtiment.",
             schema: object(
                 json!({
                     "venue": { "type": "string", "enum": ["stadium", "room"], "description": "Lieu construit si la scène n'a pas de sortie (défaut stadium)" },
@@ -37,7 +40,7 @@ pub fn defs() -> Vec<ToolDef> {
                     "guides": { "type": "integer", "minimum": 0 },
                     "hurry": { "type": "number", "minimum": 0, "maximum": 1, "description": "0 calme, 0,3 pressé (défaut), 1 panique" },
                     "refill": { "type": "boolean", "description": "Enlever les gens présents et remplir de nouveau (défaut faux)" },
-                    "seconds": { "type": "integer", "minimum": 1, "maximum": MAX_SECONDS, "description": "Durée de jeu au plus (défaut 300)" },
+                    "seconds": { "type": "integer", "minimum": 0, "maximum": MAX_SECONDS, "description": "Durée de jeu au plus (défaut 300) ; 0 : pose le lieu et les gens, sans essai" },
                     "view": { "type": "string", "enum": ["plan", "3d"], "description": "Vidéo : plan animé vu de dessus (défaut) ou scène en 3D" },
                     "path": { "type": "string", "description": "GIF sous les assets (défaut captures/evacuation.gif)" }
                 }),
@@ -366,7 +369,20 @@ impl ToolContext<'_> {
     }
 
     fn crowd_evacuate(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let seconds = opt_u64(args, "seconds", 300, MAX_SECONDS)?;
+        let place_only = args.get("seconds").and_then(Value::as_u64) == Some(0);
+        let seconds = if place_only {
+            0
+        } else {
+            opt_u64(args, "seconds", 300, MAX_SECONDS)?
+        };
+        // Refusé avant de construire quoi que ce soit.
+        if let Some(h) = args.get("hurry").filter(|h| !h.is_null())
+            && !h.as_f64().is_some_and(|h| (0.0..=1.0).contains(&h))
+        {
+            return Err(format!(
+                "« hurry » doit être un nombre entre 0 (calme) et 1 (panique), reçu {h}"
+            ));
+        }
         let rel = args
             .get("path")
             .and_then(Value::as_str)
@@ -380,6 +396,10 @@ impl ToolContext<'_> {
         }
         self.run.paused = true;
         self.set_stage(client, args, real)?;
+        if place_only {
+            let s = "lieu et gens en place, alarme non déclenchée".to_owned();
+            return Ok((vec![ToolContent::Text(s.clone())], s));
+        }
         let area = self.crowd_area()?;
         if let Some(map) = &mut self.engine.world.get_resource_mut::<PressMap>() {
             map.clear();
@@ -393,7 +413,14 @@ impl ToolContext<'_> {
         self.service(client, "crowd_alarm", Value::Object(alarm))?;
         let mut film: Vec<RgbaImage> = Vec::new();
         let (mut every, mut ticks) = (10u64, 0u64);
+        let started = std::time::Instant::now();
+        let mut cut = false;
         while ticks <= seconds * 20 {
+            if started.elapsed().as_secs() >= MAX_COMPUTE_S {
+                cut = true;
+                film.push(self.crowd_frame(area, real)?);
+                break;
+            }
             if ticks.is_multiple_of(every) {
                 if film.len() == FRAMES {
                     let mut k = 0;
@@ -427,6 +454,7 @@ impl ToolContext<'_> {
         let mut report = self.service(client, "crowd_evacuation", json!({}))?;
         let speed = every as f32 * 0.05 / (FRAME_MS as f32 / 1000.0);
         report["video"] = json!({ "gif": rel, "frames": film.len(), "speed": speed.round() });
+        report["cut_short"] = json!(cut);
         let number = |k: &str| report[k].as_f64().unwrap_or(0.0);
         let s = if report["total_s"].is_null() {
             format!(
@@ -445,6 +473,13 @@ impl ToolContext<'_> {
                 number("falls"),
                 number("hurt")
             )
+        };
+        let s = if cut {
+            format!(
+                "{s}. Essai arrêté après {MAX_COMPUTE_S} s de calcul : mettre moins de monde, ou `view` : plan"
+            )
+        } else {
+            s
         };
         let plan = self.draw_plan(area, 960, false);
         Ok((
