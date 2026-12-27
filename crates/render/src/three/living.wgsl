@@ -266,8 +266,8 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     // Entre les mèches, on voit leurs racines plus que la peau du crâne.
     let covered = living_row(11u).w * smoothstep(0.0, 1.0, masks.w);
     color = mix(color, sqrt(color * beard.rgb) * 0.55, 0.85 * covered);
-    // Dans la bouche : muqueuse rouge et mouillée.
-    color = mix(color, tint * pow(flush.rgb, vec3<f32>(3.0)) * 0.6, mouth);
+    // Dans la bouche : muqueuse rouge et mouillée, presque la même sous toutes les peaux.
+    color = mix(color, mix(vec3<f32>(0.46, 0.17, 0.14), tint, 0.12), smoothstep(0.0, 0.45, mouth));
 
     let creased = living_folds(p, fine);
     color *= 1.0 - creased.w * (1.0 - lips);
@@ -321,7 +321,9 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     s.roughness = clamp(roughness, 0.2, 1.0);
     s.f0 = SKIN_F0;
     // Le ciel n'entre pas entre les lèvres ; il n'éclaire l'intérieur que si la bouche s'ouvre.
-    s.open = mix(1.0, 0.03 + 0.12 * smoothstep(0.0, 0.5, living_row(12u).x), smoothstep(0.0, 0.22, mouth));
+    // Les gencives de devant (0,5) en reçoivent plus que la langue et la gorge.
+    let sky = mix(0.65, 0.22, smoothstep(0.5, 0.7, mouth)) * smoothstep(0.0, 0.4, living_row(12u).x);
+    s.open = mix(1.0, 0.04 + sky, smoothstep(0.0, 0.22, mouth));
     s.deep = 1.0 - mouth;
     return s;
 }
@@ -418,9 +420,9 @@ fn living_teeth(p: vec3<f32>, depth: f32, fine: f32) -> Living {
     // Entre des lèvres fermées, les dents ne voient pas le ciel.
     // Les joues cachent celles du fond. La lumière arrive aussi par les lèvres et les gencives, qui la
     // rougissent.
-    let gap = smoothstep(0.0, 0.5, living_row(12u).x);
-    s.open = (0.02 + 0.75 * gap) * mix(1.0, 0.10, depth);
-    s.color *= mix(vec3<f32>(1.10, 0.72, 0.60), vec3<f32>(1.08, 0.90, 0.76), gap * (1.0 - 0.6 * depth));
+    let gap = smoothstep(0.0, 0.35, living_row(12u).x);
+    s.open = (0.10 + 0.80 * gap) * mix(1.0, 0.10, depth);
+    s.color *= mix(vec3<f32>(1.10, 0.72, 0.60), vec3<f32>(1.14, 0.96, 0.82), gap * (1.0 - 0.6 * depth));
     return s;
 }
 

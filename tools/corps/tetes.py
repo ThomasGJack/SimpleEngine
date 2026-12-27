@@ -591,14 +591,15 @@ def dentition(src, points, morphs):
             f = f[:, ::-1]
         teeth.append(solid(p, f, np.c_[d, np.zeros((len(p), 3))], carried(src, points, morphs, group, p)))
         # Gencive : elle monte entre deux dents et découvre chaque couronne en arc.
-        steps = np.linspace(0, s, 43)
+        # Six pas par dent : la pointe entre deux dents tombe toujours sur un pas.
+        steps = np.r_[np.linspace(neck_at[:-1], neck_at[1:], 6, endpoint=False).T.ravel(), s]
         kind = np.clip(np.searchsorted(neck_at, steps, side="right") - 1, 0, len(sizes) - 1)
         inside = (steps - np.array(neck_at)[kind]) / np.diff(neck_at)[kind]
-        arc = np.abs(2 * inside - 1) ** 2.5 * 0.0028
+        arc = np.abs(2 * inside - 1) ** 2.2 * 0.0046
         deep = np.interp(steps, (np.array(neck_at)[1:] + neck_at[:-1]) / 2, [z[2] / 1000 for z in sizes])
         neck = np.interp(steps, (np.array(neck_at)[1:] + neck_at[:-1]) / 2, neck_y)
         place, _, out = at(steps)
-        profile = [(1.0, 0.0011, -0.0012), (1.0, 0.0002, 0.0), (1.0, -0.0004, 0.0022), (1.0, -0.0014, 0.0080),
+        profile = [(1.0, 0.0011, -0.0012), (1.0, 0.0005, 0.0), (1.0, 0.0006, 0.0022), (1.0, -0.0002, 0.0080),
                    (0.5, 0.0, 0.0095), (0.0, 0.0012, 0.0070), (0.0, 0.0008, 0.0010), (0.0, -0.0010, -0.0010),
                    (0.5, 0.0, 0.0030)]
         band = []

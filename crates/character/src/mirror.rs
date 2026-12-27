@@ -456,7 +456,8 @@ fn measure(frame: &VideoFrame) -> RawFace {
     };
     RawFace {
         found: true,
-        opening: inner_rows as f32 / fh,
+        // Une seule rangée sombre est la jointure des lèvres, pas une ouverture.
+        opening: inner_rows.saturating_sub(1) as f32 / fh,
         width,
         teeth: teeth as f32 / mouth_px.max(1) as f32,
         smile,

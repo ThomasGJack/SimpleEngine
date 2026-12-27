@@ -67,12 +67,16 @@ fn seed_of(character: &Character) -> u64 {
     h.finish()
 }
 
+/// Clarté du plus sombre des iris bruns : même très foncé, un iris reste plus clair que sa pupille.
+const DARKEST_IRIS: f32 = 0.05;
+
 /// Pigments d'un iris de couleur `color` : moins vifs qu'un aplat de cette couleur, et sombres,
 /// puisque la couleur choisie est celle de l'œil éclairé.
 fn iris_of(color: [f32; 3]) -> [f32; 3] {
     let [r, g, b] = color;
     let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    color.map(|c| (grey + (c - grey) * 0.65) * 0.75)
+    let lit = 0.75f32.max(DARKEST_IRIS / grey.max(1e-3));
+    color.map(|c| (grey + (c - grey) * 0.65) * lit)
 }
 
 /// Aspect de la peau, des yeux et des cheveux.

@@ -58,10 +58,6 @@ reste = "Mesurer le coût d'une averse complète."
 etat = "cours"
 reste = "Enregistrer dix vrais objets, puis faire une écoute à l'aveugle."
 
-[200]
-etat = "mesure"
-reste = "Codé et mesuré. Le mainteneur doit reconnaître au moins sept émotions sur huit, sans son ni texte, sur deux visages."
-
 [204]
 etat = "mesure"
 reste = "Mesurer une vitre qui casse : moins de 2 ms."

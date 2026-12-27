@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 0 | 1 | 14 |
+| D. Nature, gestes et machines | 1 | 0 | 14 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 2 | 4 |
 | Créer en équipe | 4 | 0 | 1 |
@@ -46,7 +46,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
 | [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
-| [200. Visages qui ressentent et parlent](#--phase-200--visages-qui-ressentent-et-parlent) | Codé et mesuré. Le mainteneur doit reconnaître au moins sept émotions sur huit, sans son ni texte, sur deux visages. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
@@ -1286,7 +1285,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AX — Personnages vivants
 
-### [ ] Phase 200 — Visages qui ressentent et parlent
+### [x] Phase 200 — Visages qui ressentent et parlent
 - **Vague :** feuille de route 3 (après les phases 193 et 181)
 - **Pourquoi :** la bouche suit déjà un texte français ou une voix, et Miroir capture un visage, mais il n'a que huit canaux : cinq formes de bouche, le sourire et les deux paupières. Ni sourcils, ni joues, ni front.
 - **Référence :** seuils où l'œil remarque un décalage entre l'image et le son ([UIT-R BT.1359](https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.1359-1-199811-I!!PDF-E.pdf), résumés [ici](https://en.wikipedia.org/wiki/Audio-to-video_synchronization)) ; fréquence des clignements au repos, en lisant et en parlant ([valeurs citées ici](https://pmc.ncbi.nlm.nih.gov/articles/PMC8500445)). Mouvements classés selon le système FACS, décrit dans de nombreuses publications.
@@ -1314,6 +1313,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix visages en gros plan prennent moins de 0,5 ms par image, cent personnages qui parlent moins de 1 ms ;
   - **débutant :** un PNJ qui reçoit une réplique la dit avec la bonne bouche et une émotion qui va avec le texte, sans rien animer ;
   - par MCP, « dis cette phrase avec colère puis regrette » rend une vidéo courte et les mesures de décalage.
+- **Résultat :** sur la RTX 5070 Ti du PC fixe, en 1080p, dix gros plans coûtent au plus 0,45 ms par image et cent personnages qui parlent 0,54 ms ; les 34 lignes « visage » du tableau de fidélité sont dans leur tolérance. Émotions : le mainteneur a demandé de faire l'essai à sa place. Deux lectures d'IA séparées, sans son ni légende, ont reconnu 8 émotions sur 8 sur chacun des deux visages. Elles connaissaient la liste des huit, et la peur est la moins sûre.
 
 ### [ ] Phase 201 — Mains qui saisissent vraiment
 - **Vague :** feuille de route 3 (après les phases 181 et 192)

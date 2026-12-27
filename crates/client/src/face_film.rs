@@ -8,6 +8,36 @@ use se_character::{Character, Figure, FilmAsk};
 use crate::character_view::CharacterRenderer;
 use crate::face_view::Face;
 
+/// Points calculés par pixel, sur chaque côté : un cil ou un poil de sourcil est plus fin qu'un pixel,
+/// et une image seule ne peut pas compter sur les précédentes pour le lisser, comme le fait le jeu.
+const FINE: u32 = 2;
+
+/// Réduit une image `FINE` fois, en moyennant la lumière et non les valeurs codées.
+fn reduced(
+    image: &se_render::ImageData,
+    (width, height): (u32, u32),
+) -> Result<se_render::ImageData> {
+    let light: Vec<f32> = (0..256).map(|v| (v as f32 / 255.0).powf(2.2)).collect();
+    let (from, row) = (image.rgba(), (width * FINE * 4) as usize);
+    let count = (FINE * FINE) as f32;
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            for channel in 0..4usize {
+                let mut sum = 0.0;
+                for dy in 0..FINE {
+                    for dx in 0..FINE {
+                        let at = (y * FINE + dy) as usize * row + (x * FINE + dx) as usize * 4;
+                        sum += light[usize::from(from[at + channel])];
+                    }
+                }
+                out.push(((sum / count).powf(1.0 / 2.2) * 255.0).round() as u8);
+            }
+        }
+    }
+    Ok(se_render::ImageData::from_rgba(width, height, out)?)
+}
+
 /// Studio : un rendu gardé d'un film à l'autre.
 pub struct FaceStudio(CharacterRenderer);
 
@@ -46,13 +76,13 @@ impl FaceStudio {
         }
         for (k, now) in ask.instants.iter().enumerate() {
             let image = self.0.render_faces(
-                ask.size,
+                (ask.size.0 * FINE, ask.size.1 * FINE),
                 &[(character.clone(), Mat4::IDENTITY, None)],
                 &[Some(face.clone())],
                 (figure, None, Some(camera)),
                 *now,
             )?;
-            each(k, image)?;
+            each(k, reduced(&image, ask.size)?)?;
         }
         Ok(())
     }
