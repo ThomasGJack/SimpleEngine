@@ -1356,6 +1356,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,
             other if let Some(out) = self.call_rain(client, other, args) => out,
+            "tyre_bench" => self.tyre_bench(args),
             other if let Some(out) = self.call_heavens(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_loose(client, other, args) => out,

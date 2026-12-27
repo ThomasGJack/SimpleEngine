@@ -116,6 +116,7 @@ mod terrain;
 mod tools;
 mod trail;
 mod twod;
+mod tyre_bench;
 mod tyres;
 mod ui;
 mod ui_world;

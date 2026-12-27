@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 0 | 0 | 15 |
+| D. Nature, gestes et machines | 1 | 0 | 14 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 2 | 4 |
 | Créer en équipe | 4 | 0 | 1 |
@@ -49,8 +49,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
-| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer une capture 4K pendant une partie. |
-| [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Ouvrir la réception des rapports sur le serveur du projet. Rien n'est envoyé avant. |
+| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer de nouveau une capture 4K dans une partie très lourde : la vraie 4K y fige le jeu plus de 100 ms. |
+| [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet. |
 <!-- /avancement -->
 
 ## Règles
@@ -1477,7 +1477,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AZ — Véhicules et machines
 
-### [ ] Phase 207 — Pneus comparés aux mesures
+### [x] Phase 207 — Pneus comparés aux mesures
 - **Vague :** feuille de route 3 (après les phases 182 et 194)
 - **Pourquoi :** le pneu du moteur chauffe, s'use, se dégonfle et éclate (phase 118). Ses courbes, dont l'adhérence selon la température, sont des choix raisonnables, sans mesure en face. La phase 182 juge la voiture ; ici, on juge le pneu seul.
 - **Référence :** [usure mesurée sur route](https://publications.jrc.ec.europa.eu/repository/handle/JRC139217) par le centre de recherche de la Commission européenne ; relation de Horne (phase 194). Adhérence selon la charge, la dérive et la température : jeu de mesures à trouver ou à fournir, aucun n'étant retenu à ce jour.
@@ -1505,6 +1505,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le pneu complet coûte moins de 15 % de plus que celui d'aujourd'hui pour cent voitures ;
   - **débutant :** les voitures du catalogue ont un pneu adapté ; aucune valeur à choisir, et les pneus ne s'usent vite que si on le demande ;
   - par MCP, « fais chauffer ce pneu puis donne sa courbe » rend le tableau et la capture du banc.
+- **Fait (26 décembre 2026) :** les 21 lignes « pneu » du tableau de fidélité sont dans leur tolérance ; le trajet moyen perd 11 % de gomme de plus que la mesure (25 % permis). Cent voitures qui ne se touchent pas, sur une Ryzen 7 9800X3D : +1,8 % sur sol plat et +1,7 % sur collines avec tous les cœurs, +2,0 % et +8,3 % sur un seul. Choix, sources et limites : `docs/decisions.md`, « Pneus mesurés ».
 
 ### [ ] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
@@ -1828,7 +1829,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Pourquoi :** quand l'éditeur se ferme tout seul chez quelqu'un, l'équipe n'en sait rien. Des rapports envoyés avec l'accord de la personne montrent quoi corriger d'abord, et sur quelles cartes graphiques.
 - **Déjà là, à réutiliser :** rapports `.secrash` (63) ; accord, regroupement et serveur de `se_creator` (164), qui servent aujourd'hui aux jeux des créateurs.
 - **Ce qui manque :** la question posée par l'éditeur, le tri de ce qui part, la réception pour le moteur lui-même.
-- **État au 26 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. Rien n'est installé : l'adresse de réception est vide et l'éditeur n'envoie rien. Reste à installer la réception sur le serveur du projet, avec l'accord du mainteneur, puis à refaire l'essai en HTTPS.
+- **État au 27 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. La réception est installée sur le serveur du projet, avec l'accord du mainteneur ; l'éditeur s'en sert à partir de la prochaine version. Reste à refaire l'essai de l'éditeur en HTTPS avec ce serveur.
 - **Livrables :** l'éditeur demande, puis envoie seulement ce qui a été accepté.
   - **deux choix séparés, refusés par défaut :** « Plantages et journaux » et « Statistiques d'usage » (outils utilisés, durée, images par seconde, matériel) ;
   - **aperçu** du contenu exact avant l'envoi ; choix modifiable à tout moment dans les paramètres ;

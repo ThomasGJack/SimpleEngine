@@ -9,6 +9,7 @@ use se_ecs::world::World;
 use se_ecs::{Environment, LivingSky, Weather};
 use se_sky::{FILM, SkyNow, evaporation, film_step, films};
 
+use crate::real::state::AIR_TEMPERATURE;
 use crate::solid::only;
 
 /// Côté (m) des carrés de route suivis : la pluie varie peu en dessous.
@@ -55,6 +56,15 @@ pub fn road_weather(world: &mut World, at: Vec3, before: f32) -> (f32, f32) {
         only::<LivingSky>(world).and_then(|sky| water.film(sky, &env, at, tick))
     });
     (film.map_or(before, |mm| (mm / FILM).clamp(0.0, 1.0)), snow)
+}
+
+/// Température de l'air (°C) selon la météo de la scène, au demi-degré : elle voyage avec l'état de
+/// la voiture. Sans météo, celle des essais.
+#[must_use]
+pub(crate) fn air_temperature(world: &mut World) -> f32 {
+    only::<Environment>(world).map_or(AIR_TEMPERATURE, |env| {
+        (2.0 * (env.air_temperature() - 273.15)).round() * 0.5
+    })
 }
 
 impl RoadWater {
