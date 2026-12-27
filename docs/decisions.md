@@ -3505,6 +3505,72 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Solveur | Celui de Rapier, avec 120 sous-pas par seconde et quatre itérations de plus pour ces corps (huit au départ : mêmes notes à l'examen pour six corps, un quart de temps en plus) | La phase 174 (nouveau solveur) se code en parallèle. Le corps n'utilise que des articulations à moteur : il changera de solveur sans changer de cerveau |
+| Un instinct, puis un apprentissage | Une démarche calculée pose chaque patte sous le corps et rattrape le déséquilibre ; le réseau ne fait que la corriger | Un réseau parti de rien demande des heures. Ici un corps à trois pattes ou plus marche dès la naissance, et la leçon sert à ce qui est difficile |
+| Un seul petit réseau pour toutes les pattes | 25 sens, 24 neurones, 7 gestes, en miroir à gauche et à droite, sans unités (longueur de patte, √(L/g)) | Le même cerveau marche sur un autre corps de la famille : appris par une autruche, il fait marcher un oiseau géant, un robot et un petit dinosaure sans leçon |
+| Ce que sait chaque famille | Cinq cerveaux d'un kilo-octet dans `crates/creature/brains/` : marche à deux et à trois pattes, relevé à trois, quatre et huit | « Départ sur des allures déjà apprises pour des corps proches » |
+| Apprendre à se relever | Sept réglages cherchés par entropie croisée, pas le réseau entier | Une chute est chaotique : la note d'un essai est trop bruitée pour mille poids |
+| Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
+| Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
+| Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
+| Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
+| En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
+| Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
+| Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
+
+## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Animaux et créatures | Un animal (phase 199) est une pose calculée depuis son déplacement ; une créature (phase 177) est un corps physique avec ses muscles | Une créature coûte 0,3 ms par tick : un troupeau de soixante n'y tiendrait pas. Les deux se complètent |
+| Allures | Lois sans unités, par nombre de Froude : trot à 0,35 (Griffin et coll. 2004), galop à 2,5 (milieu de la plage de 2 à 3, Alexander et Jayes 1983), foulée 2,3·h·Fr^0,3 (Alexander 1976), appui 0,39·Fr^-0,27 | Une seule règle fait marcher un lapin, un cheval et une bête inventée |
+| Pas de clip | Chaque écran fait les pas d'après la place montrée ; un sabot posé garde sa place dans le monde | Le pied ne glisse pas, quelle que soit la vitesse, et le réseau n'envoie rien de plus que la position et ce que fait l'animal (`BeastGait`) |
+| Détail | Pieds qui cherchent le sol jusqu'à 40 hauteurs au garrot, allure seule jusqu'à 130, modèle fixe au-delà | À 130 hauteurs, une patte fait un pixel ou deux |
+| Troupeau | Décidé par le serveur, animal par animal, jusqu'à 60 visibles par groupe et 1 200 en tout | Tous les joueurs voient la même fuite |
+| Fuite | Une seule direction par groupe, à l'opposé de la peur, qui gagne de proche en proche à 20 m/s | Un troupeau qui fuit part ensemble, les plus proches d'abord |
+| Nuée | 6 ou 7 voisins suivis selon l'individu, choisis par rang et non par distance (Ballerini et coll. 2008) | C'est ce que montrent les photos de Rome : la nuée se referme après le passage d'un rapace |
+| Nuée en ligne | Le serveur n'envoie que `Flock` : espèce, nombre, rayon, graine. Chaque écran calcule les individus | 5 000 oiseaux envoyés coûteraient plus que tout le reste du jeu. La place de chaque oiseau peut différer d'un écran à l'autre, pas le chemin de la nuée |
+| Hauteur du dos | Elle suit les appuis à venir, pas seulement ceux du moment : une patte prépare son lever et sa pose | Sans cela le dos sautait d'un cran à chaque pas (jusqu'à 12 % de la hauteur des pattes au galop). Il reste au plus 3,5 % entre deux images, 5 % pour un lapin |
+| Première image | Une bête découverte en pleine course rejoue deux secondes de pas avant d'être montrée | Sinon elle apparaissait debout au repos, en jeu comme sur une capture demandée par une IA |
+| Oiseau plus petit qu'un pixel ou deux | Toujours dessiné, à l'inverse des autres objets | C'est le nombre qui se voit : en qualité basse, une nuée entière disparaissait à 150 m |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, dessinées par lots | Aucun os à calculer pour cinq mille ailes |
+| Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
+| Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
+
+## Foule en mouvement réel (phase 203) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux façons de marcher | `NavAgent` garde l'évitement à distance ; `NavPress` active le contact | Les foules des jeux existants ne changent pas, et seul un lieu serré paie le contact |
+| Allure | Loi mesurée en file (Seyfried, 2005) : la place qu'il faut grandit avec la vitesse | Elle vient de mesures, et la porte retrouve les débits publiés sans réglage par largeur |
+| Contact | Un corps vu de dessus est une capsule (les épaules) ; dix sous-pas par tick, raideur de Helbing, Farkas et Vicsek (2000) | Une poussée se transmet de rang en rang ; un disque rond ne passerait pas une porte de profil |
+| Tomber | Le corps part avant les pieds ; il tombe à 35 cm d'avance si personne ne le retient | Une foule dense retient les gens debout, comme en vrai |
+| Se blesser | 1 600 N par mètre de tour de corps pendant une seconde | Seuil de Helbing, Farkas et Vicsek (2000) |
+| Couleurs du plan | Jaune dès 2,5 personnes par m², orange dès 5, rouge quand la pression blesse | Seuils usuels de l'encadrement des foules (Fruin, Still) |
+| Fumée | Visibilité = 3 / extinction. Marche ralentie sous 3 m de visibilité, jusqu'à 0,2 m/s | La visibilité est publiée. **La pente du ralentissement est estimée** : la courbe d'origine n'a pas pu être relue |
+| Valeurs estimées | Temps de réaction, part des gens qui aident, durée d'une chute et d'un relevé, écart gardé derrière soi | Aucune mesure sûre trouvée ; elles se lisent en haut de `crates/nav/src/press/` |
+| Foule lointaine | Loin des joueurs, au large et loin d'un mur, une personne suit le courant (loi de Weidmann, 1993) ; près d'une porte, le calcul reste complet | Une porte se joue au centimètre : c'est elle qui fait le temps de sortie |
+| Buts différents | Douze buts au plus, ou un but visé par huit personnes, ont une carte des distances. Les autres gens suivent chacun leur trajet | 1 700 personnes qui vont chacune ailleurs demandaient 1 700 cartes : 58 ms par tick, contre 4,5 ms maintenant sur la même machine |
+| Se croiser | Chacun s'écarte dès qu'il prévoit de passer à moins de 75 cm de quelqu'un qui vient vers lui, à droite s'ils sont nez à nez | Trois fois moins d'épaules qui se touchent, et le débit des portes ne change pas. **Limite :** une porte de 2 m prise des deux côtés à la fois se débouche plus lentement qu'en vrai |
+| Attendre n'est pas abandonner | Pour les `NavAgent` (phase 139) : derrière quelqu'un qui va du même côté, on attend son tour. Seul face à deux personnes coincées ou plus, on s'écarte. Un promeneur sans but, lui, change toujours d'idée au bout de 10 s | Un piéton sur 1 000 abandonnait dans l'essai par MCP. Plus aucun, et les 1 000 arrivent en 214 s au lieu de 230 |
+| Essai dans l'éditeur | `crowd_evacuate` pose d'abord le lieu et les gens (annulable), puis remet la scène à l'instant d'avant l'alarme | Un essai est une mesure : il ne doit ni déplacer les objets de la scène, ni changer celle d'un collègue. Pendant une partie, il se joue pour de bon |
+| Personne tombée | L'entité bascule d'un bloc vers l'avant | Le modèle de foule n'a que deux clips, marche et repos. Une vraie chute articulée reste possible pour un personnage proche, avec `body_fall` |
+| Sécurité | Chaque mesure rappelle que c'est un repère de jeu | Personne ne doit s'en servir pour un vrai bâtiment |
+
+Coût mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti), 2 000 personnes dont 515 au contact :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Calcul de la foule | 1,93 ms par tick en médiane, 2,78 ms au pire de cinq essais | 3 ms |
+| Image du stade en 1080p, plein moins presque vide | 2,45 ms par image | 3 ms |
+
+Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre et par seconde, pour 1,61, 1,90 et 1,97 mesurés. Salle de 1 000 personnes : 81 s par quatre sorties, 106 s par trois.
+
 ## Visages qui ressentent et parlent (phase 200) — 2026-12-26
 
 | Sujet | Décision | Raison |
@@ -3801,3 +3867,4 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Avion léger | `avion-ecole`, aux masses et surfaces d'un Cessna 172S ; vitesses à 5 %, montée, roulement et finesse à 15 % | Le roulement et la finesse du manuel dépendent du pilote, du revêtement et de l'hélice. `avion` ne change pas : des jeux s'en servent |
 | Décollage au clavier | Tirer avant la vitesse de rotation ne lève le nez qu'une fois 5 % au-dessus du décrochage | Un débutant tire trop tôt : l'avion se cabrait et restait au sol |
 | Avions lointains | Deux points par aile, placés selon Gauss, au lieu de quatre bandes | Même portance et même roulis tant que l'effort varie comme le carré de la distance. La coque d'un bateau garde toutes ses faces : son calcul se fait déjà par paquets |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, e49b2ba9 contre cafc065b, médiane de cinq tours de `banc_flotte` : 0,657 ms par tick pour cent avions et cinquante bateaux, contre 0,689. Les avions seuls passent de 0,479 à 0,419 ms, les bateaux seuls de 0,361 à 0,402 | La flotte entière reste sous son ancien coût ; la résistance de vagues et la forme du voilier coûtent 0,04 ms aux cinquante bateaux |

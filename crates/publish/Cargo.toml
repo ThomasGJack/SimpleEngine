@@ -16,6 +16,10 @@ server = ["dep:axum", "dep:tokio", "dep:tokio-util", "dep:zip"]
 name = "se_publish"
 required-features = ["server"]
 
+[[test]]
+name = "service"
+required-features = ["server"]
+
 [dependencies]
 se_access.workspace = true
 se_assetpipe.workspace = true

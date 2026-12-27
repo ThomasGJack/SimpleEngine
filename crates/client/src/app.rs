@@ -740,6 +740,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         say!("matériaux du projet : {e}");
     }
     se_terrain::register_terrain_components(&mut engine.registry)?;
+    // Phase 177 : connus avant l'hôte de scripts, pour `world.query("CreatureBody")`.
+    se_creature::register_creature_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
@@ -837,6 +839,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     );
     // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
     se_rope::install_ropes(&mut engine);
+    // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+    se_creature::install_creatures(&mut engine, asset_root(options))?;
     // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
     se_machine::install_machines(&mut engine);
     crate::machine_view::install(&mut engine);

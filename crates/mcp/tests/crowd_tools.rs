@@ -100,7 +100,8 @@ fn two_crowds_cross_by_mcp() {
         );
     }
     let (mut worst, mut stuck) = (0, 0);
-    for second in 0..190 {
+    // Les derniers traversent quarante mètres de gens arrivés, un par mètre carré : 214 s.
+    for second in 0..240 {
         rig.engine.run_ticks(20);
         if second < 5 {
             // Placés au hasard, certains apparaissent l'un sur l'autre.

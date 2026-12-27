@@ -49,6 +49,47 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur, section Visage",
         mcp: tools(&["face_feel", "face_muscles"]),
     },
+    // Créatures (phase 177)
+    EditorAction {
+        label: "Effacer le dernier trait",
+        place: "Créatures",
+        mcp: tools(&["creature_create"]),
+    },
+    EditorAction {
+        label: "Tout effacer",
+        place: "Créatures",
+        mcp: tools(&["creature_create"]),
+    },
+    EditorAction {
+        label: "Arrêter la leçon",
+        place: "Créatures",
+        mcp: tools(&["creature_train"]),
+    },
+    EditorAction {
+        label: "Examiner",
+        place: "Créatures",
+        mcp: tools(&["creature_train"]),
+    },
+    EditorAction {
+        label: "Tout droit",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "Venir ici",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "S'arrêter",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "Bousculer",
+        place: "Créatures",
+        mcp: tools(&["creature_push"]),
+    },
     // Écran d'accueil (phase 108)
     EditorAction {
         label: "Nouveau projet ou ouvrir…",

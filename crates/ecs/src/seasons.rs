@@ -476,9 +476,52 @@ pub struct Herd {
     /// Graine.
     #[serde(default)]
     pub seed: u64,
+    /// Multiplie les distances d'écoute et de fuite : 1 d'habitude, moins pour un groupe habitué
+    /// aux gens.
+    #[serde(default = "Herd::usual")]
+    pub shyness: f32,
+    /// Espèce inventée : son corps, sa masse et son nom ; `species` donne sa façon de vivre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breed: Option<Breed>,
+}
+
+/// Corps d'une espèce inventée (phase 199).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Breed {
+    /// Nom.
+    pub label: String,
+    /// Modèle : `@bete:<base>:<garrot>:<longueur>:<épaisseur>:<pattes>:<robe>`.
+    pub model: String,
+    /// Hauteur au garrot (m).
+    pub shoulder: f32,
+    /// Masse (kg).
+    pub mass: f32,
+}
+
+/// Nuée d'oiseaux, vol d'oies ou banc de poissons (phase 199). `Transform3d` place le centre de
+/// son domaine. Chaque écran calcule ses individus autour du même chemin.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flock {
+    /// Espèce (`starling`, `sardine`… : `se_seasons::FLOCKS`).
+    pub species: String,
+    /// Nombre d'individus.
+    pub count: u32,
+    /// Rayon du domaine (m).
+    pub radius: f32,
+    /// Graine de son chemin.
+    #[serde(default)]
+    pub seed: u64,
+    /// Un rapace (ou un gros poisson) l'attaque toutes les quarante secondes.
+    #[serde(default)]
+    pub hunted: bool,
 }
 
 impl Herd {
+    fn usual() -> f32 {
+        1.0
+    }
     fn full() -> f32 {
         1.0
     }
