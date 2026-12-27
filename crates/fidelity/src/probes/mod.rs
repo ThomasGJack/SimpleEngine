@@ -15,6 +15,7 @@ mod liquid;
 mod machine;
 mod people;
 mod physics;
+mod press;
 mod rain;
 mod rope;
 mod scene;
@@ -42,6 +43,7 @@ pub use liquid::Liquids;
 pub use machine::Gears;
 pub use people::People;
 pub use physics::Physics;
+pub use press::Press;
 pub use rain::Rain;
 pub use rope::Ropes;
 pub use scene::{Install, Scenes};
@@ -82,6 +84,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Crafts),
         Box::new(Tyres),
         Box::new(Gait),
+        Box::new(Press),
         Box::new(PhotoObject),
         Box::new(People),
         Box::new(Faces),

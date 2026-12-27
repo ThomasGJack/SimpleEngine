@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 4 | 0 | 11 |
+| D. Nature, gestes et machines | 6 | 0 | 9 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1361,7 +1361,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** dans un projet neuf, le personnage grimpe, nage et porte dès la première scène, sur n'importe quel décor, avec les touches de base ;
   - par MCP, « fais-lui traverser la rivière avec la caisse puis grimper sur le toit » se joue et se mesure ; à 150 ms de latence, aucune correction visible chez le joueur.
 
-### [ ] Phase 203 — Foule en mouvement réel
+### [x] Phase 203 — Foule en mouvement réel
 - **Vague :** feuille de route 3 (après les phases 190 et 192)
 - **Pourquoi :** deux foules de 500 PNJ se croisent sans blocage (phase 139), mais elles s'évitent toujours. Une foule serrée se pousse, forme une arche devant une porte et peut tomber.
 - **Référence :** passages étroits mesurés par [Seyfried et al. (2007)](https://arxiv.org/pdf/physics/0702004v1) avec 60 personnes ; synthèse de [Seyfried et al. (2008)](https://arxiv.org/pdf/0810.1945) sur la densité, la vitesse et le débit.
@@ -1508,9 +1508,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « fais chauffer ce pneu puis donne sa courbe » rend le tableau et la capture du banc.
 - **Fait (26 décembre 2026) :** les 21 lignes « pneu » du tableau de fidélité sont dans leur tolérance ; le trajet moyen perd 11 % de gomme de plus que la mesure (25 % permis). Cent voitures qui ne se touchent pas, sur une Ryzen 7 9800X3D : +1,8 % sur sol plat et +1,7 % sur collines avec tous les cœurs, +2,0 % et +8,3 % sur un seul. Choix, sources et limites : `docs/decisions.md`, « Pneus mesurés ».
 
-### [ ] Phase 208 — Avions et bateaux face aux vraies données
+### [x] Phase 208 — Avions et bateaux face aux vraies données
 - **Vague :** feuille de route 3 (après les phases 196 et 192)
-- **État :** codée et testée en conteneur (vols de la NASA, profils, KVLCC2, avion d'école, voilier jaugé, bateaux dans la houle de la phase 196) ; reste la mesure de coût sur PC-THOMAS, avant de cocher.
+- **État (2026-12-27) :** faite. Vols de la NASA, profils, KVLCC2, avion d'école, voilier jaugé et bateaux dans la houle de la phase 196 dans leurs tolérances. Sur le PC fixe (Ryzen 7 9800X3D), cent avions et cinquante bateaux coûtent 0,657 ms par tick, contre 0,689 avant (limite 3). Écart gardé : le voilier va 15 % trop vite dans 16 nœuds de vent.
 - **Pourquoi :** un avion décroche à la vitesse de la formule et un bateau s'enfonce comme Archimède le prévoit (phases 168 et 169). Il manque la preuve sur des engins réels, en mouvement.
 - **Référence :**
   - avions : [45 cas de vérification de la NASA](https://nescacademy.nasa.gov/flightsim/2015), 19 dans l'air et 26 en orbite, avec modèles et trajectoires à télécharger (boule, F-16, fusée à deux étages) ; conditions d'usage non indiquées sur la page, à vérifier ;

@@ -131,7 +131,8 @@ impl Fixture {
         se_liquid::install_liquids(&mut engine);
         se_wind::install_wind(&mut engine);
         se_anim::register_anim_components(&mut engine.registry).unwrap();
-        se_character::install_character(&mut engine).unwrap();
+        se_creature::register_creature_components(&mut engine.registry).unwrap();
+        se_character::register_character_components(&mut engine.registry).unwrap();
         se_nav::install_nav(&mut engine).unwrap();
         se_script_api::install(&mut engine).unwrap();
         let mut player = se_script_api::creator::PlayerData::default();
@@ -201,10 +202,12 @@ impl Fixture {
             &json!({
                 "Name": "Héros", "Transform3d": { "translation": [0, 0.4, 0] },
                 "Model3d": { "model": "models/personnage.glb" },
+                // Un visage, pour `face.*`.
+                "Character": { "parts": {} },
                 "RigidBody3d": {}, "Collider3d": { "shape": { "capsule": { "radius": 0.4, "half_height": 0.5 } } },
                 "Zone": { "radius": 3.0 }, "Data": { "vie": 100 },
                 "PrefabLink": { "path": "prefabs/heros.seprefab", "part": "héros" },
-                "Senses": {}, "Character": { "parts": {} },
+                "Senses": {},
                 "Perception": {
                     "mood": "searching", "search": [1, 0, 2],
                     "percepts": [{ "entity": 3, "position": [1, 0, 0], "notice": 1, "seen": true }],
@@ -260,6 +263,15 @@ impl Fixture {
         }
         // Loin des autres : quelqu'un debout dans la neige.
         se_grains::install_loose_ground(&mut engine);
+        se_creature::install_creatures(&mut engine, assets).unwrap();
+        let plan = se_creature::describe("un chien").unwrap().plan;
+        spawn(
+            &mut engine,
+            &json!({
+                "Name": "Chien", "Transform3d": { "translation": [-20, 0, 20] },
+                "CreatureBody": { "plan": plan },
+            }),
+        );
         spawn(
             &mut engine,
             &json!({

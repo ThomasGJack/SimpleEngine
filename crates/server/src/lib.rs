@@ -255,6 +255,8 @@ impl GameServer {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+        se_creature::install_creatures(&mut engine, asset_root_of(config))?;
         // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
         se_machine::install_machines(&mut engine);
         // Phase 201 : mains qui saisissent, juste avant le pas de physique.

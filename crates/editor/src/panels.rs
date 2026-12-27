@@ -35,6 +35,7 @@ mod clothes;
 mod code;
 mod collab;
 mod crash;
+mod creatures;
 mod deploy;
 mod destruction;
 mod detail;
@@ -88,6 +89,7 @@ mod pantin;
 mod patine;
 mod semis;
 mod workshop;
+pub use creatures::CreaturesPanel;
 pub use pantin::PantinPanel;
 pub use patine::PatinePanel;
 pub use semis::SemisPanel;
@@ -168,6 +170,8 @@ pub enum Tab {
     Mods,
     /// Phase 166 : créer un véhicule pièce par pièce.
     Workshop,
+    /// Phase 177 : inventer une créature et la faire marcher.
+    Creatures,
     /// Phase 180 : écran de chargement du jeu.
     Loading,
     /// Phase 216 : une photo devient un objet du jeu.
@@ -178,7 +182,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -196,6 +200,7 @@ impl Tab {
         Self::Semis,
         Self::Patine,
         Self::Workshop,
+        Self::Creatures,
         Self::Fidelity,
         Self::Loading,
         Self::PhotoObject,
@@ -242,6 +247,7 @@ impl Tab {
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
+            Self::Creatures => "Créatures",
             Self::Loading => "Chargement",
             Self::PhotoObject => "Photo en objet",
             Self::Tester => "Testeur",
@@ -269,7 +275,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Pantin,
             Tab::Mods,
         ],
-        vec![Tab::Inspector, Tab::Workshop],
+        vec![Tab::Inspector, Tab::Workshop, Tab::Creatures],
         vec![
             Tab::Assets,
             Tab::Console,
@@ -542,6 +548,8 @@ pub struct EditorUi {
     pub patine: PatinePanel,
     /// Panneau « Atelier » (phase 166).
     pub workshop: WorkshopPanel,
+    /// Panneau « Créatures ».
+    pub creatures: CreaturesPanel,
     /// Panneau « Pantin » (phase 80).
     pub pantin: PantinPanel,
     /// Panneau « Mods » (phase 86).
@@ -696,6 +704,7 @@ impl Default for EditorUi {
             semis: SemisPanel::default(),
             patine: PatinePanel::default(),
             workshop: WorkshopPanel::default(),
+            creatures: CreaturesPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
             loading: LoadingPanel::default(),
@@ -1590,6 +1599,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
             Tab::Workshop => self.workshop_ui(ui),
+            Tab::Creatures => self.creatures_ui(ui),
             Tab::Loading => self.loading_ui(ui),
             Tab::PhotoObject => self.photo_object_ui(ui),
             Tab::Brains => {

@@ -1270,7 +1270,6 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("zone", "Qui est dans une zone"),
     ("physics", "Rayons, vitesses, poussées, articulations"),
     ("clothes", "Vêtements taillés sur un personnage"),
-    ("face", "Ce que dit et ressent un visage"),
     ("hands", "Prendre, donner, lancer, pousser"),
     (
         "material",
@@ -1281,6 +1280,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
     ("body", "Corps humain : chair, muscles, chutes de référence"),
+    (
+        "creature",
+        "Créatures qui marchent : ordres, bousculades, état",
+    ),
     ("gas", "Gaz réels : pression, fuites, vérins, explosions"),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     (
@@ -1362,6 +1365,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Plantes vivantes : forêts, champs, arrosage, récolte, coupe",
     ),
     ("animals", "Troupeaux et animaux sauvages"),
+    ("face", "Visages : émotions, paroles et muscles"),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

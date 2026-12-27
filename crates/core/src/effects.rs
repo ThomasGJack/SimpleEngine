@@ -25,6 +25,7 @@ fn note(world: &mut DeferredWorld<'_>, ctx: &HookContext, enabled: bool) {
 
 /// À appeler sur un monde neuf, avant de créer des entités.
 pub(crate) fn note_starts(world: &mut World) {
+    se_ecs::follow_creature_poses(world);
     fn watch<T: Component>(world: &mut World, hook: for<'w> fn(DeferredWorld<'w>, HookContext)) {
         world.register_component_hooks::<T>().on_insert(hook);
     }

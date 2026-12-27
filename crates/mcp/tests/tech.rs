@@ -223,6 +223,7 @@ fn a_search_leads_to_the_guide() {
         ("ajouter une voiture", "voiture"),
         ("un avion de chasse", "engins"),
         ("une foule de passants", "foule"),
+        ("remplis le stade puis déclenche l'alarme", "evacuation"),
         ("ajouter un ennemi", "pnj"),
         ("un personnage qui marche", "personnage"),
         ("une forêt avec de l'herbe", "nature"),

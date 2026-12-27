@@ -244,6 +244,16 @@ declare body: {
     measure: (id: EntityId) -> {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?,
 }
 
+-- Créatures qui marchent : ordres, bousculades, état
+declare creature: {
+    -- Dit à une créature où aller : vers un but, derrière une entité, ou à une vitesse (m/s, rad/s). Sans rien d'autre que entity, elle s'arrête.
+    walk: (args: {entity: EntityId, speed: number?, aside: number?, turn: number?, goal: {number}?, follow: EntityId?, stop: number?}) -> boolean,
+    -- Bouscule une créature : velocity (m/s) s'ajoute à la vitesse de tout son corps.
+    push: (args: {entity: EntityId, velocity: {number}}) -> boolean,
+    -- État d'une créature : debout, tombée ou en train de se relever, vitesse, chemin parcouru, arrivée à son but.
+    state: (entity: EntityId) -> {stance: string, falls: number, speed: number, walked: number, arrived: boolean, legs: number, mass: number, cruise_speed: number, problem: string?},
+}
+
 -- Gaz réels : pression, fuites, vérins, explosions
 declare gas: {
     -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
@@ -1120,12 +1130,28 @@ declare plants: {
 declare animals: {
     -- Ajoute un groupe d'animaux sauvages ou d'élevage. Il broute les plantations, a des petits au printemps, souffre du froid et de la faim, migre s'il a un quartier d'hiver ; les loups chassent les autres groupes. Les animaux apparaissent autour des joueurs. Arguments : species = deer, sheep, cow, horse, rabbit, wolf ou goose ; x = centre X du domaine ; y = hauteur (défaut : le sol) ; z = centre Z du domaine ; count = animaux (défaut 12) ; range = rayon du domaine (défaut 400 m) ; winter_x = quartier d'hiver, X : le groupe y passe la mauvaise saison ; winter_z = quartier d'hiver, Z ; seed = graine ; name = nom du groupe.
     add: (args: {species: string, x: number?, y: number?, z: number?, count: number?, range: number?, winter_x: number?, winter_z: number?, seed: number?, name: string?}) -> {entity: EntityId, species: string, count: number},
-    -- État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
-    state: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}},
+    -- État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+    state: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, breed: string?, doing: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}},
     -- Tue des animaux : un animal visible (son ID), ou plusieurs d'un groupe. Rend la viande (kg). Arguments : entity = ID d'un animal visible ou d'un groupe ; count = nombre, pour un groupe (défaut 1).
     hunt: (args: {entity: EntityId, count: number?}) -> {killed: number, left: number, meat_kg: number, group: EntityId},
     -- Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
     species: (args: {[string]: any}?) -> {species: {{name: string, label: string, lifespan_years: number, young_per_year: number, food_kg_per_day: number, cold_c: number, meat_kg: number, hunts: boolean}}},
+    -- Crée des animaux depuis une phrase : espèces, nombres, humeur (craintifs, apprivoisés), lieu (à l'orée du bois, au bord de l'eau), espèce inventée par sa taille, sa masse, ses pattes et sa couleur. Ex. « un troupeau de cerfs à l'orée du bois », « une nuée de 2000 étourneaux », « des gloutons rouges de 2 m et 300 kg à six pattes ». Un troupeau broute, écoute et s'enfuit sans autre réglage. Rend aussi les mesures. Arguments : phrase = les animaux voulus, en français ou en anglais ; x = centre X ; y = hauteur (défaut : le sol, le ciel ou l'eau selon l'espèce) ; z = centre Z ; hunted = un rapace ou un gros poisson attaque les nuées et les bancs (défaut non) ; seed = graine.
+    scene: (args: {phrase: string, x: number?, y: number?, z: number?, hunted: boolean?, seed: number?}) -> {groups: {{entity: EntityId, kind: string, species: string, label: string, count: number, position: Vec3, measures: {[string]: any}, shoulder_m: number?, mass_kg: number?, radius_m: number?}}, mood: string, wood: EntityId?, notes: {string}},
+    -- Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiées : Froude du passage au trot et au galop, glissement des pieds posés ; pour une nuée, voisins suivis, distance au plus proche, vitesse, collisions. Prend une ou deux secondes. Arguments : entity = ID d'un groupe ou d'une nuée (défaut : tous).
+    check: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number},
+}
+
+-- Visages : émotions, paroles et muscles
+declare face: {
+    -- Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.
+    say: (id: EntityId, text: string, emotion: string?, lang: string?) -> number,
+    -- Donne une émotion au visage : joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « et » pour mélanger, « puis » pour enchaîner. Elle monte et retombe d'elle-même.
+    feel: (id: EntityId, emotions: string, seconds: number?) -> (),
+    -- Laisse retomber toutes les émotions d'un personnage.
+    calm: (id: EntityId) -> (),
+    -- Règle des muscles du visage, de 0 à 1, en plus des émotions : « sourire », « sourcil_bas_g »… 0 relâche. Les autres gardent leur réglage.
+    set: (id: EntityId, muscles: {[string]: number}) -> (),
 }
 
 -- Classes et combat de groupe
@@ -1197,7 +1223,7 @@ declare npc: {
     -- Parle à un PNJ : il s'en souvient et renvoie le prompt (personnalité, activité, souvenirs) pour que l'IA rédige la réponse, à donner ensuite à npc_say. Arguments : npc = PNJ ; text = ce qu'on lui dit ; speaker = qui parle.
     talk: (args: {npc: EntityId, text: string, speaker: string?}) -> {npc: EntityId, prompt: string, memories_used: number},
     -- Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
-    say: (args: {npc: EntityId, text: string, emotion: string?}) -> {npc: EntityId, said: string, seconds: number},
+    say: (args: {npc: EntityId, text: string, emotion: string?}) -> {npc: EntityId, said: string, seconds: number?},
 }
 
 -- Directeur d'ambiance

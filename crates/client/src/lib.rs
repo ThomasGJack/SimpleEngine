@@ -41,6 +41,7 @@ pub mod face_film;
 pub mod face_view;
 pub mod flag_view;
 pub mod flesh_view;
+pub mod flock_view;
 mod flow_view;
 pub mod machine_view;
 pub mod people_view;

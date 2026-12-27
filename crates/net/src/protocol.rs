@@ -96,6 +96,8 @@ pub struct AccountProof {
 /// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
 /// 39 = phase 200 : visages (composants `Expression` et `LipSync`) ;
 /// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`) ;
+/// 41 = phase 177 : pose des créatures qui marchent (composant `CreaturePose`) ;
+/// 42 = phase 199 : allures des animaux et nuées (composants `BeastGait` et `Flock`) ;
 /// 43 = phase 201 : mains qui saisissent (composant `Grasp`, prises dans `Reach`) ;
 /// 44 = phase 202 : grimper, nager, porter (composants `Gesture` et `Climbable` ; charge, élan et
 /// paroi tenue dans l'état de marche).

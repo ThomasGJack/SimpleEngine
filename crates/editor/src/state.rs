@@ -312,6 +312,8 @@ pub(crate) fn game_engine(
     se_action::register_action_components(&mut engine.registry)?;
     se_mcp::install_populate(&mut engine)?;
     se_terrain::register_terrain_components(&mut engine.registry)?;
+    // Phase 177 : connus avant l'hôte de scripts, pour `world.query("CreatureBody")`.
+    se_creature::register_creature_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(se_pixel::AnimLibrary::new(assets_root));
@@ -358,6 +360,8 @@ pub(crate) fn game_engine(
     );
     // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
     se_rope::install_ropes(&mut engine);
+    // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+    se_creature::install_creatures(&mut engine, assets_root.to_path_buf())?;
     // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
     se_machine::install_machines(&mut engine);
     client::machine_view::install(&mut engine);
