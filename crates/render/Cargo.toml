@@ -20,9 +20,11 @@ serde.workspace = true
 serde_json.workspace = true
 se_anim.workspace = true
 zstd.workspace = true
+se_living.workspace = true
 se_shader.workspace = true
 se_color.workspace = true
 se_sea.workspace = true
+se_ecs.workspace = true
 ab_glyph.workspace = true
 
 # Réserve de fils partagée avec `se_core` ; le navigateur n'a pas de fils.
@@ -30,7 +32,6 @@ ab_glyph.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
-se_ecs.workspace = true
 se_physics.workspace = true
 se_sky.workspace = true
 naga.workspace = true

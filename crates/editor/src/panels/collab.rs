@@ -5,8 +5,12 @@
 use egui::{RichText, Ui};
 use se_collab::PeerKind;
 
+use crate::invites::Shared;
 use crate::state::{EditorState, Severity};
 use crate::theme::{self, color};
+
+/// Amis invités par les boutons, au plus.
+const FRIENDS: u16 = 8;
 
 /// État de la fenêtre.
 pub struct CollabWindow {
@@ -17,6 +21,7 @@ pub struct CollabWindow {
     lan: bool,
     address: String,
     token: String,
+    code: String,
 }
 
 impl Default for CollabWindow {
@@ -30,6 +35,7 @@ impl Default for CollabWindow {
             lan: false,
             address: format!("127.0.0.1:{}", crate::collab::DEFAULT_PORT),
             token: String::new(),
+            code: String::new(),
         }
     }
 }
@@ -50,15 +56,127 @@ impl CollabWindow {
         self.open = open;
     }
 
-    fn ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
+    /// Code, amis et boutons de ce qui est ouvert avec un code (phase 215).
+    fn invited(ui: &mut Ui, state: &mut EditorState, what: Shared, title: &str) {
+        let status = state.invite_status(what);
+        if status["open"] != true {
+            return;
+        }
+        theme::section(ui, title);
+        ui.horizontal(|ui| match status["code"].as_str() {
+            Some(code) => {
+                let code = format!("{} {}", &code[..code.len() / 2], &code[code.len() / 2..]);
+                ui.label(RichText::new(&code).monospace().size(28.0).strong());
+                if ui.button("Copier le lien").clicked() {
+                    let link = status["link"].as_str().unwrap_or(&code).to_owned();
+                    ui.ctx().copy_text(link);
+                }
+            }
+            None => {
+                ui.label("Aucun code : personne d'autre ne peut entrer.");
+            }
+        });
+        if status["code"].is_string() && status["everywhere"] != true {
+            ui.label(
+                RichText::new("Sans internet : marche dans la même maison.")
+                    .color(color::muted())
+                    .small(),
+            );
+        }
+        if let Some(problem) = status["problem"].as_str() {
+            ui.label(RichText::new(problem).color(color::warn()));
+        }
+        for player in status["players"].as_array().into_iter().flatten() {
+            let guest = player["guest"].as_u64().unwrap_or_default() as u32;
+            let waits = player["waits"] == true;
+            ui.horizontal(|ui| {
+                ui.label(player["name"].as_str().unwrap_or("?"));
+                let mut answer = None;
+                if waits && ui.button("Accepter").clicked() {
+                    answer = Some(true);
+                }
+                if ui
+                    .button(if waits { "Refuser" } else { "Retirer" })
+                    .clicked()
+                {
+                    answer = Some(false);
+                }
+                if let Some(accept) = answer
+                    && let Err(e) = state.invite_answer(what, guest, accept)
+                {
+                    state.say(Severity::Error, e);
+                }
+            });
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Changer le code").clicked()
+                && let Err(e) = state.invite_revoke(what, true)
+            {
+                state.say(Severity::Error, e);
+            }
+            if ui.button("Fermer l'invitation").clicked() {
+                state.invite_close(what);
+            }
+        });
+        ui.add_space(6.0);
+    }
+
+    /// Inviter, ou entrer avec un code.
+    fn by_code(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        Self::invited(ui, state, Shared::Game, "Partie ouverte aux amis");
+        Self::invited(ui, state, Shared::Editor, "Scène ouverte aux amis");
+        theme::section(ui, "Avec un code");
+        ui.horizontal(|ui| {
+            for (what, label) in [
+                (Shared::Editor, "Inviter à créer"),
+                (Shared::Game, "Inviter à jouer"),
+            ] {
+                let open = state.invite_status(what)["open"] == true;
+                let button = ui.add_enabled(!open, egui::Button::new(label));
+                if button.clicked()
+                    && let Err(e) = state.invite_open(what, FRIENDS, &self.name)
+                {
+                    state.say(Severity::Error, e);
+                }
+            }
+        });
         if state.collab.is_none() {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.code)
+                        .hint_text("Code d'un ami")
+                        .desired_width(110.0),
+                );
+                for (what, label) in [(Shared::Editor, "Créer avec lui"), (Shared::Game, "Jouer")]
+                {
+                    let ready = !self.code.trim().is_empty() && !state.invites.is_joining();
+                    if ui.add_enabled(ready, egui::Button::new(label)).clicked()
+                        && let Err(e) =
+                            state.invite_join(what, &self.code, &self.name, PeerKind::Human)
+                    {
+                        state.say(Severity::Error, e);
+                    }
+                }
+            });
+        }
+        ui.add_space(6.0);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        if !state.collab_status()["active"]
+            .as_bool()
+            .unwrap_or_default()
+        {
             theme::section(ui, "Moi");
             ui.horizontal(|ui| {
                 ui.label("Nom");
                 ui.text_edit_singleline(&mut self.name);
             });
             ui.add_space(6.0);
-            theme::section(ui, "Héberger cette scène");
+        }
+        self.by_code(ui, state);
+        if state.collab.is_none() {
+            theme::section(ui, "Par adresse : héberger cette scène");
             ui.horizontal(|ui| {
                 ui.label("Port");
                 ui.add(egui::TextEdit::singleline(&mut self.port).desired_width(70.0));
@@ -75,7 +193,7 @@ impl CollabWindow {
                 }
             });
             ui.add_space(6.0);
-            theme::section(ui, "Rejoindre une session");
+            theme::section(ui, "Par adresse : rejoindre une session");
             egui::Grid::new("collab_join")
                 .num_columns(2)
                 .show(ui, |ui| {

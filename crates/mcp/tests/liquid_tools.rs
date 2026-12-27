@@ -249,6 +249,7 @@ fn a_beach_with_wind_breaks_its_waves() {
     let mut engine = seaside();
     let folder = std::env::temp_dir().join(format!("se-plage-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
+    se_terrain::install_terrain_solids(&mut engine, &folder).unwrap();
     let made = call_in(&mut engine, &folder, "sea_create", json!({ "beach": true })).unwrap();
     run(&mut engine, 3);
     let seen = call(
@@ -261,7 +262,9 @@ fn a_beach_with_wind_breaks_its_waves() {
     let shore = &seen["shore"];
     let slope = shore["slope"].as_f64().unwrap();
     assert!((slope - 0.05).abs() < 0.015, "{seen}");
-    assert_eq!(shore["breaker"], "plongeant", "{seen}");
+    // Nombre d'Iribarren de 0,3 : sur cette pente, des vagues courtes moussent sans s'enrouler.
+    assert_eq!(shore["breaker"], "glissant", "{seen}");
+    assert_eq!(seen["all_ok"], json!(true), "{seen}");
     let depth = |i: usize| seen["points"][i]["depth"].as_f64().unwrap();
     assert!((depth(0) - 10.0).abs() < 2.5 && depth(1) < 0.0, "{seen}");
 }

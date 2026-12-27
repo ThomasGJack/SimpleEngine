@@ -25,14 +25,14 @@ pub use catalog::{
 };
 pub use character::{
     CHARACTER_EXTENSION, CHARACTER_VERSION, COLOR_KEYS, Character, MOUTH_MORPHS, PROPORTION_RANGE,
-    PartDraw, Proportions, Rng, color_key, parse_hex,
+    PartDraw, Proportions, Rng, TRAIT_MORPHS, color_key, parse_hex, srgb_to_linear, to_hex,
 };
 pub use cloth::{CLOTH_SOLVERS, Cloth};
 pub use error::CharacterError;
 pub use figure::{
     BEARD_STYLES, BODY_SLIDERS, DescriptionReport, Eyes, FACE_PRESETS, FACE_SLIDERS,
     FIGURE_EXTENSION, FIGURE_VERSION, Face, Figure, FigureLod, HAIR_STYLES, Hair, HairStrand,
-    Makeup, OUTFIT_SLOTS, Skin, Teeth,
+    Makeup, ORIGINS, OUTFIT_SLOTS, Skin, Teeth,
 };
 pub use lipsync::{LipSync, Viseme, VisemeKey, advance_lipsync, phonemes_fr};
 pub use mirror::{
@@ -66,10 +66,61 @@ pub fn install_character(engine: &mut Engine) -> Result<(), EcsError> {
     Ok(())
 }
 
-/// Fonction d'aperçu PNG d'un personnage (largeur, hauteur), fournie par l'application qui a
+/// Fonction d'aperçu PNG d'un personnage et de sa `Figure` (largeur, hauteur), fournie par l'application qui a
 /// un GPU (le client) et rangée dans le monde comme ressource non-`Send` : l'outil MCP
 /// `character_preview` s'en sert.
-pub type PreviewFn = Box<dyn FnMut(&Character, u32, u32) -> Result<Vec<u8>, String>>;
+pub type PreviewFn =
+    Box<dyn FnMut(&Character, Option<&Figure>, u32, u32) -> Result<Vec<u8>, String>>;
 
 /// Ressource non-`Send` : aperçu des personnages (voir [`PreviewFn`]).
 pub struct CharacterPreviewer(pub PreviewFn);
+
+/// Lumières d'un portrait.
+pub const PORTRAIT_LIGHTS: [&str; 4] = ["contre-jour", "soleil", "ombre", "lampe"];
+
+/// Portrait demandé à [`CharacterPortraitist`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PortraitAsk {
+    /// Une des [`PORTRAIT_LIGHTS`].
+    pub light: String,
+    /// Angle de l'œil autour de la tête (degrés, 0 : de face, positif vers sa gauche).
+    pub turn: f32,
+    /// Largeur et hauteur de chaque image.
+    pub size: (u32, u32),
+    /// Tirages par pixel de l'image de référence ; 0 : image du jeu seule.
+    pub samples: u32,
+}
+
+/// Lumière d'une zone du visage dans l'image du jeu et dans la référence (RVB linéaire).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PortraitZone {
+    /// Nom de la zone (« front », « joue droite »…).
+    pub name: String,
+    /// Dans l'image du jeu.
+    pub realtime: [f32; 3],
+    /// Dans l'image de référence.
+    pub reference: [f32; 3],
+    /// Écart relatif de la somme des trois couleurs.
+    pub gap: f32,
+}
+
+/// Portrait rendu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Portrait {
+    /// Image PNG : à gauche le jeu, à droite la référence (si elle a été calculée).
+    pub png: Vec<u8>,
+    /// Écarts par zone visible.
+    pub zones: Vec<PortraitZone>,
+    /// Écart moyen sur tout le visage, en part de la lumière.
+    pub gap: Option<f32>,
+    /// Pourquoi la référence manque.
+    pub note: Option<String>,
+}
+
+/// Fonction qui fait un portrait et le compare à l'image de référence.
+pub type PortraitFn =
+    Box<dyn FnMut(&Character, Option<&Figure>, &PortraitAsk) -> Result<Portrait, String>>;
+
+/// Ressource non-`Send` : portraits des personnages (outil MCP `character_portrait`), fournis par
+/// l'application qui a un GPU.
+pub struct CharacterPortraitist(pub PortraitFn);

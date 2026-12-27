@@ -487,6 +487,20 @@ pub fn prepare_seas(world: &mut World) {
     refresh(world, true);
 }
 
+/// Attend que les fonds en cours de relevé soient finis : un outil qui décrit la mer ne doit pas
+/// répondre avant que la plage qu'on vient de poser existe pour elle.
+pub(crate) fn finish_surveys(world: &mut World) {
+    let Some(mut seas) = world.get_resource_mut::<Seas>() else {
+        return;
+    };
+    for known in seas.known.values_mut() {
+        if let Some(done) = known.pending.take() {
+            known.coast = done.work.finish(&done.seen).map(Arc::new);
+            known.seen = Some(done.seen);
+        }
+    }
+}
+
 /// Toutes les mers à l'instant des vagues.
 pub(crate) fn all(world: &World, time: f64) -> BTreeMap<Entity, Arc<SeaNow>> {
     let Some(seas) = world.get_resource::<Seas>() else {

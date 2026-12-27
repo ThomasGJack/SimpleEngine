@@ -15,6 +15,7 @@ pub mod cluster;
 mod dropped;
 pub mod endurance;
 pub mod helm;
+pub mod keep;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
@@ -253,6 +254,8 @@ impl GameServer {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
+        se_machine::install_machines(&mut engine);
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.

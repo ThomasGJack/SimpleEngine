@@ -87,8 +87,13 @@ pub struct AccountProof {
 /// `VehicleGears`), air dans l'admission et pannes dans l'état de la voiture conduite (huit
 /// octets), éléments changés d'une liste dans les correctifs (`"#"`, voir [`crate::patch`]) ;
 /// 32 = phase 189 : tenue d'un personnage (composant `Clothes`), étoffe d'un drapeau ;
-/// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176).
-pub const PROTOCOL_VERSION: u32 = 33;
+/// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176) ;
+/// 34 = phase 193 : origines du visage, film gras et sueur dans `Figure` ;
+/// 36 = phase 207 : pneus mesurés dans l'état de la voiture conduite (chaleur, air, usure,
+/// méplats, hernies ; 104 octets, seulement pour une voiture qui en a) ;
+/// 37 = phase 209 : machines (composants `MachinePart`, `MachineTurn`, `MachineMotion`) ;
+/// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`).
+pub const PROTOCOL_VERSION: u32 = 40;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -28,6 +28,9 @@
 //!   --no-database         ignore SE_DATABASE_URL (sessions en mémoire seulement)
 //!   --exit-with-stdin     s'arrête proprement quand l'entrée standard se ferme ou reçoit
 //!                         `exit` : le serveur hébergé par un joueur ne survit pas à son jeu
+//!   --keep F              tient dans F une copie de la partie, deux fois par seconde environ : un ami
+//!                         peut la reprendre si l'hôte coupe (phase 215)
+//!   --take-over F         reprend la partie de la copie F : même monde, mêmes personnages
 //!   --headless            accepté pour la cohérence ; le serveur n'a jamais de fenêtre
 //!   --game D              dossier du jeu : son .seserver, ses ressources (D/resources) et son
 //!                         admin.toml, sans autre option
@@ -94,7 +97,8 @@ mod ops;
 
 const OPTIONS_LIST: &str = "--game, --config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
-                            --resources, --save-dir, --restore, --update-exit, --database, \
+                            --resources, --save-dir, --restore, --keep, --take-over, --update-exit, \
+                            --database, \
                             --no-database, --master, --public-address, --slots, --health-file, \
                             --check-health, --backup-every, --admin-config, --admin-port, --admin-bind, \
                             --no-admin-web, --hash-admin-token, --new-net-key, --builders, \
@@ -116,6 +120,8 @@ struct Options {
     ticks: Option<u64>,
     seconds: Option<f64>,
     exit_with_stdin: bool,
+    keep: Option<PathBuf>,
+    take_over: Option<PathBuf>,
     resources: Option<PathBuf>,
     mcp: bool,
     mcp_config: PathBuf,
@@ -215,6 +221,8 @@ impl Options {
             ticks: None,
             seconds: None,
             exit_with_stdin: false,
+            keep: None,
+            take_over: None,
             resources: game_dir
                 .map(|dir| dir.join("resources"))
                 .filter(|dir| dir.is_dir()),
@@ -257,6 +265,13 @@ impl Options {
                 "--ticks" => options.ticks = Some(parse_value("--ticks", it.next())?),
                 "--seconds" => options.seconds = Some(parse_value("--seconds", it.next())?),
                 "--exit-with-stdin" => options.exit_with_stdin = true,
+                "--keep" => {
+                    options.keep = Some(it.next().context("--keep attend un fichier")?.into());
+                }
+                "--take-over" => {
+                    options.take_over =
+                        Some(it.next().context("--take-over attend un fichier")?.into());
+                }
                 "--mcp" => options.mcp = true,
                 "--mcp-config" => {
                     options.mcp_config =
@@ -697,8 +712,18 @@ fn main() -> Result<()> {
     if let Some(map) = options.cluster.clone() {
         return run_cluster(&options, &map);
     }
+    let mut options = options;
+    let kept = match &options.take_over {
+        Some(copy) => {
+            // Chacun reprend où il était, même si le jeu fait revenir au départ.
+            options.config.respawn_mode = se_net::RespawnMode::LastPosition;
+            Some(server::keep::unpack(copy, &options.save_dir)?)
+        }
+        None => None,
+    };
+    let options = options;
     let config = &options.config;
-    let restore = options.restore.then_some(options.save_dir.as_path());
+    let restore = (options.restore || kept.is_some()).then_some(options.save_dir.as_path());
     let persistence = start_persistence(&options)?;
     let world_persistence = start_world_persistence(&options)?;
     let mut game = GameServer::with_setup(
@@ -712,6 +737,19 @@ fn main() -> Result<()> {
             world_persistence,
         },
     )?;
+    if let Some(kept) = kept {
+        say!(
+            "partie reprise : {} entités, {} joueur(s)",
+            kept.entities,
+            kept.sessions.len()
+        );
+        game.net.import_sessions(kept.sessions);
+    }
+    let mut keep = options
+        .keep
+        .as_deref()
+        .map(|path| server::keep::Keep::new(path, &game.engine.registry))
+        .transpose()?;
     if let Some(web) = &game.admin.web {
         say!(
             "console web d'admin : {} (jeton d'un administrateur d'admin.toml)",
@@ -896,6 +934,9 @@ fn main() -> Result<()> {
             }
         }
         let events = game.poll();
+        if let Some(keep) = keep.as_mut() {
+            keep.beat(&mut game);
+        }
         for event in game.net.drain_lobby_events() {
             match event {
                 se_net::LobbyEvent::Queued { name, position, .. } => {
@@ -986,6 +1027,11 @@ fn main() -> Result<()> {
         }
         // Le réseau est relevé ~1000 fois par seconde ; la logique reste à pas fixe.
         std::thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
+    }
+    if let Some(keep) = keep
+        && let Err(e) = keep.finish(&mut game)
+    {
+        eprintln!("dernière copie de la partie impossible : {e:#}");
     }
     match game.save_players() {
         Ok(n) if game.persistence.is_some() => say!("{n} joueur(s) sauvegardé(s)"),

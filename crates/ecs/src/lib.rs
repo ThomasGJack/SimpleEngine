@@ -65,6 +65,7 @@ mod liquid;
 mod liquid_flow;
 mod living_sky;
 mod loose_ground;
+mod machine;
 mod maille;
 mod material;
 mod material_text;
@@ -149,6 +150,10 @@ pub use living_sky::{
     evaporation, saturation_pressure, wind_aloft,
 };
 pub use loose_ground::{LooseGround, Mound, SoilBench, SoilKind, SoilTrial};
+pub use machine::{
+    Follow, LinkKind, MachineMotion, MachinePart, MachineState, MachineTurn, PartKind, PartLink,
+    Port, Push, ToolKind,
+};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,

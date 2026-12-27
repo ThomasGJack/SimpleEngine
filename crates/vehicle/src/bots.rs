@@ -159,6 +159,7 @@ pub(crate) fn look_after(
         }
         if state.car.tyre_wear.iter().any(|w| *w > WORN) {
             state.car.tyre_wear = Default::default();
+            (0..4).for_each(|i| state.car.rubber.renew(i));
         }
     }
     if state.machine.used > WORN {

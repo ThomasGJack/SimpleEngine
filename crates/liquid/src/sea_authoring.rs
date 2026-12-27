@@ -8,7 +8,9 @@ use se_command::{Command, EntityId, entity_by_id};
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{Environment, Sea, SeaState, SeaTrain, Transform3d, Water};
-use se_sea::{Breaker, Coast, SeaNow, breaker_index, iribarren, run_up_2, whitecaps};
+use se_sea::{
+    Breaker, Coast, SeaNow, Shape, WindSea, breaker_index, iribarren, run_up_2, whitecaps,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -197,7 +199,25 @@ fn line(what: &str, unit: &str, expected: f64, measured: f64, tolerance: f64) ->
     })
 }
 
-/// Hauteur significative et période du pic d'une bouée virtuelle posée au large.
+/// Fréquences qu'une bouée de mesure publie (Hz).
+const BUOY: std::ops::Range<f64> = 0.03..0.5;
+
+/// Période d'énergie (s) d'une mer du vent, vue par une bouée : moyenne des périodes, chacune
+/// pesée par l'énergie de ses vagues.
+fn energy_period(sea: &WindSea) -> f64 {
+    let shape = Shape::of_wind(sea);
+    let (mut slow, mut sum) = (0.0, 0.0);
+    let mut f = BUOY.start;
+    while f < BUOY.end {
+        let energy = shape.density(f);
+        slow += energy / f;
+        sum += energy;
+        f += 1e-3;
+    }
+    slow / f64::max(sum, 1e-12)
+}
+
+/// Hauteur significative et période d'énergie d'une bouée virtuelle posée au large.
 fn buoy(world: &World, entity: Entity, at: DVec2, from: f64) -> Option<(f64, f64)> {
     const STEP: f64 = 0.5;
     // Plusieurs places à la fois : une seule demanderait des heures de mer.
@@ -220,14 +240,30 @@ fn buoy(world: &World, entity: Entity, at: DVec2, from: f64) -> Option<(f64, f64
         .map(|h| (h - mean).powi(2))
         .sum::<f64>()
         / all;
-    // Période moyenne entre deux passages montants, moins capricieuse qu'un pic de spectre.
-    let mut ups = 0usize;
+    let (mut slow, mut sum) = (0.0, 0.0);
+    // Fenêtre de Hann : le début et la fin du relevé ne font pas de fausses vagues longues.
+    let turn = std::f64::consts::TAU / COUNT as f64;
     for column in &heights {
-        ups += (column.windows(2))
-            .filter(|w| w[0] < mean && w[1] >= mean)
-            .count();
+        let seen: Vec<f64> = (column.iter().enumerate())
+            .map(|(i, h)| (h - mean) * (0.5 - 0.5 * (turn * i as f64).cos()))
+            .collect();
+        for k in 1..COUNT / 2 {
+            let f = k as f64 / (STEP * COUNT as f64);
+            if !BUOY.contains(&f) {
+                continue;
+            }
+            // Goertzel : l'énergie du relevé à cette fréquence.
+            let twice = 2.0 * (turn * k as f64).cos();
+            let (mut one, mut two) = (0.0, 0.0);
+            for h in &seen {
+                (one, two) = (h + twice * one - two, one);
+            }
+            let energy = one * one + two * two - twice * one * two;
+            slow += energy / f;
+            sum += energy;
+        }
     }
-    Some((4.0 * variance.sqrt(), all * STEP / ups.max(1) as f64))
+    Some((4.0 * variance.sqrt(), slow / sum.max(1e-12)))
 }
 
 /// Bord où les vagues se brisent : pente du fond, là où l'eau a la profondeur du déferlement.
@@ -269,6 +305,7 @@ pub fn describe_sea(
     points: &[[f64; 3]],
 ) -> Result<Value, String> {
     crate::prepare_seas(world);
+    crate::sea::finish_surveys(world);
     let mut query = world.query::<(Entity, Option<&EntityId>, &Sea, &Water, &Transform3d)>();
     let seas: Vec<_> = (query.iter(world))
         .map(|(e, id, sea, water, t)| (e, id.copied(), sea.clone(), water.clone(), t.position()))
@@ -291,14 +328,13 @@ pub fn describe_sea(
     let now = crate::sea_now(world, entity, time).ok_or("la mer n'est pas encore calculée")?;
     let state = world.get::<SeaState>(entity).copied();
     let key = sea_key(&state.unwrap_or_else(|| opening(&sea, now.wind)).to);
-    let wind_sea = key.wind.train();
     let swell: f32 = sea.swells.iter().map(|s| s.height * s.height).sum();
     let height = key.height().hypot(swell.sqrt());
     let two = |x: f32| (f64::from(x) * 100.0).round() / 100.0;
     let far = far_from_shore(&now, center, &water);
     let mut table = Vec::new();
     if height > 0.05
-        && let Some((measured, crossing)) = buoy(world, entity, far, time)
+        && let Some((measured, period)) = buoy(world, entity, far, time)
     {
         table.push(line(
             "hauteur significative au large",
@@ -308,13 +344,12 @@ pub fn describe_sea(
             0.10,
         ));
         if sea.swells.is_empty() && key.old.height < 0.05 {
-            // Rapport des deux périodes d'un spectre de Pierson-Moskowitz.
             table.push(line(
-                "période entre deux crêtes",
+                "période des vagues, pesée par leur énergie",
                 "s",
-                f64::from(wind_sea.period) * 0.71,
-                crossing,
-                0.15,
+                energy_period(&key.wind),
+                period,
+                0.10,
             ));
         }
     }
