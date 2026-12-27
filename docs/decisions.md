@@ -3731,7 +3731,7 @@ Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos re
 
 **Une seule photo**, de trois quarts, feuille A4 à côté (mêmes vingt objets) : les trois dimensions sont à 10 % pour 5 objets, la longueur seule pour 10. La feuille donne la place de l'appareil à 1 % près ; l'écart vient de la forme que le réseau devine. Une boîte droite est donc mesurée par ses arêtes. Le critère (dimensions visibles à 10 %) n'est pas tenu : souples, plats ou allongés, beaucoup d'objets ont plusieurs formes possibles pour la même silhouette. L'objet le dit dans ses notes et conseille dix photos.
 
-**Temps sur PC-THOMAS** (RTX 5070 Ti) : 8 s pour une photo, 52 à 58 s pour vingt, dont 34 s de détourage. Demandé : 30 s et 3 min.
+**Mesures sur PC-THOMAS** (RTX 5070 Ti, photos JPEG, six objets) : 8 à 9 s pour une photo, 46 à 58 s pour vingt, dont 34 s de détourage. Demandé : 30 s et 3 min. Avec vingt photos, les dimensions des six objets sont à 3 % près. Avec une seule, un mètre en forme d'escargot sort 44 % trop court et une chaussure 25 %.
 
 **Masse du tissu et de l'ABS** : la bibliothèque n'a pas leur masse volumique. Valeurs courantes, estimées : 450 kg/m³ pour un tissu avec l'air entre ses fils, 1050 kg/m³ pour l'ABS.
 
