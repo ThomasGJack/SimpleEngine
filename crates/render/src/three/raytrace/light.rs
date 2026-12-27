@@ -237,6 +237,8 @@ struct Pass<'a> {
     past: Option<(&'a wgpu::TextureView, &'a [wgpu::TextureView; 3])>,
     velocity: Option<&'a wgpu::TextureView>,
     depth: &'a wgpu::TextureView,
+    /// Reflet de la scène tramée, dont l'alpha dit si les rayons connaissent la surface.
+    drawn: &'a wgpu::TextureView,
     output: [&'a wgpu::TextureView; 3],
 }
 
@@ -322,6 +324,7 @@ impl LightFilters {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                tex(19),
             ],
         });
         let fragment = |entry| wgpu::BindGroupLayoutEntry {
@@ -587,6 +590,7 @@ impl PathLight {
                 view_entry(8, past[2]),
                 view_entry(9, pass.velocity.unwrap_or(&t.empty)),
                 view_entry(10, pass.depth),
+                view_entry(19, pass.drawn),
                 view_entry(11, &t.raw[2]),
                 view_entry(12, pass.output[0]),
                 view_entry(13, pass.output[1]),
@@ -607,15 +611,15 @@ impl PathLight {
     }
 
     /// Calcule et débruite la lumière de l'image ; vrai si le programme taillé pour la scène a
-    /// servi, `jobs` reçoit celui qui reste à compiler. `depth` : profondeur lisible de la scène
-    /// tramée ; `velocity` : vitesse des objets (phase 124).
+    /// servi, `jobs` reçoit celui qui reste à compiler. `depth`, `drawn` : profondeur lisible et
+    /// reflet de la scène tramée ; `velocity` : vitesse des objets (phase 124).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run(
         &mut self,
         gpu: &GpuContext,
         (encoder, timer): (&mut wgpu::CommandEncoder, &mut GpuTimer),
         (tlas, reference): (super::SceneTlas<'_>, &mut ReferenceTracer),
-        (depth, size): (&wgpu::TextureView, (u32, u32)),
+        (depth, drawn, size): (&wgpu::TextureView, &wgpu::TextureView, (u32, u32)),
         velocity: Option<&wgpu::TextureView>,
         f: &RtFrame,
         req: &LightRequest,
@@ -664,6 +668,7 @@ impl PathLight {
                     past: Some((&t.guide[previous], &t.history[previous])),
                     velocity,
                     depth,
+                    drawn: &t.empty,
                     output: [&t.spare[0], &t.spare[1], &t.plan],
                 },
             );
@@ -725,6 +730,7 @@ impl PathLight {
                 past: Some((&t.guide[previous], &t.history[previous])),
                 velocity,
                 depth,
+                drawn,
                 output: [diffuse, specular, state],
             },
         );
@@ -743,6 +749,7 @@ impl PathLight {
                     past: None,
                     velocity: None,
                     depth: &t.empty,
+                    drawn: &t.empty,
                     output: [a, b, &t.spare[0]],
                 };
                 self.filter((gpu, encoder), pipeline, t, slot, &filter);

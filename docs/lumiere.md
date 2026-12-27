@@ -576,6 +576,8 @@ Test `ultra_animated_bodies_cast_their_shadow` : l'ombre d'un corps animé vaut 
 
 Une vue ne passe pour immobile que si rien ne change non plus dans ce que les rayons ignorent (`settled_whole`) : poses, foules, fumée, particules, eau, panneaux, plantes au vent. Sinon la moyenne des images laissait des silhouettes fantômes.
 
+Près du sol, la distance seule ne distingue pas un sabot de l'herbe : à 15 m, l'écart accepté entre le rayon et l'image dessinée est de 32 cm, nécessaire aux niveaux de détail. L'image dessinée dit donc, pixel par pixel, si les rayons connaissent la surface (dernier bit de la part de reflet, `seen_by_rays` de `pbr.wgsl`). Sinon, le pixel reste tel quel. Test `ultra_keeps_animated_bodies_close_to_the_ground`.
+
 Coût, RTX 5070 Ti, 1080p, « ultra », 100 cerfs proches (`banc_animaux_image`, deux passages alternés de 300 images) : 7,45 ms de carte avant, 7,52 après, soit +0,08 ms. La même prairie vide ne change pas (4,83 et 4,84 ms). Côté processeur, l'écart (+0,11 ms) est plus petit que celui de deux passages de la même version.
 
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.

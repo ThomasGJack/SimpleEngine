@@ -591,7 +591,7 @@ impl Renderer3d {
             gpu,
             (encoder, &mut self.timer),
             (tlas, reference),
-            (g.depth, g.size),
+            (g.depth, g.specular, g.size),
             velocity,
             f,
             &request,
