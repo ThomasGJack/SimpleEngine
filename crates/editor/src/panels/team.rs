@@ -14,6 +14,8 @@ use se_team::client::{Invitation, ServerAddress, readable_fingerprint};
 use se_team::sync::{Report, Step};
 use serde_json::Value;
 
+use super::team_bugs::BugsWindow;
+use super::team_trials::TrialsWindow;
 use super::team_work::WorkWindow;
 use crate::state::{EditorState, Severity};
 use crate::team::{Ask, Entry, InstallTarget, OpenTeam, install_command};
@@ -49,6 +51,10 @@ pub struct TeamWindow {
     confirm: bool,
     /// Fenêtre « Qui fait quoi ».
     pub work: WorkWindow,
+    /// Fenêtre « Serveurs de test ».
+    pub trials: TrialsWindow,
+    /// Fenêtre « Bugs signalés ».
+    pub bugs: BugsWindow,
 }
 
 impl Default for TeamWindow {
@@ -73,6 +79,8 @@ impl Default for TeamWindow {
             version_name: String::new(),
             confirm: false,
             work: WorkWindow::default(),
+            trials: TrialsWindow::default(),
+            bugs: BugsWindow::default(),
         }
     }
 }
@@ -130,6 +138,8 @@ impl TeamWindow {
             ctx.request_repaint_after(Duration::from_secs(5));
         }
         self.work.show(ctx, state);
+        self.trials.show(ctx, state);
+        self.bugs.show(ctx, state);
         if !self.open {
             return;
         }
@@ -525,8 +535,11 @@ pub(super) fn ago(time: u64) -> String {
 
 /// « Léa » ou « IA de Léa ».
 pub(super) fn person(v: &Value) -> String {
-    let who = v["who"].as_str().unwrap_or("?");
-    if v["ai"] == true {
+    person_of(v["who"].as_str().unwrap_or("?"), v["ai"] == true)
+}
+
+pub(super) fn person_of(who: &str, ai: bool) -> String {
+    if ai {
         format!("IA de {who}")
     } else {
         who.to_owned()
@@ -737,6 +750,24 @@ impl TeamWindow {
             }
             if ui.button("Qui fait quoi").clicked() {
                 self.work.open = true;
+            }
+            if ui.button("Serveurs de test").clicked() {
+                self.trials.open = true;
+            }
+            if ui.button("Bugs signalés").clicked() {
+                self.bugs.open = true;
+            }
+            if ui
+                .button("Aperçus et démos")
+                .on_hover_text("Images, vidéos et liens de démo, dans le panneau web")
+                .clicked()
+            {
+                self.problem = state
+                    .demos_page()
+                    .map(|url| {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+                    })
+                    .err();
             }
             if ui.button("Historique du projet").clicked() {
                 self.history = true;

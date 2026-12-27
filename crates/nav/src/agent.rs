@@ -2671,13 +2671,16 @@ fn move_crowd<'w>(
                 let me = &snaps[i];
                 let mut dir = Vec2::ZERO;
                 grid.for_each(snaps, i, |j, other| {
+                    // Au-delà des agents, `snaps` porte les joueurs : eux ne s'écartent pas.
+                    let Some(aside) = aside.get(j).copied().filter(|a| *a != Vec2::ZERO) else {
+                        return;
+                    };
                     let offset = me.pos - other.pos;
-                    if aside[j] != Vec2::ZERO
-                        && (other.y - me.y).abs() <= 1.5
+                    if (other.y - me.y).abs() <= 1.5
                         && offset.length() < me.radius + other.radius + 0.15
-                        && offset.dot(aside[j]) > 0.5 * offset.length()
+                        && offset.dot(aside) > 0.5 * offset.length()
                     {
-                        dir += aside[j];
+                        dir += aside;
                     }
                 });
                 if let Some(dir) = dir.try_normalize() {

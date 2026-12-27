@@ -85,6 +85,8 @@ fn report(n: u32) -> CrashReport {
         recent_logs: vec!["Marie : mon mot de passe est tournesol".into()],
         scene: Some("/home/marie/jeu/scenes/cave.sescene".into()),
         game: Some("coffres".into()),
+        gpu: None,
+        steps: Vec::new(),
     }
 }
 

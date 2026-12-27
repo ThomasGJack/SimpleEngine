@@ -114,6 +114,8 @@ pub enum PaletteAction {
     Build,
     /// Paramètres.
     Settings,
+    /// Rapports de plantage et statistiques d'usage : choix et aperçu.
+    Reports,
     /// Formes de collision par-dessus les modèles.
     Collisions,
     /// Zones de la simulation à détail variable dans la vue.
@@ -323,6 +325,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Qualité de l'image", "Scène", A::Quality),
         entry(SHOT, "Scène", A::Shot),
         entry("Réglages des captures d'écran", "Scène", A::ShotSettings),
+        entry("Rapports et statistiques", "Paramètres", A::Reports),
         entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
         entry("Avancer d'un pas", "Lecture", A::Step),

@@ -50,10 +50,6 @@ reste = "Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro dem
 etat = "mesure"
 reste = "Mesurer le feu allégé, de près et par dix."
 
-[193]
-etat = "cours"
-reste = "Alléger les visages, de près et dans une foule de cinquante."
-
 [194]
 etat = "mesure"
 reste = "Mesurer le coût d'une averse complète."
@@ -78,6 +74,6 @@ reste = "Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
 
-[220]
+[215]
 etat = "mesure"
-reste = "Mesurer une capture 4K pendant une partie."
+reste = "Une partie de 30 minutes entre Windows, Linux, Android et navigateur, et le choix de l'hébergement du relais."

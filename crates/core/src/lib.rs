@@ -92,6 +92,19 @@ pub const ENGINE_NAME: &str = "SimpleEngine";
 /// Version du moteur (celle du workspace Cargo).
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Fichiers d'un jeu qu'un navigateur peut télécharger : images, modèles 3D, terrains, sons,
+/// écrans et polices. Les scripts et les réglages du serveur n'en font pas partie.
+pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
+    "png",
+    "glb",
+    "seterrain",
+    "serelief",
+    "ogg",
+    "wav",
+    "seui",
+    "ttf",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -16,9 +16,10 @@ use serde::{Deserialize, Serialize};
 use crate::anonymize::anonymize;
 use crate::error::{read_json, write_json};
 use crate::group::CrashUpload;
+use crate::session::MAX_TOOLS;
 use crate::{
-    Consent, CreatorApi, CreatorError, Fps, LevelVisit, Machine, PlaySession, SESSION_VERSION,
-    check_game, check_url, now_unix, random_id,
+    Consent, CreatorApi, CreatorError, Fps, LevelVisit, Machine, PlaySession, Preview,
+    SESSION_VERSION, check_game, check_url, now_unix, random_id, sha256_hex,
 };
 
 /// Dossier de la file d'envoi.
@@ -165,7 +166,16 @@ pub struct CreatorLink {
     worker: Option<JoinHandle<()>>,
     done: Arc<AtomicU32>,
     last_error: Arc<Mutex<Option<String>>>,
+    /// Éditeur du moteur : noms à effacer des rapports (session, ordinateur, projets).
+    engine: Option<Vec<String>>,
+    /// Effacement en arrière-plan : les numéros déjà effacés, et l'erreur qui l'a arrêté.
+    eraser: Option<JoinHandle<Erased>>,
 }
+
+type Erased = (Vec<String>, Option<CreatorError>);
+
+/// Rapports de l'éditeur montrés dans l'aperçu.
+const MAX_PREVIEW: usize = 20;
 
 impl CreatorLink {
     /// Ouvre le lien. `dir` : dossier de données du jeu ; `crash_dir` : rapports de plantage.
@@ -182,6 +192,39 @@ impl CreatorLink {
         if !config.check()? {
             return Ok(None);
         }
+        Self::open_as(config, dir, crash_dir, game_version, None).map(Some)
+    }
+
+    /// Ouvre le lien de l'éditeur avec l'équipe du moteur (phase 226) : il prend les rapports
+    /// de l'éditeur, pas ceux des jeux, et efface `names` (session, ordinateur, projets).
+    ///
+    /// # Errors
+    /// Adresse refusée.
+    pub fn open_engine(
+        config: CreatorConfig,
+        dir: &Path,
+        crash_dir: &Path,
+        names: Vec<String>,
+    ) -> Result<Self, CreatorError> {
+        // Sans adresse, le lien s'ouvre quand même, pour l'aperçu : il n'envoie rien.
+        config.check()?;
+        let version = se_core::ENGINE_VERSION;
+        Self::open_as(config, dir, crash_dir, version, Some(names))
+    }
+
+    /// `true` si un serveur est réglé.
+    #[must_use]
+    pub fn has_server(&self) -> bool {
+        !self.config.url.is_empty()
+    }
+
+    fn open_as(
+        config: CreatorConfig,
+        dir: &Path,
+        crash_dir: &Path,
+        game_version: &str,
+        engine: Option<Vec<String>>,
+    ) -> Result<Self, CreatorError> {
         let consent = Consent::load(dir);
         let mut link = Self {
             config,
@@ -196,20 +239,27 @@ impl CreatorLink {
             worker: None,
             done: Arc::default(),
             last_error: Arc::default(),
+            engine,
+            eraser: None,
         };
-        if link.consent.any() {
+        if link.has_server() && link.consent.any() {
             link.recover_sessions();
             link.queue_crashes()?;
             link.send();
         }
-        if link.consent.erase_requested {
+        if link.engine.is_some() {
+            // L'éditeur s'ouvre aussi vite sans Internet.
+            if link.consent.erase_requested {
+                link.start_erase();
+            }
+        } else if link.consent.erase_requested {
             // Demande faite sans réseau la dernière fois.
             match erase_former(&link.config, link.consent.clone(), &link.dir) {
                 Ok(consent) => link.consent = consent,
                 Err(e) => *link.error_slot() = Some(e.to_string()),
             }
         }
-        Ok(Some(link))
+        Ok(link)
     }
 
     /// Choix actuel du joueur.
@@ -260,6 +310,9 @@ impl CreatorLink {
     /// # Errors
     /// Choix impossible à enregistrer : il vaut alors un refus.
     pub fn answer(&mut self, crashes: bool, stats: bool) -> Result<(), CreatorError> {
+        if !self.has_server() && (crashes || stats) {
+            return Err(CreatorError::Url(String::new()));
+        }
         // Fermé pendant le changement : rien ne part avec l'ancien choix.
         self.allowed.store(false, Ordering::SeqCst);
         let answered = self
@@ -309,6 +362,63 @@ impl CreatorLink {
         Ok(())
     }
 
+    /// Comme [`Self::erase`], sans attendre le serveur : [`Self::frame`] prend la réponse.
+    pub fn ask_erase(&mut self) {
+        let result = self.answer(false, false).and_then(|()| {
+            self.consent.erase_requested = true;
+            self.consent.save(&self.dir)
+        });
+        match result {
+            Ok(()) => self.start_erase(),
+            Err(e) => *self.error_slot() = Some(e.to_string()),
+        }
+    }
+
+    /// `true` pendant un effacement demandé avec [`Self::ask_erase`].
+    #[must_use]
+    pub fn is_erasing(&self) -> bool {
+        self.eraser.is_some()
+    }
+
+    fn start_erase(&mut self) {
+        let Ok(api) = CreatorApi::new(&self.config.url, &self.config.game, None) else {
+            return;
+        };
+        if self.eraser.is_some() {
+            return;
+        }
+        let (worker, former) = (self.worker.take(), self.consent.former.clone());
+        self.eraser = std::thread::Builder::new()
+            .name("effacement chez le créateur".into())
+            .spawn(move || {
+                if let Some(worker) = worker {
+                    // Un envoi déjà parti doit arriver avant l'effacement.
+                    let _ = worker.join();
+                }
+                let mut erased = Vec::new();
+                for player in former {
+                    if let Err(e) = api.erase_player(&player) {
+                        return (erased, Some(e));
+                    }
+                    erased.push(player);
+                }
+                (erased, None)
+            })
+            .ok();
+    }
+
+    /// Range la réponse d'un effacement terminé.
+    fn poll_erase(&mut self) {
+        let Some(eraser) = self.eraser.take_if(|e| e.is_finished()) else {
+            return;
+        };
+        let (erased, error) = eraser.join().unwrap_or_default();
+        self.consent.former.retain(|p| !erased.contains(p));
+        self.consent.erase_requested = !self.consent.former.is_empty();
+        let error = error.or(self.consent.save(&self.dir).err());
+        *self.error_slot() = error.map(|e| anonymize(&e.to_string()));
+    }
+
     /// Supprime de la file les fichiers qui commencent par `prefix`.
     fn discard(&self, prefix: &str) {
         for path in self.pending(prefix) {
@@ -325,7 +435,7 @@ impl CreatorLink {
     /// # Errors
     /// Générateur aléatoire indisponible.
     pub fn start_session(&mut self) -> Result<(), CreatorError> {
-        if !self.consent.stats || self.live.is_some() {
+        if !self.has_server() || !self.consent.stats || self.live.is_some() {
             return Ok(());
         }
         let now = Instant::now();
@@ -378,6 +488,7 @@ impl CreatorLink {
 
     /// Une image vient d'être affichée ; `seconds` : temps depuis la précédente.
     pub fn frame(&mut self, seconds: f32) {
+        self.poll_erase();
         let Some(live) = &mut self.live else {
             return;
         };
@@ -395,12 +506,119 @@ impl CreatorLink {
         }
     }
 
+    /// Une fonction de l'éditeur a servi. Le nom est écrit dans le code du moteur : il ne peut
+    /// rien dire du projet.
+    pub fn tool(&mut self, name: &'static str) {
+        if let Some(live) = &mut self.live {
+            let tools = &mut live.session.tools;
+            if tools.len() < MAX_TOOLS || tools.contains_key(name) {
+                let n = tools.entry(name.to_owned()).or_default();
+                *n = n.saturating_add(1);
+            }
+        }
+    }
+
+    /// Remplace les noms effacés des rapports de l'éditeur (projet ouvert, renommé…).
+    pub fn set_names(&mut self, names: Vec<String>) {
+        if self.engine.is_some() {
+            self.engine = Some(names);
+        }
+    }
+
+    /// Ce que l'éditeur enverrait si la personne acceptait, au mot près. N'envoie rien.
+    #[must_use]
+    pub fn preview(&mut self) -> Preview {
+        let player = if self.consent.player.is_empty() {
+            // Tiré au hasard à l'accord.
+            "0".repeat(32)
+        } else {
+            self.consent.player.clone()
+        };
+        let names = self.engine.clone().unwrap_or_default();
+        let mut crashes: Vec<CrashUpload> = self
+            .pending("plantage-")
+            .iter()
+            .rev()
+            .take(MAX_PREVIEW)
+            .filter_map(|p| read_json(p).ok().flatten())
+            .collect();
+        if crashes.is_empty() {
+            crashes = self
+                .waiting_crashes()
+                .iter()
+                .take(MAX_PREVIEW)
+                .map(|(file, r)| {
+                    CrashUpload::from_engine(r, crash_id(&player, file), &player, &names)
+                })
+                .collect();
+        }
+        let example = crashes.is_empty();
+        if example {
+            let report = crash::build_report(
+                "exemple : ce message montre la forme d'un rapport".to_owned(),
+                Some("crates/editor/src/main.rs:1:1".to_owned()),
+            );
+            crashes.push(CrashUpload::from_engine(
+                &report,
+                "0".repeat(32),
+                &player,
+                &names,
+            ));
+        }
+        let usage = match &mut self.live {
+            Some(live) => serde_json::to_value(live.snapshot()),
+            None => serde_json::to_value(PlaySession {
+                version: SESSION_VERSION,
+                id: "0".repeat(32),
+                player,
+                game_version: self.game_version.clone(),
+                started: now_unix() / 3600 * 3600,
+                machine: self.machine.clone(),
+                ..PlaySession::default()
+            }),
+        };
+        Preview {
+            crashes: crashes
+                .iter()
+                .filter_map(|c| serde_json::to_value(c).ok())
+                .collect(),
+            example,
+            usage: usage.unwrap_or_default(),
+        }
+    }
+
+    /// Rapports de l'éditeur arrivés depuis l'accord et pas encore mis en file.
+    fn waiting_crashes(&self) -> Vec<(String, CrashReport)> {
+        let sent: HashSet<String> = read_json(&self.dir.join(SENT_FILE))
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        crash::list_crashes(&self.crash_dir)
+            .into_iter()
+            .filter(|s| s.time_unix >= self.consent.since && !sent.contains(&s.file))
+            .filter_map(|s| {
+                let report = crash::read_crash(&self.crash_dir, &s.file).ok()?;
+                self.takes(&report).then_some((s.file, report))
+            })
+            .collect()
+    }
+
+    /// Le dossier des rapports peut être commun à plusieurs jeux lancés par le moteur.
+    fn takes(&self, report: &CrashReport) -> bool {
+        if self.engine.is_some() {
+            report.app == "editor" && report.game.is_none()
+        } else {
+            report.game.as_deref() == Some(self.config.game.as_str())
+        }
+    }
+
     /// Une erreur de script est arrivée. Elle part comme un plantage, une fois par partie.
     ///
     /// # Errors
     /// File d'envoi impossible à écrire.
     pub fn script_error(&mut self, message: &str) -> Result<(), CreatorError> {
-        if !self.consent.crashes
+        if self.engine.is_some()
+            || !self.consent.crashes
             || self.script_errors.len() >= MAX_SCRIPT_ERRORS
             || !self.script_errors.insert(message.to_owned())
         {
@@ -408,15 +626,23 @@ impl CreatorLink {
         }
         let mut report = crash::build_report(message.to_owned(), None);
         report.backtrace.clear();
-        self.queue_crash(&report)?;
+        self.queue_crash(&report, "")?;
         self.send();
         Ok(())
     }
 
-    fn queue_crash(&self, report: &CrashReport) -> Result<(), CreatorError> {
-        let id = random_id(16)?;
-        let mut upload = CrashUpload::from_report(report, id.clone(), &self.consent.player);
-        upload.game_version.clone_from(&self.game_version);
+    fn queue_crash(&self, report: &CrashReport, file: &str) -> Result<(), CreatorError> {
+        let player = &self.consent.player;
+        let (id, upload) = if let Some(names) = &self.engine {
+            let id = crash_id(player, file);
+            let upload = CrashUpload::from_engine(report, id.clone(), player, names);
+            (id, upload)
+        } else {
+            let id = random_id(16)?;
+            let mut upload = CrashUpload::from_report(report, id.clone(), player);
+            upload.game_version.clone_from(&self.game_version);
+            (id, upload)
+        };
         write_json(
             &self.dir.join(OUTBOX).join(format!("plantage-{id}.json")),
             &upload,
@@ -430,22 +656,12 @@ impl CreatorLink {
         }
         let sent_path = self.dir.join(SENT_FILE);
         let mut sent: HashSet<String> = read_json(&sent_path).ok().flatten().unwrap_or_default();
-        let before = sent.len();
-        for summary in crash::list_crashes(&self.crash_dir) {
-            if summary.time_unix < self.consent.since || sent.contains(&summary.file) {
-                continue;
-            }
-            let Ok(report) = crash::read_crash(&self.crash_dir, &summary.file) else {
-                continue;
-            };
-            // Le dossier des rapports est commun à tous les jeux lancés par le moteur.
-            if report.game.as_deref() != Some(self.config.game.as_str()) {
-                continue;
-            }
-            self.queue_crash(&report)?;
-            sent.insert(summary.file);
+        let waiting = self.waiting_crashes();
+        for (file, report) in &waiting {
+            self.queue_crash(report, file)?;
+            sent.insert(file.clone());
         }
-        if sent.len() != before {
+        if !waiting.is_empty() {
             write_json(&sent_path, &sent)?;
         }
         Ok(())
@@ -531,6 +747,12 @@ impl CreatorLink {
         }
         Ok(())
     }
+}
+
+/// Numéro d'un rapport de l'éditeur : le même dans l'aperçu et dans l'envoi, et muet sur le
+/// nom du fichier, puisque `player` est au hasard.
+fn crash_id(player: &str, file: &str) -> String {
+    sha256_hex(format!("{player}\n{file}").as_bytes())[..32].to_owned()
 }
 
 fn erase_former(
