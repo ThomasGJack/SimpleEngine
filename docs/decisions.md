@@ -3766,6 +3766,17 @@ Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, 8 cœurs) :
 | Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
 | Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
 
+Coût mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti) :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Mille animaux au serveur | 0,11 ms par tick | 1 ms |
+| Cent cerfs proches, 1080p, qualité haute, image avec moins image sans | 0,98 ms de carte graphique et 0,43 ms de processeur, soit 1,41 ms | 1,5 ms |
+| Une nuée de 5 000 étourneaux, mêmes conditions | 0,09 ms de carte graphique et 0,23 ms de processeur, soit 0,33 ms | 0,5 ms |
+| Un banc de 5 000 sardines, mêmes conditions | 0,09 ms de carte graphique et 0,18 ms de processeur, soit 0,26 ms | 0,5 ms |
+
+Médianes de trois passages de 300 images (`banc_animaux_image`). Les limites sont tenues en qualité haute. **En « ultra », non :** cent cerfs coûtent 3,8 ms et une nuée 1,2 ms. Autre limite en « ultra » : au ras du sol, un sabot ou le museau d'une bête qui broute prend la couleur de l'herbe.
+
 ## Foule en mouvement réel (phase 203) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -4209,3 +4220,11 @@ Il fallait diviser par 2 pour 100 personnages. Sur la RTX 5070 Ti, l'essai étai
 | Verre | 4,37 | 4,38 | 4,78 | 1,33 |
 
 Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue), et trois scènes sur quatre ralentissent. Dehors, le but est presque hors d'atteinte par principe : sans aucun rayon, il resterait 1,09 ms sur 1,66.
+
+## Ombre des corps animés en « ultra » (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Ombre du soleil des squelettes, formes et foules | Retirée de la lumière des rayons au moment de la poser sur l'image, d'après la carte d'ombre des seuls objets animés | Mettre ces corps dans la structure des rayons la referait à chaque image pour chacun. La carte existe déjà : « haute » s'en sert pour la même raison. |
+| Caméra immobile | La moyenne des images repart quand ce que les rayons ignorent change (`settled_whole`) | L'empreinte des rayons disait la vue posée : un corps qui marche y laissait des silhouettes. |
+| Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |

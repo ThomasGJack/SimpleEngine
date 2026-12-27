@@ -288,6 +288,9 @@ pub struct Renderer3d {
     reference_error: Option<String>,
     /// Phase 151 : la dernière image a été entièrement éclairée par rayons, sans objet inconnu.
     path_covers: bool,
+    /// Vue posée en « ultra » : empreinte de ce que les rayons ne voient pas, et images de suite
+    /// où elle n'a pas changé.
+    unseen: Option<(u64, u32)>,
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,

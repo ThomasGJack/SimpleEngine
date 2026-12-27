@@ -7,7 +7,8 @@
 //    la vitesse des objets (un reflet net suit le point reflété, pas la surface).
 // 2. `cs_variance`, puis `cs_atrous` à pas croissant : moyenne des voisins de même surface,
 //    d'autant plus large que le grain mesuré est fort (Schied 2017, SVGF).
-// 3. `fs_compose` : lumière × matériau, à la place des surfaces tramées connues des rayons.
+// 3. `fs_compose` : lumière × matériau, moins le soleil arrêté par les objets animés, à la place des
+//    surfaces tramées connues des rayons.
 
 struct Params {
     inv_view_proj: mat4x4<f32>,
@@ -54,6 +55,15 @@ struct Params {
 @group(0) @binding(13) var specular_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(14) var state_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(15) var between: sampler;
+// Lumières de la scène tramée et cartes d'ombre du soleil, dont celles des seuls objets animés
+// (`fs_compose`).
+@group(0) @binding(16) var<uniform> lights: Lights;
+@group(0) @binding(17) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(18) var shadow_sampler: sampler_comparison;
+
+fn brdf_table(i: u32) -> u32 {
+    return lights.brdf_table[i / 4u][i % 4u];
+}
 
 struct Guide {
     known: bool,
@@ -1032,6 +1042,51 @@ struct Composed {
     @builtin(frag_depth) depth: f32,
 };
 
+// Diffus et reflet que le plein soleil apporte à la surface, dans l'unité des textures de lumière :
+// sans la couleur du matériau. `tint` : part réfléchie quand l'éclairage est uniforme.
+struct Sunlit {
+    diffuse: vec3<f32>,
+    specular: vec3<f32>,
+};
+
+fn full_sunlight(g: Guide, dir: vec3<f32>, tint: vec3<f32>) -> Sunlit {
+    var out: Sunlit;
+    let to_sun = params.sun_dir.xyz;
+    let n_dot_l = min(dot(g.normal, to_sun), 1.0);
+    if n_dot_l <= 0.0 {
+        return out;
+    }
+    var m = brdf_view(vec3<f32>(1.0), 0.0, g.roughness, dot(g.normal, -dir));
+    out.diffuse = params.sun_light.rgb * brdf_eval(m, g.normal, -dir, to_sun).diffuse / max(m.diffuse_albedo, vec3<f32>(1e-3));
+    // Reflet de face retrouvé à partir de la part réfléchie, puis le matériau qu'il décrit.
+    let e = brdf_energy(m.n_dot_v, m.roughness);
+    let f0 = clamp((tint - e.y) / max(e.x - e.y, 1e-3), vec3<f32>(0.0), vec3<f32>(1.0));
+    m = brdf_view(f0, 1.0, g.roughness, m.n_dot_v);
+    out.specular = params.sun_light.rgb * brdf_eval(m, g.normal, -dir, to_sun).specular / max(m.specular_albedo, vec3<f32>(1e-3));
+    return out;
+}
+
+// Les rayons ne voient pas les objets animés (personnages, animaux, foules) : le soleil que ces
+// objets arrêtent est retiré ici, d'après leurs cartes d'ombre. Après le débruitage, l'ombre suit
+// un animal qui court sans retard ni traînée.
+fn behind_animated(light: Sunlit, state: vec4<f32>, g: Guide, world: vec3<f32>, dir: vec3<f32>, tint: vec3<f32>, pixel: vec2<f32>) -> Sunlit {
+    let n_dot_l = dot(g.normal, params.sun_dir.xyz);
+    let sun = sun_part(state);
+    if lights.sun_dir.w < 1.5 || params.sun_dir.w < 0.5 || g.glass || n_dot_l <= 0.0 || sun <= 0.0 {
+        return light;
+    }
+    let open = cascade_shadow(world, g.normal, n_dot_l, pixel, i32(lights.main_cam_pos.w));
+    if open >= 1.0 {
+        return light;
+    }
+    let full = full_sunlight(g, dir, tint);
+    let taken = sun * (1.0 - open);
+    var out: Sunlit;
+    out.diffuse = max(light.diffuse - taken * full.diffuse, vec3<f32>(0.0));
+    out.specular = max(light.specular - taken * full.specular, vec3<f32>(0.0));
+    return out;
+}
+
 @fragment
 fn fs_compose(@builtin(position) pos: vec4<f32>) -> Composed {
     let p = vec2<i32>(pos.xy);
@@ -1042,9 +1097,12 @@ fn fs_compose(@builtin(position) pos: vec4<f32>) -> Composed {
     let raw = textureLoad(guide_tex, p, 0);
     let g = read_guide(raw);
     let direct = textureLoad(direct_tex, p, 0);
-    let lit = textureLoad(diffuse_tex, p, 0).rgb * unpack_color(raw.z)
-        + textureLoad(specular_tex, p, 0).rgb * unpack_color(raw.w);
-    let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
+    let dir = view_dir(pixel_uv(p));
+    let world = params.camera.xyz + dir * g.t;
+    let tint = unpack_color(raw.w);
+    var light = Sunlit(textureLoad(diffuse_tex, p, 0).rgb, textureLoad(specular_tex, p, 0).rgb);
+    light = behind_animated(light, state, g, world, dir, tint, pos.xy);
+    let lit = light.diffuse * unpack_color(raw.z) + light.specular * tint;
     let clip = params.view_proj * vec4<f32>(world, 1.0);
     var out: Composed;
     out.color = vec4<f32>(direct.rgb + lit * params.sun_light.w * (fract(abs(direct.a)) / 0.99), 1.0);
