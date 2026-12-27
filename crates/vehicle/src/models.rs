@@ -228,7 +228,7 @@ fn write_objects(list: &[Object<'_>], look: &dyn Fn([f32; 4]) -> (f32, f32)) -> 
             colors.push(*color);
             let (metal, rough) = look(*color);
         materials.push(json!({
-            "name": format!("couleur {}", colors.len() - 1),
+            "name": format!("{} {}", matter_word(*color), colors.len() - 1),
             "pbrMetallicRoughness": { "baseColorFactor": color, "metallicFactor": metal, "roughnessFactor": rough }
         }));
             colors.len() - 1
@@ -307,6 +307,18 @@ fn by_color(parts: &[Part]) -> Vec<(Mesh, [f32; 4])> {
         }
     }
     groups
+}
+
+/// Nom de matière d'une couleur : l'usure ne rouille ni une vitre ni un pneu.
+fn matter_word(color: [f32; 4]) -> &'static str {
+    let [r, g, b, _] = color;
+    if color == GLASS || color == crate::workshop::shape::GLASS {
+        "vitre"
+    } else if r.max(g).max(b) < 0.03 {
+        "caoutchouc"
+    } else {
+        "couleur"
+    }
 }
 
 const BLACK: [f32; 4] = [0.02, 0.02, 0.02, 1.0];

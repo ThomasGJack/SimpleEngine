@@ -242,12 +242,12 @@ impl Renderer3d {
                 }
             }
         });
-        // Entrée 0 : aucun matériau ; puis les blocs.
+        // Entrée 0 : aucun matériau ; puis les cartes d'usure (phase 206) ; puis les blocs.
         let mut materials = MaterialBlocks {
             chunk,
             first: Vec::with_capacity(blocks),
         };
-        let mut override_count = 1;
+        let mut override_count = 1 + self.wear.entries();
         for block in &overrides[..blocks] {
             materials.first.push(override_count - 1);
             override_count += block.len() as u32;
@@ -313,7 +313,9 @@ impl Renderer3d {
                 r.joints[3] = self.flesh.mark(place);
             }
         }
+        let mut fresh_overrides = false;
         if override_count as usize > self.override_capacity {
+            fresh_overrides = true;
             self.override_capacity = (override_count as usize).next_power_of_two();
             self.overrides = override_buffer(&gpu.device, self.override_capacity);
             regroup = true;
@@ -333,6 +335,10 @@ impl Renderer3d {
             .write_buffer(&self.joints, 0, bytemuck::cast_slice(&pose_cols));
         gpu.queue
             .write_buffer(&self.overrides, 0, bytemuck::bytes_of(&OverrideGpu::none()));
+        if let Some((at, bytes)) = self.wear.upload(fresh_overrides) {
+            let first = std::mem::size_of::<OverrideGpu>() as u64;
+            gpu.queue.write_buffer(&self.overrides, first + at, bytes);
+        }
         for (block, &first) in overrides.iter().zip(&materials.first) {
             if !block.is_empty() {
                 let offset = u64::from(first + 1) * std::mem::size_of::<OverrideGpu>() as u64;

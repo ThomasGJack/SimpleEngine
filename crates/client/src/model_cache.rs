@@ -19,6 +19,8 @@ use se_ecs::world::{World, WorldId};
 use se_ecs::{Animator, EntityId, Heat, Material3d, Model3d, Transform3d};
 use se_render::ModelInstance;
 
+use crate::wear_view::WornLook;
+
 /// Modèles gardés : ceux qu'aucune animation ne fait changer à chaque image.
 type Kept = (With<Model3d>, Without<Animator>);
 type Moved = Or<(
@@ -31,6 +33,8 @@ type Remade = Or<(
     Changed<Material3d>,
     Changed<SceneOrder>,
     Changed<EntityId>,
+    // Phase 206 : une carte d'usure donnée à un objet ; la carte change ensuite sans lui.
+    Added<WornLook>,
 )>;
 type Count<'w, 's, T> = Query<'w, 's, (), (Kept, With<T>)>;
 
@@ -48,6 +52,7 @@ type Watch = SystemState<(
         Count<'static, 'static, Heat>,
         Count<'static, 'static, SceneOrder>,
         Count<'static, 'static, EntityId>,
+        Count<'static, 'static, WornLook>,
     ),
 )>;
 
@@ -55,7 +60,7 @@ type Watch = SystemState<(
 #[derive(Default)]
 pub(crate) struct ModelCache {
     watch: Option<(WorldId, Watch)>,
-    counts: [usize; 8],
+    counts: [usize; 9],
     /// La liste peut resservir.
     ready: bool,
     /// La liste est prêtée à la scène en cours et peut être rendue.
@@ -150,7 +155,7 @@ impl ModelCache {
             std::mem::take(&mut self.ready) && self.hidden == hidden && self.origin == origin;
         (self.hidden, self.origin) = (hidden, origin);
         let mut touched = std::mem::take(&mut self.moving);
-        let Ok((moved, remade, newly, (models, animated, a, b, c, d, e, f))) = watch.get(world)
+        let Ok((moved, remade, newly, (models, animated, a, b, c, d, e, f, g))) = watch.get(world)
         else {
             return self.refuse();
         };
@@ -163,6 +168,7 @@ impl ModelCache {
             d.iter().len(),
             e.iter().len(),
             f.iter().len(),
+            g.iter().len(),
         ];
         let same = counts == self.counts && remade.is_empty() && newly.is_empty();
         self.counts = counts;
@@ -212,7 +218,9 @@ impl ModelCache {
             slot.transform = transform.matrix();
             if let Some(heat) = entity_ref.get::<Heat>() {
                 let glow = crate::effects3d::heat_look(&transform, entity_ref.get(), heat);
-                let look = crate::effects3d::hot_material(entity_ref.get::<Material3d>(), glow);
+                let worn = entity_ref.get::<WornLook>().map(|w| w.skin);
+                let look =
+                    crate::effects3d::hot_material(entity_ref.get::<Material3d>(), glow, worn);
                 slot.material = look.map(|(material, _)| material);
             }
             // Un objet lâché reprend sa place à l'image suivante.

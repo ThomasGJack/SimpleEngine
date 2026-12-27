@@ -28,12 +28,14 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
 | `rope` (paquet `se_rope`) | Cordes, câbles, chaînes, élastiques, tuyaux, poulies et ponts suspendus : tension, frottement, usure, rupture | 205 | Phase 205 |
+| `wear` (paquet `se_wear`) | Usure : rouille, bois grisé, peinture qui cloque, poussière, boue, rayures, lustre ; nettoyage et phrases (« abandonnée depuis vingt ans ») | 206 | Phase 206 |
 | `creature` (paquet `se_creature`) | Créatures nées d'une phrase ou d'un croquis, qui marchent par la physique et apprennent toutes seules | 177 | Phase 177 |
 | `machine` (paquet `se_machine`) | Machines : engrenages, courroies, chaînes, bielles, treuils, grues, hydraulique, moteurs et moulins | 209 | Phase 209 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
 | `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `seasons` (paquet `se_seasons`) | Saisons et cycle de vie : climat, plantes, animaux, neige et glace, calculés par jours et par zones, avec rattrapage au retour d'un joueur | 162 | Phase 162 |
+| `tree` (paquet `se_tree`) | Arbres d'une phrase : croissance, espèces mesurées, neige, niveaux de détail, morceaux coupés ; liste unique des arbres pour la coupe, les saisons et l'affichage | 178 | Phase 178 |
 | `fidelity` (paquet `se_fidelity`) | Tableau de fidélité : le moteur comparé à ses références, écart et coût | 192 | Phase 192 terminée ; résultats dans `docs/fidelite.md` |
 | `tester` (paquet `se_tester`) | Testeur IA : des joueurs automatiques jouent au jeu, cherchent ses défauts et les prouvent | 217 | Phase 217 codée ; mesures sur le PC fixe à faire |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
@@ -455,6 +457,23 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 
 Composants : `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` (envoyé aux joueurs), `RopeState` (`crates/ecs/src/rope.rs`). Dessin : `crates/client/src/rope_view.rs`, modèles `crates/render/src/three/cordage.rs`. Tests : `crates/rope/tests/`, `crates/mcp/tests/rope_tools.rs`, `crates/server/tests/cordes_net.rs`. Vitesse : `cargo run --release -p se_rope --example banc_cordes`. Images et scène d'exemple (`demos/pont-suspendu`) : `cargo run -p client --example cordes`.
 
+### wear (`se_wear`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `laws` | `crates/wear/src/laws.rs` | `Air` (`of`), `first_year`, `exponent`, `dose_per_year`, `loss`, `hardness`, `groove`, `rubbed_off`, `peeled`, `strength_left`, `tarnish_of` | Phase 206 : corrosion ISO 9223 et 9224, dépôts, dureté et rayure, chaque loi avec sa source |
+| `state` | `crates/wear/src/state.rs` | `cell`, `look`, `CellLook`, `scratch_look`, `summary`, `Summary`, `clear`, `refresh_strength` | Ce qu'on voit et ce que vaut une case, déduits de `Wear` |
+| `age` | `crates/wear/src/age.rs` | `advance`, `live`, `Site`, `Shelter`, `Days` | Le temps qui passe, d'un coup ou jour après jour, avec le même résultat |
+| `scratch` | `crates/wear/src/scratch.rs` | `Tool`, `mark`, `Mark`, `scratch`, `scuff`, `scrape`, `polish` | Rayures, frottements, lustre |
+| `clean` | `crates/wear/src/clean.rs` | `Method`, `clean`, `hose`, `rain`, `Dirt`, `dirty` | Nettoyer, poncer, repeindre, salir |
+| `phrase` | `crates/wear/src/phrase.rs` | `read`, `Story` | « abandonnée depuis vingt ans au bord de la mer » |
+| `object` | `crates/wear/src/object.rs` | `bounds`, `fresh`, `hardness`, `settings`, `place_at`, `shelter_of`, `site_of`, `group` | Matière, boîte et abri d'un objet du monde |
+| `authoring` | `crates/wear/src/authoring.rs` | `plan`, `Act`, `Plan`, `Change`, `Side`, `Path`, `tell`, `trial`, `catch_up_gap` | Gestes en lots annulables, avec l'avant et l'après |
+| `request` | `crates/wear/src/request.rs` | `plan`, `outcome`, `describe`, `settings`, `trial`, `described` | Les mêmes gestes demandés en JSON, communs au MCP et à Luau |
+| `system` | `crates/wear/src/system.rs` | `install_wear`, `wear_system`, `Wearing`, `WearReport`, `place_of` | Pendant le jeu : contacts, chocs de voiture, pas, roues, jets, pluie et âge, après la physique |
+
+Composants : `Wear`, `WearSettings` (`crates/ecs/src/wear.rs`), envoyés aux joueurs. Image : `crates/client/src/wear_view.rs` (`WearAtlas`, `WornLook`), cartes `crates/render/src/three/wear.rs` (`WearSkin`, `Renderer3d::set_wear`), `apply_wear` dans `wear.wgsl` (commun à `pbr.wgsl` et `reference/trace.wgsl`). Tests : `crates/wear/tests/vie.rs`, `crates/client/tests/usure_mcp.rs` (par MCP, avec captures), `crates/server/tests/usure_net.rs` (deux joueurs). Tableau de fidélité : `94_usure.seref`, `crates/fidelity/src/probes/wear.rs`. Vitesse : `cargo run --release -p client --example banc_usure`.
+
 ### creature (`se_creature`)
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -697,6 +716,7 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 | `matter` | `crates/script/src/matter.rs` | `install_matter` | Phase 152 : `material.apply`, `material.info`, `material.contact`, `material.element`, `material.list` |
 | `liquid` | `crates/script/src/liquid.rs` | (interne, posé par `install_matter`) | Phase 153 : `liquid.tank`, `liquid.surface`, `liquid.state`, `liquid.optics` ; test `crates/script/tests/liquid.rs` |
 | `heat` | `crates/script/src/heat.rs` | (interne, posé par `install_matter`) | Phase 154 : `heat.object`, `heat.room`, `heat.spray`, `heat.state`, `heat.at`, `heat.glow` ; événement `on_fire` |
+| `wear` | `crates/script/src/wear.rs` | (interne, posé par `install_matter`) | Phase 206 : `wear.age`, `wear.scratch`, `wear.clean`, `wear.dirty`, `wear.state`, `wear.settings` |
 | `electric` | `crates/script/src/electric.rs` | (interne, posé par `install_matter`) | Phase 155 : `electric.device`, `electric.cable`, `electric.magnet`, `electric.strike`, `electric.state` ; événement `on_power` |
 | `testing` | `crates/script/src/testing.rs` | `run_tests(root, registre, fichier?, filtre?)`, `TestReport` (`summary`), `TestCase`, `list_test_files`, `TEST_SUFFIX`, `check_source`, `SyntaxError` | Phase 58 : tests Luau `*.test.luau` dans la sandbox, monde neuf par test : `test`, `expect(v).to_be/to_equal/to_be_truthy/to_be_near`, `expect_error`, `use_script("x.luau")` ; vérification de syntaxe sans hôte |
 | `debug` | `crates/script/src/debug.rs` | `DebugPause` (fichier, ligne, raison, entité, pile), `StackFrame`, `breakable_lines` ; méthodes `ScriptHost::set_breakpoint` / `clear_breakpoint` / `clear_breakpoints` / `breakpoints` / `paused` / `debug_continue` / `debug_step` / `debug_eval` | Phase 58 : débogueur Luau. Instrumentation du source (`__se_dbg(fichier, ligne)` en début d'instruction, mêmes numéros de ligne), scripts en coroutines en mode débogage ; un arrêt fige le reste de la file d'appels du tick, le serveur continue ; ligne non arrêtable → lignes proches proposées |
@@ -802,6 +822,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `matter` | `crates/mcp/src/matter.rs` | (interne) `defs`, `call_matter`, `TOOLS` | Phase 152 : matériaux réels ; test `crates/client/tests/matter152.rs` |
 | `liquid` | `crates/mcp/src/liquid.rs` | (interne) `defs`, `call_liquid`, `TOOLS` | Phase 153 : liquides réels ; test `crates/client/tests/liquid153.rs` |
 | `heat` | `crates/mcp/src/heat.rs` | (interne) `defs`, `call_heat`, `TOOLS` | Phase 154 : chaleur et feu ; test `crates/client/tests/heat154.rs` |
+| `wear` | `crates/mcp/src/wear.rs` | (interne) `defs`, `call_wear`, `TOOLS` | Phase 206 : usure ; test `crates/client/tests/usure_mcp.rs` |
 | `electric` | `crates/mcp/src/electric.rs` | (interne) `defs`, `call_electric`, `TOOLS` | Phase 155 : électricité ; test `crates/client/tests/electric155.rs` |
 | `ropes` | `crates/mcp/src/ropes.rs` | (interne) `defs`, `call_ropes` | Phase 205 : cordes et ponts suspendus |
 | `machines` | `crates/mcp/src/machines.rs` | (interne) `defs`, `call_machines` | Phase 209 : machines, pièces, réglages et diagnostic |
@@ -1321,6 +1342,7 @@ Tests, outils et données :
 | `three::wildlife` | `crates/render/src/three/wildlife.rs` | `WILDLIFE` | Phase 162 : plantes et animaux intégrés (`@bouleau`, `@pommier`, `@ble`, `@cerf`…) |
 | `three::flocking` | `crates/render/src/three/flocking.rs` | `FLOCK_POSES` | Phase 199 : oiseaux en vol et poissons, une pose par numéro (`@etourneau0` à `7`, `@mouette`, `@oie_vol`, `@faucon`, `@sardine`, `@thon`) |
 | `three::nature` | `crates/render/src/three/nature/` (`mod.rs`, `atmosphere.rs`, `common.wgsl`, `sky.wgsl`, `haze.wgsl` (air et brume, partagés avec l'eau), `post.wgsl`, `liquid.rs`, `liquid.wgsl`, `liquid_copy.wgsl`, `grass.wgsl`) | `Sky` (`light`, `fog_color`, `diffuse_light`, `night`), `WaterSurface`, `GrassPatch` (`grid`), `GrassMap` (carte du sol : pente et forme de la zone), `FoliageParams`, `NatureRenderer` (`ensure_samples`, `prepare`, `draw_sky`, `draw_surfaces`, `draw_post`), `sky_radiance_cpu`, `sun_transmittance` | Phase 22 : atmosphère physique (Rayleigh + Mie), nuages volumétriques, brouillard de hauteur + pluie/neige (passe post lisant la profondeur), eau à vagues de Gerstner, herbe procédurale, vent, teinte de saison, neige accumulée ; dessinés dans la passe HDR (phase 19) ; `Frame3d::sky` / `water` / `grass` |
+| `three::rubble` (phase 174) | `crates/render/src/three/rubble/mod.rs`, `draw.rs`, `sim.wgsl`, `draw.wgsl`, `light.wgsl`, `shadow.wgsl` | `RubblePool` (`new`, `advance`, `read`, `pieces`), `RubbleRoom`, `RubbleFrame`, `RubbleSolid`, `Piece`, `RubbleView`, `Renderer3d::advance_rubble`, `drop_rubble` | Gravats calculés et dessinés par la carte graphique. Jeu : `LooseDebris` (`crates/ecs/src/loose_debris.rs`), `crates/client/src/rubble_view.rs` (`RubbleHeaps`). Banc : `banc_gravats`. Tests : `crates/render/tests/gravats.rs`, `crates/client/tests/gravats_mcp.rs` |
 | `three::grains` | `crates/render/src/three/grains/mod.rs`, `draw.rs`, `sim.wgsl`, `draw.wgsl` | `GrainPool` (`new`, `advance`, `read`, `stirred`, `keep_for`, `compute_all`, `time_parts`, `parts`, `steps_for`, `grain_volume`), `GrainMatter`, `GrainLaw`, `GrainShape`, `GrainSolid`, `GrainRoom`, `GrainFrame`, `GrainView`, `GrainSample` ; `Renderer3d::advance_grains`, `drop_grains`, `grains` | Phase 176 : grains de sable, de neige et de boue calculés et dessinés sur la carte graphique, avec la matière du sol qu'ils quittent |
 | `three::nature::liquid` | `crates/render/src/three/nature/liquid.rs`, `liquid.wgsl` | `LiquidLook`, `LiquidKinds` (sortes de liquides à compiler d'avance), `TankSurface`, `TankLayer`, `MAX_TANK_LAYERS` | Phase 153 : surface d'eau, vue sous l'eau et cuves en verre ; reflet de Fresnel exact, réfraction, couleur selon l'épaisseur (tables par liquide) |
 | `three::nature::heavens` | `crates/render/src/three/nature/heavens.rs`, `heavens.wgsl` | `Heavens`, `MoonLook`, `PlanetPoint`, `Meteor`, `OLD_SUN_RADIUS` (dans `Sky::heavens`) | Phase 211 : étoiles, voie lactée, planètes, lunes et éclipses dessinées avec le ciel, sans appel de plus ; lumière de la nuit et œil qui s'y habitue. Rempli par `crates/look/src/heavens.rs` |
@@ -1446,6 +1468,8 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `shape3d`, `shape2d` (phase 116) | `crates/physics/src/shape3d.rs`, `shape2d.rs` | `ColliderShape3d` (`validate`, `bounds`, `half_size`, `is_surface`, `polyhedron`), `ShapePart3d`, `Polyhedron`, `ColliderShape`, `ShapePart` | Boîte, sphère, capsule, cylindre, convexe, triangles, composée ; ligne en 2D |
 | `walls` | `crates/physics/src/walls.rs` | `SolidShape`, `WallContact`, `Physics3d::sweep_to_wall`, `wall_contact` | Un gros corps en plusieurs morceaux contre les murs |
 | `view` | `crates/physics/src/view.rs` | `CollisionView` (`is_on`, `toggle`) | Affichage des collisions demandé ; dessin : `crates/client/src/collision_view.rs` ; outil MCP `physics_show` ; formes en triangles : `ColliderShape3d::triangles` |
+| `SolverKind`, `PhysicsBudget.solver` (phase 174) | `crates/physics/src/physics3d.rs` | `SolverKind::Rapier`, `SolverKind::Simple` | Choix du solveur par projet (`Physics3dConfig`) ou par scène ; essais : `crates/physics/tests/solveur.rs` |
+| crate `se_solver` (phase 174) | `crates/solver/src/lib.rs`, `contact.rs`, `joint.rs`, `load.rs`, `sparse.rs`, `body.rs` | `Group` (`clear`, `solve`, `contacts_out`, `joints_out`, `bodies_out`), `Settings`, `BodyInput`, `ContactInput`, `JointInput` | Résout un groupe d'objets sur un fil : appuis quatre par quatre, articulations et charges lourdes par un système direct. Appelé par `vendor/rapier/src/dynamics/solver/grouped_solver.rs` |
 | `load` (phase 117) | `crates/physics/src/load.rs` | `run`, `LoadScene`, `LoadReport` | Banc de charge : durée d'un tick et empreinte de l'état ; exemple `banc_physique`, outil MCP `physics_load` |
 | `boxes` (phase 117) | `crates/physics/src/boxes.rs` | (interne) `Dispatcher` | Contacts entre deux boîtes, plus rapides que ceux de `parry3d` et identiques à l'arrondi près |
 | `convert` (phase 113) | `crates/physics/src/convert.rs` | `v`, `from_v`, `exact`, `from_exact`, `pose`, `pose_of`, `pose_at`, `rotation`, `from_q`, `single` | Passage entre les nombres du moteur (`f32`) et ceux de rapier 3D (`f64`) |
@@ -1863,6 +1887,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
 | `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`, `proc_graph_run` (groupe « génération procédurale » ; graphe de zone `semis/<zone>.seproc` rejoué à chaque appel, un undo, aperçu PNG, points de vue suggérés) | `crates/mcp/src/proc.rs` | 82 |
 | `patine_from_text`, `patine_import`, `patine_nodes`, `patine_read`, `patine_edit`, `patine_apply`, `patine_preview`, `patine_export` (groupe « matières (Patine) ») | `crates/mcp/src/patine.rs` | Phase 172 : créer, poser, régler et modifier une matière ; un seul undo par appel, aperçu PNG |
+| `trees_grow`, `trees_change`, `trees_state`, `trees_species`, `trees_strike`, `trees_fell`, `trees_saw`, `trees_shake`, `trees_forest`, `tree_export` (groupe « arbres ») | `crates/gameplay/src/trees/services.rs`, `crates/mcp/src/tree.rs` | Phase 178 : faire pousser, changer, couper, débiter, secouer, planter en forêt, enregistrer en `.setree` ou `.glb` |
 | `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` (groupe « Greffe : création de mods » ; mods dans `<projet>/mods/`, dépôt `<projet>/depot/`, clé de l'auteur `<projet>/.simpleengine/cle_mods.txt`) | `crates/mcp/src/mod_tools.rs` | 89 |
 | `mod_moddable_list`, `mod_set_moddable` (groupe « Greffe (mods) » ; case « moddable » du `.seproj`, seule la section `[mods]` est réécrite ; aussi panneau « Mods » de l'éditeur) | `crates/mcp/src/mods.rs` | 86 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
@@ -1905,6 +1930,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `make_it_rain`, `rain_trial` (groupe « pluie et orages ») | `crates/mcp/src/rain.rs` | 194 |
 | `place_sky`, `visible_sky`, `set_heavens` (groupe « ciel exact ») | `crates/mcp/src/heavens.rs` | 211 |
 | `heat_object`, `heat_room`, `heat_spray`, `heat_state`, `heat_at`, `heat_glow` (groupe « chaleur et feu ») | `crates/mcp/src/heat.rs` | 154 |
+| `wear_age`, `wear_scratch`, `wear_clean`, `wear_dirty`, `wear_state`, `wear_settings`, `wear_trial` (groupe « usure et saleté ») | `crates/mcp/src/wear.rs` | 206 |
 | `electric_device`, `electric_cable`, `electric_magnet`, `electric_strike`, `electric_state` (groupe « électricité ») | `crates/mcp/src/electric.rs` | 155 |
 | `rope_create`, `rope_set`, `rope_state`, `bridge_create`, `bridge_load` | `crates/mcp/src/ropes.rs` | 205 |
 | `machine_create`, `machine_part`, `machine_set`, `machine_snap`, `machine_state` | `crates/mcp/src/machines.rs` | 209 |
@@ -1978,6 +2004,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `modkit.toml` (kit de mod exporté au build, TOML `version`) | `se_build::ModKitManifest::load` | `se_build::export_modkit` | `crates/build/src/mods.rs` |
 | `.seproc` (graphe Semis, JSON, `version`) | `se_proc::ProcGraph::from_json` | `ProcGraph::to_json` (outils `proc_*`, panneau Semis) | `crates/proc/src/graph.rs` |
 | `.sepatine` (matière Patine, JSON, `version`) | `se_patine::document::Document::read` (lit aussi `.ptex`) | `Document::write` (outils `patine_*`, panneau Patine) | `crates/patine/src/document.rs` |
+| `.setree` (arbre, JSON, `version`) | `se_tree::Recipe::from_json` | `Recipe::to_json` (outil `tree_export`, panneau Arbres) | `crates/tree/src/recipe.rs` |
 | `.seinstances` (instances de végétation, JSON, `version`) | `se_populate::InstancesFile::from_json` | `InstancesFile::to_json` | `crates/populate/src/vegetation.rs` |
 
 ### starter (`se_starter`) — phase 108
@@ -2326,6 +2353,7 @@ Installé par le client, le serveur et l'éditeur (`se_gameplay::install(&mut en
 | `npc` | `crates/gameplay/src/npc/` (`mod.rs`, `brain.rs`, `memory.rs`, `director.rs`) | `Npc`, `NpcPlace`, `NpcObserver`, `NpcStats`, `npc_system`, `NpcBrainDef`, `BrainKind`, `BtNode`, `UtilityOption`, `Consideration`, `Curve`, `GoapGoal`, `RoutineSlot`, `NpcActionDef`, `eval_bt`, `eval_utility`, `plan_goap`, `NpcMemory` (`remember`, `recall`), `Director`, `DirectorEventDef`, `director_system`, `tension_of`, `LOD0_RANGE`, `LOD1_RANGE`, `THINK_INTERVAL` | Phase 54 : PNJ à cerveaux data-driven (arbre de comportement, utility AI, GOAP), routines horaires, LOD d'IA (réflexion 4 Hz / 1 Hz / 0,2 Hz selon la distance aux observateurs, temps rattrapé), lieux `goto` (le plus proche), mémoire + prompt pour LLM externe, directeur d'évènements par tension ; sections `npc_brains`, `npc_actions`, `director_events` ; services `npc.spawn/spawn_many/status/set_var/observe/place/stats/remember/memories/talk/say`, `director.status/set/trigger` |
 | `events` | `crates/gameplay/src/events.rs` | `GameEvents` (`push`, `since`, `last_seq`), `GameEvent`, `EVENT_CAPACITY` | Évènements de gameplay (fabrication, échange, achat…) |
 | `lives` | `crates/gameplay/src/lives/` (`mod.rs`, `memory.rs`, `system.rs`, `town.rs`, `services.rs`, `habitant.json`) | `Resident`, `Kin`, `LifeNeeds`, `Doing`, `LifePlace`, `PlaceKind`, `PlaceState`, `Town`, `Alert`, `AlertKind`, `AlertDef`, `raise_alert`, `clear_alert`, `Fact`, `Known`, `Via`, `LifeMemory`, `Sighting`, `Happening`, `report`, `Reported`, `recollections`, `conversation`, `lives_system`, `LivesStats`, `TownOptions`, `TownPlan`, `plan_town`, `at_place`, `RESIDENT_BRAIN`, `PLACE_RADIUS` | Phase 163 : vies reliées ; services `lives.town/place/settle/tie/report/tell/alert/end_alert/repair/status/overview/facts/who_knows/reputation/recall` ; cerveau intégré `habitant` ; **validation** `crates/gameplay/tests/lives.rs` et, par IA, `crates/mcp/tests/lives_tools.rs` |
+| `trees` | `crates/gameplay/src/trees/` (`mod.rs`, `life.rs`, `services.rs`) | `GrownTree`, `TreeStage`, `FallingSnow`, `TreeStore`, `strike_tree`, `Blow`, `Struck`, `trees_system` | Phase 178 : coupe, chute, débit, neige et repousse décidés par le serveur ; services `trees.*` |
 | `evacuation` (phase 203) | `crates/gameplay/src/evacuation.rs` | `CROWD_MODEL` ; services `crowd.venue/exit/fill/alarm/evacuation/map` | Salle ou stade, remplissage, alarme, bilan et carte des densités |
 | `seasons` | `crates/gameplay/src/seasons/` (`mod.rs`, `plants.rs`, `animals.rs`, `herd.rs` : troupeaux qui broutent, écoutent, fuient et chassent, `fauna.rs` : `animals.scene` et `animals.check`, `ice.rs`) | `season_viewers_system`, `herd_members_system`, `HerdMind`, `HerdAlarm`, `ice_system`, `ice_collider` | Phase 162 : services `season.*`, `plants.*`, `animals.*` ; animaux visibles, glace où l'on marche |
 | `api_docs` | `crates/gameplay/src/api_docs.rs` | (interne) `describe` | Phase 136 : type de retour et exemple Luau de chaque service ; un service ajouté doit y figurer (test) |
@@ -2572,6 +2600,20 @@ Tests : `crates/camera/tests/solo.rs` (vrai mur, première personne, voiture cac
 Tests : `crates/race/tests/race.rs` (course à 8, déterminisme, tous les modes, motos et bateaux), `crates/client/tests/race_mcp.rs` (**validation phase 171** : la phrase et cinq retouches par MCP), `crates/server/tests/course.rs` (quatre joueurs et l'IA sur le vrai serveur, en voiture, à moto et en bateau), `crates/editor/tests/course.rs` (modèle, menu à la souris, route qui suit les points). Captures : `cargo run -p client --example course -- DOSSIER "course de nuit en ville"`.
 
 Test `crates/race/tests/hostile.rs` : tracés et réglages absurdes, construits vite ou refusés (`SE_COURSE_GRAINE` change le tirage). Bornes du tracé en tête de `track.rs`.
+
+### tree (`se_tree`) — phase 178
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `species` | `crates/tree/src/species.rs` | `TREES`, `TreeKind` (`size_at`, `maturity`), `Size`, `Habit`, `Bark`, `Leaf`, `tree`, `names` | Liste unique des arbres : tailles publiées avec leur source, port, écorce, feuille, bois, repousse |
+| `recipe` | `crates/tree/src/recipe.rs` | `Recipe` (`new`, `kind`, `validate`, `from_json`, `to_json`, `variant`, `stature`), `Season`, `TreeError`, `EXTENSION` | Un arbre en quelques lignes (`.setree`) |
+| `phrase` | `crates/tree/src/phrase.rs` | `Recipe::from_phrase` | Phrase FR/EN vers recette |
+| `grow` | `crates/tree/src/grow.rs` | `Recipe::grow`, `Growth`, `Node` | Colonisation de l'espace, épaisseurs, poids et neige |
+| `mesh` | `crates/tree/src/mesh.rs` | `Growth::mesh`, `Growth::step_error`, `Detail`, `STEPS`, `TreeMesh`, `Part`, `Picture`, `Sway`, `Vertex` | Triangles, versions simplifiées, balancement |
+| `cut` | `crates/tree/src/cut.rs` | `Shape` (`model`, `from_model`, `grow`), `Piece`, `MODEL_PREFIX`, `Bone`, `Growth::{bones, piece, trunk_at, mass}` | Entaille, souche, partie qui tombe, bûche ; modèle `@pousse:` |
+| `math` | `crates/tree/src/math.rs` | `pick` | Calculs identiques sur toutes les machines (`libm`) |
+
+Dessin : `tree_model`, `tree_shape`, `tree_family`, `tree_distances` (`crates/look/src/tree.rs`), `tree_glb` (`crates/look/src/tree_glb.rs`), `ModelData::lods`. Mouvement au vent et morceaux préparés : `crates/client/src/tree_view.rs`. Forêts des saisons : `crates/client/src/plants_view.rs`. Semis : `forest_species`, `tree_kind` (`crates/proc/src/forest.rs`). Panneau : `crates/editor/src/panels/trees.rs`. Tests : `crates/tree/tests/`, `crates/gameplay/tests/arbres.rs`, `crates/server/tests/arbre_a_deux.rs`, `crates/editor/tests/arbres.rs`. Mesure : `cargo run --release -p se_render --example forest -- --arbres 8`.
 
 ### patine (`se_patine`) — phase 172 (Patine)
 

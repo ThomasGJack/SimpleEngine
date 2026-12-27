@@ -255,6 +255,19 @@ impl LodChain {
     pub fn generate(model: &ModelData) -> Option<Self> {
         let full = LodMesh::from_model(model);
         let bounds = full.bounds()?;
+        if let Some(level) = model.lods.first() {
+            // Le modèle est livré avec sa version simplifiée (arbres, phase 178).
+            let reduced = LodMesh::from_model(&ModelData {
+                meshes: level.meshes.clone(),
+                lods: Vec::new(),
+                ..model.clone()
+            });
+            return Some(Self {
+                full,
+                reduced,
+                bounds,
+            });
+        }
         let target = (full.triangle_count() / 4).max(12);
         // Grille de plus en plus grossière jusqu'à passer sous la cible.
         let mut reduced = full.clone();

@@ -3505,6 +3505,103 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Solveur de physique maison (phase 174) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Méthode sur le processeur | Impulsions successives à petits pas (Macklin et al. 2019), pas la descente par blocs augmentée (AVBD) | Une impulsion rend exactement la quantité de mouvement qu'elle prend. Les longues chaînes et les charges lourdes, points forts d'AVBD, passent par le système exact ci-dessous |
+| Partage du travail | Un groupe d'objets qui se touchent se résout en entier sur un fil ; les petits sont réunis. Le partage ne dépend que de la scène | Aucune attente entre les fils, et le même résultat de 1 à 16 |
+| Recherche des contacts | À chaque pas jusqu'à 1 000 corps éveillés, une fois par tick au-delà. Entre deux recherches, chaque point suit la rotation exacte de son corps ; un corps rond roule sans que sa surface bouge | La recherche coûte plus que le calcul dans une foule. Dans un petit monde, chocs et frottements y perdraient |
+| Articulations | Système direct creux, fermé à l'arrivée puis en vitesse (RATTLE, Andersen 1983) ; butées, moteurs et charges trouvés par une recherche convexe | Une chaîne ne s'étire pas, et la recherche finit toujours au même endroit |
+| Membre léger qui tourne d'un grand angle en un sous-pas | Le sous-pas reprend du début avec les vitesses seules | Viser l'arrivée ne menait nulle part : un personnage poussé partait à 360 m/s |
+| Charges lourdes | Les appuis sous un objet 8 fois plus lourd que ce qui le porte rejoignent ce système, 96 au plus par groupe | Au-delà, c'est un tas de gravats : aucun appui n'y porte seul une charge |
+| Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
+| Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
+| Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
+| Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
+| Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
+| Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
+| Forme des gravats | Boîtes aux coins cassés à l'image ; ombre du soleil seulement | Une boîte se teste vite. Les ombres des lampes coûteraient un dessin de plus par lampe |
+| Dépendance | `wide` 1, déjà présent par Rapier | Quatre appuis à la fois sans `unsafe` |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a3551c6), Rapier et solveur maison en alternance :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| 20 000 corps dont 5 000 actifs, 16 fils | 4,67 ms par tick, médiane de six séances (4,66 à 5,07 : une séance au-dessus) ; Rapier : 9,1 à 9,8 ms | 5 ms |
+| Même banc, 1, 2, 4, 8, 12 et 16 fils | 24,7, 13,4, 7,8, 5,1, 4,9 et 4,7 ms ; même empreinte partout | même empreinte |
+| 50 000 débris, chute, choc et tas | 3,9 ms par image en médiane ; 4,6 ms en moyenne pendant la seconde du choc, où des images isolées montent à 7,6 ms | 6 ms |
+
+La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
+
+**Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
+
+Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
+
+## Créateur d'arbres (phase 178)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme | Colonisation de l'espace, écrite en Rust dans `se_tree` ; épaisseurs déduites de ce que chaque branche porte | Les branches se disputent la place comme dans la nature : la silhouette d'une espèce sort de quelques nombres, sans modèle à dessiner |
+| Tailles | Fourchettes publiées par espèce et par âge, avec leur source ; la graine place l'arbre dans la fourchette | Une taille juste sans réglage, et vérifiable par un test |
+| `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
+| Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
+| Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
+| Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
+| Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |
+| Branches fines | Sans collision sous 3,5 cm de rayon | Elles s'écrasent sous le tronc ; solides, elles le tenaient debout |
+| Souche pendant la chute | Traversable, puis solide 10 s plus tard | Le tronc et la souche se touchent à la coupe : leurs chocs feraient sauter l'arbre |
+| Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
+| Détail dans une forêt | Près : 8 000 gerbes de feuilles pointues ; à partir de 1,6 fois la hauteur de l'arbre : 1 600 ; à partir de 5 fois : son image ; la forêt s'éclaircit à partir de 26 fois. La couronne commence au-dessus du sol. Les niveaux se dessinent du plus proche au plus loin, tous champs confondus | Avec les distances des modèles simples (81 m au lieu de 52), un million d'arbres tournait à 71 % de la vitesse de la forêt d'avant (RTX 5070 Ti, 1080p) et le feuillage proche ressemblait à du papier découpé. Les branches basses touchant le sol donnaient aux images de loin un bas coupé droit ; sans distance propre pour l'éclaircie, la forêt perdait un tiers de ses arbres |
+| Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
+| Navigateur | Une version simplifiée, sans balancement | La page reste légère |
+
+**Mesuré** le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, Ryzen 7 9800X3D), 1920 × 1080 :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Arbre détaillé, de la phrase à la carte graphique | 0,39 s au pire (pommier), neuf espèces, trois séries | 2 s |
+| Forêt d'un million d'arbres, 4 espèces × 8 variantes | 264,6 images par seconde contre 260,2 pour la forêt d'avant, soit 101,7 % (médianes de cinq passages alternés) | 90 % |
+| Même graine, même fichier | Empreintes égales sous Windows et sous Linux | égales |
+
+Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l'image de loin : 190 arbres en 3D contre 1 350.
+
+**Limites.** De tout près, les sapins d'une forêt (`ScatterField`) ont encore des feuilles en lames, et le passage au niveau suivant se voit ; un arbre posé seul garde ses vraies aiguilles.
+
+## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'usure | Un composant `Wear` par objet : six faces de 4 × 4 cases, douze rayures au plus, moins de 1 Ko dans une sauvegarde | « Le bas des portes » ou « l'aile gauche » se disent en 96 cases ; le grain fin vient du shader et ne se stocke pas |
+| Corrosion | Équations de l'ISO 9223:2012 pour la première année, puissances de l'ISO 9224 ensuite (acier 0,523, zinc 0,813, cuivre 0,667) | La norme donne la perte d'après la température, l'humidité, le soufre et le sel, donc d'après le lieu |
+| Temps vécu ou rattrapé | On additionne une dose, et la perte vaut `dose^b` ; poussière et pluie se calculent jour par jour avec des formules exactes | Vingt ans d'un coup ou jour après jour donnent le même objet : aucun écart mesuré |
+| Rayures | Il faut être 1,2 fois plus dur (Tabor) ; largeur `√(8F/πH)` ; peinture de 105 µm et 150 MPa | Une clé marque la peinture et l'aluminium, pas le verre, sans liste d'exceptions |
+| Saleté | Poussière 0,02 g/m² par jour loin des sources, 0,06 à 0,1 près d'elles ; 6,8 % de lumière perdue par g/m² ; 23 kg de boue en 650 m de piste ; un jet en retire 83 % | Agence danoise de l'environnement ; PMC6469610 ; armée américaine, ERDC/CERL TN-08-1 |
+| Quand le composant change | Seulement si la différence se voit (2 %) ou tous les 30 jours de jeu ; quatre objets regardés par tick | Le composant voyage vers les joueurs et la carte vers la carte graphique : un objet que rien ne touche ne coûte rien |
+| Image | Une petite carte par objet, dans le tampon des matériaux d'instance ; taches, coulures et gouttes tirées de la position | Aucune texture de plus, et les taches gardent leur vraie taille sur un objet agrandi |
+| Vitres, pneus, cuir | Reconnus au nom de leur matière dans le modèle ou à leur transparence : ils se salissent sans rouiller | Un modèle de voiture est un seul objet ; sa carte d'usure est commune à toutes ses matières |
+| Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
+| Usure dans l'« ultra » | Un seul dessin (`wear.wgsl`) pour l'image tramée et pour les rayons, qui lisent la même carte sur la carte graphique | Avant, l'« ultra » gardait le rendu ordinaire de ces objets et payait les deux lumières : 6,2 ms de plus pour 500 objets sur la RTX 5070 Ti |
+| Usure vue de loin | Au-delà de 5 cm par pixel, et dans les rebonds de lumière, chaque endroit prend sa couleur moyenne | Les taches y sont plus petites qu'un pixel : les calculer scintille et ne se voit pas |
+| Coût du dessin | Chaque bruit s'efface dès que son grain est plus petit qu'un pixel, la boue relit les bruits de la rouille, et une rayure n'est calculée que près de son trait | En haute qualité, 500 objets usés coûtaient 0,39 à 0,42 ms par image sur la RTX 5070 Ti, pour 0,3 permis |
+| Banc de l'usure | L'usé est comparé à un neuf aussi mat | Un métal neuf brille et demande des rayons de reflet que la rouille ne demande plus : l'écart avec lui mesurait la brillance |
+| Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
+
+**Choix faits sans mesure publiée** : durée de vie d'une peinture selon le lieu (7 à 60 ans) et cadence où elle cloque, poids d'un jour de pluie, corrosion deux fois moindre sous un toit ouvert, seuils où la rouille se voit, cône de 20° d'une pointe, cinq aspérités sous un objet qui glisse, boue emportée par la pluie, lustre d'une main, air marin à moins de 1 000 m d'un océan. L'exposant de l'aluminium (0,728) et l'usure du bois (6 mm par siècle) viennent de la mémoire de l'auteur : la source n'a pas pu être relue.
+
+**Coût.** RTX 5070 Ti, Ryzen 7 9800X3D, 1920 × 1080, `banc_usure`, 500 objets usés, sales et rayés autour du joueur, moins les mêmes objets neufs et mats (médiane des passages) :
+
+| Quoi | Résultat | Permis |
+|---|---|---|
+| Image, haute qualité | 0,24 ms, puis 0,19 ms dans une seconde série ; un passage sur cinq monte à 0,56 | 0,3 ms |
+| Image, « ultra » | pas de surcoût (−0,39 ms : une surface sale demande moins de rayons) | 0,3 ms |
+| Usure dans un tick | 0,009 ms au plus | 0,2 ms |
+| Sauvegarde | 463 octets au plus par objet, 346 en moyenne | 1 Ko |
+
+**Limites.** En haute qualité, les reflets par rayons montrent l'objet neuf ; l'« ultra » et l'image de référence le montrent usé. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.
+
 ## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
 
 | Sujet | Décision | Pourquoi |

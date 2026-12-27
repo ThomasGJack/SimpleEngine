@@ -429,7 +429,8 @@ fn run_example(
     .unwrap();
     engine.run_ticks(2);
     after(&mut engine, hero);
-    engine.run_ticks(25);
+    // Un arbre met du temps à tomber et à se coucher avant d'être débité.
+    engine.run_ticks(if name == "trees.saw" { 320 } else { 25 });
     let host = engine.world.get_non_send::<ScriptHost>().unwrap();
     host.logs
         .entries()

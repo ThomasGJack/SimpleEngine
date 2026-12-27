@@ -63,11 +63,13 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [police](#police) : Police (4)
 - [medic](#medic) : Médecins (2)
 - [life](#life) : Simulation de vie (10)
-- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
+- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (15)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
+- [trees](#trees) : Arbres : une phrase, coups de hache, chute, bûches, repousse (9)
 - [animals](#animals) : Troupeaux et animaux sauvages (6)
+- [wear](#wear) : Usure des objets : rouille, poussière, boue et rayures (6)
 - [face](#face) : Visages : émotions, paroles et muscles (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -4881,6 +4883,76 @@ Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument :
 crowd.style({ keep_side = -1 }) -- on se croise par la gauche
 ```
 
+### crowd.venue
+
+`crowd.venue(args: {kind: string?, x: number?, z: number?, width: number?, depth: number?, rows: number?, exits: number?, exit_width: number?}?): {kind: string, exits: {EntityId}, blocks: number, min: {number}, max: {number}}`
+
+Construit un lieu à remplir : une salle fermée (`room`) ou un stade avec ses gradins (`stadium`), sol, murs et sorties compris. Ensuite : crowd.fill, puis crowd.alarm. Arguments : kind = « room » (défaut) ou « stadium » ; x = centre X ; z = centre Z ; width = largeur de la salle, ou du terrain du stade (m, défaut 25 ou 40) ; depth = profondeur (m, défaut 25 ou 24) ; rows = rangées de gradins (stade, défaut 10) ; exits = sorties, réparties sur les côtés (défaut 4) ; exit_width = largeur d'une sortie (m, défaut 1,2).
+
+```lua
+local salle = crowd.venue({ kind = "room", width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm()
+```
+
+### crowd.exit
+
+`crowd.exit(args: {exit: EntityId?, x: number?, y: number?, z: number?, yaw: number?, width: number?, state: string?, main: boolean?, rally: {any}?}?): {exit: EntityId, width: number, state: string, main: boolean}`
+
+Pose une sortie au milieu d'une ouverture, ou change une sortie : largeur, ouverte, fermée (tout le monde le sait) ou bloquée (on le découvre en arrivant devant). Arguments : exit = ID d'une sortie à changer ; x = position X du milieu de l'ouverture ; y = hauteur du sol ; z = position Z ; yaw = degrés ; 0 : le passage s'étend le long de X ; width = largeur du passage (m) ; state = « open », « closed » ou « blocked » ; main = connue de tous (l'entrée principale) ; rally = [x, y, z] où vont les gens une fois dehors.
+
+```lua
+local porte = crowd.exit({ x = 6, z = 0, yaw = 90, width = 1.6 }).exit
+crowd.exit({ exit = porte, state = "blocked" }) -- on le découvre en arrivant devant
+```
+
+### crowd.fill
+
+`crowd.fill(args: {count: number?, min: {any}?, max: {any}?, guides: number?, seed: number?}?): {people: number, asked: number, guides: number, tiers: boolean, first: EntityId?, last: EntityId?}`
+
+Remplit un lieu de gens qui prennent de la place, se touchent et se poussent. Sans zone : entre les sorties, les gradins d'abord. Chacun connaît une sortie, le plus souvent la plus proche. Arguments : count = nombre de personnes (défaut 500, au plus 5000) ; min = [x, z] un coin de la zone ; max = [x, z] l'autre coin ; guides = guides en orange : ils montrent la bonne sortie (défaut 0) ; seed = tirage (défaut 1).
+
+```lua
+crowd.venue({ width = 12, depth = 12, exits = 2 })
+local foule = crowd.fill({ count = 40, guides = 1 })
+log.info("installés", foule.people)
+```
+
+### crowd.alarm
+
+`crowd.alarm(args: {active: boolean?, hurry: number?, reaction: number?}?): {alarm: EntityId, active: boolean, people: number}`
+
+Déclenche l'alarme : chacun réagit, choisit une sortie et y va. Rien d'autre à régler. `active = false` l'arrête. Arguments : active = défaut vrai ; hurry = empressement : 0 calme, 0,3 pressé (défaut), 1 panique ; reaction = temps de réaction moyen (s, défaut 4).
+
+```lua
+crowd.venue({ width = 12, depth = 12, exits = 2 })
+crowd.fill({ count = 40 })
+crowd.alarm({ hurry = 0.3 }) -- 0 calme, 1 panique
+```
+
+### crowd.evacuation
+
+`crowd.evacuation(args: {[string]: any}?): {active: boolean, elapsed_s: number, people: number, inside: number, out: number, half_s: number?, most_s: number?, total_s: number?, falls: number, hurt: number, exits: {{exit: EntityId, width: number, state: string, out: number}}, densest: {[string]: any}?, hardest: {[string]: any}?, dense_m2: number, risky_m2: number, harmful_m2: number, note: string}`
+
+Où en est l'évacuation : temps écoulé, gens dehors, temps de sortie de la moitié, de 95 % et de tous, débit de chaque sortie, chutes, blessés, endroit le plus serré. Repère de jeu, pas une étude de sécurité.
+
+```lua
+local bilan = crowd.evacuation()
+if bilan.total_s then log.info("tout le monde est dehors en", bilan.total_s, "secondes") end
+```
+
+### crowd.map
+
+`crowd.map(args: {level: string?, limit: number?}?): {cells: {{position: Vec3, density: number, pressure: number, peak_density: number, peak_pressure: number, level: string}}, total: number, note: string}`
+
+Carte de la foule, mètre carré par mètre carré : densité et pression, maintenant et au pire, des plus dangereux aux moins serrés. Arguments : level = niveau minimal : « dense » (défaut), « risky », « harmful » ou « free » ; limit = cases au plus (défaut 100).
+
+```lua
+for _, case in crowd.map({ level = "risky", limit = 10 }).cells do
+    log.info("dangereux", case.position[1], case.position[3], case.peak_density)
+end
+```
+
 ## lives
 
 Vies des habitants : logement, travail, souvenirs, rumeurs, alertes.
@@ -5257,6 +5329,121 @@ for _, espece in plants.species().species do
 end
 ```
 
+## trees
+
+Arbres : une phrase, coups de hache, chute, bûches, repousse.
+
+### trees.grow
+
+`trees.grow(args: {phrase: string?, x: number?, y: number?, z: number?, yaw: number?, seed: number?, species: string?, age: number?, season: string?, health: number?, snow: number?, wind: number?, height: number?, regrows: boolean?, name: string?}?): {entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}`
+
+Fait pousser un arbre à partir d'une phrase, en français ou en anglais : « un vieux sapin enneigé », « a windswept young oak in autumn ». Espèce, âge, saison, santé, neige et vent se lisent dans la phrase ; tout ce qui manque a une valeur crédible. Même phrase et même graine : même arbre. Il bouge au vent, se coupe, tombe et repousse sans autre réglage. Arguments : phrase = ce qu'on veut, en mots ; x = place X ; y = hauteur (défaut : le sol) ; z = place Z ; yaw = orientation (degrés) ; seed = graine : une autre donne un autre arbre de la même famille ; species = espèce, à la place de celle de la phrase (liste : trees.species) ; age = âge (années) ; season = spring, summer, autumn ou winter ; health = santé, de 0 (mort) à 1 ; snow = neige sur les branches (cm, 0 à 100) ; wind = force du vent qui l'a penché, de 0 à 1 ; height = hauteur imposée (m) ; défaut : celle de l'espèce à cet âge ; regrows = la souche repousse (défaut vrai) ; name = nom de l'entité.
+
+```lua
+local arbre = trees.grow({ phrase = "un vieux sapin enneigé", x = 4, z = 2 })
+log.info(arbre.label, arbre.height, "m")
+```
+
+### trees.change
+
+`trees.change(args: {entity: EntityId, phrase: string?, seed: number?, species: string?, age: number?, season: string?, health: number?, snow: number?, wind: number?, height: number?, regrows: boolean?}): {entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}`
+
+Change un arbre déjà posé : une nouvelle phrase, ou seulement ce qui est donné (saison, neige, âge…). Il redevient entier et debout. Arguments : entity = ID de l'arbre ; phrase = ce qu'on veut, en mots ; seed = graine : une autre donne un autre arbre de la même famille ; species = espèce, à la place de celle de la phrase (liste : trees.species) ; age = âge (années) ; season = spring, summer, autumn ou winter ; health = santé, de 0 (mort) à 1 ; snow = neige sur les branches (cm, 0 à 100) ; wind = force du vent qui l'a penché, de 0 à 1 ; height = hauteur imposée (m) ; défaut : celle de l'espèce à cet âge ; regrows = la souche repousse (défaut vrai).
+
+```lua
+local arbre = trees.grow({ phrase = "un chêne" })
+trees.change({ entity = arbre.entity, season = "autumn" })
+```
+
+### trees.state
+
+`trees.state(args: {entity: EntityId?}?): {entity: EntityId?, count: number?, trees: {{entity: EntityId, species: string, stage: string, position: {number}}}?, species: string?, label: string?, age: number?, season: string?, health: number?, snow_cm: number?, seed: number?, height: number?, trunk_cm: number?, published: {height: {number}, trunk_cm: {number}, source: string}?, stage: string?, stage_label: string?, cut: number?, blows_left: number?, wood: number?, regrows_in_s: number?}`
+
+Un arbre en détail : espèce, âge, hauteur, tronc, stade (standing, falling, lying, stump, log), part déjà coupée, bois, temps avant la repousse. Sans `entity`, la liste des arbres de la scène. Arguments : entity = ID de l'arbre.
+
+```lua
+local arbre = trees.grow({ phrase = "un bouleau" })
+log.info(trees.state({ entity = arbre.entity }).stage_label)
+```
+
+### trees.species
+
+`trees.species(args: {[string]: any}?): {species: {{name: string, label: string, evergreen: boolean, sizes: {{age: number, height: {number}, trunk_cm: {number}}}, source: string}}}`
+
+Espèces connues, avec leur taille publiée à trois âges et la source.
+
+```lua
+for _, espece in trees.species().species do
+    log.info(espece.name, espece.label)
+end
+```
+
+### trees.strike
+
+`trees.strike(args: {entity: EntityId?, x: number?, z: number?, reach: number?, height: number?, damage: number?, by: EntityId?}?): {entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}`
+
+Un coup de hache. Debout, l'arbre s'entaille là où il est frappé et tombe de ce côté quand le bois cède ; couché, il se débite en bûches ; une bûche se fend et rend du bois. Sans `entity`, frappe l'arbre le plus proche de (x, z). Arguments : entity = ID de l'arbre, du tronc couché ou de la bûche ; x = où se tient celui qui frappe (X) ; z = où se tient celui qui frappe (Z) ; reach = portée sans `entity` (m, défaut 2.5) ; height = hauteur du coup (m, défaut 1) ; damage = force du coup (défaut 25, un coup de hache) ; by = ID de celui qui frappe.
+
+```lua
+local arbre = trees.grow({ phrase = "un pin" })
+local coup = trees.strike({ entity = arbre.entity, x = 3, z = 0 })
+log.info(coup.summary)
+```
+
+### trees.fell
+
+`trees.fell(args: {entity: EntityId, side: number?, height: number?}): {entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}`
+
+Abat un arbre d'un coup : entaille, chute et souche. Arguments : entity = ID de l'arbre ; side = côté où il tombe (degrés, 0 : -Z, 90 : +X ; défaut 90) ; height = hauteur de coupe (m, défaut 0.6).
+
+```lua
+local arbre = trees.grow({ phrase = "un sapin" })
+local tronc = trees.fell({ entity = arbre.entity, side = 90 }).piece
+```
+
+### trees.saw
+
+`trees.saw(args: {entity: EntityId, length: number?, all: boolean?}): {logs: {EntityId}, left: boolean}`
+
+Débite un arbre couché : une bûche par appel, ou tout le tronc avec `all`. Arguments : entity = ID du tronc couché ; length = longueur des bûches (m, défaut 2) ; all = tout débiter (défaut faux).
+
+```lua
+function on_start(self: EntityId)
+    local arbre = trees.grow({ phrase = "un jeune pin", x = 6 })
+    trees.fell({ entity = arbre.entity })
+    timer.after(15, "debiter")
+end
+-- Le temps qu'il tombe et se couche.
+function debiter(self: EntityId)
+    for _, arbre in trees.state().trees or {} do
+        if arbre.stage == "lying" then
+            trees.saw({ entity = arbre.entity, length = 2, all = true })
+        end
+    end
+end
+```
+
+### trees.shake
+
+`trees.shake(args: {entity: EntityId}): {entity: EntityId, fallen_cm: number}`
+
+Secoue un arbre : la neige de ses branches tombe. Arguments : entity = ID de l'arbre.
+
+```lua
+local arbre = trees.grow({ phrase = "un sapin enneigé" })
+trees.shake({ entity = arbre.entity })
+```
+
+### trees.forest
+
+`trees.forest(args: {phrases: {any}, count: number, x: number?, z: number?, width: number?, length: number?, variants: number?, seed: number?}): {fields: {{entity: EntityId, phrase: string, species: string}}, count: number}`
+
+Plante une forêt décorative, jusqu'à des millions d'arbres : un champ par phrase, chacun avec plusieurs arbres différents. Pour une forêt qui vit et change avec les saisons : plants.create. Arguments : phrases = arbres voulus, ex. ["un vieux sapin", "un bouleau"] ; count = nombre total d'arbres ; x = centre X ; z = centre Z ; width = taille sur X (m, défaut 200) ; length = taille sur Z (m, défaut 200) ; variants = arbres différents par phrase (défaut 8, 16 au plus) ; seed = graine des emplacements.
+
+```lua
+trees.forest({ phrases = { "un vieux sapin", "un bouleau" }, count = 20000, width = 800, length = 800 })
+```
+
 ## animals
 
 Troupeaux et animaux sauvages.
@@ -5328,6 +5515,78 @@ Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiée
 local cerfs = animals.add({ species = "deer", count = 12 })
 local essai = animals.check({ entity = cerfs.entity })
 log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
+```
+
+## wear
+
+Usure des objets : rouille, poussière, boue et rayures.
+
+### wear.age
+
+`wear.age(args: {id: EntityId?, ids: {EntityId}?, radius: number?, text: string?, years: number?, place: string?, shelter: string?, scratches: number?}): {objects: {any}}`
+
+Vieillit un objet et ce qui y est attaché ; renvoie son état avant et après.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = caisse, material = "steel" })
+wear.age({ id = caisse, text = "abandonnée depuis vingt ans au bord de la mer" })
+```
+
+### wear.scratch
+
+`wear.scratch(args: {id: EntityId?, ids: {EntityId}?, tool: string?, hardness_mpa: number?, force: number?, side: string?, height: number?, length: number?, from: {number}?, to: {number}?}): {objects: {any}}`
+
+Raye un objet avec un outil ; `mark` est absent si l'objet est trop dur.
+
+```lua
+local tole = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = tole, material = "aluminium" })
+wear.scratch({ id = tole, tool = "key", side = "left" })
+```
+
+### wear.clean
+
+`wear.clean(args: {id: EntityId?, ids: {EntityId}?, radius: number?, method: string?}): {objects: {any}}`
+
+Nettoie un objet : "jet", "rain", "cloth", "sand" ou "paint".
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.clean({ id = caisse, method = "jet" })
+```
+
+### wear.dirty
+
+`wear.dirty(args: {id: EntityId?, ids: {EntityId}?, radius: number?, with: string?, amount: number?}): {objects: {any}}`
+
+Salit un objet de boue ("mud") ou de poussière ("dust"), en g/m².
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.dirty({ id = caisse, with = "mud", amount = 300 })
+```
+
+### wear.state
+
+`wear.state(args: {id: EntityId?}): {objects: {any}, settings: {[string]: any}, time_runs: boolean}`
+
+Rouille, poussière, boue, rayures et résistance restante des objets usés.
+
+```lua
+for _, objet in wear.state({}).objects do
+    log.info(objet.id, objet.wear.tarnished, objet.wear.strength)
+end
+```
+
+### wear.settings
+
+`wear.settings(args: {on: boolean?, speed: number?, place: string?, effects: boolean?}): {on: boolean, speed: number, place: string, effects: boolean}`
+
+Lit ou change les réglages de l'usure de toute la scène.
+
+```lua
+wear.settings({ speed = 365, place = "coast" })
 ```
 
 ## face

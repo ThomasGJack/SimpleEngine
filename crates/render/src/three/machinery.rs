@@ -168,6 +168,7 @@ impl Kit {
             images: Vec::new(),
             skeleton: Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         }
     }
 

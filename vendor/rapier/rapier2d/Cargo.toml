@@ -67,6 +67,8 @@ enhanced-determinism = [
 ]
 f32 = []
 fem = []
+# SimpleEngine: 3D only, declared here because both packages share their sources.
+grouped-solver = []
 parallel = [
     "dep:rayon",
     "std",

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use se_core::{Engine, scene_to_string};
-use se_physics::Physics3dConfig;
+use se_physics::{Physics3dConfig, SolverKind};
 use se_trials::{GAME_RATE, Kind, REFERENCE_RATE, TRIAL_WATER, TRIALS, run, spawn, table};
 
 #[test]
@@ -23,6 +23,21 @@ fn les_dix_essais_a_la_cadence_d_un_jeu() {
     let table = table(&reports);
     println!("{table}");
     assert!(reports.iter().all(|r| r.ok), "{table}");
+}
+
+/// Phase 174 : le solveur maison passe les mêmes essais, aux mêmes marges.
+#[test]
+fn les_dix_essais_avec_le_solveur_maison() {
+    let config = Physics3dConfig {
+        solver: SolverKind::Simple,
+        ..Physics3dConfig::default()
+    };
+    for rate in [REFERENCE_RATE, GAME_RATE] {
+        let reports = run("all", rate, &config).unwrap();
+        let table = table(&reports);
+        println!("{table}");
+        assert!(reports.iter().all(|r| r.ok), "{rate} Hz\n{table}");
+    }
 }
 
 #[test]

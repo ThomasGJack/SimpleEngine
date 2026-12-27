@@ -1,6 +1,6 @@
 //! Affichage des objets du monde modifiable : chaque objet reçoit un [`Transform3d`] et un
 //! [`Model3d`] (cube unité `models/building/cube.glb` mis à l'échelle et teinté), recalculés
-//! à partir de ses composants. Le rendu 3D, la réplication et la capture MCP les voient
+//! à partir de ses composants. Les arbres et les souches sont ceux de `se_tree`. Le rendu 3D, la réplication et la capture MCP les voient
 //! comme n'importe quelle entité 3D ; ils ne sont pas persistés (dérivés des données).
 
 use glam::Vec3;
@@ -10,6 +10,7 @@ use se_ecs::world::World;
 use se_ecs::{Model3d, Transform3d};
 use se_nav::{NavObstacle, ObstacleShape};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
+use se_tree::{Piece, Recipe, Shape};
 
 use crate::catalog;
 use crate::components::{
@@ -54,24 +55,10 @@ pub fn visual_of(world: &World, entity: Entity) -> Option<(Transform3d, [f32; 4]
         ));
     }
     if let Some(t) = e.get::<Tree>() {
-        return Some(match t.state {
-            TreeState::Standing => (
-                pose(
-                    Vec3::new(t.x, 3.0, t.z),
-                    Vec3::ZERO,
-                    Vec3::new(1.6, 6.0, 1.6),
-                ),
-                [0.2, 0.5, 0.2, 1.0],
-            ),
-            TreeState::Stump => (
-                pose(
-                    Vec3::new(t.x, 0.3, t.z),
-                    Vec3::ZERO,
-                    Vec3::new(0.7, 0.6, 0.7),
-                ),
-                [0.45, 0.3, 0.15, 1.0],
-            ),
-        });
+        return Some((
+            pose(Vec3::new(t.x, 0.0, t.z), Vec3::ZERO, Vec3::ONE),
+            [1.0; 4],
+        ));
     }
     if let Some(g) = e.get::<GroundEdit>() {
         let color = if g.depth > 0.0 {
@@ -192,6 +179,37 @@ pub(crate) fn piece_collider() -> Collider3d {
     }
 }
 
+/// Hauteur de coupe d'un arbre abattu (m).
+const STUMP: f32 = 0.6;
+
+/// Arbres différents d'une même espèce.
+const FAMILY: usize = 8;
+
+/// Modèle et tronc solide d'un arbre : le même arbre, et la même souche, sur toutes les machines.
+fn tree_visual(t: &Tree) -> Option<(Model3d, Collider3d, f32)> {
+    let place = (u64::from(t.x.to_bits()) << 32) | u64::from(t.z.to_bits());
+    let recipe = Recipe::new(&t.species, 0).ok()?;
+    let recipe = recipe.variant(se_tree::pick(place, FAMILY) as u32);
+    let (height, trunk) = recipe.stature().ok()?;
+    let crown = recipe.kind().ok()?.crown_base[1];
+    let (piece, top) = match t.state {
+        TreeState::Standing => (Piece::Whole, height * crown.max(0.3)),
+        TreeState::Stump => (Piece::Stump { at: STUMP }, STUMP),
+    };
+    let radius = (trunk * 0.5).max(0.05);
+    let collider = Collider3d {
+        friction: 0.8,
+        offset: Vec3::Y * top * 0.5,
+        ..Collider3d::new(ColliderShape3d::Cylinder {
+            half_height: top * 0.5,
+            radius,
+        })
+        .in_layer(CollisionLayer::Building)
+    };
+    let model = Model3d::new(Shape { recipe, piece }.model());
+    Some((model, collider, radius))
+}
+
 /// Recalcule l'affichage de `entity` (après une modification).
 pub fn refresh_visual(world: &mut World, entity: Entity) {
     // Une pièce brisée ou tombée reste où elle est ; ses morceaux barrent le passage eux-mêmes.
@@ -207,13 +225,17 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
     let Ok(mut e) = world.get_entity_mut(entity) else {
         return;
     };
+    let tree = e.get::<Tree>().and_then(tree_visual);
     if e.get::<Transform3d>() != Some(&transform) {
         e.insert(transform);
     }
-    let model = Model3d {
-        model: CUBE_MODEL.to_owned(),
-        tint,
-    };
+    let model = tree.as_ref().map_or_else(
+        || Model3d {
+            model: CUBE_MODEL.to_owned(),
+            tint,
+        },
+        |(model, ..)| model.clone(),
+    );
     if e.get::<Model3d>() != Some(&model) {
         e.insert(model);
     }
@@ -221,7 +243,9 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
     // et tirs, avec la boîte affichée.
     let solid = is_solid(world, entity);
     if let Ok(mut e) = world.get_entity_mut(entity) {
-        let collider = piece_collider();
+        let collider = tree
+            .as_ref()
+            .map_or_else(piece_collider, |(_, c, _)| c.clone());
         // La matière d'une pièce porteuse règle son poids et son frottement.
         let bearing = e.contains::<StructurePart>() && e.contains::<Collider3d>();
         if !solid {
@@ -233,9 +257,12 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
     // Les PNJ (se_nav) contournent ce qui bloque le passage au sol.
     if blocks_ground(world, entity) {
         let obstacle = NavObstacle {
-            shape: ObstacleShape::Box {
-                half_extents: [0.5, 0.5],
-            },
+            shape: tree.as_ref().map_or(
+                ObstacleShape::Box {
+                    half_extents: [0.5, 0.5],
+                },
+                |(.., radius)| ObstacleShape::Circle { radius: *radius },
+            ),
             height: 0.0,
         };
         if let Ok(mut e) = world.get_entity_mut(entity)

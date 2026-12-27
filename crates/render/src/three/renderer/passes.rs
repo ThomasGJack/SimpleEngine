@@ -241,6 +241,9 @@ impl Renderer3d {
             if is_sun && all {
                 self.maille
                     .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+                if let Some(rubble) = &self.rubble {
+                    rubble.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+                }
             }
         }
     }
@@ -632,6 +635,11 @@ impl Renderer3d {
             let material = |look: ModelId| self.models.get(look.0 as usize)?.materials.first();
             let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
             grains.draw(&mut pass, scene, material, msaa);
+        }
+        if let Some(rubble) = &self.rubble {
+            let material = |look: ModelId| self.models.get(look.0 as usize)?.materials.first();
+            let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
+            rubble.draw(&mut pass, scene, material, msaa);
         }
         if frame.sky.is_some() {
             let lights = (
