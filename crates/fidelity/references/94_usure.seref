@@ -1,0 +1,162 @@
+# Usure : corrosion, rayures, saleté (phase 206).
+version = 1
+id = "usure"
+title = "Rouille, rayures et saleté"
+order = 94
+
+[[line]]
+id = "acier-indoor"
+title = "Acier nu dans une pièce : perte de la première année"
+unit = "µm"
+accept = [0.0, 1.3]
+probe = "wear"
+measure = "first/steel/indoor"
+source = "ISO 9223:2012, catégorie C1 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "zinc-indoor"
+title = "Zinc nu dans une pièce : perte de la première année"
+unit = "µm"
+accept = [0.0, 0.1]
+probe = "wear"
+measure = "first/zinc/indoor"
+source = "ISO 9223:2012, catégorie C1 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "acier-countryside"
+title = "Acier nu à la campagne : perte de la première année"
+unit = "µm"
+accept = [1.3, 25.0]
+probe = "wear"
+measure = "first/steel/countryside"
+source = "ISO 9223:2012, catégorie C2 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "zinc-countryside"
+title = "Zinc nu à la campagne : perte de la première année"
+unit = "µm"
+accept = [0.1, 0.7]
+probe = "wear"
+measure = "first/zinc/countryside"
+source = "ISO 9223:2012, catégorie C2 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "acier-city"
+title = "Acier nu en ville : perte de la première année"
+unit = "µm"
+accept = [25.0, 50.0]
+probe = "wear"
+measure = "first/steel/city"
+source = "ISO 9223:2012, catégorie C3 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "zinc-city"
+title = "Zinc nu en ville : perte de la première année"
+unit = "µm"
+accept = [0.7, 2.1]
+probe = "wear"
+measure = "first/zinc/city"
+source = "ISO 9223:2012, catégorie C3 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "acier-coast"
+title = "Acier nu au bord de la mer : perte de la première année"
+unit = "µm"
+accept = [50.0, 80.0]
+probe = "wear"
+measure = "first/steel/coast"
+source = "ISO 9223:2012, catégorie C4 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "zinc-coast"
+title = "Zinc nu au bord de la mer : perte de la première année"
+unit = "µm"
+accept = [2.1, 4.2]
+probe = "wear"
+measure = "first/zinc/coast"
+source = "ISO 9223:2012, catégorie C4 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "acier-industry"
+title = "Acier nu près d'une usine : perte de la première année"
+unit = "µm"
+accept = [80.0, 200.0]
+probe = "wear"
+measure = "first/steel/industry"
+source = "ISO 9223:2012, catégorie C5 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "zinc-industry"
+title = "Zinc nu près d'une usine : perte de la première année"
+unit = "µm"
+accept = [4.2, 8.4]
+probe = "wear"
+measure = "first/zinc/industry"
+source = "ISO 9223:2012, catégorie C5 d'après les dépôts et l'humidité du lieu"
+
+[[line]]
+id = "acier-vingt-ans"
+title = "Acier nu au bord de la mer : perte à 20 ans rapportée à la première année"
+unit = "fois"
+expected = 4.79
+tolerance = "2 %"
+probe = "wear"
+measure = "growth/steel/20"
+source = "20^0,523 : ISO 9224:2012, acier au carbone"
+
+[[line]]
+id = "zinc-vingt-ans"
+title = "Zinc nu au bord de la mer : perte à 20 ans rapportée à la première année"
+unit = "fois"
+expected = 11.42
+tolerance = "2 %"
+probe = "wear"
+measure = "growth/zinc/20"
+source = "20^0,813 : ISO 9224:2012, zinc"
+
+[[line]]
+id = "vecu-rattrape"
+title = "Voiture au bord de la mer, dix ans vécus jour après jour ou rattrapés d'un coup : écart"
+unit = "%"
+accept = [0.0, 5.0]
+probe = "wear"
+measure = "gap/coast/10"
+source = "Le même objet doit s'user pareil : critère de la phase 206"
+
+[[line]]
+id = "cle-aluminium"
+title = "Clé appuyée de 20 N sur de l'aluminium : largeur de la rayure"
+unit = "mm"
+expected = 0.552
+tolerance = "5 %"
+probe = "wear"
+measure = "key/aluminium"
+source = "w = √(8F/πH), H = 167 MPa : dureté à la rayure, ASTM G171"
+
+[[line]]
+id = "cle-verre"
+title = "Clé appuyée de 20 N sur une vitre : largeur de la rayure"
+unit = "mm"
+accept = [0.0, 0.001]
+probe = "wear"
+measure = "key/glass"
+source = "Aucune trace : une clé (1 600 MPa) est moins dure que le verre (6 100 MPa), règle de Tabor"
+
+[[line]]
+id = "lavage"
+title = "Lavage au jet d'un véhicule boueux : part de la boue enlevée"
+unit = "%"
+accept = [77.0, 88.0]
+probe = "wear"
+measure = "wash/mud"
+source = "77 à 88 % : véhicules de l'armée américaine, ERDC/CERL TN-08-1"
+
+[[line]]
+id = "poussiere"
+title = "Lumière perdue sous 5 g/m² de poussière"
+unit = "%"
+expected = 28.8
+tolerance = "10 %"
+probe = "wear"
+measure = "dust/5"
+source = "6,8 % par g/m² d'abord : mesures sur panneaux solaires, PMC6469610"

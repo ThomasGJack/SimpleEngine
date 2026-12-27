@@ -24,7 +24,7 @@ use std::process::Command;
 use crate::BuildError;
 use crate::android::{self, Abi, ApkContent, SigningKey};
 use crate::licences::{Program, write_licences};
-use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
+use crate::pak::{PakCompression, PakReport, write_pak_with};
 use crate::platforms::{DistPlatform, finish_platform};
 use crate::private_paths::PrivatePaths;
 use crate::project::{ProjectFile, SteamSettings};
@@ -249,11 +249,13 @@ fn optimized_pak(
     assets_dir: &Path,
     out: &Path,
     pak_path: &Path,
-    target: TextureTarget,
+    (target, compression): (TextureTarget, PakCompression),
 ) -> Result<(PakReport, PipelineReport), BuildError> {
     let staging = out.join(PIPELINE_STAGING);
-    let result = run_pipeline(project, assets_dir, &staging, target)
-        .and_then(|report| Ok((write_pak(project, &staging, pak_path)?, report)));
+    let result = run_pipeline(project, assets_dir, &staging, target).and_then(|report| {
+        let pak = write_pak_with(project, &staging, pak_path, compression)?;
+        Ok((pak, report))
+    });
     let _ = std::fs::remove_dir_all(&staging);
     result
 }
@@ -266,16 +268,35 @@ pub(crate) fn write_assets(
     workspace: &Path,
     out: &Path,
     pak_path: &Path,
-    target: TextureTarget,
+    (target, compression): (TextureTarget, PakCompression),
 ) -> Result<(PakReport, PipelineReport), BuildError> {
     if project.resources.is_empty() {
-        return optimized_pak(project, assets_dir, out, pak_path, target);
+        return optimized_pak(project, assets_dir, out, pak_path, (target, compression));
     }
     let staged = out.join(RESOURCES_STAGING);
     let result = stage_resources(project, assets_dir, &workspace.join("assets"), &staged)
-        .and_then(|_| optimized_pak(project, &staged, out, pak_path, target));
+        .and_then(|_| optimized_pak(project, &staged, out, pak_path, (target, compression)));
     let _ = std::fs::remove_dir_all(&staged);
     result
+}
+
+/// Phase 214 : archive d'un jeu joué dans une page, écrite dans `pak_path`. Les images y restent
+/// en PNG : un téléphone ne lit pas les textures compressées des PC, et le fichier est plus léger.
+///
+/// # Errors
+/// Projet invalide, scène de départ absente, écriture impossible.
+pub fn pack_for_page(
+    project: &Path,
+    workspace: &Path,
+    pak_path: &Path,
+) -> Result<(ProjectFile, PakReport), BuildError> {
+    let (mut file, assets) = load_project(project)?;
+    file.pipeline.textures = "png".to_owned();
+    let out = pak_path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(out).map_err(|e| BuildError::io(out, &e))?;
+    let how = (TextureTarget::Pc, PakCompression::Smallest);
+    let (report, _) = write_assets(&file, &assets, workspace, out, pak_path, how)?;
+    Ok((file, report))
 }
 
 /// Construit le dossier de distribution.
@@ -475,7 +496,13 @@ fn write_game_pak(
         } else {
             TextureTarget::Pc
         };
-        let (pak, report) = optimized_pak(project, &assets_dir, &options.out, pak_path, target)?;
+        let (pak, report) = optimized_pak(
+            project,
+            &assets_dir,
+            &options.out,
+            pak_path,
+            (target, PakCompression::Zstd),
+        )?;
         (pak, Some(report))
     } else {
         (

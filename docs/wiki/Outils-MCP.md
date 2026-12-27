@@ -2,11 +2,11 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
-[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Banc de pneu](#banc-de-pneu) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Cordes et ponts suspendus](#cordes-et-ponts-suspendus) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Écran de chargement](#écran-de-chargement) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Machines, engrenages, treuils et vérins](#machines-engrenages-treuils-et-vérins) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Pluie et orages](#pluie-et-orages) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Sable, neige et boue](#sable-neige-et-boue) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git) · [Vêtements et tissus](#vêtements-et-tissus)
+[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Banc de pneu](#banc-de-pneu) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Cordes et ponts suspendus](#cordes-et-ponts-suspendus) · [Créateur et parties](#créateur-et-parties) · [Créatures qui marchent](#créatures-qui-marchent) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Écran de chargement](#écran-de-chargement) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Machines, engrenages, treuils et vérins](#machines-engrenages-treuils-et-vérins) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Pluie et orages](#pluie-et-orages) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Publier](#publier) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Sable, neige et boue](#sable-neige-et-boue) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Testeur de jeu](#testeur-de-jeu) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git) · [Vêtements et tissus](#vêtements-et-tissus) · [Visage et parole](#visage-et-parole)
 
 ## 2D
 
@@ -299,6 +299,16 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `save_list` | read | Parties enregistrées sur ce PC pour le jeu ouvert : emplacement, titre, date, temps de jeu |
 | `save_load` | run | Reprend une partie enregistrée : toute la scène est remplacée (annulable par undo) et les scripts abonnés reçoivent le message « save_loaded » |
 | `save_write` | run | Enregistre la partie en cours (scène, état des scripts, `data`) dans `slot`, comme save.write en Luau |
+
+## Créatures qui marchent
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `creature_create` | scenes | Crée une créature qui marche toute seule, par la physique, sans animation enregistrée |
+| `creature_order` | scenes | Dit à la créature `id` où aller : `goal` [x, y, z], `follow` (id d'une entité à suivre) ou `speed` (m/s, vers l'avant ; négatif : reculer) avec `turn` (rad/s, positif vers la gauche) et `aside` (m/s, vers la droite) |
+| `creature_push` | run | Bouscule la créature `id` pour voir si elle tient : `velocity` [x, y, z] (m/s) s'ajoute d'un coup à la vitesse de tout son corps (défaut : une bourrade de côté à sa taille) |
+| `creature_state` | read | État d'une créature (`id`) ou de toutes : debout, tombée ou en train de se relever, vitesse, chemin, chutes, corps (pattes, masse, allure de voyage), leçon en cours et résultat de l'examen (`crossed` : parcours finis sur `tries`, `recovered` : debout après un choc, `strolls` : attentes et virages sans tomber, `rises` : relevés réussis), et ce qui l'empêche de vivre |
+| `creature_train` | scenes | Entraîne la créature `id` en arrière-plan sur des terrains bosselés avec des chocs, puis lui fait passer un examen (20 m de bosses, choc de côté, promenade avec arrêts et virages, relevé, dix essais chacun) |
 
 ## Débogueur
 
@@ -644,12 +654,15 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `blender_model` | scripts | Modèle 3D construit par un script Python Blender (bpy), exécuté sans fenêtre, puis même chaîne que generate_model (retopologie, UV, LOD, manifeste, note de style) → generated/<nom>.glb |
 | `blender_status` | read | Dit si Blender est installé sur cette machine (chemin, version) et, sinon, comment l'installer |
 | `generate_model` | scenes | Texte → modèle 3D .glb dans generated/ : retopologie, UV, LOD (_lod1, _lod2), squelette auto pour les personnages, couleurs du guide de style (style.toml) |
-| `generate_model_from_image` | scenes | Image PNG (chemin relatif aux assets) → modèle 3D .glb extrudé, couleurs ramenées à la palette du guide de style |
+| `generate_model_from_image` | scenes | Image PNG (chemin relatif aux assets) → modèle 3D .glb extrudé, couleurs ramenées à la palette du guide de style : pour un dessin ou un logo |
 | `generate_music` | scenes | Musique d'ambiance WAV en boucle dans generated/ ; l'humeur est lue dans la description (calme, aventure, mystère, combat) |
 | `generate_sound` | scenes | Bruitage WAV dans generated/ (pas, coup, ramasser, piece, porte, eau, clic) |
 | `generate_texture` | scenes | Texture PNG tuilable dans generated/ (bois, pierre, herbe, brique, tuiles, tissu, metal, eau), teintée par le guide de style |
 | `generate_voice` | scenes | Réplique d'un personnage en WAV (voix « babillage » style jeu de vie, hauteur `pitch` en Hz, 220 par défaut) dans generated/ |
 | `get_style_guide` | read | Lit le guide de style du projet (style.toml) : palette par rôle de matériau, rugosité, budget de triangles, références, et les objets que sait faire le générateur intégré |
+| `photo_models` | scenes | Modèles d'IA facultatifs des photos : présents ou non, taille, licence, à quoi ils servent |
+| `photo_object` | scenes | Une ou plusieurs photos d'un objet réel → objet du jeu prêt à jouer, posé dans la scène : forme complète, vraie taille, matière reconnue, poids, texture sans la lumière de la pièce, niveaux de détail, collisions, son, casse, prise en main |
+| `photo_object_status` | scenes | Avancement de photo_object ou d'un téléchargement de photo_models |
 | `set_style_guide` | scenes | Modifie le guide de style : `palette` {rôle: "#rrggbb"}, `name`, `roughness`, `max_triangles`, `segments`, `notes`, `references` (PNG relatifs aux assets : la palette prend leurs couleurs dominantes) |
 
 ## Génération procédurale
@@ -895,10 +908,17 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 |---|---|---|
 | `action_object_add` | scenes | Pose un objet avec lequel les joueurs agissent (touche E), sans script |
 | `animals_add` | scenes | Ajoute un groupe d'animaux sauvages ou d'élevage |
+| `animals_check` | read | Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiées : Froude du passage au trot et au galop, glissement des pieds posés ; pour une nuée, voisins suivis, distance au plus proche, vitesse, collisions |
 | `animals_hunt` | scenes | Tue des animaux : un animal visible (son ID), ou plusieurs d'un groupe |
+| `animals_scene` | scenes | Crée des animaux depuis une phrase : espèces, nombres, humeur (craintifs, apprivoisés), lieu (à l'orée du bois, au bord de l'eau), espèce inventée par sa taille, sa masse, ses pattes et sa couleur |
 | `animals_species` | read | Liste des animaux : durée de vie, petits par an, nourriture, froid supporté |
-| `animals_state` | read | État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position |
+| `animals_state` | read | État d'un groupe, ou de tous : ce qu'il fait (grazes, listens, flees, hunts), nombre, petits, santé, naissances, morts, position |
 | `city_generate` | scenes | Génère une ville procédurale : rues et avenues, îlots, parcelles, bâtiments assemblés depuis un kit modulaire .sekit (murs, fenêtres, portes, toits), places avec fontaine, parcs arborés, lampadaires, bancs, arbres d'alignement, lieux remarquables (Landmark, cibles des foules) et soleil |
+| `crowd_alarm` | scenes | Déclenche l'alarme : chacun réagit, choisit une sortie et y va |
+| `crowd_evacuate` | run | « Remplis le stade puis déclenche l'alarme » en un appel : construit le lieu (`venue` : stadium ou room) s'il n'y a ni gens ni sorties, le remplit de `people` personnes (défaut 500), sonne l'alarme et fait avancer le jeu jusqu'à ce que tout le monde soit dehors |
+| `crowd_evacuation` | read | Où en est l'évacuation : temps écoulé, gens dehors, temps de sortie de la moitié, de 95 % et de tous, débit de chaque sortie, chutes, blessés, endroit le plus serré |
+| `crowd_exit` | scenes | Pose une sortie au milieu d'une ouverture, ou change une sortie : largeur, ouverte, fermée (tout le monde le sait) ou bloquée (on le découvre en arrivant devant) |
+| `crowd_fill` | scenes | Remplit un lieu de gens qui prennent de la place, se touchent et se poussent |
 | `crowd_find_cover` | read | Cherche le meilleur abri autour d'une entité, face à des adversaires, sans la déplacer |
 | `crowd_goto` | scenes | Envoie des PNJ (NavAgent) à une destination, à n'importe quel étage : `destination` [x, y, z] (y = hauteur du sol visé) |
 | `crowd_group` | scenes | Fait marcher des PNJ ensemble : le premier mène, les autres l'entourent, passent en file dans un passage étroit, et il attend les retardataires |
@@ -906,6 +926,8 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `crowd_leave` | scenes | Libère des PNJ : ils quittent leur file, leur groupe et leur abri, et reprennent leur allure |
 | `crowd_line` | read | État d'une file : personnes dans l'ordre, celles qui arrivent, nombre de servis |
 | `crowd_look_set` | scenes | Apparence d'un personnage de foule (`id`) : `seed` (nouvelle apparence tirée au sort) ou `look` {skin, top, bottom, hair : [r, g, b] sRGB 0..1, height 0,6..1,5, build 0,6..1,6} (champs absents gardés) |
+| `crowd_map` | read | Carte de la foule, mètre carré par mètre carré : densité et pression, maintenant et au pire, des plus dangereux aux moins serrés |
+| `crowd_plan` | read | Plan de la foule vu de dessus, en PNG : murs, sorties, personnes, et chaque mètre carré coloré selon le danger (jaune serré, orange dangereux, rouge la pression blesse) |
 | `crowd_queue` | scenes | Crée une file d'attente (guichet, comptoir, arrêt de bus), ou en pose une sur une entité |
 | `crowd_serve` | scenes | Sert tout de suite la personne en tête de la file |
 | `crowd_set_friends` | scenes | Marque des personnages comme amis (`level` « friend », défaut) ou membres du groupe (« group ») : toujours au LOD maximal, hors budget |
@@ -919,6 +941,7 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `crowd_style` | scenes | Règle la façon dont les foules s'évitent, pour tout le monde |
 | `crowd_take_cover` | scenes | Met des PNJ à l'abri d'adversaires, derrière un mur, une caisse ou un talus |
 | `crowd_uniqueness` | read | Compte les personnages de foule (Model3d + Animator) et combien sont uniques (apparence CrowdLook + tenue + modèle) ; liste quelques doublons s'il y en a |
+| `crowd_venue` | scenes | Construit un lieu à remplir : une salle fermée (`room`) ou un stade avec ses gradins (`stadium`), sol, murs et sorties compris |
 | `nav_add_obstacle` | scenes | Pose un obstacle dynamique (entité NavObstacle + barrière visible) en `position` [x, z] ou [x, y, z] : `half_extents` [x, z] (rectangle, défaut [1, 1]) ou `radius` (disque), `yaw` en degrés |
 | `nav_build` | run | Construit le navmesh automatique depuis le sol et les entités NavObstacle (bâtiments, troncs, barrières) : grille marchable (rayon des agents, pente max), régions convexes, portails ; sert à A* et aux flow fields |
 | `nav_door_add` | scenes | Pose une porte dans une ouverture : les PNJ l'ouvrent en arrivant, attendent qu'elle s'efface, elle se referme derrière eux |
@@ -977,7 +1000,6 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `character_set` | scenes | Modifie un personnage par fusion partielle : `changes` = {"parts": {"cheveux": "cheveux_longs", "chapeau": null}, "colors": {"haut": "#aa3322"}, "morphs": {"sourire": 0.8}, "proportions": {"taille": 1.1}, "name": "…"} (`null` retire) |
 | `cloth_attach` | scenes | Simule en tissu un habit du modèle de catalogue, déjà porté (pour de vrais vêtements taillés sur le corps : `clothes_dress`) (NeDO sur GPU si des poids sont présents, sinon solveur classique ; purement visuel, calculé par chaque client) |
 | `cloth_set_params` | scenes | Règle le tissu d'un personnage (après cloth_attach) : `iterations` (1-50), `solver`, `density` (kg/m²), `stretch` (N/m), `bend`, `pin_height` (m attachés sous le haut du vêtement), `enabled` |
-| `lipsync_say` | scenes | Fait parler un personnage : `text` en français (visèmes par règles graphème → phonème, `speed` = débit) ou `sound` (chemin d'un .ogg/.wav : bouche pilotée par l'amplitude) |
 
 ## Personnages réalistes
 
@@ -1078,6 +1100,19 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `tutorial_start` | scenes | Commence le tutoriel interactif de l'éditeur (premier objet, premier script, premier build) dans un nouveau projet |
 | `tutorial_status` | read | Étape en cours du tutoriel : numéro, titre, consigne, projet ; ou s'il peut être repris |
 | `tutorial_stop` | scenes | Quitte le tutoriel |
+
+## Publier
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `publish_export` | run | Écrit dans dist/page le même jeu, prêt à déposer chez n'importe quel hébergeur de pages, sans service ni compte |
+| `publish_game` | run | Envoie le jeu préparé par publish_prepare |
+| `publish_page` | scenes | Page du jeu publié : titre, présentation, âge, commandes et image, proposés d'après le projet |
+| `publish_prepare` | run | Prépare la publication : emballe le jeu, le lance pour de vrai quelques secondes et cherche ce qui empêcherait d'y jouer (fichier absent, erreur de script, taille, licences, accessibilité) |
+| `publish_remove` | run | Retire le jeu de son service, avec toutes ses versions : son lien ne répond plus |
+| `publish_status` | read | Où en est la publication : vérification et problèmes trouvés, demande en attente du oui, envoi, lien du jeu |
+| `publish_version` | run | Remet en ligne une version précédente du jeu, au même lien |
+| `publish_visibility` | run | Change qui peut trouver le jeu publié |
 
 ## Qualité du rendu
 
@@ -1185,6 +1220,18 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `structure_push` | run | Pousse un élément porteur en place avec une `force` en newtons [x, y, z], au `point` donné (défaut : son milieu), pendant `seconds` (défaut : un tick) |
 | `structure_state` | read | Mesure les structures au dernier tick : pour les éléments les plus chargés (40 au plus), `used` : part de la résistance employée (1 = rupture), `weakest` : ce qui céderait en premier, effort normal, moment, charge portée, flèche ; éléments tombés, brisés, dernières ruptures avec leur cause, problèmes avec leur remède |
 
+## Testeur de jeu
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `tester_check` | run | Après une correction, rejoue la partie du défaut numéro `defect` dans le jeu d'aujourd'hui et note s'il est corrigé ou toujours là (lire `state` dans tester_report) |
+| `tester_fix` | scenes | Applique la correction toute prête du défaut numéro `defect` (annulable), puis rejoue la même partie pour vérifier : lire l'état avec tester_report |
+| `tester_play` | run | « Joue à mon jeu et dis-moi ce qui ne va pas » : lance le testeur, qui joue seul au jeu ouvert avec les touches d'un joueur, sans image, plusieurs parties à la fois, et cherche plantages, trous dans le décor, pièges, objectifs impossibles, erreurs de script, ralentissements, sons et images absents, textes coupés, difficulté trop brutale |
+| `tester_report` | read | Dernier rapport du testeur : défauts du plus grave au plus léger (ce qui arrive, cause probable, objet, endroit, joueur, partie `.sesession` qui le prouve, correction proposée), chiffres de la recherche et image de la carte (zones visitées, morts, défauts) |
+| `tester_show` | read | Montre le défaut numéro `defect` à la personne : sélectionne et cadre l'objet en cause dans l'éditeur, et rend l'image prise au moment du défaut, les gestes qui y mènent et la demande de correction |
+| `tester_status` | read | Où en est le testeur : étape, avancement, durée de jeu simulée, parties jouées, zones visitées, soupçons pas encore prouvés |
+| `tester_stop` | run | Arrête la recherche du testeur : ce qu'il a déjà vu est vérifié, puis le rapport est écrit |
+
 ## Véhicules
 
 | Outil | Permission | Rôle |
@@ -1254,5 +1301,14 @@ Elle est produite à partir du moteur de la branche `main` : 857 outils, en 78 g
 | `clothes_dress` | scenes | Habille un personnage (`id` d'un `Character` ou d'un `Model3d` humain avec squelette) de vêtements simulés, taillés sur son corps : ils tombent, flottent au vent et à la course, et suivent la peau sans la traverser |
 | `clothes_remove` | scenes | Ôte des vêtements simulés d'un personnage : ceux de `garments`, ou tous sans ce champ |
 | `clothes_state` | read | Tenue simulée d'un personnage (`id`), ou de tous sans `id` : pièces de la peau vers l'extérieur, étoffes et grandeurs réelles, et `screen`, ce que la dernière image en calcule : `state` (`taille`, `habille`, `simule`, `dort` au repos, `colle` au loin, `refuse` avec la raison), `cell_cm` (finesse), `speeds` (point le plus rapide de chaque pièce, m/s), `air` (vent senti, vitesse du corps comprise) |
+
+## Visage et parole
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `face_feel` | scenes | Donne une émotion au visage d'un personnage : `emotions` en toutes lettres (joie, tristesse, peur, colère, surprise, dégoût, gêne, fatigue ; « un peu », « très », « et » pour mélanger, « puis » pour enchaîner) |
+| `face_film` | scenes | Filme en gros plan un personnage qui dit une réplique et mesure l'accord du son et des lèvres : `text` et `emotion` comme `lipsync_say`, sur le personnage `id` ou sur un visage tiré d'une `description` (« femme de 50 ans aux cheveux gris ») |
+| `face_muscles` | scenes | Règle à la main les muscles du visage d'un personnage, ajoutés à ses émotions : `muscles` = { nom : 0 à 1 }, « _g » ou « _d » pour un seul côté (sourire_g), 0 pour relâcher ; `clear` relâche tout d'abord |
+| `lipsync_say` | scenes | Fait dire une réplique à un personnage : la bouche suit `text` son par son (treize langues, reconnues d'après le texte ou données par `lang`), sourcils, regard et émotion suivent les mots |
 
 **Suite :** [Connecter une IA](Connecter-une-IA) · [Ce que l'IA peut faire](IA-et-MCP)

@@ -537,6 +537,7 @@ impl Renderer3d {
             custom: HashMap::new(),
             overrides,
             override_capacity,
+            wear: super::super::wear::WearArena::default(),
             effects,
             style_target: None,
             panels: None,
@@ -732,7 +733,12 @@ impl Renderer3d {
         if let Some(liquid) = &self.liquid {
             liquid.plan_kinds(self.post.msaa_for(settings.msaa), liquids, &mut common);
         }
-        self.background.run(common, true);
+        // Dans une page, seul ce qui sert à coup sûr est demandé d'avance : la suite attend d'être
+        // utile.
+        if cfg!(target_arch = "wasm32") && (settings.gi.enabled || settings.reflections.enabled) {
+            self.capture_pipelines[0].plan(&mut common);
+        }
+        self.background.begin(common);
         self.start_background(true);
     }
 

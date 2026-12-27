@@ -38,6 +38,58 @@ const fn tools(names: &'static [&'static str]) -> Mcp {
 
 /// Toutes les actions de l'éditeur.
 pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Visage (phase 200)
+    EditorAction {
+        label: "Dire",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["lipsync_say"]),
+    },
+    EditorAction {
+        label: "Tout relâcher",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["face_feel", "face_muscles"]),
+    },
+    // Créatures (phase 177)
+    EditorAction {
+        label: "Effacer le dernier trait",
+        place: "Créatures",
+        mcp: tools(&["creature_create"]),
+    },
+    EditorAction {
+        label: "Tout effacer",
+        place: "Créatures",
+        mcp: tools(&["creature_create"]),
+    },
+    EditorAction {
+        label: "Arrêter la leçon",
+        place: "Créatures",
+        mcp: tools(&["creature_train"]),
+    },
+    EditorAction {
+        label: "Examiner",
+        place: "Créatures",
+        mcp: tools(&["creature_train"]),
+    },
+    EditorAction {
+        label: "Tout droit",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "Venir ici",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "S'arrêter",
+        place: "Créatures",
+        mcp: tools(&["creature_order"]),
+    },
+    EditorAction {
+        label: "Bousculer",
+        place: "Créatures",
+        mcp: tools(&["creature_push"]),
+    },
     // Écran d'accueil (phase 108)
     EditorAction {
         label: "Nouveau projet ou ouvrir…",
@@ -641,6 +693,82 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Simuler",
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
+    },
+    // Fenêtre Publier (phase 214)
+    EditorAction {
+        label: "Publier…",
+        place: "Barre d'outils > Exporter (phase 214)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Vérifier le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Vérifier de nouveau",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Oui, publier",
+        place: "Publier",
+        mcp: tools(&["publish_game"]),
+    },
+    EditorAction {
+        label: "Pas maintenant",
+        place: "Publier",
+        mcp: tools(&["publish_prepare"]),
+    },
+    EditorAction {
+        label: "Retour à la page du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Prendre l'image du jeu",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Exporter la page",
+        place: "Publier",
+        mcp: tools(&["publish_export"]),
+    },
+    EditorAction {
+        label: "Remettre en ligne",
+        place: "Publier",
+        mcp: tools(&["publish_version"]),
+    },
+    EditorAction {
+        label: "Retirer le jeu…",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Oui, retirer",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Garder le jeu",
+        place: "Publier",
+        mcp: tools(&["publish_remove"]),
+    },
+    EditorAction {
+        label: "Enlever",
+        place: "Publier (commandes de la page)",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Ajouter une commande",
+        place: "Publier",
+        mcp: tools(&["publish_page"]),
+    },
+    EditorAction {
+        label: "Ouvrir la page",
+        place: "Publier",
+        mcp: tools(&["publish_status"]),
     },
     // Fenêtre Joueurs et plantages (phase 164)
     EditorAction {
@@ -1427,8 +1555,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Copier le lien",
-        place: "Collaboration",
-        mcp: tools(&["invite_status"]),
+        place: "Collaboration, Publier",
+        mcp: tools(&["invite_status", "publish_status"]),
     },
     EditorAction {
         label: "Changer le code",

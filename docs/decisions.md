@@ -3351,6 +3351,7 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Partage de la lumière entre diffus et reflet | La lumière déjà comptée est notée avant de tirer la direction suivante | Quand ce tirage passe sous la surface, le chemin s'arrête : noté après, le direct comptait deux fois. Métal mat 6 % trop clair, sol 0,3 % |
 | Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
 
+
 ## Peau, yeux et cheveux de référence (phase 193) — 2026-12-26
 
 | Sujet | Décision | Raison |
@@ -3503,6 +3504,136 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'usure | Un composant `Wear` par objet : six faces de 4 × 4 cases, douze rayures au plus, moins de 1 Ko dans une sauvegarde | « Le bas des portes » ou « l'aile gauche » se disent en 96 cases ; le grain fin vient du shader et ne se stocke pas |
+| Corrosion | Équations de l'ISO 9223:2012 pour la première année, puissances de l'ISO 9224 ensuite (acier 0,523, zinc 0,813, cuivre 0,667) | La norme donne la perte d'après la température, l'humidité, le soufre et le sel, donc d'après le lieu |
+| Temps vécu ou rattrapé | On additionne une dose, et la perte vaut `dose^b` ; poussière et pluie se calculent jour par jour avec des formules exactes | Vingt ans d'un coup ou jour après jour donnent le même objet : aucun écart mesuré |
+| Rayures | Il faut être 1,2 fois plus dur (Tabor) ; largeur `√(8F/πH)` ; peinture de 105 µm et 150 MPa | Une clé marque la peinture et l'aluminium, pas le verre, sans liste d'exceptions |
+| Saleté | Poussière 0,02 g/m² par jour loin des sources, 0,06 à 0,1 près d'elles ; 6,8 % de lumière perdue par g/m² ; 23 kg de boue en 650 m de piste ; un jet en retire 83 % | Agence danoise de l'environnement ; PMC6469610 ; armée américaine, ERDC/CERL TN-08-1 |
+| Quand le composant change | Seulement si la différence se voit (2 %) ou tous les 30 jours de jeu ; quatre objets regardés par tick | Le composant voyage vers les joueurs et la carte vers la carte graphique : un objet que rien ne touche ne coûte rien |
+| Image | Une petite carte par objet, dans le tampon des matériaux d'instance ; taches, coulures et gouttes tirées de la position | Aucune texture de plus, et les taches gardent leur vraie taille sur un objet agrandi |
+| Vitres, pneus, cuir | Reconnus au nom de leur matière dans le modèle ou à leur transparence : ils se salissent sans rouiller | Un modèle de voiture est un seul objet ; sa carte d'usure est commune à toutes ses matières |
+| Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
+| Usure dans l'« ultra » | Un seul dessin (`wear.wgsl`) pour l'image tramée et pour les rayons, qui lisent la même carte sur la carte graphique | Avant, l'« ultra » gardait le rendu ordinaire de ces objets et payait les deux lumières : 6,2 ms de plus pour 500 objets sur la RTX 5070 Ti |
+| Usure vue de loin | Au-delà de 5 cm par pixel, et dans les rebonds de lumière, chaque endroit prend sa couleur moyenne | Les taches y sont plus petites qu'un pixel : les calculer scintille et ne se voit pas |
+| Coût du dessin | Chaque bruit s'efface dès que son grain est plus petit qu'un pixel, la boue relit les bruits de la rouille, et une rayure n'est calculée que près de son trait | En haute qualité, 500 objets usés coûtaient 0,39 à 0,42 ms par image sur la RTX 5070 Ti, pour 0,3 permis |
+| Banc de l'usure | L'usé est comparé à un neuf aussi mat | Un métal neuf brille et demande des rayons de reflet que la rouille ne demande plus : l'écart avec lui mesurait la brillance |
+| Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
+
+**Choix faits sans mesure publiée** : durée de vie d'une peinture selon le lieu (7 à 60 ans) et cadence où elle cloque, poids d'un jour de pluie, corrosion deux fois moindre sous un toit ouvert, seuils où la rouille se voit, cône de 20° d'une pointe, cinq aspérités sous un objet qui glisse, boue emportée par la pluie, lustre d'une main, air marin à moins de 1 000 m d'un océan. L'exposant de l'aluminium (0,728) et l'usure du bois (6 mm par siècle) viennent de la mémoire de l'auteur : la source n'a pas pu être relue.
+
+**Coût.** RTX 5070 Ti, Ryzen 7 9800X3D, 1920 × 1080, `banc_usure`, 500 objets usés, sales et rayés autour du joueur, moins les mêmes objets neufs et mats (médiane des passages) :
+
+| Quoi | Résultat | Permis |
+|---|---|---|
+| Image, haute qualité | 0,24 ms, puis 0,19 ms dans une seconde série ; un passage sur cinq monte à 0,56 | 0,3 ms |
+| Image, « ultra » | pas de surcoût (−0,39 ms : une surface sale demande moins de rayons) | 0,3 ms |
+| Usure dans un tick | 0,009 ms au plus | 0,2 ms |
+| Sauvegarde | 463 octets au plus par objet, 346 en moyenne | 1 Ko |
+
+**Limites.** En haute qualité, les reflets par rayons montrent l'objet neuf ; l'« ultra » et l'image de référence le montrent usé. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.
+
+## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Solveur | Celui de Rapier, avec 120 sous-pas par seconde et quatre itérations de plus pour ces corps (huit au départ : mêmes notes à l'examen pour six corps, un quart de temps en plus) | La phase 174 (nouveau solveur) se code en parallèle. Le corps n'utilise que des articulations à moteur : il changera de solveur sans changer de cerveau |
+| Un instinct, puis un apprentissage | Une démarche calculée pose chaque patte sous le corps et rattrape le déséquilibre ; le réseau ne fait que la corriger | Un réseau parti de rien demande des heures. Ici un corps à trois pattes ou plus marche dès la naissance, et la leçon sert à ce qui est difficile |
+| Un seul petit réseau pour toutes les pattes | 25 sens, 24 neurones, 7 gestes, en miroir à gauche et à droite, sans unités (longueur de patte, √(L/g)) | Le même cerveau marche sur un autre corps de la famille : appris par une autruche, il fait marcher un oiseau géant, un robot et un petit dinosaure sans leçon |
+| Ce que sait chaque famille | Cinq cerveaux d'un kilo-octet dans `crates/creature/brains/` : marche à deux et à trois pattes, relevé à trois, quatre et huit | « Départ sur des allures déjà apprises pour des corps proches » |
+| Apprendre à se relever | Sept réglages cherchés par entropie croisée, pas le réseau entier | Une chute est chaotique : la note d'un essai est trop bruitée pour mille poids |
+| Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
+| Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
+| Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
+| Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
+| En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
+| Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
+| Coût de la physique | Environ 0,33 ms par créature et par tick, dans le même conteneur | Une articulation à moteur coûte cher au solveur actuel. À revoir avec la phase 174 |
+
+## Animaux, troupeaux, nuées et bancs (phase 199) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Animaux et créatures | Un animal (phase 199) est une pose calculée depuis son déplacement ; une créature (phase 177) est un corps physique avec ses muscles | Une créature coûte 0,3 ms par tick : un troupeau de soixante n'y tiendrait pas. Les deux se complètent |
+| Allures | Lois sans unités, par nombre de Froude : trot à 0,35 (Griffin et coll. 2004), galop à 2,5 (milieu de la plage de 2 à 3, Alexander et Jayes 1983), foulée 2,3·h·Fr^0,3 (Alexander 1976), appui 0,39·Fr^-0,27 | Une seule règle fait marcher un lapin, un cheval et une bête inventée |
+| Pas de clip | Chaque écran fait les pas d'après la place montrée ; un sabot posé garde sa place dans le monde | Le pied ne glisse pas, quelle que soit la vitesse, et le réseau n'envoie rien de plus que la position et ce que fait l'animal (`BeastGait`) |
+| Détail | Pieds qui cherchent le sol jusqu'à 40 hauteurs au garrot, allure seule jusqu'à 130, modèle fixe au-delà | À 130 hauteurs, une patte fait un pixel ou deux |
+| Troupeau | Décidé par le serveur, animal par animal, jusqu'à 60 visibles par groupe et 1 200 en tout | Tous les joueurs voient la même fuite |
+| Fuite | Une seule direction par groupe, à l'opposé de la peur, qui gagne de proche en proche à 20 m/s | Un troupeau qui fuit part ensemble, les plus proches d'abord |
+| Nuée | 6 ou 7 voisins suivis selon l'individu, choisis par rang et non par distance (Ballerini et coll. 2008) | C'est ce que montrent les photos de Rome : la nuée se referme après le passage d'un rapace |
+| Nuée en ligne | Le serveur n'envoie que `Flock` : espèce, nombre, rayon, graine. Chaque écran calcule les individus | 5 000 oiseaux envoyés coûteraient plus que tout le reste du jeu. La place de chaque oiseau peut différer d'un écran à l'autre, pas le chemin de la nuée |
+| Hauteur du dos | Elle suit les appuis à venir, pas seulement ceux du moment : une patte prépare son lever et sa pose | Sans cela le dos sautait d'un cran à chaque pas (jusqu'à 12 % de la hauteur des pattes au galop). Il reste au plus 3,5 % entre deux images, 5 % pour un lapin |
+| Première image | Une bête découverte en pleine course rejoue deux secondes de pas avant d'être montrée | Sinon elle apparaissait debout au repos, en jeu comme sur une capture demandée par une IA |
+| Oiseau plus petit qu'un pixel ou deux | Toujours dessiné, à l'inverse des autres objets | C'est le nombre qui se voit : en qualité basse, une nuée entière disparaissait à 150 m |
+| Oiseaux et poissons | Huit poses toutes faites par espèce, dessinées par lots | Aucun os à calculer pour cinq mille ailes |
+| Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
+| Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
+
+## Foule en mouvement réel (phase 203) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux façons de marcher | `NavAgent` garde l'évitement à distance ; `NavPress` active le contact | Les foules des jeux existants ne changent pas, et seul un lieu serré paie le contact |
+| Allure | Loi mesurée en file (Seyfried, 2005) : la place qu'il faut grandit avec la vitesse | Elle vient de mesures, et la porte retrouve les débits publiés sans réglage par largeur |
+| Contact | Un corps vu de dessus est une capsule (les épaules) ; dix sous-pas par tick, raideur de Helbing, Farkas et Vicsek (2000) | Une poussée se transmet de rang en rang ; un disque rond ne passerait pas une porte de profil |
+| Tomber | Le corps part avant les pieds ; il tombe à 35 cm d'avance si personne ne le retient | Une foule dense retient les gens debout, comme en vrai |
+| Se blesser | 1 600 N par mètre de tour de corps pendant une seconde | Seuil de Helbing, Farkas et Vicsek (2000) |
+| Couleurs du plan | Jaune dès 2,5 personnes par m², orange dès 5, rouge quand la pression blesse | Seuils usuels de l'encadrement des foules (Fruin, Still) |
+| Fumée | Visibilité = 3 / extinction. Marche ralentie sous 3 m de visibilité, jusqu'à 0,2 m/s | La visibilité est publiée. **La pente du ralentissement est estimée** : la courbe d'origine n'a pas pu être relue |
+| Valeurs estimées | Temps de réaction, part des gens qui aident, durée d'une chute et d'un relevé, écart gardé derrière soi | Aucune mesure sûre trouvée ; elles se lisent en haut de `crates/nav/src/press/` |
+| Foule lointaine | Loin des joueurs, au large et loin d'un mur, une personne suit le courant (loi de Weidmann, 1993) ; près d'une porte, le calcul reste complet | Une porte se joue au centimètre : c'est elle qui fait le temps de sortie |
+| Buts différents | Douze buts au plus, ou un but visé par huit personnes, ont une carte des distances. Les autres gens suivent chacun leur trajet | 1 700 personnes qui vont chacune ailleurs demandaient 1 700 cartes : 58 ms par tick, contre 4,5 ms maintenant sur la même machine |
+| Se croiser | Chacun s'écarte dès qu'il prévoit de passer à moins de 75 cm de quelqu'un qui vient vers lui, à droite s'ils sont nez à nez | Trois fois moins d'épaules qui se touchent, et le débit des portes ne change pas. **Limite :** une porte de 2 m prise des deux côtés à la fois se débouche plus lentement qu'en vrai |
+| Attendre n'est pas abandonner | Pour les `NavAgent` (phase 139) : derrière quelqu'un qui va du même côté, on attend son tour. Seul face à deux personnes coincées ou plus, on s'écarte. Un promeneur sans but, lui, change toujours d'idée au bout de 10 s | Un piéton sur 1 000 abandonnait dans l'essai par MCP. Plus aucun, et les 1 000 arrivent en 214 s au lieu de 230 |
+| Essai dans l'éditeur | `crowd_evacuate` pose d'abord le lieu et les gens (annulable), puis remet la scène à l'instant d'avant l'alarme | Un essai est une mesure : il ne doit ni déplacer les objets de la scène, ni changer celle d'un collègue. Pendant une partie, il se joue pour de bon |
+| Personne tombée | L'entité bascule d'un bloc vers l'avant | Le modèle de foule n'a que deux clips, marche et repos. Une vraie chute articulée reste possible pour un personnage proche, avec `body_fall` |
+| Sécurité | Chaque mesure rappelle que c'est un repère de jeu | Personne ne doit s'en servir pour un vrai bâtiment |
+
+Coût mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti), 2 000 personnes dont 515 au contact :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Calcul de la foule | 1,93 ms par tick en médiane, 2,78 ms au pire de cinq essais | 3 ms |
+| Image du stade en 1080p, plein moins presque vide | 2,45 ms par image | 3 ms |
+
+Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre et par seconde, pour 1,61, 1,90 et 1,97 mesurés. Salle de 1 000 personnes : 81 s par quatre sorties, 106 s par trois.
+
+## Visages qui ressentent et parlent (phase 200) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Muscles | Trente-six commandes classées selon le système FACS (l'« AU » de chacune est écrit dans `muscles.rs`), faites depuis les cibles du corps de base MakeHuman (CC0) | Mêmes têtes que la phase 193. Aucune photo de personne |
+| Émotions | Une recette de muscles par émotion, avec sa montée, sa tenue et sa retombée ; les mélanges s'ajoutent muscle par muscle, puis se bornent | On peut être surpris et heureux ; aucun mélange ne casse un visage |
+| Texte en sons | Règles écrites pour chacune des treize langues, sans modèle appris | Marche hors ligne, sur un téléphone, et se corrige ligne par ligne. Comparées à des dictionnaires, les lèvres fermées manquent dans moins de 2 % des cas, 12 % en japonais (kanji) |
+| Chinois et japonais | Tables de lecture tirées d'Unihan (licence Unicode v3), jointe aux jeux | Aucune règle ne donne le son d'un sinogramme |
+| Calage sur une voix | Alignement par programmation dynamique entre les sons attendus et le timbre entendu | Pas de reconnaissance vocale à embarquer |
+| Coarticulation | Chaque son a une force sur chaque forme de bouche ; p, b et m gagnent toujours sur les lèvres, qui se ferment vraiment | Une moyenne entre voisins laissait la bouche entrouverte sur un « m » |
+| Avance des lèvres | 15 ms sur le son ; un « p » s'ouvre à son éclat, pas à la fin du son | La norme supporte 125 ms de son en retard mais 45 ms d'avance, et une image reste affichée après son instant |
+| Instant affiché | Le visage se recalcule à l'instant exact de l'image, pas au tick | Un clignement ou un « p » dure moins de deux ticks : il disparaissait entre deux |
+| Clignements | 17 par minute au repos, 4,5 en lisant, 26 en parlant (Bentivoglio, 1997), espacés au hasard | Un rythme régulier se remarque |
+| Regard | L'œil part d'abord, la tête la suit au-delà de 10° et prend les deux tiers du reste ; durée d'une saccade selon son angle | Mesures publiées de l'œil humain |
+| Détail | Tout en gros plan ; mâchoire, lèvres et paupières à 10 m ; rien au-delà | Le reste ne se voit pas |
+| Plis | Calculés dans le shader de la peau, à partir des muscles, sans texture | Les seize textures de la passe sont déjà prises |
+| Dents | Vingt-huit couronnes aux dimensions moyennes de l'anatomie (Wheeler), gencives comprises, faites par `tools/corps/tetes.py` | Le corps de base n'a qu'une bande qui sert de repère : une bouche ouverte montrait une coquille |
+| Un seul chemin | Dialogue, `npc.say`, voix maison, MCP et Luau passent par `se_character::say` | Tout ce qui parle a le même visage, sans rien régler |
+| Webcam | `FaceCapture` reste sur la machine du joueur : jamais répliqué, `live` jamais enregistré, rien n'en est recopié dans `Character` | Critère de la phase |
+| Réseau | Protocole 39 (35 à 38 : phases 219, 207, 209 et 206) | Un client d'avant ne connaît pas `Expression` et `LipSync` |
+| Voix d'essai | Une voix de synthèse simple, dans le moteur, quand aucun son n'est donné à `face_film` | L'écart se mesure sur un vrai signal, sans service extérieur. Elle sert aux essais, pas aux jeux |
+
+**Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : chaque son est placé à 15 ms près en moyenne, 86 ms au plus, trop tôt. Avec l'avance des lèvres, le son arrive donc au pire 101 ms après elles (la norme en accepte 125). Sur la voix d'essai du moteur, ralentie sans le dire à la bouche, aucun p, b ou m ne sort de -30 à +60 ms. Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
+
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médiane de trois passages, visages qui parlent et ressentent moins les mêmes au repos : dix visages en gros plan, 0,45 ms de carte graphique et 0,28 ms de processeur ; cent personnages, 0,54 ms et 0,71 ms (`banc_paroles`).
+
+**Reconnaissance des émotions.** Le critère prévoyait le mainteneur ; il a demandé, le 27 décembre 2026, de faire l'essai à sa place. Deux lectures d'IA séparées ont regardé deux planches (un homme, une femme) sans légende, dans le désordre, sans recevoir les réponses : 8 sur 8 sur chaque visage, pour les deux. Limites : ce ne sont pas des personnes, elles connaissaient la liste des huit émotions, et la peur est la moins sûre (la bouche se lit aussi comme un sourire forcé).
+
+**Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ont été mesurés avant ces retouches, qui n'ajoutent que quelques opérations par pixel de bouche.
+
+**Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
 
 ## Une photo devient un objet (phase 216) — 2026-12-26
 
@@ -3696,6 +3827,8 @@ Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du cli
 | Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
 | Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
 
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
+
 Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`. Sous Windows, elle emporte en plus la table des fuseaux horaires (`jiff-tzdb`), que ce système n'a pas : sans elle, le nom portait l'heure d'UTC.
 
 ## Rapports de plantage et usage du moteur (phase 226) — 2026-12-26
@@ -3719,6 +3852,39 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 |---|---|---|
 | Un point qui entre dans l'image | Il garde d'autant moins d'images passées que sa place d'avant était dehors, aucune au-delà d'un pixel tracé (`Past.inside`, `denoise.wgsl`) | Même règle qu'en ultra. Le bord recopié à chaque pas s'étirait vers l'intérieur : 134,4 au lieu de 135,7 sur 255 au pied d'un muret, 135,6 après la correction |
 
+## Publier en un clic (phase 214) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Le jeu dans la page | Le programme du PC (`crates/client`), compilé en `wasm32-wasip1` par `crates/page`, et non le client en ligne `se_web` | Le même jeu, avec ses scripts Luau, ses menus, son son et ses parties. Un second lecteur de jeux aurait toujours eu des fonctions en retard |
+| WASI | Fourni par la page (`crates/page/web/wasi.js`) : fichiers en mémoire, dossier du joueur gardé | Luau est du C++ : il lui faut une bibliothèque C, que `wasm32-unknown-unknown` n'a pas |
+| Dépendances corrigées | `scripts/moteur-navigateur.sh` copie sept paquets de `Cargo.lock` et y remplace la condition « WASI » | Ils supposent qu'un programme WASI n'est jamais dans un navigateur. Rien n'est recopié dans le dépôt |
+| Publier ne compile rien | Un moteur unique, livré avec l'installation, sert à tous les jeux | Moins de 3 minutes du clic au lien, sans Rust ni terminal |
+| Isolement | Le jeu tourne dans un cadre sans origine (`sandbox`, sans `allow-same-origin`) et sans réseau. La page lui donne ses fichiers et range ses parties, une armoire par jeu | Un jeu ne voit ni le site ni les parties d'un autre, même servi à la même adresse |
+| Ce que reçoit le service | Archive, image et fiche. La page et le programme viennent du service | Un auteur ne peut pas y déposer une page ou un programme à lui |
+| Compte | Une clé au hasard, créée au premier envoi et gardée hors du projet. Ni adresse ni mot de passe | Rien de technique à créer pour un débutant, aucune donnée personnelle à protéger. Le prix : une clé perdue ne se retrouve pas |
+| Le « oui » | Dans l'éditeur, seul un clic dans la fenêtre « Publier » envoie. Sans fenêtre, l'outil MCP montre le résumé et attend `confirm: true` | Une IA prépare tout, mais ne répond jamais à la place de la personne |
+| Lien | Privé par défaut, avec 128 bits au hasard. Changer entre privé et partagé change le lien | Un lien privé déjà donné ne doit pas mener à un jeu devenu public |
+| Public | Servi et listé seulement après relecture ; une nouvelle version repasse en relecture. Trois signalements de personnes différentes cachent le jeu jusqu'à la relecture | Rien d'inconnu n'est mis en avant par le site. À revoir par le mainteneur avant l'ouverture |
+| Signalements | L'adresse du joueur sert à ne compter qu'une fois la même personne, hachée avec un sel du jour, jamais écrite | Rien à protéger ni à effacer |
+| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
+| Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
+| Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
+| Programmes les plus longs | Demandés avant la lecture des modèles, et la suite derrière eux | Sous Windows, les matières et l'eau demandent 4 à 5 s chacune : le navigateur les prépare pendant que la page lit ses modèles |
+| Poids de l'archive d'une page | Tout est compressé, modèles compris (`PakCompression::Smallest`). Un jeu installé garde ses modèles tels quels | Le modèle de voiture passe de 10,4 à 5,5 Mo. Sur un disque la place ne manque pas ; dans une page, chaque mégaoctet retarde la première image |
+| Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
+| Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
+| `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |
+
+À décider par le mainteneur avant d'ouvrir le service à d'autres (rien n'est en ligne) :
+
+| Choix | Proposition | Autre voie |
+|---|---|---|
+| Hébergement | Un serveur déjà loué en Europe, avec une adresse réservée aux jeux, distincte du site | Stockage objet avec diffusion gratuite, pour des milliers de joueurs par jour (Cloudflare R2 : 0,015 $ par Go et par mois, 0,0185 $ à partir de 2027, diffusion comprise) |
+| Poids d'une première partie | Le moteur pour navigateur, gardé ensuite par le navigateur et commun à tous les jeux, plus le jeu | |
+| Relecture | Liens privés et partagés ouverts tout de suite ; public après l'accord d'une personne | Aucun jeu public au début : liens seulement |
+| Règles | Une page de conditions, un contact, le bouton « Signaler », un motif écrit pour chaque retrait : le règlement européen sur les services numériques les demande aussi aux petits hébergeurs | |
+
 ## Avions et bateaux face aux vraies données (phase 208) — 2026-12-27
 
 | Sujet | Décision | Pourquoi |
@@ -3733,3 +3899,4 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Avion léger | `avion-ecole`, aux masses et surfaces d'un Cessna 172S ; vitesses à 5 %, montée, roulement et finesse à 15 % | Le roulement et la finesse du manuel dépendent du pilote, du revêtement et de l'hélice. `avion` ne change pas : des jeux s'en servent |
 | Décollage au clavier | Tirer avant la vitesse de rotation ne lève le nez qu'une fois 5 % au-dessus du décrochage | Un débutant tire trop tôt : l'avion se cabrait et restait au sol |
 | Avions lointains | Deux points par aile, placés selon Gauss, au lieu de quatre bandes | Même portance et même roulis tant que l'effort varie comme le carré de la distance. La coque d'un bateau garde toutes ses faces : son calcul se fait déjà par paquets |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, e49b2ba9 contre cafc065b, médiane de cinq tours de `banc_flotte` : 0,657 ms par tick pour cent avions et cinquante bateaux, contre 0,689. Les avions seuls passent de 0,479 à 0,419 ms, les bateaux seuls de 0,361 à 0,402 | La flotte entière reste sous son ancien coût ; la résistance de vagues et la forme du voilier coûtent 0,04 ms aux cinquante bateaux |

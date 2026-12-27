@@ -36,6 +36,7 @@ mod crowd_gpu;
 mod cull;
 mod dress;
 mod effects;
+mod flocking;
 mod floors;
 mod frozen;
 mod furniture;
@@ -78,6 +79,7 @@ mod upscale;
 mod vault;
 mod vitrail;
 mod volume;
+mod wear;
 mod wildlife;
 mod wind_map;
 
@@ -106,6 +108,7 @@ pub use effects::{
     MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use flocking::FLOCK_POSES;
 pub use furniture::FURNITURE;
 pub use hair_model::{HAIR_BONES, HairModel, skull};
 pub use hlod::{HLOD_CELL, hlod_cell};
@@ -119,7 +122,7 @@ pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
     ProbeGrid, ReflectionProbe,
 };
-pub use living::{LivingLook, Nature};
+pub use living::{Folds, LivingLook, Nature};
 pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
@@ -187,5 +190,6 @@ pub use volume::{
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };
+pub use wear::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 pub use wildlife::WILDLIFE;
 pub use wind_map::WindMap;

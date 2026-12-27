@@ -84,6 +84,9 @@ pub struct NodeDef {
     pub speaker: String,
     /// Texte (ou clé de traduction).
     pub text: String,
+    /// Jeu de celui qui parle (« avec colère puis regrette ») ; vide : d'après les mots.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub emotion: String,
     /// Actions à l'arrivée sur le nœud.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<Action>,
@@ -130,6 +133,10 @@ impl DialogueDef {
         };
         check(&self.start, "start")?;
         for n in &self.nodes {
+            if !n.emotion.is_empty() {
+                se_character::face::read_emotions(&n.emotion)
+                    .map_err(|e| format!("dialogue « {} », nœud « {} » : {e}", self.id, n.id))?;
+            }
             for c in &n.choices {
                 if let Some(next) = &c.next {
                     check(next, &format!("choix « {} » du nœud « {} »", c.text, n.id))?;
@@ -223,7 +230,10 @@ fn enter(
         "dialogue_node",
         json!({ "entity": id.0, "dialogue": dialogue, "node": node, "target": format!("{dialogue}/{node}"), "npc": npc }),
     );
-    let actions = n.actions.clone();
+    let (actions, text, tone) = (n.actions.clone(), n.text.clone(), n.emotion.clone());
+    if let Some(npc) = npc.map(EntityId).filter(|npc| tx.exists(*npc)) {
+        crate::voice::speak(tx, npc, &text, Some(tone.as_str()))?;
+    }
     run_actions(tx, id, &actions)
 }
 

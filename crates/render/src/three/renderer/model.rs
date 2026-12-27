@@ -54,7 +54,14 @@ impl MaterialUniform {
         let [n0, n1] = place(maps.normal);
         let [s0, s1] = place(maps.surface);
         let [e0, e1] = place(maps.emissive);
-        let textured = f32::from(u8::from(m.base_color_texture.is_some()));
+        // Vitre, pneu, cuir : ni rouille ni peinture qui lâche, seulement de la saleté. Le shader
+        // lit alors −1 (sans image) ou 2 (avec) au lieu de 0 ou 1.
+        let textured = match (m.base_color_texture.is_some(), only_soils(m)) {
+            (false, false) => 0.0,
+            (true, false) => 1.0,
+            (false, true) => -1.0,
+            (true, true) => 2.0,
+        };
         Self {
             base_color: m.base_color,
             emissive: [
@@ -99,6 +106,39 @@ impl MaterialUniform {
             places: [c0, c1, n0, n1, s0, s1, e0, e1],
         }
     }
+}
+
+/// Matières qui se salissent sans s'user comme la tôle ou le bois d'un objet, reconnues à leur
+/// transparence ou à leur nom dans le modèle.
+fn only_soils(m: &MaterialData) -> bool {
+    const WORDS: [&str; 22] = [
+        "vitre",
+        "verre",
+        "glass",
+        "pare-brise",
+        "window",
+        "phare",
+        "headlight",
+        "lampe",
+        "pneu",
+        "tyre",
+        "tire",
+        "rubber",
+        "caoutchouc",
+        "gomme",
+        "plasti",
+        "cuir",
+        "leather",
+        "tissu",
+        "fabric",
+        "moquette",
+        "interior",
+        "interieur",
+    ];
+    let name = m.name.to_lowercase();
+    m.maps.transmission > 0.0
+        || matches!(m.maps.alpha, AlphaMode::Blend)
+        || WORDS.iter().any(|w| name.contains(w))
 }
 
 #[repr(C)]
@@ -218,6 +258,9 @@ pub(super) struct GpuModel {
     pub(super) living: bool,
     /// Carré de décor lointain fusionné (HLOD).
     pub(super) merged: bool,
+    /// Oiseau ou poisson d'une nuée (phase 199) : dessiné même plus petit qu'un pixel ou deux,
+    /// car c'est l'ensemble qui se voit.
+    pub(super) swarm: bool,
     pub(super) origin: String,
     /// Change quand la géométrie change sous le même numéro (phase 119) : les ombres gardées
     /// en cache sont alors redessinées.
@@ -665,9 +708,9 @@ pub const MAX_MORPH_TARGETS: usize = 64;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct MorphInfo {
-    /// x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    /// x : nombre de sommets ; y : nombre de formes qui touchent ce maillage.
     pub(super) counts: [u32; 4],
-    /// Indice, dans les poids du modèle, de chaque blend shape du maillage.
+    /// Place dans les décalages de chaque forme du modèle, plus un ; 0 : elle ne touche pas ce maillage.
     pub(super) map: [[u32; 4]; MAX_MORPH_TARGETS / 4],
 }
 
@@ -841,6 +884,7 @@ impl RaySurfaces {
                 roughness: average.map_or(m.roughness, |a| a.roughness),
                 emissive: average.map_or(m.emissive, |a| a.emissive),
                 nature: maps.nature,
+                only_soils: only_soils(m),
                 texture: m
                     .base_color_texture
                     .map(|i| self.uses.slot(i, MapRole::Color)),
@@ -976,26 +1020,28 @@ impl Renderer3d {
         }
 
         let mut info = MorphInfo {
-            counts: [
-                mesh.vertices.len() as u32,
-                mesh.morph_targets.len() as u32,
-                0,
-                0,
-            ],
+            counts: [mesh.vertices.len() as u32, 0, 0, 0],
             map: [[0; 4]; MAX_MORPH_TARGETS / 4],
         };
-        let mut deltas: Vec<[f32; 4]> =
-            Vec::with_capacity(mesh.morph_targets.len() * mesh.vertices.len() * 2);
-        for (t, target) in mesh.morph_targets.iter().enumerate() {
-            let global = morph_names
-                .iter()
-                .position(|n| *n == target.name)
-                .unwrap_or_default();
-            info.map[t / 4][t % 4] = global as u32;
+        let still = |v: &[f32; 3]| v.iter().all(|c| *c == 0.0);
+        let mut deltas: Vec<[f32; 4]> = Vec::new();
+        for target in &mesh.morph_targets {
+            let Some(global) = morph_names.iter().position(|n| *n == target.name) else {
+                continue;
+            };
+            // Une forme qui ne touche pas ce maillage (un sourire sur les cils) ne coûte rien.
+            if target.positions.iter().chain(&target.normals).all(still) {
+                continue;
+            }
+            info.counts[1] += 1;
+            info.map[global / 4][global % 4] = info.counts[1];
             for (p, n) in target.positions.iter().zip(&target.normals) {
                 deltas.push([p[0], p[1], p[2], 0.0]);
                 deltas.push([n[0], n[1], n[2], 0.0]);
             }
+        }
+        if deltas.is_empty() {
+            deltas.push([0.0; 4]);
         }
         let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("se_render.morph_info"),
@@ -1358,6 +1404,7 @@ impl Renderer3d {
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
             merged: merged.is_some(),
+            swarm: crate::three::flocking::is_swarm(&model.origin),
             origin: if normal {
                 model.origin.clone()
             } else {

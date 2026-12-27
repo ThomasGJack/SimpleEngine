@@ -12,7 +12,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -23,6 +22,7 @@ use se_render::{GpuContext, Renderer3d, ShaderCount, WindowRenderer};
 
 use crate::shader_cache::ShaderCache;
 use crate::view3d::{self, SceneModels, Sent, WindowFrame};
+use se_core::beside;
 
 /// Attente la plus longue des modèles avant chaque image de préparation, et nombre d'images : un
 /// monde qui ne cesse d'arriver se joue quand même.
@@ -45,10 +45,10 @@ pub fn like_a_phone() -> bool {
 }
 
 /// Moteur 3D prêt, et temps passé à compiler ses shaders avant de dessiner.
-type Job = JoinHandle<Result<(Renderer3d, Duration)>>;
+type Job = beside::Job<Result<(Renderer3d, Duration)>>;
 
 /// Moteur 3D rendu avec les modèles qu'il vient de recevoir.
-type Sending = JoinHandle<Result<(Renderer3d, Vec<Sent>)>>;
+type Sending = beside::Job<Result<(Renderer3d, Vec<Sent>)>>;
 
 /// `true` tant que l'image hors écran occupe le GPU. Le verrou est tenu le temps de dessiner la
 /// barre : aucune ne part juste après cette image, pour attendre derrière elle.
@@ -133,6 +133,7 @@ impl Warmup {
         self.step = match std::mem::take(&mut self.step) {
             Step::Waiting => {
                 let (gpu, format) = (renderer.gpu().clone(), renderer.format());
+                #[cfg(not(target_arch = "wasm32"))]
                 if like_a_phone() {
                     se_render::limit_shader_threads(PHONE_SHADERS);
                 }
@@ -170,7 +171,11 @@ impl Warmup {
                 if (patient || hold || plan.is_some())
                     && let Some(delivery) = models.delivery(plan)
                 {
-                    models.look_ahead(world, true);
+                    // Une page n'a qu'un fil : lire les modèles ici retiendrait la demande des
+                    // shaders. Ils attendent le tour suivant.
+                    if !cfg!(target_os = "wasi") {
+                        models.look_ahead(world, true);
+                    }
                     let gpu = renderer.gpu().clone();
                     let mut three = taken_3d(renderer)?;
                     let send = move || {
@@ -213,7 +218,7 @@ impl Warmup {
                 self.count(models, loading);
                 Step::NeedsFrame(since)
             }
-            Step::Drawing(job, since) if job.is_finished() => {
+            Step::Drawing(job, since) if job.is_finished() && !page::is_busy() => {
                 let (three, compiling) = finish(job)?;
                 self.gpu_taken = GpuTaken::default();
                 renderer.set_3d(three);
@@ -243,16 +248,14 @@ impl Warmup {
             return Ok(());
         }
         let kept = Arc::clone(&self.kept);
-        std::thread::Builder::new()
-            .name("shaders gardés".to_owned())
-            .spawn(move || {
-                if let Some(Some(shaders)) = kept.get() {
-                    shaders.save();
-                    std::thread::sleep(LATE_SHADERS);
-                    shaders.save();
-                }
-            })
-            .context("fil d'enregistrement des shaders impossible à créer")?;
+        beside::spawn("shaders gardés", move || {
+            if let Some(Some(shaders)) = kept.get() {
+                shaders.save();
+                std::thread::sleep(LATE_SHADERS);
+                shaders.save();
+            }
+        })
+        .context("fil d'enregistrement des shaders impossible à créer")?;
         Ok(())
     }
 
@@ -305,6 +308,38 @@ impl Warmup {
     }
 }
 
+/// Dans une page (phase 214), le navigateur prépare ensemble les programmes d'une image entière au
+/// lieu d'un par un (`crates/page/web/cadre.js`).
+#[cfg(target_os = "wasi")]
+pub(crate) mod page {
+    use js_sys::wasm_bindgen::JsValue;
+
+    fn call(name: &str, args: &[JsValue]) -> Option<JsValue> {
+        let found = js_sys::Reflect::get(&js_sys::global(), &name.into()).ok()?;
+        let args: js_sys::Array = args.iter().collect();
+        js_sys::Reflect::apply(&found.into(), &JsValue::UNDEFINED, &args).ok()
+    }
+
+    /// Ouvre ou ferme la préparation : entre les deux, aucun programme n'arrête le navigateur.
+    pub(crate) fn batch(on: bool) {
+        call("seGpuBatch", &[on.into()]);
+    }
+
+    /// Des programmes se préparent encore.
+    pub(super) fn is_busy() -> bool {
+        call("seGpuBusy", &[]).is_some_and(|busy| busy.is_truthy())
+    }
+}
+
+#[cfg(not(target_os = "wasi"))]
+pub(crate) mod page {
+    pub(crate) fn batch(_on: bool) {}
+
+    pub(super) fn is_busy() -> bool {
+        false
+    }
+}
+
 /// Dessine `frame` hors écran sur un autre fil, avec le moteur 3D de `renderer`. Sur un téléphone,
 /// `gpu_taken` passe à `true` une fois les shaders prêts.
 fn hidden_frame(
@@ -317,13 +352,16 @@ fn hidden_frame(
     let size = renderer.size();
     let (gpu_taken, compiled) = (Arc::clone(gpu_taken), Arc::clone(compiled));
     let draw = move || {
-        let phone = like_a_phone();
+        // Dans une page aussi, rien d'autre ne se dessine pendant ce temps.
+        let phone = like_a_phone() || cfg!(target_os = "wasi");
         let ready = || {
             compiled.store(true, Ordering::Release);
             *gpu_taken.lock().unwrap_or_else(PoisonError::into_inner) = phone;
         };
-        let compiling = frame.warm_up(&gpu, &mut three, size, ready)?;
-        Ok((three, compiling))
+        page::batch(true);
+        let compiling = frame.warm_up(&gpu, &mut three, size, ready);
+        page::batch(false);
+        Ok((three, compiling?))
     };
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))
 }
@@ -336,14 +374,12 @@ fn taken_3d(renderer: &mut WindowRenderer) -> Result<Renderer3d> {
 
 fn spawn<T: Send + 'static>(
     job: impl FnOnce() -> Result<T> + Send + 'static,
-) -> Result<JoinHandle<Result<T>>> {
-    std::thread::Builder::new()
-        .name("préparation 3D".to_owned())
-        .spawn(job)
+) -> Result<beside::Job<Result<T>>> {
+    beside::spawn("préparation 3D", job)
         .context("fil de préparation du moteur 3D impossible à créer")
 }
 
-fn finish<T>(job: JoinHandle<Result<T>>) -> Result<T> {
+fn finish<T>(job: beside::Job<Result<T>>) -> Result<T> {
     job.join()
         .map_err(|_| anyhow!("la préparation du moteur 3D s'est arrêtée"))?
 }

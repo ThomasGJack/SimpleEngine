@@ -111,7 +111,7 @@ fn trails(world: &mut World, alpha: f32) -> Vec<(f32, WakeTrail)> {
     // La table se calcule pendant que le bateau prend de la vitesse.
     static WARM: std::sync::Once = std::sync::Once::new();
     WARM.call_once(|| {
-        std::thread::spawn(wake::table);
+        let _ = se_core::beside::spawn("sillage", wake::table);
     });
     boats
         .into_iter()

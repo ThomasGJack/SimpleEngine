@@ -474,6 +474,9 @@ impl ToolContext<'_> {
                 let placed: Value = serde_json::from_str(text).unwrap_or_default();
                 value["id"] = placed["id"].clone();
                 value["position"] = placed["position"].clone();
+                if let Some(wear) = placed.get("wear") {
+                    value["wear"] = wear.clone();
+                }
             }
         } else {
             self.execute(

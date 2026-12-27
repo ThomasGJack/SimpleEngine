@@ -88,6 +88,8 @@ fn a_place_left_for_thirty_days_is_as_if_nobody_had_left() {
                     born: 0,
                     died: 0,
                     seed: 4,
+                    shyness: 1.0,
+                    breed: None,
                 },
                 Transform3d::from_xyz(200.0, 0.0, 200.0),
             ));
@@ -228,6 +230,8 @@ fn deer_eat_the_grass_and_wolves_eat_the_deer() {
                 born: 0,
                 died: 0,
                 seed: 1,
+                shyness: 1.0,
+                breed: None,
             },
             Transform3d::default(),
         ))
@@ -273,6 +277,8 @@ fn animals_without_any_field_never_overrun_the_world() {
                     born: 0,
                     died: 0,
                     seed: 5,
+                    shyness: 1.0,
+                    breed: None,
                 },
             ))
             .id();

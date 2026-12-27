@@ -111,7 +111,12 @@ pub fn table() -> Arc<[f32]> {
             let mut all = vec![0.0f32; COLUMNS * ROWS * LAYERS];
             std::thread::scope(|scope| {
                 for (layer, out) in all.chunks_mut(COLUMNS * ROWS).enumerate() {
-                    scope.spawn(move || fill(out, layer));
+                    // Une page n'a qu'un fil.
+                    if cfg!(target_arch = "wasm32") {
+                        fill(out, layer);
+                    } else {
+                        scope.spawn(move || fill(out, layer));
+                    }
                 }
             });
             all.into()

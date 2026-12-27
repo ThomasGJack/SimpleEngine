@@ -5,6 +5,7 @@ mod craft;
 mod crash;
 mod detail;
 mod engine;
+mod faces;
 mod gait;
 mod grains;
 mod lab;
@@ -12,6 +13,7 @@ mod liquid;
 mod machine;
 mod people;
 mod physics;
+mod press;
 mod rain;
 mod rope;
 mod scene;
@@ -21,6 +23,7 @@ mod sound;
 mod trials;
 mod tyre;
 mod vehicle;
+mod wear;
 
 use std::time::Instant;
 
@@ -29,6 +32,7 @@ pub use craft::Crafts;
 pub use crash::Crashes;
 pub use detail::SoftDetail;
 pub use engine::Engines;
+pub use faces::Faces;
 pub use gait::Gait;
 pub use grains::Grains;
 pub use lab::Lab;
@@ -36,6 +40,7 @@ pub use liquid::Liquids;
 pub use machine::Gears;
 pub use people::People;
 pub use physics::Physics;
+pub use press::Press;
 pub use rain::Rain;
 pub use rope::Ropes;
 pub use scene::{Install, Scenes};
@@ -45,6 +50,7 @@ pub use sound::Sounds;
 pub use trials::Trials;
 pub use tyre::Tyres;
 pub use vehicle::Vehicles;
+pub use wear::Wear;
 
 use crate::file::Tolerance;
 use crate::probe::Probe;
@@ -70,12 +76,15 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Cloths),
         Box::new(Sounds),
         Box::new(Rain),
+        Box::new(Wear),
         Box::new(Sea),
         Box::new(Crafts),
         Box::new(Tyres),
         Box::new(Gait),
+        Box::new(Press),
         Box::new(PhotoObject),
         Box::new(People),
+        Box::new(Faces),
         Box::new(Scenes::default()),
     ]
 }

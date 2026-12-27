@@ -33,3 +33,8 @@ peinte_*.glb
 
 # Version téléphone de la Coupe Cévenne, refaite par circuit/telephone.py
 /demos/circuit-cevenne/telephone/assets/
+
+# Moteur des jeux publiés dans une page (scripts/moteur-navigateur.sh)
+/crates/page/patched/
+/crates/page/target/
+/crates/page/Cargo.lock

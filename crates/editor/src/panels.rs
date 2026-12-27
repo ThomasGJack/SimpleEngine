@@ -35,10 +35,12 @@ mod clothes;
 mod code;
 mod collab;
 mod crash;
+mod creatures;
 mod deploy;
 mod destruction;
 mod detail;
 mod electric;
+mod face;
 mod fidelity;
 mod gas;
 mod heat;
@@ -54,6 +56,7 @@ mod pixel;
 mod players;
 mod prefab;
 mod profiler;
+mod publish;
 mod reports;
 mod shots;
 mod sky;
@@ -80,6 +83,7 @@ mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
 pub use players::PlayersWindow;
+pub use publish::PublishWindow;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
 pub use ui_editor::UiEditorPanel;
@@ -87,6 +91,7 @@ mod pantin;
 mod patine;
 mod semis;
 mod workshop;
+pub use creatures::CreaturesPanel;
 pub use pantin::PantinPanel;
 pub use patine::PatinePanel;
 pub use semis::SemisPanel;
@@ -167,6 +172,8 @@ pub enum Tab {
     Mods,
     /// Phase 166 : créer un véhicule pièce par pièce.
     Workshop,
+    /// Phase 177 : inventer une créature et la faire marcher.
+    Creatures,
     /// Phase 180 : écran de chargement du jeu.
     Loading,
     /// Phase 216 : une photo devient un objet du jeu.
@@ -177,7 +184,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -195,6 +202,7 @@ impl Tab {
         Self::Semis,
         Self::Patine,
         Self::Workshop,
+        Self::Creatures,
         Self::Fidelity,
         Self::Loading,
         Self::PhotoObject,
@@ -241,6 +249,7 @@ impl Tab {
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
+            Self::Creatures => "Créatures",
             Self::Loading => "Chargement",
             Self::PhotoObject => "Photo en objet",
             Self::Tester => "Testeur",
@@ -268,7 +277,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Pantin,
             Tab::Mods,
         ],
-        vec![Tab::Inspector, Tab::Workshop],
+        vec![Tab::Inspector, Tab::Workshop, Tab::Creatures],
         vec![
             Tab::Assets,
             Tab::Console,
@@ -503,6 +512,8 @@ pub struct EditorUi {
     pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
+    /// Fenêtre « Publier » (phase 214).
+    pub publish: PublishWindow,
     /// Fenêtre « Serveur d'équipe ».
     pub team: team::TeamWindow,
     /// Panneau cinématique.
@@ -514,6 +525,8 @@ pub struct EditorUi {
     pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub body: body::BodySection,
+    /// Section « Visage » d'un personnage (phase 200).
+    pub face: face::FaceSection,
     /// Tenue en cours de réglage.
     pub clothes: clothes::ClothesSection,
     pub brain: BrainPanel,
@@ -539,6 +552,8 @@ pub struct EditorUi {
     pub patine: PatinePanel,
     /// Panneau « Atelier » (phase 166).
     pub workshop: WorkshopPanel,
+    /// Panneau « Créatures ».
+    pub creatures: CreaturesPanel,
     /// Panneau « Pantin » (phase 80).
     pub pantin: PantinPanel,
     /// Panneau « Mods » (phase 86).
@@ -672,6 +687,7 @@ impl Default for EditorUi {
             tester: TesterPanel::default(),
             blind: BlindPanel::default(),
             players: PlayersWindow::default(),
+            publish: PublishWindow::default(),
             team: team::TeamWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
@@ -679,6 +695,7 @@ impl Default for EditorUi {
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
             body: body::BodySection::default(),
+            face: face::FaceSection::default(),
             clothes: clothes::ClothesSection::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
@@ -692,6 +709,7 @@ impl Default for EditorUi {
             semis: SemisPanel::default(),
             patine: PatinePanel::default(),
             workshop: WorkshopPanel::default(),
+            creatures: CreaturesPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
             loading: LoadingPanel::default(),
@@ -837,6 +855,7 @@ impl EditorUi {
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
+        self.publish.show(ui.ctx(), state);
         state.team.files.editing = self.code.unsaved_file(state);
         self.team.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
@@ -1586,6 +1605,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
             Tab::Workshop => self.workshop_ui(ui),
+            Tab::Creatures => self.creatures_ui(ui),
             Tab::Loading => self.loading_ui(ui),
             Tab::PhotoObject => self.photo_object_ui(ui),
             Tab::Brains => {
@@ -2255,6 +2275,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.photo_ui(ui, id, entity);
         self.body_ui(ui, id, entity);
+        self.face_ui(ui, id, entity);
         self.clothes_offer(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);

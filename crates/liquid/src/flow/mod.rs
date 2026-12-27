@@ -8,10 +8,10 @@ mod save;
 mod sheet;
 mod silt;
 mod step;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), target_os = "wasi"))]
 pub mod stream;
 mod wake;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), target_os = "wasi"))]
 mod wire;
 
 pub(crate) use bed::{Bounds, tops};
