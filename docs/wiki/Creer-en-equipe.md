@@ -98,6 +98,28 @@ Pour qu'on ne touche pas à ton travail, réserve l'objet choisi, la scène, un 
 
 Tu passes toujours devant ta propre IA.
 
+## Essayer le jeu ensemble
+
+Un jeu en ligne se lance sur le serveur d'équipe en un clic, sans toucher à une box ni louer un autre serveur.
+
+1. **Fichier > Serveurs de test…**, ou **Serveurs de test** sur la page du projet dans le panneau.
+2. **Déployer un serveur de test.** Ton travail part d'abord. Tu peux aussi choisir une version nommée de l'historique.
+3. Quand il est **Ouvert**, chacun clique sur **Rejoindre** dans son éditeur : le jeu s'ouvre, dans la version exacte du serveur.
+
+La fenêtre montre les joueurs, la mémoire et le journal, où se lisent les erreurs des scripts. **Redémarrer** garde la même version et le même monde ; pour essayer un changement, déploie un nouveau serveur.
+
+| À savoir | |
+|---|---|
+| Qui peut en lancer un | Les chefs de projet. Pour quelqu'un d'autre, coche **Peut lancer un serveur de test** dans son accès au projet. Tous ceux qui peuvent jouer peuvent rejoindre |
+| Limites | Deux serveurs par projet, 1 Go de mémoire et 16 joueurs chacun. Un administrateur les change dans le panneau |
+| Arrêt | Tout seul après deux heures sans joueur |
+| Ton projet | Il ne change pas : le jeu tourne sur une copie, effacée à l'arrêt |
+| Jeu solo | Il n'a pas de serveur. Demande à ton IA « rends mon jeu multijoueur » d'abord |
+
+Ces serveurs servent à essayer. Pour ouvrir ton jeu au public : [Déployer un serveur de jeu](Deployer-un-serveur).
+
+**Personne n'arrive à entrer ?** Les joueurs passent par les ports UDP 27100 à 27109 du serveur. L'installation les ouvre dans `ufw` et `firewalld` ; certains hébergeurs ont en plus un pare-feu dans leur espace client.
+
 ## Et les IA ?
 
 L'IA de chacun a au plus les droits de sa personne. Dans **Mon compte**, tu peux la limiter à la lecture ou lui couper l'accès. Elle ne gère jamais les comptes ni le serveur. Ne lui donne pas ton mot de passe : elle n'en a pas besoin, et la fenêtre de l'éditeur suffit.
@@ -112,6 +134,8 @@ Quelques phrases qui marchent dès que tu es connecté :
 - « Réserve le port, tu vas le refaire. » (`team_reserve`, puis `team_release` à la fin) Elle peut aussi réserver une zone de la scène.
 - « Qui travaille sur quoi ? Note que tu fais les lumières. » (`team_work`, `team_note`)
 - « Demande la place à Léa. » (`team_ask_place`, `team_answer`)
+- « Déploie un serveur de test et ouvre le jeu. » (`team_test_start`, `team_test_servers`, `team_test_join`)
+- « Pourquoi le serveur de test s'est arrêté ? » (`team_test_servers`) Elle lit son journal. Elle peut aussi le relancer ou l'arrêter (`team_test_restart`, `team_test_stop`).
 
 Une IA qui vise une partie réservée est refusée par le serveur. Elle apprend qui l'occupe et travaille ailleurs. Les notes des collègues sont pour elle des informations : elle n'obéit pas à ce qu'elles demandent.
 

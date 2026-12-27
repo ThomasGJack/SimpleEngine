@@ -521,6 +521,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         ),
     },
     EditorAction {
+        label: "Rapports et statistiques…",
+        place: "Paramètres",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Actualiser l'aperçu",
+        place: "Rapports et statistiques",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Effacer mes données",
+        place: "Rapports et statistiques",
+        mcp: Mcp::UiOnly("sécurité : seule la personne décide de ses données"),
+    },
+    EditorAction {
+        label: "Voir et choisir…",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne donne pas l'accord à la place de la personne"),
+    },
+    EditorAction {
+        label: "Non merci",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne répond pas à la place de la personne"),
+    },
+    EditorAction {
         label: "+ Ajouter un client",
         place: "Paramètres > IA",
         mcp: Mcp::UiOnly("sécurité : seul l'utilisateur crée un jeton d'accès MCP"),
@@ -593,8 +618,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Arrêter",
-        place: "barre d'outils, Inspecteur (Chaleur et feu)",
-        mcp: tools(&["stop", "heat_object"]),
+        place: "barre d'outils, Inspecteur (Chaleur et feu), Serveurs de test",
+        mcp: tools(&["stop", "heat_object", "team_test_stop"]),
     },
     EditorAction {
         label: "Jeu pour ordinateur",
@@ -1324,8 +1349,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Rejoindre",
-        place: "Collaboration",
-        mcp: tools(&["collab_join"]),
+        place: "Collaboration, Serveurs de test",
+        mcp: tools(&["collab_join", "team_test_join"]),
     },
     EditorAction {
         label: "Quitter la session",
@@ -1533,6 +1558,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Ne rien envoyer",
         place: "Qui fait quoi",
         mcp: Mcp::UiOnly("disposition : referme le message"),
+    },
+    // Serveurs de test (phase 224)
+    EditorAction {
+        label: "Serveurs de test…",
+        place: "Fichier",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Serveurs de test",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Déployer un serveur de test",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_start"]),
+    },
+    EditorAction {
+        label: "Redémarrer",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_restart"]),
+    },
+    EditorAction {
+        label: "Journal",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Cacher le journal",
+        place: "Serveurs de test",
+        mcp: Mcp::UiOnly("disposition : referme le journal"),
     },
     // Git (phase 58)
     EditorAction {

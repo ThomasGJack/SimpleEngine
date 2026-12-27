@@ -3,6 +3,10 @@
 
 var<private> living_at: u32;
 
+// Reflet d'une peau sèche ou d'un cheveu vu de face : moins de 2 % de lumière, dont le rayon ne
+// changerait qu'une fraction. Ses 48 pas coûtaient plus cher que tout le reste de la peau.
+const DULL: f32 = 0.016;
+
 fn living_row(row: u32) -> vec4<f32> {
     return overrides[living_at + row];
 }
@@ -242,6 +246,7 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
     if myriade_on {
         shine += myriade_shade(in.clip.xy, in.world_pos, s.normal, v, bare);
     }
+    mirror_least = select(0.0, DULL, at.nature == LIVING_SKIN && s.film <= 0.0);
     var indirect = indirect_light(in.world_pos, s.normal, v, m, s.color, 0.0, s.roughness);
     indirect.diffuse *= s.open;
     // Une bouche fermée ou le coin d'une paupière ne reflète pas le ciel.
@@ -333,6 +338,7 @@ fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Fragm
     // Lumière de partout : la chevelure renvoie sa couleur, par une normale entre la tête et l'œil.
     let turned = normalize(n + y);
     let m = living_view(color, 0.046, 0.45, max(dot(turned, v), 1e-3));
+    mirror_least = DULL;
     var indirect = indirect_light(in.world_pos, turned, v, m, color, 0.0, 0.45);
     indirect.env *= 0.8;
     let shown = clamp(in.uv.y, 0.0, 1.0);

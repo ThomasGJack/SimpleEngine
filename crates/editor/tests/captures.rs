@@ -133,7 +133,13 @@ fn a_shot_of_the_scene_is_what_the_window_shows() {
         for x in picture.width() / 4..picture.width() * 3 / 4 {
             let at = (((y + dy) * window.width() + x + dx) * 4) as usize;
             let seen = &window.rgba()[at..at + 3];
-            assert_eq!(&picture.get_pixel(x, y).0[..3], seen, "pixel {x}, {y}");
+            // La fenêtre redessine la vue par-dessus les panneaux : selon la carte graphique,
+            // l'arrondi change d'un niveau. L'égalité exacte avec la vue est testée plus haut.
+            let taken = &picture.get_pixel(x, y).0[..3];
+            assert!(
+                taken.iter().zip(seen).all(|(a, b)| a.abs_diff(*b) <= 1),
+                "pixel {x}, {y} : {taken:?} au lieu de {seen:?}"
+            );
             compared += 1;
         }
     }
@@ -329,7 +335,6 @@ fn a_4k_shot_holds_the_game_less_than_100_ms() {
         editor.frames(60).unwrap();
     }
     editor.set_render_scale(1.0);
-    editor.state.play();
     let timed = |editor: &mut HeadlessEditor, frames: u32| {
         let mut longest = Duration::ZERO;
         for _ in 0..frames {
@@ -340,24 +345,35 @@ fn a_4k_shot_holds_the_game_less_than_100_ms() {
         }
         longest
     };
-    timed(&mut editor, 120);
-    let usual = timed(&mut editor, 120);
     let folder = editor.state.shots_dir();
     let mut worst = Duration::ZERO;
-    for rank in 1..=5 {
-        let before = editor.state.engine.tick_count();
-        editor.state.take_shot(ShotSize::UltraHd, false);
-        let longest = timed(&mut editor, 120);
-        let ticks = editor.state.engine.tick_count() - before;
-        let taken = wait(&mut editor, rank);
-        println!(
-            "4K : vue figée {:?}, image la plus longue {longest:?} (d'habitude {usual:?}), {ticks} ticks en 120 images",
-            taken.held
-        );
-        // Au-delà de 250 ms, la boucle de la fenêtre laisse tomber des ticks.
-        assert!(longest < Duration::from_millis(100));
-        worst = worst.max(taken.held);
-        std::fs::remove_file(&taken.path).unwrap();
+    let mut count = 0;
+    // La qualité par défaut d'un jeu, puis la plus lourde.
+    for quality in ["high", "ultra"] {
+        editor
+            .state
+            .run_tool("set_render_quality", json!({ "quality": quality }))
+            .unwrap();
+        editor.state.play();
+        timed(&mut editor, 120);
+        let usual = timed(&mut editor, 120);
+        for _ in 0..5 {
+            count += 1;
+            let before = editor.state.engine.tick_count();
+            editor.state.take_shot(ShotSize::UltraHd, false);
+            let longest = timed(&mut editor, 120);
+            let ticks = editor.state.engine.tick_count() - before;
+            let taken = wait(&mut editor, count);
+            println!(
+                "4K, qualité {quality} : vue figée {:?}, image la plus longue {longest:?} (d'habitude {usual:?}), {ticks} ticks en 120 images",
+                taken.held
+            );
+            // Au-delà de 250 ms, la boucle de la fenêtre laisse tomber des ticks.
+            worst = worst.max(taken.held).max(longest);
+            std::fs::remove_file(&taken.path).unwrap();
+        }
+        editor.state.stop();
+        editor.frames(4).unwrap();
     }
     assert!(worst < Duration::from_millis(100), "{worst:?}");
     assert!(folder.is_dir());

@@ -2770,6 +2770,28 @@
       ]
     },
     {
+      "name": "jiff-tzdb",
+      "version": "1.0.0",
+      "licence": "MIT",
+      "source": "https://crates.io/crates/jiff-tzdb/1.0.0",
+      "programs": "editeur-windows",
+      "texts": [
+        70,
+        71
+      ]
+    },
+    {
+      "name": "jiff-tzdb-platform",
+      "version": "1.0.0",
+      "licence": "MIT",
+      "source": "https://crates.io/crates/jiff-tzdb-platform/1.0.0",
+      "programs": "editeur-windows",
+      "texts": [
+        70,
+        71
+      ]
+    },
+    {
       "name": "jni",
       "version": "0.22.5",
       "licence": "MIT",

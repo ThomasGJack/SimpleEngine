@@ -1312,6 +1312,10 @@ fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, glow: vec3<f32
     return scene_out(light, base.a, n, roughness);
 }
 
+// Part de lumière réfléchie sous laquelle une matière vivante ne cherche pas son reflet par un rayon
+// (`living_pbr.wgsl`) ; 0 : elle le cherche toujours.
+var<private> mirror_least: f32;
+
 fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
@@ -1357,8 +1361,14 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 {
         // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache
         // monde au point touché (le SSR de l'écran passe par-dessus).
-        let hit = lueur_reflection(world_pos, n, reflected);
-        env = mix(env, hit.rgb, hit.a * (1.0 - roughness / 0.6));
+        var part = 1.0 - roughness / 0.6;
+        if LIVING && mirror_least > 0.0 {
+            part *= smoothstep(mirror_least, 1.4 * mirror_least, part * m.specular_albedo.x);
+        }
+        if part > 0.0 {
+            let hit = lueur_reflection(world_pos, n, reflected);
+            env = mix(env, hit.rgb, hit.a * part);
+        }
     }
     return Indirect(ambient_diffuse, env);
 }

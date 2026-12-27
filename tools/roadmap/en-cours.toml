@@ -50,10 +50,6 @@ reste = "Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro dem
 etat = "mesure"
 reste = "Mesurer le feu allégé, de près et par dix."
 
-[193]
-etat = "cours"
-reste = "Alléger les visages, de près et dans une foule de cinquante."
-
 [194]
 etat = "mesure"
 reste = "Mesurer le coût d'une averse complète."
@@ -61,6 +57,10 @@ reste = "Mesurer le coût d'une averse complète."
 [195]
 etat = "cours"
 reste = "Enregistrer dix vrais objets, puis faire une écoute à l'aveugle."
+
+[200]
+etat = "mesure"
+reste = "Codé et mesuré. Le mainteneur doit reconnaître au moins sept émotions sur huit, sans son ni texte, sur deux visages."
 
 [204]
 etat = "mesure"
@@ -77,3 +77,7 @@ reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
 [220]
 etat = "mesure"
 reste = "Mesurer une capture 4K pendant une partie."
+
+[226]
+etat = "mesure"
+reste = "Ouvrir la réception des rapports sur le serveur du projet. Rien n'est envoyé avant."

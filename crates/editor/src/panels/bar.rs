@@ -170,6 +170,10 @@ impl EditorUi {
                     self.show_settings = true;
                     ui.close();
                 }
+                if ui.button("Rapports et statistiques…").clicked() {
+                    self.reports.show();
+                    ui.close();
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let light = self.prefs.light(ui.ctx());
@@ -304,6 +308,15 @@ impl EditorUi {
                     .clicked()
             {
                 self.team.work.open = true;
+                ui.close();
+            }
+            if state.team.live.board.is_some()
+                && ui
+                    .button("Serveurs de test…")
+                    .on_hover_text("Lancer le jeu sur le serveur d'équipe et y jouer ensemble")
+                    .clicked()
+            {
+                self.team.trials.open = true;
                 ui.close();
             }
             if ui.button("Collaboration…").clicked() {
