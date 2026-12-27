@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Sécurité (Linux) :** un programme de la même session ne peut plus couper le lecteur d'écran du jeu par un message D-Bus au champ inconnu (RUSTSEC-2026-0724).
 - **Les graphismes se règlent tout seuls (phase 175).** « Régler pour mon PC » dans les options du jeu essaie chaque réglage sur la machine du joueur et garde la plus belle image qui tient la cadence choisie, avec l'explication de ce qui coûtait cher. Le résultat reste dans un fichier lisible et se refait quand le jeu ou le pilote change. Dans l'éditeur, le même réglage est dans le menu de la qualité de l'image. Pour une IA : « fais tourner mon jeu à 60 images par seconde » (`auto_tune`, `auto_tune_status`, `auto_tune_stop`).
 - **« Une rivière qui descend de la montagne à la mer » (phase 197).** Une phrase donne tout le pays : montagne creusée par la pluie, ruisseaux, cascades, méandres, bras morts et delta. Le lit a la largeur de son débit. Méandres et bassins sont comparés aux relevés de vraies rivières, dans le tableau de fidélité.
 - **« Fais une crue »** : l'eau monte, se trouble, déborde et emporte la berge à l'extérieur des virages ; un banc se forme à l'intérieur. Les chemins des personnages, les roues et les plantes suivent le nouveau sol, et tous les joueurs voient la même berge partie. Une rivière calme ne se recalcule plus.
