@@ -15,7 +15,7 @@ const CELL: usize = 512;
 const CLUMPS: usize = 900;
 /// Touffes au plus des arbres les plus proches d'une forêt : plus petites, elles ne ressemblent
 /// plus à du papier découpé.
-const STAND_CLUMPS: usize = 4000;
+const STAND_CLUMPS: usize = 8_000;
 
 /// Un rameau à poser.
 #[derive(Debug, Clone, Copy)]
@@ -147,7 +147,7 @@ pub(crate) fn parts(growth: &Growth, detail: Detail, joints: &[u32]) -> (Vec<Par
     let mut leaves = match detail {
         Detail::Near | Detail::Step(_) => near(growth, &cards, detail),
         Detail::Stand => sprays(growth, &cards, STAND_CLUMPS),
-        Detail::StandFar => sprays(growth, &cards, STAND_CLUMPS / 8),
+        Detail::StandFar => sprays(growth, &cards, STAND_CLUMPS / 5),
         Detail::Mass => clumps(growth, &cards, CLUMPS),
         Detail::MassFar => clumps(growth, &cards, CLUMPS / 3),
     };
@@ -238,7 +238,14 @@ fn clumps(growth: &Growth, cards: &[Card], most: usize) -> Part {
 /// Version légère d'une forêt où l'on marche : chaque touffe est une gerbe de feuilles pointues,
 /// séparées, qui laissent voir le ciel entre elles.
 fn sprays(growth: &Growth, cards: &[Card], most: usize) -> Part {
-    tufts(growth, cards, most, true)
+    // En forêt, les branches basses manquent de lumière et meurent : la couronne finit en rond
+    // au-dessus du pied au lieu de traîner par terre.
+    let lit = |c: &&Card| {
+        let out = Vec3::new(c.base.x, 0.0, c.base.z).length() / growth.crown[1].max(0.1);
+        c.base.y > growth.height * (0.12 + 0.1 * out.min(1.0))
+    };
+    let cards: Vec<Card> = cards.iter().filter(lit).copied().collect();
+    tufts(growth, &cards, most, true)
 }
 
 fn tufts(growth: &Growth, cards: &[Card], most: usize, split: bool) -> Part {

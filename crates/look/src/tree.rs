@@ -75,12 +75,13 @@ pub fn tree_shape(
     Some(recipe.map(Shape::from).map_err(|e| wrong(path, &e)))
 }
 
-/// Où un champ d'arbres hauts de `height` mètres passe à sa version simplifiée, puis à son image
-/// de loin (m). Un arbre qui a poussé porte bien plus de triangles qu'un modèle simple, et son
+/// Où un champ d'arbres hauts de `height` mètres passe à sa version simplifiée, à son image de
+/// loin, puis commence à s'éclaircir (m). Un arbre qui a poussé porte bien plus de triangles qu'un modèle simple, et son
 /// image de loin est assez fine pour prendre la suite dès cinq fois sa hauteur.
 #[must_use]
-pub fn tree_distances(height: f32) -> (f32, f32) {
-    (height * 1.6, (height * 5.0).max(20.0))
+pub fn tree_distances(height: f32) -> (f32, f32, f32) {
+    let picture = (height * 5.0).max(20.0);
+    (height * 1.6, picture, picture * 5.3)
 }
 
 /// Les `count` arbres légers d'une même famille, pour en semer des milliers. `living` : garde les
@@ -312,8 +313,8 @@ mod tests {
             for tree in tree_family(&shape, 2, false).unwrap() {
                 let far = &tree.lods.first().unwrap().meshes;
                 let (near_cost, far_cost) = (triangles(&tree.meshes), triangles(far));
-                assert!(near_cost < 24_000, "{phrase} : {near_cost} triangles");
-                assert!(far_cost < 3_000, "{phrase} : {far_cost} triangles au loin");
+                assert!(near_cost < 32_000, "{phrase} : {near_cost} triangles");
+                assert!(far_cost < 7_500, "{phrase} : {far_cost} triangles au loin");
                 let (high, low) = (top(&tree.meshes), top(far));
                 assert!(
                     (high - low).abs() < high * 0.08,
@@ -321,7 +322,7 @@ mod tests {
                 );
             }
         }
-        let (simple, picture) = tree_distances(20.0);
-        assert!(simple < picture);
+        let (simple, picture, thinner) = tree_distances(20.0);
+        assert!(simple < picture && picture < thinner);
     }
 }
