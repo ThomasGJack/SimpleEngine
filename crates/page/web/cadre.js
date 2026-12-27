@@ -40,6 +40,7 @@ document.addEventListener("visibilitychange", () => {
 let batch = false;
 const line = [];
 const making = new Set();
+let made = 0;
 let sending = false;
 const held = () => batch || line.length > 0 || making.size > 0;
 const real = (value) => (value?.taped ? value.real : value);
@@ -49,17 +50,18 @@ const kept = (value) => (ArrayBuffer.isView(value) ? value.slice() : value);
 async function send() {
   if (sending) return;
   sending = true;
-  const [count, since] = [making.size, performance.now()];
+  const since = performance.now();
   try {
     while (line.length > 0 || making.size > 0) {
       while (making.size > 0) await Promise.all(making);
       line[0]?.();
       line.shift();
     }
-    if (count > 0) console.log(`${count} programmes de dessin préparés en ${((performance.now() - since) / 1000).toFixed(1)} s`);
+    if (made > 0) console.log(`${made} programmes de dessin préparés en ${((performance.now() - since) / 1000).toFixed(1)} s`);
   } catch (error) {
     fail(error);
   }
+  made = 0;
   sending = false;
 }
 
@@ -126,6 +128,7 @@ if (globalThis.GPUDevice) {
     const done = work.finally(() => making.delete(done));
     done.catch(() => {});
     making.add(done);
+    made += 1;
     return pipeline;
   };
 
