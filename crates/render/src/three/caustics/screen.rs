@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Vec3};
 
+use super::MOST_WATERS;
 use crate::GpuContext;
 use crate::three::pipelines::{ComputePipeline, Later, RenderPipeline};
 use crate::three::post::HDR_FORMAT;
@@ -21,12 +22,13 @@ struct ScreenRaw {
     camera: [f32; 4],
     prev_camera: [f32; 4],
     size: [u32; 4],
+    pools: [[f32; 4]; 2 * MOST_WATERS],
 }
 
 struct Pipelines {
     layout: wgpu::BindGroupLayout,
     gather: ComputePipeline,
-    blur: [ComputePipeline; 2],
+    blur: [ComputePipeline; 3],
 }
 
 struct Targets {
@@ -50,6 +52,8 @@ pub(crate) struct ScreenInput<'a> {
     pub floor: f32,
     /// Image isolée ou coupure.
     pub reset: bool,
+    /// Étendues d'eau et lissage de leur fond (`Screen.pools`).
+    pub pools: [[f32; 4]; 2 * MOST_WATERS],
 }
 
 pub(crate) struct CausticScreen {
@@ -156,7 +160,7 @@ fn pipelines(device: &wgpu::Device) -> Pipelines {
         )
     };
     let gather = make("cs_gather", &[]);
-    let blur = [1.0, 2.0].map(|step| make("cs_blur", &[("STEP", step)]));
+    let blur = [1.0, 2.0, 0.0].map(|step| make("cs_blur", &[("STEP", step)]));
     Pipelines {
         layout,
         gather,
@@ -300,6 +304,7 @@ impl CausticScreen {
                 .extend(f32::from(u8::from(self.past.is_some())))
                 .to_array(),
             size: [t.size.0, t.size.1, input.units.to_bits(), 0],
+            pools: input.pools,
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&raw));
@@ -344,6 +349,10 @@ impl CausticScreen {
             run(&p.blur[0], now, 2);
             run(&p.blur[1], 2, 3);
             shown = 3;
+            if input.pools.iter().step_by(2).any(|row| row[3] > 0.0) {
+                run(&p.blur[2], 3, 2);
+                shown = 2;
+            }
         }
         let add = add_slot(&mut self.add, &self.device, &self.add_layout, msaa).get();
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -439,7 +448,7 @@ mod tests {
 
     #[test]
     fn uniform_has_the_wgsl_size() {
-        assert_eq!(std::mem::size_of::<ScreenRaw>(), 2 * 64 + 3 * 16);
+        assert_eq!(std::mem::size_of::<ScreenRaw>(), 2 * 64 + 11 * 16);
         assert!(part_of(true).contains("fs_add") && !part_of(false).contains("fs_add"));
     }
 }

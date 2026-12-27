@@ -355,6 +355,7 @@ fn a_beginner_pool_dances_by_mcp() {
         Err(e) => panic!("{e}"),
     };
     if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
         let images = reply.iter().filter_map(|c| match c {
             ToolContent::Png(bytes) => Some(bytes),
             _ => None,

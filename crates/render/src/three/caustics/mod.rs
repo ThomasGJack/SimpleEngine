@@ -232,6 +232,33 @@ pub(crate) fn launch(scene: &CausticScene, what: &Launch) -> (CausticsRaw, u32) 
     (raw, first)
 }
 
+/// Lissage du fond, en écarts entre deux photons voisins.
+const SPREAD: f32 = 0.75;
+
+/// Lignes `Screen.pools` d'un lancer à l'écran : le lissage suit l'écart entre les photons du soleil.
+pub(crate) fn pools(scene: &CausticScene, what: &Launch) -> [[f32; 4]; 2 * MOST_WATERS] {
+    let mut rows = [[0.0; 4]; 2 * MOST_WATERS];
+    let (raw, _) = launch(scene, what);
+    let pixel = 2.0 * raw.grid[3];
+    for job in &raw.jobs[..raw.counts[0] as usize] {
+        let rank = job.aim.wrapping_sub(JOB_WATER) as usize;
+        let Some(w) = scene.waters.get(rank).filter(|w| w.size[3] < 0.5) else {
+            continue;
+        };
+        // `radius` : demi-diagonale du rectangle éclairé.
+        let area = (2.0 * job.radius * job.radius).min(w.size[0] * w.size[2]);
+        let apart = (area / job.count.max(1) as f32).sqrt();
+        let known = rows[2 * rank][3];
+        let wide = SPREAD * apart;
+        if known > 0.0 && known <= wide {
+            continue;
+        }
+        rows[2 * rank] = [w.center[0], w.center[1], w.center[2], wide];
+        rows[2 * rank + 1] = [w.size[0], w.size[1], w.size[2], pixel];
+    }
+    rows
+}
+
 /// Groupes de calcul d'un lancer.
 pub(crate) fn groups(photons: u32) -> u32 {
     photons.div_ceil(GROUP).min(65_535)

@@ -18,6 +18,8 @@ const PHOTON_STEPS: u32 = 24u;
 // Photons qui partent du même point, un par bande de couleurs : leur somme est blanche tant que rien
 // ne les sépare.
 const BANDS: u32 = 4u;
+// Longueur d'onde (µm) des indices donnés pour une lumière blanche.
+const WHITE_WAVE: f32 = 0.5876;
 
 fn round_random(x: vec3<f32>) -> vec3<i32> {
     return vec3<i32>(floor(x + vec3<f32>(rand(), rand(), rand())));
@@ -169,11 +171,15 @@ fn cs_photons(@builtin(global_invocation_id) id: vec3<u32>) {
     let job = caustics.jobs[job_of(index)];
     let rank = index - job.first;
     let launch = hash_u(caustics.screen.z + hash_u(job.aim ^ (job.light * 0x9e3779b9u)));
+    // L'eau sépare les couleurs de moins d'un centimètre au fond d'une piscine, moins que le lissage à
+    // l'écran : chaque photon y part alors seul et blanc, et le fond en reçoit quatre fois plus.
+    let white = job.aim >= JOB_WATER && caustics.grid.z > 0.5;
+    let bands = select(BANDS, 1u, white);
     // Les photons d'un même point partagent tout, sauf leur couleur.
-    seed = hash_u(rank / BANDS + launch);
-    let u = spaced(rank / BANDS, launch);
+    seed = hash_u(rank / bands + launch);
+    let u = spaced(rank / bands, launch);
     let part = 1.0 / f32(max(job.count, 1u));
-    let wave = wave_of((f32(rank % BANDS) + rand()) / f32(BANDS));
+    let wave = select(wave_of((f32(rank % BANDS) + rand()) / f32(BANDS)), WHITE_WAVE, white);
     photon_bit = select(256u, 128u, job.light == 0u);
 
     var origin: vec3<f32>;
@@ -248,7 +254,9 @@ fn cs_photons(@builtin(global_invocation_id) id: vec3<u32>) {
         let hit = origin + dir * first.t;
         flux *= source_reaches(hit - dir * 1e-3, -dir, reach + first.t);
     }
-    flux *= wave_color(wave);
+    if !white {
+        flux *= wave_color(wave);
+    }
 
     for (var step = 0u; step < PHOTON_STEPS; step++) {
         let strongest = max(abs(flux.r), max(abs(flux.g), abs(flux.b)));

@@ -1151,7 +1151,7 @@ fn fs_inside(in: ScreenOut) -> InsideOut {
     let exit = ray_box(eye, dir, lo, liquid.center.xyz + half).y;
     let depth = load_depth(in.uv);
     var path = exit;
-    let seen_color = textureSampleLevel(background, linear_sampler, in.uv, 0.0).rgb;
+    var seen_color = textureSampleLevel(background, linear_sampler, in.uv, 0.0).rgb;
     var arrives = vec3<f32>(1.0);
     if depth < 1.0 {
         let p = drawn_point(in.uv, depth);
@@ -1160,6 +1160,15 @@ fn fs_inside(in: ScreenOut) -> InsideOut {
             path = there;
             let deep = max(liquid.center.y - p.y, 0.0);
             arrives = lit_below(p, deep);
+        }
+        if p.y > liquid.center.y - 0.02 && p.y < liquid.center.y + 2.0 * liquid.flow.z && there < exit + 1.0 {
+            // Une vague couvre ici un bord éclairé comme à l'air libre : il est vu comme juste dessous.
+            let below = nature.view_proj * vec4<f32>(p.x, liquid.center.y - 0.04, p.z, 1.0);
+            let uv = to_uv(below);
+            if below.w > 0.0 && all(uv == clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0))) {
+                seen_color = textureSampleLevel(background, linear_sampler, uv, 0.0).rgb;
+                arrives = lit_below(p, 0.04);
+            }
         }
     } else if dir.y < 0.0 {
         arrives = vec3<f32>(0.0);

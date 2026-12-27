@@ -713,8 +713,12 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     var through = vec3<f32>(1.0);
     if HAS_CAUSTICS {
         through = water_straight(origin, dir, t_max);
-    } else if HAS_WATER && photon_bit != 0u {
-        through *= water_lets(origin, dir, t_max) * water_fades(origin, dir, t_max);
+    } else if HAS_WATER {
+        // Après un rebond, la lumière est suivie tout droit jusqu'au fond : l'eau l'absorbe quand même.
+        through *= water_fades(origin, dir, t_max);
+        if photon_bit != 0u {
+            through *= water_lets(origin, dir, t_max);
+        }
     }
     if (HAS_CAUSTICS || HAS_WATER) && all(through <= vec3<f32>(0.0)) {
         return through;

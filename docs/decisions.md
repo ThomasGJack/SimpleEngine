@@ -3519,6 +3519,8 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Absorption de l'eau | Une valeur par couleur, lue pour un aller et retour jusqu'au fond | La lumière entrante et la vue se multiplient sans se connaître. La loi exacte, longueur d'onde par longueur d'onde, donnait deux teintes au même fond selon la façon de l'éclairer. Elle reste en place vue du bord |
 | Rayons ajoutés après l'eau, en haute | L'eau filtre aussi, couleur par couleur, la lumière indirecte et le reflet qu'ils corrigent | Un simple voile gris laissait passer leur rouge à travers plusieurs mètres d'eau |
 | Reflet sous la surface, en haute | Éclairé d'après l'image précédente | Les rebonds suivis par pixel n'arrivent qu'après l'eau |
+| Photons de l'eau, en temps réel | Blancs, un point de départ chacun ; lissage réglé sur leur écart, en mètres | En 1080p, neuf fois moins de photons par pixel qu'en 640 × 360 couvraient le fond de points. Les couleurs s'y séparent de moins que ce lissage |
+| Rebonds dans l'eau, en haute | Couleur moyenne du bassin lue par les rayons, au lieu de celle de chaque objet | Un objet sombre dans une piscine pâle reçoit la lumière de la piscine |
 | Repli | Dessin de l'eau, à moyenne inchangée | Joli sans ray tracing, et la scène ne change pas de luminosité d'une machine à l'autre |
 | Shaders | Prêts avant la partie, ou compilés à côté : la lumière traverse tout droit en attendant | La première piscine ne doit pas figer l'image |
 

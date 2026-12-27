@@ -4,6 +4,7 @@
 use super::*;
 use crate::three::caustics::{
     CausticPlan, CausticScreen, Launch, PlanInput, REALTIME_LAMPS, REFERENCE_LAMPS, ScreenInput,
+    pools as smoothed_pools,
 };
 use crate::three::pipelines::Job;
 use crate::three::raytrace::TraceInstance;
@@ -134,6 +135,36 @@ impl Renderer3d {
         CausticPlan::default()
     }
 
+    /// Couleur moyenne des surfaces au contact de l'eau `lit`, pesées par leur aire : la lumière du fond y
+    /// rebondit plusieurs fois avant de ressortir. `None` si les rayons n'en connaissent aucune.
+    pub(super) fn pool_color(&self, lit: &LightsUniform) -> Option<Vec3> {
+        if lit.pool_center[3] < 0.5 {
+            return None;
+        }
+        let rt = self.rt.as_ref()?;
+        let size = Vec3::from_slice(&lit.pool_size);
+        let middle = Vec3::from_slice(&lit.pool_center) - Vec3::Y * size.y * 0.5;
+        // Une paroi pile au bord de l'eau en fait partie.
+        let half = size * 0.5 + 0.05;
+        let (mut sum, mut whole) = (Vec3::ZERO, 0.0);
+        for p in rt.tracer.placed.iter().filter(|p| !p.through && !p.lamp) {
+            let Some(model) = self.models.get(p.model as usize) else {
+                continue;
+            };
+            let (lo, hi) = world_box(&p.transform, model.bounds);
+            let inside = hi.min(middle + half) - lo.max(middle - half);
+            if !inside.is_finite() || inside.cmple(Vec3::ZERO).any() {
+                continue;
+            }
+            let area = inside.x * inside.y + inside.y * inside.z + inside.z * inside.x;
+            let area = area / model.meshes.len().max(1) as f32;
+            let diffuse = Vec3::from(p.material.color) * (1.0 - p.material.metallic);
+            sum += diffuse * area;
+            whole += area;
+        }
+        (whole > 0.0).then(|| (sum / whole).clamp(Vec3::ZERO, Vec3::splat(0.95)))
+    }
+
     /// Lumière à lancer, une fois les objets des rayons rangés.
     pub(super) fn caustic_light(
         plan: &CausticPlan,
@@ -201,6 +232,7 @@ impl Renderer3d {
             size: g.size,
             traced,
         };
+        let pools = smoothed_pools(&light.scene, &launch);
         let units = reference.throw_to_screen(gpu, encoder, tlas, &launch, (&buffer, g.depth));
         self.timer.mark(encoder, "caustiques : photons");
         let Some(units) = units else {
@@ -225,6 +257,7 @@ impl Renderer3d {
                 key,
                 floor,
                 reset: f.reset,
+                pools,
             },
             (color, targets.msaa),
         );

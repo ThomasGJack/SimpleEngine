@@ -10,6 +10,9 @@ struct Screen {
     prev_camera: vec4<f32>,
     // Largeur, hauteur, unités par unité de lumière (nombre à virgule).
     size: vec4<u32>,
+    // Étendues d'eau, deux lignes chacune : centre de la surface et rayon du lissage sous elle (m, 0 :
+    // aucune) ; taille, et côté d'un pixel à un mètre.
+    pools: array<vec4<f32>, 8>,
 };
 
 @group(0) @binding(0) var<uniform> screen: Screen;
@@ -70,7 +73,24 @@ fn cs_gather(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(light_out, p, vec4<f32>(light, t));
 }
 
+// Pas du lissage ; 0 : le pas qui manque pour couvrir l'écart entre deux photons de l'eau.
 override STEP: i32 = 1;
+
+// Un photon par pixel loin de l'œil, un pour cent de près et en grande image : le lissage y est réglé en
+// mètres, à peu près la largeur dont le disque du soleil étale déjà la lumière au fond.
+fn missing_step(p: vec3<f32>, t: f32) -> i32 {
+    for (var i = 0u; i < 8u; i += 2u) {
+        let center = screen.pools[i];
+        let size = screen.pools[i + 1u];
+        let away = abs(p - center.xyz + vec3<f32>(0.0, size.y * 0.5, 0.0));
+        if center.w > 0.0 && all(away <= size.xyz * 0.5 + 0.05) {
+            let wide = center.w / max(size.w * t, 1e-6);
+            // Les deux premiers passages étalent déjà de √5 pixels.
+            return i32(clamp(round(sqrt(max(wide * wide - 5.0, 0.0))), 0.0, 8.0));
+        }
+    }
+    return 0;
+}
 
 // Filtre à trous 5 × 5 qui ne traverse pas un bord : seuls comptent les pixels du même plan.
 @compute @workgroup_size(8, 8)
@@ -86,6 +106,14 @@ fn cs_blur(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let last = vec2<i32>(screen.size.xy) - 1;
     let here = place_of(p).xyz;
+    var step = STEP;
+    if STEP == 0 {
+        step = missing_step(here, own.a);
+        if step == 0 {
+            textureStore(light_out, p, own);
+            return;
+        }
+    }
     // Pente de la surface, du côté où elle varie le moins.
     let a = place_of(min(p + vec2<i32>(1, 0), last)).xyz - here;
     let b = here - place_of(max(p - vec2<i32>(1, 0), vec2<i32>(0))).xyz;
@@ -99,7 +127,7 @@ fn cs_blur(@builtin(global_invocation_id) id: vec3<u32>) {
     var weight = 0.0;
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
-            let q = p + vec2<i32>(x, y) * STEP;
+            let q = p + vec2<i32>(x, y) * step;
             if any(q < vec2<i32>(0)) || any(q > last) {
                 continue;
             }

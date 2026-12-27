@@ -105,9 +105,11 @@ Les formules de matériau sont **les mêmes** que celles du temps réel : un seu
 
 Une piscine au soleil, un verre plein ou une bague concentrent la lumière sans aucun réglage, en « haute » et en « ultra ». Dans les réglages de rendu, `ray_tracing.caustics` les coupe et `ray_tracing.caustic_photons` règle leur finesse. `get_ray_tracing` dit s'ils servent à l'image en cours.
 
-**Le calcul.** Des photons partent du soleil et des lampes, seulement vers les surfaces qui concentrent et que l'on peut voir. Ils se plient selon Snell, se partagent selon Fresnel, s'affaiblissent dans l'eau et le verre teinté, et se posent sur les surfaces mates. Chacun a sa longueur d'onde : l'indice du verre change avec elle (loi de Cauchy, d'après l'indice et la dispersion des verres courants), ce qui donne l'arc-en-ciel du prisme. L'image de référence les range dans une grille du monde ; le temps réel les compte par pixel, en fait la moyenne d'une image à l'autre et les lisse. Rien ne part si aucune de ces surfaces n'est visible.
+**Le calcul.** Des photons partent du soleil et des lampes, seulement vers les surfaces qui concentrent et que l'on peut voir. Ils se plient selon Snell, se partagent selon Fresnel, s'affaiblissent dans l'eau et le verre teinté, et se posent sur les surfaces mates. Chacun a sa longueur d'onde : l'indice du verre change avec elle (loi de Cauchy, d'après l'indice et la dispersion des verres courants), ce qui donne l'arc-en-ciel du prisme. L'image de référence les range dans une grille du monde ; le temps réel les compte par pixel, en fait la moyenne d'une image à l'autre et les lisse. Pour l'eau, en temps réel, chaque photon part blanc et seul, et le lissage du fond couvre l'écart entre deux photons (environ un centimètre dans une piscine de 8 m) : le grain reste le même dans une grande image. Rien ne part si aucune de ces surfaces n'est visible.
 
 **Sous l'eau**, le ciel tient dans un cercle de 48,6° et le reste de la surface est un miroir. La luminance d'un rayon est divisée par n² en quittant l'eau : un objet éclairé sous l'eau paraît 1,8 fois plus sombre qu'à sec, sauf la part que le dessous de la surface lui rend (un objet blanc reste presque blanc). L'eau suit une seule absorption par couleur, à l'aller du soleil comme au retour vers l'œil.
+
+**Les rebonds dans un bassin**, en haute, suivent la couleur moyenne de ses parois et de son fond, sa forme et l'absorption de son eau.
 
 **Sans ray tracing**, l'eau dessine elle-même un réseau de lumière qui suit ses vagues, sans changer la lumière moyenne du fond. Verre et métal ne concentrent alors rien. Dans les deux cas, une eau trouble laisse voir des rayons.
 
@@ -131,6 +133,14 @@ Mesuré par `crates/client/tests/caustiques.rs` et par le tableau de fidélité,
 | Verre plein | 0,018 | 0,021 |
 | Bague | 0,025 | 0,013 |
 | Prisme | 0,022 | 0,014 |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit ce4c059e5) :
+
+| Mesure | Résultat | But |
+|---|---|---|
+| Une piscine et dix verres, en haute | 0,62 ms par image | moins de 1 ms |
+| Les mêmes, dos tourné | 0 ms | rien |
+| Éclairage ultra d'une rue sans eau, sans puis avec la phase | 6,41 et 6,41 ms | pas de perte |
 
 **Limites.**
 

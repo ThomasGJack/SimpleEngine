@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::three::floors::Above;
+use crate::three::lights_gpu::POOL_ALBEDO;
 use crate::three::pipelines::RenderPipeline;
 use glam::Vec3Swizzles;
 
@@ -841,11 +842,11 @@ impl Renderer3d {
                 .extend(self.env.as_ref().map_or(0.0, |e| (e.mips - 1) as f32))
                 .to_array(),
             brdf_table: crate::three::brdf::table_rows(),
-            pool_center: pool.map_or([0.0; 4], |w| w.center.extend(1.0).to_array()),
-            pool_size: pool.map_or([0.0; 4], |w| [w.size.x, w.depth, w.size.y, 0.0]),
+            pool_center: pool.map_or([0.0; 4], |w| w.center.extend(1.0 + POOL_ALBEDO).to_array()),
+            pool_size: pool.map_or([0.0; 4], |w| [w.size.x, w.depth, w.size.y, POOL_ALBEDO]),
             pool_sigma: pool.map_or([0.0; 4], |w| {
                 Vec3::from(w.look.absorption(w.depth))
-                    .extend(0.0)
+                    .extend(POOL_ALBEDO)
                     .to_array()
             }),
         };

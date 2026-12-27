@@ -459,6 +459,12 @@ impl Renderer3d {
             // Le shader des surfaces laisse aux rayons les reflets assez nets.
             plan.uniform.gi_spacing[3] = rts.reflection_roughness;
         }
+        if tlas_built
+            && !caustics.is_empty()
+            && let Some(color) = self.pool_color(&plan.uniform)
+        {
+            plan.uniform.set_pool_color(color);
+        }
         if tlas_built && let Some(rt) = self.rt.as_mut() {
             let marks = (rt.tracer.placed.iter().enumerate())
                 .filter(|_| rt_shadows && !caustics.is_empty())
