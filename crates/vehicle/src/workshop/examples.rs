@@ -121,6 +121,11 @@ pub const EXAMPLES: &[Example] = &[
         "avion léger à hélice de 180 ch",
     ),
     ex(
+        "avion-ecole",
+        VehicleKind::Plane,
+        "quadriplace d'école de 1 160 kg, performances du Cessna 172S",
+    ),
+    ex(
         "planeur",
         VehicleKind::Plane,
         "planeur de 15 m, sans moteur : à lâcher en altitude",
@@ -184,6 +189,7 @@ pub fn example(name: &str) -> Result<Design, String> {
         "cargo" => (VehicleKind::Boat, cargo()),
         "petrolier" => (VehicleKind::Boat, tanker()),
         "avion" => (VehicleKind::Plane, plane()),
+        "avion-ecole" => (VehicleKind::Plane, trainer()),
         "planeur" => (VehicleKind::Plane, glider()),
         "avion-de-ligne" => (VehicleKind::Plane, airliner()),
         "chasseur" => (VehicleKind::Plane, fighter()),
@@ -505,6 +511,87 @@ fn boat() -> Vec<Part> {
     ]
 }
 
+/// Cessna 172S : masse, puissance, envergure, surface et hélice de son manuel, profil NACA 2412,
+/// et la traînée à portance nulle publiée pour lui (Cx₀ 0,031 pour 16,2 m²).
+fn trainer() -> Vec<Part> {
+    use PartKind::{Body, Brake, Engine, Propeller, Seat, Suspension, Tank, Wheel, Wing};
+    let tyre = [0.15, 0.45, 0.45];
+    vec![
+        Part::new("fuselage", Body, [0.0, 0.0, 0.75], [1.1, 1.4, 7.9])
+            .weighing(273.0)
+            .with("drag", 0.17)
+            .with("drag_side", 0.5),
+        Part::new("ailes", Wing, [2.75, 0.75, 0.0], [5.5, 0.18, 1.47])
+            .weighing(105.0)
+            .mirrored()
+            .with("incidence", 1.0)
+            .with("profile", 2412.0)
+            .with("flap", 0.25)
+            .with("control", 0.2),
+        Part::new("empennage", Wing, [0.86, 0.2, 4.55], [1.72, 0.06, 0.97])
+            .weighing(10.0)
+            .mirrored()
+            .with("profile", 12.0)
+            .with("control", 0.5),
+        Part::new("dérive", Wing, [0.0, 1.2, 4.5], [1.5, 0.06, 1.1])
+            .turned([0.0, 0.0, 90.0])
+            .weighing(10.0)
+            .with("control", 0.35)
+            .with("profile", 12.0),
+        Part::new("moteur", Engine, [0.0, 0.0, -2.4], [0.8, 0.6, 0.9])
+            .weighing(135.0)
+            .with("power_kw", 132.0)
+            .with("redline_rpm", 2700.0),
+        Part::new("hélice", Propeller, [0.0, 0.0, -3.15], [1.93, 1.93, 0.1])
+            .weighing(18.0)
+            // Pas fixe : un peu moins bonne qu'une hélice réglable.
+            .with("efficiency", 0.72)
+            .with("reverse", 0.0),
+        Part::new("réservoir", Tank, [0.0, 0.75, 0.05], [3.0, 0.15, 0.9])
+            .weighing(15.0)
+            .with("capacity", 212.0),
+        Part::new("sièges", Seat, [0.28, -0.1, -0.15], [0.45, 1.0, 0.6])
+            .weighing(93.0)
+            .mirrored(),
+        Part::new("sièges arrière", Seat, [0.28, -0.1, 0.65], [0.45, 1.0, 0.6])
+            .weighing(35.0)
+            .mirrored(),
+        Part::new("roue avant", Wheel, [0.0, -1.0, -1.7], tyre)
+            .weighing(8.0)
+            .with("steer", 20.0),
+        Part::new("roues principales", Wheel, [1.2, -1.0, 0.42], tyre)
+            .weighing(10.0)
+            .mirrored(),
+        Part::new(
+            "jambe avant",
+            Suspension,
+            [0.0, -0.75, -1.7],
+            [0.08, 0.5, 0.08],
+        )
+        .weighing(8.0)
+        .with("frequency", 2.0)
+        .with("bump", 0.6)
+        .with("rebound", 0.8)
+        .with("travel", 0.2),
+        Part::new(
+            "jambes principales",
+            Suspension,
+            [1.0, -0.75, 0.42],
+            [0.08, 0.5, 0.08],
+        )
+        .weighing(10.0)
+        .mirrored()
+        .with("frequency", 2.0)
+        .with("bump", 0.6)
+        .with("rebound", 0.8)
+        .with("travel", 0.2),
+        Part::new("freins", Brake, [1.2, -1.0, 0.42], [0.05, 0.2, 0.2])
+            .weighing(3.0)
+            .mirrored()
+            .with("force", 0.2),
+    ]
+}
+
 fn plane() -> Vec<Part> {
     use PartKind::{Body, Brake, Engine, Propeller, Seat, Suspension, Tank, Wheel, Wing};
     let tyre = [0.15, 0.45, 0.45];
@@ -612,7 +699,7 @@ fn glider() -> Vec<Part> {
 /// F-16 : masses et dimensions de l'essai NASA TP-1538. Ses efforts viennent des mesures ; les
 /// ailes et les gouvernes ne servent qu'à l'image.
 fn fighter() -> Vec<Part> {
-    use PartKind::{Body, Brake, Seat, Suspension, Tank, Thruster, Wheel, Wing};
+    use PartKind::{Body, Brake, Load, Seat, Suspension, Tank, Thruster, Wheel, Wing};
     let leg = |name: &str, x: f32, z: f32| {
         Part::new(name, Suspension, [x, -1.0, z], [0.14, 0.9, 0.14])
             .weighing(60.0)
@@ -623,9 +710,10 @@ fn fighter() -> Vec<Part> {
     };
     vec![
         Part::new("fuselage", Body, [0.0, 0.0, 0.0], [1.5, 1.6, 14.0])
-            .weighing(4_300.0)
+            .weighing(2_600.0)
             .with("tunnel", 16.0),
-        Part::new("ailes", Wing, [2.7, 0.0, 0.6], [3.9, 0.15, 3.4])
+        Part::new("radar et canon", Load, [0.0, 0.1, -5.0], [0.9, 0.9, 2.2]).weighing(1_700.0),
+        Part::new("ailes", Wing, [2.7, 0.0, 0.2], [3.9, 0.15, 3.4])
             .weighing(700.0)
             .mirrored()
             .with("control", 0.2),
@@ -637,11 +725,13 @@ fn fighter() -> Vec<Part> {
             .turned([0.0, 0.0, 90.0])
             .weighing(150.0)
             .with("control", 0.3),
-        Part::new("réacteur", Thruster, [0.0, 0.0, 4.6], [1.1, 1.1, 4.8])
+        Part::new("réacteur", Thruster, [0.0, 0.0, 3.9], [1.1, 1.1, 4.8])
             .weighing(1_450.0)
             .with("thrust", 106_000.0)
+            // Avec la postcombustion : 2 kg de carburant par heure et par kilo de poussée.
+            .with("isp", 1_800.0)
             .with("jet", 1.0),
-        Part::new("réservoirs", Tank, [0.0, 0.2, -0.6], [1.2, 1.0, 3.6])
+        Part::new("réservoirs", Tank, [0.0, 0.2, -1.6], [1.2, 1.0, 3.6])
             .weighing(100.0)
             .with("capacity", 1_400.0)
             .with("density", 0.8),
@@ -650,13 +740,18 @@ fn fighter() -> Vec<Part> {
             .weighing(30.0)
             .with("steer", 30.0)
             .with("retract", 1.0),
-        Part::new("roues principales", Wheel, [1.15, -1.4, 0.9], [0.22, 0.68, 0.68])
-            .weighing(60.0)
-            .mirrored()
-            .with("retract", 1.0),
+        Part::new(
+            "roues principales",
+            Wheel,
+            [1.15, -1.4, 0.35],
+            [0.22, 0.68, 0.68],
+        )
+        .weighing(60.0)
+        .mirrored()
+        .with("retract", 1.0),
         leg("jambe avant", 0.0, -3.6),
-        leg("jambes principales", 1.05, 0.9).mirrored(),
-        Part::new("freins", Brake, [1.15, -1.4, 0.9], [0.08, 0.3, 0.3])
+        leg("jambes principales", 1.05, 0.35).mirrored(),
+        Part::new("freins", Brake, [1.15, -1.4, 0.35], [0.08, 0.3, 0.3])
             .weighing(25.0)
             .mirrored()
             .with("force", 0.25),

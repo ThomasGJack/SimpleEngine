@@ -223,7 +223,8 @@ impl<'a> Basin<'a> {
             heading += crate::physics::wrap_angle(before - yaw);
             before = yaw;
             if i % 100 == 0 {
-                out.heading.push([i as f32 * self.step, heading.to_degrees()]);
+                out.heading
+                    .push([i as f32 * self.step, heading.to_degrees()]);
             }
             // Après un changement de barre, le cap file encore du même bord, puis revient.
             if turns > 0 {

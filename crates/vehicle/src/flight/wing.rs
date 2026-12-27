@@ -8,7 +8,9 @@
 
 use glam::Vec3;
 
-use super::foil::{Foil, FoilCoefficients, FoilSetting, control_effect, ground_effect, section_slope};
+use super::foil::{
+    Foil, FoilCoefficients, FoilSetting, control_effect, ground_effect, section_slope,
+};
 use super::section::Section;
 
 /// Traînée de profil d'une aile.

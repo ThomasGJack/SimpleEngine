@@ -170,6 +170,19 @@ impl Airframe {
         -along(&self.forward[2], place(&self.alpha, 0.0)) * self.area
     }
 
+    /// Raideur en tangage (N·m par radian et par pascal) autour de l'incidence 2°, le point de
+    /// mesure placé en `at` : positive, l'avion est instable et ses commandes le tiennent.
+    #[must_use]
+    pub fn pitch_stiffness(&self, at: Vec3) -> f32 {
+        let turn = |degrees: f32| {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let ahead = Vec3::new(0.0, -sin, -cos) * 100.0;
+            let (force, moment) = self.load(ahead, Vec3::ZERO, 1.0, Surfaces::default());
+            (moment + at.cross(force)).x / 5_000.0
+        };
+        (turn(6.0) - turn(-2.0)) / 8f32.to_radians()
+    }
+
     /// Force (N) et moment (N·m) au point de mesure, dans le repère du véhicule. `velocity` :
     /// vitesse de l'avion dans l'air, `spin` : sa rotation (rad/s).
     #[must_use]
@@ -221,7 +234,8 @@ impl Airframe {
     /// Poussée du réacteur (N), voir [`EngineTable::thrust`].
     #[must_use]
     pub fn thrust(&self, power: f32, speed: f32, altitude: f32, air: &Air) -> f32 {
-        self.engine.thrust(power, speed / air.sound_speed(), altitude)
+        self.engine
+            .thrust(power, speed / air.sound_speed(), altitude)
     }
 }
 

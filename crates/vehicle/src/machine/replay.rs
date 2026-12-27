@@ -198,14 +198,8 @@ impl Autopilot {
 
         let off = turn_between(yaw + slip, heading);
         let lean = roll - (-10.0 * off).clamp(-30.0, 30.0);
-        let side = -(3.078_044 * lean
-            + 0.032_365_863 * slip
-            + 4.557_858_9 * p
-            + 0.589_443_16 * r);
-        let pedal = 0.705_817_45 * lean
-            + 0.256_362_86 * slip
-            + 1.073_666_2 * p
-            - 0.822_114_64 * r;
+        let side = -(3.078_044 * lean + 0.032_365_863 * slip + 4.557_858_9 * p + 0.589_443_16 * r);
+        let pedal = 0.705_817_45 * lean + 0.256_362_86 * slip + 1.073_666_2 * p - 0.822_114_64 * r;
         let side = side.clamp(-1.0, 1.0);
         let pedal = pedal.clamp(-1.0, 1.0);
         // Les ailerons entraînent un peu la dérive.
@@ -262,8 +256,7 @@ pub fn replay(id: &str) -> Result<Replay, String> {
                 } else {
                     first[4]
                 };
-                (drive.turn, drive.gas) =
-                    autopilot.fly(&body, &flow.air(body.at.y), heading);
+                (drive.turn, drive.gas) = autopilot.fly(&body, &flow.air(body.at.y), heading);
             }
             let mut loads = machine.fluid(&body, flow, &drive, &[], 1.0, &aero);
             let down = body.rotation.inverse() * Vec3::NEG_Y;
@@ -272,9 +265,7 @@ pub fn replay(id: &str) -> Result<Replay, String> {
             done += 1;
         }
         let [yaw, pitch, roll] = angles(body.rotation);
-        path.push([
-            point[0], body.at.x, -body.at.z, body.at.y, yaw, pitch, roll,
-        ]);
+        path.push([point[0], body.at.x, -body.at.z, body.at.y, yaw, pitch, roll]);
     }
     Ok(compare(reference, path, pilot))
 }

@@ -202,20 +202,15 @@ fn sail_force(s: &Sail, v: Vec3, rho: f32, sheet: Option<f32>) -> Vec3 {
         .unwrap_or_else(|| v * v.length() * (-0.5 * rho * s.area * 0.1))
 }
 
-/// Vitesse au carré de chaque axe, pondérée par sa surface. Une forme aussi large que longue
-/// freine dans l'axe de sa vitesse, quel que soit son sens (`|v| v S`) ; un corps allongé suit
-/// l'écoulement traversier : ce qu'il reçoit de côté ne dépend pas de ce qui file le long.
+/// Vitesse au carré, pondérée par la surface vue de chaque axe. Une forme aussi large que longue
+/// (une boule, une caisse cubique) freine dans l'axe de sa vitesse, quel que soit son sens
+/// (`|v| v S`) ; un corps allongé suit l'écoulement traversier : ce qu'il reçoit de côté ne
+/// dépend pas de ce qui file le long.
 fn blunt(v: Vec3, area: Vec3) -> Vec3 {
     let square = v * v;
-    let size = |axis: usize| {
-        let alike = |other: usize| {
-            let (a, b) = (area[axis], area[other]);
-            (a.min(b) / a.max(b).max(1e-9)).powi(2) * square[other]
-        };
-        let (b, c) = ((axis + 1) % 3, (axis + 2) % 3);
-        (square[axis] + alike(b) + alike(c)).sqrt()
-    };
-    v * area * Vec3::new(size(0), size(1), size(2))
+    let round = (area.min_element() / area.max_element().max(1e-9)).powi(2);
+    let speed = square + (Vec3::splat(square.element_sum()) - square) * round;
+    v * area * Vec3::new(speed.x.sqrt(), speed.y.sqrt(), speed.z.sqrt())
 }
 
 /// Moment qu'une commande pleine donne à chaque pièce orientable.
@@ -273,7 +268,10 @@ impl Machine {
             .find(|(from, p)| from.z < at.z && (from.x - at.x).abs() < p.radius)
             .map_or((0.0, 0.0), |(_, p)| {
                 let (speed, _) = ship.propeller(way);
-                (p.thrust(p.power * gas.max(0.0), WATER_DENSITY, speed), p.radius)
+                (
+                    p.thrust(p.power * gas.max(0.0), WATER_DENSITY, speed),
+                    p.radius,
+                )
             })
     }
 
@@ -1176,6 +1174,8 @@ pub fn step(
             dt,
         )
     });
+    // Un gouvernail de pétrolier ne donne que quelques dix-millièmes de radian par seconde².
+    let least = if m.ship.is_some() { 1e-6 } else { 1e-3 };
     let mut touching = 0.0f32;
     let mut lost = 0.0f32;
     for i in 0..steps as u32 {
@@ -1186,7 +1186,7 @@ pub fn step(
         let mut turn = Vec3::ZERO;
         for axis in 0..3 {
             let most = authority[axis];
-            if most.abs() > inertia[axis] * 1e-3 {
+            if most.abs() > inertia[axis] * least {
                 let c = need[axis] / most;
                 turn[axis] = c.clamp(-1.0, 1.0);
                 if c.abs() < 1.0 {

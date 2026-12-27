@@ -32,9 +32,11 @@ impl Probe for Crafts {
             let mut result = Comparison::default();
             let (done, ms) = timed(|| subject.compare(&mut result));
             done.map_err(ProbeError::Failed)?;
-            out.extend((result.lines.into_iter()).map(|line| {
-                Reading::new(line.id, f64::from(line.measured)).costing(ms, "essai")
-            }));
+            out.extend(
+                (result.lines.into_iter()).map(|line| {
+                    Reading::new(line.id, f64::from(line.measured)).costing(ms, "essai")
+                }),
+            );
         }
         Ok(out)
     }

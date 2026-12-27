@@ -6,12 +6,13 @@
 mod aero;
 pub mod bench;
 pub mod hull;
+mod land_bench;
+pub mod light;
+mod pilot;
 pub mod reference;
 pub mod replay;
 pub mod sea_trials;
 pub mod ship;
-mod land_bench;
-mod pilot;
 mod sim;
 mod water;
 
@@ -771,12 +772,19 @@ impl Machine {
     pub(super) fn pitch_stiffness(&self, q: f32) -> f32 {
         let wing = self.main_wing().unwrap_or(0.0);
         let bend = self.lifting().next().map_or(0.0, |w| w.downwash(w.slope()));
-        self.wings()
+        let whole: f32 = (self.elements.iter())
+            .filter_map(|(at, _, e)| match e {
+                Element::Airframe { tables, .. } => Some(tables.pitch_stiffness(*at) * q),
+                _ => None,
+            })
+            .sum();
+        let wings: f32 = (self.wings())
             .map(|(at, w)| {
                 let free = if at.z > wing + 1.0 { 1.0 - bend } else { 1.0 };
                 -q * w.area * w.slope() * free * at.z
             })
-            .sum()
+            .sum();
+        whole + wings
     }
 
     /// Un réacteur d'avion le pousse.
@@ -889,7 +897,10 @@ impl Machine {
             let water = leg + floats.map_or(0.0, |f| f.drag(v, shape, self.mass));
             // Portance = poids : traînée induite des ailes.
             let induced: f32 = self.stall_speed().map_or(0.0, |_| {
-                let (area, aspect) = self.wings().fold((0.0, 0.1f32), |(s, a), (_, w)| {
+                let whole = (self.airframes()).fold((0.0, 0.1f32), |(s, a), t| {
+                    (s + t.area, a.max(t.span * t.span / t.area))
+                });
+                let (area, aspect) = self.wings().fold(whole, |(s, a), (_, w)| {
                     (s + w.area, a.max(w.whole_aspect()))
                 });
                 let lift = self.mass * GRAVITY;
@@ -899,7 +910,13 @@ impl Machine {
             air + water + induced
         };
         let mut top = 1.0;
-        for i in 2..600 {
+        // Un avion de chasse passe le mur du son.
+        let last = if self.airframes().next().is_some() {
+            1200
+        } else {
+            600
+        };
+        for i in 2..last {
             let v = i as f32 * 0.5;
             if push(v) >= hold(v) {
                 top = v;

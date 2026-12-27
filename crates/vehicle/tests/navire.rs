@@ -11,7 +11,11 @@ const DIAMETER: f32 = (3.25 + 3.10) / 2.0;
 
 #[test]
 fn the_kvlcc2_turns_like_its_model_in_the_tank() {
-    let tanker = example("petrolier").unwrap().scaled(1.0 / (110.0 * 110.0 * 110.0)).assemble().unwrap();
+    let tanker = example("petrolier")
+        .unwrap()
+        .scaled(1.0 / (110.0 * 110.0 * 110.0))
+        .assemble()
+        .unwrap();
     // 15,5 nœuds à l'échelle de la maquette, qui tourne sa barre à 15,8° par seconde.
     let mut basin = Basin::new(&tanker, 0.76).unwrap();
     basin.rate = 15.8f32.to_radians();
@@ -42,4 +46,28 @@ fn a_cargo_ship_meets_the_maritime_rules() {
     // Résolution MSC.137(76).
     assert!(turn.advance < 4.5 && turn.diameter < 5.0);
     assert!(zigzag.overshoots[0] < 15.0 && stop < 15.0);
+}
+
+#[test]
+fn a_trainer_flies_like_its_manual() {
+    use se_vehicle::machine::reference::{Comparison, Subject};
+    let built = example("avion-ecole").unwrap().assemble().unwrap();
+    println!(
+        "{} kg, traînée {:?}, centre {:?}",
+        built.mass(),
+        match &built.core {
+            se_vehicle::machine::Core::Machine(m) => m.drag_area(),
+            se_vehicle::machine::Core::Car(_) => 0.0,
+        },
+        built.center()
+    );
+    let mut out = Comparison::default();
+    Subject::Light.compare(&mut out).unwrap();
+    for l in &out.lines {
+        println!(
+            "{} : {:.2} pour {:.2} {} (écart permis {:.2})",
+            l.name, l.measured, l.expected, l.unit, l.allowed
+        );
+    }
+    assert!(out.ok());
 }

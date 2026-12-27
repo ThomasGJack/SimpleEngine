@@ -310,10 +310,7 @@ impl Ship {
         let back = w.along * (-force * angle.sin() * (1.0 - spared));
         (
             across + back,
-            (
-                self.middle - Vec3::Z * (at * self.size.x),
-                across * added,
-            ),
+            (self.middle - Vec3::Z * (at * self.size.x), across * added),
         )
     }
 }

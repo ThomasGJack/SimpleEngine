@@ -151,9 +151,18 @@ mod tests {
             let (points, stall) = section.tunnel();
             for [angle, lift, drag] in points {
                 let c = foil.coefficients(angle.to_radians(), &endless);
-                println!("{section:?} {angle} {lift} {drag} moteur {} {}", c.lift, c.drag);
-                assert!((c.lift / lift - 1.0).abs() < 0.05, "{section:?} {angle} {c:?}");
-                assert!((c.drag / drag - 1.0).abs() < 0.15, "{section:?} {angle} {c:?}");
+                println!(
+                    "{section:?} {angle} {lift} {drag} moteur {} {}",
+                    c.lift, c.drag
+                );
+                assert!(
+                    (c.lift / lift - 1.0).abs() < 0.05,
+                    "{section:?} {angle} {c:?}"
+                );
+                assert!(
+                    (c.drag / drag - 1.0).abs() < 0.15,
+                    "{section:?} {angle} {c:?}"
+                );
             }
             let found = foil.stall_angle(&endless).to_degrees();
             assert!((found - stall).abs() < 1.0, "{section:?} {found}");

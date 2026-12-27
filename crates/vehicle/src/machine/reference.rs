@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use super::light;
 use super::replay::{self, Replay};
 use super::sea_trials::Basin;
 use super::{Built, Core, Element};
@@ -100,6 +101,7 @@ pub struct Comparison {
 const NASA: &str = "cas d'essai de la NASA, NASA/TM-2015-218675";
 const LADSON: &str = "soufflerie NASA Langley, Ladson, NASA TM 4074 (1988)";
 const ABBOTT: &str = "soufflerie NACA, Abbott et autres, NACA Report 824 (1945)";
+const MANUAL: &str = "manuel de vol du Cessna 172S, 2 550 livres, niveau de la mer";
 const HIROSHIMA: &str = "bassin de Hiroshima, maquette du KVLCC2, moyenne des deux bords";
 const IMO: &str = "limite de l'Organisation maritime internationale, résolution MSC.137(76)";
 
@@ -116,13 +118,15 @@ pub enum Subject {
     Flights,
     /// Profils d'aile en soufflerie.
     Sections,
+    /// Performances d'un quadriplace d'école.
+    Light,
     /// Manœuvres du pétrolier KVLCC2.
     Tanker,
 }
 
 impl Subject {
     /// Tous.
-    pub const ALL: [Self; 3] = [Self::Flights, Self::Sections, Self::Tanker];
+    pub const ALL: [Self; 4] = [Self::Flights, Self::Sections, Self::Light, Self::Tanker];
 
     /// Nom dans les outils.
     #[must_use]
@@ -130,6 +134,7 @@ impl Subject {
         match self {
             Self::Flights => "flights",
             Self::Sections => "sections",
+            Self::Light => "light",
             Self::Tanker => "tanker",
         }
     }
@@ -164,6 +169,7 @@ impl Subject {
             .iter()
             .any(|(_, _, e)| matches!(e, Element::Wing(w) if w.section != Section::Thin))
         {
+            out.push(Self::Light);
             out.push(Self::Sections);
         }
         out
@@ -185,10 +191,13 @@ impl Subject {
                     out.section(section);
                 }
             }
+            Self::Light => out.light()?,
             Self::Tanker => {
                 // La maquette du bassin, pas le navire : l'eau y frotte plus, l'hélice pousse
                 // davantage et son jet donne plus de force au gouvernail.
-                let tanker = example("petrolier")?.scaled(TANK_SCALE.powi(-3)).assemble()?;
+                let tanker = example("petrolier")?
+                    .scaled(TANK_SCALE.powi(-3))
+                    .assemble()?;
                 // 15,5 nœuds à cette échelle.
                 let mut basin = Basin::new(&tanker, 0.76)?;
                 basin.rate = 15.8f32.to_radians();
@@ -201,7 +210,10 @@ impl Subject {
                     HIROSHIMA,
                 );
                 out.line(
-                    ("tanker/diameter", "KVLCC2, diamètre de giration à 35° de barre"),
+                    (
+                        "tanker/diameter",
+                        "KVLCC2, diamètre de giration à 35° de barre",
+                    ),
                     "longueurs",
                     [turn.diameter, diameter, 0.1 * diameter],
                     HIROSHIMA,
@@ -288,6 +300,64 @@ impl Comparison {
             engine: flight.path.iter().map(seen).collect(),
             reference: flight.reference.path.iter().map(seen).collect(),
         });
+    }
+
+    fn light(&mut self) -> Result<(), String> {
+        let trainer = example("avion-ecole")?.assemble()?;
+        let found = light::fly(&trainer)?;
+        for (id, name, unit, measured, expected, part) in [
+            (
+                "stall",
+                "décrochage, volets rentrés",
+                "m/s",
+                found.stall,
+                27.3,
+                0.05,
+            ),
+            (
+                "top",
+                "vitesse maximale en palier",
+                "m/s",
+                found.top,
+                64.8,
+                0.05,
+            ),
+            ("climb", "montée", "m/s", found.climb, 3.71, 0.15),
+            (
+                "roll",
+                "roulement au décollage",
+                "m",
+                found.roll,
+                293.0,
+                0.15,
+            ),
+        ] {
+            self.line(
+                (&format!("light/{id}"), &format!("Avion d'école : {name}")),
+                unit,
+                [measured, expected, part * expected],
+                MANUAL,
+            );
+        }
+        // Finesse de la polaire publiée : ½ √(1 ÷ (Cx₀ k)), Cx₀ = 0,031 et k = 0,054.
+        self.line(
+            ("light/glide", "Avion d'école : finesse, hélice arrêtée"),
+            "",
+            [found.glide, 12.2, 1.83],
+            "polaire du Cessna 172 du modèle de vol de l'université de l'Illinois",
+        );
+        let (first, climb) = (found.path[0][1], 3.71);
+        self.overlays.push(Overlay {
+            id: "light/climb".into(),
+            name: "Avion d'école, montée à plein gaz".into(),
+            axes: ["temps (s)", "altitude (m)"],
+            reference: (0..=10)
+                .map(|i| i as f32 * 5.0)
+                .map(|t| [t, first + climb * t])
+                .collect(),
+            engine: found.path,
+        });
+        Ok(())
     }
 
     fn section(&mut self, section: Section) {
