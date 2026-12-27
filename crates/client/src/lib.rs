@@ -73,6 +73,7 @@ pub mod mcp_runtime;
 mod part_labels;
 mod photo_camera;
 pub mod plants_view;
+pub mod rubble_view;
 pub mod soil_bench_view;
 pub mod soil_live;
 mod study_view;

@@ -32,6 +32,7 @@ members = [
     "crates/script_api",
     "crates/mcp",
     "crates/physics",
+    "crates/solver",
     "crates/input",
     "crates/audio",
     "crates/ui",

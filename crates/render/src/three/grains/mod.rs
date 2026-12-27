@@ -785,7 +785,7 @@ enum Run {
     Told(u64),
 }
 
-fn fetch(gpu: &GpuContext, from: &wgpu::Buffer, size: u64) -> Result<Vec<f32>, String> {
+pub(super) fn fetch(gpu: &GpuContext, from: &wgpu::Buffer, size: u64) -> Result<Vec<f32>, String> {
     let out = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("grains.read"),
         size,

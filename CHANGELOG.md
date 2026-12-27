@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un deuxième solveur de physique, au choix par scène (phase 174).** `PhysicsBudget {"solver": "simple"}` choisit celui de SimpleEngine à la place de Rapier : une tonne tient sur cinq caisses d'un kilo sans s'enfoncer, les articulations restent fermées, et le résultat est le même de 1 à 16 fils. 20 000 corps dont 5 000 actifs coûtent 4,7 ms par tick sur le PC fixe, contre 9,6 avec Rapier, qui reste le choix de départ.
+- **Des tas de gravats qui ne coûtent rien au serveur (phase 174).** Le composant `LooseDebris` verse jusqu'à 60 000 morceaux de décor, calculés par la carte graphique : ils tombent, s'empilent et roulent quand on les bouscule. Les morceaux d'un objet brisé que le serveur ne suit plus restent aussi à l'écran.
+- **« Compare les deux solveurs »** : `physics_reference`, `physics_trials` et `physics_load` acceptent `solver` : `rapier`, `simple` ou `both`.
 - **Les objets s'usent comme en vrai (phase 206).** L'acier rouille, plus vite au bord de la mer qu'à la campagne et presque pas dans une maison ; le bois grisonne, la peinture cloque, la poussière se pose sur le dessus, la boue sur les bas de caisse. Un choc écaille la peinture, un frottement raye ce qui est plus tendre, la pluie et les jets d'eau lavent. Actif et discret dans tout nouveau projet, réglable, et sans calcul pour les objets que rien ne touche.
 - **« Vieillis cette grange de vingt ans », « une vieille voiture rouillée »** : une phrase suffit. Outils MCP `wear_age`, `wear_scratch`, `wear_clean`, `wear_dirty`, `wear_state`, `wear_settings` et `wear_trial`, avec une image avant et une après ; module Luau `wear`. Tout s'annule.
 - **L'usure compte dans le jeu** : une tôle rouillée plie plus au choc, une vitre sale cache la vue, un phare boueux éclaire moins. `effects: false` coupe ces effets. Tous les joueurs voient la même rayure au même endroit.

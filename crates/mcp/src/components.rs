@@ -197,6 +197,7 @@ pub fn starting_value(name: &str) -> Value {
         "Vehicle" => json!({"params": {"car": {}}}),
         "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
+        "LooseDebris" => json!(se_ecs::LooseDebris::default()),
         "LooseGround" => json!({"soil": "sand", "size": [20, 20], "depth": 0.4}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
         "MachinePart" => {
