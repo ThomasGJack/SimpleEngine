@@ -21,8 +21,13 @@ const JOIN: f32 = 0.0006;
 const JOINED: usize = 128;
 /// Part des variations du débit dans le son : elles dominent au-dessus de 200 Hz.
 const RADIATED: f32 = 1.0 / (2.0 * PI * 320.0);
-/// Durée d'une bouffée d'échappement d'un cylindre d'un demi-litre (s).
-const PULSE_SECS: f32 = 0.0019;
+/// Durée d'une bouffée d'échappement d'un cylindre d'un demi-litre (s) : son volume, vidé à la
+/// vitesse du son par une soupape de quatre centimètres carrés.
+const PULSE_SECS: f32 = 0.003;
+/// Angle (degrés) que prend en plus la soupape à se lever : à bas régime, la bouffée est douce.
+const LIFT: f32 = 20.0;
+/// Allongement de la bouffée sans charge : la pression, faible, ne pousse plus à la vitesse du son.
+const SLACK: f32 = 0.6;
 /// Points de la forme d'une bouffée, et sa longueur en durées de bouffée.
 const SHAPE: usize = 256;
 const SHAPE_LENGTH: f32 = 4.0;
@@ -31,7 +36,7 @@ const OPEN: f32 = 245.0;
 /// Niveau efficace visé à pleine charge, aux trois quarts du régime maximal.
 const FULL_RMS: f32 = 0.2;
 /// Niveau efficace, avant réglage, d'un moteur ordinaire dans les mêmes conditions.
-const USUAL_RMS: f32 = 0.05;
+const USUAL_RMS: f32 = 0.04;
 /// Coups par tour du vilebrequin d'un compresseur à quatre lobes : deux rotors, poulie de 2,3.
 const LOBES: f32 = 18.4;
 /// Régime du démarreur, en part du ralenti.
@@ -342,7 +347,7 @@ impl Synth {
         // Un moteur électrique est bien plus discret.
         let quiet = if design.electric() { 0.3 } else { 1.0 };
         let mut made = Self::raw(design, 48_000.0);
-        let loud = (rms.max(1e-6) / USUAL_RMS).powf(0.4).clamp(0.45, 1.25);
+        let loud = (rms.max(1e-6) / USUAL_RMS).powf(0.4).clamp(0.45, 1.4);
         made.gain = quiet * FULL_RMS / rms.max(1e-6) * if design.electric() { 1.0 } else { loud };
         made
     }
@@ -584,7 +589,8 @@ impl Synth {
         self.release *= (-dt / 0.16).exp();
 
         let size = (d.displacement / d.cylinders as f32 / 0.5).powf(0.33);
-        let pulse = PULSE_SECS * size.clamp(0.5, 2.2);
+        let pulse = (PULSE_SECS * size.clamp(0.5, 2.2) + LIFT / (turning * 6.0).max(1.0))
+            * (1.0 + SLACK * (1.0 - l.load));
         // À vide et au ralenti, un peu plus fort qu'en vrai : l'écart réel ne tient pas sous une
         // musique.
         let gas = (0.19 + 0.81 * l.load.powf(0.8)) * (1.0 + 0.65 * slow * (1.0 - l.load));
@@ -606,7 +612,7 @@ impl Synth {
             push: 0.25 * revs,
             exhaust: gas * (0.55 + 1.05 * revs),
             breath: 0.10 * l.load * revs * (0.3 + open) + 0.12 * d.wear,
-            jet: 0.04 * (l.load * revs).powf(1.5) + 0.02 * d.wear,
+            jet: 0.04 * (l.load * revs).powf(1.5) + 0.01 * d.wear,
             intake: (0.12 + 0.35 * open) * d.intake * (0.06 + 0.94 * l.load) * (0.4 + 0.8 * revs),
             mechanical: d.mechanical
                 * quiet

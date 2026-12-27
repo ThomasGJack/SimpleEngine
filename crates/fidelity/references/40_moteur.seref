@@ -188,23 +188,26 @@ measure = "block/chamber"
 [[line]]
 id = "timbre-v8"
 title = "Timbre d'un vieux V8 sans silencieux, par tiers d'octave"
-accept = [0.0, 6.0]
+accept = [0.0, 7.0]
 unit = "dB"
-source = "enregistrement CC0 Freesound 432508, régime déduit des explosions ; seuil à fixer à la première mesure"
-phase = 219
+source = "enregistrement CC0 Freesound 432508, régime déduit des explosions ; seuil fixé à la première mesure"
+probe = "sound"
+measure = "timbre/v8"
 
 [[line]]
 id = "timbre-camion"
 title = "Timbre d'un camion Dodge Dakota, par tiers d'octave"
-accept = [0.0, 6.0]
+accept = [0.0, 12.5]
 unit = "dB"
-source = "enregistrement CC0 Freesound 433866, régime déduit des explosions ; seuil à fixer à la première mesure"
-phase = 219
+source = "enregistrement CC0 Freesound 433866, régime déduit des explosions ; seuil fixé à la première mesure"
+probe = "sound"
+measure = "timbre/camion"
 
 [[line]]
 id = "timbre-berline"
 title = "Timbre d'une Hyundai Elantra 2004, par tiers d'octave"
-accept = [0.0, 6.0]
+accept = [0.0, 19.0]
 unit = "dB"
-source = "enregistrement CC0 Freesound 865228, régime déduit des explosions ; seuil à fixer à la première mesure"
-phase = 219
+source = "enregistrement CC0 Freesound 865228, régime déduit des explosions ; seuil fixé à la première mesure"
+probe = "sound"
+measure = "timbre/berline"

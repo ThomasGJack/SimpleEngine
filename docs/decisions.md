@@ -3463,9 +3463,11 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Moteur seul | Le chemin du modèle contient ses nombres (`@atelier/moteur-…`) | Chaque joueur le dessine lui-même : aucun fichier à envoyer |
 | Moteur dans une moto | Un objet attaché au cadre, remplacé à chaque changement | La mécanique mobile de la phase 183 ne connaît que les voitures |
 | Température | Pas de 5 °C, tenue par le serveur | Tous les joueurs entendent le même moteur, pour quelques octets par minute |
-| Enregistrements | Aucun dans le dépôt : seuls des nombres pourront y entrer, après la première mesure | Tout le son est simulé |
+| Enregistrements | Aucun dans le dépôt : seulement leurs niveaux par tiers d'octave (`crates/fidelity/references/timbres_reels.toml`) | Tout le son est simulé |
+| Bouffée d'échappement | Trois millisecondes pour un demi-litre au lieu de 1,9, plus vingt degrés de levée de soupape, et 60 % de plus sans charge | Au ralenti, une soupape s'ouvre lentement et les gaz n'ont plus de pression : la bouffée est douce. L'ancienne donnait trop de médium. Réglé sur le V8 seul (8,9 à 6,3 dB), vérifié sur les deux autres (16,3 à 11,6 dB, 22,4 à 18,1 dB) |
+| Seuils de timbre | 7 dB pour le V8, 12,5 dB pour le camion, 19 dB pour l'Elantra | Fixés à la première mesure, comme le demande la phase : ils surveillent un recul, ils ne prouvent pas une ressemblance. L'enregistrement de l'Elantra, débruité par son auteur, n'est presque plus qu'une note |
 
-**Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Le timbre n'est pas encore comparé aux enregistrements.
+**Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Les trois enregistrements n'ont ni régime, ni distance, ni micro connus, et la cylindrée du camion est supposée : un moteur connu, enregistré à 1 m, jugerait mieux.
 
 ## Travail en direct et réservations (phase 223) — 2026-12-26
 

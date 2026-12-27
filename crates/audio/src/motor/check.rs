@@ -254,13 +254,28 @@ pub fn compare_timbre(
     let rpm = rpm
         .or_else(|| find_rpm(samples, rate, design.cylinders, within))
         .ok_or("régime introuvable dans ce son : donner `rpm`")?;
-    let real = third_octaves(samples, rate);
+    compare_bands(&third_octaves(samples, rate), &design, rpm)
+}
+
+/// [`compare_timbre`], d'après les seuls niveaux par tiers d'octave d'un vrai moteur
+/// ([`third_octaves`]).
+///
+/// # Errors
+/// Aucun niveau.
+pub fn compare_bands(
+    real: &[[f32; 2]],
+    design: &EngineSound,
+    rpm: f32,
+) -> Result<TimbreCheck, String> {
+    if real.is_empty() {
+        return Err("aucun niveau par tiers d'octave".to_owned());
+    }
     let level = |bands: &[[f32; 2]]| db(bands.iter().map(|b| 10f32.powf(0.1 * b[1])).sum::<f32>());
-    let own = level(&real);
+    let own = level(real);
     // La pédale est inconnue : celle qui ressemble le plus.
     let mut best: Option<TimbreCheck> = None;
     for load in [0.0, 0.15, 0.4, 0.7, 1.0] {
-        let made = third_octaves(&steady(&design, rpm, load), RATE);
+        let made = third_octaves(&steady(design, rpm, load), RATE);
         let whole = level(&made);
         let bands: Vec<[f32; 3]> = real
             .iter()

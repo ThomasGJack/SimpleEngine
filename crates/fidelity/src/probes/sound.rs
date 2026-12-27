@@ -2,15 +2,17 @@
 //! (`audio_space_check`), bruit du moteur (`vehicle_sound`) et blocs moteur (`vehicle_engine`).
 //!
 //! Mesures : « world/nom de la mesure », « relief/… », « engine/régime », « block/firing », « block/pipe »,
-//! « block/chamber » (le pire écart aux lois de l'échappement) et, pour les objets
+//! « block/chamber » (le pire écart aux lois de l'échappement), « timbre/identifiant » (un vrai
+//! moteur de `references/timbres_reels.toml`) et, pour les objets
 //! réels frappés en laboratoire (`sound_reference`), « object/identifiant/pitch » ou
 //! « …/duration » : l'écart moyen, en pour cent.
 
 use glam::Vec3;
 use se_audio::contact::check_world_sounds;
-use se_audio::motor::{pipe_resonances, transmission_loss};
+use se_audio::motor::{compare_bands, pipe_resonances, transmission_loss};
 use se_audio::real::{check_object, measured_objects};
 use se_audio::{EngineSound, check_engine_sound, check_relief};
+use se_vehicle::block::describe_engine;
 
 use super::timed;
 use crate::defect::Defect;
@@ -46,6 +48,9 @@ impl Probe for Sounds {
         }
         if ask.wants("block/") {
             blocks(ask.defect == Some(Defect::Sound), &mut out);
+        }
+        if ask.wants("timbre/") {
+            timbres(&mut out)?;
         }
         engine(ask, &mut out)?;
         Ok(out)
@@ -309,4 +314,48 @@ fn blocks(faulty: bool, out: &mut Vec<Reading>) {
         &rows,
         ms,
     );
+}
+
+/// Vrais moteurs enregistrés : leurs niveaux seulement, jamais leur son.
+const REAL_TIMBRES: &str = include_str!("../../references/timbres_reels.toml");
+
+#[derive(serde::Deserialize)]
+struct RealTimbres {
+    engine: Vec<RealTimbre>,
+}
+
+#[derive(serde::Deserialize)]
+struct RealTimbre {
+    id: String,
+    describe: String,
+    rpm: f32,
+    bands: Vec<[f32; 2]>,
+}
+
+/// Écart (dB) entre un vrai moteur et celui que la même description donne.
+fn timbres(out: &mut Vec<Reading>) -> Result<(), ProbeError> {
+    let all: RealTimbres = toml::from_str(REAL_TIMBRES).map_err(failed)?;
+    for real in all.engine {
+        let design = describe_engine(&real.describe, None)
+            .map_err(failed)?
+            .engine;
+        let (check, ms) = timed(|| compare_bands(&real.bands, &design, real.rpm));
+        let check = check.map_err(failed)?;
+        let column = |i: usize| -> Vec<[f64; 2]> {
+            (check.bands.iter())
+                .map(|b| [f64::from(b[0]), f64::from(b[i])])
+                .collect()
+        };
+        out.push(
+            Reading::new(format!("timbre/{}", real.id), f64::from(check.gap_db))
+                .costing(ms, "essai")
+                .drawn(Curve {
+                    x: "fréquence (Hz)".to_owned(),
+                    y: "niveau (dB)".to_owned(),
+                    measured: column(2),
+                    expected: column(1),
+                }),
+        );
+    }
+    Ok(())
 }
