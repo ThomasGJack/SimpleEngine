@@ -150,6 +150,7 @@ impl CCDSolver {
                 dt,
                 linear_slop,
                 PseudoHitMode::Ignore,
+                None,
             )
             .fraction
         });
@@ -180,6 +181,11 @@ impl CCDSolver {
     ) {
         let dt = params.dt;
         let linear_slop = params.allowed_linear_error();
+        // SimpleEngine: the grouped solver's contacts hold for the whole step.
+        #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+        let solved = params.grouped_solver.then_some(narrow_phase);
+        #[cfg(not(all(feature = "grouped-solver", feature = "dim3")))]
+        let solved = None;
 
         // NOTE: broad-phase AABBs are NOT enlarged to the swept volumes: only the fast body's
         // query box is swept; stationary targets keep their fat AABBs. Swept AABBs in
@@ -233,6 +239,7 @@ impl CCDSolver {
                     dt,
                     linear_slop,
                     PseudoHitMode::Record,
+                    solved,
                 )
             });
             all_results.extend(results);
@@ -262,6 +269,7 @@ impl CCDSolver {
                         dt,
                         linear_slop,
                         PseudoHitMode::Record,
+                    solved,
                     )
                 })
             };

@@ -872,14 +872,16 @@ impl Renderer3d {
             return HashMap::new();
         }
         let models = &self.models;
+        let rubble = (self.rubble.as_ref()).is_some_and(RubbleRenderer::casts_shadows);
+        let moving = crowd_shadows || rubble || self.maille.casts_shadows();
         // Phase 105 : une vue par fil. Avec 200 000 objets, les cascades en contiennent presque
         // autant chacune, et les parcourir l'une après l'autre coûtait plusieurs millisecondes.
         let work: usize = shadow_views.iter().map(|&v| lists[v].0.len()).sum();
         let signatures: Vec<Option<u64>> = par_jobs_if(work, shadow_views.len(), |k| {
             let v = shadow_views[k];
             let slot = views[v].slot;
-            if slot < plan.cascade_count && (crowd_shadows || self.maille.casts_shadows()) {
-                return None; // foule animée dans les cascades
+            if slot < plan.cascade_count && moving {
+                return None; // foule animée ou gravats dans les cascades
             }
             let mut sig = Signature::default();
             for &i in &lists[v].0 {

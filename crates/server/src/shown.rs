@@ -28,6 +28,7 @@ pub const SHOWN: &[&str] = &[
     "Flock",
     "GrassField",
     "LiquidTank",
+    "LooseDebris",
     "LooseGround",
     "MachineMotion",
     "MachinePart",

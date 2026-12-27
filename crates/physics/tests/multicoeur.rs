@@ -247,7 +247,10 @@ fn the_budget_reduces_substeps_and_replays_the_same() {
     let play = |full_detail_bodies: u32, threads: usize| {
         let mut engine = Engine::new(20.0).unwrap();
         install_physics3d(&mut engine, self::threads(threads)).unwrap();
-        engine.world.spawn(PhysicsBudget { full_detail_bodies });
+        engine.world.spawn(PhysicsBudget {
+            full_detail_bodies,
+            ..PhysicsBudget::default()
+        });
         let cube = |half| {
             Collider3d::new(ColliderShape3d::Box {
                 half_extents: Vec3::splat(half),

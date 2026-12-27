@@ -1099,6 +1099,7 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vehicle",
@@ -1834,6 +1835,7 @@ dependencies = [
  "se_liquid",
  "se_living_city",
  "se_loading",
+ "se_look",
  "se_machine",
  "se_matter",
  "se_mcp",
@@ -1862,6 +1864,7 @@ dependencies = [
  "se_tester",
  "se_tilemap",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vcs",
@@ -5167,6 +5170,7 @@ dependencies = [
  "parry3d-f64",
  "profiling",
  "rayon",
+ "se_solver",
  "serde",
  "simba",
  "static_assertions",
@@ -5912,6 +5916,7 @@ dependencies = [
  "se_physics",
  "se_render",
  "se_terrain",
+ "se_tree",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6313,6 +6318,7 @@ dependencies = [
  "se_seasons",
  "se_senses",
  "se_sky",
+ "se_tree",
  "se_wind",
  "serde",
  "serde_json",
@@ -6516,6 +6522,7 @@ dependencies = [
 name = "se_look"
 version = "0.2.3"
 dependencies = [
+ "anyhow",
  "glam 0.34.3",
  "se_astro",
  "se_core",
@@ -6524,6 +6531,8 @@ dependencies = [
  "se_physics",
  "se_render",
  "se_sky",
+ "se_tree",
+ "serde_json",
 ]
 
 [[package]]
@@ -6601,6 +6610,7 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_loading",
+ "se_look",
  "se_machine",
  "se_matter",
  "se_mods",
@@ -6628,6 +6638,7 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vcs",
@@ -6871,6 +6882,7 @@ dependencies = [
  "se_nav",
  "se_populate",
  "se_terrain",
+ "se_tree",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6940,10 +6952,12 @@ dependencies = [
  "se_color",
  "se_ecs",
  "se_living",
+ "se_look",
  "se_physics",
  "se_sea",
  "se_shader",
  "se_sky",
+ "se_tree",
  "serde",
  "serde_json",
  "texture2ddecoder",
@@ -7073,6 +7087,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_sky",
+ "se_tree",
  "serde",
  "serde_json",
 ]
@@ -7121,6 +7136,14 @@ dependencies = [
  "se_ecs",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "se_solver"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "wide",
 ]
 
 [[package]]
@@ -7248,6 +7271,17 @@ dependencies = [
  "se_ecs",
  "se_net",
  "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_tree"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "libm",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -7394,6 +7428,7 @@ dependencies = [
  "se_render",
  "se_sky",
  "se_terrain",
+ "se_tree",
  "se_ui",
  "se_walk",
  "se_wind",
@@ -7656,6 +7691,7 @@ dependencies = [
  "se_team",
  "se_terrain",
  "se_trail",
+ "se_tree",
  "se_trials",
  "se_ui",
  "se_vehicle",

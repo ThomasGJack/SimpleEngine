@@ -433,6 +433,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("animation (marche)", crate::gait::TOOLS),
     ("animation (chair et chutes)", crate::flesh::TOOLS),
     ("animation (Pantin)", crate::pantin::TOOLS),
+    ("arbres", crate::tree::TOOLS),
     (
         "personnages",
         &[
@@ -554,6 +555,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("crowd_", "monde"),
     ("season_", "monde"),
     ("plants_", "monde"),
+    ("trees_", "monde"),
+    ("tree_export", "monde"),
     ("animals_", "monde"),
     ("action_object", "monde"),
     ("action_", "serveur"),
@@ -732,7 +735,7 @@ const EMPTY_WORDS: &[&str] = &[
 /// par ses équivalents.
 const SYNONYMS: &[(&str, &[&str])] = &[
     ("ami", &["multiplayer", "multijoueur"]),
-    ("arbre", &["foret", "vegetation", "scatter"]),
+    ("arbre", &["trees", "foret", "vegetation", "scatter"]),
     ("argent", &["wallet", "economie"]),
     ("bouton", &["input", "ui"]),
     ("bruit", &["audio"]),

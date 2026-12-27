@@ -67,6 +67,7 @@ mod links;
 mod liquid;
 mod liquid_flow;
 mod living_sky;
+mod loose_debris;
 mod loose_ground;
 mod machine;
 mod maille;
@@ -157,6 +158,7 @@ pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     evaporation, saturation_pressure, wind_aloft,
 };
+pub use loose_debris::LooseDebris;
 pub use loose_ground::{LooseGround, Mound, SoilBench, SoilKind, SoilTrial};
 pub use machine::{
     Follow, LinkKind, MachineMotion, MachinePart, MachineState, MachineTurn, PartKind, PartLink,

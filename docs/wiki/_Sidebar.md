@@ -34,6 +34,7 @@
 - [Objets prêts à poser](Objets-prets-a-poser)
 - [Photo en objet](Photo-en-objet)
 - [Créer des matières](Creer-des-matieres)
+- [Créer des arbres](Creer-des-arbres)
 - [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)
 - [Monde et génération](Monde-et-generation)
 - [Physique et matières](Physique-et-matieres) · [Casse](Casse-en-laboratoire)

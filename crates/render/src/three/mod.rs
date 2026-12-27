@@ -73,6 +73,7 @@ mod raytrace;
 mod reference;
 mod renderer;
 mod residency;
+pub mod rubble;
 mod shadow_cache;
 mod simplify;
 mod upscale;

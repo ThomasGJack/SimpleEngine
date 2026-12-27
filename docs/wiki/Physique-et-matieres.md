@@ -237,6 +237,26 @@ gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
 
 Dans l'éditeur, ces objets sont dans le menu **Autres** du panneau Objets. Leurs réglages apparaissent dans l'inspecteur : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**.
 
+## Des tas de gravats
+
+Dis à ton IA « verse un tas de gravats ici », ou donne le composant `LooseDebris` à un objet. Des milliers de morceaux tombent, s'empilent et roulent quand quelque chose les pousse.
+
+| Réglage | Rôle | Par défaut |
+|---|---|---|
+| `count` | nombre de morceaux, 60 000 au plus | 2 000 |
+| `area` | zone de chute, en mètres | 3 × 3 |
+| `size` | côté du plus petit et du plus grand, en mètres | 0,06 à 0,22 |
+| `pour` | morceaux versés par seconde ; 0 : tous à la fois | 0 |
+| `settled` | le tas est déjà posé quand on arrive | oui |
+| `broken` | coins cassés, de 0 (caisses) à 1 (pierres) | 1 |
+| `color` | couleur | gris pierre |
+
+C'est du décor : chaque joueur calcule son tas sur sa carte graphique. Il ne bloque personne et ne ralentit pas le serveur. Pour des morceaux qui comptent dans la partie, casse un vrai objet.
+
+## Choisir le solveur
+
+Le **solveur** calcule comment les objets se poussent. Celui de départ convient presque toujours. L'autre tient mieux les charges très lourdes posées sur des objets légers : pose `PhysicsBudget` sur un objet de la scène, avec `"solver": "simple"`. Pour comparer, demande à ton IA « compare les deux solveurs ».
+
 ## Limites
 
 - Les métaux et les caoutchoucs ne peuvent pas être rendus cassables : en vrai, ils plient.

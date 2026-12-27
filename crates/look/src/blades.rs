@@ -32,6 +32,7 @@ pub fn take_blades(bytes: &[u8], data: &mut ModelData) -> Vec<(Blades, ModelData
             materials: data.materials.clone(),
             images: data.images.clone(),
             notes: Vec::new(),
+            lods: Vec::new(),
             skeleton: Skeleton::default(),
         };
         out.push((blades, part));

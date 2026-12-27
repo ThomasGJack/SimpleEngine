@@ -73,6 +73,7 @@ fn model(origin: &str, parts: Vec<(MeshData, &str, [f32; 3])>) -> ModelData {
         .collect();
     ModelData {
         notes: Vec::new(),
+        lods: Vec::new(),
         origin: origin.to_owned(),
         materials: parts
             .iter()

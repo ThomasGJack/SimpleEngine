@@ -123,6 +123,7 @@ mod tech;
 mod terrain;
 mod tools;
 mod trail;
+mod tree;
 mod twod;
 mod tyre_bench;
 mod tyres;

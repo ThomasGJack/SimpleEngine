@@ -459,6 +459,7 @@ pub(crate) fn merge_cell(
     let image = ImageData::from_rgba(PALETTE_WIDTH, rows, palette).ok()?;
     Some(ModelData {
         notes: Vec::new(),
+        lods: Vec::new(),
         origin: format!("HLOD ({} objets)", members.len()),
         meshes: vec![MeshData {
             name: "hlod".to_owned(),
