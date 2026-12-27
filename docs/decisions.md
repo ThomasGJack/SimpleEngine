@@ -3729,6 +3729,12 @@ Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre e
 
 Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos reliées sur 20, refusé avec un message) et des gants noirs (hauteur +27 %). Le volume est juste pour les objets pleins, et trop grand quand un creux ou un dessous n'est montré par aucune photo : chaussures (+30 à +54 %), torchon (+14 %), petit autobus à trous (+111 %), chapeau posé à plat (+415 %). Pour le poids, le genre reconnu corrige ces creux ; seuls de vrais objets pesés diront de combien.
 
+**Une seule photo**, de trois quarts, feuille A4 à côté (mêmes vingt objets) : les trois dimensions sont à 10 % pour 5 objets, la longueur seule pour 10. La feuille donne la place de l'appareil à 1 % près ; l'écart vient de la forme que le réseau devine. Une boîte droite est donc mesurée par ses arêtes. Le critère (dimensions visibles à 10 %) n'est pas tenu : souples, plats ou allongés, beaucoup d'objets ont plusieurs formes possibles pour la même silhouette. L'objet le dit dans ses notes et conseille dix photos.
+
+**Temps sur PC-THOMAS** (RTX 5070 Ti) : 8 s pour une photo, 52 à 58 s pour vingt, dont 34 s de détourage. Demandé : 30 s et 3 min.
+
+**Masse du tissu et de l'ABS** : la bibliothèque n'a pas leur masse volumique. Valeurs courantes, estimées : 450 kg/m³ pour un tissu avec l'air entre ses fils, 1050 kg/m³ pour l'ABS.
+
 Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 
 **Limites.** BiRefNet a été entraîné sur DIS5K, un jeu d'images réservé à la recherche ; ses auteurs publient les poids sous MIT, et SimpleEngine ne les redistribue pas. Un dessous ou un creux que rien ne montre est deviné : le volume peut alors être très faux. Une table sans motif empêche de relier les photos ; le message le dit.

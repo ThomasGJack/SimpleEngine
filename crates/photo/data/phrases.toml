@@ -3,7 +3,8 @@
 version = 1
 
 # --- Matières : `id` est celui de la bibliothèque se_matter ; `wall`, l'épaisseur courante (m) d'un
-# objet creux fait de cette matière.
+# objet creux fait de cette matière ; `density`, une masse volumique courante (kg/m3), estimée, quand
+# la bibliothèque n'en a pas (tissu : 450 avec l'air entre les fils).
 [[material]]
 id = "wood_english_oak"
 name = "bois, chêne"
@@ -84,6 +85,7 @@ texts = ["an object made of plastic", "a colorful plastic toy", "a plastic conta
 [[material]]
 id = "abs"
 wall = 0.0025
+density = 1050.0
 name = "plastique dur"
 texts = ["a hard plastic electronic device", "a plastic game console"]
 [[material]]
@@ -108,6 +110,7 @@ texts = ["an object made of leather", "a leather shoe", "a leather bag"]
 [[material]]
 id = "cotton_curtain"
 wall = 0.002
+density = 450.0
 name = "tissu"
 texts = ["an object made of fabric", "a cloth towel", "a canvas bag", "a textile sneaker"]
 [[material]]

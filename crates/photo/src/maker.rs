@@ -339,6 +339,20 @@ fn run<C: Compute>(
     let material = library
         .material(&material)
         .map_err(|e| PhotoError::Request(e.to_string()))?;
+    let known = Knowledge::builtin()?
+        .matters()
+        .iter()
+        .find(|m| m.id == material.id);
+    let density = material
+        .value(Property::Density)
+        .or(known.and_then(|m| m.density))
+        .ok_or_else(|| {
+            PhotoError::Request(format!(
+                "le poids de « {} » est inconnu : donnez une matière proche dont la masse \
+                 volumique est connue",
+                material.name_fr
+            ))
+        })?;
     let order = Order {
         scale: ask
             .scale
@@ -364,14 +378,7 @@ fn run<C: Compute>(
             guessed(c, &net, &pictures[0], &masks[0], &order, &mut rest)?
         }
     };
-    let known = Knowledge::builtin()?
-        .matters()
-        .iter()
-        .find(|m| m.id == material.id);
     let volume = matter_volume(&object, kind.as_ref(), known.and_then(|m| m.wall));
-    let density = material.value(Property::Density).ok_or_else(|| {
-        PhotoError::Request(format!("densité de « {} » inconnue", material.name_fr))
-    })?;
     if let Some(k) = kind.as_ref().filter(|k| k.doors) {
         notes.push(format!(
             "« {} » : ses portes et tiroirs font corps avec lui, ils ne s'ouvrent pas",
