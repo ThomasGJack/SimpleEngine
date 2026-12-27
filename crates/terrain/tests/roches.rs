@@ -289,3 +289,41 @@ fn walls_stay_within_their_triangles() {
         assert!(made <= most && made > most / 5, "{made} pour {most}");
     }
 }
+
+#[test]
+fn ground_behind_a_wall_is_not_drawn() {
+    let terrain = country("un canyon de grès dans le désert", 512, 2.0, 3);
+    let map = &terrain.heights;
+    let paint = terrain.rock_paint().unwrap();
+    let hidden = skin::hidden_ground(map, &paint, &terrain.holes);
+    let wide = map.cols() - 1;
+    let cells: Vec<_> = (0..hidden.len()).filter(|k| hidden[*k]).collect();
+    assert!(cells.len() > 500, "{} cases cachées", cells.len());
+    // Le sol affiché : les deux triangles de la case.
+    let ground = |x: f32, z: f32| {
+        let g = map.grid_coords(x, z).max(glam::Vec2::ZERO);
+        let (i, j) = (g.x as isize, g.y as isize);
+        let (u, v) = (g.x.fract(), g.y.fract());
+        let (right, low) = (map.get(i + 1, j), map.get(i, j + 1));
+        if u + v <= 1.0 {
+            let h = map.get(i, j);
+            h + (right - h) * u + (low - h) * v
+        } else {
+            let h = map.get(i + 1, j + 1);
+            h + (low - h) * (1.0 - u) + (right - h) * (1.0 - v)
+        }
+    };
+    // La peau est bien là, devant le sol retiré.
+    let mut deepest = 0.0_f32;
+    for (i, j) in cells.iter().map(|k| (k % wide, k / wide)) {
+        let zone = ([i, j], [i + 1, j + 1]);
+        let mesh = skin::mesh(map, &paint, zone, (0.8, &terrain.holes));
+        assert!(!mesh.indices.is_empty(), "case ({i}, {j}) sans peau");
+        for p in &mesh.positions {
+            // Dans un creux, la peau peut passer un peu sous le pli du sol, sans s'ouvrir.
+            deepest = deepest.max(ground(p[0], p[2]) - p[1]);
+        }
+    }
+    println!("au plus {deepest:.2} m sous le sol");
+    assert!(deepest < 0.5, "{deepest} m");
+}

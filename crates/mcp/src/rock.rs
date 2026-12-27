@@ -107,18 +107,19 @@ fn views(terrain: &Terrain, sun: Vec2) -> Value {
         ],
     );
     // Un éboulis se reconnaît à ses blocs : la vue de près se met devant un gros, la paroi derrière.
+    // Un bloc seul ne dit rien du pays : la paroi reste.
     let group = |b: &Boulder| {
         let here = Vec2::new(b.at.x, b.at.z);
-        let around = (terrain.rocks.iter())
+        (terrain.rocks.iter())
             .filter(|o| here.distance_squared(Vec2::new(o.at.x, o.at.z)) < 144.0)
-            .map(|o| o.size)
-            .sum::<f32>();
-        around + b.size
+            .fold((0, b.size), |(count, sum), o| (count + 1, sum + o.size))
     };
     let block = (terrain.rocks.iter())
         .filter(|b| foot.distance(Vec2::new(b.at.x, b.at.z)) < 250.0)
-        .max_by(|a, b| group(a).total_cmp(&group(b)));
-    if let Some(b) = block {
+        .map(|b| (group(b), b))
+        .filter(|((count, _), _)| *count >= 5)
+        .max_by(|((_, a), _), ((_, b), _)| a.total_cmp(b));
+    if let Some((_, b)) = block {
         let here = Vec2::new(b.at.x, b.at.z);
         let stand = (here + downhill(here) * (b.size + 6.0)).clamp(from, from + size);
         close = (

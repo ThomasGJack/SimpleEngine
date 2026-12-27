@@ -54,6 +54,16 @@ fn sample_steps(start: usize, end: usize, stride: usize) -> Vec<usize> {
 /// monde) ; pour mélanger des niveaux différents, voir [`chunk_mesh_skirted`].
 #[must_use]
 pub fn chunk_mesh(terrain: &Terrain, coord: ChunkCoord, chunk_size: f32, lod: u32) -> TerrainMesh {
+    chunk_mesh_without(terrain, (coord, chunk_size, lod), &[])
+}
+
+/// Comme [`chunk_mesh`], sans les cases de `hidden` (`cols - 1` par ligne), cachées par la peau des
+/// parois. Seulement en pleine résolution : de loin, le sol bouche les fentes d'une peau simplifiée.
+pub(crate) fn chunk_mesh_without(
+    terrain: &Terrain,
+    (coord, chunk_size, lod): (ChunkCoord, f32, u32),
+    hidden: &[bool],
+) -> TerrainMesh {
     let h = &terrain.heights;
     let (min, max) = terrain.chunk_rect(coord, chunk_size);
     let g0 = h.grid_coords(min.x, min.y);
@@ -93,7 +103,9 @@ pub fn chunk_mesh(terrain: &Terrain, coord: ChunkCoord, chunk_size: f32, lod: u3
     };
     for b in 0..js.len() - 1 {
         for a in 0..w - 1 {
-            if hole_in(is[a], is[a + 1], js[b], js[b + 1]) {
+            let cell = js[b] * (cols - 1) + is[a];
+            let covered = lod == 0 && hidden.get(cell).is_some_and(|h| *h);
+            if covered || hole_in(is[a], is[a + 1], js[b], js[b + 1]) {
                 continue;
             }
             let v00 = (b * w + a) as u32;

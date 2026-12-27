@@ -141,6 +141,33 @@ pub fn step_within(map: &Heightmap, paint: &Paint<'_>, most: usize) -> f32 {
     step
 }
 
+/// Cases (`cols - 1` par ligne) entièrement derrière la peau : leur sol ne se voit de nulle part,
+/// et le dessiner ferait passer deux fois chaque rayon.
+#[must_use]
+pub fn hidden_ground(map: &Heightmap, paint: &Paint<'_>, holes: &[bool]) -> Vec<bool> {
+    let (wide, high) = (map.cols() - 1, map.rows() - 1);
+    let lines: Vec<usize> = (0..high).collect();
+    let walls = se_core::par_map(&lines, 16, |_, &j| {
+        (0..wide)
+            .map(|i| wall(map, paint, i, j))
+            .collect::<Vec<_>>()
+    })
+    .concat();
+    let held = |i: usize, j: usize| {
+        (j.saturating_sub(1)..=j.min(high - 1))
+            .any(|b| (i.saturating_sub(1)..=i.min(wide - 1)).any(|a| walls[b * wide + a]))
+    };
+    let open = |i: usize, j: usize| holes.get(j * map.cols() + i).is_some_and(|h| *h);
+    (0..high)
+        .flat_map(|j| (0..wide).map(move |i| (i, j)))
+        .map(|(i, j)| {
+            [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)]
+                .iter()
+                .all(|(a, b)| held(*a, *b) && !open(*a, *b))
+        })
+        .collect()
+}
+
 /// Maillage de la peau d'un rectangle de la grille, un sommet tous les `step` mètres environ.
 /// `holes` : points de la grille ouverts par une grotte.
 #[must_use]

@@ -8,7 +8,7 @@ use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
 use serde::Serialize;
 
 use crate::glb::{GlbMaterial, GlbPart, write_glb};
-use crate::mesh::{chunk_mesh, water_mesh};
+use crate::mesh::{chunk_mesh_without, water_mesh};
 use crate::noise::Fbm;
 use crate::rock::{blocks, columns, skin};
 use crate::terrain::ChunkCoord;
@@ -182,6 +182,9 @@ pub fn bake(
     let coords: Vec<ChunkCoord> = (0..nz)
         .flat_map(|z| (0..nx).map(move |x| ChunkCoord { x, z }))
         .collect();
+    let hidden = (terrain.rock_paint())
+        .map(|paint| skin::hidden_ground(&terrain.heights, &paint, &terrain.holes))
+        .unwrap_or_default();
     // Un morceau ne dépend d'aucun autre : tous les fils s'y mettent, et l'ordre reste le même.
     let pieces = se_core::par_map(&coords, 1, |_, &coord| -> Result<_, TerrainError> {
         let ChunkCoord { x: cx, z: cz } = coord;
@@ -189,7 +192,7 @@ pub fn bake(
         let mut files = Vec::new();
         let mut triangles = 0;
         for lod in 0..options.lods {
-            let mut mesh = chunk_mesh(terrain, coord, options.chunk_size, lod);
+            let mut mesh = chunk_mesh_without(terrain, (coord, options.chunk_size, lod), &hidden);
             for p in &mut mesh.positions {
                 p[0] += min.x;
                 p[2] += min.y;
