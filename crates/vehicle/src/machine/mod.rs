@@ -15,6 +15,8 @@ pub mod sea_trials;
 pub mod ship;
 mod sim;
 mod water;
+pub mod wave;
+pub mod yacht;
 
 use std::sync::Arc;
 
@@ -34,7 +36,7 @@ pub use crate::flight::Wing;
 pub use aero::FLAPS_DOWN;
 pub use ship::Ship;
 pub use sim::{Flow, Loads, step};
-pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, planing, wave_factor};
+pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, planing};
 
 /// Masse volumique de l'eau (kg/m³).
 pub const WATER_DENSITY: f32 = 1000.0;
@@ -112,7 +114,7 @@ pub enum Core {
     /// Voiture à quatre roues (phase 118).
     Car(Box<RealCarParams>),
     /// Corps rigide et ses pièces.
-    Machine(Machine),
+    Machine(Box<Machine>),
 }
 
 /// Corps rigide et ses pièces ; positions par rapport au centre de gravité.

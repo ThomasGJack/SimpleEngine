@@ -43,6 +43,7 @@ fn crafts_are_compared_with_real_trials() {
         (json!({ "trial": "tanker" }), 2, 1),
         (json!({ "preset": "cargo" }), 4, 2),
         (json!({ "preset": "avion-ecole" }), 11, 3),
+        (json!({ "preset": "voilier" }), 8, 3),
     ] {
         let (table, image) = call(&mut engine, args.clone()).unwrap();
         println!("{args} {table:#}");

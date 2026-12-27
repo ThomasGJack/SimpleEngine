@@ -934,8 +934,20 @@ fn sailboat() -> Vec<Part> {
     vec![
         Part::new("coque", Hull, [0.0, 0.0, 0.0], [2.7, 1.3, 8.0])
             .weighing(1150.0)
-            .with("fullness", 0.42)
-            .with("drag", 0.05)
+            // Croiseur : étrave fine, fond qui remonte, tableau hors de l'eau.
+            .shaped(&[
+                [-1.0, 0.04, 0.2, 1.12, 3.0],
+                [-0.85, 0.26, -0.35, 1.06, 2.8],
+                [-0.6, 0.58, -0.68, 1.0, 2.5],
+                [-0.3, 0.86, -0.93, 0.95, 2.3],
+                [0.0, 1.0, -1.0, 0.92, 2.2],
+                [0.3, 0.98, -0.9, 0.9, 2.2],
+                [0.6, 0.86, -0.62, 0.92, 2.2],
+                [0.85, 0.72, -0.33, 0.95, 2.2],
+                [1.0, 0.62, -0.1, 0.98, 2.2],
+            ])
+            // Le bassin compte la forme avec les vagues.
+            .with("drag", 0.01)
             .with("compartments", 3.0)
             .with("pump", 60.0),
         Part::new("quille", Wing, [0.0, -1.1, 0.0], [1.1, 0.12, 1.1])

@@ -21,7 +21,7 @@ const OSWALD: f32 = 0.8;
 /// maximale : la courbe s'arrondit.
 const ROUNDING: f32 = 1.15;
 /// Les deux points de Gauss d'une longueur unité : (1 ∓ 1/√3) / 2.
-const GAUSS: [f32; 2] = [0.211_324_87, 0.788_675_13];
+const GAUSS: [f32; 2] = [0.211_324_87, 0.788_675_1];
 /// Début des ailerons sur un panneau qui porte aussi des volets, en part de sa longueur.
 const AILERONS_FROM: f32 = 0.5;
 

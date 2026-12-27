@@ -183,3 +183,83 @@ tolerance = "15 %"
 probe = "craft"
 measure = "light/glide"
 source = "polaire publiée du Cessna 172 (Cx0 0,031, K 0,054)"
+
+[[line]]
+id = "voilier-8-noeuds-52"
+title = "Finngulf 28 : vitesse à 52° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 5.39
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/52"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-8-noeuds-60"
+title = "Finngulf 28 : vitesse à 60° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 5.68
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/60"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-8-noeuds-75"
+title = "Finngulf 28 : vitesse à 75° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 5.89
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/75"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-8-noeuds-90"
+title = "Finngulf 28 : vitesse à 90° d'un vent de 8 nœuds"
+unit = "nœuds"
+expected = 6.15
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/8/90"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-52"
+title = "Finngulf 28 : vitesse à 52° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.27
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/52"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-60"
+title = "Finngulf 28 : vitesse à 60° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.42
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/60"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-75"
+title = "Finngulf 28 : vitesse à 75° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.56
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/75"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"
+
+[[line]]
+id = "voilier-12-noeuds-90"
+title = "Finngulf 28 : vitesse à 90° d'un vent de 12 nœuds"
+unit = "nœuds"
+expected = 6.78
+tolerance = "10 %"
+probe = "craft"
+measure = "yacht/12/90"
+source = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)"

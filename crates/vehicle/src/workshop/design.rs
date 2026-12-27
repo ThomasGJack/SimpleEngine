@@ -391,7 +391,7 @@ impl Design {
         let core = if is_car(self.family, &pieces) {
             Core::Car(Box::new(car(self, &pieces, &masses, low, high)?))
         } else {
-            Core::Machine(machine(self, &pieces, &masses, &mut warnings)?)
+            Core::Machine(Box::new(machine(self, &pieces, &masses, &mut warnings)?))
         };
         let land = super::land::assemble(self, &core, &pieces, &mut land_warnings)?;
         warnings.extend(land_warnings);

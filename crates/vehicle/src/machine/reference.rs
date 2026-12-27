@@ -6,6 +6,7 @@ use serde::Serialize;
 use super::light;
 use super::replay::{self, Replay};
 use super::sea_trials::Basin;
+use super::yacht;
 use super::{Built, Core, Element};
 use crate::flight::foil::{Foil, FoilSetting};
 use crate::flight::section::Section;
@@ -102,6 +103,7 @@ const NASA: &str = "cas d'essai de la NASA, NASA/TM-2015-218675";
 const LADSON: &str = "soufflerie NASA Langley, Ladson, NASA TM 4074 (1988)";
 const ABBOTT: &str = "soufflerie NACA, Abbott et autres, NACA Report 824 (1945)";
 const MANUAL: &str = "manuel de vol du Cessna 172S, 2 550 livres, niveau de la mer";
+const ORC: &str = "certificat de jauge ORC du Finngulf 28 NOR 10861 (data.orc.org)";
 const HIROSHIMA: &str = "bassin de Hiroshima, maquette du KVLCC2, moyenne des deux bords";
 const IMO: &str = "limite de l'Organisation maritime internationale, résolution MSC.137(76)";
 
@@ -120,13 +122,21 @@ pub enum Subject {
     Sections,
     /// Performances d'un quadriplace d'école.
     Light,
+    /// Voilier de croisière face à son certificat de jauge.
+    Yacht,
     /// Manœuvres du pétrolier KVLCC2.
     Tanker,
 }
 
 impl Subject {
     /// Tous.
-    pub const ALL: [Self; 4] = [Self::Flights, Self::Sections, Self::Light, Self::Tanker];
+    pub const ALL: [Self; 5] = [
+        Self::Flights,
+        Self::Sections,
+        Self::Light,
+        Self::Yacht,
+        Self::Tanker,
+    ];
 
     /// Nom dans les outils.
     #[must_use]
@@ -135,6 +145,7 @@ impl Subject {
             Self::Flights => "flights",
             Self::Sections => "sections",
             Self::Light => "light",
+            Self::Yacht => "yacht",
             Self::Tanker => "tanker",
         }
     }
@@ -165,6 +176,10 @@ impl Subject {
         if m.airframes().next().is_some() {
             out.push(Self::Flights);
         }
+        if m.has_sails() {
+            out.push(Self::Yacht);
+            return out;
+        }
         if m.elements
             .iter()
             .any(|(_, _, e)| matches!(e, Element::Wing(w) if w.section != Section::Thin))
@@ -192,6 +207,7 @@ impl Subject {
                 }
             }
             Self::Light => out.light()?,
+            Self::Yacht => out.yacht()?,
             Self::Tanker => {
                 // La maquette du bassin, pas le navire : l'eau y frotte plus, l'hélice pousse
                 // davantage et son jet donne plus de force au gouvernail.
@@ -300,6 +316,44 @@ impl Comparison {
             engine: flight.path.iter().map(seen).collect(),
             reference: flight.reference.path.iter().map(seen).collect(),
         });
+    }
+
+    /// Au-delà de 12 nœuds, un équipage réduit la toile et la mer se forme : la courbe le montre,
+    /// aucune ligne ne le juge.
+    fn yacht(&mut self) -> Result<(), String> {
+        const JUDGED: usize = 2;
+        let real = &yacht::FINNGULF_28;
+        let sailed = yacht::sail(&yacht::finngulf()?.assemble()?);
+        for (w, wind) in real.winds.iter().enumerate() {
+            let speed = |i: usize| sailed[i][w].0 / yacht::KNOT;
+            if w < JUDGED {
+                for (i, angle) in real.angles.iter().enumerate() {
+                    let expected = real.speeds[i][w];
+                    self.line(
+                        (
+                            &format!("yacht/{wind}/{angle}"),
+                            &format!("Finngulf 28, vent de {wind} nœuds à {angle}°"),
+                        ),
+                        "nœuds",
+                        [speed(i), expected, 0.1 * expected],
+                        ORC,
+                    );
+                }
+            }
+            let curve = |speed: &dyn Fn(usize) -> f32| -> Vec<[f32; 2]> {
+                (real.angles.iter().enumerate())
+                    .map(|(i, angle)| [*angle, speed(i)])
+                    .collect()
+            };
+            self.overlays.push(Overlay {
+                id: format!("yacht/{wind}"),
+                name: format!("Finngulf 28 sous {wind} nœuds de vent"),
+                axes: ["angle au vent (°)", "vitesse (nœuds)"],
+                engine: curve(&speed),
+                reference: curve(&|i| real.speeds[i][w]),
+            });
+        }
+        Ok(())
     }
 
     fn light(&mut self) -> Result<(), String> {

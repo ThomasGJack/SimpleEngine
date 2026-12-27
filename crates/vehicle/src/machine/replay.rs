@@ -189,7 +189,7 @@ impl Autopilot {
         let nose = pitch - Self::ATTACK - climb.clamp(-5.0, 5.0);
         let attack = attack - Self::ATTACK;
         let stick = Self::STICK + 0.063_009_074 * quick
-            - 0.113_230_403 * attack
+            - 0.113_230_4 * attack
             - 10.113_432 * q
             - 3.154_983_3 * nose;
         let gas = Self::THROTTLE - 0.997_260_6 * quick + 0.025_467_712 * attack
@@ -198,7 +198,7 @@ impl Autopilot {
 
         let off = turn_between(yaw + slip, heading);
         let lean = roll - (-10.0 * off).clamp(-30.0, 30.0);
-        let side = -(3.078_044 * lean + 0.032_365_863 * slip + 4.557_858_9 * p + 0.589_443_16 * r);
+        let side = -(3.078_044 * lean + 0.032_365_863 * slip + 4.557_859 * p + 0.589_443_16 * r);
         let pedal = 0.705_817_45 * lean + 0.256_362_86 * slip + 1.073_666_2 * p - 0.822_114_64 * r;
         let side = side.clamp(-1.0, 1.0);
         let pedal = pedal.clamp(-1.0, 1.0);

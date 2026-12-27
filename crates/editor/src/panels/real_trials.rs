@@ -30,7 +30,7 @@ impl RealTrials {
         }
         let button = egui::Button::new("Face aux essais réels");
         let pressed = ui.add_enabled(self.waiting.is_none(), button).on_hover_text(
-            "Rejoue les vols de la NASA, la soufflerie ou les essais à la mer et superpose les trajectoires.",
+            "Rejoue les vols de la NASA, la soufflerie, la fiche technique ou les essais à la mer et superpose les trajectoires.",
         );
         if !pressed.clicked() {
             return;

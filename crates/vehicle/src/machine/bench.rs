@@ -162,6 +162,12 @@ impl Rig {
         }
     }
 
+    /// Le même banc, sous un vent régulier.
+    pub fn windy(mut self, wind: Vec3) -> Self {
+        self.ground.wind = wind;
+        self
+    }
+
     /// Vitesse maximale du véhicule (m/s).
     pub fn top(&self) -> f32 {
         match &self.params {

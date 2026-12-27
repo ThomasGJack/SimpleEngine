@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use se_vehicle::machine::reference::{Comparison, Subject};
 use se_vehicle::machine::sea_trials::Basin;
 use se_vehicle::workshop::example;
 
@@ -50,7 +51,6 @@ fn a_cargo_ship_meets_the_maritime_rules() {
 
 #[test]
 fn a_trainer_flies_like_its_manual() {
-    use se_vehicle::machine::reference::{Comparison, Subject};
     let built = example("avion-ecole").unwrap().assemble().unwrap();
     println!(
         "{} kg, traînée {:?}, centre {:?}",
@@ -61,8 +61,12 @@ fn a_trainer_flies_like_its_manual() {
         },
         built.center()
     );
+    judge(Subject::Light);
+}
+
+fn judge(subject: Subject) {
     let mut out = Comparison::default();
-    Subject::Light.compare(&mut out).unwrap();
+    subject.compare(&mut out).unwrap();
     for l in &out.lines {
         println!(
             "{} : {:.2} pour {:.2} {} (écart permis {:.2})",
@@ -70,4 +74,10 @@ fn a_trainer_flies_like_its_manual() {
         );
     }
     assert!(out.ok());
+}
+
+/// Vitesses du certificat de jauge d'un Finngulf 28.
+#[test]
+fn a_yacht_keeps_the_speeds_of_its_rating() {
+    judge(Subject::Yacht);
 }

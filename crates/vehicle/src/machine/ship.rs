@@ -318,11 +318,19 @@ impl Ship {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workshop::example;
 
     #[test]
     fn a_measured_hull_pushes_against_its_drift() {
-        let tank = Tank::numbered(2.0).unwrap();
-        assert_eq!(tank.name, "KVLCC2");
         assert!(Tank::numbered(0.0).is_none());
+        let tanker = example("petrolier").unwrap().assemble().unwrap();
+        let ship = tanker.ship().unwrap();
+        assert_eq!(ship.tank(), Some("KVLCC2"));
+        let push = |aside: f32| {
+            let way = ship.way(Vec3::new(aside, 0.0, -7.0), Vec3::ZERO, 1.0);
+            ship.hull(&way).0.x
+        };
+        assert!(push(0.7) < 0.0 && push(0.0).abs() < 1.0);
+        assert!((push(0.7) + push(-0.7)).abs() < 1e-3 * push(0.7).abs());
     }
 }

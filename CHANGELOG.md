@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Avions et bateaux face aux vraies données (phase 208).** Quatre vols publiés par la NASA, deux profils d'aile en soufflerie, un pétrolier de 320 m en giration, un avion d'école et un voilier de 9 m sont rejoués par le moteur et comparés aux mesures. Dans l'atelier, **Face aux essais réels** donne les écarts et superpose les trajectoires ; pour une IA, « compare cet avion à la référence » (`vehicle_compare`).
+- **Quatre engins de plus dans l'atelier** : `avion-ecole`, facile à faire décoller, tourner et poser au clavier, `chasseur`, `cargo` et `petrolier`. Un grand navire met maintenant plusieurs longueurs à s'arrêter et déborde de son cap, comme un vrai.
 - **Une vraie mer (phase 196).** Seul le vent lève les vagues : 9 m/s donnent une mer de plage, 20 m/s une tempête de 9 m, comme dans les relevés. Près du bord, elles ralentissent, tournent autour des caps, se redressent et se brisent selon la pente du fond, puis montent sur le sable et le mouillent. Les bateaux, les objets et les nageurs suivent la surface que l'on voit, et tous les joueurs voient la même vague au même instant.
 - **« Une plage avec du vent », « mets une tempête et vérifie la mer »** : outils MCP `sea_create` et `sea_check` (tableau comparé aux lois publiées et capture), `liquid.sea` en Luau, composant `Sea`. Quinze lignes de plus dans le tableau de fidélité, dont trois jours d'une vraie bouée du lac Michigan.
 - **Un serveur pour créer en équipe (phase 221, première partie).** Une commande l'installe sur un serveur Linux et affiche le lien d'un panneau web chiffré. On y crée les comptes par lien d'invitation, les projets, et le rôle de chacun projet par projet : chef de projet, développeur, testeur, lecteur, ou un rôle sur mesure limité à certains dossiers. Sauvegarde chaque jour, restauration entière ou d'un seul projet, mise à jour depuis le panneau.
@@ -130,6 +132,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Les bateaux lèvent les vagues de leur coque (phase 208).** La résistance vient de la forme sous l'eau, calée puis vérifiée sur 308 mesures en bassin : une coque longue et fine file, une coque large plafonne. La vitesse de pointe d'un bateau lent peut changer un peu.
 - **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.
 - **Les corps du catalogue suivent mieux leurs os** : les flancs ne partent plus avec les bras, ni les cuisses avec le bassin.
 - **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
