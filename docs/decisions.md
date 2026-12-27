@@ -3611,6 +3611,7 @@ La cadence est tenue 10 fois sur 10 et la recherche dure 5 à 95 s. **Critère m
 | Repli | Dessin de l'eau, à moyenne inchangée | Joli sans ray tracing, et la scène ne change pas de luminosité d'une machine à l'autre |
 | Shaders | Prêts avant la partie, ou compilés à côté : la lumière traverse tout droit en attendant | La première piscine ne doit pas figer l'image |
 | Image de référence et luxmètre | Programmes taillés pour les scènes déjà calculées, sans programme complet. Une scène qui apporte une partie nouvelle fait compiler un programme qui garde aussi les anciennes | Avec les photons, le programme complet prenait 12,4 Go à un pilote logiciel. « Donne-moi les lux sur la feuille », sans cache de shaders : 180 s et 5,5 Go avant la phase 212, 64 s et 1,8 Go maintenant, mêmes valeurs. Garder les anciennes parties borne le nombre de compilations |
+| Cuve posée sur le sol | Moins de 1 mm entre le liquide et une paroi : ils se touchent, sans air entre eux. Une cuve de verre garde un fond de 3 mm, donc de l'air sous elle | Les deux surfaces étaient confondues : l'arrondi mettait un point sur deux hors de l'eau, dans le jeu comme dans la référence. Sol sous 15 cm d'eau, part du sol sec : 0,68, 0,74 et 0,75 en haute ; 0,64, 0,74 et 0,77 en référence ; 0,68, 0,77 et 0,79 par un calcul à part |
 
 Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 
