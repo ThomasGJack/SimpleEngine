@@ -38,6 +38,17 @@ const fn tools(names: &'static [&'static str]) -> Mcp {
 
 /// Toutes les actions de l'éditeur.
 pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Visage (phase 200)
+    EditorAction {
+        label: "Dire",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["lipsync_say"]),
+    },
+    EditorAction {
+        label: "Tout relâcher",
+        place: "Inspecteur, section Visage",
+        mcp: tools(&["face_feel", "face_muscles"]),
+    },
     // Écran d'accueil (phase 108)
     EditorAction {
         label: "Nouveau projet ou ouvrir…",

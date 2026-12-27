@@ -47,6 +47,7 @@ mod electric;
 mod engine_block;
 mod engine_sound;
 mod environment;
+mod face;
 mod fidelity;
 mod figure;
 mod fingers;

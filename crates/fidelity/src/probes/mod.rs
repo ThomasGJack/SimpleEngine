@@ -5,6 +5,7 @@ mod craft;
 mod crash;
 mod detail;
 mod engine;
+mod faces;
 mod gait;
 mod grains;
 mod lab;
@@ -28,6 +29,7 @@ pub use craft::Crafts;
 pub use crash::Crashes;
 pub use detail::SoftDetail;
 pub use engine::Engines;
+pub use faces::Faces;
 pub use gait::Gait;
 pub use grains::Grains;
 pub use lab::Lab;
@@ -73,6 +75,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Tyres),
         Box::new(Gait),
         Box::new(People),
+        Box::new(Faces),
         Box::new(Scenes::default()),
     ]
 }

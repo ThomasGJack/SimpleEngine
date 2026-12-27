@@ -362,7 +362,7 @@ impl ToolContext<'_> {
         Replay::from_json(&text, rel).map_err(|e| e.to_string())
     }
 
-    fn write_file(
+    pub(crate) fn write_file(
         &mut self,
         client: &str,
         tool: &str,

@@ -665,9 +665,9 @@ pub const MAX_MORPH_TARGETS: usize = 64;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct MorphInfo {
-    /// x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    /// x : nombre de sommets ; y : nombre de formes qui touchent ce maillage.
     pub(super) counts: [u32; 4],
-    /// Indice, dans les poids du modèle, de chaque blend shape du maillage.
+    /// Place dans les décalages de chaque forme du modèle, plus un ; 0 : elle ne touche pas ce maillage.
     pub(super) map: [[u32; 4]; MAX_MORPH_TARGETS / 4],
 }
 
@@ -976,26 +976,28 @@ impl Renderer3d {
         }
 
         let mut info = MorphInfo {
-            counts: [
-                mesh.vertices.len() as u32,
-                mesh.morph_targets.len() as u32,
-                0,
-                0,
-            ],
+            counts: [mesh.vertices.len() as u32, 0, 0, 0],
             map: [[0; 4]; MAX_MORPH_TARGETS / 4],
         };
-        let mut deltas: Vec<[f32; 4]> =
-            Vec::with_capacity(mesh.morph_targets.len() * mesh.vertices.len() * 2);
-        for (t, target) in mesh.morph_targets.iter().enumerate() {
-            let global = morph_names
-                .iter()
-                .position(|n| *n == target.name)
-                .unwrap_or_default();
-            info.map[t / 4][t % 4] = global as u32;
+        let still = |v: &[f32; 3]| v.iter().all(|c| *c == 0.0);
+        let mut deltas: Vec<[f32; 4]> = Vec::new();
+        for target in &mesh.morph_targets {
+            let Some(global) = morph_names.iter().position(|n| *n == target.name) else {
+                continue;
+            };
+            // Une forme qui ne touche pas ce maillage (un sourire sur les cils) ne coûte rien.
+            if target.positions.iter().chain(&target.normals).all(still) {
+                continue;
+            }
+            info.counts[1] += 1;
+            info.map[global / 4][global % 4] = info.counts[1];
             for (p, n) in target.positions.iter().zip(&target.normals) {
                 deltas.push([p[0], p[1], p[2], 0.0]);
                 deltas.push([n[0], n[1], n[2], 0.0]);
             }
+        }
+        if deltas.is_empty() {
+            deltas.push([0.0; 4]);
         }
         let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("se_render.morph_info"),

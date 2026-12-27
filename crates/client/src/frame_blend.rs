@@ -95,6 +95,8 @@ pub(crate) struct Blend3d {
     /// Lampes : place dans la liste, départ, arrivée.
     lights: Vec<(usize, Beam, Beam)>,
     cameras: Vec<(Camera3d, Camera3d)>,
+    /// Instants des deux états (s).
+    instants: (f64, f64),
 }
 
 /// Pièce qui tourne : rang de l'objet, moyeux et angles des deux états, siège, axe.
@@ -197,6 +199,7 @@ impl Blend3d {
             billboards,
             lights,
             cameras,
+            instants: (a.instant, b.instant),
         })
     }
 
@@ -329,6 +332,7 @@ impl Blend3d {
             billboards,
             lights,
             cameras,
+            instants: (a.instant, b.instant),
         }
     }
 
@@ -385,6 +389,12 @@ impl Blend3d {
         }
         for (w, (a, b)) in scene.morph_weights.iter_mut().zip(&self.morphs) {
             *w = mix(*a, *b, t);
+        }
+        // Un clignement ou un « p » dure moins de deux ticks : le mélange des poids le manquerait. Le
+        // visage se calcule à l'instant même de l'image.
+        let now = self.instants.0 + (self.instants.1 - self.instants.0) * f64::from(t);
+        for face in scene.characters.iter().filter_map(|c| c.face.as_ref()) {
+            face.write(now, &mut scene.morph_weights);
         }
         for (i, a, b) in &self.lights {
             if let Some(light) = scene.point_lights.get_mut(*i) {
