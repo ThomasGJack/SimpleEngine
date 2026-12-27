@@ -60,8 +60,11 @@ impl Canvas {
     }
 }
 
+/// Sommets et triangles d'une peau.
+type Skin = (Vec<Corner>, Vec<[usize; 3]>);
+
 /// Peau du modèle : coins et triangles.
-fn skin(path: &str) -> Result<(Vec<Corner>, Vec<[usize; 3]>), Box<dyn std::error::Error>> {
+fn skin(path: &str) -> Result<Skin, Box<dyn std::error::Error>> {
     let bytes = std::fs::read(path)?;
     let gltf = gltf::Gltf::from_slice(&bytes)?;
     let blob = gltf.blob.as_deref().unwrap_or_default();

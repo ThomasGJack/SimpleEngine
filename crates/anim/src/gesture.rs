@@ -342,10 +342,10 @@ fn climb(
         limb.done = (limb.done + limb.rate * dt).min(1.0);
     }
     // Les prises du début, toutes d'un coup : c'est le fondu qui y amène les membres.
-    for i in 0..4 {
-        if s.limbs[i].is_none() {
+    for (i, limb) in s.limbs.iter_mut().enumerate() {
+        if limb.is_none() {
             let (to, normal) = grab(rest(i));
-            s.limbs[i] = Some(Limb {
+            *limb = Some(Limb {
                 from: to,
                 to,
                 normal,

@@ -1,6 +1,8 @@
 //! Scènes de la phase 202 : un personnage piloté par ses touches, devant une échelle, un mur à
 //! prises, une corde, un muret, dans l'eau, ou chargé. Partagées par les tests et la planche.
 
+#![allow(clippy::expect_used)]
+
 use std::sync::Arc;
 
 use glam::Vec3;
