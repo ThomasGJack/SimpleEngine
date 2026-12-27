@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Lumière « ultra » 1,5 à 1,7 fois plus rapide.** Sur une RTX 5070 Ti en 1080p, elle passe de 10,2 à 6,5 ms dans une rue mouillée de nuit et de 2,9 à 1,7 ms en plein soleil. Le moteur prépare à côté du jeu un programme de lumière qui ne contient que ce que montre la scène : sans verre s'il n'y en a pas, sans neige l'été. Rien à régler ; `path_fitted` le coupe, et `get_ray_tracing` dit s'il sert déjà.
 - **Un moteur complet en une phrase (phase 219).** « Un V8 6,2 L avec double sortie sport » donne d'un coup la pièce 3D, la puissance, le couple, le poids et le son, dans une voiture, un camion ou une moto. Dix-neuf moteurs tout prêts, du monocylindre de moto au V8 de camion. Pour une IA : `vehicle_engine` ; en Luau : `vehicle.set_engine` et `vehicle.engine` ; dans l'éditeur : section **Moteur** de l'Atelier.
 - **Le moteur se change pièce par pièce** : silencieux, catalyseur, longueur et diamètre des tuyaux, simple ou double sortie, angle du V, ordre d'allumage, compresseur, usure. On l'entend, on le voit sous le capot, et la puissance est recalculée.
 - **Un échappement en vraies pièces.** L'onde traverse le collecteur, le catalyseur et les silencieux à leurs vraies tailles : les résonances d'un tuyau et l'atténuation d'une chambre suivent les lois publiées, et le tableau de fidélité affiche l'écart.
@@ -92,6 +93,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Moins de grain dans les pièces éclairées par une fenêtre.** Avec `path_aimed`, la lumière exacte retient d'où vient le jour (la fenêtre, la tache de soleil au sol) et vise par là : les murs portent moins de nuages. Coupé d'office, car les rayons coûtent jusqu'à 40 % de plus dans les autres scènes.
 - **Couleur des murs plus juste en qualité ultra.** La mémoire de la lumière tient compte de l'endroit d'où une surface est regardée : dans la pièce de référence, un mur vert rendu 3 % trop clair ne l'est plus. À l'arrêt, l'image continue aussi de s'affiner plus longtemps.
 - **Lumière ultra sans traînées au bord de l'image.** Quand la caméra bougeait, la lumière du bord s'étirait vers l'intérieur : la flaque d'une lampe ou l'ombre d'une boule s'allongeait sur le sol. Ce qui entre dans l'image est maintenant éclairé pour lui-même.
+- **Pièces éclairées par des lampes plus justes en ultra.** Leurs murs étaient environ 1 % trop sombres. À l'arrêt, les huit scènes d'essai sont plus proches de l'image de référence qu'avant l'accélération de la lumière ; en mouvement, sept le sont, et la rue de nuit est à égalité.
 - **Un œil qui s'habitue.** À la vraie échelle, l'exposition automatique passe d'une rue au soleil à une chambre éclairée par une lampe ; elle met plus longtemps à s'habituer au noir.
 - **Lampes choisies en watts** : `watts` de `light_add` (ampoule LED). Une lampe neuve d'un projet à la vraie échelle donne ses vrais lumens.
 - **Météo `cloudless`** : un ciel sans aucun nuage. `clear` en garde 15 %.
