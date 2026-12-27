@@ -13,6 +13,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [clothes](#clothes) : Vêtements taillés sur un personnage (4)
+- [hands](#hands) : Prendre, donner, lancer, pousser (11)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
@@ -883,6 +884,140 @@ Vêtements que l'on sait tailler et étoffes, avec leurs grandeurs réelles.
 ```lua
 for _, etoffe in clothes.catalog().fabrics do
     log.info(etoffe.fabric, etoffe.density_kg_m2, "kg/m2")
+end
+```
+
+## hands
+
+Prendre, donner, lancer, pousser.
+
+### hands.take
+
+`hands.take(id: EntityId, item: EntityId, hand: "right" | "left" | nil, grip: string?)`
+
+Le personnage prend un objet à portée de bras ; la prise est choisie d'après sa forme, son poids et son nom. Les ordres d'un même personnage s'enchaînent.
+
+```lua
+local tasse = world.find("Tasse")
+if tasse then
+    hands.take(self, tasse)
+end
+```
+
+### hands.give
+
+`hands.give(id: EntityId, to: EntityId, hand: "right" | "left" | nil)`
+
+Donne l'objet tenu à un autre personnage, à moins de 1,35 m.
+
+```lua
+local ami = world.find("Ami")
+if ami then
+    hands.give(self, ami)
+end
+```
+
+### hands.pass
+
+`hands.pass(id: EntityId)`
+
+Passe l'objet tenu dans l'autre main.
+
+```lua
+hands.pass(self)
+```
+
+### hands.put
+
+`hands.put(id: EntityId, at: Vec3, yaw: number?, hand: "right" | "left" | nil)`
+
+Pose l'objet tenu : son origine arrive au point `at` du monde, tournée de `yaw` degrés.
+
+```lua
+hands.put(self, { 0, 0.8, -0.5 })
+```
+
+### hands.throw
+
+`hands.throw(id: EntityId, at: Vec3?, hand: "right" | "left" | nil)`
+
+Lance l'objet tenu vers un point du monde, ou droit devant. La vitesse dépend du poids de l'objet.
+
+```lua
+hands.throw(self, { 0, 0, -8 })
+```
+
+### hands.drop
+
+`hands.drop(id: EntityId, hand: "right" | "left" | nil)`
+
+Lâche l'objet tenu.
+
+```lua
+hands.drop(self)
+```
+
+### hands.push
+
+`hands.push(id: EntityId, item: EntityId, force: number?, seconds: number?)`
+
+Pousse des deux mains l'objet placé devant le personnage : force en newtons (250), durée en secondes (1).
+
+```lua
+local caisse = world.find("Caisse")
+if caisse then
+    hands.push(self, caisse, 400, 2)
+end
+```
+
+### hands.turn
+
+`hands.turn(id: EntityId, item: EntityId, degrees: number, axis: Vec3?, seconds: number?, hand: "right" | "left" | nil)`
+
+Tourne sur place un objet fixe (clé dans une serrure, levier, vanne) autour de son origine ; axe Z de l'objet par défaut.
+
+```lua
+local vanne = world.find("Vanne")
+if vanne then
+    hands.turn(self, vanne, 90)
+end
+```
+
+### hands.held
+
+`hands.held(id: EntityId, hand: "right" | "left" | nil): EntityId?`
+
+Objet tenu par une main, ou par l'une des deux ; nil si elles sont vides.
+
+```lua
+local objet = hands.held(self)
+if objet then
+    log.info("en main :", objet)
+end
+```
+
+### hands.busy
+
+`hands.busy(id: EntityId): boolean`
+
+Vrai tant qu'un geste est en cours ou attend.
+
+```lua
+if not hands.busy(self) then
+    hands.drop(self)
+end
+```
+
+### hands.last_event
+
+`hands.last_event(id: EntityId): {what: string, item: EntityId, tick: number, detail: string}?`
+
+Dernier événement des mains du personnage : taken, given, put, thrown, dropped, slipped, pushed, turned, ou failed avec la raison.
+
+```lua
+local e = hands.last_event(self)
+if e and e.what == "slipped" then
+    log.info("tombé :", e.detail)
 end
 ```
 

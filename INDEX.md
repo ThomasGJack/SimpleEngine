@@ -27,6 +27,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
 | `rope` (paquet `se_rope`) | Cordes, câbles, chaînes, élastiques, tuyaux, poulies et ponts suspendus : tension, frottement, usure, rupture | 205 | Phase 205 |
+| `hands` (paquet `se_hands`) | Mains : choix d'une prise pour tout objet, doigts qui se ferment dessus sans le traverser, force, glissement, gestes (prendre, donner, lancer, poser, pousser, tourner) | 201 | Phase 201 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
 | `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
@@ -221,7 +222,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | dérivations (`se_ecs_derive`) | `crates/ecs_derive/src/` | `Component`, `Resource`, `Message`, `Event`, `ScheduleLabel`, `SystemSet` | Nos dérivations, réexportées par `se_ecs` à côté du trait du même nom ; ne pas importer ce crate directement |
 | `hierarchy` | `crates/ecs/src/hierarchy.rs` | `Parent` (`id`, `local`), `LocalTransform` (`compose`, `relative`, `lerp`, `identity_like`), `attach`, `detach`, `check_attach`, `parent_of`, `children_of`, `descendants_of`, `root_of`, `world_transform`, `refresh_attachments`, `refresh_children`, `relink` (objets remis d'un coup : liens refaits, places gardées), `propagate_attachments`, `parents_first`, `parent_id`, `set_parent_id`, `AttachedTo`, `Attachments`, `KeepWhenParentRemoved`, `PARENT` | Phase 110 : objets attachés. `Transform` / `Transform3d` restent la position **monde** ; `Parent.local` fait foi pour une entité attachée. Après une écriture directe d'un transform hors tick, appeler `refresh_attachments` |
 | `removals` | `crates/ecs/src/removals.rs` | `forget_removals`, `RemovalsForgotten` (`count`, `missed_since`) | Vide à chaque tick la liste des composants retirés, que l'ECS garde sinon pour toujours. `Engine::tick` l'appelle ; un monde sans tick (client en ligne) l'appelle une fois par image. Un système qui lit `RemovedComponents` doit tourner à chaque tick, ou relire tout quand `missed_since` est vrai |
-| `body` (phase 127) | `crates/ecs/src/body.rs` | `BoneSocket` (objet attaché à un os), `HandTarget`, `Reach`, `LookAt`, `map_body_targets` ; `peek_entity` dans `id.rs` | Composants répliqués des mains, du regard et des objets tenus |
+| `body` (phase 127) | `crates/ecs/src/body.rs` | `BoneSocket` (objet attaché à un os), `HandTarget`, `Reach`, `Grip` (dix-sept familles de prises), `HandGrip`, `Grasp` (phase 201), `LookAt`, `map_body_targets` ; `peek_entity` dans `id.rs` | Composants répliqués des mains, du regard et des objets tenus |
 | `id` | `crates/ecs/src/id.rs` | `EntityId`, `IdAllocator`, `EntityIndex`, `find_entity`, `ensure_id` | Identifiants stables (réexportés par `se_command`) |
 | `components` | `crates/ecs/src/components.rs` | `Transform` (`translation`, `rotation`, `scale`, `IDENTITY`, `from_xy`, `lerp`), `Sprite` (`image`, `size`, `color`, `filter`, `region` [x, y, l, h] = frame de spritesheet, `new`), `SpriteFilter`, `Name` | Composants de base sérialisables |
 | `scatter` | `crates/ecs/src/scatter.rs` | `ScatterField` (`model`, `count`, `area`, `seed`, `scale`, `draw_distance`, `cell_size`, `lod1_distance`, `impostor_distance`, `maille`, `new`, `validate`, `MAX_COUNT`) | Phase 21 : champ d'occurrences massif (forêt d'un million d'arbres en un composant, centré sur le `Transform3d`) ; phase 73 : `maille: true` = vraie géométrie par Maille Sylve quand le GPU le permet |
@@ -266,7 +267,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `board` | `crates/fidelity/src/board.rs` | `Board` (`builtin`, `add_probe`, `add_folder`, `run`), `Options`, `Mode`, `Report`, `SubjectReport`, `Row`, `Status`, `Verdict` | Mesurer, comparer, juger : une ligne par essai, une phrase par sujet |
 | `file` | `crates/fidelity/src/file.rs` | `Subject`, `Line`, `Scene`, `Take`, `Tolerance` | Fichiers `.seref` ; ceux du moteur sont dans `crates/fidelity/references/` |
 | `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
-| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Crashes` (essais de choc, phase 187), `Lab` (phase 204), `Trials` (dix essais, phase 179), `SoftDetail` (objets mous à détail variable, phase 184), `Vehicles`, `Engines` (ralenti et coups de gaz, phase 183), `Liquids`, `Sounds`, `Rain` (phase 194), `Scenes`, `Gait` (marche, phase 190), `Cloths` (tissu, phase 189) | Bancs sans carte graphique, et scènes jouées sans code |
+| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Crashes` (essais de choc, phase 187), `Lab` (phase 204), `Trials` (dix essais, phase 179), `SoftDetail` (objets mous à détail variable, phase 184), `Vehicles`, `Engines` (ralenti et coups de gaz, phase 183), `Liquids`, `Sounds`, `Rain` (phase 194), `Scenes`, `Gait` (marche, phase 190), `Cloths` (tissu, phase 189), `HandGrasps` (mains, phase 201) | Bancs sans carte graphique, et scènes jouées sans code |
 | `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
 | `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
@@ -288,6 +289,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 |---|---|---|---|
 | racine | `crates/liquid/src/lib.rs` | `install_liquids`, `liquid_step`, `LiquidReport` | Phase 153 : un pas de simulation, à installer avant la physique 3D |
 | `geometry` | `crates/liquid/src/geometry.rs` | `Solid`, `Cut` | Volume immergé exact et centre de carène d'un collider coupé par un plan |
+| `slosh` | `crates/liquid/src/slosh.rs` | `OpenVessel` (`tilt`, `motion`) | Phase 201 : liquide qui penche et se balance dans un verre porté, et passe le bord s'il le dépasse |
 | `body` | `crates/liquid/src/body.rs` | `apply_liquid` | Archimède, traînée (Clift et Gauvin), masse ajoutée, amortissement des vagues |
 | `tank` | `crates/liquid/src/tank.rs` | `step_tank` | Couches triées par densité, niveaux, débordement, écoulement par un tube |
 | `wetting` | `crates/liquid/src/wetting.rs` | (interne) | Objets mouillés qui sèchent |
@@ -637,6 +639,7 @@ Fonctions Luau qui ont besoin d'autres systèmes que `se_script`. `install(engin
 | `loading` | `crates/script_api/src/loading.rs` | (interne) | `loading.show/hide/step/finish/progress/active` (phase 180) |
 | `light` | `crates/script_api/src/light.rs` | (interne) | `light.measure`, `light.read` (phase 186) |
 | `nav` | `crates/script_api/src/nav.rs` | `NavTrip`, `report_arrivals` | `nav.build/go_to/stop/state/path/nearest/random_point` ; `on_arrive` |
+| `hands` | `crates/script_api/src/hands.rs` | (interne) | `hands.take/give/pass/put/throw/drop/push/turn/held/busy/last_event` (phase 201) |
 | `senses` | `crates/script_api/src/senses.rs` | (interne) | `senses.give/mood/perceived/all/place/can_see/noise/forget` (phase 138) |
 | `vehicle` | `crates/script_api/src/vehicle.rs` | (interne) | `vehicle.create/examples/state/set_part/remove_part/repair` (phase 166) ; `set_trailers`, `set_arm`, `rails` (phase 167) ; `drive`, `instruments` (phase 169) ; `naval`, `leak`, `sonar` (phase 168) ; `damage`, `crash`, `shell` (casse des voitures) |
 | `creator` | `crates/script_api/src/creator.rs` | `PlayerData` (`set_dir`, `saves`, `without_saves`, `enter_level`, `answer`, champs `link`, `game_version`), `write_save`, `load_save`, `resume`, `step`, `LOADED_MESSAGE` | `save.write/load/list/delete/data`, `stats.level/level_done` (phase 164) |
@@ -713,6 +716,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `heat` | `crates/mcp/src/heat.rs` | (interne) `defs`, `call_heat`, `TOOLS` | Phase 154 : chaleur et feu ; test `crates/client/tests/heat154.rs` |
 | `electric` | `crates/mcp/src/electric.rs` | (interne) `defs`, `call_electric`, `TOOLS` | Phase 155 : électricité ; test `crates/client/tests/electric155.rs` |
 | `ropes` | `crates/mcp/src/ropes.rs` | (interne) `defs`, `call_ropes` | Phase 205 : cordes et ponts suspendus |
+| `hands` | `crates/mcp/src/hands.rs` | (interne) `defs`, `call_hands` | Phase 201 : objets de tous les jours, gestes et état des mains |
 | `destruction` | `crates/mcp/src/destruction.rs` | (interne) `defs`, `call_destruction`, `TOOLS` | Phase 119 : `destruction_object`, `destruction_hit`, `soft_body`, `destruction_state`, `destruction_settings` ; tests `crates/client/tests/casse119.rs` et `crates/server/tests/mur_200_morceaux.rs` |
 | `lab` | `crates/mcp/src/lab.rs` | (interne) `defs`, `call_lab`, `TOOLS` | Phase 204 : `material_test`, `test_bench` ; tests `crates/client/tests/casse204.rs` |
 | `materials` | `crates/mcp/src/materials.rs` | (interne) `defs`, `call_materials`, `TOOLS` | Phase 23 : `material_from_text`, `effect_from_text`, `check_shader`, `write_shader` (`Command::WriteFile`, confirmation avant écrasement), `set_render_style` ; phase 74 : `layered_material_from_text`, `set_material_layers` ; phase 76 : `set_object_style` (un objet ou toute la scène, `Command::Batch`) |
@@ -856,7 +860,7 @@ Validation : `crates/server/tests/actions.rs` (vrais clients, 75 ms dans chaque 
 | `device` | `crates/xr/src/device.rs` | trait `XrDevice` (`name`, `poll`, `haptic`), `SimulatedHeadset` (`standing`, `hand_mut`), `XrFrame` (`eyes` : yeux donnés par le runtime), `TrackedEye`, `ControllerState`, `Hand`, `BUTTON_PRIMARY` / `SECONDARY` / `STICK` / `MENU`, `PRESS_THRESHOLD`, `apply_to_input` | Casque et manettes ; les manettes VR se présentent comme une manette classique : les actions d'`input.toml` marchent sans changement |
 | `comfort` | `crates/xr/src/comfort.rs` | `XrSettings` (`xr.toml` : `from_toml`, `to_toml`, `validate`), `XR_SETTINGS_FILE`, `XR_SETTINGS_VERSION`, `Locomotion` (`smooth`, `teleport`), `SnapTurn`, `vignette_amount`, `teleport_target` (arc parabolique), `smooth_move` | Confort : téléportation, rotation par crans, vignette, mode assis, IPD, main dominante |
 | `rig` | `crates/xr/src/rig.rs` | `XrRig` (composant répliqué : tête, mains, poignées), `RigMessage`, `UseMessage`, `RIG_MESSAGE_KIND` (`xr_rig`), `USE_MESSAGE_KIND` (`xr_use`), `MAX_RIG_DISTANCE`, `XR_REPLICATED`, `register_xr_components` | Corps VR et messages client → serveur (`ClientMessage::Extension`) |
-| `grab` | `crates/xr/src/grab.rs` | `Grabbable` (`reach`), `Held` (`holder`, `slot`), `HoldSlot` (`Hand`, `Carry`), `USE_REACH`, `GIVE_REACH`, `CARRY_OFFSET`, `carry_position`, `nearest_within` | Saisie à la main, port devant soi (PC) |
+| `grab` | `crates/xr/src/grab.rs` | `Grabbable` (`reach`), `Held` (`holder`, `slot`), `HoldSlot` (`Hand`, `Carry`), `USE_REACH`, `GIVE_REACH`, `CARRY_OFFSET`, `carry_position`, `nearest_within`, `ByHand` (`Asked`, `Taken`, `Refused`, serveur seul), `may_fit_hand` (phase 201) | Saisie à la main, port devant soi (PC) |
 | `server` | `crates/xr/src/server.rs` | `XrServer` (`tick`, `tick_local` : scène locale sans réseau, `drain_events`, `carried`, `carry`, `give_or_drop`, `drop_carried`, `teleport_range`, `teleport_recharge`), `LOCAL_PLAYER`, `XrEvent` (`Grabbed`, `Released`, `Teleported`, `Rejected`) | Autorité : poses validées (distance, nombres finis), saisie sur front de poignée, « use » PC (prendre / donner à une main VR serrée), téléportation bornée, objets tenus qui suivent ; branché dans `server::GameServer::tick_simulate` (champ `xr`) |
 | `client` | `crates/xr/src/client.rs` | `XrClient` (`new`, `update`, `send`, `send_use`), `XrUpdate` (`movement`, `rig`, `eyes`, `vignette`, `teleport_aim`), `send_use`, `XR_NEAR`, `XR_FAR` | Une image du casque → vues stéréo, entrée de déplacement, message de pose |
 
@@ -1587,7 +1591,9 @@ Tests : unitaires + `crates/tilemap/tests/data/village.tmx` / `.tsx`.
 | `emote` | `crates/anim/src/emote.rs` | `Emote` (composant : `new`, `weight_at`, `root_motion`, `clock`), `EmoteClock` (`time_at`) | Couche ponctuelle avec fondus, masque d'os ; ancrée sur un tick du serveur (phase 125) |
 | `interaction` | `crates/anim/src/interaction.rs` | `Interaction` (composant : `handshake`, `started`, `time_at`, `hand_weight`), `HANDSHAKE`, `GRIP_GAP`, `yaw_facing`, `step_interactions` (serveur), `sync_interaction_clock` (client), `apply_hand_ik` | Interactions à deux décidées par le serveur, temps synchronisé par le tick |
 | `sitting` | `crates/anim/src/sitting.rs` | `SittingReport`, `sitting_report` | Corps assis dans un véhicule (composant `se_ecs::Sitting`, place décrite par `SeatSpace`) : tête sous le toit, mains sur le volant, montée et descente |
-| `body` (phase 127) | `crates/anim/src/body.rs` | `held_transforms` (place affichée des objets tenus), `step_sockets` (système : objets tenus posés sur leur os après l'animation), `check_bone`, `BONE_ALIASES` (`main_droite`, `main_gauche`, `tete`, `torse`, `bassin`), `body_report`, `anatomy_report` (centre de masse, articulations, membres dans le décor) ; (interne) `BodyState`, `apply_body`, `place_hand` | Mains posées sur un point (IK, paume contre la surface, buste qui se penche), regard (tête, buste, limites du cou), objets tenus ; ressorts critiques exacts, donc identiques à toute cadence |
+| `body` (phase 127) | `crates/anim/src/body.rs` | `held_transforms` (place affichée des objets tenus), `HandPlace` et `hand_place` (paume, épaule et portée d'une main), `hands_rest` (mains endormies), `step_sockets` (système : objets tenus posés sur leur os après l'animation), `check_bone`, `BONE_ALIASES` (`main_droite`, `main_gauche`, `tete`, `torse`, `bassin`), `body_report`, `anatomy_report` (centre de masse, articulations, membres dans le décor) ; (interne) `BodyState`, `apply_body`, `place_hand` | Mains posées sur un point (IK, paume contre la surface, buste qui se penche), regard (tête, buste, limites du cou), objets tenus ; ressorts critiques exacts, donc identiques à toute cadence |
+| `fingers` (phase 201) | `crates/anim/src/fingers.rs` | `HandShape` (`standard`, `place`, `beads`, `pad`, `clamp`), `Bead`, `Posture`, `encode`, `posture_of` | Doigts articulés d'un squelette : phalanges, butées, billes de contact relevées sur la peau |
+| `stoop` (phase 201) | `crates/anim/src/stoop.rs` | (interne) | Le corps se baisse juste assez pour atteindre ce qui est bas |
 | `anatomy` (phase 127) | `crates/anim/src/anatomy.rs` | `BodyPart` (`of_bone`, `segment`, `range`…), `Segment`, `JointRange`, `BODY_MASS` | Masse, centre et rayon de giration de chaque membre, amplitude des articulations, force des muscles ; sources citées dans le fichier |
 | `joints` (phase 127) | `crates/anim/src/joints.rs` | `part_of`, `joint_limits`, `joint_strength`, `joint_angles`, `JointReading` (`excess`), `read_joints`, `mass_center` | Angles, butées et force de chaque articulation dans un seul repère (X latéral, Y le long du membre, Z avant-arrière), centre de masse d'une pose |
 | `getup` (phase 127) | `crates/anim/src/getup.rs` | `Lying` (`from_front`, `seconds`, `ready`, `stand_ahead`, `yaw`), `getup_pose` | Se relever depuis le dos ou le ventre, mains et pieds sur le sol réel (marches comprises) |
@@ -1753,6 +1759,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `action_object_add` | `crates/mcp/src/action.rs` | 141 |
 | `action_perform`, `action_stats`, `action_probe`, `combat_body` (serveur) | `crates/server/src/actions.rs` | 141 |
 | objets lâchés (interne) | `crates/server/src/dropped.rs` : un objet porté sans corps physique tombe jusqu'au sol | 141 |
+| objets pris en main (interne) | `crates/server/src/in_hand.rs` : ce qu'un joueur prend passe par ses mains quand son personnage en a ; le reste est porté devant lui comme avant | 201 |
 | `net_smoothing`, `net_probe` (serveur) | `crates/server/src/smoothing.rs` | 140 |
 | `walk_settings` (serveur) : course, élan, endurance | `crates/server/src/walking.rs` | lot 8 |
 | `player_save` (serveur) | `crates/server/src/player_state.rs` | 142 |
@@ -1786,6 +1793,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `heat_object`, `heat_room`, `heat_spray`, `heat_state`, `heat_at`, `heat_glow` (groupe « chaleur et feu ») | `crates/mcp/src/heat.rs` | 154 |
 | `electric_device`, `electric_cable`, `electric_magnet`, `electric_strike`, `electric_state` (groupe « électricité ») | `crates/mcp/src/electric.rs` | 155 |
 | `rope_create`, `rope_set`, `rope_state`, `bridge_create`, `bridge_load` | `crates/mcp/src/ropes.rs` | 205 |
+| `hand_objects`, `hand_take`, `hand_give`, `hand_put`, `hand_throw`, `hand_push`, `hand_turn`, `hand_state` | `crates/mcp/src/hands.rs` | 201 |
 | `layered_material_from_text`, `set_material_layers` (groupe « matériaux et effets ») | `crates/mcp/src/materials.rs` | 74 |
 | `set_object_style` (groupe « matériaux et effets ») | `crates/mcp/src/materials.rs` | 76 |
 | `light_list`, `light_add`, `light_set`, `material_set` (groupe « lumières ») | `crates/mcp/src/lights.rs` | 42, 121 |
@@ -2102,6 +2110,26 @@ Tests : `crates/character/tests/catalog.rs`, `crates/character/tests/mirror.rs` 
 | `capsule`, `params`, `error` | `crates/cloth/src/*.rs` | `Capsule` (`closest`, `distance`, `push_out`), `MAX_CAPSULES`, `ClothParams`, `SolverKind`, `ClothError` | Corps, paramètres (défauts = NeDO), erreurs |
 
 Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/nedo_reference.json`, WGSL = CPU < 1e-4 sur un carré, tissu qui ne traverse pas une capsule). Outils hors moteur : `tools/nedo/convert.py` (`.pt` → `.senedo`), `tools/nedo/reference.py`. Poids : `assets/nedo/nedo-2026-12-05.senedo` (Apache 2.0).
+
+### hands (`se_hands`) — phase 201
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `act` | `crates/hands/src/act.rs` | `install_hands`, `register_hands`, `hands_step`, `HandEvents`, `label` | Fait avancer les gestes à chaque tick, sur la machine qui décide |
+| `live` | `crates/hands/src/live.rs` | `Hands` (composant : objets tenus, ordres), `Act`, `Order`, `Side`, `Hold`, `Gentle`, `Step`, `Work`, `What`, `HandEvent` | État des mains d'un personnage |
+| `order` | `crates/hands/src/order.rs` | `request`, `state` | Ordres et état communs aux outils MCP et aux scripts |
+| `choice` | `crates/hands/src/choice.rs` | `Need`, `usage` | Prises possibles d'après la forme, le poids et l'usage |
+| `sites`, `poles` | `crates/hands/src/sites.rs`, `poles.rs` | `Survey`, `Site`, `survey` ; `Poles`, `poles`, `needed`, `palmar` | Endroits où un objet se laisse prendre ; côtés de la main qui serrent |
+| `plan` | `crates/hands/src/plan.rs` | `Item`, `Plan`, `Touch`, `Search`, `plans` | Présente la main, ferme les doigts sans traverser, note la prise |
+| `study`, `pick` | `crates/hands/src/study.rs`, `pick.rs` | `Studies`, `BuiltinShapes`, `hand_shape`, `THINK` | Étude d'un objet (une fois) et choix d'une prise, dans des fils à part |
+| `rank` | `crates/hands/src/rank.rs` | (interne) | Confort du poignet, table et autre main à éviter |
+| `mesh` | `crates/hands/src/mesh.rs` | `Mesh` (`closest`, `clearance`, `ray`, `inside`, `from_glb`), `Hit` | Surface d'un objet : distances et rayons |
+| `force` | `crates/hands/src/force.rs`, `data/peau.toml` | `skin_friction`, `strength`, `support`, `Squeeze` | Frottement de la peau, serrage, glissement |
+| `skin` | `crates/hands/src/skin.rs` | `HandSkin` (`load`, `check`), `SkinCheck` | Vraie peau d'un corps, pour contrôler une prise |
+| `catalog` | `crates/hands/src/catalog.rs` | `Thing`, `things` | Trente objets de tous les jours, de vraies dimensions |
+| `trials` | `crates/hands/src/trials.rs` | `grasp_all`, `Grasped`, `thresholds` | Essais communs aux tests et au tableau de fidélité |
+
+Validation : `crates/hands/tests/objets.rs` (trente objets, dans chaque main), `physique.rs` (serrage face au moteur physique), `gestes.rs` (tasse par l'anse puis donnée, verre plein porté 5 m, lancer, clé, caisse), `crates/client/tests/mains_mcp.rs` (par MCP, captures avec `SE_SHOT_DIR`), `crates/server/tests/mains_en_ligne.rs` (deux joueurs), `crates/hands/examples/banc_mains.rs` (coût).
 
 ### Tissu vivant (`se_cloth::living`) — phase 189
 

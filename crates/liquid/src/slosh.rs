@@ -227,8 +227,10 @@ mod tests {
     #[test]
     fn the_surface_swings_at_its_own_period() {
         // Tasse de 7 cm, 8 cm de café : environ 3,6 Hz.
-        let mut v = OpenVessel::default();
-        v.slope = Vec2::X * 0.1;
+        let mut v = OpenVessel {
+            slope: Vec2::X * 0.1,
+            ..OpenVessel::default()
+        };
         let dt = 0.001;
         let mut crossings = Vec::new();
         let mut before = v.slope.x;

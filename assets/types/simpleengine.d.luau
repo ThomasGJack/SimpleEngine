@@ -150,6 +150,32 @@ declare clothes: {
     catalog: () -> {garments: {{garment: string, label: string, covers: string, layer: number, fabric: string}}, fabrics: {{fabric: string, label: string, usage: string, density_kg_m2: number, stretch_n_m: {number}, shear_n_m: number, bend_n_m: number, thickness_mm: number, friction: number}}},
 }
 
+-- Prendre, donner, lancer, pousser
+declare hands: {
+    -- Le personnage prend un objet à portée de bras ; la prise est choisie d'après sa forme, son poids et son nom. Les ordres d'un même personnage s'enchaînent.
+    take: (id: EntityId, item: EntityId, hand: "right" | "left" | nil, grip: string?) -> (),
+    -- Donne l'objet tenu à un autre personnage, à moins de 1,35 m.
+    give: (id: EntityId, to: EntityId, hand: "right" | "left" | nil) -> (),
+    -- Passe l'objet tenu dans l'autre main.
+    pass: (id: EntityId) -> (),
+    -- Pose l'objet tenu : son origine arrive au point `at` du monde, tournée de `yaw` degrés.
+    put: (id: EntityId, at: Vec3, yaw: number?, hand: "right" | "left" | nil) -> (),
+    -- Lance l'objet tenu vers un point du monde, ou droit devant. La vitesse dépend du poids de l'objet.
+    throw: (id: EntityId, at: Vec3?, hand: "right" | "left" | nil) -> (),
+    -- Lâche l'objet tenu.
+    drop: (id: EntityId, hand: "right" | "left" | nil) -> (),
+    -- Pousse des deux mains l'objet placé devant le personnage : force en newtons (250), durée en secondes (1).
+    push: (id: EntityId, item: EntityId, force: number?, seconds: number?) -> (),
+    -- Tourne sur place un objet fixe (clé dans une serrure, levier, vanne) autour de son origine ; axe Z de l'objet par défaut.
+    turn: (id: EntityId, item: EntityId, degrees: number, axis: Vec3?, seconds: number?, hand: "right" | "left" | nil) -> (),
+    -- Objet tenu par une main, ou par l'une des deux ; nil si elles sont vides.
+    held: (id: EntityId, hand: "right" | "left" | nil) -> EntityId?,
+    -- Vrai tant qu'un geste est en cours ou attend.
+    busy: (id: EntityId) -> boolean,
+    -- Dernier événement des mains du personnage : taken, given, put, thrown, dropped, slipped, pushed, turned, ou failed avec la raison.
+    last_event: (id: EntityId) -> {what: string, item: EntityId, tick: number, detail: string}?,
+}
+
 -- Matériaux réels : poids, frottement, son, aspect
 declare material: {
     -- Donne une matière réelle à une entité : poids, frottement, rebond, son et aspect.

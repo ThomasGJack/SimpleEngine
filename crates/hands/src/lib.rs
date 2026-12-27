@@ -17,6 +17,7 @@ mod rank;
 pub mod sites;
 pub mod skin;
 pub mod study;
+pub mod trials;
 
 pub use act::{HandEvents, hands_step, install_hands, register_hands};
 pub use choice::Need;

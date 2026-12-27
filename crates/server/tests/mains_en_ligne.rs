@@ -200,16 +200,16 @@ fn both_players_see_the_object_change_hands_together() {
     let mut taken = [[None::<f32>; 2]; 2];
     let mut worst = 0.0f32;
     table.live(8.0, |t| {
-        for screen in 0..2 {
+        for (screen, taken) in taken.iter_mut().enumerate() {
             let Some(holder) = t.holder(screen, ids[2], &ids[..2]) else {
                 continue;
             };
             for (n, who) in ids[..2].iter().enumerate() {
                 if holder == *who {
                     let now = t.shown.as_secs_f32();
-                    let since = now - *taken[screen][n].get_or_insert(now);
+                    let since = now - *taken[n].get_or_insert(now);
                     // Prise faite : l'objet reste dans la paume que cet écran dessine.
-                    if since > 0.4 && taken[screen][1].is_none_or(|_| n == 1) {
+                    if since > 0.4 && taken[1].is_none_or(|_| n == 1) {
                         worst = worst.max(in_palm(t, screen, *who, ids[2]).unwrap());
                     }
                 }

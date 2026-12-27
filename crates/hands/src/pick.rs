@@ -63,7 +63,7 @@ type Picked = Result<Hold, String>;
 enum Job {
     Running(JoinHandle<Picked>),
     /// Fait sur place : un navigateur n'a pas de fils.
-    Done(Picked),
+    Done(Box<Picked>),
 }
 
 /// Un choix en cours.
@@ -126,7 +126,7 @@ impl Picks {
     pub(crate) fn start(world: &mut World, (id, side): (u64, Side), tick: u64, pick: Pick) {
         let mut picks = world.get_resource_or_insert_with(Self::default);
         let job = if cfg!(target_arch = "wasm32") {
-            Job::Done(pick.run())
+            Job::Done(Box::new(pick.run()))
         } else {
             Job::Running(std::thread::spawn(move || pick.run()))
         };
@@ -154,7 +154,7 @@ impl Picks {
         }
         let thought = picks.jobs.remove(&who).ok_or(())?;
         Ok(Some(match thought.job {
-            Job::Done(picked) => picked,
+            Job::Done(picked) => *picked,
             Job::Running(job) => job
                 .join()
                 .unwrap_or_else(|_| Err("choix de la prise interrompu".to_owned())),

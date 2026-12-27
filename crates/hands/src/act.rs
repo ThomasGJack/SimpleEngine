@@ -717,10 +717,10 @@ impl Actor<'_> {
         let moving = velocity.or(hold.last.map(|l| l.1)).unwrap_or_default();
         if self.world.get::<RigidBody3d>(item).is_none() && falls {
             // Rien ne le faisait tomber : il devient un corps, à la forme de son modèle.
-            if self.world.get::<Collider3d>(item).is_none() {
-                if let Some(collider) = collider(self.world, item) {
-                    self.world.entity_mut(item).insert(collider);
-                }
+            if self.world.get::<Collider3d>(item).is_none()
+                && let Some(collider) = collider(self.world, item)
+            {
+                self.world.entity_mut(item).insert(collider);
             }
             self.world
                 .entity_mut(item)

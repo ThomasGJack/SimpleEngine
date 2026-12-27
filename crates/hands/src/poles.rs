@@ -231,7 +231,7 @@ pub fn poles(grip: Grip, shape: &HandShape, posture: &Posture, width: f32) -> Po
             let fingers = (1..5).filter(|f| used[*f]);
             let far = mean(fingers.clone().map(pad));
             let first = pad(1).0;
-            let last = fingers.map(|f| pad(f).0).last().unwrap_or(first);
+            let last = fingers.map(|f| pad(f).0).next_back().unwrap_or(first);
             let bar = if last.distance(first) > 0.01 {
                 first - last
             } else {

@@ -152,6 +152,32 @@ end
 
 Par l'IA : `anim_hold_item`, `anim_look_at` et `anim_reach`. Quand la cible dépasse ce qu'un cou ou un bras peut faire, le personnage renonce au lieu de se tordre. Pour réunir deux personnages, `anim.start_interaction(a, b)` leur fait se serrer la main.
 
+## Prendre, donner, lancer
+
+Dis à l'IA « prends la tasse par l'anse et donne-la à l'autre personnage » : la main choisit sa prise, les doigts se ferment sur l'objet, et l'autre le prend par un endroit libre. N'importe quel modèle se prend ainsi, sans point d'attache à placer. Donne-lui une matière (`RealMaterial`) et une collision : son poids et son frottement en découlent.
+
+```lua
+function on_click(self: EntityId)
+    local tasse = world.find("Tasse")
+    if tasse then
+        hands.take(self, tasse)
+        hands.throw(self, { 0, 0, -8 }) -- part quand la tasse est en main
+    end
+end
+```
+
+| Geste | Script | Outil MCP |
+|---|---|---|
+| Prendre | `hands.take` | `hand_take` |
+| Donner, changer de main | `hands.give`, `hands.pass` | `hand_give` |
+| Poser, lâcher | `hands.put`, `hands.drop` | `hand_put` |
+| Lancer | `hands.throw` | `hand_throw` |
+| Pousser à deux mains | `hands.push` | `hand_push` |
+| Tourner une clé, un levier | `hands.turn` | `hand_turn` |
+| Savoir ce qu'il tient | `hands.held`, `hands.busy`, `hands.last_event` | `hand_state` |
+
+`hand_objects` crée trente objets de tous les jours pour essayer. Un objet trop lourd ou trop glissant échappe à la main ; un verre plein demande une main tranquille. Le modèle du personnage doit avoir des doigts : `models/corps_reference.glb` en a.
+
 ## Tomber et se relever
 
 Un **ragdoll** est un corps dont les os obéissent à la physique. Ici il reste actif : une poussée légère fait tituber, une poussée forte fait tomber, le personnage se protège avec les mains puis se relève.

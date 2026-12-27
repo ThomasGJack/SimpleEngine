@@ -428,10 +428,7 @@ fn grasp(item: &Item, shape: &HandShape, pose: &Pose, open: &Posture) -> Option<
                 let tried = shape.clamp(&tried);
                 (room(&view, &tried, 0) >= 0.0).then_some(tried)
             });
-            let Some(place) = place else {
-                return None;
-            };
-            open = place;
+            open = place?;
             continue;
         }
         // Un doigt gêné se replie, ou s'étend.
@@ -504,8 +501,8 @@ fn grasp(item: &Item, shape: &HandShape, pose: &Pose, open: &Posture) -> Option<
 fn approach(view: &View<'_>, shape: &HandShape, open: &Posture, grip: Grip) -> Option<Affine3A> {
     let back = shape.palm_normal * 0.06;
     let mut beads: Vec<Bead> = shape.palm.clone();
-    for f in 1..5 {
-        beads.extend(shape.beads(f, &open[f]).map(|(_, b)| b));
+    for (f, angles) in open.iter().enumerate().skip(1) {
+        beads.extend(shape.beads(f, angles).map(|(_, b)| b));
     }
     if matches!(grip, Grip::Tray) {
         beads.extend(shape.beads(0, &open[0]).map(|(_, b)| b));
