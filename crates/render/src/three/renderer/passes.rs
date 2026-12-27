@@ -712,7 +712,7 @@ impl Renderer3d {
     /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où les
     /// précédents sont déjà dessinés, pour voir une cuve à travers une autre.
     pub(super) fn draw_liquids(
-        &self,
+        &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
@@ -745,6 +745,7 @@ impl Renderer3d {
             if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
                 self.vitrail.composite(&mut pass, 1);
             }
+            self.timer.mark(encoder, "liquides (copie de l'image)");
             // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
             let Some(attachments) = self.scene_attachments(None, late || i < last) else {
                 return;

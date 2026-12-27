@@ -889,6 +889,13 @@ impl Renderer3d {
                             Quality::Low | Quality::Medium => 256,
                             Quality::High | Quality::Ultra => 512,
                         },
+                        turn: if taa {
+                            (self.post.frame_index() % 64 + 1) as f32
+                        } else {
+                            0.0
+                        },
+                        pixel: 2.0 * (0.5 * frame.camera.fov_y).tan() / size.1.max(1) as f32,
+                        size,
                     },
                     (frame.water, frame.tanks),
                     // Sans photons, l'eau dessine elle-même la lumière au fond.
@@ -896,7 +903,9 @@ impl Renderer3d {
                 );
             self.hurry_liquids(frame, msaa);
             if let Some(liquid) = &self.liquid {
+                self.timer.mark(encoder, "préparation (massif et nature)");
                 liquid.draw_seas(encoder, self.patient || self.loading_frame);
+                self.timer.mark(encoder, "mer (nappes)");
             }
         }
         self.effects.set_far_update(settings.budget.far_update_m);

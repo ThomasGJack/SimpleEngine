@@ -2852,9 +2852,13 @@ where
             .remove_resource::<crate::spray_view::Spray>()
             .unwrap_or_default();
         let wind = scene.wind.as_ref();
+        // Un casque ou un écran partagé regarde de plusieurs côtés à la fois.
+        let alone = models.watched_from.is_none() && scene.views.is_empty();
+        let gaze = (scene.camera.filter(|_| alone))
+            .and_then(|c| crate::spray_view::Gaze::new(c.target - c.position, c.fov_y));
         spray.show(
             &scene.water,
-            (eye, origin),
+            (eye, origin, gaze),
             |at| wind.map_or(Vec3::ZERO, |w| w.at(at)),
             scene.instant,
             &mut scene.particles,

@@ -97,8 +97,9 @@ fn waves_travel_at_their_speed() {
 
 /// Plage droite de pente `slope`, la mer à −X.
 fn beach(slope: f32, deep: f32, cell: f32) -> Coast {
+    // Assez de sable pour que le bord de la carte, qui rejoint le large, reste loin de l'eau.
     let long = deep / slope + 200.0;
-    let size = [((long + 120.0) / cell) as u32, 40];
+    let size = [((long + 300.0) / cell) as u32, 40];
     let ground = Ground::new(
         DVec2::new(-f64::from(long), -20.0 * f64::from(cell)),
         cell,
@@ -200,6 +201,28 @@ fn water_climbs_the_sand_as_measured() {
             tops.len()
         );
         assert!((rare - expected).abs() < 0.38, "{rare} {expected}");
+    }
+}
+
+/// L'eau qui monte sur le sable reste reliée à la mer : pas de crête seule en haut de la plage.
+#[test]
+fn climbing_water_stays_in_one_piece() {
+    for (u, slope) in [(15.0, 0.04), (10.0, 0.08)] {
+        let coast = Arc::new(beach(slope, 60.0, (0.3 / slope).min(4.0)));
+        let sea = settled(u);
+        let spread = Spread::of_wind(&sea);
+        let mut torn = 0;
+        for i in 0..600 {
+            let now = SeaNow::new(&spread, sea.wind, f64::from(i) * 0.5, Some(coast.clone()));
+            let wet = |j: usize| {
+                let z = j as f32 * 0.05;
+                now.at(DVec2::new(f64::from(z / slope), 0.0)).rise > z + 0.02
+            };
+            let pieces = (1..80).filter(|j| wet(*j) && !wet(j - 1)).count();
+            torn += usize::from(pieces > 0);
+        }
+        println!("{u} m/s : eau en plusieurs morceaux {torn} fois sur 600");
+        assert!(torn < 30, "{torn}");
     }
 }
 

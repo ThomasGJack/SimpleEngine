@@ -3,7 +3,7 @@
 //! Une cuve ou une étendue se crée en une phrase ; densité, viscosité, reflet et couleur
 //! viennent de la bibliothèque de matériaux, jamais d'un réglage.
 
-use se_command::EntityId;
+use se_command::{Command, EntityId};
 use se_liquid::{
     Plan, SeaRequest, SpillRequest, describe_cost, describe_drops, describe_flows, describe_optics,
     describe_sea, describe_state, flow_command, gate_command, sea_command, source_command,
@@ -372,11 +372,37 @@ impl ToolContext<'_> {
         } else {
             plan
         };
-        self.execute(client, "sea_create", plan.command)?;
+        // L'eau plate d'un terrain, au même niveau, cacherait le creux des vagues.
+        let (flat, again) = if args.contains_key("id") {
+            (Vec::new(), Vec::new())
+        } else {
+            self.water_under_sea(level as f32)
+        };
+        let mut commands: Vec<Command> = (flat.iter())
+            .map(|id| Command::DeleteEntity { id: *id })
+            .collect();
+        commands.push(plan.command);
+        self.execute(
+            client,
+            "sea_create",
+            Command::Batch {
+                label: "sea_create".to_owned(),
+                commands,
+            },
+        )?;
         let mut out = describe_sea(&mut self.engine.world, Some(plan.id), &[])?;
         if let Some(out) = out.as_object_mut() {
             out.remove("points");
             out.insert("beach".to_owned(), json!(slope));
+            if !flat.is_empty() {
+                out.insert("flat_water_removed".to_owned(), json!(flat));
+            }
+            if !again.is_empty() {
+                out.insert(
+                    "terrains_to_bake_again".to_owned(),
+                    json!({ "paths": again, "why": "leur eau plate cache le creux des vagues : terrain_bake avec « sea » et « confirm » à true ne garde que leurs rivières" }),
+                );
+            }
             out.insert(
                 "next".to_owned(),
                 json!("« sea_check » compare la mer aux lois et joint une image ; « step » la fait avancer"),
@@ -403,7 +429,10 @@ impl ToolContext<'_> {
         let of = |value: Value| value.as_object().cloned().unwrap_or_default();
         let create = of(json!({ "path": PATH, "recipe": recipe, "confirm": confirm }));
         self.terrain_create(client, &create)?;
-        self.terrain_bake(client, &of(json!({ "path": PATH, "confirm": confirm })))?;
+        self.terrain_bake(
+            client,
+            &of(json!({ "path": PATH, "sea": true, "confirm": confirm })),
+        )?;
         Ok(())
     }
 

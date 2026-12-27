@@ -358,7 +358,7 @@ Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des 
 | `coast` | `crates/sea/src/coast.rs` | `Ground`, `CoastPlan` (`path`, `finish`, `solve`), `Coast` (`ground`, `felt`, `along`), `Slot` | Fond relevé ; trajet, retard et hauteur de chaque vague au-dessus de lui |
 | `surf` | `crates/sea/src/surf.rs` | `Form`, `Breaker`, `Shore`, `iribarren`, `breaker_index`, `run_up`, `run_up_2`, `whitecaps` | Vagues raides, déferlement (Battjes), montée sur le sable (Stockdon), mer blanche (Monahan) |
 
-Composants `Sea`, `SeaTrain`, `SeaState`, `SeaMoment` : `crates/ecs/src/sea.rs`. Dans le jeu : `crates/liquid/src/sea.rs` (`sea_now`, `sea_key`, `prepare_seas`), `crates/liquid/src/sea_authoring.rs` (`SeaRequest`, `sea_command`, `describe_sea`). Image : `crates/render/src/three/nature/sea.rs` (`SeaView`), `sea_sheets.wgsl` (nappes de vagues), `sea.wgsl` (dessin), `sea_data.wgsl` (lois communes).
+Composants `Sea`, `SeaTrain`, `SeaState`, `SeaMoment` : `crates/ecs/src/sea.rs`. Dans le jeu : `crates/liquid/src/sea.rs` (`sea_now`, `sea_key`, `prepare_seas`), `crates/liquid/src/sea_authoring.rs` (`SeaRequest`, `sea_command`, `describe_sea`). Image : `crates/render/src/three/nature/sea.rs` (`SeaView`), `sea_sheets.wgsl` (nappes de vagues), `sea.wgsl` (dessin), `sea_data.wgsl` (lois communes) ; `liquid_nearest.wgsl` : profondeur la plus proche par carrés de pixels, pour écarter les reflets qui ne rencontrent rien.
 
 Tests : `crates/sea/tests/lois.rs` (lois et bouée réelle), `crates/liquid/tests/mer.rs` (dans une scène), `crates/mcp/tests/liquid_tools.rs`, sonde `crates/fidelity/src/probes/sea.rs`. Coût à l'image : `cargo run --release -p client --example banc_mer`.
 

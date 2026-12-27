@@ -14,7 +14,11 @@ fn fs_ssao(in: FsIn) -> @location(0) vec4<f32> {
         return vec4<f32>(1.0);
     }
     let p = view_pos(depth_texel(in.uv), depth);
-    let n_world = normal_at(in.uv).xyz;
+    let nr = normal_at(in.uv);
+    if nr.w > WATER {
+        return vec4<f32>(1.0);
+    }
+    let n_world = nr.xyz;
     let n = normalize((post.view * vec4<f32>(n_world, 0.0)).xyz);
     let radius = post.ssao.x;
     let count = i32(post.ssao.z);
