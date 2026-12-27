@@ -6,7 +6,9 @@
 //   node crates/web/tests/amis.mjs
 //
 // `wasm-bindgen` doit être dans PATH. SE_SHOT_DIR : dossier des captures.
-// SE_RELAY : essayer un relais en ligne au lieu d'en lancer un.
+// SE_RELAY : essayer un relais en ligne au lieu d'en lancer un. SE_MINUTES : durée de la partie, la
+// coupure de l'hôte au milieu ; débits et délais s'écrivent chaque minute. SE_TARGET : dossier des
+// programmes compilés (`target/debug`).
 
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -19,6 +21,8 @@ import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const dir = mkdtempSync(join(tmpdir(), "amis-"));
 const web = join(dir, "page");
+const TARGET = process.env.SE_TARGET ?? "target/debug";
+const HALF = Number(process.env.SE_MINUTES ?? 0) * 30_000;
 const [RELAY, HTTP] = [4_791, 5_691];
 const children = [];
 
@@ -28,6 +32,7 @@ function run(program, args, env = {}) {
   children.push(child);
   const lines = [];
   for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on("line", (l) => lines.push(l));
+  if (HALF) createInterface({ input: child.stdout }).on("line", (l) => console.log(`  jeu : ${l}`));
   child.on("exit", (code) => { child.over = code; });
   return { child, lines };
 }
@@ -49,17 +54,17 @@ let browser, http;
 try {
   let address = process.env.SE_RELAY;
   if (!address) {
-    const relay = run("target/debug/serelais", ["--port", RELAY, "--key", join(dir, "relais.key")]);
+    const relay = run(join(TARGET, "serelais"), ["--port", RELAY, "--key", join(dir, "relais.key")]);
     address = (await until("adresse du relais", () => relay.lines.find((l) => l.includes("serelais://"))))
       .match(/serelais:\/\/[^\s"]+/)[0];
   }
-  const messages = execFileSync("cargo", ["test", "-p", "server", "--test", "entre_amis", "--no-run", "--message-format=json"], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
+  const messages = execFileSync("cargo", ["test", ...(/release$/.test(TARGET) ? ["--release"] : []), "-p", "server", "--test", "entre_amis", "--no-run", "--message-format=json"], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
   const test = messages.toString().split("\n").filter(Boolean).map((l) => JSON.parse(l))
     .find((m) => m.executable && m.target?.name === "entre_amis").executable;
   const game = run(test, ["--ignored", "--nocapture", "with_a_friend_in_a_browser"], { SE_RELAY: address });
   const project = await line(game, "PROJET ", 60);
   const link = await line(game, "LIEN ");
-  execFileSync("target/debug/sebuild", ["--web", project, "--out", web], { stdio: "inherit" });
+  execFileSync(join(TARGET, "sebuild"), ["--web", project, "--out", web], { stdio: "inherit" });
 
   const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
   http = createServer((request, answer) => {
@@ -106,6 +111,18 @@ try {
   await new Promise((done) => setTimeout(done, 3000));
   await shot("amis-partie");
 
+  // Une longue partie : la page doit rester dans le jeu, sans trou de plus d'une seconde.
+  const last = async (what) => {
+    const end = Date.now() + HALF;
+    let out = 0;
+    for (let n = 1; Date.now() < end; n++) {
+      if (!(await playing())) out++;
+      if (n % 60 === 0) console.log(`  page : ${JSON.stringify(await status()).slice(0, 500)}`);
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    if (HALF) console.log(`page, ${what} : ${out} s hors du jeu`);
+  };
+  await last("avant la coupure");
   game.child.stdin.write("coupe\n");
   const cut = Date.now();
   await until("coupure vue", async () => !(await playing()), 15);
@@ -113,13 +130,15 @@ try {
   await until("retour chez le nouvel hôte", playing, 30);
   console.log(`hôte coupé : la page rejoue après ${Date.now() - cut} ms`);
   await shot("amis-reprise");
+  await last("après la coupure");
 
   // Le lien complet, avec son secret : la page le garde.
   await page.goto(`http://127.0.0.1:${HTTP}/?code=${code}&name=Lien#${secret}`);
   await until("entrée par le lien", playing, 60);
   if (!page.url().endsWith(`#${secret}`)) throw new Error(`secret perdu : ${page.url()}`);
   game.child.stdin.write("fin\n");
-  console.log(await line(game, "AMIS "));
+  await line(game, "FIN");
+  console.log(game.lines.filter((l) => l.startsWith("AMIS ")).pop());
 
   // Un code inconnu le dit, sans rien ouvrir.
   await page.goto(`http://127.0.0.1:${HTTP}/?code=234567`);

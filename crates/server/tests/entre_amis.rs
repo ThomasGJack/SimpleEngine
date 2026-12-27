@@ -247,8 +247,58 @@ fn a_new_online_game_has_a_relay() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// Hôte et ami PC de `crates/web/tests/amis.mjs`, qui ajoute un joueur dans un vrai navigateur.
-/// Le script donne le relais (`SE_RELAY`) et ses ordres sur l'entrée standard.
+/// Débit reçu et envoyé (Ko/s), délai et attente la plus longue d'un joueur, par minute.
+#[derive(Default)]
+struct Line {
+    received: Vec<f32>,
+    sent: Vec<f32>,
+    rtt: Vec<f32>,
+    still: Duration,
+    moved: Option<(Instant, f64)>,
+}
+
+impl Line {
+    /// À chaque image : temps passé sans que la partie avance à l'écran.
+    fn follow(&mut self, player: &NetSession) {
+        let tick = player.net.display_tick();
+        match (self.moved, tick) {
+            (Some((since, last)), Some(tick)) if tick <= last => {
+                self.still = self.still.max(since.elapsed());
+            }
+            (Some((since, _)), None) => self.still = self.still.max(since.elapsed()),
+            (_, Some(tick)) => self.moved = Some((Instant::now(), tick)),
+            _ => {}
+        }
+    }
+
+    /// Une fois par seconde.
+    fn read(&mut self, player: &NetSession) {
+        if let Some(sample) = player.net.monitor().samples().back() {
+            self.received.push(sample.received / 1_024.0);
+            self.sent.push(sample.sent / 1_024.0);
+            self.rtt.push(sample.rtt_ms);
+        }
+    }
+
+    fn say(&mut self, name: &str) {
+        let mean = |list: &[f32]| list.iter().sum::<f32>() / list.len().max(1) as f32;
+        self.rtt.sort_by(f32::total_cmp);
+        println!(
+            "MESURE {name} : reçu {:.2} Ko/s, envoyé {:.2} Ko/s, aller-retour {:.0} ms (pire \
+             {:.0}), plus longue attente {} ms",
+            mean(&self.received),
+            mean(&self.sent),
+            self.rtt.get(self.rtt.len() / 2).unwrap_or(&f32::NAN),
+            self.rtt.last().unwrap_or(&f32::NAN),
+            self.still.as_millis()
+        );
+        *self = Self::default();
+    }
+}
+
+/// Joueurs PC de `crates/web/tests/amis.mjs`, qui ajoute un joueur dans un vrai navigateur. Le
+/// script donne le relais (`SE_RELAY`) et ses ordres sur l'entrée standard : `coupe`, puis `fin`.
+/// Zoé tient la partie, Ali la reprend ; Bob ne passe que par le relais.
 #[test]
 #[ignore = "lancé par crates/web/tests/amis.mjs"]
 fn with_a_friend_in_a_browser() {
@@ -269,22 +319,110 @@ fn with_a_friend_in_a_browser() {
     play(&mut [&mut zoe], 15.0, "code absent", |p| {
         p[0].friends.invitation().is_some() && here(p[0])
     });
-    let mut ali = table.guest("Ali", &zoe.friends.link().unwrap());
-    let ready = |p: &mut [&mut NetSession]| p[0].friends.heir().is_some() && here(p[1]);
-    play(&mut [&mut zoe, &mut ali], 20.0, "ami absent", ready);
+    let link = zoe.friends.link().unwrap();
+    let mut ali = table.guest("Ali", &link);
+    let mut bob =
+        NetSession::new(table.options("Bob", &["--invite", &link, "--hide-address"])).unwrap();
+    let ready =
+        |p: &mut [&mut NetSession]| p[0].friends.heir().is_some() && here(p[1]) && here(p[2]);
+    play(
+        &mut [&mut zoe, &mut ali, &mut bob],
+        20.0,
+        "ami absent",
+        ready,
+    );
     println!("PROJET {}", table.project.display());
-    println!("LIEN {}", zoe.friends.link().unwrap());
-    let cut = |_: &mut [&mut NetSession]| orders.try_recv().is_ok_and(|o| o == "coupe");
-    play(&mut [&mut zoe, &mut ali], 600.0, "pas d'ordre", cut);
+    println!("LIEN {link}");
+
+    // Une ligne par joueur et par minute, jusqu'à l'ordre.
+    let turn = |players: &mut [&mut NetSession], names: &[&str], order: &str| {
+        let mut lines: Vec<Line> = names.iter().map(|_| Line::default()).collect();
+        let (mut read, mut said) = (Instant::now(), Instant::now());
+        play(players, 3_600.0, "pas d'ordre", |p| {
+            for (line, player) in lines.iter_mut().zip(p.iter()) {
+                line.follow(player);
+                if read.elapsed() >= Duration::from_secs(1) {
+                    line.read(player);
+                }
+            }
+            if read.elapsed() >= Duration::from_secs(1) {
+                read = Instant::now();
+            }
+            let done = orders.try_recv().is_ok_and(|o| o.trim() == order);
+            if done || said.elapsed() >= Duration::from_secs(60) {
+                said = Instant::now();
+                for (line, name) in lines.iter_mut().zip(names) {
+                    line.say(name);
+                }
+                for host in p.iter().filter(|p| p.friends.is_host()) {
+                    println!("AMIS {:?}", host.friends.guests());
+                }
+                println!("SCORES {:?}", scores(p[0]));
+            }
+            done
+        });
+    };
+    turn(
+        &mut [&mut zoe, &mut ali, &mut bob],
+        &["Zoe", "Ali", "Bob"],
+        "coupe",
+    );
+    let before = scores(&mut bob);
+    let tick = bob.net.display_tick().unwrap();
     zoe.friends.vanish();
     drop(zoe);
-    play(&mut [&mut ali], 12.0, "partie non reprise", |p| {
+    let back = |p: &mut [&mut NetSession]| {
         p[0].friends.is_host()
-    });
+            && p.iter()
+                .all(|p| here(p) && p.net.display_tick().unwrap() > tick)
+    };
+    let took = play(&mut [&mut ali, &mut bob], 20.0, "partie non reprise", back);
     println!("REPRISE");
-    let end = |_: &mut [&mut NetSession]| orders.try_recv().is_ok_and(|o| o == "fin");
-    play(&mut [&mut ali], 60.0, "pas d'ordre", end);
-    println!("AMIS {:?}", ali.friends.guests());
+    println!("Ali et Bob rejouent après {took:?}");
+    println!("avant {before:?}\naprès {:?}", scores(&mut bob));
+    turn(&mut [&mut ali, &mut bob], &["Ali", "Bob"], "fin");
+    println!("FIN");
     ali.friends.leave();
     std::fs::remove_dir_all(&table.root).unwrap();
+}
+
+/// Un joueur sur une autre machine : `SE_LIEN` (le lien ou le code), `SE_MINUTES`.
+#[test]
+#[ignore = "demande une partie ouverte ailleurs : SE_LIEN"]
+fn a_friend_elsewhere() {
+    let link = std::env::var("SE_LIEN").unwrap();
+    let relay = std::env::var("SE_RELAY").unwrap_or_else(|_| se_starter::PUBLIC_RELAY.to_owned());
+    let minutes = std::env::var("SE_MINUTES").map_or(1.0, |m| m.parse().unwrap());
+    let table = Table::new("ailleurs");
+    let text = std::fs::read_to_string(&table.project).unwrap();
+    let with_relay = format!("[multiplayer]\nrelay = \"{relay}\"");
+    std::fs::write(&table.project, text.replace("[multiplayer]", &with_relay)).unwrap();
+    let start = Instant::now();
+    let mut dan = table.guest("Dan", &link);
+    play(&mut [&mut dan], 20.0, "pas entré", |p| here(p[0]));
+    println!("entré en {:?}", start.elapsed());
+    let (mut line, start) = (Line::default(), Instant::now());
+    let (mut read, mut said) = (start, start);
+    while start.elapsed().as_secs_f64() < minutes * 60.0 && dan.friends.failure().is_none() {
+        dan.frame(Duration::from_millis(10), MoveInput::default());
+        line.follow(&dan);
+        if read.elapsed() >= Duration::from_secs(1) {
+            read = Instant::now();
+            line.read(&dan);
+        }
+        if said.elapsed() >= Duration::from_secs(60) {
+            said = Instant::now();
+            line.say("Dan");
+            println!("ÉTAT {}", dan.friends.status());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    line.say("Dan");
+    println!(
+        "SCORES {:?}, fin : {}",
+        scores(&mut dan),
+        dan.friends.status()
+    );
+    dan.friends.leave();
+    let _ = std::fs::remove_dir_all(&table.root);
 }
