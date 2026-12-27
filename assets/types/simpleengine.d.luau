@@ -154,6 +154,8 @@ declare clothes: {
 declare hands: {
     -- Le personnage prend un objet à portée de bras ; la prise est choisie d'après sa forme, son poids et son nom. Les ordres d'un même personnage s'enchaînent.
     take: (id: EntityId, item: EntityId, hand: "right" | "left" | nil, grip: string?) -> (),
+    -- Soulève un objet lourd : dans les bras, sur l'épaule, dans le dos, ou tiré au sol ; `with` prend l'autre bout. Le poids penche, ralentit et fatigue le personnage. `hands.put` le pose, `hands.drop` le lâche.
+    lift: (id: EntityId, item: EntityId, way: "arms" | "shoulder" | "back" | "drag" | nil, with: EntityId?) -> (),
     -- Donne l'objet tenu à un autre personnage, à moins de 1,35 m.
     give: (id: EntityId, to: EntityId, hand: "right" | "left" | nil) -> (),
     -- Passe l'objet tenu dans l'autre main.
@@ -216,6 +218,10 @@ declare liquid: {
 
 -- Corps humain : chair, muscles, chutes de référence
 declare body: {
+    -- Mène un personnage à un point du monde : il marche, nage, saute, grimpe et se hisse selon ce qu'il rencontre. Sans point, il s'arrête.
+    travel: (id: EntityId, to: Vec3?, speed: number?, sprint: boolean?) -> (),
+    -- Ce que fait le corps d'un personnage : marche, grimpe, nage ; charge portée, fatigue, trajet en cours. nil sans CharacterController.
+    state: (id: EntityId) -> {position: Vec3?, does: string, grounded: boolean, speed: number, vertical_speed: number, load: number, loaded_pace: number, lean: number, fatigue: number, winded: boolean, travel: {status: string, next: number, points: number, seconds: number, distance: number, swum_seconds: number, climbed_seconds: number, jumps: number, arrived: boolean}?}?,
     -- Monte le décor d'une chute de référence autour du personnage et le fait tomber une demi-seconde plus tard.
     fall: (id: EntityId, fall: "trip" | "push" | "faint" | "stairs" | "flat" | "jump_roll" | "slope", position: Vec3?) -> (),
     -- Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.

@@ -13,10 +13,10 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [clothes](#clothes) : Vêtements taillés sur un personnage (4)
-- [hands](#hands) : Prendre, donner, lancer, pousser (11)
+- [hands](#hands) : Prendre, donner, lancer, pousser (12)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (10)
-- [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
+- [body](#body) : Corps humain : chair, muscles, chutes de référence (6)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
@@ -904,6 +904,19 @@ if tasse then
 end
 ```
 
+### hands.lift
+
+`hands.lift(id: EntityId, item: EntityId, way: "arms" | "shoulder" | "back" | "drag" | nil, with: EntityId?)`
+
+Soulève un objet lourd : dans les bras, sur l'épaule, dans le dos, ou tiré au sol ; `with` prend l'autre bout. Le poids penche, ralentit et fatigue le personnage. `hands.put` le pose, `hands.drop` le lâche.
+
+```lua
+local caisse = world.find("Caisse")
+if caisse then
+    hands.lift(self, caisse, "shoulder")
+end
+```
+
 ### hands.give
 
 `hands.give(id: EntityId, to: EntityId, hand: "right" | "left" | nil)`
@@ -1199,6 +1212,30 @@ end
 ## body
 
 Corps humain : chair, muscles, chutes de référence.
+
+### body.travel
+
+`body.travel(id: EntityId, to: Vec3?, speed: number?, sprint: boolean?)`
+
+Mène un personnage à un point du monde : il marche, nage, saute, grimpe et se hisse selon ce qu'il rencontre. Sans point, il s'arrête.
+
+```lua
+body.travel(self, { 12, 3, -4 })
+```
+
+### body.state
+
+`body.state(id: EntityId): {position: Vec3?, does: string, grounded: boolean, speed: number, vertical_speed: number, load: number, loaded_pace: number, lean: number, fatigue: number, winded: boolean, travel: {status: string, next: number, points: number, seconds: number, distance: number, swum_seconds: number, climbed_seconds: number, jumps: number, arrived: boolean}?}?`
+
+Ce que fait le corps d'un personnage : marche, grimpe, nage ; charge portée, fatigue, trajet en cours. nil sans CharacterController.
+
+```lua
+body.travel(self, { 12, 3, -4 })
+local corps = body.state(self)
+if corps and corps.fatigue > 0.8 then
+    log.info("à bout de souffle")
+end
+```
 
 ### body.fall
 
