@@ -149,6 +149,7 @@ Mesuré le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, 1920 × 1080, commit 6
 
 **Limites.**
 
+- En qualités basse et moyenne, sans photons, le fond d'une cuve est trop clair : 0,94 du sol sec dans le bleu sous 15 cm d'eau en basse, pour 0,77 en référence.
 - Vu de sous l'eau, une bande claire suit la ligne d'eau sur les murs, plus large en haute ; la référence n'y montre qu'un trait fin.
 - En mouvement, du grain reste sur les murs, surtout au bord de l'image qui vient d'y entrer. Les lignes de lumière du fond sont un peu plus floues que dans la référence.
 - La lumière concentrée se voit sur les surfaces mates. Les reflets du temps réel ne la montrent pas.

@@ -351,13 +351,11 @@ fn cs_photons(@builtin(global_invocation_id) id: vec3<u32>) {
             let around = water_around(s.position + s.geometric * 5e-3);
             if around < MOST_WATERS {
                 let w = caustics.waters[around];
-                if w.size.w < 0.5 {
-                    if caustics.grid.z > 1.5 {
-                        // « Ultra » : l'eau n'assombrit plus que le chemin jusqu'à l'œil.
-                        flux /= w.center.w * w.center.w;
-                    } else {
-                        flux *= min(exp(w.sigma.rgb * max(w.center.y - s.position.y, 0.0)), vec3<f32>(1e3));
-                    }
+                if caustics.grid.z <= 1.5 {
+                    flux *= min(exp(w.sigma.rgb * max(w.center.y - s.position.y, 0.0)), vec3<f32>(1e3));
+                } else if w.size.w < 0.5 {
+                    // « Ultra » : l'eau n'assombrit plus que le chemin jusqu'à l'œil.
+                    flux /= w.center.w * w.center.w;
                 }
             }
             let m = brdf_view(s.base, s.metallic, s.roughness, max(dot(n, normalize(caustics.camera.xyz - s.position)), 1e-3));
