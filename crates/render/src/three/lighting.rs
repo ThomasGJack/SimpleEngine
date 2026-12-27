@@ -90,6 +90,9 @@ pub struct CascadeAnchors {
     /// Phase 113 : origine de l'image. Les cartes restent calées sur la même grille du monde
     /// quand elle se déplace.
     pub origin: DVec3,
+    /// Phase 193 : distance (m) du visage le plus proche devant la caméra. La première carte
+    /// s'arrête juste derrière lui, d'où l'ombre d'un nez ou d'une paupière.
+    pub face: Option<f32>,
 }
 
 impl Default for CascadeAnchors {
@@ -99,6 +102,7 @@ impl Default for CascadeAnchors {
             from: MAX_CASCADES,
             margin: 1.0,
             origin: DVec3::ZERO,
+            face: None,
         }
     }
 }
@@ -144,11 +148,20 @@ pub fn cascades_anchored(
     let near = camera.near.max(0.01);
     let far = distance.min(camera.far).max(near * 2.0);
     let lambda = 0.7;
-    let split = |i: usize| -> f32 {
+    let regular = |i: usize, near: f32, count: usize| -> f32 {
         let t = i as f32 / count as f32;
         let log = near * (far / near).powf(t);
         let lin = near + (far - near) * t;
         lambda * log + (1.0 - lambda) * lin
+    };
+    // Par paliers de 15 % : la carte ne change pas à chaque pas de la caméra.
+    let face = (anchors.face.filter(|_| count > 1))
+        .map(|d| 1.15f32.powf(((d.max(0.1) + 0.25).ln() / 1.15f32.ln()).ceil()))
+        .filter(|end| *end < regular(1, near, count));
+    let split = |i: usize| match face {
+        Some(_) if i == 0 => near,
+        Some(end) => regular(i - 1, end, count - 1),
+        None => regular(i, near, count),
     };
     let dir = light_dir.normalize_or(Vec3::NEG_Y);
     let up = if dir.cross(Vec3::Y).length_squared() < 1e-6 {

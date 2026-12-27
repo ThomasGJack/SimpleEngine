@@ -50,10 +50,6 @@ reste = "Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro dem
 etat = "mesure"
 reste = "Mesurer le feu allégé, de près et par dix."
 
-[193]
-etat = "cours"
-reste = "Alléger les visages, de près et dans une foule de cinquante."
-
 [194]
 etat = "mesure"
 reste = "Mesurer le coût d'une averse complète."

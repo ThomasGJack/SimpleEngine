@@ -805,6 +805,93 @@ fn ultra_still_view_does_not_darken() {
     );
 }
 
+/// Phase 173 : le sol qui entre dans l'image n'a pas de lumière d'avant. Le bord de l'image
+/// précédente, recopié à chaque pas, étirait vers l'intérieur la flaque d'une lampe.
+#[test]
+fn ultra_light_is_not_stretched_from_the_image_edge() {
+    const SMALL: (u32, u32) = (160, 90);
+    const STEPS: u16 = 40;
+    if renderer().is_none() {
+        return;
+    }
+    // Vue de dessus qui recule d'un demi-pixel par image, puis la même vue posée.
+    let run = |walks: bool| {
+        let mut r = OffscreenRenderer::new(SMALL.0, SMALL.1).unwrap();
+        let mut mat = ModelData::builtin("@cube").unwrap();
+        mat.materials[0].metallic = 0.0;
+        mat.materials[0].roughness = 1.0;
+        let mat = r.load_model(&mat).unwrap();
+        let scene = [block(
+            mat,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(80.0, 0.1, 80.0),
+            [0.5, 0.5, 0.5, 1.0],
+        )];
+        let lamp = [PointLight {
+            position: Vec3::new(0.0, 0.6, 2.0),
+            color: Vec3::ONE,
+            intensity: 3.0,
+            range: 6.0,
+            ..PointLight::default()
+        }];
+        let mut post = settings(AntiAliasing::None);
+        post.ray_tracing.enabled = true;
+        post.ray_tracing.path_lighting = true;
+        let mut image = None;
+        for i in 0..STEPS + 30 {
+            let step = if walks {
+                i.saturating_sub(30)
+            } else {
+                STEPS - 1
+            };
+            let z = f32::from(step) * 0.03;
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: f32::from(i) / 60.0,
+                    point_lights: &lamp,
+                    light: DirectionalLight {
+                        intensity: 0.0,
+                        ..DirectionalLight::default()
+                    },
+                    ..Frame3d::new(
+                        Camera3d::look_at(Vec3::new(0.0, 5.0, z + 0.05), Vec3::new(0.0, 0.0, z)),
+                        &scene,
+                    )
+                })
+                .unwrap(),
+            );
+        }
+        let supported = r.renderer_3d().unwrap().ray_tracing_stats().supported;
+        let image = image.unwrap();
+        save(if walks { "bord-marche" } else { "bord-pose" }, &image);
+        // Les douze dernières lignes, au milieu.
+        let mut sum = 0;
+        for y in SMALL.1 - 12..SMALL.1 {
+            for x in 60..100 {
+                let at = ((y * SMALL.0 + x) * 4) as usize;
+                sum += image.rgba()[at..at + 3]
+                    .iter()
+                    .map(|c| u32::from(*c))
+                    .sum::<u32>();
+            }
+        }
+        (supported, sum as f32 / (12 * 40 * 3) as f32)
+    };
+    let (supported, still) = run(false);
+    if !supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    let (_, walked) = run(true);
+    println!("ultra : bas de l'image {still:.1} posé, {walked:.1} en reculant");
+    assert!(
+        (walked - still).abs() < 0.04 * still,
+        "{walked:.1} au lieu de {still:.1}"
+    );
+}
+
 /// Phase 121 : en « ultra », au bord d'un objet, un rayon peut voir l'objet et la scène tramée ce
 /// qui est derrière. Le pixel gardait alors la lumière de la scène tramée : des points clairs le
 /// long des arêtes d'une pièce sombre.
