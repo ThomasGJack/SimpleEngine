@@ -119,7 +119,7 @@ impl ToolContext<'_> {
             Some(model) => {
                 if !self.assets_root.join(model).is_file() {
                     return Err(format!(
-                        "modèle « {model} » introuvable dans {} (list_assets donne les modèles)",
+                        "modèle « {model} » introuvable dans {} (search_assets donne les modèles, dans l'éditeur)",
                         self.assets_root.display()
                     ));
                 }

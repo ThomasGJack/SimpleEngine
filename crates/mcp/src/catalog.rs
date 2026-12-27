@@ -7,6 +7,8 @@
 //! - [`DOMAINS`] : les domaines que le MCP doit couvrir (`docs/roadmap-archive.md`, phase 42) ;
 //!   [`domain_coverage`] dit lesquels ont au moins un outil.
 
+mod search;
+
 use se_ecs::prelude::{Resource, World};
 use serde_json::{Map, Value, json};
 
@@ -327,7 +329,11 @@ const GROUPS: &[(&str, &[&str])] = &[
             "create_npc",
             "create_quest",
             "balance_game",
-            "monde modifiable",
+        ],
+    ),
+    (
+        "monde modifiable",
+        &[
             "build_place",
             "build_remove",
             "furniture_place",
@@ -687,7 +693,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "find_tools",
-            description: "Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils. `guides` : la technologie du moteur faite pour ce sujet, à lire avec tech_guide avant de coder soi-même. À appeler en premier quand on ne sait pas quel outil utiliser.",
+            description: "Trouve les outils utiles : renvoie nom, groupe, permission, résumé et arguments (`?` : facultatif) de chaque outil, filtrés par `query` (ce que tu veux faire, en français ou en anglais) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils. `guides` : la technologie du moteur faite pour ce sujet, à lire avec tech_guide avant de coder soi-même. À appeler en premier quand on ne sait pas quel outil utiliser.",
             schema: object(
                 json!({
                     "query": { "type": "string" },
@@ -724,95 +730,7 @@ fn fold(text: &str) -> String {
 }
 
 /// Nombre d'outils proposés pour une recherche.
-const MAX_FOUND: usize = 15;
-
-/// Mots sans information dans une demande (déjà sans accents).
-const EMPTY_WORDS: &[&str] = &[
-    "a", "ajoute", "ajouter", "au", "aux", "avec", "ce", "comment", "creer", "changer", "change",
-    "cree", "d", "dans", "de", "des", "du", "en", "et", "faire", "fais", "je", "l", "la", "le",
-    "les", "ma", "mes", "mettre", "mon", "nouveau", "nouvelle", "ou", "par", "pour", "qui", "sur",
-    "un", "une", "veux", "vers", "the", "add", "create", "make", "to", "of",
-];
-
-/// Mots courants et ceux des outils. Un mot entouré de deux sens (« son ») n'est cherché que
-/// par ses équivalents.
-const SYNONYMS: &[(&str, &[&str])] = &[
-    ("ami", &["multiplayer", "multijoueur"]),
-    ("arbre", &["trees", "foret", "vegetation", "scatter"]),
-    ("argent", &["wallet", "economie"]),
-    ("bouton", &["input", "ui"]),
-    ("bruit", &["audio"]),
-    ("clavier", &["input"]),
-    ("clic", &["script", "ui"]),
-    ("cliquer", &["script", "ui"]),
-    ("compiler", &["build"]),
-    ("demarrer", &["start", "run"]),
-    ("depart", &["start"]),
-    ("dessin", &["sprite"]),
-    ("dessiner", &["sprite"]),
-    ("deux", &["multiplayer", "multijoueur"]),
-    ("ennemi", &["pnj", "npc"]),
-    ("enemy", &["pnj", "npc"]),
-    ("enregistrer", &["save", "sauvegarde"]),
-    ("exporter", &["build"]),
-    ("image", &["sprite"]),
-    ("jeu", &["project", "game"]),
-    ("jouer", &["run", "press", "play"]),
-    ("lancer", &["run", "lance"]),
-    ("ligne", &["multiplayer", "multijoueur", "net"]),
-    ("manette", &["input", "pad"]),
-    ("map", &["terrain", "carte"]),
-    ("menu", &["ui", "ecran"]),
-    ("monstre", &["pnj", "npc"]),
-    ("multijoueur", &["multiplayer"]),
-    ("musique", &["music", "audio"]),
-    ("niveau", &["scene"]),
-    ("objet", &["entity", "entite"]),
-    ("ombre", &["shadow", "lumiere"]),
-    ("ouvrir", &["open", "ouvre"]),
-    ("personnage", &["character"]),
-    ("cube", &["model3d", "component", "forme"]),
-    ("photo", &["screenshot"]),
-    ("projet", &["project"]),
-    ("reglage", &["set", "config"]),
-    ("score", &["uilabel", "ui"]),
-    ("son", &["audio", "sound"]),
-    ("sound", &["audio"]),
-    ("supprimer", &["delete", "remove"]),
-    ("tester", &["run", "press"]),
-    ("tirer", &["shooter", "tir"]),
-    ("touche", &["input"]),
-    ("voiture", &["vehicle", "vehicule", "race"]),
-];
-
-/// Mots d'une demande, chacun avec ses équivalents. Une demande faite seulement de mots vides
-/// est gardée telle quelle.
-fn search_words(query: &str) -> Vec<Vec<String>> {
-    let all = tokens(query);
-    let useful: Vec<&String> = all
-        .iter()
-        .filter(|w| !EMPTY_WORDS.contains(&w.as_str()))
-        .collect();
-    let kept = if useful.is_empty() {
-        all.iter().collect()
-    } else {
-        useful
-    };
-    kept.into_iter()
-        .map(|word| {
-            let single = singular(word);
-            let mut same: Vec<String> = SYNONYMS
-                .iter()
-                .filter(|(w, _)| *w == single)
-                .flat_map(|(_, others)| others.iter().map(|o| (*o).to_owned()))
-                .collect();
-            if single != "son" {
-                same.push(single.to_owned());
-            }
-            same
-        })
-        .collect()
-}
+const MAX_FOUND: usize = 12;
 
 pub(crate) fn tokens(text: &str) -> Vec<String> {
     fold(text)
@@ -879,39 +797,6 @@ pub(crate) fn same_word(token: &str, word: &str) -> bool {
     singular(token) == word || (word.len() >= 4 && token.starts_with(word))
 }
 
-/// Nombre de mots de la demande que l'outil couvre, et note : le nom compte plus que le
-/// résumé, le résumé plus que la suite de la description.
-fn relevance(def: &ToolDef, words: &[Vec<String>]) -> (usize, usize) {
-    if words.is_empty() {
-        return (0, 0);
-    }
-    let places = [
-        (12, tokens(def.name)),
-        (6, tokens(tool_group(def.name))),
-        (4, tokens(summary(def.description))),
-        (1, tokens(def.description)),
-    ];
-    let mut matched = 0;
-    let mut total = 0;
-    for same in words {
-        let best = places
-            .iter()
-            .filter(|(_, tokens)| {
-                same.iter()
-                    .any(|word| tokens.iter().any(|token| same_word(token, word)))
-            })
-            .map(|(points, _)| points)
-            .sum::<usize>();
-        // À égalité, le premier équivalent d'abord : « voiture » vise `vehicle_*` avant `race_*`.
-        let first = same
-            .first()
-            .is_some_and(|word| tokens(def.name).iter().any(|token| same_word(token, word)));
-        matched += usize::from(best > 0);
-        total += best + usize::from(first);
-    }
-    (matched, total)
-}
-
 pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
     let defs = all_tools(world);
     let query = args.get("query").and_then(Value::as_str).map(fold);
@@ -935,44 +820,30 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
             s,
         ));
     }
-    let words: Vec<Vec<String>> = query.as_deref().map(search_words).unwrap_or_default();
-    // « créer un projet » : un verbe de création départage les outils sans rien exclure.
-    let creates = query.as_deref().is_some_and(|q| {
-        tokens(q).iter().any(|w| {
-            ["creer", "cree", "nouveau", "nouvelle", "create", "new"].contains(&w.as_str())
-        })
-    });
-    let mut found: Vec<(usize, usize, &ToolDef)> = defs
+    let mut found: Vec<&ToolDef> = defs
         .iter()
         .filter(|d| {
             group
                 .as_deref()
                 .is_none_or(|g| fold(tool_group(d.name)) == g)
         })
-        .map(|d| {
-            let (matched, mut score) = relevance(d, &words);
-            if creates && d.name.starts_with("create") {
-                score += 4;
-            }
-            (matched, score, d)
-        })
-        .filter(|(matched, ..)| *matched > 0 || words.is_empty())
         .collect();
-    // Le nom et le résumé comptent plus qu'un mot perdu dans une longue description ; couvrir
-    // toute la demande aussi.
-    found.sort_by_key(|(matched, score, _)| std::cmp::Reverse(score + 8 * matched));
+    if let Some(query) = &query {
+        found = search::rank(&found, query);
+    }
     let total = found.len();
-    if !words.is_empty() {
+    if query.is_some() {
         found.truncate(MAX_FOUND);
     }
     let rows: Vec<Value> = found
         .into_iter()
-        .map(|(_, _, d)| {
+        .map(|d| {
             json!({
                 "name": d.name,
                 "group": tool_group(d.name),
                 "permission": permission_name(d.permission),
                 "summary": summary(d.description),
+                "args": crate::signature(&d.schema),
             })
         })
         .collect();
@@ -997,7 +868,7 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
         out["guides"] = json!(guides);
     }
     out["tools"] = json!(rows);
-    if total > MAX_FOUND && !words.is_empty() {
+    if total > MAX_FOUND && query.is_some() {
         out["more"] = json!(format!(
             "{} autres outils : préciser la demande ou donner `group`",
             total - MAX_FOUND

@@ -196,8 +196,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
             schema: object(
                 json!({
                     "latency_ms": { "type": "number", "minimum": 0, "maximum": MAX_LATENCY_MS },
-                    "doors": { "type": "integer", "minimum": 0, "maximum": 6 },
-                    "shots": { "type": "integer", "minimum": 0, "maximum": 20 }
+                    "doors": { "type": "integer", "description": "Portes essayées (défaut : 2)", "minimum": 0, "maximum": 6 },
+                    "shots": { "type": "integer", "description": "Tirs essayés (défaut : 8)", "minimum": 0, "maximum": 20 }
                 }),
                 &[],
             ),

@@ -202,14 +202,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_tick_profile",
-            description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `ecs_ms` et `ecs_share` : temps et part de l'ECS autour des systèmes (lancement, conditions, commandes ; le parcours des objets reste compté dans les étapes). `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
+            description: "Profil CPU du tick logique : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `ecs_ms` et `ecs_share` : temps et part de l'ECS autour des systèmes (lancement, conditions, commandes ; le parcours des objets reste compté dans les étapes). `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
             schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "sim_lod_config",
-            description: "LOD de simulation (phase 99) : lit ou change les réglages (sans argument : lecture). Les entités qui portent le composant {\"SimLod\": {}} sont simulées selon leur distance au joueur le plus proche (composant SimViewer, ajouté aux joueurs réseau) : 20 Hz en deçà de `near` m, 10 Hz en deçà de `mid`, 5 Hz en deçà de `far`, 1 Hz en deçà de `freeze`, gelées au-delà ; elles rattrapent le temps écoulé à chaque passage (navigation, animation, véhicules, mini vies). `enabled: false` : tout à pleine fréquence. Renvoie les réglages et la répartition du dernier tick.",
+            description: "LOD de simulation : lit ou change les réglages (sans argument : lecture). Les entités qui portent le composant {\"SimLod\": {}} sont simulées selon leur distance au joueur le plus proche (composant SimViewer, ajouté aux joueurs réseau) : 20 Hz en deçà de `near` m, 10 Hz en deçà de `mid`, 5 Hz en deçà de `far`, 1 Hz en deçà de `freeze`, gelées au-delà ; elles rattrapent le temps écoulé à chaque passage (navigation, animation, véhicules, mini vies). `enabled: false` : tout à pleine fréquence. Renvoie les réglages et la répartition du dernier tick.",
             schema: object(
                 json!({
                     "enabled": { "type": "boolean" },
@@ -230,14 +230,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_memory_report",
-            description: "Mémoire de l'ECS (phase 101) : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché. `top` : ne garder que les N composants les plus gourmands. Lecture seule ; pour voir ce qui remplit la mémoire avant d'optimiser.",
+            description: "Mémoire de l'ECS : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché. `top` : ne garder que les N composants les plus gourmands. Lecture seule ; pour voir ce qui remplit la mémoire avant d'optimiser.",
             schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
             hints: ToolHints::READ,
         },
         ToolDef {
             name: "script_budget",
-            description: "Phase 102 : temps des scripts Luau — par fichier : appels au dernier tick, µs du dernier tick, moyenne, pire appel, ticks au-dessus du budget (2 ms par fichier, 5 ms pour tous par défaut) ; compilation native active ou non ; compteurs du cache de bytecode.",
+            description: "Temps des scripts Luau — par fichier : appels au dernier tick, µs du dernier tick, moyenne, pire appel, ticks au-dessus du budget (2 ms par fichier, 5 ms pour tous par défaut) ; compilation native active ou non ; compteurs du cache de bytecode.",
             schema: object(json!({}), &[]),
             permission: Read,
             hints: ToolHints::READ,
@@ -280,7 +280,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         crate::model_relief::def(),
         ToolDef {
             name: "build_game",
-            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; `platform` (phase 61) : windows, linux, macos (paquet .app) ou steamdeck (binaire Linux + profil Deck), défaut la machine actuelle, chaque plateforme a son dépôt Steam ; `platform: \"mobile\"` (phase 134) écrit le paquet d'assets pour téléphone (data.sepak avec textures ASTC, ou ETC2 avec `mobile_textures: \"etc2\"`), sans application ; `platform: \"android\"` (phase 147) construit un .apk signé dans dist/android, à copier sur le téléphone (réglages : set_mobile_settings, set_touch_controls ; textures : pipeline.mobile_textures du .seproj) ; Phase 38 : `platform: \"web\"` construit la version navigateur (WebGPU, WebGL2 en secours) dans dist/web (index.html + client wasm) ; `server` met un serveur par défaut dans la page (ex. \"ws=ws://1.2.3.4:5001&ws_socket=1\", donné par le serveur au démarrage quand sa section [web] est ouverte) ; remplacer un build existant demande `confirm: true`.",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; `platform` : windows, linux, macos (paquet .app) ou steamdeck (binaire Linux + profil Deck), défaut la machine actuelle, chaque plateforme a son dépôt Steam ; `platform: \"mobile\"` écrit le paquet d'assets pour téléphone (data.sepak avec textures ASTC, ou ETC2 avec `mobile_textures: \"etc2\"`), sans application ; `platform: \"android\"` construit un .apk signé dans dist/android, à copier sur le téléphone (réglages : set_mobile_settings, set_touch_controls ; textures : pipeline.mobile_textures du .seproj) ; `platform: \"web\"` construit la version navigateur (WebGPU, WebGL2 en secours) dans dist/web (index.html + client wasm) ; `server` met un serveur par défaut dans la page (ex. \"ws=ws://1.2.3.4:5001&ws_socket=1\", donné par le serveur au démarrage quand sa section [web] est ouverte) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "project": { "type": "string" },

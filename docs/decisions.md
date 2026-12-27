@@ -4242,3 +4242,14 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Appui | Écrit par le serveur dans `VehicleEquipment::horn` ; le conducteur l'entend dès l'appui | Un script peut aussi le tenir. Un conducteur qui n'y touche pas ne coupe pas ce qu'un script a demandé. |
 | Nombre | Huit avertisseurs entendus à la fois, les plus proches | Dans le conteneur, huit proches coûtent par image 1,3 ms pour des voitures, 1,6 pour des camions, 1,7 pour des paquebots et 3 pour des trains à cinq notes, placement compris. Objectif 1 ms, à mesurer sur le PC fixe (`cost_of_eight_close_horns`). |
 | Moteurs de voiture | Calcul de la phase 219 gardé | Celui de la page d'essai résout l'écoulement des gaz et coûte plus cher : à comparer sur le PC fixe avant de remplacer quoi que ce soit. |
+
+## Ce qu'une IA voit des outils MCP (27 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Longueur d'une description | 2 048 caractères au plus, mots-clés compris, contrôlé par `se_mcp::problems` | Claude Code coupe au-delà sans le dire ; le détail va dans la réponse d'un outil de lecture (`get_render_settings {effect}`). |
+| Langue des descriptions | Elles restent en français, suivies de mots-clés anglais | Traduire plus de 900 outils ferait deux textes à tenir. Les logiciels cherchent par mots, souvent en anglais : quelques mots suffisent. |
+| Recherche `find_tools` | Classement par mots pondérés selon leur rareté, avec une table de synonymes | Immédiat, sans modèle à charger ni appel réseau, et corrigeable en une ligne. |
+| Outils toujours montrés | Dix outils de base marqués `anthropic/alwaysLoad` | Un logiciel qui cherche les outils à la demande garde ainsi de quoi commencer : chercher, lire la scène, modifier, lancer, regarder. |
+| Réponses JSON | Sur une ligne, sans indentation | Environ 20 % de texte en moins à lire pour l'IA, mêmes données. |
+| Arguments sans explication | Complétés par une table à part, `arguments.rs` | Les schémas des anciens outils restent tels quels ; un nouvel outil décrit les siens dans son schéma. |

@@ -195,7 +195,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "pantin_event",
-            description: "Événements posés sur la timeline d'un clip (phase 125) : `action` « add » (événement `name` à `t` s avec des données libres `data` ; remplace celui de même nom au même instant), « remove » (à `t`, ou tous ceux de ce nom sans `t`), « list ». Quand un personnage joue le clip, l'événement arrive à cet instant exact, une seule fois, à l'identique chez tous les joueurs. `hit` blesse les personnages (composant Health) devant lui, sans script : data {\"damage\": 25, \"reach\": 1.6, \"arc\": 100, \"height\": 1.5}, tout est facultatif. Tout autre nom est libre (pas, lancer, son…). Vérifier avec anim_events. Annulable.",
+            description: "Événements posés sur la timeline d'un clip : `action` « add » (événement `name` à `t` s avec des données libres `data` ; remplace celui de même nom au même instant), « remove » (à `t`, ou tous ceux de ce nom sans `t`), « list ». Quand un personnage joue le clip, l'événement arrive à cet instant exact, une seule fois, à l'identique chez tous les joueurs. `hit` blesse les personnages (composant Health) devant lui, sans script : data {\"damage\": 25, \"reach\": 1.6, \"arc\": 100, \"height\": 1.5}, tout est facultatif. Tout autre nom est libre (pas, lancer, son…). Vérifier avec anim_events. Annulable.",
             schema: object(
                 json!({ "path": path_prop(), "action": { "type": "string", "enum": ["add", "remove", "list"] },
                         "name": { "type": "string" }, "t": { "type": "number", "minimum": 0 },
@@ -207,7 +207,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "pantin_root_motion",
-            description: "Déplacement porté par le clip (root motion, phase 125) : le personnage avance, monte ou tourne vraiment en jouant l'animation, arrêté par les murs. Au plus simple `forward` (m) entre `from_t` et `to_t` s (défaut tout le clip), avec `right`, `up` (m) et `turn` (degrés vers la gauche) facultatifs. Ou `keys` : [{\"t\", \"forward\", \"right\", \"up\", \"turn\", \"curve\"}], places par rapport au départ, qui remplacent les précédentes. Ou `from_bone` (ex. bassin) : le déplacement au sol de cet os devient celui du personnage (clip importé qui avance). `clear: true` retire tout. Annulable.",
+            description: "Déplacement porté par le clip (root motion) : le personnage avance, monte ou tourne vraiment en jouant l'animation, arrêté par les murs. Au plus simple `forward` (m) entre `from_t` et `to_t` s (défaut tout le clip), avec `right`, `up` (m) et `turn` (degrés vers la gauche) facultatifs. Ou `keys` : [{\"t\", \"forward\", \"right\", \"up\", \"turn\", \"curve\"}], places par rapport au départ, qui remplacent les précédentes. Ou `from_bone` (ex. bassin) : le déplacement au sol de cet os devient celui du personnage (clip importé qui avance). `clear: true` retire tout. Annulable.",
             schema: object(
                 json!({ "path": path_prop(), "forward": { "type": "number" }, "right": { "type": "number" },
                         "up": { "type": "number" }, "turn": { "type": "number" },

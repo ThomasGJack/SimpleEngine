@@ -13,6 +13,7 @@
 mod access;
 mod action;
 mod anim;
+mod arguments;
 mod asset_links;
 mod assetpipe;
 mod audio;
@@ -110,6 +111,7 @@ mod publish;
 mod quality;
 mod race;
 mod rain;
+mod reach;
 mod reliability;
 mod render;
 mod replaced;
@@ -169,6 +171,7 @@ pub use photo_object::{
 pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
 pub use populate::{DEFAULT_KIT_PATH, install_populate};
 pub use publish::{IMAGE_FILE, PublishDesk, export_page, page_dir, publish_desk};
+pub use reach::{TEXT_LIMIT, problems, signature};
 pub use se_render::builtin_shape;
 pub use server::{McpServer, TOKEN_PLACEHOLDER, client_config_hint, client_config_snippet};
 pub use tech::{TECH_GUIDES, TechCost, TechGuide, TechStep, guides_for};
