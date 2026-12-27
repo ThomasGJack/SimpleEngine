@@ -713,8 +713,23 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Une foule reste sûre sous 2,5 personnes par m² ; au-delà de 5, danger.",
             "`hurry` : 0 calme, 0,3 pressé, 1 panique. Plus on pousse, plus on tombe.",
         ],
-        cost: &[],
-        not_measured: "Le coût de 2 000 personnes, dont 300 au contact, sur un PC de jeu ; l'objectif est de moins de 3 ms par tick.",
+        cost: &[
+            cost(
+                "2 000 personnes dont 515 au contact",
+                "1,93 ms par tick",
+                FIXED_PC,
+                DECISIONS,
+                "1,93 ms par tick en médiane, 2,78 ms au pire de cinq essais",
+            ),
+            cost(
+                "Un stade de 2 000 personnes à l'écran, en 1080p",
+                "2,45 ms par image",
+                FIXED_PC,
+                DECISIONS,
+                "| Image du stade en 1080p, plein moins presque vide | 2,45 ms par image |",
+            ),
+        ],
+        not_measured: "Plus de 2 000 personnes, et les téléphones.",
         lighter: "Loin des joueurs, les gens au large suivent le courant sans calcul de contact : rien à régler. Pour une rue ouverte, préférer crowd_spawn (tech_guide foule).",
         avoid: &[
             "Ne jamais présenter ces temps comme une étude de sécurité d'un vrai bâtiment : c'est un repère de jeu.",

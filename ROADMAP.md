@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 1 | 0 | 14 |
+| D. Nature, gestes et machines | 2 | 0 | 13 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 1 | 3 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1359,7 +1359,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** dans un projet neuf, le personnage grimpe, nage et porte dès la première scène, sur n'importe quel décor, avec les touches de base ;
   - par MCP, « fais-lui traverser la rivière avec la caisse puis grimper sur le toit » se joue et se mesure ; à 150 ms de latence, aucune correction visible chez le joueur.
 
-### [ ] Phase 203 — Foule en mouvement réel
+### [x] Phase 203 — Foule en mouvement réel
 - **Vague :** feuille de route 3 (après les phases 190 et 192)
 - **Pourquoi :** deux foules de 500 PNJ se croisent sans blocage (phase 139), mais elles s'évitent toujours. Une foule serrée se pousse, forme une arche devant une porte et peut tomber.
 - **Référence :** passages étroits mesurés par [Seyfried et al. (2007)](https://arxiv.org/pdf/physics/0702004v1) avec 60 personnes ; synthèse de [Seyfried et al. (2008)](https://arxiv.org/pdf/0810.1945) sur la densité, la vitesse et le débit.
