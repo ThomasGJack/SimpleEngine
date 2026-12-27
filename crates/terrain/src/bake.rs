@@ -311,7 +311,7 @@ pub fn bake(
 /// Côté (m) d'un carré de roches.
 const ROCK_SQUARE: f32 = 512.0;
 /// Triangles de paroi au plus sur tout le terrain : au-delà, la découpe s'élargit.
-const WALL_TRIANGLES: f32 = 1.6e6;
+const WALL_TRIANGLES: usize = 1_600_000;
 
 /// Parois redécoupées, orgues et blocs.
 fn bake_rocks(terrain: &Terrain, dir: &str, out: &mut BakeOutput) -> Result<(), TerrainError> {
@@ -319,11 +319,7 @@ fn bake_rocks(terrain: &Terrain, dir: &str, out: &mut BakeOutput) -> Result<(), 
         return Ok(());
     };
     let map = &terrain.heights;
-    let whole = ([0, 0], [map.cols(), map.rows()]);
-    // Deux triangles par carré de `step` mètres.
-    let step = (skin::area(map, &paint, whole) * 2.0 / WALL_TRIANGLES)
-        .sqrt()
-        .max(0.8);
+    let step = skin::step_within(map, &paint, WALL_TRIANGLES);
     let cells = ((ROCK_SQUARE / map.spacing()) as usize).max(8);
     for (cz, j) in (0..map.rows() - 1).step_by(cells).enumerate() {
         for (cx, i) in (0..map.cols() - 1).step_by(cells).enumerate() {

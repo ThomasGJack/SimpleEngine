@@ -99,20 +99,41 @@ impl Skin<'_> {
     }
 }
 
-/// Surface de paroi (m²) d'un rectangle de la grille.
+/// En combien de parts couper un côté de longueur `long` : une puissance de deux pour que deux
+/// voisines s'accordent, la plus proche de `step` et pas toujours la plus fine.
+fn cuts(long: f32, step: f32) -> usize {
+    ((long / step * std::f32::consts::FRAC_1_SQRT_2)
+        .ceil()
+        .max(1.0) as usize)
+        .next_power_of_two()
+        .min(32)
+}
+
+/// La découpe la plus fine (m, 0,8 au moins) qui tient toutes les parois en `most` triangles.
+/// Plus large qu'une case, elle ne gagnerait plus rien : elle s'arrête là.
 #[must_use]
-pub fn area(map: &Heightmap, paint: &Paint<'_>, (from, to): ([usize; 2], [usize; 2])) -> f32 {
+pub fn step_within(map: &Heightmap, paint: &Paint<'_>, most: usize) -> f32 {
     let cell = map.spacing();
-    let mut sum = 0.0;
-    for j in from[1]..to[1].min(map.rows() - 1) {
-        for i in from[0]..to[0].min(map.cols() - 1) {
-            if wall(map, paint, i, j) {
-                let (x, z) = climbs(map, i, j);
-                sum += (cell.hypot(x) / cell).max(cell.hypot(z) / cell) * cell * cell;
-            }
-        }
+    let sides: Vec<[f32; 2]> = (0..map.rows().saturating_sub(1))
+        .flat_map(|j| (0..map.cols().saturating_sub(1)).map(move |i| (i, j)))
+        .filter(|(i, j)| {
+            // La paroi et son ourlet.
+            (j.saturating_sub(1)..j + 2)
+                .any(|b| (i.saturating_sub(1)..i + 2).any(|a| wall(map, paint, a, b)))
+        })
+        .map(|(i, j)| climbs(map, i, j))
+        .map(|(x, z)| [cell.hypot(x), cell.hypot(z)])
+        .collect();
+    let mut step = 0.8;
+    let count = |step: f32| -> usize {
+        (sides.iter())
+            .map(|[x, z]| 2 * cuts(*x, step) * cuts(*z, step))
+            .sum()
+    };
+    while step < cell * 4.0 && count(step) > most {
+        step *= 1.1;
     }
-    sum
+    step
 }
 
 /// Maillage de la peau d'un rectangle de la grille, un sommet tous les `step` mètres environ.
@@ -135,15 +156,10 @@ pub fn mesh(
         .flat_map(|j| (left..right).map(move |i| (i, j)))
         .map(|(i, j)| wall(map, paint, i, j))
         .collect();
-    // Découpe d'une case, en puissance de deux pour que deux voisines s'accordent.
     let (cols, rows) = (map.cols() as isize, map.rows() as isize);
     let cuts = |i: usize, j: usize| {
         let (x, z) = climbs(map, i, j);
-        [cell.hypot(x), cell.hypot(z)].map(|l| {
-            ((l / step).ceil().max(1.0) as usize)
-                .next_power_of_two()
-                .min(32)
-        })
+        [cell.hypot(x), cell.hypot(z)].map(|long| cuts(long, step))
     };
     let held = |i: usize, j: usize| {
         let near = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().any(|(a, b)| {

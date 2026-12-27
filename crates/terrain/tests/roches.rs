@@ -6,6 +6,7 @@ use se_terrain::river::drain::Drainage;
 use se_terrain::rock::Rock;
 use se_terrain::rock::blocks::Quarry;
 use se_terrain::rock::land::Landscape;
+use se_terrain::rock::skin;
 use se_terrain::rock::surveys::{REAL_BASINS, SURVEYS, Shape, basins, measure};
 use se_terrain::{
     Brush, BrushKind, Falloff, Feature, Heightmap, Terrain, recipe_from_text, terrain_colliders,
@@ -261,4 +262,18 @@ fn blocks_follow_the_ground_and_the_file() {
         assert!((a - b).abs() < 0.02, "{a} {b}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Les parois d'un grand canyon tiennent dans le nombre de triangles demandé.
+#[test]
+fn walls_stay_within_their_triangles() {
+    let terrain = country("un canyon de grès dans le désert", 1000, 4.0, 3);
+    let (map, paint) = (&terrain.heights, terrain.rock_paint().unwrap());
+    let whole = ([0, 0], [map.cols(), map.rows()]);
+    for most in [60_000, 200_000] {
+        let step = skin::step_within(map, &paint, most);
+        let made = skin::mesh(map, &paint, whole, (step, &[])).indices.len() / 3;
+        println!("{most} demandés, {made} faits, un point tous les {step:.2} m");
+        assert!(made <= most && made > most / 5, "{made} pour {most}");
+    }
 }
