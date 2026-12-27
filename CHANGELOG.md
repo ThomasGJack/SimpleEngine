@@ -234,6 +234,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un terrain usé par l'eau puis refait se redessine.** Après une crue puis `river_age`, ou une nouvelle cuisson, l'écran gardait le sol d'avant autour de la nouvelle eau.
 - **Plus de son qui continue après l'essai.** Quitter la partie dans l'éditeur coupe tous les sons, « Pause » les fige, et passer à une autre scène (retour au menu) éteint ceux de la scène quittée. Un son lancé par `audio.play` allait jusqu'au bout quoi qu'il arrive.
 - **Un buste droit à la marche.** Avec la foulée automatique, les corps dont le buste porte la tête et les deux bras marchaient penchés de côté : les mouvements humains suivent maintenant la tête et la ligne des épaules.
 - **Deux foules qui se croisent : plus personne n'abandonne.** Un piéton pris entre ceux qui arrivent et ceux qui repartent attend son tour, et laisse passer s'il est seul face à plusieurs.
