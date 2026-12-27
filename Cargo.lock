@@ -1853,6 +1853,7 @@ dependencies = [
  "se_store",
  "se_team",
  "se_terrain",
+ "se_tester",
  "se_tilemap",
  "se_trail",
  "se_trials",
@@ -5852,6 +5853,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "se_character",
  "se_command",
  "se_core",
  "se_detail",
@@ -6235,6 +6237,7 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_audio",
+ "se_character",
  "se_cloth",
  "se_command",
  "se_core",
@@ -6288,6 +6291,7 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_brain",
+ "se_character",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6971,6 +6975,7 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_building",
+ "se_character",
  "se_cine",
  "se_command",
  "se_core",
@@ -7140,6 +7145,22 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "zstd",
+]
+
+[[package]]
+name = "se_tester"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_core",
+ "se_ecs",
+ "se_input",
+ "se_script",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

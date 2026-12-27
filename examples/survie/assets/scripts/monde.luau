@@ -29,16 +29,6 @@ local function spawn_wolves(count: number)
     end
 end
 
-local function start_again(state: any, hero: number)
-    delete_all("loup")
-    delete_all("feu")
-    state.time, state.day, state.over = 0, 1, false
-    local data = entity.get(hero, "Data")
-    data.health, data.hunger, data.wood = 100, 100, 0
-    entity.set(hero, "Data", data)
-    entity.set(hero, "Transform", { translation = { 0, 0 } })
-end
-
 function on_tick(self: number, dt: number)
     local state = entity.get(self, "Data")
     local hero = world.find("heros")
@@ -46,7 +36,8 @@ function on_tick(self: number, dt: number)
         return
     end
     if input.just_pressed("restart") then
-        start_again(state, hero)
+        scene.restart() -- tout revient au départ : héros, arbres, buissons, loups, feux
+        return
     end
     local body = entity.get(hero, "Data")
     state.over = body.health <= 0
