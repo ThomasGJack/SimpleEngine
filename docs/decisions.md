@@ -3875,6 +3875,7 @@ Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du cli
 - **Un réglage, `behind_proxy`**, plutôt qu'un port de plus à ouvrir : beaucoup de serveurs ont déjà un site sur le port 443, et certains hébergeurs limitent les ports.
 - **Les éditeurs gardent l'empreinte du certificat de l'équipe.** Le serveur web montre ce certificat pour le nom `equipe.simpleengine.internal`, qu'ils demandent déjà, et le sien aux navigateurs. Rien ne change dans l'éditeur.
 - **`X-Forwarded-For` n'est lu que si le réglage est mis et que la connexion vient de la machine elle-même**, et seulement sa dernière adresse : les autres peuvent être inventées.
+- **Le certificat de l'équipe ne porte alors que ce nom.** Avec l'adresse publique dedans, Caddy la croit couverte et ne demande pas de certificat public (constaté sur le serveur dédié).
 - La limite de connexions par adresse ne vise pas le serveur web, qui les apporte toutes ; la limite totale reste.
 
 ## Aperçus, démos et retours (phase 225) — 2026-12-26

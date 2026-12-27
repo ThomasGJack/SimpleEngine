@@ -19,6 +19,7 @@ CERTS=/etc/caddy/simpleengine-equipe
 SITE=/etc/caddy/sites/simpleengine-equipe.caddy
 
 [ "$(id -u)" = 0 ] || { echo "lancer en root (sudo)" >&2; exit 1; }
+command -v openssl >/dev/null || { echo "openssl manquant" >&2; exit 1; }
 [[ "$ADRESSE" =~ ^[a-z0-9.-]+$ ]] || { echo "adresse « $ADRESSE » invalide" >&2; exit 1; }
 [ -d /etc/caddy/sites ] || { echo "dossier /etc/caddy/sites introuvable" >&2; exit 1; }
 if [ ! -f "$SITE" ] && grep -rqsF "$ADRESSE" /etc/caddy/sites /etc/caddy/Caddyfile; then
@@ -31,6 +32,17 @@ if [ -d /opt/simpleengine-equipe ]; then
 else
   bash "$ICI/../../../scripts/equipe.sh" --archive "$ARCHIVE" --adresse "$ADRESSE" \
     --port "$PORT" --derriere-un-proxy
+fi
+
+# Une équipe installée sans proxy a son adresse publique dans son certificat : Caddy croirait
+# l'adresse déjà couverte et n'en demanderait pas de public.
+if ! openssl x509 -in "$DATA/tls/interne.pem" -noout -checkhost "$ADRESSE" | grep -q 'NOT match'; then
+  cat >&2 <<FIN
+le certificat de l'équipe porte $ADRESSE : Caddy n'est pas modifié. Arrêter simpleengine-equipe,
+mettre de côté $DATA/tls/interne.pem et interne.cle.pem, le redémarrer, puis relancer ce script.
+Les éditeurs déjà connectés demanderont d'accepter la nouvelle empreinte.
+FIN
+  exit 1
 fi
 
 # Caddy montre aux éditeurs le certificat de l'équipe : il en lit une copie, lui seul.
@@ -51,4 +63,16 @@ if ! runuser -u caddy -- caddy validate --config /etc/caddy/Caddyfile >/dev/null
 fi
 rm -f "$AVANT.err"
 systemctl reload caddy
+# Le certificat public arrive en quelques secondes.
+public=0
+for _ in $(seq 30); do
+  if curl -fsS --noproxy '*' --resolve "$ADRESSE:443:127.0.0.1" -o /dev/null \
+    "https://$ADRESSE/v1/info" 2>/dev/null; then
+    public=1
+    break
+  fi
+  sleep 2
+done
+[ "$public" = 1 ] \
+  || echo "Attention : pas encore de certificat public, un navigateur avertira (journalctl -u caddy)" >&2
 echo "Panneau : https://$ADRESSE"

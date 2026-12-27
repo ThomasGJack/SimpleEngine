@@ -1569,7 +1569,7 @@ impl TeamServer {
     /// # Errors
     /// Port pris ou interdit, certificat illisible.
     pub fn start(team: Arc<Team>, mut config: TeamConfig) -> Result<Self, TeamError> {
-        let certs = Arc::new(Certificates::load(team.root(), &config.address)?);
+        let certs = Arc::new(Certificates::load(team.root(), &config)?);
         let tls = server_config(certs.clone())?;
         team.trials.configure(&config);
         let runtime = tokio::runtime::Builder::new_multi_thread()
