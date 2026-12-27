@@ -32,7 +32,10 @@ pub use hub::{
     BUNDLED_HUB, INSTALLED_HUB, ONE_SHORTCUT_ARG, READY_ENV, has_old_shortcuts, installation_of,
     refresh_hub, replace_program, replaced_program, signal_ready,
 };
-pub use online::{ONLINE_RULES, ONLINE_SERVER, OnlineGame, OnlineView, SoloGame, make_online};
+pub use online::{
+    ONLINE_RULES, ONLINE_SERVER, OnlineGame, OnlineView, PUBLIC_RELAY, SoloGame, make_online,
+    with_public_relay,
+};
 pub use paths::{bring_engine_asset, data_dir, default_projects_dir, engine_assets, engine_root};
 pub use recent::{RECENT_FILE, RECENT_LIMIT, RecentProject, RecentProjects};
 pub use templates::{TEMPLATES, Template, TemplateFile, template};

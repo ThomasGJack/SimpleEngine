@@ -1370,6 +1370,8 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_heat(client, other, args) => out,
             other if let Some(out) = self.call_wear(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
+            other if let Some(out) = self.call_hands(client, other, args) => out,
+            other if let Some(out) = self.call_gestures(client, other, args) => out,
             other if let Some(out) = self.call_ropes(client, other, args) => out,
             other if let Some(out) = self.call_creatures(client, other, args) => out,
             other if let Some(out) = self.call_machines(client, other, args) => out,

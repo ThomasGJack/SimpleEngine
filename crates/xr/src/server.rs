@@ -10,7 +10,7 @@ use se_ecs::{Transform, Transform3d};
 use se_net::{ExtensionMessage, NetId, NetPose, NetServer};
 
 use crate::grab::{
-    GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position, nearest_within,
+    ByHand, GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position, nearest_within,
 };
 use crate::rig::{MAX_RIG_DISTANCE, RIG_MESSAGE_KIND, RigMessage, USE_MESSAGE_KIND, XrRig};
 use crate::{Hand, PRESS_THRESHOLD};
@@ -387,6 +387,13 @@ impl XrServer {
             .map(|(e, h)| (e, *h))
             .collect();
         for (object, h) in held {
+            if matches!(
+                world.get::<ByHand>(object),
+                Some(ByHand::Asked | ByHand::Taken)
+            ) && avatars.contains_key(&h.holder)
+            {
+                continue;
+            }
             let target = avatars.get(&h.holder).and_then(|&avatar| match h.slot {
                 HoldSlot::Hand(hand) => world.get::<XrRig>(avatar).map(|r| r.hand(hand).position),
                 HoldSlot::Carry => world

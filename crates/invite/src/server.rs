@@ -59,12 +59,10 @@ impl RelayServer {
         let tcp = TcpListener::bind((first, port)).await.map_err(failed)?;
         let (mut udp, mut tcp) = (vec![Arc::new(main)], vec![tcp]);
         if bind.is_none() {
-            // Là où le système sépare les deux familles ; ailleurs l'IPv4 suffit.
-            if let Ok(six) = six_only(port) {
-                udp.push(Arc::new(six));
-            }
-            if let Ok(six) = TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)).await {
-                tcp.push(six);
+            // Sans IPv6 sur la machine, l'IPv4 suffit.
+            if let Ok((six_udp, six_tcp)) = six_only(port) {
+                udp.push(Arc::new(six_udp));
+                tcp.push(six_tcp);
             }
         }
         Ok(Self {
@@ -164,11 +162,26 @@ impl RelayServer {
     }
 }
 
-/// Prise IPv6 : échoue sans bruit là où l'IPv6 est absent ou partagé avec l'IPv4.
-fn six_only(port: u16) -> std::io::Result<UdpSocket> {
-    let socket = std::net::UdpSocket::bind((Ipv6Addr::UNSPECIFIED, port))?;
-    socket.set_nonblocking(true)?;
-    UdpSocket::from_std(socket)
+/// Prises IPv6 du même port. Linux y range aussi l'IPv4 par défaut, et refuse alors le port déjà
+/// pris par la première famille : elles ne servent donc que l'IPv6.
+fn six_only(port: u16) -> std::io::Result<(UdpSocket, TcpListener)> {
+    use socket2::{Domain, Socket, Type};
+    let open = |kind: Type| {
+        let socket = Socket::new(Domain::IPV6, kind, None)?;
+        socket.set_only_v6(true)?;
+        socket.set_nonblocking(true)?;
+        // Comme la bibliothèque standard : relancer le relais sans attendre d'anciennes connexions.
+        #[cfg(unix)]
+        if kind == Type::STREAM {
+            socket.set_reuse_address(true)?;
+        }
+        socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
+        Ok::<_, std::io::Error>(socket)
+    };
+    let udp = UdpSocket::from_std(open(Type::DGRAM)?.into())?;
+    let tcp = open(Type::STREAM)?;
+    tcp.listen(1_024)?;
+    Ok((udp, TcpListener::from_std(tcp.into())?))
 }
 
 async fn accept(listener: TcpListener, core: mpsc::Sender<FromWeb>) {

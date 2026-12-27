@@ -38,6 +38,10 @@ impl Table {
         let created =
             se_starter::create_project("Arène d'essai", &root, "arene-multijoueur").unwrap();
         let project = created.file;
+        // Rien ne part sur internet : le relais du projet est retiré.
+        let text = std::fs::read_to_string(&project).unwrap();
+        let kept = text.lines().filter(|l| !l.starts_with("relay = "));
+        std::fs::write(&project, kept.collect::<Vec<_>>().join("\n") + "\n").unwrap();
         let config = project.parent().unwrap().join("assets/serveur.seserver");
         let port = free_port();
         let text = std::fs::read_to_string(&config).unwrap();
@@ -223,6 +227,24 @@ fn the_host_is_cut_and_a_friend_carries_on() {
 #[test]
 fn the_host_leaves_and_a_friend_carries_on() {
     handed_over("depart", true);
+}
+
+#[test]
+fn a_new_online_game_has_a_relay() {
+    let root = std::env::temp_dir().join(format!("se-relais-neuf-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for template in ["arene-multijoueur", "plateforme-2d"] {
+        let created = se_starter::create_project(template, &root, template).unwrap();
+        let project = se_build::ProjectFile::load(&created.file).unwrap();
+        // Un jeu solo n'en a pas.
+        let Some(online) = project.multiplayer else {
+            assert_eq!(template, "plateforme-2d");
+            continue;
+        };
+        let relay: se_invite::RelayAddress = online.relay.unwrap().parse().unwrap();
+        assert_eq!(relay.to_string(), se_starter::PUBLIC_RELAY);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 /// Hôte et ami PC de `crates/web/tests/amis.mjs`, qui ajoute un joueur dans un vrai navigateur.

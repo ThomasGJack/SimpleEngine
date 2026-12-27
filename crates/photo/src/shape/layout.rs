@@ -15,6 +15,9 @@ use crate::{PhotoError, Picture};
 /// Écart toléré entre un point et sa projection, en pixels.
 const NEAR: f64 = 3.0;
 
+/// Paires de départ essayées au plus.
+const STARTS: usize = 6;
+
 /// Point commun à plusieurs photos.
 #[derive(Debug, Clone)]
 pub struct Landmark {
@@ -152,6 +155,7 @@ fn meet(cameras: &[Option<Camera>], seen: &[(u32, DVec2)], limit: f64) -> Option
         .then_some(p)
 }
 
+#[derive(Default)]
 struct Work<'a> {
     features: &'a [Features],
     /// Un point commun : (photo, point remarquable).
@@ -572,8 +576,8 @@ impl Layout {
             .filter(|(p, _)| p.links.len() >= 16)
             .collect();
         go(0.7)?;
-        // Paire de départ : beaucoup de liens, et des rayons bien ouverts.
-        let start = checked
+        // Paires de départ : beaucoup de liens, et des rayons bien ouverts d'abord.
+        let mut starts: Vec<_> = checked
             .par_iter()
             .filter_map(|(p, e)| {
                 let (a, b) = directions(p, focal);
@@ -593,15 +597,16 @@ impl Layout {
                 let mid = *open.select_nth_unstable_by(half, f64::total_cmp).1;
                 Some(((both.len() as f64) * mid.min(12.0), p.a, p.b, r, t))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .ok_or_else(|| {
-                PhotoError::Photo(
-                    "les photos n'ont pas assez de points communs : tournez autour de l'objet par \
-                     petits pas (15 à 20 degrés) et posez-le sur un support qui a du motif, comme \
-                     un journal"
-                        .into(),
-                )
-            })?;
+            .collect();
+        starts.sort_by(|a, b| b.0.total_cmp(&a.0));
+        if starts.is_empty() {
+            return Err(PhotoError::Photo(
+                "les photos n'ont pas assez de points communs : tournez autour de l'objet par \
+                 petits pas (15 à 20 degrés) et posez-le sur un support qui a du motif, comme un \
+                 journal"
+                    .into(),
+            ));
+        }
         let pairs: Vec<Pair> = checked.into_iter().map(|p| p.0).collect();
         let tracks = tracks(&features, &pairs);
         let mut of = vec![Vec::new(); n];
@@ -617,88 +622,111 @@ impl Layout {
             k: [0.0; 2],
             size: pictures[i].size,
         };
-        let mut w = Work {
-            features: &features,
-            solid: vec![None; tracks.len()],
-            tracks,
-            of,
-            cameras: vec![None; n],
-            bad: std::collections::HashSet::new(),
-        };
-        let (_, a, b, r, t) = start;
-        w.cameras[a] = Some(blank(a, DMat3::IDENTITY, DVec3::ZERO));
-        w.cameras[b] = Some(blank(b, r, t));
-        w.triangulate(NEAR * 1.5);
-        w.bundle(false, 20);
-        w.clean(NEAR);
-        let mut placed = 2;
-        let mut failed = vec![0usize; n];
-        // Taille de l'ensemble au dernier essai de repêchage de chaque photo.
-        let mut tried = vec![0usize; n];
-        loop {
-            let next = (0..n)
-                .filter(|&i| w.cameras[i].is_none() && failed[i] < placed)
-                .map(|i| (w.known(i).len(), i))
-                .max()
-                .filter(|(many, _)| *many >= 12);
-            let Some((many, i)) = next else {
-                let lost = (0..n)
-                    .filter(|&i| w.cameras[i].is_none() && tried[i] < placed)
-                    .max_by_key(|&i| (w.known(i).len(), std::cmp::Reverse(i)));
-                let Some(i) = lost else { break };
-                tried[i] = placed;
-                if w.rescue(i, 2.0 * NEAR) {
-                    placed += 1;
-                    w.triangulate(NEAR * 1.5);
-                    w.bundle(placed >= 4, if placed < 8 { 12 } else { 5 });
-                    w.clean(NEAR);
-                    go(0.7 + 0.25 * placed as f32 / n as f32)?;
-                }
+        // Un mauvais départ peut laisser de côté la moitié des photos : on repart alors d'une paire
+        // qu'aucun essai n'a su placer, et le meilleur ensemble est gardé.
+        let mut best: Option<(usize, Work)> = None;
+        let mut reached = vec![false; n];
+        let mut top = 2;
+        let mut left = STARTS;
+        for (_, a, b, r, t) in starts {
+            if best.as_ref().is_some_and(|b| b.0 * 5 >= n * 4) || left == 0 {
+                break;
+            }
+            if reached[a] && reached[b] {
                 continue;
+            }
+            left -= 1;
+            let mut w = Work {
+                features: &features,
+                solid: vec![None; tracks.len()],
+                tracks: tracks.clone(),
+                of: of.clone(),
+                cameras: vec![None; n],
+                bad: std::collections::HashSet::new(),
             };
-            let lens = w.cameras.iter().flatten().next().copied();
-            let Some(lens) = lens else { break };
-            let links = w.known(i);
-            let world: Vec<DVec3> = links
-                .iter()
-                .filter_map(|(t, _)| w.solid[*t as usize])
-                .collect();
-            let here = Camera {
-                size: pictures[i].size,
-                ..lens
-            };
-            let view: Vec<DVec2> = links
-                .iter()
-                .map(|(_, f)| here.undistort(w.px(i as u32, *f)))
-                .collect();
-            match place(&world, &view, 2.0 * NEAR / lens.focal, i as u64) {
-                Some((rot, t, good)) if good >= 12 && good * 5 > many => {
-                    w.cameras[i] = Some(Camera { rot, t, ..here });
-                    placed += 1;
-                    // La photo seule d'abord, puis tout l'ensemble.
-                    let sights: Vec<Sight> = world
-                        .iter()
-                        .zip(&links)
-                        .enumerate()
-                        .map(|(k, (_, (_, f)))| Sight {
-                            camera: 0,
-                            point: k as u32,
-                            at: w.px(i as u32, *f),
-                        })
-                        .collect();
-                    if let Some(c) = w.cameras[i] {
-                        let mut one = [c];
-                        adjust(&mut one, &mut world.clone(), &sights, false, false, 1.0, 15);
-                        w.cameras[i] = Some(one[0]);
+            w.cameras[a] = Some(blank(a, DMat3::IDENTITY, DVec3::ZERO));
+            w.cameras[b] = Some(blank(b, r, t));
+            w.triangulate(NEAR * 1.5);
+            w.bundle(false, 20);
+            w.clean(NEAR);
+            let mut placed = 2;
+            let mut failed = vec![0usize; n];
+            // Taille de l'ensemble au dernier essai de repêchage de chaque photo.
+            let mut tried = vec![0usize; n];
+            loop {
+                let next = (0..n)
+                    .filter(|&i| w.cameras[i].is_none() && failed[i] < placed)
+                    .map(|i| (w.known(i).len(), i))
+                    .max()
+                    .filter(|(many, _)| *many >= 12);
+                let Some((many, i)) = next else {
+                    let lost = (0..n)
+                        .filter(|&i| w.cameras[i].is_none() && tried[i] < placed)
+                        .max_by_key(|&i| (w.known(i).len(), std::cmp::Reverse(i)));
+                    let Some(i) = lost else { break };
+                    tried[i] = placed;
+                    if w.rescue(i, 2.0 * NEAR) {
+                        placed += 1;
+                        w.triangulate(NEAR * 1.5);
+                        w.bundle(placed >= 4, if placed < 8 { 12 } else { 5 });
+                        w.clean(NEAR);
+                        top = top.max(placed);
+                        go(0.7 + 0.25 * top as f32 / n as f32)?;
                     }
-                    w.triangulate(NEAR * 1.5);
-                    w.bundle(placed >= 4, if placed < 8 { 12 } else { 5 });
-                    w.clean(NEAR);
-                    go(0.7 + 0.25 * placed as f32 / n as f32)?;
+                    continue;
+                };
+                let lens = w.cameras.iter().flatten().next().copied();
+                let Some(lens) = lens else { break };
+                let links = w.known(i);
+                let world: Vec<DVec3> = links
+                    .iter()
+                    .filter_map(|(t, _)| w.solid[*t as usize])
+                    .collect();
+                let here = Camera {
+                    size: pictures[i].size,
+                    ..lens
+                };
+                let view: Vec<DVec2> = links
+                    .iter()
+                    .map(|(_, f)| here.undistort(w.px(i as u32, *f)))
+                    .collect();
+                match place(&world, &view, 2.0 * NEAR / lens.focal, i as u64) {
+                    Some((rot, t, good)) if good >= 12 && good * 5 > many => {
+                        w.cameras[i] = Some(Camera { rot, t, ..here });
+                        placed += 1;
+                        // La photo seule d'abord, puis tout l'ensemble.
+                        let sights: Vec<Sight> = world
+                            .iter()
+                            .zip(&links)
+                            .enumerate()
+                            .map(|(k, (_, (_, f)))| Sight {
+                                camera: 0,
+                                point: k as u32,
+                                at: w.px(i as u32, *f),
+                            })
+                            .collect();
+                        if let Some(c) = w.cameras[i] {
+                            let mut one = [c];
+                            adjust(&mut one, &mut world.clone(), &sights, false, false, 1.0, 15);
+                            w.cameras[i] = Some(one[0]);
+                        }
+                        w.triangulate(NEAR * 1.5);
+                        w.bundle(placed >= 4, if placed < 8 { 12 } else { 5 });
+                        w.clean(NEAR);
+                        top = top.max(placed);
+                        go(0.7 + 0.25 * top as f32 / n as f32)?;
+                    }
+                    _ => failed[i] = placed,
                 }
-                _ => failed[i] = placed,
+            }
+            for (r, c) in reached.iter_mut().zip(&w.cameras) {
+                *r |= c.is_some();
+            }
+            if best.as_ref().is_none_or(|b| placed > b.0) {
+                best = Some((placed, w));
             }
         }
+        let (placed, mut w) = best.unwrap_or_else(|| (0, Work::default()));
         if placed < 3 {
             return Err(PhotoError::Photo(
                 "seules deux photos ont pu être placées : prenez-en plus, plus proches les unes \

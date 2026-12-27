@@ -22,7 +22,10 @@ use se_ecs::prelude::{
 };
 use se_ecs::query::{Changed, Has, Or, QueryState, With, Without};
 use se_ecs::schedule::IntoScheduleConfigs;
-use se_ecs::{ComponentRegistry, EcsError, HandTarget, MoveLock, Reach, Transform3d};
+use se_ecs::schedule::common_conditions::any_with_component;
+use se_ecs::{
+    ComponentRegistry, EcsError, Gesture, GestureKind, HandTarget, MoveLock, Reach, Transform3d,
+};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +79,8 @@ pub enum NavState {
     Climbing,
     /// En plein saut.
     Jumping,
+    /// Traverse une eau à la nage.
+    Swimming,
     /// Attend l'ascenseur.
     Queuing,
     /// Dans l'ascenseur (ou en train d'y entrer, d'en sortir).
@@ -261,6 +266,15 @@ impl NavPath {
         self.stale_ticks > INSIST_TICKS
     }
 
+    /// À la verticale du prochain point, mais à un autre étage : la foule l'a poussé hors de sa
+    /// volée d'escalier, et son chemin ne vaut plus rien.
+    fn other_floor(&self, pos: Vec2, y: f32) -> bool {
+        match (self.points.get(self.next), self.heights.get(self.next)) {
+            (Some(p), Some(h)) => p.distance(pos) < POINT_REACH && (h - y).abs() > FLOOR_GAP,
+            _ => false,
+        }
+    }
+
     fn clear(&mut self) {
         self.points.clear();
         self.heights.clear();
@@ -313,6 +327,12 @@ impl Default for AgentSize {
 /// ressource : sol plat à y = 0.
 #[derive(Resource, Clone)]
 pub struct NavGroundSource(pub Arc<dyn Ground>);
+
+/// Un point du chemin est passé à moins de cette distance (m, à plat).
+const POINT_REACH: f32 = 0.3;
+
+/// Écart de hauteur (m) au-delà duquel on n'est pas au même étage.
+const FLOOR_GAP: f32 = 1.2;
 
 /// Longueur (m, à vol d'oiseau) qui coûte une unité de plus du budget de chemins : une ville
 /// entière qui part travailler étale ses longs trajets sur plusieurs ticks.
@@ -758,7 +778,7 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
                 nav_step_queues,
                 nav_step_groups,
                 nav_step_cover,
-                nav_step_press,
+                nav_step_press.run_if(any_with_component::<NavPress>),
                 nav_step_agents,
             )
                 .chain(),
@@ -1369,7 +1389,7 @@ fn follow_levels(
                 0.0
             };
         if reach <= 1e-3 {
-            if last || gate {
+            if last || gate || path.other_floor(p, y) {
                 break;
             }
             path.next += 1;
@@ -1697,7 +1717,10 @@ fn push_apart(
     if push == Vec2::ZERO {
         return Moved { alone, ..now };
     }
+    // Des gens déposés au même endroit (un ascenseur) s'écartent en quelques ticks, sans bond.
+    let limit = me.radius.max(now.moved);
     let push = push.clamp_length_max(me.radius);
+    let push = me.pos + (now.new + push - me.pos).clamp_length_max(limit) - now.new;
     let candidates = [
         now.new + push,
         Vec2::new(now.new.x + push.x, now.new.y),
@@ -1937,6 +1960,10 @@ struct Passages {
     ladders: Vec<(u64, Vec3, f32)>,
     /// PNJ devant une porte : agent, porte, côté.
     hands: Vec<(Entity, Entity, f32)>,
+    /// Un PNJ grimpe ou nage.
+    acting: bool,
+    /// PNJ dont le corps montre une escalade ou une nage.
+    shown: Vec<Entity>,
 }
 
 type ElevatorQuery = QueryState<(
@@ -1954,6 +1981,7 @@ impl Passages {
         self.ladders.clear();
         self.doors.clear();
         self.hands.clear();
+        self.acting = false;
         for (_, id, t, e) in elevators.iter_mut(world) {
             self.lifts.push(Lift {
                 key: id.0,
@@ -2002,6 +2030,7 @@ impl Passages {
     /// Compte ce que fait un agent au début du tick.
     fn count(&mut self, agent: &NavAgent, path: &NavPath) {
         if let Some(c) = &agent.crossing {
+            self.acting |= !matches!(c.kind, NavLinkKind::Elevator | NavLinkKind::Jump);
             match c.kind {
                 NavLinkKind::Elevator => {
                     if let Some(lift) = self.lift(c.link) {
@@ -2016,8 +2045,10 @@ impl Passages {
                     }
                     return;
                 }
-                NavLinkKind::Ladder => self.ladders.push((c.link, c.from, c.elapsed)),
-                NavLinkKind::Jump => {}
+                NavLinkKind::Ladder | NavLinkKind::Climb => {
+                    self.ladders.push((c.link, c.from, c.elapsed));
+                }
+                NavLinkKind::Jump | NavLinkKind::Swim => {}
             }
         }
         for l in &path.links {
@@ -2034,6 +2065,11 @@ impl Passages {
         self.ladders
             .iter()
             .filter(|(key, _, _)| *key == link.key)
+            // Sur une longue paroi, chacun sa voie.
+            .filter(|(_, from, _)| {
+                link.kind == NavLinkKind::Ladder
+                    || from.with_y(0.0).distance(link.from.with_y(0.0)) < 2.5
+            })
             .all(|(_, from, elapsed)| from.distance(link.from) < 0.5 && *elapsed > 2.0)
     }
 
@@ -2155,6 +2191,46 @@ impl Passages {
         }
     }
 
+    /// Phase 202 : le corps grimpe ou nage pour de bon, mains et pieds sur leurs prises.
+    fn show_gestures(&mut self, world: &mut World) {
+        if !self.acting && self.shown.is_empty() {
+            return;
+        }
+        let mut agents = world.query::<(Entity, &NavAgent)>();
+        let now: Vec<(Entity, Gesture)> = agents
+            .iter(world)
+            .filter_map(|(e, a)| {
+                let (kind, facing) = a.crossing.as_ref()?.gesture();
+                (kind != GestureKind::None).then(|| {
+                    let normal = if kind == GestureKind::Crawl {
+                        Vec3::ZERO
+                    } else {
+                        -facing
+                    };
+                    let gesture = Gesture {
+                        kind,
+                        normal,
+                        ..Gesture::default()
+                    };
+                    (e, gesture)
+                })
+            })
+            .collect();
+        for e in std::mem::take(&mut self.shown) {
+            if !now.iter().any(|(n, _)| *n == e)
+                && let Ok(mut e) = world.get_entity_mut(e)
+            {
+                e.remove::<Gesture>();
+            }
+        }
+        for (e, gesture) in now {
+            self.shown.push(e);
+            if world.get::<Gesture>(e) != Some(&gesture) {
+                world.entity_mut(e).insert(gesture);
+            }
+        }
+    }
+
     /// Phase 127 : la main du côté de la poignée se pose dessus, puis lâche une fois la porte
     /// passée. Les gestes demandés par le jeu ne sont pas touchés.
     fn reach_handles(&self, world: &mut World) {
@@ -2222,6 +2298,7 @@ impl Passages {
                 target: Some(id.0),
                 point: point / scale,
                 normal: Some(normal),
+                turn: None,
             };
             // Celle qui tient un objet s'écarte le long du corps, pour ne pas le passer à
             // travers la porte.
@@ -2231,6 +2308,7 @@ impl Passages {
                     target: Some(world.get::<EntityId>(*who)?.0),
                     point: ASIDE.with_x(x),
                     normal: None,
+                    turn: None,
                 })
             });
             let reach = Reach {
@@ -2271,6 +2349,7 @@ impl Passages {
             }
         }
         self.reach_handles(world);
+        self.show_gestures(world);
         if self.lifts.is_empty() {
             return;
         }
@@ -3083,12 +3162,20 @@ impl Row<'_> {
         match &self.flow {
             FlowAnswer::None => {
                 if !path.points.is_empty() {
+                    if levels && path.other_floor(pos, snap.y) {
+                        path.clear();
+                        path.goal = None;
+                        agent.state = NavState::Waiting;
+                        self.marks.waiting = true;
+                        return Plan::Skip;
+                    }
                     // Point suivant seulement s'il est en vue : un coin frôlé ne
                     // fait pas viser le point d'après à travers un obstacle (phase 102).
                     let gate = path.links.first().map(|l| l.at);
                     while path.next + 1 < path.points.len()
                         && gate != Some(path.next)
-                        && path.points[path.next].distance(pos) < 0.3
+                        && path.points[path.next].distance(pos) < POINT_REACH
+                        && !(levels && path.other_floor(pos, snap.y))
                         && if levels {
                             mesh.walkable_from(pos, snap.y, path.points[path.next + 1])
                         } else {
@@ -3111,7 +3198,7 @@ impl Row<'_> {
                                 || !levels
                                 || mesh.walkable_from(pos, snap.y, path.points[link.at]))
                         {
-                            if link.link.kind == NavLinkKind::Ladder {
+                            if matches!(link.link.kind, NavLinkKind::Ladder | NavLinkKind::Climb) {
                                 self.marks.shared = true;
                             } else {
                                 agent.crossing = Some(NavCrossing::begin(&link.link));
@@ -3240,7 +3327,8 @@ impl Row<'_> {
         let at = Vec3::new(pos.x, snap.y, pos.y);
         let (moved, done) = passages.cross(&mut crossing, at, agent.speed, agent_dt);
         agent.state = match crossing.kind {
-            NavLinkKind::Ladder => NavState::Climbing,
+            NavLinkKind::Ladder | NavLinkKind::Climb => NavState::Climbing,
+            NavLinkKind::Swim => NavState::Swimming,
             NavLinkKind::Jump => NavState::Jumping,
             NavLinkKind::Elevator if crossing.phase == CrossPhase::Queue => NavState::Queuing,
             NavLinkKind::Elevator => NavState::Riding,
@@ -3381,10 +3469,9 @@ impl Row<'_> {
             let mut v = v;
             if let Some(c) = agent.crossing
                 && v.length_squared() < 1e-6
-                && c.kind == NavLinkKind::Ladder
             {
-                let up = if c.to.y >= c.from.y { 1.0 } else { -1.0 };
-                v = Vec2::new(c.to.x - c.from.x, c.to.z - c.from.z) * up;
+                let (_, facing) = c.gesture();
+                v = Vec2::new(facing.x, facing.z);
             }
             if v.length_squared() > 1e-6 {
                 transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
@@ -3427,7 +3514,7 @@ impl Row<'_> {
         });
         if let Some(y) = y
             && let Some(end) = end
-            && (end - y).abs() > 1.2
+            && (end - y).abs() > FLOOR_GAP
         {
             // À la verticale du but, mais pas au bon étage.
             remaining = f32::INFINITY;

@@ -799,6 +799,7 @@ mod tests {
 
     fn arm() -> Skeleton {
         Skeleton {
+            hands: [None, None],
             nodes: vec![
                 NodeData {
                     name: "epaule".into(),

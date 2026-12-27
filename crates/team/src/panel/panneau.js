@@ -468,8 +468,8 @@ async function serverPage() {
       h("section", { class: "card" }, h("h2", {}, "Connexion"),
         h("p", {}, h("span", { class: "muted" }, "Adresse"), h("br"), h("span", { class: "mono" }, s.address)),
         h("p", {}, h("span", { class: "muted" }, "Certificat"), h("br"),
-          s.public_certificate ? badge("Public, renouvelé tout seul", "ok") : badge("Propre à ce serveur", "warn")),
-        !s.public_certificate && h("p", { class: "muted small" }, s.can_have_public_certificate
+          s.behind_proxy ? badge("Celui du serveur web de cette machine", "ok") : s.public_certificate ? badge("Public, renouvelé tout seul", "ok") : badge("Propre à ce serveur", "warn")),
+        !s.public_certificate && !s.behind_proxy && h("p", { class: "muted small" }, s.can_have_public_certificate
           ? "Le certificat public est demandé automatiquement. En attendant, le navigateur affiche un avertissement ; l'éditeur, lui, vérifie l'empreinte."
           : "La connexion est chiffrée, mais le navigateur affiche un avertissement. Un certificat public demande une adresse visible d'Internet sur le port 443."),
         h("p", {}, h("span", { class: "muted" }, "Empreinte"), h("br"), h("span", { class: "mono" }, s.fingerprint.match(/.{4}/g).join(" ")))),

@@ -99,6 +99,9 @@ pub struct AccountProof {
 /// 40 = phase 196 : mer levée par le vent (composants `Sea` et `SeaState`) ;
 /// 41 = phase 177 : pose des créatures qui marchent (composant `CreaturePose`) ;
 /// 42 = phase 199 : allures des animaux et nuées (composants `BeastGait` et `Flock`) ;
+/// 43 = phase 201 : mains qui saisissent (composant `Grasp`, prises dans `Reach`) ;
+/// 44 = phase 202 : grimper, nager, porter (composants `Gesture` et `Climbable` ; charge, élan et
+/// paroi tenue dans l'état de marche) ;
 /// 45 = phases 197 et 198 : crues (composant `LiquidSurge`) et grains dans l'eau envoyée.
 pub const PROTOCOL_VERSION: u32 = 45;
 

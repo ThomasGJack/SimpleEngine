@@ -15,6 +15,7 @@ use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use rustls::{ServerConfig, version};
 
+use crate::config::TeamConfig;
 use crate::store::{TLS_DIR, write_private};
 use crate::{INTERNAL_NAME, TeamError};
 
@@ -54,12 +55,12 @@ pub(crate) fn certified(chain: &[u8], key: &[u8]) -> Result<Arc<CertifiedKey>, T
 
 impl Certificates {
     /// Lit le certificat du serveur, ou le crée.
-    pub fn load(root: &Path, address: &str) -> Result<Self, TeamError> {
+    pub fn load(root: &Path, config: &TeamConfig) -> Result<Self, TeamError> {
         let dir = root.join(TLS_DIR);
         std::fs::create_dir_all(&dir).map_err(|e| TeamError::file(&dir, e))?;
         let (cert, key) = (dir.join(INTERNAL_CERT), dir.join(INTERNAL_KEY));
         if !cert.exists() || !key.exists() {
-            let (cert_pem, key_pem) = create_internal(address)?;
+            let (cert_pem, key_pem) = create_internal(config)?;
             write_private(&key, key_pem.as_bytes())?;
             write_private(&cert, cert_pem.as_bytes())?;
         }
@@ -102,18 +103,19 @@ impl Certificates {
 ///
 /// # Errors
 /// Certificat illisible.
-pub fn fingerprint(root: &Path, address: &str) -> Result<String, TeamError> {
-    Certificates::load(root, address).map(|c| c.fingerprint)
+pub fn fingerprint(root: &Path, config: &TeamConfig) -> Result<String, TeamError> {
+    Certificates::load(root, config).map(|c| c.fingerprint)
 }
 
-fn create_internal(address: &str) -> Result<(String, String), TeamError> {
-    let mut names = vec![
-        INTERNAL_NAME.to_owned(),
-        "localhost".to_owned(),
-        "127.0.0.1".to_owned(),
-    ];
-    if !address.is_empty() && !names.iter().any(|n| n == address) {
-        names.push(address.to_owned());
+fn create_internal(config: &TeamConfig) -> Result<(String, String), TeamError> {
+    let mut names = vec![INTERNAL_NAME.to_owned()];
+    // Le serveur web de la machine lit ce certificat : un autre nom dedans lui ferait croire qu'il
+    // n'a plus de certificat public à demander pour lui.
+    if !config.behind_proxy {
+        names.extend(["localhost".to_owned(), "127.0.0.1".to_owned()]);
+        if !config.address.is_empty() && !names.contains(&config.address) {
+            names.push(config.address.clone());
+        }
     }
     let mut params = CertificateParams::new(names).map_err(tls_error)?;
     params
@@ -200,4 +202,26 @@ pub(crate) fn expiry(chain: &[u8], address: &str) -> Option<u64> {
             _ => false,
         })
         .then(|| u64::try_from(cert.validity().not_after.timestamp()).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn behind_a_web_server_the_certificate_only_names_the_team() {
+        let mut config = TeamConfig {
+            address: "equipe.exemple.fr".into(),
+            ..TeamConfig::default()
+        };
+        for behind_proxy in [false, true] {
+            config.behind_proxy = behind_proxy;
+            let (cert, _) = create_internal(&config).unwrap();
+            assert!(expiry(cert.as_bytes(), INTERNAL_NAME).is_some());
+            for name in ["equipe.exemple.fr", "localhost"] {
+                let named = expiry(cert.as_bytes(), name).is_some();
+                assert_eq!(named, !behind_proxy, "{name}");
+            }
+        }
+    }
 }

@@ -11,6 +11,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 
 use crate::clip_store::{ChannelView, ClipKeys, GlbFile};
 use crate::compress::Rig;
+use crate::fingers::Hand;
 use crate::flesh::BodySkin;
 use crate::pose::{LocalPose, palette_of};
 
@@ -114,6 +115,8 @@ pub struct Skeleton {
     pub clips: Vec<AnimationClip>,
     /// Peau relevée autour des os d'un corps humain (phase 181) ; `None` pour les autres modèles.
     pub body: Option<Arc<BodySkin>>,
+    /// Mains aux doigts articulés, droite puis gauche (phase 201).
+    pub hands: [Option<Arc<Hand>>; 2],
 }
 
 thread_local! {
@@ -345,6 +348,8 @@ pub fn read_skeleton(
         });
     }
     skeleton.body = BodySkin::measure(gltf, buffers, &skeleton).map(Arc::new);
+    let skin = crate::flesh::skin::rest_points(gltf, buffers, &skeleton);
+    skeleton.hands = crate::fingers::measure(&skeleton, &skin).map(|h| h.map(Arc::new));
     let rig = Arc::new(Rig::of(&skeleton));
     let file = file.map(Arc::new);
     let animations: Vec<gltf::Animation<'_>> = gltf.animations().collect();
@@ -558,6 +563,7 @@ mod tests {
                 ..AnimationClip::default()
             }],
             body: None,
+            hands: [None, None],
         }
     }
 

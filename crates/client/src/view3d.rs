@@ -799,6 +799,13 @@ impl SceneModels {
         }
     }
 
+    /// Lit un modèle sans attendre l'image suivante ; `true` s'il en reste à lire.
+    #[cfg(target_os = "wasi")]
+    pub(crate) fn read_next(&mut self, world: &mut World) -> bool {
+        self.look_ahead(world, true);
+        self.arrivals.as_ref().is_some_and(|a| a.can_read())
+    }
+
     /// Envoie au GPU des modèles préparés à côté du jeu, pendant `time` environ ; `hurry` : voir
     /// [`Self::look_ahead`].
     fn receive(

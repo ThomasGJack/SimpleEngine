@@ -1,6 +1,7 @@
 //! Image de référence (phase 149) : scène transmise au traceur et accumulation.
 
 use super::*;
+use crate::three::caustics::CausticPlan;
 
 /// Échantillons par pixel d'un envoi au GPU : assez peu pour qu'il réponde en moins d'une
 /// seconde (au-delà de 2 s, Windows réinitialise le pilote).
@@ -17,7 +18,8 @@ impl Renderer3d {
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
         order: &[&ModelInstance],
-        sun_degrees: f32,
+        (sun_degrees, caustics): (f32, &CausticPlan),
+        world: bool,
     ) -> Result<(), String> {
         let Some(rt) = self.rt.as_mut() else {
             return Err("ray tracing matériel absent".to_owned());
@@ -59,6 +61,7 @@ impl Renderer3d {
                     open: false,
                     cut: false,
                     coated: false,
+                    casts: 0,
                     living: None,
                     wear: None,
                     radius: 0.0,
@@ -116,6 +119,7 @@ impl Renderer3d {
                     .filter(|m| !m.keep_model_color)
                     .map(OverrideGpu::from),
                 transparent: placed.through,
+                casts: caustics.flags(placed.source, placed.mesh),
                 lamp: placed.lamp,
                 open: mesh.open,
                 living: (mesh.living && instance.material.is_none())
@@ -174,7 +178,8 @@ impl Renderer3d {
             gpu,
             encoder,
             (&list, rt.tracer.revision()),
-            &SceneLight {
+            SceneLight {
+                caustics: Self::caustic_light(caustics, &rt.tracer.placed, world),
                 sun: frame.light,
                 sun_degrees,
                 points: frame.point_lights,
@@ -244,6 +249,12 @@ impl Renderer3d {
         };
         reference.dispatch_meter(gpu, encoder, tlas, &request, probes, out);
         true
+    }
+
+    /// Phase 212 : la scène mesurée reçoit de la lumière en photons.
+    pub(crate) fn measures_photons(&self) -> bool {
+        let reference = self.rt.as_ref().and_then(|rt| rt.reference.as_ref());
+        reference.is_some_and(ReferenceTracer::has_photons)
     }
 
     /// Phase 149 : image de référence accumulée (HDR linéaire, RGBA32F).

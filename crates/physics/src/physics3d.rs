@@ -211,6 +211,19 @@ impl Collider3d {
             .map_or(1.0, |s| (s / self.friction.max(1e-6)).min(1.0))
     }
 
+    /// Règle la densité pour que la forme pèse `mass` kg à l'échelle 1.
+    ///
+    /// # Errors
+    /// Forme sans volume (surface `mesh`) ou masse invalide.
+    pub fn weigh(&mut self, mass: f32) -> Result<(), String> {
+        let volume = single(self.shape.build(Vec3::ONE)?.mass_properties(1.0).mass());
+        if !(volume > 0.0 && mass.is_finite() && mass > 0.0) {
+            return Err(format!("forme sans volume, ou masse {mass} kg invalide"));
+        }
+        self.density = mass / volume;
+        Ok(())
+    }
+
     /// Masse et inertie d'un objet creux.
     fn hollow_mass(&self, shape: &rp::SharedShape) -> rp::MassProperties {
         let full = shape.mass_properties(self.density.into());
@@ -872,7 +885,9 @@ pub struct Physics3d {
     /// Durée du tick en cours (s).
     tick_dt: f32,
     /// Objets attachés les uns aux autres.
-    families: Families,
+    pub(crate) families: Families,
+    /// Objets marqués [`crate::Climbable`] : grimpables partout, ou nulle part.
+    pub(crate) climbables: HashMap<Entity, bool>,
     /// Vrais matériaux des objets (phase 116).
     pairs: Pairs,
     /// Articulations (phase 116).
@@ -966,6 +981,7 @@ impl Default for Physics3d {
             glides: Vec::new(),
             tick_dt: Default::default(),
             families: Default::default(),
+            climbables: HashMap::new(),
             pairs: Default::default(),
             joints: Default::default(),
             lines: Default::default(),
@@ -1428,6 +1444,12 @@ impl Physics3d {
         self.kinematic_moves.clear();
         self.tick_dt = dt;
         self.drop_orphan_statics(world);
+        self.climbables.clear();
+        if world.component_id::<crate::Climbable>().is_some() {
+            let mut query = world.query::<(Entity, &crate::Climbable)>();
+            self.climbables
+                .extend(query.iter(world).map(|(e, c)| (e, c.everywhere)));
+        }
         let mut since = if config.incremental_sync {
             self.since
         } else {

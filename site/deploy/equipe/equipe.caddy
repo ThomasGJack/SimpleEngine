@@ -1,0 +1,22 @@
+# Serveur d'équipe SimpleEngine, derrière Caddy (équipe installée avec --derriere-un-proxy).
+# Géré par site/deploy/equipe/install.sh du dépôt ThomasGJack/SimpleEngine.
+(simpleengine_equipe) {
+	reverse_proxy https://127.0.0.1:8443 {
+		transport http {
+			tls_server_name equipe.simpleengine.internal
+			tls_trust_pool file /etc/caddy/simpleengine-equipe/interne.pem
+		}
+	}
+}
+
+# Le panneau et les démos, dans un navigateur : certificat public de Caddy.
+ADRESSE {
+	import simpleengine_equipe
+}
+
+# Les éditeurs demandent ce nom, qui n'existe pas dans les annuaires, et reconnaissent le
+# certificat du serveur d'équipe à son empreinte.
+equipe.simpleengine.internal {
+	tls /etc/caddy/simpleengine-equipe/interne.pem /etc/caddy/simpleengine-equipe/interne.cle.pem
+	import simpleengine_equipe
+}

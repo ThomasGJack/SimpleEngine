@@ -117,6 +117,7 @@ fn hands_touch_and_let_go() {
             target: Some(target),
             point: Vec3::ZERO,
             normal: Some(Vec3::Z),
+            turn: None,
         }),
         ..Reach::default()
     });
