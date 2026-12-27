@@ -1368,9 +1368,14 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["invite_join"]),
     },
     EditorAction {
-        label: "Accepter / Retirer un ami",
+        label: "Accepter",
         place: "Collaboration",
         mcp: tools(&["invite_accept"]),
+    },
+    EditorAction {
+        label: "Copier le lien",
+        place: "Collaboration",
+        mcp: tools(&["invite_status"]),
     },
     EditorAction {
         label: "Changer le code",

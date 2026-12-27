@@ -91,7 +91,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "invite_open",
-            description: "Ouvre à des amis, avec un code de six caractères, la partie du jeu ouvert (`what` : game, défaut ; lancée au besoin) ou la scène à modifier ensemble (editor). `friends` : nombre d'amis (défaut 2). `name` : nom montré aux amis. Aucun port ni adresse à régler. Renvoie le code, sa version à dicter, le lien, et la liste des joueurs. `everywhere` : le code marche par internet, sinon dans la même maison seulement.",
+            description: "Inviter un ami avec un code de six caractères, dans la partie du jeu ouvert (`what` : game, défaut ; lancée au besoin) ou dans la scène, pour la modifier ensemble (editor). `friends` : nombre d'amis (défaut 2). `name` : nom montré aux amis. Aucun port ni adresse à régler. Renvoie le code, sa version à dicter, le lien, et la liste des joueurs. `everywhere` : le code marche par internet, sinon dans la même maison seulement.",
             schema: object(json!({
                 "what": { "type": "string", "enum": ["game", "editor"] },
                 "friends": { "type": "integer", "minimum": 1, "maximum": 32 },
