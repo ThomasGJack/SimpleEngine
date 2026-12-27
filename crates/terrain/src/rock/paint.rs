@@ -82,7 +82,7 @@ impl<'a> Paint<'a> {
             let alive = 1.0 - smooth(self.snow_line - 250.0, self.snow_line - 50.0, p.y);
             c = c.lerp(
                 MOSS * (1.0 + spots * 0.4),
-                (0.5 * self.wet * shade * alive * smooth(-0.15, 0.25, spots)).clamp(0.0, 1.0),
+                (0.3 * self.wet * shade * alive * smooth(-0.15, 0.25, spots)).clamp(0.0, 1.0),
             );
         }
         // Zone battue par les vagues : algues et roche mouillée.
