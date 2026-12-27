@@ -3462,3 +3462,15 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Visages animés, vues d'étude | Calcul exact | Leur dessin ne passe pas par la peau calculée une fois par image |
 | Plis des vêtements | Essai retiré : rien n'entre dans le moteur | Sur trois vêtements jamais appris, le réseau ramène l'écart moyen de 25 à 22 mm, pour un but de 5 mm. Le mouvement grossier s'éloigne du mouvement fin, et aucun ajout de petits plis ne le ramène |
 | Limite de 5 mm sur les plis | Hors d'atteinte pour toute méthode, point par point | Le calcul exact relancé avec un départ décalé de 0,1 mm s'écarte de lui-même de 8 mm (pantalon) à 68 mm (cape) en moyenne, sur les dix vêtements du catalogue. Un tissu qui court est chaotique : seul l'aspect des plis peut se comparer, pas leur place |
+| Nettoyage de la lumière | Essai retiré : le débruiteur classique reste | Un réseau de 11 entrées qui règle la tolérance du filtre compense bien des rayons en moins : sur huit scènes jamais apprises, l'écart moyen égale celui du filtre actuel avec tous ses rayons (4 % de plus dans la pièce à fenêtre, 1 % dans la rue mouillée). Mais ces rayons ôtés ne font presque rien gagner (tableau ci-dessous), avant même de compter le réseau |
+
+Lumière « ultra » en 1080p, caméra en mouvement, RTX 5070 Ti, 27 décembre 2026, même séance, en ms (lumière entière, débruitage compris ; bruit d'un passage à l'autre : 0,03 ms). « Prudent » : un pixel en mouvement encore granuleux sur quatre, sauf les reflets nets ; « quart » : un pixel sur quatre partout.
+
+| Scène | Tous les rayons | Prudent | Quart | Débruitage seul |
+|---|---|---|---|---|
+| Rue mouillée, la nuit | 6,07 | 5,51 | 5,02 | 1,42 |
+| Salle aux lampes | 4,71 | 4,49 | 5,06 | 1,43 |
+| Extérieur au soleil | 1,66 | 1,66 | 1,77 | 0,93 |
+| Verre | 4,37 | 4,38 | 4,78 | 1,33 |
+
+Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue), et trois scènes sur quatre ralentissent. Dehors, le but est presque hors d'atteinte par principe : sans aucun rayon, il resterait 1,09 ms sur 1,66.
