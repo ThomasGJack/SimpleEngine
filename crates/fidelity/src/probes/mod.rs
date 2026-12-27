@@ -19,6 +19,7 @@ mod rain;
 mod rope;
 mod scene;
 mod sea;
+mod snapshot;
 mod sound;
 mod trials;
 mod tyre;
@@ -45,6 +46,7 @@ pub use rain::Rain;
 pub use rope::Ropes;
 pub use scene::{Install, Scenes};
 pub use sea::Sea;
+pub use snapshot::PhotoObject;
 pub use sound::Sounds;
 pub use trials::Trials;
 pub use tyre::Tyres;
@@ -80,6 +82,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Crafts),
         Box::new(Tyres),
         Box::new(Gait),
+        Box::new(PhotoObject),
         Box::new(People),
         Box::new(Faces),
         Box::new(Scenes::default()),

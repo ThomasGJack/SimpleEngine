@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Une photo devient un objet du jeu (phase 216).** Dépose une photo dans l'onglet **Photo en objet** : l'objet arrive dans la scène, à sa taille, avec sa matière, son poids, ses collisions, son bruit et ses niveaux de détail. Avec huit à quarante photos prises tout autour, sa forme est mesurée. Une feuille A4 posée à côté, ou « il fait 80 cm », donne l'échelle.
+- **Tout se calcule sur ta machine.** Les photos n'en sortent pas. Trois modèles d'IA libres se téléchargent en option (2,2 Go), avec reprise et vérification. Pour une IA : `photo_object`, `photo_object_status`, `photo_models`.
 - **Des visages qui ressentent (phase 200).** Trente-six commandes musculaires bougent les sourcils, les paupières, les joues, le nez, les lèvres et la mâchoire ; le front se plisse, les joues rougissent ou pâlissent. Joie, tristesse, peur, colère, surprise, dégoût, gêne et fatigue se dosent, se mélangent, montent et retombent.
 - **Un personnage qui reçoit une réplique la dit.** La bouche articule en treize langues, l'émotion se lit dans les mots, les sourcils et la tête marquent les accents. Dialogues, `npc.say`, voix maison et scripts (`face.say`) en profitent sans rien régler.
 - **Un regard vivant** : petites saccades, clignements plus rares en lisant et plus fréquents en parlant, coup d'œil à ce qui bouge ou à qui parle.

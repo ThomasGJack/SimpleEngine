@@ -1632,6 +1632,10 @@ impl EditorState {
                 // De même pour un prefab : son fichier resterait changé et pas les objets posés.
                 "load_scene" | "new_scene" | "prefab_assemble" | "prefab_create"
                 | "prefab_variant" | "prefab_edit" | "prefab_apply" => self.stop(),
+                // L'objet photographié terminé se pose dans la scène, pas dans la partie en cours.
+                "photo_object_status" if se_mcp::photo_object_ready(&self.engine.world) => {
+                    self.stop();
+                }
                 "save_scene" => {
                     let message = "simulation en cours : la scène serait enregistrée en pleine partie. Appelez stop, puis save_scene".to_owned();
                     self.mcp_log.push(

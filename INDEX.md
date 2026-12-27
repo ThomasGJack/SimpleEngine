@@ -85,6 +85,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `color` (paquet `se_color`) | Filtres de couleur d'accessibilité sans GPU (types, matrices daltonisme), partagés par `se_render` et les réglages de `se_ui` (même sans sa feature `render`) | 64 | Phase 64 |
 | `access` (paquet `se_access`) | Accessibilité : vérification d'un projet, flashs dangereux, sons montrés à l'écran, aide à la visée, aides aux commandes, lecteur d'écran | 165 | Phase 165 : code fait ; l'essai par une personne non-voyante reste à faire |
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
+| `photo` (paquet `se_photo`) | Photos d'un objet réel → objet 3D à la bonne taille : réseaux en Rust (processeur et carte graphique), place des photos, forme, texture, matière | 216 | Phase 216 codée, mesures sur le PC fixe à faire |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
 | `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` ; **Relief** (terrain volumique : arches, surplombs, tunnels) | 26, 83 | Phases 26 et 83 faites (`.seterrain`, `.serelief`, région 2 km × 2 km avec arches et tunnel traversée à pied et en véhicule) |
@@ -777,6 +778,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `prefab` | `crates/mcp/src/prefab.rs` | (interne) `defs`, `call_prefab` | Objets prêts à poser : `prefab_assemble`, `prefab_edit`, `prefab_info`, `prefab_set`, `prefab_apply`, `prefab_revert`, `prefab_detach`, `prefab_create`, `prefab_variant`, `prefab_instantiate` ; **validation** `crates/mcp/tests/prefab_tools.rs` |
 | `joints` | `crates/mcp/src/joints.rs` | (interne) `defs`, `call_joints` | Phase 116 : `joint_create`, `joint_set`, `joint_list`, `joint_remove`, `collider_fit` |
 | `mechanisms` | `crates/mcp/src/mechanisms.rs` | (interne) `def` | Phase 116 : `mechanism_create` (porte, pont de corde, grue, corde) |
+| `photo_object` | `crates/mcp/src/photo_object.rs` | `PhotoJobs`, `PhotoModels`, `PhotoState`, `fetch_photo_models`, `finish_photo_object`, `photo_object_ready` | Phase 216 : `photo_object`, `photo_object_status`, `photo_models` ; test `crates/editor/tests/photo_en_objet.rs` |
 | `matter` | `crates/mcp/src/matter.rs` | (interne) `defs`, `call_matter`, `TOOLS` | Phase 152 : matériaux réels ; test `crates/client/tests/matter152.rs` |
 | `liquid` | `crates/mcp/src/liquid.rs` | (interne) `defs`, `call_liquid`, `TOOLS` | Phase 153 : liquides réels ; test `crates/client/tests/liquid153.rs` |
 | `heat` | `crates/mcp/src/heat.rs` | (interne) `defs`, `call_heat`, `TOOLS` | Phase 154 : chaleur et feu ; test `crates/client/tests/heat154.rs` |
@@ -1713,6 +1715,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels::profiler` | `crates/editor/src/panels/profiler.rs` | (interne) `Viewer::profiler_ui` | Phase 63 : « Démarrer la mesure » / « Arrêter la mesure », graphe empilé par image (logique, rendu, interface, mcp) + courbe GPU, info-bulle par image, tableau moyenne/95 %/max, « Exporter la trace » (`EditorState::export_profile` → `profiles/editeur.json`, annulable) |
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
 | `panels::pantin` | `crates/editor/src/panels/pantin.rs` | `PantinPanel` | Phase 80 : onglet « Pantin » — timeline du `.seclip` (un losange par clé, tête de lecture), aperçu fil de fer face / profil, clé de l'os choisi (rotation, translation, courbe), IK/FK, couches, miroir, poses, retarget, depuis un texte, import, jouer sur l'entité sélectionnée, placer dans une cinématique, export `.glb` ; passe par les outils MCP `pantin_*` ; lignes « Événements » et « Déplacement », pose d'un événement et avancée (phase 125) |
+| `panels::photo_object` | `crates/editor/src/panels/photo_object.rs` | `PhotoObjectPanel` | Phase 216 : onglet « Photo en objet » (photos déposées, taille, matière, modèles à télécharger, avancement) |
 | `panels::cine` | `crates/editor/src/panels/cine.rs` | `CinePanel` | Panneau Cinématique (phase 59) : choix du `.secine`, timeline (pistes, clés, événements, tête de lecture cliquable), lecture, aperçu rendu à l'instant courant, export vidéo, photo, enregistrement et saut dans un replay ; passe par les outils MCP (`run_tool`) ; suit les modifications de l'IA |
 | `panels::reflection` | `crates/editor/src/panels/reflection.rs` | `ReflectionPanel`, `load_flow` | Phase 44 : onglet « Réflexion IA » — déroulé d'un script en cartes sur un rail numéroté (pastille Début / Choix / Action / Fin, lignes du script, branches écrites en clair), résumé et liens vers le journal IA ; « Suivre l'exécution » marque « EN COURS » les étapes qui tournent (estompées sur 1,5 s) |
 | `panels::brain` | `crates/editor/src/panels/brain.rs` | `BrainPanel` | Phase 67 : onglet « Instinct » — cerveaux du projet, sens et actions, Entraîner / Arrêter l'entraînement / Geler, courbe (réussite, récompense), Comparer avant / après, « Voir un essai » (vue fantôme d'un épisode sur une carte jamais vue) ; passe par les outils MCP `brain_*` |
@@ -2405,6 +2408,25 @@ Tests : `crates/agents/tests/night.rs` (validation : 3 agents en parallèle + 1 
 
 Outils MCP (`crates/mcp/src/generation.rs`, groupe « génération ») : `generate_model` (`provider` : `integre` ou `blender`), `generate_model_from_image`, `blender_status`, `blender_model` (script `bpy`, permission `scripts`), `generate_texture`, `generate_sound`, `generate_music`, `generate_voice`, `get_style_guide`, `set_style_guide` (fichiers dans `<assets>/generated/`, guide dans `<assets>/style.toml`, `confirm` pour remplacer).
 Tests : `crates/gen/tests/village.rs` (validation : 20 objets importés par le lecteur `.glb` du moteur, style cohérent, LOD, squelette), `crates/gen/tests/blender.rs` (vrai Blender, sauté s'il manque), `crates/mcp/tests/gen_tools.rs`. Démos : `cargo run -p se_gen --example village -- <dossier>`, `cargo run -p se_gen --example blender_puits -- <dossier>` (intégré vs Blender). Guide : `docs/blender.md`.
+
+### photo (`se_photo`) — phase 216
+
+Photos → objet. `maker::make` fait tout ; huit photos (`ENOUGH`) ou plus sont mesurées (`chain::measured`), moins sont devinées (`guess`).
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `maker` | `crates/photo/src/maker.rs` | `make`, `Ask`, `Made`, `scale_from_text`, `ENOUGH`, `MOST` | Chaîne complète : détourage, matière, forme, masse |
+| `chain` | `crates/photo/src/chain.rs` | `measured`, `Order`, `Scale`, `Object`, `Level` | Forme mesurée sur 8 à 40 photos, texture, niveaux de détail |
+| `guess` | `crates/photo/src/guess.rs` | `guessed` | Forme devinée sur une photo |
+| `cut`, `sheet` | `crates/photo/src/cut.rs`, `sheet.rs` | `trim`, `look`, `look_at` ; `alone`, `scale` | Détourage ; feuille A4 retirée d'une photo seule, et son échelle |
+| `know` | `crates/photo/src/know.rs` | `Knowledge` (`builtin`, `read`), `Seen`, `Matter`, `Kind` | Matière, genre d'objet, personnes, marques et œuvres ; phrases dans `crates/photo/data/phrases.toml` (`tools/photo/phrases.py`) |
+| `fetch` | `crates/photo/src/fetch.rs` | `Model`, `Store` (`fetch`, `open`, `has`, `remove`) | Modèles facultatifs : téléchargement repris et vérifié |
+| `nets`, `nn` | `crates/photo/src/nets/`, `nn/` | `birefnet`, `siglip`, `triposr` ; `Compute`, `Cpu`, `Gpu`, `Weights` | Réseaux écrits une fois, calculés par le processeur ou par `wgpu` ; lecture des poids sans exécuter de code |
+| `shape` | `crates/photo/src/shape/` | `layout::Layout`, `ground` (`settle`, `measure`), `hull`, `stereo`, `fuse::build`, `cavity` | Place des photos, table et échelle, enveloppe, profondeurs, réunion, creux des récipients |
+| `skin` | `crates/photo/src/skin/` | `decimate`, `unwrap`, `paint` (`Paint`, `show`, `beside`), `mesh` | Simplification, dépliage, texture sans la lumière des photos, comparaison à une photo |
+| `studio` | `crates/photo/src/studio.rs` | `Shoot`, `Set`, `orbit`, `parcel`, `skittle` | Studio simulé, pour comparer à un objet connu |
+
+Outils MCP : `crates/mcp/src/photo_object.rs`. Panneau : `crates/editor/src/panels/photo_object.rs`. Tests : `crates/editor/tests/photo_en_objet.rs`, sonde `crates/fidelity/src/probes/snapshot.rs` (`98_photo_objet.seref`). Bancs : `cargo run --release -p se_photo --example studio`, puis `objet` ou `mesure` ; `fabrique` pour de vraies photos.
 
 ### gamegen (`se_gamegen`) — phase 47
 
