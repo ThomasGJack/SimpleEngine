@@ -286,7 +286,9 @@ fn climb(
                 Some(p) => p.gap,
                 None => 0.0,
             };
-            worth(a).total_cmp(&worth(b))
+            // Sinon ce qui va dans le bon sens : vers l'ultra (niveau 0) s'il reste du temps.
+            let wrong = |m: &(usize, u8)| (m.1 < from[m.0]) == too_slow;
+            worth(a).total_cmp(&worth(b)).then(wrong(a).cmp(&wrong(b)))
         });
         **around = from.clone();
         let mut fresh = Model::new();

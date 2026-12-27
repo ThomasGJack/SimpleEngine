@@ -59,10 +59,7 @@ pub const KNOBS: [Knob; 26] = [
         ..knob("scale", "la finesse de calcul", &["render_scale"])
     },
     knob("anti_aliasing", "le lissage des bords", &["anti_aliasing"]),
-    Knob {
-        extra: &["[2]"],
-        ..knob("msaa", "les points par pixel (MSAA)", &["msaa"])
-    },
+    knob("msaa", "les points par pixel (MSAA)", &["msaa"]),
     Knob {
         extra: &["[true, true, 8]"],
         ..knob(

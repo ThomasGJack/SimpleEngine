@@ -158,6 +158,7 @@ fn report(scene: &str, e: &Entry) -> Value {
         "gap_to_ultra": e.gap,
         "size": e.size,
         "seconds": e.seconds,
+        "tried": e.tried,
         "gpu": e.gpu,
         "why": e.why,
         "presets": e.presets,
@@ -611,10 +612,11 @@ impl SceneRun {
         let (creator, advanced) = stage.creator();
         let scaled = advanced.is_some_and(|a| a.upscaler != Upscaler::Off);
         let space = Arc::new(Space::new(&creator, scaled)?.with_advanced(advanced));
-        let bench = Bench::new(&mut stage, &space, run.size, views, fitted)?;
+        let mut bench = Bench::new(&mut stage, &space, run.size, views, fitted, false)?;
         let (asks, asked) = channel();
         let (answers, answered) = channel();
         let limit = 1000.0 / run.request.fps;
+        bench.hopeless = limit * 2.0;
         let known = known.and_then(|s| space.find(&s));
         let mut remote = Remote {
             asks,
@@ -744,6 +746,7 @@ impl SceneRun {
             ms: found.point.ms,
             gap: found.point.gap,
             seconds: self.started.elapsed().as_secs_f32(),
+            tried: found.tried,
             skipped: String::new(),
             gpu,
             engine: se_core::ENGINE_VERSION.to_owned(),

@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use client::auto_tune::AutoTuner;
-use client::auto_tune::bench::{Bench, Stage};
+use client::auto_tune::bench::{Bench, Stage, Times};
 use client::auto_tune::knobs::{Choice, PRESETS, Space};
 use client::auto_tune::search::VERIFIED;
 use client::view3d::SceneModels;
@@ -66,6 +66,9 @@ fn options() -> Result<Options> {
 
 fn open(options: &Options, scene: &str) -> Result<Engine> {
     let mut engine = Engine::new(20.0)?;
+    se_physics::register_physics_components(&mut engine.registry)?;
+    se_physics::register_physics3d_components(&mut engine.registry)?;
+    se_script::register_script_component(&mut engine.registry)?;
     let path = options.assets.join(scene);
     engine.load_scene(&path)?;
     se_script_api::start_scenes(
@@ -100,7 +103,7 @@ fn judge(
     options: &Options,
     scene: &str,
     found: &RenderSettings,
-) -> Result<Vec<(String, f32, f32)>> {
+) -> Result<Vec<(String, Times, f32)>> {
     let mut engine = open(options, scene)?;
     let mut renderer = OffscreenRenderer::new(options.size.0, options.size.1)?;
     let mut models = SceneModels::new(options.assets.clone());
@@ -112,7 +115,7 @@ fn judge(
     let (creator, advanced) = stage.creator();
     let error = anyhow::Error::msg;
     let space = (Space::new(&creator, false).map_err(error)?).with_advanced(advanced);
-    let bench = Bench::new(&mut stage, &space, options.size, &[], false).map_err(error)?;
+    let bench = Bench::new(&mut stage, &space, options.size, &[], false, true).map_err(error)?;
     let mut choices: Vec<(String, Choice)> = (0..4)
         .map(|i| (PRESETS[i].0.name().to_owned(), space.preset(i)))
         .collect();
@@ -120,13 +123,15 @@ fn judge(
     choices.push(("réglé".to_owned(), found));
     let mut out = Vec::new();
     for (name, choice) in choices {
-        let (mut ms, mut gap) = (0.0f32, 0.0);
+        let (mut ms, mut gap) = (Times::default(), 0.0);
         for view in 0..bench.views.len() {
             gap += (bench.shoot(&mut stage, &space, &choice, view))
                 .and_then(|mut s| s.gap())
                 .map_err(error)?;
             let times = (bench.verify(&mut stage, &space, &choice, view)).map_err(error)?;
-            ms = ms.max(times.frame());
+            if times.frame() > ms.frame() {
+                ms = times;
+            }
         }
         out.push((name, ms, gap / bench.views.len() as f32));
     }
@@ -153,25 +158,34 @@ fn main() -> Result<()> {
         let settings: RenderSettings = serde_json::from_value(first["settings"].clone())?;
         let table = judge(&options, scene, &settings)?;
         for (name, ms, gap) in &table {
-            println!("  {name:<8} {ms:>7.2} ms   écart {gap:.4}");
+            let short = first["presets"][name]["ms"].as_f64().unwrap_or(0.0);
+            println!(
+                "  {name:<8} {:>7.2} ms (carte {:.2}, processeur {:.2}, recherche {short:.2})   \
+                 écart {gap:.4}",
+                ms.frame(),
+                ms.gpu,
+                ms.cpu
+            );
         }
         let (tuned, presets) = table.split_last().context("aucune mesure")?;
         let best = (presets.iter())
-            .filter(|p| p.1 <= limit * VERIFIED)
+            .filter(|p| p.1.frame() <= limit * VERIFIED)
             .min_by(|a, b| a.2.total_cmp(&b.2));
         let gain = best.map(|b| 1.0 - tuned.2 / b.2.max(1e-6));
         println!(
-            "  recherches : {seconds:.0} s et {again:.0} s, cadences à {:.1} % près ; {}",
+            "  recherches : {seconds:.0} s et {again:.0} s, {} et {} essais, cadences à {:.1} % près ; {}",
+            first["tried"],
+            second["tried"],
             same * 100.0,
             match (best, gain) {
                 (Some(b), Some(gain)) => format!(
                     "{} {} ; écart plus faible de {:.0} % que « {} »",
-                    if tuned.1 <= limit {
+                    if tuned.1.frame() <= limit {
                         "cadence tenue"
                     } else {
                         "CADENCE NON TENUE"
                     },
-                    format_args!("({:.2} ms)", tuned.1),
+                    format_args!("({:.2} ms)", tuned.1.frame()),
                     gain * 100.0,
                     b.0
                 ),
@@ -182,7 +196,7 @@ fn main() -> Result<()> {
             "scene": scene, "seconds": [seconds, again], "same": same,
             "first": first, "second": second, "gain": gain,
             "judged": table.iter()
-                .map(|(name, ms, gap)| json!({ "name": name, "ms": ms, "gap": gap }))
+                .map(|(name, ms, gap)| json!({ "name": name, "ms": ms.frame(), "gap": gap }))
                 .collect::<Vec<_>>(),
         }));
     }

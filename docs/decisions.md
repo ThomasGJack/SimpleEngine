@@ -3463,6 +3463,9 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
 | Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
 | Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 au lieu de 120 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
+| Grandes images | L'écart se lit sur une soixantaine de carreaux de 128 pixels répartis dans l'image, à pleine finesse, dès que l'image en compte deux fois plus | En 4K, comparer chaque pixel prenait plus de temps que dessiner : la recherche s'arrêtait après trop peu d'essais |
+| Programme de lumière taillé pour la scène (phase 173) | Si le jeu ne s'en sert pas encore, tous les essais gardent le programme général | Compilé à côté, il arrivait au milieu de la recherche : la même ultra passait de 92 à 44 ms |
+| MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
 | Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
 | Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
 | Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |

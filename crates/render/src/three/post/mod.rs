@@ -862,8 +862,12 @@ impl PostProcessor {
         };
         let dummy_texture = texture(device, "se_render.post_dummy", (1, 1), HDR_FORMAT, 1, 1);
         let dummy = view(&dummy_texture);
+        // Sans cette option, un appareil refuse ×2 même si sa carte l'accepte.
+        let any_count = (gpu.device.features())
+            .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
         let msaa_supported = [1u32, 2, 4]
             .into_iter()
+            .filter(|&n| n != 2 || any_count)
             .filter(|&n| {
                 n == 1
                     || [

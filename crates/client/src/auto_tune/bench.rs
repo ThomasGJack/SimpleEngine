@@ -70,6 +70,36 @@ impl Times {
     }
 }
 
+/// Côté des carreaux comparés d'une grande image (pixels).
+const TILE: usize = 128;
+/// Carreaux comparés, à peu près : un million de pixels.
+const TILES: usize = 64;
+
+/// Carreaux répartis dans toute l'image, à sa pleine finesse, empilés en colonne : l'écart moyen
+/// d'une image 4K s'y lit huit fois plus vite. Une petite image reste entière.
+fn sample(image: ImageData, whole: bool) -> Result<ImageData, RenderError> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (across, down) = (w / TILE, h / TILE);
+    let every = across * down / TILES;
+    if whole || every < 2 {
+        return Ok(image);
+    }
+    // Décalage d'une rangée à l'autre : ni colonnes ni lignes vides.
+    let shift = (every as f32 * 0.38).round().max(1.0) as usize;
+    let (pixels, _) = image.rgba().as_chunks::<4>();
+    let mut out = Vec::new();
+    for ty in 0..down {
+        for tx in (0..across).filter(|tx| (tx + ty * shift).is_multiple_of(every)) {
+            for y in ty * TILE..(ty + 1) * TILE {
+                let start = y * w + tx * TILE;
+                out.extend_from_slice(pixels[start..start + TILE].as_flattened());
+            }
+        }
+    }
+    let rows = out.len() / (TILE * 4);
+    ImageData::from_rgba(TILE as u32, rows as u32, out)
+}
+
 /// Images de l'ultra dans une vue.
 struct Target {
     moving: CompareTarget,
@@ -117,8 +147,13 @@ pub struct Bench {
     pace: Pace,
     /// Temps de l'ultra dans la vue la plus lourde.
     pub ultra: Times,
-    /// Le jeu dessine avec le programme de lumière taillé pour la scène.
+    /// Le jeu dessine avec le programme de lumière taillé pour la scène. Sinon tous les essais
+    /// gardent le programme général : l'autre arriverait en cours de route et fausserait les
+    /// comparaisons.
     pub fitted: bool,
+    whole: bool,
+    /// Temps d'une image au-delà duquel un essai s'abrège (ms) : il ne tiendra pas la cadence.
+    pub hopeless: f32,
 }
 
 fn on_path(end: &Camera3d, left: f32) -> Camera3d {
@@ -138,7 +173,9 @@ fn trial_post(
     mut post: PostSettings,
     game: &PostSettings,
     blur: impl Fn(&mut PostSettings),
+    fitted: bool,
 ) -> PostSettings {
+    post.ray_tracing.path_fitted &= fitted;
     post.color_matrix = game.color_matrix;
     post.color_grading = game.color_grading.clone();
     post.exposure = game.exposure;
@@ -208,7 +245,8 @@ impl Series {
 fn walk_and_stand(
     r: &mut OffscreenRenderer,
     frame: &Frame3d<'_>,
-    pace: Pace,
+    mut pace: Pace,
+    hopeless: f32,
 ) -> Result<(ImageData, ImageData, Times), RenderError> {
     let mut f = frame.clone();
     let mut series = Series::new();
@@ -216,15 +254,25 @@ fn walk_and_stand(
     f.continuous = false;
     r.draw_3d(&f)?;
     f.continuous = true;
-    for i in (1..pace.walk).rev() {
-        f.camera = on_path(&frame.camera, i as f32 * DT);
+    let mut left = pace.walk - 1;
+    let mut quickest = f32::MAX;
+    while left > 0 {
+        f.camera = on_path(&frame.camera, left as f32 * DT);
         f.time = frame.time;
-        if i + WARM_UP > pace.walk {
+        if left + WARM_UP > pace.walk {
+            let started = std::time::Instant::now();
             r.draw_3d(&f)?;
             r.gpu().wait_idle()?;
+            quickest = quickest.min(started.elapsed().as_secs_f32() * 1000.0);
+            if left + WARM_UP == pace.walk + 1 && quickest > hopeless {
+                // Bien trop lent pour être choisi : son prix et son allure suffisent.
+                left = left.min(SHORT.walk - WARM_UP + 1);
+                pace.stand = pace.stand.min(SHORT.stand);
+            }
         } else {
             series.draw(r, &f)?;
         }
+        left -= 1;
     }
     f.camera = frame.camera;
     let moving = r.render_3d(&f)?;
@@ -296,7 +344,8 @@ impl Stage<'_> {
 
 impl Bench {
     /// Prend les images de l'ultra dans chaque vue. Une seconde vue vide (un mur, le ciel) est
-    /// laissée de côté.
+    /// laissée de côté. `whole` : compare chaque pixel des grandes images, huit fois plus lent
+    /// en 4K.
     ///
     /// # Errors
     /// Scène impossible à dessiner.
@@ -306,12 +355,15 @@ impl Bench {
         size: (u32, u32),
         views: &[TuneView],
         fitted: bool,
+        whole: bool,
     ) -> Result<Self, String> {
         let mut bench = Self {
             size,
             views: views.iter().copied().map(Some).collect(),
             targets: Vec::new(),
             fitted,
+            whole,
+            hopeless: f32::MAX,
             pace: USUAL,
             ultra: Times::default(),
         };
@@ -340,7 +392,7 @@ impl Bench {
             let (moving, still, times) = stage.with_frame(size, view, |r, f| {
                 r.renderer_3d()?.fit_light_now = fitted;
                 let mut f = f.clone();
-                f.post = trial_post(ultra.clone(), &f.post, &blur);
+                f.post = trial_post(ultra.clone(), &f.post, &blur, fitted);
                 if first {
                     let mut one = Series::new();
                     for _ in 0..3 {
@@ -350,7 +402,7 @@ impl Bench {
                         pace = SHORT;
                     }
                 }
-                walk_and_stand(r, &f, pace)
+                walk_and_stand(r, &f, pace, f32::MAX)
             })?;
             bench.pace = pace;
             if views.is_empty() && !kept.is_empty() && contrast(&still) < EMPTY {
@@ -360,9 +412,10 @@ impl Bench {
                 bench.ultra = times;
             }
             let compare = CompareSettings::default();
+            let error = |e: RenderError| e.to_string();
             bench.targets.push(Arc::new(Target {
-                moving: CompareTarget::new(&moving, compare),
-                still: CompareTarget::new(&still, compare),
+                moving: CompareTarget::new(&sample(moving, whole).map_err(error)?, compare),
+                still: CompareTarget::new(&sample(still, whole).map_err(error)?, compare),
             }));
             kept.push(view);
         }
@@ -384,22 +437,21 @@ impl Bench {
         let (Some(at), Some(target)) = (self.views.get(view), self.targets.get(view)) else {
             return Err(format!("point de vue {view} absent"));
         };
-        let pace = self.pace;
+        let (pace, fitted, hopeless) = (self.pace, self.fitted, self.hopeless);
         let post = space.post(choice);
         let blur = player_blur(&stage.engine.world);
         let (moving, still, times) = stage.with_frame(self.size, *at, |r, f| {
             let mut f = f.clone();
-            f.post = trial_post(post, &f.post, &blur);
-            walk_and_stand(r, &f, pace)
+            f.post = trial_post(post, &f.post, &blur, fitted);
+            walk_and_stand(r, &f, pace, hopeless)
         })?;
-        let target = target.clone();
+        let (target, whole) = (target.clone(), self.whole);
         let gap = std::thread::spawn(move || {
-            let moving = target
-                .moving
-                .difference(&moving)
-                .map_err(|e| e.to_string())?;
-            let still = target.still.difference(&still).map_err(|e| e.to_string())?;
-            Ok((moving + still) * 0.5)
+            let gap = |target: &CompareTarget, image| {
+                (sample(image, whole).and_then(|i| target.difference(&i)))
+                    .map_err(|e| e.to_string())
+            };
+            Ok((gap(&target.moving, moving)? + gap(&target.still, still)?) * 0.5)
         });
         Ok(Shot {
             times,
@@ -419,12 +471,12 @@ impl Bench {
         view: usize,
     ) -> Result<Times, String> {
         let at = self.views.get(view).copied().flatten();
-        let pace = self.pace;
+        let (pace, fitted) = (self.pace, self.fitted);
         let post = space.post(choice);
         let blur = player_blur(&stage.engine.world);
         stage.with_frame(self.size, at, |r, f| {
             let mut f = f.clone();
-            f.post = trial_post(post, &f.post, &blur);
+            f.post = trial_post(post, &f.post, &blur, fitted);
             let end = f.camera;
             let mut series = Series::new();
             f.continuous = false;
@@ -456,6 +508,37 @@ mod tests {
         assert_eq!(typical(&mut times), 5.0);
         assert_eq!(steady(&mut times), 40.0);
         assert_eq!(typical(&mut []), 0.0);
+    }
+
+    #[test]
+    fn a_big_image_is_read_from_spread_tiles() {
+        // Un écart plus fort en bas et à droite, sur un fond de détails.
+        let (w, h) = (2560usize, 1440usize);
+        let image = |wrong: bool| {
+            let mut out = Vec::with_capacity(w * h * 4);
+            for y in 0..h {
+                for x in 0..w {
+                    let base = 60 + (x * 7 + y * 13) % 90;
+                    let more = if wrong { (x + y) * 60 / (w + h) } else { 0 };
+                    let v = (base + more) as u8;
+                    out.extend([v, v, v / 2, 255]);
+                }
+            }
+            ImageData::from_rgba(w as u32, h as u32, out).unwrap()
+        };
+        let part = sample(image(false), false).unwrap();
+        assert_eq!(part.width() as usize, TILE);
+        assert!(part.rgba().len() * 2 < w * h * 4);
+        let gap = |whole| {
+            let of = |wrong| sample(image(wrong), whole).unwrap();
+            CompareTarget::new(&of(false), CompareSettings::default())
+                .difference(&of(true))
+                .unwrap()
+        };
+        let (all, some) = (gap(true), gap(false));
+        assert!((some / all - 1.0).abs() < 0.03, "{some} au lieu de {all}");
+        let small = ImageData::from_rgba(8, 4, vec![9; 128]).unwrap();
+        assert_eq!(sample(small, false).unwrap().width(), 8);
     }
 
     #[test]

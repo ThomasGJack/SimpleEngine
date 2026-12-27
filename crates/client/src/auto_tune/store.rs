@@ -36,6 +36,9 @@ pub struct Entry {
     pub gap: f32,
     /// Durée de la recherche (s).
     pub seconds: f32,
+    /// Réglages essayés.
+    #[serde(default)]
+    pub tried: usize,
     /// Carte et jeu pour lesquels le joueur a arrêté la mise à jour : elle ne se relance pas.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub skipped: String,
@@ -233,6 +236,7 @@ mod tests {
             ms: 15.2,
             gap: 0.012,
             seconds: 80.0,
+            tried: 0,
             skipped: String::new(),
             gpu: "Carte, pilote 1".into(),
             engine: se_core::ENGINE_VERSION.into(),
