@@ -3764,6 +3764,17 @@ Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, 8 cœurs) :
 | Oies | En vol, un V dont les écarts suivent ceux mesurés sur des ibis (Portugal et coll., Nature 505, 2014). Au sol, l'ancien modèle fixe | Une oie au sol demande un corps à deux pattes avec ses ailes : pas nécessaire aux critères |
 | Mesures | `animals_check` refait l'essai à part, sans toucher à la scène ; au-delà de 800 oiseaux, un échantillon | Une réponse en une ou deux secondes. Chacun ne suit que ses voisins : un échantillon se comporte comme le tout |
 
+Coût mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti) :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Mille animaux au serveur | 0,11 ms par tick | 1 ms |
+| Cent cerfs proches, 1080p, qualité haute, image avec moins image sans | 0,94 ms de carte graphique et 0,44 ms de processeur, soit 1,38 ms | 1,5 ms |
+| Une nuée de 5 000 étourneaux, mêmes conditions | 0,09 ms de carte graphique et 0,18 ms de processeur, soit 0,28 ms | 0,5 ms |
+| Un banc de 5 000 sardines, mêmes conditions | 0,09 ms de carte graphique et 0,19 ms de processeur, soit 0,28 ms | 0,5 ms |
+
+Médianes de trois passages de 300 images (`banc_animaux_image`). Les limites sont tenues en qualité haute. **En « ultra », non :** cent cerfs coûtent 3,6 ms et une nuée 1 ms.
+
 ## Foule en mouvement réel (phase 203) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
