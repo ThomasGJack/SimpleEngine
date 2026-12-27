@@ -86,7 +86,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `color` (paquet `se_color`) | Filtres de couleur d'accessibilité sans GPU (types, matrices daltonisme), partagés par `se_render` et les réglages de `se_ui` (même sans sa feature `render`) | 64 | Phase 64 |
 | `access` (paquet `se_access`) | Accessibilité : vérification d'un projet, flashs dangereux, sons montrés à l'écran, aide à la visée, aides aux commandes, lecteur d'écran | 165 | Phase 165 : code fait ; l'essai par une personne non-voyante reste à faire |
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
-| `photo` (paquet `se_photo`) | Photos d'un objet réel → objet 3D à la bonne taille : réseaux en Rust (processeur et carte graphique), place des photos, forme, texture, matière | 216 | Phase 216 codée, mesures sur le PC fixe à faire |
+| `photo` (paquet `se_photo`) | Photos d'un objet réel → objet 3D à la bonne taille : réseaux en Rust (processeur et carte graphique), place des photos, forme, texture, matière | 216 | Phase 216 codée ; vrais objets à photographier et à peser |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
 | `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` ; **Relief** (terrain volumique : arches, surplombs, tunnels) | 26, 83 | Phases 26 et 83 faites (`.seterrain`, `.serelief`, région 2 km × 2 km avec arches et tunnel traversée à pied et en véhicule) |
@@ -2433,7 +2433,8 @@ Photos → objet. `maker::make` fait tout ; huit photos (`ENOUGH`) ou plus sont 
 | `maker` | `crates/photo/src/maker.rs` | `make`, `Ask`, `Made`, `scale_from_text`, `ENOUGH`, `MOST` | Chaîne complète : détourage, matière, forme, masse |
 | `chain` | `crates/photo/src/chain.rs` | `measured`, `Order`, `Scale`, `Object`, `Level` | Forme mesurée sur 8 à 40 photos, texture, niveaux de détail |
 | `guess` | `crates/photo/src/guess.rs` | `guessed` | Forme devinée sur une photo |
-| `cut`, `sheet` | `crates/photo/src/cut.rs`, `sheet.rs` | `trim`, `look`, `look_at` ; `alone`, `scale` | Détourage ; feuille A4 retirée d'une photo seule, et son échelle |
+| `cut`, `sheet` | `crates/photo/src/cut.rs`, `sheet.rs` | `trim`, `look`, `look_at` ; `alone`, `ground` | Détourage ; feuille A4 retirée d'une photo seule, et l'appareil qu'elle donne, en mètres |
+| `seat` | `crates/photo/src/seat.rs` | `seat`, `crate_like`, `stretch`, `sight` | Forme devinée posée sur la vraie table, à la taille de sa silhouette ; boîte droite mesurée par ses arêtes |
 | `know` | `crates/photo/src/know.rs` | `Knowledge` (`builtin`, `read`), `Seen`, `Matter`, `Kind` | Matière, genre d'objet, personnes, marques et œuvres ; phrases dans `crates/photo/data/phrases.toml` (`tools/photo/phrases.py`) |
 | `fetch` | `crates/photo/src/fetch.rs` | `Model`, `Store` (`fetch`, `open`, `has`, `remove`) | Modèles facultatifs : téléchargement repris et vérifié |
 | `nets`, `nn` | `crates/photo/src/nets/`, `nn/` | `birefnet`, `siglip`, `triposr` ; `Compute`, `Cpu`, `Gpu`, `Weights` | Réseaux écrits une fois, calculés par le processeur ou par `wgpu` ; lecture des poids sans exécuter de code |

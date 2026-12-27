@@ -18,8 +18,11 @@ Une seule annulation retire tout.
 | | Une photo | Huit photos ou plus |
 |---|---|---|
 | Forme | Devinée : ce que la photo ne montre pas est inventé, et la part inventée est dite | Mesurée sur les photos |
+| Précision | Quelques % pour un carton ou un objet simple ; jusqu'à un tiers d'erreur sur un côté peu visible | 3 % sur les dimensions |
 | Quand | Un décor, un essai rapide | Un objet important, vu de près |
 | Taille | Phrase, feuille A4, ou taille courante d'un tel objet | Phrase, feuille A4 ou pièce de monnaie |
+
+Pour une seule photo, prends l'objet de trois quarts et d'un peu haut, avec une feuille A4 à plat à côté : elle donne la taille et la pente de la table. L'objet peut en cacher un coin.
 
 Pour vingt photos réussies :
 
