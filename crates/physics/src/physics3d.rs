@@ -1734,7 +1734,8 @@ impl Physics3d {
         let firmness = config.contact_frequency * (count as f32 / full as f32).min(1.0);
         let iterations = config.solver_iterations.max(1);
         // Le solveur maison garde la même cadence de calcul avec moins de recherches de contacts.
-        let own = config.solver == SolverKind::Simple;
+        // Il calcule sur plusieurs cœurs : le navigateur, qui n'a qu'un fil, garde Rapier.
+        let own = config.solver == SolverKind::Simple && cfg!(not(target_arch = "wasm32"));
         let (count, iterations) = if own {
             let searches = if busy <= CLOSE_LOOK_BODIES {
                 count
@@ -1748,9 +1749,12 @@ impl Physics3d {
         let h = dt / count as f32;
         let p = &mut self.world.integration_parameters;
         p.dt = h.into();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            p.grouped_solver = own;
+        }
         // Des contacts trop fermes pour des sous-pas longs font trembler les piles : elles ne
         // s'endormiraient jamais et la scène resterait au-dessus de son budget.
-        p.grouped_solver = own;
         p.num_solver_iterations = iterations;
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
