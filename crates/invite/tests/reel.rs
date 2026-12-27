@@ -225,6 +225,26 @@ fn a_home_without_internet_plays_with_the_same_code() {
     play(&guest);
 }
 
+#[test]
+fn a_hidden_address_never_goes_through_the_home_network() {
+    let _alone = alone();
+    let online = relay(true);
+    let (_host, invitation) = host(Some(&online));
+    // Relais en panne pour l'ami : il ne lui reste que le réseau de la maison.
+    let mut dead = online.clone();
+    let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+    dead.port = silent.local_addr().unwrap().port();
+    dead.web = None;
+    let hidden = GuestService::join(settings("Bob", Some(&dead), true), invitation).unwrap();
+    let shown = GuestService::join(settings("Ali", Some(&dead), false), invitation).unwrap();
+    until(8, "la maison ne répond pas", || is_open(&shown));
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(
+        !is_open(&hidden),
+        "adresse donnée sur le réseau de la maison"
+    );
+}
+
 /// L'hôte s'en va (`polite`) ou disparaît ; Ali, qui a la copie, reprend ; Bob suit.
 fn handed_over(relay: Option<&RelayAddress>, polite: bool) {
     let dir = std::env::temp_dir().join(format!("se-reprise-{}-{polite}", std::process::id()));
