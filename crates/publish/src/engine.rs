@@ -10,6 +10,9 @@ pub(crate) const RUN_FILES: [(&str, &str); 3] = [
     ("wasi.js", "wasi"),
     ("se_page.wasm.gz", "wasm"),
 ];
+/// Le programme, près d'un tiers plus léger, pour un navigateur qui lit le brotli (`https` ou ce PC).
+/// Facultatif : sans lui, tout le monde reçoit le `.gz`.
+pub(crate) const LIGHTER: (&str, &str) = ("se_page.wasm.gz", "se_page.wasm.br");
 /// Fichiers de la page elle-même.
 pub(crate) const PAGE_FILES: [&str; 2] = ["jeu.js", "jeu.css"];
 /// Modèles remplis pour chaque jeu.

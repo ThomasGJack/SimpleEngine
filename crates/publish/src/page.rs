@@ -61,6 +61,22 @@ struct Part {
     url: String,
     bytes: u64,
     gzip: bool,
+    /// Taille une fois décompressé : le service peut envoyer une version plus légère, dont la page
+    /// ne voit passer que le contenu.
+    unpacked: u64,
+}
+
+/// Taille du contenu d'un fichier gzip : ses quatre derniers octets.
+fn unpacked(path: &Path) -> std::io::Result<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let mut size = [0; 4];
+    if file.metadata()?.len() < 4 {
+        return Ok(0);
+    }
+    file.seek(SeekFrom::End(-4))?;
+    file.read_exact(&mut size)?;
+    Ok(u32::from_le_bytes(size).into())
 }
 
 /// Ce qui distingue une page d'une autre.
@@ -206,11 +222,18 @@ impl Page<'_> {
             let bytes = std::fs::metadata(&path)
                 .map_err(|e| PublishError::file(&path, e))?
                 .len();
+            let gzip = name.ends_with(".gz");
+            let unpacked = if gzip {
+                unpacked(&path).map_err(|e| PublishError::file(&path, e))?
+            } else {
+                bytes
+            };
             files.push(Part {
                 role,
                 url: format!("{}{name}", self.engine_url),
                 bytes,
-                gzip: name.ends_with(".gz"),
+                gzip,
+                unpacked,
             });
         }
         files.push(Part {
@@ -218,6 +241,7 @@ impl Page<'_> {
             url: format!("./{PAK_FILE}"),
             bytes: self.pak_bytes,
             gzip: false,
+            unpacked: self.pak_bytes,
         });
         Ok(json!({
             "version": 1,
