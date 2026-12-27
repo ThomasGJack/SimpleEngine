@@ -465,6 +465,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("sable, neige et boue", crate::loose_ground::TOOLS),
     ("gaz, pression et vérins", crate::gas::TOOLS),
     ("chaleur et feu", crate::heat::TOOLS),
+    ("usure et saleté", crate::wear::TOOLS),
     ("électricité", crate::electric::TOOLS),
     ("cordes et ponts suspendus", crate::ropes::TOOLS),
     ("créatures qui marchent", crate::creatures::TOOLS),

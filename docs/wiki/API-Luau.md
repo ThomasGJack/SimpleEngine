@@ -69,6 +69,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
 - [trees](#trees) : Arbres : une phrase, coups de hache, chute, bûches, repousse (9)
 - [animals](#animals) : Troupeaux et animaux sauvages (6)
+- [wear](#wear) : Usure des objets : rouille, poussière, boue et rayures (6)
 - [face](#face) : Visages : émotions, paroles et muscles (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -5514,6 +5515,78 @@ Mesure les animaux de la scène, ou d'un groupe, et compare aux valeurs publiée
 local cerfs = animals.add({ species = "deer", count = 12 })
 local essai = animals.check({ entity = cerfs.entity })
 log.info(essai.ok, essai.groups[1].measures.slip_mm.value, "mm")
+```
+
+## wear
+
+Usure des objets : rouille, poussière, boue et rayures.
+
+### wear.age
+
+`wear.age(args: {id: EntityId?, ids: {EntityId}?, radius: number?, text: string?, years: number?, place: string?, shelter: string?, scratches: number?}): {objects: {any}}`
+
+Vieillit un objet et ce qui y est attaché ; renvoie son état avant et après.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = caisse, material = "steel" })
+wear.age({ id = caisse, text = "abandonnée depuis vingt ans au bord de la mer" })
+```
+
+### wear.scratch
+
+`wear.scratch(args: {id: EntityId?, ids: {EntityId}?, tool: string?, hardness_mpa: number?, force: number?, side: string?, height: number?, length: number?, from: {number}?, to: {number}?}): {objects: {any}}`
+
+Raye un objet avec un outil ; `mark` est absent si l'objet est trop dur.
+
+```lua
+local tole = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+material.apply({ entity = tole, material = "aluminium" })
+wear.scratch({ id = tole, tool = "key", side = "left" })
+```
+
+### wear.clean
+
+`wear.clean(args: {id: EntityId?, ids: {EntityId}?, radius: number?, method: string?}): {objects: {any}}`
+
+Nettoie un objet : "jet", "rain", "cloth", "sand" ou "paint".
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.clean({ id = caisse, method = "jet" })
+```
+
+### wear.dirty
+
+`wear.dirty(args: {id: EntityId?, ids: {EntityId}?, radius: number?, with: string?, amount: number?}): {objects: {any}}`
+
+Salit un objet de boue ("mud") ou de poussière ("dust"), en g/m².
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, Model3d = { model = "@cube" } })
+wear.dirty({ id = caisse, with = "mud", amount = 300 })
+```
+
+### wear.state
+
+`wear.state(args: {id: EntityId?}): {objects: {any}, settings: {[string]: any}, time_runs: boolean}`
+
+Rouille, poussière, boue, rayures et résistance restante des objets usés.
+
+```lua
+for _, objet in wear.state({}).objects do
+    log.info(objet.id, objet.wear.tarnished, objet.wear.strength)
+end
+```
+
+### wear.settings
+
+`wear.settings(args: {on: boolean?, speed: number?, place: string?, effects: boolean?}): {on: boolean, speed: number, place: string, effects: boolean}`
+
+Lit ou change les réglages de l'usure de toute la scène.
+
+```lua
+wear.settings({ speed = 365, place = "coast" })
 ```
 
 ## face

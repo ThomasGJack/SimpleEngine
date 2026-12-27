@@ -407,6 +407,11 @@ mod native {
             }
         }
 
+        /// Les premiers travaux d'une scène, derrière l'écran d'attente.
+        pub(crate) fn begin(&mut self, jobs: Vec<Job>) {
+            self.run(jobs, true);
+        }
+
         /// Shaders prêts et demandés depuis la création de la file.
         pub(crate) fn count(&self) -> ShaderCount {
             self.count.clone()
@@ -488,6 +493,7 @@ mod native {
 /// demi-minute.
 #[cfg(target_arch = "wasm32")]
 mod web {
+    use std::any::Any;
     use std::ops::Deref;
     use std::sync::{Arc, OnceLock};
 
@@ -684,7 +690,19 @@ mod web {
             &self.0
         }
 
-        pub(crate) fn plan(&self, _jobs: &mut Vec<Job>) {}
+        /// Ajoute sa création à `jobs` si c'est un pipeline de dessin qui manque encore.
+        pub(crate) fn plan(&self, jobs: &mut Vec<Job>)
+        where
+            T: 'static,
+        {
+            let pipeline = (&self.0 as &dyn Any).downcast_ref::<RenderPipeline>();
+            if let Some(pipeline) = pipeline.filter(|p| p.0.value.get().is_none()) {
+                let pipeline = pipeline.clone();
+                jobs.push(Box::new(move || {
+                    let _: &wgpu::RenderPipeline = &pipeline;
+                }));
+            }
+        }
     }
 
     #[derive(Default)]
@@ -692,6 +710,14 @@ mod web {
 
     impl BackgroundWork {
         pub(crate) fn run(&mut self, _jobs: Vec<Job>, _hurry: bool) {}
+
+        /// Demande `jobs` tout de suite : la page les fait préparer par le navigateur à côté du
+        /// jeu.
+        pub(crate) fn begin(&mut self, jobs: Vec<Job>) {
+            for job in jobs {
+                job();
+            }
+        }
 
         pub(crate) fn first(&mut self, _jobs: Vec<Job>) {}
 

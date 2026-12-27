@@ -91,7 +91,7 @@ pub use components::{
 };
 pub use damage::{
     BlackBox, EngineTrouble, Shock, VehicleDamage, VehicleDebris, VehicleShell,
-    step::{Crashes, damage_system},
+    step::{Crashes, LastCrashes, damage_system},
 };
 pub use dashboard::Dashboard;
 pub use equipment::{Gearbox, VehicleEquipment, Wipers};

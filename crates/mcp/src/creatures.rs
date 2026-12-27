@@ -5,10 +5,10 @@
 
 use glam::Vec3;
 use se_command::{Command, EntityId, IdAllocator, assign_ids};
-use se_creature::school::Desk;
+use se_creature::school::{Desk, Page};
 use se_creature::{
-    CreatureBody, CreatureWalk, Creatures, Described, Lessons, describe, draw, install_creatures,
-    skin, state_json,
+    Brains, CreatureBody, CreatureWalk, Creatures, Described, Lessons, describe, draw,
+    install_creatures, skin, state_json,
 };
 use se_ecs::{Transform3d, find_entity};
 use serde::de::DeserializeOwned;
@@ -65,7 +65,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "creature_train",
-            description: "Entraîne la créature `id` en arrière-plan sur des terrains bosselés avec des chocs, puis lui fait passer un examen (20 m de bosses, choc de côté, promenade avec arrêts et virages, relevé, dix essais chacun). `minutes` au plus ; elle s'arrête dès que c'est acquis ; 0 : l'examen seul. Repart de ce qu'elle sait ; `from_scratch` : tout réapprendre. `stop` : arrêter en gardant le meilleur. Une leçon à la fois, les autres attendent. Suivre avec creature_state. L'enregistrement de la scène garde ses cerveaux.",
+            description: "Entraîne la créature `id` en arrière-plan sur des terrains bosselés avec des chocs, puis lui fait passer un examen (20 m de bosses, choc de côté, promenade avec arrêts et virages, relevé, dix essais chacun). `minutes` au plus ; elle s'arrête dès que c'est acquis ; 0 : l'examen seul. Repart de ce qu'elle sait ; `from_scratch` : tout réapprendre. `stop` : arrêter en gardant le meilleur. Une leçon à la fois, les autres attendent. Suivre avec creature_state. L'enregistrement de la scène garde ses cerveaux. Annulable : les cerveaux d'avant reviennent.",
             schema: object(
                 json!({
                     "id": id,
@@ -119,6 +119,15 @@ fn arg<T: DeserializeOwned>(args: &Map<String, Value>, key: &str) -> Result<Opti
         .filter(|v| !v.is_null())
         .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("argument « {key} » : {e}")))
         .transpose()
+}
+
+/// Écriture annulable des cerveaux avec lesquels une leçon commence.
+fn brain_files(desk: &Desk, brains: &Brains) -> Result<Vec<Command>, String> {
+    let write = |(path, bytes): Page| Command::WriteFile {
+        path: path.to_string_lossy().into_owned(),
+        contents: Some(bytes),
+    };
+    Ok(desk.pages(brains)?.into_iter().map(write).collect())
 }
 
 /// Nom de fichier tiré du nom d'une créature : lettres sans accent, chiffres et tirets.
@@ -284,14 +293,11 @@ impl ToolContext<'_> {
             world.insert_resource(alloc);
             id
         };
+        let mut commands = Vec::new();
         if minutes > 0.0 {
             // Les cerveaux doivent exister avant la créature qui les porte.
-            self.engine
-                .world
-                .get_resource_or_insert_with(Lessons::default)
-                .enroll(id, plan.clone(), brains, minutes, desk)?;
+            commands.extend(brain_files(&desk, &brains)?);
         }
-        let mut commands = Vec::new();
         let bare = self.bare();
         if bare {
             commands.extend(cube_if_missing(self.assets_root));
@@ -328,6 +334,12 @@ impl ToolContext<'_> {
                 commands,
             },
         )?;
+        if minutes > 0.0 {
+            self.engine
+                .world
+                .get_resource_or_insert_with(Lessons::default)
+                .enroll(id, plan.clone(), brains, minutes, desk)?;
+        }
         let value = json!({
             "id": id,
             "name": plan.name,
@@ -408,6 +420,10 @@ impl ToolContext<'_> {
             walk: body.walk.clone().unwrap_or_default(),
             rise: body.rise.clone().unwrap_or_default(),
         };
+        // La leçon en cours ne touche plus aux fichiers que la nouvelle reprend.
+        if let Some(mut lessons) = self.engine.world.get_resource_mut::<Lessons>() {
+            lessons.abandon(id);
+        }
         let brains = if fresh {
             se_creature::untaught()
         } else {
@@ -416,6 +432,23 @@ impl ToolContext<'_> {
                 .resource_mut::<Creatures>()
                 .brains(&known)?
         };
+        // Annuler rend les cerveaux d'avant la leçon, et l'arrête.
+        let mut commands = brain_files(&desk, &brains)?;
+        if body != known {
+            commands.push(Command::SetComponent {
+                id,
+                name: "CreatureBody".into(),
+                value: serde_json::to_value(&body).map_err(|e| e.to_string())?,
+            });
+        }
+        self.execute(
+            client,
+            "creature_train",
+            Command::Batch {
+                label: format!("Leçon de « {} »", plan.name),
+                commands,
+            },
+        )?;
         let place = {
             let mut lessons = self
                 .engine
@@ -424,17 +457,6 @@ impl ToolContext<'_> {
             lessons.enroll(id, plan, brains, minutes, desk)?;
             lessons.place(id)
         };
-        if body != known {
-            self.execute(
-                client,
-                "creature_train",
-                Command::SetComponent {
-                    id,
-                    name: "CreatureBody".into(),
-                    value: serde_json::to_value(&body).map_err(|e| e.to_string())?,
-                },
-            )?;
-        }
         let text = match place {
             Some(n) => format!("leçon de {minutes} min au plus, {n}ᵉ dans la file"),
             None => format!("leçon de {minutes} min au plus, commencée"),

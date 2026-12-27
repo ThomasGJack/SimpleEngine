@@ -50,28 +50,35 @@ pub fn heat_look(
     })
 }
 
-/// Matériau d'instance (et son shader) d'un objet, chaleur comprise. Un objet chaud sans
-/// matériau garde les couleurs de son modèle.
+/// Matériau d'instance (et son shader) d'un objet, chaleur et usure comprises. Un objet chaud ou
+/// usé sans matériau garde les couleurs de son modèle.
 #[must_use]
 pub fn hot_material(
     material: Option<&se_ecs::Material3d>,
     heat: Option<HeatLook>,
+    wear: Option<u32>,
 ) -> Option<(MaterialOverride, Option<String>)> {
+    let own_colors = || MaterialOverride {
+        base_color: [1.0; 4],
+        keep_model_color: true,
+        ..MaterialOverride::default()
+    };
     let (mut look, shader) = match material {
         // Phase 172 : le modèle est déjà habillé, il garde le chemin rapide des modèles simples.
-        Some(m) if heat.is_none() && m.only_patine() => return None,
+        Some(m) if heat.is_none() && m.only_patine() => {
+            wear?;
+            (own_colors(), None)
+        }
         Some(m) => (material_override(m), m.shader.clone()),
         None => {
-            heat?;
-            let look = MaterialOverride {
-                base_color: [1.0; 4],
-                keep_model_color: true,
-                ..MaterialOverride::default()
-            };
-            (look, None)
+            if heat.is_none() && wear.is_none() {
+                return None;
+            }
+            (own_colors(), None)
         }
     };
     look.heat = heat;
+    look.wear = wear;
     Some((look, shader))
 }
 

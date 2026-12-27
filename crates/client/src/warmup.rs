@@ -171,7 +171,11 @@ impl Warmup {
                 if (patient || hold || plan.is_some())
                     && let Some(delivery) = models.delivery(plan)
                 {
-                    models.look_ahead(world, true);
+                    // Une page n'a qu'un fil : lire les modèles ici retiendrait la demande des
+                    // shaders. Ils attendent le tour suivant.
+                    if !cfg!(target_os = "wasi") {
+                        models.look_ahead(world, true);
+                    }
                     let gpu = renderer.gpu().clone();
                     let mut three = taken_3d(renderer)?;
                     let send = move || {
@@ -307,7 +311,7 @@ impl Warmup {
 /// Dans une page (phase 214), le navigateur prépare ensemble les programmes d'une image entière au
 /// lieu d'un par un (`crates/page/web/cadre.js`).
 #[cfg(target_os = "wasi")]
-mod page {
+pub(crate) mod page {
     use js_sys::wasm_bindgen::JsValue;
 
     fn call(name: &str, args: &[JsValue]) -> Option<JsValue> {
@@ -317,7 +321,7 @@ mod page {
     }
 
     /// Ouvre ou ferme la préparation : entre les deux, aucun programme n'arrête le navigateur.
-    pub(super) fn batch(on: bool) {
+    pub(crate) fn batch(on: bool) {
         call("seGpuBatch", &[on.into()]);
     }
 
@@ -328,8 +332,8 @@ mod page {
 }
 
 #[cfg(not(target_os = "wasi"))]
-mod page {
-    pub(super) fn batch(_on: bool) {}
+pub(crate) mod page {
+    pub(crate) fn batch(_on: bool) {}
 
     pub(super) fn is_busy() -> bool {
         false

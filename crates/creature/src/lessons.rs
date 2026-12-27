@@ -31,10 +31,11 @@ pub struct Lessons {
 }
 
 impl Lessons {
-    /// Inscrit `id` à une leçon ; elle commence dès que la place est libre.
+    /// Inscrit `id` à une leçon ; elle commence dès que la place est libre. Les fichiers de `desk`
+    /// contiennent déjà `brains` ([`Desk::pages`]).
     ///
     /// # Errors
-    /// Cerveaux impossibles à écrire, ou plus de fil disponible.
+    /// Corps ou cerveaux impossibles, ou plus de fil disponible.
     pub fn enroll(
         &mut self,
         id: EntityId,
@@ -43,9 +44,7 @@ impl Lessons {
         minutes: f32,
         desk: Desk,
     ) -> Result<(), String> {
-        self.stop(id);
-        // Les fichiers existent tout de suite : la créature peut déjà les porter.
-        desk.write(&brains)?;
+        self.abandon(id);
         self.waiting.push_back(Waiting {
             id,
             plan,
@@ -105,6 +104,14 @@ impl Lessons {
             lesson.stop();
         }
         running.is_some() || self.waiting.len() != before
+    }
+
+    /// Arrête la leçon de `id` sans qu'elle écrive plus rien, avant d'en commencer une autre.
+    pub fn abandon(&mut self, id: EntityId) {
+        self.stop(id);
+        if let Some(lesson) = self.of(id) {
+            lesson.abandon();
+        }
     }
 
     /// Fait avancer la file. `true` si une leçon a écrit de meilleurs cerveaux depuis la dernière

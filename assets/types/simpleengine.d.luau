@@ -1132,6 +1132,22 @@ declare animals: {
     check: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, measures: {[string]: any}}}, ok: boolean, not_measured: number},
 }
 
+-- Usure des objets : rouille, poussière, boue et rayures
+declare wear: {
+    -- Vieillit un objet et ce qui y est attaché ; renvoie son état avant et après.
+    age: (args: {id: EntityId?, ids: {EntityId}?, radius: number?, text: string?, years: number?, place: string?, shelter: string?, scratches: number?}) -> {objects: {any}},
+    -- Raye un objet avec un outil ; `mark` est absent si l'objet est trop dur.
+    scratch: (args: {id: EntityId?, ids: {EntityId}?, tool: string?, hardness_mpa: number?, force: number?, side: string?, height: number?, length: number?, from: {number}?, to: {number}?}) -> {objects: {any}},
+    -- Nettoie un objet : "jet", "rain", "cloth", "sand" ou "paint".
+    clean: (args: {id: EntityId?, ids: {EntityId}?, radius: number?, method: string?}) -> {objects: {any}},
+    -- Salit un objet de boue ("mud") ou de poussière ("dust"), en g/m².
+    dirty: (args: {id: EntityId?, ids: {EntityId}?, radius: number?, with: string?, amount: number?}) -> {objects: {any}},
+    -- Rouille, poussière, boue, rayures et résistance restante des objets usés.
+    state: (args: {id: EntityId?}) -> {objects: {any}, settings: {[string]: any}, time_runs: boolean},
+    -- Lit ou change les réglages de l'usure de toute la scène.
+    settings: (args: {on: boolean?, speed: number?, place: string?, effects: boolean?}) -> {on: boolean, speed: number, place: string, effects: boolean},
+}
+
 -- Visages : émotions, paroles et muscles
 declare face: {
     -- Fait dire une réplique à un personnage : bouche, sourcils et regard suivent le texte. Sans « emotion », le visage suit les mots. Renvoie la durée en secondes.

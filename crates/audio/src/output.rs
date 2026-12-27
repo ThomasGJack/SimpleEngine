@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 use kira::backend::{Backend, Renderer};
 use serde::Serialize;
@@ -125,6 +127,8 @@ impl Default for OutputTimings {
 /// Réglages du backend surveillé.
 pub(crate) struct SupervisedSettings {
     pub factory: OutputFactory,
+    /// Rythme de surveillance ; une page web n'a pas de fil pour surveiller sa sortie.
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     pub timings: OutputTimings,
 }
 

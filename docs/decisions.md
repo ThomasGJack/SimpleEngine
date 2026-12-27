@@ -3536,6 +3536,38 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 
 **Limites.** De tout près, les sapins d'une forêt (`ScatterField`) ont encore des feuilles en lames, et le passage au niveau suivant se voit ; un arbre posé seul garde ses vraies aiguilles.
 
+## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'usure | Un composant `Wear` par objet : six faces de 4 × 4 cases, douze rayures au plus, moins de 1 Ko dans une sauvegarde | « Le bas des portes » ou « l'aile gauche » se disent en 96 cases ; le grain fin vient du shader et ne se stocke pas |
+| Corrosion | Équations de l'ISO 9223:2012 pour la première année, puissances de l'ISO 9224 ensuite (acier 0,523, zinc 0,813, cuivre 0,667) | La norme donne la perte d'après la température, l'humidité, le soufre et le sel, donc d'après le lieu |
+| Temps vécu ou rattrapé | On additionne une dose, et la perte vaut `dose^b` ; poussière et pluie se calculent jour par jour avec des formules exactes | Vingt ans d'un coup ou jour après jour donnent le même objet : aucun écart mesuré |
+| Rayures | Il faut être 1,2 fois plus dur (Tabor) ; largeur `√(8F/πH)` ; peinture de 105 µm et 150 MPa | Une clé marque la peinture et l'aluminium, pas le verre, sans liste d'exceptions |
+| Saleté | Poussière 0,02 g/m² par jour loin des sources, 0,06 à 0,1 près d'elles ; 6,8 % de lumière perdue par g/m² ; 23 kg de boue en 650 m de piste ; un jet en retire 83 % | Agence danoise de l'environnement ; PMC6469610 ; armée américaine, ERDC/CERL TN-08-1 |
+| Quand le composant change | Seulement si la différence se voit (2 %) ou tous les 30 jours de jeu ; quatre objets regardés par tick | Le composant voyage vers les joueurs et la carte vers la carte graphique : un objet que rien ne touche ne coûte rien |
+| Image | Une petite carte par objet, dans le tampon des matériaux d'instance ; taches, coulures et gouttes tirées de la position | Aucune texture de plus, et les taches gardent leur vraie taille sur un objet agrandi |
+| Vitres, pneus, cuir | Reconnus au nom de leur matière dans le modèle ou à leur transparence : ils se salissent sans rouiller | Un modèle de voiture est un seul objet ; sa carte d'usure est commune à toutes ses matières |
+| Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
+| Usure dans l'« ultra » | Un seul dessin (`wear.wgsl`) pour l'image tramée et pour les rayons, qui lisent la même carte sur la carte graphique | Avant, l'« ultra » gardait le rendu ordinaire de ces objets et payait les deux lumières : 6,2 ms de plus pour 500 objets sur la RTX 5070 Ti |
+| Usure vue de loin | Au-delà de 5 cm par pixel, et dans les rebonds de lumière, chaque endroit prend sa couleur moyenne | Les taches y sont plus petites qu'un pixel : les calculer scintille et ne se voit pas |
+| Coût du dessin | Chaque bruit s'efface dès que son grain est plus petit qu'un pixel, la boue relit les bruits de la rouille, et une rayure n'est calculée que près de son trait | En haute qualité, 500 objets usés coûtaient 0,39 à 0,42 ms par image sur la RTX 5070 Ti, pour 0,3 permis |
+| Banc de l'usure | L'usé est comparé à un neuf aussi mat | Un métal neuf brille et demande des rayons de reflet que la rouille ne demande plus : l'écart avec lui mesurait la brillance |
+| Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
+
+**Choix faits sans mesure publiée** : durée de vie d'une peinture selon le lieu (7 à 60 ans) et cadence où elle cloque, poids d'un jour de pluie, corrosion deux fois moindre sous un toit ouvert, seuils où la rouille se voit, cône de 20° d'une pointe, cinq aspérités sous un objet qui glisse, boue emportée par la pluie, lustre d'une main, air marin à moins de 1 000 m d'un océan. L'exposant de l'aluminium (0,728) et l'usure du bois (6 mm par siècle) viennent de la mémoire de l'auteur : la source n'a pas pu être relue.
+
+**Coût.** RTX 5070 Ti, Ryzen 7 9800X3D, 1920 × 1080, `banc_usure`, 500 objets usés, sales et rayés autour du joueur, moins les mêmes objets neufs et mats (médiane des passages) :
+
+| Quoi | Résultat | Permis |
+|---|---|---|
+| Image, haute qualité | 0,24 ms, puis 0,19 ms dans une seconde série ; un passage sur cinq monte à 0,56 | 0,3 ms |
+| Image, « ultra » | pas de surcoût (−0,39 ms : une surface sale demande moins de rayons) | 0,3 ms |
+| Usure dans un tick | 0,009 ms au plus | 0,2 ms |
+| Sauvegarde | 463 octets au plus par objet, 346 en moyenne | 1 Ko |
+
+**Limites.** En haute qualité, les reflets par rayons montrent l'objet neuf ; l'« ultra » et l'image de référence le montrent usé. Un objet plongé dans la mer rouille comme à l'air. Une rayure est droite. Sur le serveur, les frottements entre objets sont maintenant relevés à chaque tick, ce qu'il ne faisait pas.
+
 ## Créatures qui apprennent à marcher (phase 177) — 2026-12-27
 
 | Sujet | Décision | Pourquoi |
@@ -3548,6 +3580,7 @@ Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l
 | Relevé à deux pattes | Pas encore acquis : le corps se redresse puis bascule. La leçon arrête vite d'essayer et apprend plutôt à ne pas tomber | Le critère demande de tenir au choc ou de se relever |
 | Choc de l'examen | 0,3·√(g·L) d'un coup sur tout le corps, soit environ 0,9 m/s pour une patte d'un mètre | Une bourrade qui déséquilibre un humain, à l'échelle de chaque corps |
 | Promenade à l'examen | Attendre, partir en tournant, s'arrêter | Sans elle, une autruche reçue à l'examen tombait en jeu en attendant sur place |
+| Cerveaux et annulation | Une leçon part de fichiers écrits par `Command` et s'arrête sans rien écrire dès qu'ils ne sont plus tels qu'elle les a laissés | Annuler une création ou une leçon rend le disque d'avant, et rien ne réapparaît quelques secondes plus tard |
 | Composant `CreatureBody` | Le corps est écrit dedans, sans nouveau format de fichier ; `Creature` est déjà le composant de survie | Une scène se suffit, et un préfab `.seprefab` range la créature |
 | En ligne | Le serveur seul calcule. Il envoie `CreaturePose` : un tick et une rotation par os sur 6 octets | Les joueurs voient la même pose sans physique de leur côté |
 | Coût du cerveau | 50 créatures : 0,36 ms de cerveau par tick sur un fil, mesuré dans un conteneur à quatre cœurs partagés | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
@@ -3868,6 +3901,8 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
 | Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
 | Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
+| Programmes les plus longs | Demandés avant la lecture des modèles, et la suite derrière eux | Sous Windows, les matières et l'eau demandent 4 à 5 s chacune : le navigateur les prépare pendant que la page lit ses modèles |
+| Poids de l'archive d'une page | Tout est compressé, modèles compris (`PakCompression::Smallest`). Un jeu installé garde ses modèles tels quels | Le modèle de voiture passe de 10,4 à 5,5 Mo. Sur un disque la place ne manque pas ; dans une page, chaque mégaoctet retarde la première image |
 | Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
 | Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
 | `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |

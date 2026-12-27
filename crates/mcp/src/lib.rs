@@ -131,6 +131,7 @@ mod upgrade;
 mod vehicle;
 mod vehicle_compare;
 mod vehicle_damage;
+mod wear;
 mod wind;
 mod wording;
 mod workshop;

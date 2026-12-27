@@ -34,6 +34,8 @@
 //! [`resource`], [`schedule`], [`system`], [`world`]… et les dérivations (`Component`,
 //! `Resource`…) viennent d'ici, jamais du crate d'origine (`src/door.rs`).
 //!
+//! Phase 206 : usure ([`Wear`], [`WearSettings`]).
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 // Les dérivations écrivent `::se_ecs::…`, y compris dans ce crate.
@@ -88,6 +90,7 @@ mod trial;
 mod ui_label;
 mod ui_world;
 mod unknown;
+mod wear;
 mod wind;
 
 pub use aim_target::AimTarget;
@@ -199,4 +202,8 @@ pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use trial::PhysicsTrial;
 pub use ui_label::{LabelAnchor, UiLabel};
 pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};
+pub use wear::{
+    MAX_SCRATCHES, Scratch, Tarnish, WEAR_CELLS, WEAR_FACE, WEAR_SIDE, Wear, WearMap, WearPlace,
+    WearSettings,
+};
 pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

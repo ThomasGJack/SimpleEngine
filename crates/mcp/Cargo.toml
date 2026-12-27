@@ -28,6 +28,7 @@ se_grains.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
 se_gas.workspace = true
+se_wear.workspace = true
 se_wind.workspace = true
 se_matter.workspace = true
 se_script.workspace = true

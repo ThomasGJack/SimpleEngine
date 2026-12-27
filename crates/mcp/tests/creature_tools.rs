@@ -244,3 +244,55 @@ fn a_drawing_makes_a_creature_and_mistakes_are_explained() {
     let error = ai.ask("creature_order", json!({"id": 999})).unwrap_err();
     assert!(error.contains(&id.to_string()), "{error}");
 }
+
+#[test]
+fn undoing_a_creature_takes_its_brains_away_and_ends_its_lesson() {
+    let mut ai = Ai::new("annuler");
+    let folder = ai.dir.join("creatures");
+    let files = || {
+        let mut all: Vec<_> = std::fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|f| (f.file_name(), std::fs::read(f.path()).unwrap()))
+            .collect();
+        all.sort();
+        all
+    };
+    let id = ai.call(
+        "creature_create",
+        json!({"text": "un chien", "name": "essai", "minutes": 5}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let born = files();
+    assert_eq!(born.len(), 5, "un modèle et deux cerveaux de deux fichiers");
+
+    ai.call("undo", json!({}));
+    assert_eq!(files().len(), 0);
+    // La leçon s'en aperçoit et finit bien avant ses cinq minutes, sans rien réécrire.
+    let begun = std::time::Instant::now();
+    while ai
+        .engine
+        .world
+        .resource::<se_creature::Lessons>()
+        .running()
+        .is_some()
+    {
+        assert!(begun.elapsed().as_secs() < 120, "la leçon continue");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(files().len(), 0);
+
+    ai.call("redo", json!({}));
+    assert_eq!(files(), born);
+
+    // Tout réapprendre remplace les cerveaux ; annuler rend ceux d'avant.
+    ai.call(
+        "creature_train",
+        json!({"id": id, "minutes": 5, "from_scratch": true}),
+    );
+    assert_ne!(files(), born);
+    ai.call("undo", json!({}));
+    assert_eq!(files(), born);
+}

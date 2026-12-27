@@ -353,6 +353,9 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Power>("Power");
         let _ = registry.register::<crate::Shock>("Shock");
         let _ = registry.register::<crate::Bolt>("Bolt");
+        // Phase 206 : usure.
+        let _ = registry.register::<crate::Wear>("Wear");
+        let _ = registry.register::<crate::WearSettings>("WearSettings");
         // Phase 177 : pose des créatures qui marchent.
         let _ = registry.register::<crate::CreaturePose>("CreaturePose");
         // Phase 209 : engrenages, treuils, vérins et moteurs.

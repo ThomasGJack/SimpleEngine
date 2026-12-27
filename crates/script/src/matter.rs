@@ -180,6 +180,7 @@ pub fn install_matter(world: &mut World, assets: &Path) -> Result<(), String> {
     crate::detail::install(&mut ext);
     crate::structure::install(&mut ext);
     crate::wind::install(&mut ext);
+    crate::wear::install(&mut ext);
     crate::clothes::install(&mut ext);
     crate::space::install(&mut ext);
     world.insert_resource(ext);
