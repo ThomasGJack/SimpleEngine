@@ -167,6 +167,35 @@ fn a_network_without_udp_goes_through_the_web() {
     assert!(trip < Duration::from_millis(30), "{trip:?}");
 }
 
+/// Essai d'un relais en ligne, une fois installé : par UDP, puis par le web (`wss`).
+///
+/// `SE_RELAY=serelais://… cargo test -p se_invite --features relay --test reel -- --ignored
+/// --nocapture an_online_relay`
+#[test]
+#[ignore = "demande un relais en ligne : SE_RELAY"]
+fn an_online_relay_carries_a_game() {
+    let _alone = alone();
+    let relay: RelayAddress = std::env::var("SE_RELAY").unwrap().parse().unwrap();
+    let mut by_web = relay.clone();
+    let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+    by_web.port = silent.local_addr().unwrap().port();
+    let (host, invitation) = host(Some(&relay));
+    assert!(host.status().online, "relais injoignable par UDP");
+    for (way, relay) in [("UDP", &relay), ("web", &by_web)] {
+        let table = settings("Ali", Some(relay), true);
+        let guest = GuestService::join(table, invitation).unwrap();
+        let took = until(10, "pas entré", || is_open(&guest));
+        let trip = play(&guest);
+        assert!(!guest.status().direct);
+        // Quatre trajets : ami, relais, hôte, puis retour.
+        println!("{way} : entrée en {took:?}, aller-retour {trip:?}");
+        drop(guest);
+        until(5, "l'hôte n'a pas vu le départ", || {
+            host.status().guests.is_empty()
+        });
+    }
+}
+
 #[test]
 fn two_machines_find_the_direct_path() {
     let _alone = alone();

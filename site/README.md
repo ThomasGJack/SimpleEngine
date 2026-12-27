@@ -46,3 +46,11 @@ personnes acceptent d'envoyer (phase 226). Le service `se-rapports` s'installe �
 `deploy/rapports/install.sh` ; le fichier Caddy du site ouvre seulement les adresses utiles. La page
 de l'équipe est `/rapports/equipe`, avec le jeton écrit dans `/root/se-rapports-jeton`. Une
 sauvegarde de `/var/lib/se-rapports` ne doit pas vivre plus de 14 jours.
+
+## Relais des parties entre amis
+
+`se-relais` présente les joueurs l'un à l'autre et transporte la partie quand leurs réseaux
+l'exigent (phase 215) : UDP sur le port 4700, et `wss://se.simplegames.fr/relais` pour les
+navigateurs. Il s'installe à part, avec `deploy/relais/install.sh`, et se retire avec
+`deploy/relais/install.sh --retirer`. Il ne garde que sa clé, `/var/lib/se-relais/serelais.key` :
+à sauvegarder, car elle fait partie de l'adresse écrite dans les jeux.
