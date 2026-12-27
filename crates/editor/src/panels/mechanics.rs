@@ -176,7 +176,7 @@ pub(super) fn mechanics_ui(
     ui.horizontal(|ui| {
         let mut cylinders = own.cylinders;
         let choice = egui::DragValue::new(&mut cylinders)
-            .range(0..=12)
+            .range(0..=16)
             .custom_formatter(|n, _| match n {
                 n if n < 1.0 => "d'origine".to_owned(),
                 n => format!("{n:.0} cylindres"),

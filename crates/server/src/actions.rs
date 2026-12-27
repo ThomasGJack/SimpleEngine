@@ -87,6 +87,7 @@ type Visible = Or<(
         With<se_ecs::PlayerCamera>,
         With<se_character::Character>,
         With<se_character::Figure>,
+        With<se_ecs::MachinePart>,
     )>,
     Or<(
         With<se_ecs::Sprite>,

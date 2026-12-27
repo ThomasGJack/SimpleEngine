@@ -50,6 +50,9 @@ struct GameInput {
     rebinding: Option<(u8, String)>,
 }
 
+/// Durée (s) d'une vibration de pneu abîmé, relancée tant qu'il secoue.
+const SHAKE_SECONDS: f32 = 0.15;
+
 /// Entrées, audio et traductions d'un jeu en cours.
 pub struct GameIo {
     assets: PathBuf,
@@ -63,6 +66,8 @@ pub struct GameIo {
     spatial: SpatialAudio,
     wind: crate::wind_sound::WindVoices,
     last_audio_sync: Option<Instant>,
+    /// Temps restant (s) de la vibration d'un pneu abîmé.
+    shaken: f32,
     stamp: Option<SystemTime>,
     last_check: Instant,
     /// Écran tactile (phase 147) : `touch.toml` ou liaisons de manette.
@@ -96,6 +101,7 @@ impl GameIo {
             spatial: SpatialAudio::new(),
             wind: crate::wind_sound::WindVoices::default(),
             last_audio_sync: None,
+            shaken: 0.0,
             last_radar: Instant::now(),
             shown_sets: None,
             stamp: None,
@@ -637,6 +643,17 @@ impl GameIo {
                 for (name, amount) in help {
                     seen.record_motion(&name, amount);
                 }
+            }
+        }
+        // Un pneu abîmé se sent dans la manette ; ce que demande le jeu passe avant.
+        let shake = se_vehicle::felt_shake(world);
+        self.shaken = (self.shaken - elapsed.as_secs_f32()).max(0.0);
+        if shake > 0.05 && self.shaken == 0.0 && rumbles.is_empty() {
+            self.shaken = SHAKE_SECONDS;
+            for pad in input.players.pads_of(1) {
+                input
+                    .pads
+                    .rumble(pad, 0.5 * shake, 0.25 * shake, SHAKE_SECONDS);
             }
         }
         for rumble in rumbles {

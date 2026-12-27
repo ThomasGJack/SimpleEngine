@@ -4,6 +4,8 @@
 //! Le panneau garde sa session dans un cookie illisible par ses scripts ; l'éditeur envoie la
 //! sienne dans `Authorization: Bearer`.
 
+mod showcase;
+
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,11 +27,13 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, oneshot};
 
 use crate::config::TeamConfig;
+use crate::live::{Enter, Lines};
 use crate::roles::{Permission, Role};
 use crate::share::{CHUNK, Commit};
 use crate::store::{AiAccess, Member};
 use crate::team::{Caller, NEED_CODE, NewProject, SettingsChange, SignIn, SignedIn, Team};
 use crate::tls::{ACME_ALPN, Certificates, server_config};
+use crate::work::Target;
 use crate::{ACTOR_HEADER, API_VERSION, TeamError};
 
 /// Taille maximale d'une demande, hors envoi d'une sauvegarde.
@@ -57,6 +61,10 @@ struct App {
     config: Arc<TeamConfig>,
     /// Les mots de passe coûtent 19 Mio chacun : pas plus de deux à la fois.
     hashing: Arc<Semaphore>,
+    /// Client navigateur des démos.
+    web_client: Arc<std::path::PathBuf>,
+    /// Places des joueurs de démos.
+    tunnels: Arc<Semaphore>,
 }
 
 type Reply = Result<Response, Failure>;
@@ -95,6 +103,10 @@ impl IntoResponse for Failure {
 /// Adresse de la personne connectée.
 #[derive(Clone, Copy)]
 struct Peer(IpAddr);
+
+/// La demande vient du panneau, où une personne s'est connectée.
+#[derive(Clone, Copy)]
+struct Panel(bool);
 
 /// Lance `f` hors du réseau : les données sont sur le disque.
 async fn run<T: Send + 'static>(
@@ -155,6 +167,7 @@ async fn signed_in(State(app): State<App>, mut request: Request, next: Next) -> 
     match app.team.caller(&token, ai) {
         Ok(who) => {
             request.extensions_mut().insert(who);
+            request.extensions_mut().insert(Panel(cookie));
             next.run(request).await
         }
         Err(e) => Failure(e).into_response(),
@@ -194,6 +207,7 @@ async fn whole_body(request: Request, next: Next) -> Response {
 /// En-têtes de sécurité de toutes les réponses.
 async fn harden(State(app): State<App>, request: Request, next: Next) -> Response {
     let api = request.uri().path().starts_with("/v1/");
+    let demo = request.uri().path().starts_with("/demo/");
     let mut response = next.run(request).await;
     let h = response.headers_mut();
     let mut set = |name: header::HeaderName, value: &'static str| {
@@ -201,19 +215,33 @@ async fn harden(State(app): State<App>, request: Request, next: Next) -> Respons
     };
     set(
         header::CONTENT_SECURITY_POLICY,
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
-         img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; \
-         frame-ancestors 'none'",
+        if demo {
+            // Le jeu est du WebAssembly ; la capture d'un bug est montrée avant l'envoi.
+            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; \
+             font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; \
+             connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+        } else {
+            "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
+             img-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'self'; \
+             base-uri 'none'; frame-ancestors 'none'"
+        },
     );
+    if demo {
+        // Un lien de démo se donne, il ne se trouve pas dans un moteur de recherche.
+        set(header::HeaderName::from_static("x-robots-tag"), "noindex");
+    }
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(header::REFERRER_POLICY, "no-referrer");
-    set(
-        header::CACHE_CONTROL,
-        if api { "no-store" } else { "no-cache" },
-    );
+    if !h.contains_key(header::CACHE_CONTROL) {
+        let keep = if api { "no-store" } else { "no-cache" };
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static(keep));
+    }
     // Seulement avec un certificat public : sinon le navigateur interdirait l'accès.
     if app.certs.has_public() {
-        set(header::STRICT_TRANSPORT_SECURITY, "max-age=2592000");
+        h.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=2592000"),
+        );
     }
     response
 }
@@ -276,6 +304,28 @@ fn router(app: App) -> Router {
         )
         .route("/projects/{id}/versions/{n}/label", post(name_version))
         .route("/projects/{id}/restore", post(restore_version))
+        .route("/projects/{id}/live", get(live))
+        .route(
+            "/projects/{id}/live/scene",
+            post(live_scene).layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
+        .route(
+            "/projects/{id}/live/edit",
+            post(live_edit).layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
+        .route("/projects/{id}/live/select", post(live_select))
+        .route("/projects/{id}/live/save", post(live_save))
+        .route("/projects/{id}/live/leave", post(live_leave))
+        .route("/projects/{id}/work", get(work))
+        .route("/projects/{id}/work/hold", post(work_hold))
+        .route("/projects/{id}/work/free", post(work_free))
+        .route("/projects/{id}/work/ask", post(work_ask))
+        .route("/projects/{id}/work/answer", post(work_answer))
+        .route("/projects/{id}/work/note", post(work_note))
+        .route("/projects/{id}/trials", get(trials).post(start_trial))
+        .route("/projects/{id}/trials/{n}", get(trial).delete(stop_trial))
+        .route("/projects/{id}/trials/{n}/restart", post(restart_trial))
+        .merge(showcase::private())
         .route("/projects/{id}/objects/{hash}", get(object))
         .route("/projects/{id}/objects", post(objects))
         .route(
@@ -360,6 +410,34 @@ fn router(app: App) -> Router {
                 )
             }),
         )
+        .route(
+            "/travail.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/travail.js"),
+                )
+            }),
+        )
+        .route(
+            "/essais.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/essais.js"),
+                )
+            }),
+        )
+        .route(
+            "/vitrine.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/vitrine.js"),
+                )
+            }),
+        )
+        .merge(showcase::public())
         .route(
             "/manrope.ttf",
             get(|| {
@@ -919,6 +997,206 @@ async fn restore_version(
     )
 }
 
+// ----- En direct -----------------------------------------------------------------------
+
+/// Connexion ouverte : chaque ligne est un message JSON.
+async fn live(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Query(ask): Query<Enter>,
+) -> Reply {
+    let project = id.clone();
+    let (link, lines) = run(&app, move |t| t.enter(&who, &id, &ask)).await?;
+    let body = Lines {
+        team: app.team.clone(),
+        project,
+        link,
+        lines,
+    };
+    Ok((
+        [(header::CONTENT_TYPE, "application/x-ndjson")],
+        Body::new(body),
+    )
+        .into_response())
+}
+
+impl axum::body::HttpBody for Lines {
+    type Data = axum::body::Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        self.get_mut().lines.poll_recv(cx).map(|line| {
+            line.map(|l| {
+                let bytes = format!("{l}\n").into_bytes();
+                Ok(hyper::body::Frame::data(bytes.into()))
+            })
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct LiveScene {
+    link: String,
+    #[serde(default)]
+    seq: u64,
+    #[serde(default)]
+    unsaved: bool,
+    #[serde(default)]
+    file: String,
+    entities: Value,
+}
+
+async fn live_scene(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveScene>,
+) -> Reply {
+    run(&app, move |t| {
+        let at = (b.seq, b.unsaved);
+        t.live_scene(&who, &id, &b.link, at, &b.file, &b.entities)
+    })
+    .await?;
+    done()
+}
+
+#[derive(Deserialize)]
+struct LiveEdit {
+    link: String,
+    first: u64,
+    items: Vec<Value>,
+}
+
+async fn live_edit(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveEdit>,
+) -> Reply {
+    run(&app, move |t| {
+        t.live_edit(&who, &id, &b.link, b.first, &b.items)
+    })
+    .await?;
+    done()
+}
+
+#[derive(Deserialize)]
+struct LiveLink {
+    link: String,
+    #[serde(default)]
+    selected: Option<u64>,
+}
+
+async fn live_select(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveLink>,
+) -> Reply {
+    run(&app, move |t| t.live_select(&who, &id, &b.link, b.selected)).await?;
+    done()
+}
+
+async fn live_save(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveLink>,
+) -> Reply {
+    run(&app, move |t| t.live_save(&who, &id, &b.link)).await?;
+    done()
+}
+
+async fn live_leave(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<LiveLink>,
+) -> Reply {
+    run(&app, move |t| t.live_leave(&who, &id, &b.link)).await?;
+    done()
+}
+
+async fn work(State(app): State<App>, Extension(who): Who, UrlPath(id): UrlPath<String>) -> Reply {
+    reply(run(&app, move |t| t.work(&who, &id)).await?)
+}
+
+#[derive(Deserialize)]
+struct WorkHold {
+    target: Target,
+    #[serde(default)]
+    note: String,
+    #[serde(default)]
+    auto: bool,
+}
+
+async fn work_hold(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkHold>,
+) -> Reply {
+    reply(run(&app, move |t| t.hold(&who, &id, &b.target, &b.note, b.auto)).await?)
+}
+
+#[derive(Deserialize)]
+struct WorkOn {
+    /// Numéro de la réservation.
+    #[serde(default)]
+    id: Option<u64>,
+    #[serde(default)]
+    text: String,
+}
+
+impl WorkOn {
+    fn id(&self) -> Result<u64, TeamError> {
+        self.id
+            .ok_or_else(|| TeamError::Invalid("donner le numéro de la réservation (id)".into()))
+    }
+}
+
+async fn work_free(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    reply(run(&app, move |t| t.free(&who, &id, b.id)).await?)
+}
+
+async fn work_ask(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    reply(run(&app, move |t| t.ask_place(&who, &id, b.id()?, &b.text)).await?)
+}
+
+async fn work_answer(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    run(&app, move |t| t.answer_ask(&who, &id, b.id()?, &b.text)).await?;
+    done()
+}
+
+async fn work_note(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<WorkOn>,
+) -> Reply {
+    run(&app, move |t| t.work_note(&who, &id, &b.text)).await?;
+    done()
+}
+
 #[derive(Deserialize)]
 struct Start {
     #[serde(default)]
@@ -1014,6 +1292,58 @@ async fn archive(
     Json(s): Json<Sent>,
 ) -> Reply {
     reply(run(&app, move |t| t.unpack_archive(&who, &id, &s.hash)).await?)
+}
+
+// ----- Serveurs de test ----------------------------------------------------------------
+
+async fn trials(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+) -> Reply {
+    reply(run(&app, move |t| t.trials(&who, &id)).await?)
+}
+
+#[derive(Deserialize)]
+struct Try {
+    /// Absente : l'état actuel.
+    version: Option<u64>,
+}
+
+async fn start_trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(what): Json<Try>,
+) -> Reply {
+    let n = run(&app, move |t| t.start_trial(&who, &id, what.version)).await?;
+    reply(json!({ "id": n }))
+}
+
+async fn trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, n)): UrlPath<(String, u64)>,
+) -> Reply {
+    reply(run(&app, move |t| t.trial(&who, &id, n)).await?)
+}
+
+async fn restart_trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, n)): UrlPath<(String, u64)>,
+) -> Reply {
+    run(&app, move |t| t.restart_trial(&who, &id, n)).await?;
+    done()
+}
+
+async fn stop_trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, n)): UrlPath<(String, u64)>,
+) -> Reply {
+    run(&app, move |t| t.stop_trial(&who, &id, n)).await?;
+    done()
 }
 
 // ----- Serveur -------------------------------------------------------------------------
@@ -1240,6 +1570,7 @@ impl TeamServer {
     pub fn start(team: Arc<Team>, mut config: TeamConfig) -> Result<Self, TeamError> {
         let certs = Arc::new(Certificates::load(team.root(), &config.address)?);
         let tls = server_config(certs.clone())?;
+        team.trials.configure(&config);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("se-equipe")
@@ -1263,6 +1594,8 @@ impl TeamServer {
             certs: certs.clone(),
             config: Arc::new(config.clone()),
             hashing: Arc::new(Semaphore::new(2)),
+            web_client: Arc::new((config.web_client.clone()).unwrap_or_else(showcase::web_client)),
+            tunnels: showcase::tunnels(),
         };
         let fingerprint = certs.fingerprint.clone();
         let (stop, stopped) = oneshot::channel::<()>();
@@ -1279,6 +1612,7 @@ impl TeamServer {
                             certs,
                         ));
                     }
+                    tokio::spawn(live_ticks(daily.clone()));
                     tokio::spawn(daily_backups(daily));
                     tokio::select! {
                         () = accept(listener, tls, router(app), config.url()) => {}
@@ -1318,6 +1652,7 @@ impl TeamServer {
 
     /// Arrête le serveur.
     pub fn stop(&mut self) {
+        self.team.trials.close();
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -1330,6 +1665,18 @@ impl TeamServer {
 impl Drop for TeamServer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+async fn live_ticks(team: Arc<Team>) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let t = team.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            t.live_tick();
+            t.trial_tick();
+        })
+        .await;
     }
 }
 

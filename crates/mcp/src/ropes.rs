@@ -494,7 +494,7 @@ impl ToolContext<'_> {
     }
 
     /// Identifiant de la prochaine entité, réservé.
-    fn next_id(&mut self) -> EntityId {
+    pub(crate) fn next_id(&mut self) -> EntityId {
         let world = &mut self.engine.world;
         let mut alloc = world
             .get_resource::<IdAllocator>()

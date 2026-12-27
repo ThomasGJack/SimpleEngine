@@ -4,9 +4,10 @@ use crate::three::pipelines::RenderPipeline;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{DVec2, Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
+use super::sea::{SeaEye, SeaRenderer};
 use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, source};
 use crate::GpuContext;
 use crate::three::clouds::living_source;
@@ -227,6 +228,8 @@ pub struct LiquidKinds {
     pub flowing: bool,
     /// Cuves et récipients.
     pub tanks: bool,
+    /// Mers réelles, au vent.
+    pub seas: bool,
 }
 
 /// Liquide à dessiner.
@@ -252,6 +255,7 @@ struct Pipelines {
     flow: Later<RenderPipeline>,
     tank: Later<RenderPipeline>,
     inside: Later<RenderPipeline>,
+    sea: Later<RenderPipeline>,
 }
 
 /// Copie de l'image et de sa profondeur.
@@ -275,6 +279,11 @@ struct FlowBuffers {
 pub(crate) struct LiquidRenderer {
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
+    /// Mers réelles et leur disposition, avec le shader des liquides en tête du leur.
+    sea: SeaRenderer,
+    sea_layout: wgpu::PipelineLayout,
+    /// Hauteur de l'eau au-dessus de son niveau à la place de la caméra, par étendue.
+    rises: Vec<f32>,
     item_layout: wgpu::BindGroupLayout,
     image_layout: wgpu::BindGroupLayout,
     copy_layout: wgpu::BindGroupLayout,
@@ -300,6 +309,8 @@ pub(crate) struct LiquidRenderer {
 enum Shape {
     /// Grille calculée par le shader : nombre de sommets.
     Grid(u32),
+    /// Mer de `LiquidRenderer::sea`, par rang.
+    Sea(usize),
     /// Maillages de `LiquidRenderer::flows`.
     Flow(Vec<usize>),
 }
@@ -318,13 +329,16 @@ fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
 }
 
 /// Shader des liquides : ils reflètent aussi les nuages du ciel vivant.
-fn liquid_source() -> String {
-    let parts = [
-        &living_source(3),
+/// `more` : ce que la mer y ajoute.
+fn liquid_source(more: &[&str]) -> String {
+    let clouds = living_source(3);
+    let mut parts = vec![
+        clouds.as_str(),
         include_str!("../vault/air.wgsl"),
         include_str!("haze.wgsl"),
         include_str!("liquid.wgsl"),
     ];
+    parts.extend(more);
     source(&parts.join("\n"))
 }
 
@@ -339,7 +353,7 @@ impl LiquidRenderer {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.liquid_shader"),
-            source: wgpu::ShaderSource::Wgsl(liquid_source().into()),
+            source: wgpu::ShaderSource::Wgsl(liquid_source(&[]).into()),
         });
         let copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.liquid_copy_shader"),
@@ -434,6 +448,16 @@ impl LiquidRenderer {
                 Some(clouds),
             ],
         );
+        let sea = SeaRenderer::new(gpu);
+        let sea_layout = pipeline_layout(
+            "se_render.liquid_sea",
+            &[
+                Some(shared),
+                Some(&sea.draw_layout),
+                Some(&image_layout),
+                Some(clouds),
+            ],
+        );
         let copy = pipeline(
             device,
             (
@@ -451,6 +475,9 @@ impl LiquidRenderer {
         Self {
             shader,
             layout,
+            sea,
+            sea_layout,
+            rises: Vec::new(),
             item_layout,
             image_layout,
             copy_layout,
@@ -479,7 +506,7 @@ impl LiquidRenderer {
         &mut self,
         gpu: &GpuContext,
         (msaa, size): (u32, (u32, u32)),
-        eye: Vec3,
+        eye: &SeaEye,
         (water, tanks): (&[WaterSurface], &[TankSurface]),
         glass: bool,
     ) {
@@ -487,6 +514,8 @@ impl LiquidRenderer {
         self.ensure_background(&gpu.device, size, glass);
         let known = self.looks.len();
         self.waters.clear();
+        self.rises.clear();
+        let mut seas = 0;
         if let Some(field) = water.iter().find_map(|w| w.wakes.as_ref())
             && self.wake_table.as_ref() != Some(&field.table)
         {
@@ -502,7 +531,15 @@ impl LiquidRenderer {
             let waves = w.wave_height.max(0.0) * (1.0 - w.ice / 0.03).clamp(0.0, 1.0);
             let calm = w.river || waves <= 0.0;
             let grid = if calm { 1 } else { WATER_GRID };
+            let sea = w.living_sea();
+            let place = eye.origin + eye.at.as_dvec3();
+            self.rises
+                .push(sea.map_or(0.0, |s| s.now.at(DVec2::new(place.x, place.z)).rise));
             let shape = match &w.flowing {
+                None if sea.is_some() => {
+                    seas += 1;
+                    Shape::Sea(seas - 1)
+                }
                 None => Shape::Grid(grid * grid * 6),
                 Some(flowing) => Shape::Flow(self.upload_flow(&gpu.device, &flowing.meshes)),
             };
@@ -516,7 +553,7 @@ impl LiquidRenderer {
             };
             let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
             layers[0] = [w.center.y, w.look.ior, metal(&w.look), row];
-            let (count, extent, wakes) = wake_rows(w.wakes.as_ref(), eye);
+            let (count, extent, wakes) = wake_rows(w.wakes.as_ref(), eye.at);
             uniforms.push(LiquidUniform {
                 center: w.center.extend(kind).to_array(),
                 size: [w.size.x, w.depth, w.size.y, grid as f32],
@@ -587,6 +624,21 @@ impl LiquidRenderer {
                 }],
             });
             self.items.push((buffer, group));
+        }
+        for (i, w) in water.iter().enumerate() {
+            if let (Some(Shape::Sea(rank)), Some(sea), Some((liquid, _))) =
+                (self.waters.get(i), w.living_sea(), self.items.get(i))
+            {
+                (self.sea).prepare(gpu, *rank, (sea, w.center, w.size), eye, liquid);
+            }
+        }
+        self.sea.items.truncate(seas);
+    }
+
+    /// Calcule les vagues des mers de l'image ; `wait` : quitte à attendre leur pipeline.
+    pub(crate) fn draw_seas(&self, encoder: &mut wgpu::CommandEncoder, wait: bool) {
+        if !self.sea.items.is_empty() && (wait || self.sea.sheets.ready()) {
+            self.sea.draw_sheets(encoder);
         }
     }
 
@@ -772,7 +824,25 @@ impl LiquidRenderer {
                 })
             };
         let less = (true, wgpu::CompareFunction::Less);
+        let sea = {
+            let (device, layout) = (device.clone(), self.sea_layout.clone());
+            Later::new(move || {
+                let more = [include_str!("sea_data.wgsl"), include_str!("sea.wgsl")];
+                let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("se_render.sea_shader"),
+                    source: wgpu::ShaderSource::Wgsl(liquid_source(&more).into()),
+                });
+                pipeline(
+                    &device,
+                    ("se_render.liquid_sea", &layout, &[]),
+                    (&shader, "vs_sea", "fs_sea"),
+                    &scene_targets(None, SceneWrite::Surface),
+                    (Some(depth_state(less.0, less.1)), None, samples),
+                )
+            })
+        };
         let pipelines = Pipelines {
+            sea,
             water: make(
                 "se_render.liquid_water",
                 ("vs_water", "fs_water"),
@@ -824,6 +894,8 @@ impl LiquidRenderer {
             p.flow.plan(jobs);
             p.tank.plan(jobs);
             p.inside.plan(jobs);
+            p.sea.plan(jobs);
+            self.sea.sheets.plan(jobs);
         }
     }
 
@@ -834,6 +906,8 @@ impl LiquidRenderer {
                 (kinds.tanks, &p.tank),
                 (kinds.still, &p.water),
                 (kinds.flowing, &p.flow),
+                (kinds.seas, &p.sea),
+                (kinds.seas, &self.sea.sheets),
             ] {
                 if wanted {
                     slot.plan(jobs);
@@ -855,8 +929,11 @@ impl LiquidRenderer {
         let Item::Water(i, inside) = item else {
             return vec![&p.tank];
         };
-        let flows = water.get(i).is_some_and(|w| w.flowing.is_some());
-        let mut slots = vec![if flows { &p.flow } else { &p.water }];
+        let mut slots = match water.get(i) {
+            Some(w) if w.flowing.is_some() => vec![&p.flow],
+            Some(w) if w.living_sea().is_some() => vec![&p.sea, &self.sea.sheets],
+            _ => vec![&p.water],
+        };
         if inside {
             slots.push(&p.inside);
         }
@@ -871,13 +948,14 @@ impl LiquidRenderer {
         water: &[WaterSurface],
         tanks: &[TankSurface],
     ) -> Vec<Item> {
-        let holds = |w: &WaterSurface| {
+        let holds = |i: usize, w: &WaterSurface| {
+            let rise = self.rises.get(i).copied().unwrap_or(0.0);
             let d = Vec2::new(eye.x - w.center.x, eye.z - w.center.z).abs() * 2.0;
             let present = w.flowing.is_none() || w.depth > 0.0;
             present
                 && d.x < w.size.x
                 && d.y < w.size.y
-                && eye.y < w.center.y
+                && eye.y < w.center.y + rise
                 && eye.y > w.center.y - w.depth
         };
         let distance = |t: &TankSurface| {
@@ -886,7 +964,7 @@ impl LiquidRenderer {
             nearest.distance(eye)
         };
         let mut order: Vec<Item> = (0..water.len())
-            .filter(|i| !holds(&water[*i]))
+            .filter(|i| !holds(*i, &water[*i]))
             .map(|i| Item::Water(i, false))
             .collect();
         let mut by_distance: Vec<(f32, usize)> =
@@ -895,7 +973,7 @@ impl LiquidRenderer {
         order.extend(by_distance.into_iter().map(|(_, i)| Item::Tank(i)));
         order.extend(
             (0..water.len())
-                .filter(|i| holds(&water[*i]))
+                .filter(|i| holds(*i, &water[*i]))
                 .map(|i| Item::Water(i, true)),
         );
         order
@@ -909,7 +987,7 @@ impl LiquidRenderer {
             if let Some(flow) = &w.flowing {
                 return !flow.drops && !flow.meshes.is_empty();
             }
-            let half = Vec3::new(w.size.x / 2.0, w.wave_height * 2.0, w.size.y / 2.0);
+            let half = Vec3::new(w.size.x / 2.0, w.crest(), w.size.y / 2.0);
             eye.y > w.center.y - half.y && frustum.aabb(w.center, half) != Side::Outside
         })
     }
@@ -1056,6 +1134,10 @@ impl LiquidRenderer {
                         pass.set_pipeline(pipelines.water.get());
                         pass.draw(0..*count, 0..1);
                     }
+                    Some(Shape::Sea(rank)) => {
+                        pass.set_pipeline(pipelines.sea.get());
+                        self.sea.draw(&mut pass, *rank);
+                    }
                     Some(Shape::Flow(keys)) => {
                         pass.set_pipeline(pipelines.flow.get());
                         for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
@@ -1138,7 +1220,7 @@ fn wake_slopes(table: &WakeTable) -> Vec<[u16; 4]> {
 }
 
 /// Demi-flottant le plus proche ; les valeurs trop petites deviennent zéro.
-fn to_half(x: f32) -> u16 {
+pub(super) fn to_half(x: f32) -> u16 {
     let bits = x.to_bits();
     let sign = ((bits >> 16) & 0x8000) as u16;
     let size = x.abs().min(65504.0);
@@ -1180,7 +1262,7 @@ fn metal(look: &LiquidLook) -> f32 {
     if look.metal { 1.0 } else { 0.0 }
 }
 
-fn pipeline(
+pub(super) fn pipeline(
     device: &wgpu::Device,
     (label, layout, buffers): (
         &str,
