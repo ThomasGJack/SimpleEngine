@@ -3509,7 +3509,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Pièce lâchée à la souris | Elle se cale contre la denture la plus proche, à moins de 40 % de son rayon | Un débutant n'a pas de distance à calculer |
 | Navigateur | Les pièces de machine n'y sont pas encore dessinées, comme les cordes | Le client de la page ne tient pas de monde complet ; à faire avec les cordes |
 | `mechanism_create` | Garde sa grue articulée ; la grue à treuil est dans `machine_create` | Les scènes existantes ne changent pas |
-| Coût | Dans un conteneur à quatre fils partagés, cent machines de vingt pièces coûtent 0,06 ms par tick, et 0,002 ms arrêtées | Objectif : moins de 1 ms sur le PC fixe |
+| Coût | Sur le PC fixe (Ryzen 7 9800X3D, 27 décembre 2026, 94604a01, trois essais), cent machines de vingt pièces coûtent 0,045 ms par tick en médiane, 0,07 ms au plus pour 95 ticks sur 100, 0,47 ms au pire ; 0,002 ms arrêtées | Objectif : moins de 1 ms, et rien à l'arrêt. Refaire la mesure : `cargo run --release -p se_machine --example banc_machines` |
 
 ## Pneus mesurés (phase 207) — 2026-12-26
 

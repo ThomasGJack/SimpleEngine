@@ -1322,10 +1322,10 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         ],
         cost: &[cost(
             "Cent machines de vingt pièces qui tournent",
-            "0,06 ms par tick",
-            "conteneur à 4 fils, processeur partagé",
+            "0,045 ms par tick",
+            "Ryzen 7 9800X3D",
             DECISIONS,
-            "cent machines de vingt pièces coûtent 0,06 ms par tick",
+            "cent machines de vingt pièces coûtent 0,045 ms par tick",
         )],
         not_measured: "Le dessin de plusieurs centaines de roues vues de près.",
         lighter: "Une machine arrêtée ne coûte rien ; couper le moteur ou l'eau de celles qu'on ne voit pas.",

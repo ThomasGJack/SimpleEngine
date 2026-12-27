@@ -91,17 +91,18 @@ fn main() -> Result<()> {
     if let Some(fault) = machines.faults().first() {
         return Err(anyhow!("{}", fault.text));
     }
-    let first = machines.all().first().context("aucune machine")?;
     println!(
         "{} machines, {parts} pièces ; montage {:.2} ms",
         machines.all().len(),
         machines.spent_ms
     );
-    println!("{}", first.why());
     let show = |what: &str, [mid, high, most]: [f32; 3]| {
         println!("{what} : médiane {mid:.3} ms, 95 % {high:.3} ms, pire {most:.3} ms");
     };
     show("en marche", measure(&mut engine, 2000));
+    let machines = engine.world.resource::<Machines>();
+    let first = machines.all().first().context("aucune machine")?;
+    println!("{} en mouvement ; {}", machines.awake(), first.why());
     let world = &mut engine.world;
     for mut part in world.query::<&mut MachinePart>().iter_mut(world) {
         match &mut part.part {
