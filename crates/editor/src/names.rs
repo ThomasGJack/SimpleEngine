@@ -192,6 +192,25 @@ pub const COMPONENTS: &[Named] = &[
     n("Shop", "Boutique", Icon::Home, Gameplay),
     n("Creature", "Créature", Icon::Person, Gameplay),
     n(
+        "CreatureBody",
+        "Créature qui marche",
+        Icon::Person,
+        Gameplay,
+    ),
+    n("CreatureWalk", "Où va la créature", Icon::Person, Gameplay),
+    n(
+        "CreatureLife",
+        "État de la créature",
+        Icon::Person,
+        Gameplay,
+    ),
+    n(
+        "CreaturePose",
+        "Pose de la créature",
+        Icon::Person,
+        Gameplay,
+    ),
+    n(
         "CreatureSpawner",
         "Fait apparaître des créatures",
         Icon::Plus,

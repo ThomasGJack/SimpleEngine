@@ -409,7 +409,7 @@ impl ToolContext<'_> {
             rise: body.rise.clone().unwrap_or_default(),
         };
         let brains = if fresh {
-            se_creature::innate(&plan)
+            se_creature::untaught()
         } else {
             self.engine
                 .world

@@ -1,7 +1,8 @@
 //! D'une phrase à une créature qui marche : corps, leçon, examen.
 //!
 //! `cargo run --release -p se_creature --example creature -- "une araignée à six pattes" 5`
-//! (phrase, puis minutes d'entraînement ; 0 : l'examen seul). Les fichiers vont dans
+//! (phrase, puis minutes d'entraînement ; 0 : l'examen seul ; `zero` à la fin : sans partir de ce
+//! que savent déjà les corps proches). Les fichiers vont dans
 //! `SE_CREATURES` (par défaut `target/creatures`).
 
 use std::path::PathBuf;
@@ -9,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use se_creature::school::{Desk, Lesson, Report, exam};
-use se_creature::{describe, innate, skin};
+use se_creature::{describe, innate, skin, untaught};
 
 fn show(what: &str, r: &Report) {
     println!(
@@ -43,7 +44,11 @@ fn main() -> Result<(), String> {
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let model = root.join(format!("{}.glb", plan.name));
     std::fs::write(&model, skin::glb(&plan)).map_err(|e| e.to_string())?;
-    let brains = innate(&plan);
+    let brains = if args.next().as_deref() == Some("zero") {
+        untaught()
+    } else {
+        innate(&plan)
+    };
     if minutes <= 0.0 {
         show("sans apprendre", &exam(&plan, &brains)?);
         return Ok(());

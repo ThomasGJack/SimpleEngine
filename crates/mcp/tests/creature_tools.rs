@@ -98,13 +98,19 @@ fn a_sentence_makes_a_creature_that_walks_to_its_goal() {
     }
     let state = ai.state(id);
     assert_eq!(state["arrived"], true, "{state} en {:?}", ai.place(id));
-    assert_eq!((&state["falls"], &state["stance"]), (&json!(0), &json!("debout")));
+    assert_eq!(
+        (&state["falls"], &state["stance"]),
+        (&json!(0), &json!("debout"))
+    );
 
     // Une bourrade de côté ne la fait pas tomber, puis elle repart.
     ai.call("creature_push", json!({ "id": id }));
     ai.seconds(3);
     assert_eq!(ai.state(id)["stance"], "debout");
-    ai.call("creature_order", json!({"id": id, "speed": 0.3, "turn": 0.2}));
+    ai.call(
+        "creature_order",
+        json!({"id": id, "speed": 0.3, "turn": 0.2}),
+    );
     let before = ai.state(id)["walked"].as_f64().unwrap();
     ai.seconds(4);
     let state = ai.state(id);
@@ -132,7 +138,10 @@ fn a_moved_or_reloaded_creature_keeps_living() {
 
     // Enregistrer puis relire la scène en plein pas : elle reprend, sans tomber ni sursauter.
     ai.call("save_scene", json!({"path": "essai.sescene"}));
-    ai.call("load_scene", json!({"path": "essai.sescene", "confirm": true}));
+    ai.call(
+        "load_scene",
+        json!({"path": "essai.sescene", "confirm": true}),
+    );
     let id = ai.call("creature_state", json!({}))["creatures"][0]["id"]
         .as_u64()
         .unwrap();
@@ -142,7 +151,10 @@ fn a_moved_or_reloaded_creature_keeps_living() {
     assert!(jump < 1.5, "{on_the_way:?} puis {x} {z}");
     ai.seconds(4);
     let state = ai.state(id);
-    assert_eq!((&state["falls"], &state["stance"]), (&json!(0), &json!("debout")));
+    assert_eq!(
+        (&state["falls"], &state["stance"]),
+        (&json!(0), &json!("debout"))
+    );
 
     // Déplacée par le jeu, elle est vraiment ailleurs, et suit quelqu'un.
     let y = ai.place(id)[1];
@@ -191,7 +203,10 @@ fn a_lesson_starts_queues_and_stops() {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     assert_eq!(state["lesson"]["step"], "arrêtée", "{state}");
-    assert!(state["lesson"]["report"]["tries"].as_u64().unwrap() > 0, "{state}");
+    assert!(
+        state["lesson"]["report"]["tries"].as_u64().unwrap() > 0,
+        "{state}"
+    );
     assert!(state["problem"].is_null(), "{state}");
 }
 

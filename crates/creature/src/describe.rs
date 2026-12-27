@@ -767,7 +767,7 @@ fn name_of(text: &str, fallback: &str) -> String {
     }
 }
 
-/// Raccourcit d'un cinquième la patte la plus en avant (ou en arrière) d'un côté.
+/// Raccourcit de 15 % la patte la plus en avant (ou en arrière) d'un côté.
 fn shorten(plan: &mut CreaturePlan, left: bool, back: bool) {
     let wanted = if left { -1.0 } else { 1.0 };
     let far = |l: &&mut Leg| if back { l.hip.z } else { -l.hip.z };
@@ -777,7 +777,7 @@ fn shorten(plan: &mut CreaturePlan, left: bool, back: bool) {
         .filter(|l| l.side() == wanted)
         .max_by(|a, b| far(a).total_cmp(&far(b)));
     if let Some(leg) = leg {
-        let cut = 0.8;
+        let cut = 0.85;
         leg.upper *= cut;
         leg.lower *= cut;
         // Le bout reste au sol, la patte s'ouvre moins : il se rapproche sous la hanche.
@@ -789,9 +789,13 @@ fn shorten(plan: &mut CreaturePlan, left: bool, back: bool) {
             .sqrt()
             .min(flat.length());
         leg.foot = leg.hip + flat.normalize_or_zero() * side + Vec3::Y * line.y;
-        // Trop courte pour toucher : elle pend un peu au-dessus du sol.
         if leg.foot.distance(leg.hip) > most {
             leg.foot = leg.hip + Vec3::NEG_Y * most;
+        }
+        // Trop courte pour toucher : les autres plient, comme chez un animal qui boite.
+        let ground = leg.foot.y;
+        for other in &mut plan.legs {
+            other.foot.y = other.foot.y.max(ground);
         }
     }
 }
@@ -919,7 +923,9 @@ mod tests {
             .unwrap()
             .plan;
         assert_ne!(limping.legs[0].upper, limping.legs[2].upper);
-        assert_eq!(limping.legs[1], plain.legs[1]);
+        assert_eq!(limping.legs[1].upper, plain.legs[1].upper);
+        // Les autres pattes plient pour qu'elle touche le sol.
+        assert_eq!(limping.legs[0].foot.y, limping.legs[1].foot.y);
     }
 
     #[test]

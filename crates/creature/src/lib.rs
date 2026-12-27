@@ -27,7 +27,7 @@ pub use rig::{Felt, LegFelt, Rig};
 pub use script::{install_script_api, push, state_json};
 pub use system::{
     CreatureBody, CreatureLife, CreatureWalk, Creatures, innate, install_creatures,
-    register_creature_components,
+    register_creature_components, untaught,
 };
 
 /// Ce qui empêche une créature d'exister.

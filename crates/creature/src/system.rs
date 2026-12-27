@@ -184,13 +184,41 @@ fn load(root: &Path, path: &str) -> Loaded {
     Ok(Arc::new(brain.net))
 }
 
-/// Ce que sait déjà une créature de cette famille.
+/// Ce qu'une autruche, un chien à trois pattes, un chien et une araignée ont appris en quelques
+/// minutes (exemple `creature`). Ailleurs, l'instinct suffit pour commencer.
+fn lessons_of(legs: usize) -> (Option<&'static [u8]>, Option<&'static [u8]>) {
+    match legs {
+        2 => (Some(include_bytes!("../brains/marche-2.bin")), None),
+        3 => (Some(include_bytes!("../brains/marche-3.bin")), None),
+        4 => (None, Some(include_bytes!("../brains/releve-4.bin"))),
+        7.. => (None, Some(include_bytes!("../brains/releve-8.bin"))),
+        _ => (None, None),
+    }
+}
+
+/// Une créature qui n'a rien appris : son instinct seul.
 #[must_use]
-pub fn innate(_plan: &CreaturePlan) -> Brains {
+pub fn untaught() -> Brains {
     let net = Arc::new(newborn(&brain_spec("inné"), 1));
     Brains {
         walk: Arc::clone(&net),
         rise: Some(net),
+    }
+}
+
+/// Ce que sait déjà une créature de cette famille : la marche d'un corps proche, ou l'instinct seul.
+#[must_use]
+pub fn innate(plan: &CreaturePlan) -> Brains {
+    let spec = brain_spec("inné");
+    let base = untaught();
+    let (walk, rise) = lessons_of(plan.legs.len());
+    let learned = |bytes: Option<&[u8]>| {
+        let net = Network::from_bytes(bytes?, &spec, "inné").ok()?;
+        Some(Arc::new(net))
+    };
+    Brains {
+        walk: learned(walk).unwrap_or(base.walk),
+        rise: learned(rise).or(base.rise),
     }
 }
 

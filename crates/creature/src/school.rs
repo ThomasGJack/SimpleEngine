@@ -218,6 +218,13 @@ fn style(
             .enumerate()
             .map(|(k, m)| (m.iter().sum::<f32>() / FALLS as f32, k))
             .collect();
+        // Le premier est le centre d'avant, sur des chutes qu'il n'a jamais vues : sa note est
+        // honnête, celle des meilleurs du lot est flattée par leur choix.
+        let honest = order[0].0;
+        better(&with(&centre), honest);
+        if honest > 1.9 {
+            break;
+        }
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         for j in 0..ACTION_COUNT {
             let values = order[..ELITE].iter().map(|(_, k)| crowd[*k][j]);
@@ -225,11 +232,6 @@ fn style(
             let var = values.map(|v| (v - mean).powi(2)).sum::<f32>() / ELITE as f32;
             centre[j] = 0.3 * centre[j] + 0.7 * mean;
             spread[j] = 0.3 * spread[j] + 0.7 * var.sqrt() + 0.02;
-        }
-        let mean = order[..ELITE].iter().map(|o| o.0).sum::<f32>() / ELITE as f32;
-        better(&with(&centre), mean);
-        if mean > 1.93 {
-            break;
         }
     }
     Ok(())
@@ -401,8 +403,9 @@ impl Board {
             round += 1;
             let steady = report.crossed == TRIES && 10 * report.steady >= 9 * TRIES;
             let up = hopeless || 10 * report.rises >= 9 * TRIES;
-            // Sans savoir se relever, elle ne doit jamais tomber : elle continue à s'exercer.
-            let steady = steady && (!hopeless || report.steady == TRIES);
+            // Sans bien savoir se relever, elle ne doit jamais tomber : elle s'exerce encore.
+            let sure = !hopeless && 10 * report.rises >= 9 * TRIES;
+            let steady = steady && (sure || report.steady == TRIES);
             if steady && up && report.passed() {
                 break;
             }
