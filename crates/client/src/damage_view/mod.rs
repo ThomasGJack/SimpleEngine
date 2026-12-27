@@ -41,6 +41,7 @@ use se_vehicle::{
 
 use crate::model_cache::ModelCache;
 use crate::view3d::Scene3d;
+use crate::wear_view::WornLook;
 use lamps::{Halo, Shine, Sockets, Torches, beam_profile, halos, is_dark, lit, shine_of, turned};
 use pieces::{CarModel, DOORS, On, Slot, Wreck};
 pub(crate) use replay::OwnCar;
@@ -375,9 +376,16 @@ impl CarViews {
             );
             if let (Some((sockets, at)), Some(shine)) = (at, shine) {
                 let who = (row.entity, row.distance);
+                let clear = clear_lamps(world, row.entity);
+                let first = scene.point_lights.len();
                 torches.add(scene, who, at, &sockets, shine);
+                let ahead = -at.z_axis.truncate();
+                for light in &mut scene.point_lights[first..] {
+                    let rear = light.shape.axis.dot(ahead) < 0.0;
+                    light.intensity *= clear[usize::from(rear)];
+                }
                 if let Some(eye) = look.nearest(at.w_axis.truncate()) {
-                    let halos = halos(&at, &sockets, shine, eye);
+                    let halos = halos(&at, &sockets, shine, eye, clear);
                     self.show_halos(scene, row, &mut gpu, halos);
                 }
             }
@@ -528,7 +536,8 @@ impl CarViews {
             let (car, _) = self.kind(&model.model, seen, gpu, look.wait)?;
             let at = scene.instances.get(row.place)?.transform;
             if let Some(shine) = shine.filter(|_| car.lamps) {
-                self.show_far(scene, &model.model, row, shine);
+                let clear = clear_lamps(world, row.entity);
+                self.show_far(scene, &model.model, row, (shine, clear));
             }
             return Some((car.sockets, at));
         }
@@ -659,6 +668,8 @@ impl CarViews {
         let [r, g, b, a] = base.tint;
         base.tint = [r * burnt, g * burnt, b * burnt, a];
         let instant = scene.instant;
+        let clear = clear_lamps(world, row.entity);
+        let glass = world.get::<WornLook>(row.entity).map(|w| w.glass);
         let mut add = |model, transform, tint, material| {
             scene.instances.push(ModelInstance {
                 model,
@@ -801,7 +812,7 @@ impl CarViews {
             if open_view {
                 paint(base.tint)
             } else {
-                pane(&car, &base, distance)
+                pane(&car, &base, distance, glass)
             }
         };
         let shell = paint(base.tint);
@@ -901,7 +912,7 @@ impl CarViews {
                 }
                 Slot::Glowing(detail, _) => {
                     // La peinture posée sur la voiture ne couvre pas ses feux.
-                    let material = shine.map_or(lit(0.0), |s| s.material(detail));
+                    let material = shine.map_or(lit(0.0), |s| s.material(detail, clear));
                     add(*id, part_at(*slot), [1.0; 4], Some(material));
                 }
                 Slot::Door { .. } | Slot::Lid { .. } | Slot::Hanging(_) => {
@@ -1078,14 +1089,23 @@ impl CarViews {
     }
 
     /// Voiture lointaine : un seul modèle, feux éteints, et ses feux par-dessus.
-    fn show_far(&self, scene: &mut Scene3d, path: &str, row: &Row, shine: Shine) {
+    fn show_far(
+        &self,
+        scene: &mut Scene3d,
+        path: &str,
+        row: &Row,
+        (shine, clear): (Shine, [f32; 2]),
+    ) {
         let (Some(Kind::Ready { whole, .. }), Some(base)) =
             (self.kinds.get(path), scene.instances.get_mut(row.place))
         else {
             return;
         };
-        if base.material.is_none() {
-            base.material = Some(lit(0.0));
+        match &mut base.material {
+            None => base.material = Some(lit(0.0)),
+            // Usée ou salie, elle garde les couleurs de son modèle, pas ses feux allumés.
+            Some(m) if m.keep_model_color => m.glow = 0.0,
+            Some(_) => {}
         }
         let base = *base;
         // Un peu plus grands que la voiture : ils passent devant la même surface éteinte.
@@ -1098,7 +1118,7 @@ impl CarViews {
                 model: *id,
                 transform: out,
                 tint: [1.0; 4],
-                material: Some(shine.material(detail)),
+                material: Some(shine.material(detail, clear)),
                 ..base
             });
             scene.entities.push(row.entity);
@@ -1324,11 +1344,17 @@ impl CarViews {
     }
 }
 
-/// Teinte et matériau d'une vitre : du vrai verre de près.
+/// Lumière que les feux sales de `car` laissent passer, à l'avant et à l'arrière (phase 206).
+fn clear_lamps(world: &World, car: Entity) -> [f32; 2] {
+    world.get::<WornLook>(car).map_or([1.0; 2], |w| w.lamps)
+}
+
+/// Teinte et matériau d'une vitre : du vrai verre de près. `worn` : carte de sa saleté.
 fn pane(
     car: &CarModel,
     base: &ModelInstance,
     distance: f32,
+    worn: Option<u32>,
 ) -> ([f32; 4], Option<MaterialOverride>) {
     let glass = car
         .glass_color()
@@ -1343,6 +1369,7 @@ fn pane(
             opacity: 0.02,
             ior: 1.52,
             layers: base.material.map(|m| m.layers).unwrap_or_default(),
+            wear: worn,
             ..MaterialOverride::default()
         });
     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };

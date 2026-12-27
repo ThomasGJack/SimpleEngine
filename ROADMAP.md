@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 6 | 0 | 9 |
+| D. Nature, gestes et machines | 7 | 0 | 8 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1448,7 +1448,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « attache la caisse à la grue avec un câble » ou « un pont suspendu sur le ravin » donne un objet stable qui porte ce qu'il doit porter ;
   - par MCP, la même phrase puis « combien de voitures avant qu'il casse ? » rend la réponse, vérifiée par l'essai.
 
-### [ ] Phase 206 — Usure : rouille, poussière, boue et rayures
+### [x] Phase 206 — Usure : rouille, poussière, boue et rayures
 - **Vague :** feuille de route 3 (après la phase 194)
 - **Pourquoi :** rouille, poussière, saleté, peinture écaillée et mouillé existent comme couches de matière, mais c'est le créateur qui les peint. Rien ne vieillit, ne se salit ni ne se raye de lui-même.
 - **Référence :** corrosion de l'acier selon les catégories de la norme ISO 9223 ([tableau](https://pmc.ncbi.nlm.nih.gov/articles/PMC8467660/table/materials-14-05219-t001)). Dépôt de poussière et rayures : aucune valeur confirmée à ce jour, à relever avant de coder.
@@ -1475,6 +1475,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** 500 objets qui s'usent autour du joueur prennent moins de 0,3 ms par image et 0,2 ms par tick sur le PC fixe, et moins de 1 Ko par objet en sauvegarde ;
   - **débutant :** l'usure est active et discrète dans un projet neuf ; « une vieille voiture rouillée » suffit ;
   - par MCP, « vieillis cette grange de vingt ans » rend avant, après et la mesure ; deux joueurs voient la même rayure.
+- **Fait (27 décembre 2026) :** les 17 lignes « usure » du tableau de fidélité sont dans leur tolérance, les cinq climats dans leur classe. 500 objets usés, sales et rayés, sur le PC fixe en 1080p : +0,24 et +0,19 ms par image en haute qualité (deux séries de cinq passages ; un passage sur cinq monte à 0,56), aucun surcoût en « ultra », 0,009 ms par tick au plus, 463 octets par objet au plus dans une sauvegarde. Choix, sources et limites : `docs/decisions.md`, « Usure ».
 
 ## Bloc AZ — Véhicules et machines
 
@@ -1739,7 +1740,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** du clic au lien, moins de 3 minutes pour un petit jeu avec 10 Mbit/s d'envoi ; chez le joueur, première image en moins de 10 s à 50 Mbit/s ; aucun coût dans le jeu ;
   - **débutant :** une personne sans connaissance publie et envoie son lien sans aide ni compte technique à créer ;
   - par MCP, « publie mon jeu en lien privé » prépare tout, attend le « oui », puis rend le lien et la vérification.
-- **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s), le modèle 2D montre sa première image en 3,5 s, puis 0,5 s à la visite suivante, à 179 images par seconde. Les modèles 3D y ont manqué la limite (19,5 s, puis rien) : programmes de dessin préparés un par un, et page qui tournait à vide. Corrigé et essayé dans Chromium sans carte graphique. **Reste :** remesurer les modèles 3D sur ce PC, puis, une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
+- **État (2026-12-27) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, les trois modèles joués dans Chromium, commandes au doigt, parties retrouvées. Sur le PC fixe (RTX 5070 Ti, Edge, 50 Mbit/s), le modèle 2D montre sa première image en 4,6 s, puis 0,9 s à la visite suivante ; la collecte 3D en 9,8 à 11 s, puis 7 s ; la voiture en 13 s, puis 9 s. Les trois tournent à 180 images par seconde, le plafond de l'écran. La voiture dépasse donc la limite de 10 s à la première visite : archive allégée de 10,4 à 5,5 Mo et programmes de dessin les plus longs demandés plus tôt, à mesurer. **Reste :** cette mesure, puis, une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
 
 ### [ ] Phase 215 — Jouer entre amis par un code
 - **Vague :** feuille de route 3 (peut avancer à part du réalisme ; utile avec la phase 214)

@@ -49,6 +49,8 @@ pub const SHOWN: &[&str] = &[
     "SoilBench",
     "TyreEffects",
     "Water",
+    "Wear",
+    "WearSettings",
     "WetFilm",
     // Personnages.
     "Character",

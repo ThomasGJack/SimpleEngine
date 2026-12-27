@@ -80,6 +80,7 @@ mod upscale;
 mod vault;
 mod vitrail;
 mod volume;
+mod wear;
 mod wildlife;
 mod wind_map;
 
@@ -190,5 +191,6 @@ pub use volume::{
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };
+pub use wear::{WEAR_CELLS, WEAR_SCRATCHES, WearCell, WearScratch, WearSkin};
 pub use wildlife::WILDLIFE;
 pub use wind_map::WindMap;

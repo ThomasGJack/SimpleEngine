@@ -38,6 +38,16 @@ use crate::state::VehicleState;
 #[derive(Resource, Debug, Default)]
 pub struct Crashes(pub Vec<(Entity, Crash)>);
 
+/// Chocs du dernier tick où il y en a eu, avec le numéro de ce tick : la peinture qui part les lit
+/// après la casse (phase 206).
+#[derive(Resource, Debug, Default)]
+pub struct LastCrashes {
+    /// Tick de ces chocs.
+    pub tick: u64,
+    /// Véhicules et chocs, dans l'ordre.
+    pub crashes: Vec<(Entity, Crash)>,
+}
+
 /// Pièces tombées gardées dans une partie ; au-delà, la plus ancienne disparaît.
 pub const MAX_DEBRIS: usize = 80;
 
@@ -133,12 +143,17 @@ pub fn body_box(params: &VehicleParams) -> (Vec3, Vec3) {
     (shape.offset - half, shape.offset + half)
 }
 
-/// [`metal`] de cette carrosserie ; une matière inconnue vaut l'acier.
-fn metal_of(world: &World, shell: &VehicleShell) -> (f32, f32) {
-    if shell.material == "steel" {
-        return (1.0, 1.0);
-    }
-    metal(world, &shell.material).unwrap_or((1.0, 1.0))
+/// [`metal`] de cette carrosserie, affaibli par la rouille ; une matière inconnue vaut l'acier.
+fn metal_of(world: &World, entity: Entity, shell: &VehicleShell) -> (f32, f32) {
+    let (stiffness, hold) = if shell.material == "steel" {
+        (1.0, 1.0)
+    } else {
+        metal(world, &shell.material).unwrap_or((1.0, 1.0))
+    };
+    let left = world
+        .get::<se_ecs::Wear>(entity)
+        .map_or(1.0, |w| w.strength.clamp(0.05, 1.0));
+    (stiffness * left, hold * left)
 }
 
 /// Ce que la casse sait d'un véhicule le temps d'un pas.
@@ -178,7 +193,7 @@ impl Subject {
         let layout = world
             .get::<Model3d>(entity)
             .map_or_else(Default::default, |m| Layout::of_model(&m.model));
-        let (stiffness, hold) = metal_of(world, &shell);
+        let (stiffness, hold) = metal_of(world, entity, &shell);
         Some(Self {
             entity,
             low,
@@ -237,6 +252,12 @@ fn gather(world: &mut World) -> BTreeMap<(EntityId, Entity), Vec<Blow>> {
         .get_resource_mut::<Crashes>()
         .filter(|c| !c.0.is_empty())
         .map_or_else(Vec::new, |mut c| std::mem::take(&mut c.0));
+    if !crashes.is_empty() {
+        world.insert_resource(LastCrashes {
+            tick: world.get_resource::<se_core::Tick>().map_or(0, |t| t.0),
+            crashes: crashes.clone(),
+        });
+    }
     let id = |world: &World, e: Entity| world.get::<EntityId>(e).copied();
     for (entity, crash) in crashes {
         if let Some(id) = id(world, entity) {
@@ -660,7 +681,7 @@ fn live_on(world: &mut World, dt: f32) {
                 .unwrap_or_default();
             let hold = world
                 .get::<VehicleShell>(entity)
-                .map_or(1.0, |s| metal_of(world, s).1 * s.hold);
+                .map_or(1.0, |s| metal_of(world, entity, s).1 * s.hold);
             let out = torn_by_wind(&mut damage, speed, hold);
             if out.changed
                 && let Some(subject) = Subject::of(world, entity)

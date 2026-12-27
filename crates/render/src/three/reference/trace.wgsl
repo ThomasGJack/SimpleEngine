@@ -36,7 +36,7 @@ struct Params {
     prev_camera: vec4<f32>,
     // x : 1 si des objets bougent (`tlas_moving` n'est pas vide) ; y : 1 si `cs_surface` s'occupe des
     // pixels qui ne sont pas éclairés à cette image ; z : lumière d'un blanc dessiné sans éclairage
-    // (nombre à virgule).
+    // (nombre à virgule) ; w : taille d'un pixel à un mètre (nombre à virgule).
     rays: vec4<u32>,
     // Phase 210 — objectif réel (`cs_trace`) : demi-largeur et demi-hauteur de l'ouverture dans le
     // monde (vers la droite et vers le bas de l'image), axe de visée. w : distance nette, lamelles,
@@ -60,13 +60,17 @@ struct Instance {
     params: vec4<f32>,
     // Premier mot des sommets, premier mot des indices, triangles, drapeaux
     // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard, 8 lampe : ne
-    // brille que du côté de ses normales, 64 feuille sans épaisseur).
+    // brille que du côté de ses normales, 64 feuille sans épaisseur, 128 vitre
+    // ou pneu, qui se salit sans s'user).
     mesh: vec4<u32>,
     // Premier texel, largeur, hauteur (0 = sans texture).
     texture: vec4<u32>,
+    // `outline.w` : place de sa carte d'usure plus un (0 : neuf).
     material: Override,
 };
 
+// Phase 206 : tampon des matériaux de l'image tramée, où sont les cartes d'usure.
+@group(0) @binding(20) var<storage, read> worn_objects: array<vec4<f32>>;
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tlas: acceleration_structure;
 // Objets qui bougent : chaque rayon interroge les deux structures, sauf si celle-ci est vide.
@@ -466,6 +470,46 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
     return surface_of(shape_at(index, triangle, bary), index, triangle, bary, dir);
 }
 
+// Ligne `row` des cartes d'usure, dans le tampon des matériaux de l'image tramée.
+fn wear_row(row: u32) -> vec4<f32> {
+    return worn_objects[7u + row];
+}
+
+//#wear
+
+// Usure d'un objet (phase 206), comme `shade` de `pbr.wgsl`. Ce que l'œil voit est dessiné au
+// grain du pixel ; un rebond de lumière n'a besoin que de la couleur moyenne de l'endroit.
+fn wear_surface(s: ptr<function, Surface>, p: ptr<function, Point>, index: u32, local: vec3<f32>) {
+    let glass = (*p).shading == 4u;
+    let clear = (*s).opacity;
+    let polish = (*s).roughness;
+    if !glass {
+        (*s).opacity = 1.0;
+    }
+    let n = (*p).geometric;
+    let r0 = instances[index].rows[0].xyz;
+    let r1 = instances[index].rows[1].xyz;
+    let r2 = instances[index].rows[2].xyz;
+    let side = r0 * n.x + r1 * n.y + r2 * n.z;
+    var grain = 0.05;
+    if HAS_METER || !first.seen || first.glass {
+        let gap = params.camera.xyz - (*p).position;
+        let far = length(gap);
+        let slant = max(abs(dot(gap, n)) / max(far, 1e-6), 0.05);
+        grain = far * bitcast<f32>(params.rays.w) / sqrt(slant);
+    }
+    (*p).coat = apply_wear(
+        s, u32(instances[index].material.outline.w + 0.5) - 1u, local, side / max(length(side), 1e-20), (*p).normal.y,
+        grain, 0.0, (*p).coat, (instances[index].mesh.w & 128u) != 0u,
+    );
+    if glass {
+        // Entre les saletés, le verre reste poli.
+        (*s).roughness = polish;
+    } else {
+        (*s).opacity = clear;
+    }
+}
+
 fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> Point {
     let mesh = instances[index].mesh;
     let w = 1.0 - bary.x - bary.y;
@@ -557,6 +601,9 @@ fn surface_of(shape: Shape, index: u32, triangle: u32, bary: vec2<f32>, dir: vec
         if HAS_PATTERNS {
             apply_pattern(&s, o, shape.local);
         }
+    }
+    if HAS_WEAR && instances[index].material.outline.w > 0.5 {
+        wear_surface(&s, &p, index, shape.local);
     }
     // Une vitre faite d'une simple feuille n'a ni dedans ni dehors : vue de derrière comme de devant,
     // le rayon y entre depuis l'air. Prise pour la sortie d'un bloc de verre, elle réfléchissait tout

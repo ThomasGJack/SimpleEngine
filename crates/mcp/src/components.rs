@@ -69,6 +69,14 @@ const USUAL: &[(&str, &str)] = &[
         "Volume invisible : on_enter et on_exit dans le script.",
     ),
     ("Health", "Points de vie."),
+    (
+        "Wear",
+        "Rouille, poussière, boue et rayures de l'objet ; pour le vieillir, le rayer ou le nettoyer : wear_age, wear_scratch, wear_clean.",
+    ),
+    (
+        "WearSettings",
+        "Usure de toute la scène : active ou non, vitesse, air du lieu, effets sur le jeu.",
+    ),
     ("UiLabel", "Texte affiché à l'écran."),
     (
         "CinePlayback",
