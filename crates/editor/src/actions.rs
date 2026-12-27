@@ -1195,7 +1195,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     // Panneau Testeur (phase 217)
     EditorAction {
         label: "Tester mon jeu",
-        place: "Testeur",
+        place: "Testeur, barre d'outils (menu Exporter)",
         mcp: tools(&["tester_play", "tester_status", "tester_report"]),
     },
     EditorAction {
@@ -1227,11 +1227,6 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Ouvrir le script",
         place: "Testeur",
         mcp: tools(&["read_script"]),
-    },
-    EditorAction {
-        label: "Tester mon jeu",
-        place: "Barre d'outils > Exporter",
-        mcp: tools(&["tester_play"]),
     },
     // Panneau Fidélité (phase 192)
     EditorAction {
