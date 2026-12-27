@@ -15,6 +15,7 @@ pub mod cluster;
 mod dropped;
 pub mod endurance;
 pub mod helm;
+pub mod keep;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;

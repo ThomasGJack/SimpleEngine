@@ -17,10 +17,10 @@ use crate::{NetError, Player, Replicated, WorldIds};
 pub const WORLD_SAVE_FILE: &str = "world.sescene";
 /// Tick du monde au moment de l'instantané (nombre seul). À part de la scène : un moteur plus
 /// ancien relit la même sauvegarde, et une sauvegarde plus ancienne se relit sans lui.
-const TICK_FILE: &str = "world.tick";
+pub const WORLD_TICK_FILE: &str = "world.tick";
 /// Identifiants d'entité déjà donnés, voir [`crate::world_ids`]. Une sauvegarde sans ce fichier
 /// se relit avec des identifiants neufs.
-const IDS_FILE: &str = "world.ids";
+pub const WORLD_IDS_FILE: &str = "world.ids";
 
 fn io(path: &Path, e: &impl std::fmt::Display) -> NetError {
     NetError::Config {
@@ -44,7 +44,7 @@ pub fn save_world_snapshot(
     let path = dir.join(WORLD_SAVE_FILE);
     // Chaque entité garde son identifiant, et ce qui appartient à un joueur reste à lui.
     se_ecs::assign_ids(world, registry);
-    let ids_path = dir.join(IDS_FILE);
+    let ids_path = dir.join(WORLD_IDS_FILE);
     let ids = WorldIds::save(world);
     se_core::write_atomic(&ids_path, ids).map_err(|e| io(&ids_path, &e))?;
     let mut entities = scene_entities(world, registry);
@@ -55,7 +55,7 @@ pub fn save_world_snapshot(
     // Des composants (animations, souvenirs) et des scripts notent un numéro de tick : le monde
     // relu doit reprendre au même.
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
-    let tick_path = dir.join(TICK_FILE);
+    let tick_path = dir.join(WORLD_TICK_FILE);
     se_core::write_atomic(&tick_path, format!("{tick}\n")).map_err(|e| io(&tick_path, &e))?;
     // Écriture atomique : un arrêt brutal pendant la sauvegarde ne corrompt pas l'ancienne.
     let tmp = dir.join(format!("{WORLD_SAVE_FILE}.tmp"));
@@ -81,7 +81,7 @@ pub fn load_world_snapshot(
     }
     let before: std::collections::HashSet<_> =
         scene_entities(world, registry).into_iter().collect();
-    let next = std::fs::read_to_string(dir.join(IDS_FILE))
+    let next = std::fs::read_to_string(dir.join(WORLD_IDS_FILE))
         .ok()
         .and_then(|text| WorldIds::resume(world, &text));
     let count = match next {
@@ -100,7 +100,7 @@ pub fn load_world_snapshot(
             world.entity_mut(entity).insert(Replicated);
         }
     }
-    let saved = std::fs::read_to_string(dir.join(TICK_FILE)).ok();
+    let saved = std::fs::read_to_string(dir.join(WORLD_TICK_FILE)).ok();
     if let Some(saved) = saved.and_then(|t| t.trim().parse::<u64>().ok()) {
         let now = world.get_resource::<Tick>().map_or(0, |t| t.0);
         world.insert_resource(Tick(now.max(saved)));

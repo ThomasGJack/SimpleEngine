@@ -98,7 +98,8 @@ pub fn hollow(solid: &mut Grid, shell: &Grid, weight: &[f32]) -> Option<f32> {
         .into_par_iter()
         .filter(|&i| skin(i))
         .count();
-    if sure * 25 < all {
+    // Un pot plein de recoins mal mesurés montre encore 1,7 % de couvercle, une chaussure 0,3 %.
+    if sure * 100 < all {
         return None;
     }
     let to_lid = distance(solid.n, open_top);

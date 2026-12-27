@@ -498,6 +498,14 @@ impl OverrideGpu {
         bytemuck::Zeroable::zeroed()
     }
 
+    /// Entrée qui annonce un aspect vivant (`living.rs`) : le matériau du modèle reste.
+    pub(crate) fn living() -> Self {
+        Self {
+            outline: [0.0, 0.0, 0.0, 32.0],
+            ..Self::none()
+        }
+    }
+
     /// Émission RGB.
     pub(crate) fn emission(&self) -> [f32; 3] {
         [self.emissive[0], self.emissive[1], self.emissive[2]]

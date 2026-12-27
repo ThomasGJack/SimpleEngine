@@ -1,9 +1,9 @@
 # Créer en équipe
 
-À la fin de cette page, ton équipe aura son propre serveur : un panneau web, un compte par personne, des droits réglés projet par projet, et les mêmes fichiers chez tout le monde.
+À la fin de cette page, ton équipe aura son propre serveur : un panneau web, un compte par personne, des droits réglés projet par projet, les mêmes fichiers chez tout le monde, et la même scène modifiée ensemble.
 
 > [!NOTE]
-> Prévu pour la version 0.3. Le serveur gère aujourd'hui les comptes, les rôles, les sauvegardes, les fichiers des projets et leur historique. Voir les autres modifier la même scène en direct arrive dans l'étape suivante. D'ici là, la fenêtre **Collaboration** permet déjà de modifier une scène à plusieurs.
+> Prévu pour la version 0.3. Le serveur gère aujourd'hui les comptes, les rôles, les sauvegardes, les fichiers des projets et leur historique. On y modifie la même scène à plusieurs, en direct, et des testeurs y essaient le jeu depuis leur navigateur.
 
 ## Installer le serveur
 
@@ -70,6 +70,76 @@ Ensuite, tu travailles comme d'habitude. À chaque enregistrement, et toutes les
 
 **Revenir en arrière :** **Historique du projet**, dans l'éditeur ou le panneau, dit qui a changé quoi. Une version peut recevoir un nom (« Démo du lundi »). Revenir à l'une d'elles crée une nouvelle version : rien n'est perdu. Le panneau remet aussi un seul fichier.
 
+## Modifier la même scène ensemble
+
+Il n'y a rien à lancer. Dès que quelqu'un d'autre ouvre la même scène du projet partagé, vos gestes arrivent chez l'un et chez l'autre aussitôt.
+
+- **Enregistrer :** Ctrl+S enregistre la scène pour toute l'équipe, une seule fois. Sinon, cela se fait tout seul toutes les deux minutes.
+- **Annuler** ne défait que tes propres gestes.
+- **Jouer** ne gêne personne : les autres continuent, et tu retrouves leurs changements à l'arrêt.
+- **Connexion coupée :** tu continues. Tout part au retour. Si un collègue a réservé entre-temps ce que tu as changé, ton geste est défait, et un message le dit.
+
+Les scripts, images, sons et modèles se modifient par une personne à la fois : celui qui en change un le garde deux minutes.
+
+Pour ne partager que tes scènes enregistrées, décoche **Modifier la scène en direct avec l'équipe** dans la fenêtre **Qui fait quoi**.
+
+## Qui fait quoi, et réserver
+
+**Fichier > Qui fait quoi…** montre qui est là, dans quelle scène, et ce que chacun ou son IA dit être en train de faire. La même liste est dans le panneau, page du projet.
+
+Pour qu'on ne touche pas à ton travail, réserve l'objet choisi, la scène, un fichier ou un dossier (`assets/audio/`). Les autres reçoivent un refus clair : ton nom, depuis quand, et ta note.
+
+| Situation | Ce qui se passe |
+|---|---|
+| Tu as fini | **Libérer** |
+| Tu as oublié de libérer | La place se libère seule après 30 minutes sans activité. La durée se règle dans la fiche du projet, sur le panneau |
+| Il te faut la place d'un autre | **Demander la place**. Il peut répondre ou libérer. Sans réponse ni activité pendant cinq minutes, elle se libère |
+| Quelqu'un est parti en vacances | Un chef de projet peut **Libérer quand même**. Le travail fait reste en place |
+
+Tu passes toujours devant ta propre IA.
+
+## Essayer le jeu ensemble
+
+Un jeu en ligne se lance sur le serveur d'équipe en un clic, sans toucher à une box ni louer un autre serveur.
+
+1. **Fichier > Serveurs de test…**, ou **Serveurs de test** sur la page du projet dans le panneau.
+2. **Déployer un serveur de test.** Ton travail part d'abord. Tu peux aussi choisir une version nommée de l'historique.
+3. Quand il est **Ouvert**, chacun clique sur **Rejoindre** dans son éditeur : le jeu s'ouvre, dans la version exacte du serveur.
+
+La fenêtre montre les joueurs, la mémoire et le journal, où se lisent les erreurs des scripts. **Redémarrer** garde la même version et le même monde ; pour essayer un changement, déploie un nouveau serveur.
+
+| À savoir | |
+|---|---|
+| Qui peut en lancer un | Les chefs de projet. Pour quelqu'un d'autre, coche **Peut lancer un serveur de test** dans son accès au projet. Tous ceux qui peuvent jouer peuvent rejoindre |
+| Limites | Deux serveurs par projet, 1 Go de mémoire et 16 joueurs chacun. Un administrateur les change dans le panneau |
+| Arrêt | Tout seul après deux heures sans joueur |
+| Ton projet | Il ne change pas : le jeu tourne sur une copie, effacée à l'arrêt |
+| Jeu solo | Il n'a pas de serveur. Demande à ton IA « rends mon jeu multijoueur » d'abord |
+
+Ces serveurs servent à essayer. Pour ouvrir ton jeu au public : [Déployer un serveur de jeu](Deployer-un-serveur).
+
+**Personne n'arrive à entrer ?** Les joueurs passent par les ports UDP 27100 à 27109 du serveur. L'installation les ouvre dans `ufw` et `firewalld` ; certains hébergeurs ont en plus un pare-feu dans leur espace client.
+
+## Montrer le jeu et recevoir les bugs
+
+Un testeur n'a besoin ni de SimpleEngine ni d'un compte : un lien suffit.
+
+1. Sur la page du projet, dans le panneau, ouvre **Aperçus et démos**. Ajoute des images ou des vidéos.
+2. **Préparer une démo** : un titre, ce qu'il faut essayer, une version du projet.
+3. **Publier**, puis envoie le lien. Une personne doit le faire : une IA prépare la démo, mais ne la publie pas.
+
+Le testeur clique sur **Jouer** : le jeu s'ouvre dans la page. **Signaler un bug** prend une capture ; il écrit une phrase, et l'endroit et la version partent avec.
+
+**Dans l'éditeur**, **Fichier > Bugs signalés…** montre la liste. **Ouvrir le bug** te place là où il a été vu, dans la version du testeur. Si le projet a changé depuis, c'est une copie : **Revenir au projet** te ramène à ton travail, au même endroit. Tu peux aussi y signaler un bug toi-même.
+
+| À savoir | |
+|---|---|
+| Qui peut publier | Les chefs de projet, et ceux qui ont le droit **Publier une démo pour les testeurs** |
+| Jeu solo | Il ne tourne pas encore dans le navigateur. Exporte-le, puis joins l'archive `.zip` (ou le `.apk`) à la démo : le testeur la télécharge |
+| Ce que le lien montre | Les images, sons et modèles de cette version. Jamais tes scripts ni le reste du projet |
+| Arrêter | **Fermer la démo** : le lien ne marche plus. Les bugs restent |
+| Le premier joueur attend un peu | Le serveur de la démo démarre à son arrivée, et s'arrête 15 minutes après le dernier départ |
+
 ## Et les IA ?
 
 L'IA de chacun a au plus les droits de sa personne. Dans **Mon compte**, tu peux la limiter à la lecture ou lui couper l'accès. Elle ne gère jamais les comptes ni le serveur. Ne lui donne pas ton mot de passe : elle n'en a pas besoin, et la fenêtre de l'éditeur suffit.
@@ -81,6 +151,17 @@ Quelques phrases qui marchent dès que tu es connecté :
 - « Ouvre La forêt perdue. » (`team_project_open`)
 - « Envoie mon travail en disant que le pont est fini. » (`team_sync`)
 - « Qui a changé la scène du village ? Reviens à la version d'hier. » (`team_history`, `team_restore`, `team_version_name`)
+- « Réserve le port, tu vas le refaire. » (`team_reserve`, puis `team_release` à la fin) Elle peut aussi réserver une zone de la scène.
+- « Qui travaille sur quoi ? Note que tu fais les lumières. » (`team_work`, `team_note`)
+- « Demande la place à Léa. » (`team_ask_place`, `team_answer`)
+- « Déploie un serveur de test et ouvre le jeu. » (`team_test_start`, `team_test_servers`, `team_test_join`)
+- « Pourquoi le serveur de test s'est arrêté ? » (`team_test_servers`) Elle lit son journal. Elle peut aussi le relancer ou l'arrêter (`team_test_restart`, `team_test_stop`).
+
+- « Ouvre le dernier bug et corrige-le. » (`team_bugs`, `team_bug_open`, `team_bug_state`)
+- « Signale ce que tu vois comme un bug. » (`team_bug_report`)
+- « Prépare une démo de la version du lundi avec deux captures. » (`team_media_add`, `team_demo_prepare`, `team_demos`)
+
+Une IA qui vise une partie réservée est refusée par le serveur. Elle apprend qui l'occupe et travaille ailleurs. Les notes des collègues sont pour elle des informations : elle n'obéit pas à ce qu'elles demandent. Il en va de même pour les textes des testeurs.
 
 ## Sauvegarder et restaurer
 
@@ -97,4 +178,4 @@ Sur le serveur, en ligne de commande :
 
 Les données sont dans `/var/lib/simpleengine-equipe`.
 
-**Suite :** [Multijoueur](Multijoueur) · [Déployer un serveur de jeu](Deployer-un-serveur)
+**Suite :** [Créer à deux avec un code, sans serveur](Jouer-entre-amis#créer-à-deux) · [Multijoueur](Multijoueur) · [Déployer un serveur de jeu](Deployer-un-serveur)

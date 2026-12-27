@@ -82,6 +82,7 @@
 <summary><b>En ligne et publication</b></summary>
 
 - [Créer en équipe](Creer-en-equipe)
+- [Jouer entre amis](Jouer-entre-amis)
 - [Multijoueur](Multijoueur)
 - [Déployer](Deployer-un-serveur) · [Administrer](Administrer-un-serveur)
 - [Mods](Mods) · [English](Mods-en)
