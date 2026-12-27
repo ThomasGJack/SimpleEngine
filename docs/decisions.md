@@ -3506,6 +3506,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Objet sans vraie matière | Jugé d'après son nom | « Une vieille grange » doit marcher sans rien régler |
 | Usure dans l'« ultra » | Un seul dessin (`wear.wgsl`) pour l'image tramée et pour les rayons, qui lisent la même carte sur la carte graphique | Avant, l'« ultra » gardait le rendu ordinaire de ces objets et payait les deux lumières : 6,2 ms de plus pour 500 objets sur la RTX 5070 Ti |
 | Usure vue de loin | Au-delà de 5 cm par pixel, et dans les rebonds de lumière, chaque endroit prend sa couleur moyenne | Les taches y sont plus petites qu'un pixel : les calculer scintille et ne se voit pas |
+| Coût du dessin | Chaque bruit s'efface dès que son grain est plus petit qu'un pixel, la boue relit les bruits de la rouille, et une rayure n'est calculée que près de son trait | En haute qualité, 500 objets usés coûtaient 0,39 à 0,42 ms par image sur la RTX 5070 Ti, pour 0,3 permis |
 | Banc de l'usure | L'usé est comparé à un neuf aussi mat | Un métal neuf brille et demande des rayons de reflet que la rouille ne demande plus : l'écart avec lui mesurait la brillance |
 | Nouveau projet | Usure active à la vitesse réelle | Discrète : rien ne se voit avant des semaines de jeu, sauf les chocs, la boue et les rayures |
 

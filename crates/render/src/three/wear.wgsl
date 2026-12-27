@@ -123,9 +123,18 @@ fn apply_wear(s: ptr<function, Surface>, slot: u32, p: vec3<f32>, face: vec3<f32
     var scale = 0.5;
     if near {
         coarse = mix(se_fbm(q * 5.3 + vec3<f32>(4.7)), 0.5, blur);
-        fine = mix(se_noise(q * 61.0), 0.5, blur);
-        grit = mix(se_noise(q * 210.0), 0.5, blur);
-        scale = mix(se_fbm(q * 13.0 + vec3<f32>(9.1)), 0.5, blur);
+        // Un grain plus petit que le pixel ne ferait que scintiller.
+        let fine_fade = smoothstep(0.004, 0.014, grain);
+        if fine_fade < 1.0 {
+            fine = mix(se_noise(q * 61.0), 0.5, fine_fade);
+        }
+        let grit_fade = smoothstep(0.0012, 0.004, grain);
+        if grit_fade < 1.0 {
+            grit = mix(se_noise(q * 210.0), 0.5, grit_fade);
+        }
+        if cell.a.y > 0.004 || cell.b.x > 0.004 {
+            scale = mix(se_fbm(q * 13.0 + vec3<f32>(9.1)), 0.5, blur);
+        }
     }
     let edges = clamp(curv, 0.0, 1.0);
     if painted {
@@ -173,7 +182,8 @@ fn apply_wear(s: ptr<function, Surface>, slot: u32, p: vec3<f32>, face: vec3<f32
     if source > 0.004 && painted {
         var line = 0.5;
         if near {
-            line = se_fbm(vec3<f32>(q.x * 23.0, q.y * 0.7, q.z * 23.0));
+            let thread = vec3<f32>(q.x * 23.0, q.y * 0.7, q.z * 23.0);
+            line = 0.65 * se_noise(thread) + 0.35 * se_noise(thread * 2.03 + vec3<f32>(1.7, 9.2, 3.1));
         }
         let run = worn_patches(0.7 * source, line, 0.12, blur) * (1.0 - bare) * (0.35 + 0.4 * coarse);
         (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, tarnish.rgb * 1.5, run), (*s).base_color.a);
@@ -201,6 +211,12 @@ fn apply_wear(s: ptr<function, Surface>, slot: u32, p: vec3<f32>, face: vec3<f32
         let to = gap * flat_out;
         let long = max(dot(line, line), 1e-8);
         let t = clamp(dot(to, line) / long, 0.0, 1.0);
+        // La plupart des pixels sont loin du trait : rien d'autre à calculer pour eux.
+        let reach = 0.0021 + 0.75 * a.w + 0.5 * grain;
+        let off = (to - line * t) * inverse.w;
+        if dot(off, off) > reach * reach {
+            continue;
+        }
         // La main tremble : quelques millimètres d'écart le long du trait.
         let along = t * sqrt(long) * inverse.w;
         let shake = 0.004 * (se_noise(vec3<f32>(along * 9.0, f32(i) * 7.3, 0.5)) - 0.5);
@@ -240,9 +256,13 @@ fn apply_wear(s: ptr<function, Surface>, slot: u32, p: vec3<f32>, face: vec3<f32
     if cell.b.x > 0.004 {
         var k = clamp(cell.b.x, 0.0, 1.0);
         if near {
-            let blot = 0.5 * se_fbm(q * 4.1 + vec3<f32>(7.7)) + 0.2 * fine + 0.3 * se_fbm(q * 17.0);
+            // Les bruits de la rouille, retournés : ses taches et celles de la boue diffèrent.
+            let blot = 0.5 * (1.0 - coarse) + 0.2 * fine + 0.3 * (1.0 - scale);
             k = worn_patches(cell.b.x, blot, 0.05, blur);
-            k = max(k, splash_drops(q, 41.0, cell.b.x * 1.2) * (1.0 - blur));
+            let drops_fade = smoothstep(0.004, 0.014, grain);
+            if drops_fade < 1.0 {
+                k = max(k, splash_drops(q, 41.0, cell.b.x * 1.2) * (1.0 - drops_fade));
+            }
         }
         k = clamp(k * outside, 0.0, 0.98);
         cover_matte(s, mud.rgb * (0.6 + 0.45 * fine + 0.4 * grit), 0.92, k);
