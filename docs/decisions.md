@@ -3769,11 +3769,11 @@ Coût mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti)
 | Mesure | Résultat | Limite |
 |---|---|---|
 | Mille animaux au serveur | 0,11 ms par tick | 1 ms |
-| Cent cerfs proches, 1080p, qualité haute, image avec moins image sans | 0,94 ms de carte graphique et 0,44 ms de processeur, soit 1,38 ms | 1,5 ms |
-| Une nuée de 5 000 étourneaux, mêmes conditions | 0,09 ms de carte graphique et 0,18 ms de processeur, soit 0,28 ms | 0,5 ms |
-| Un banc de 5 000 sardines, mêmes conditions | 0,09 ms de carte graphique et 0,19 ms de processeur, soit 0,28 ms | 0,5 ms |
+| Cent cerfs proches, 1080p, qualité haute, image avec moins image sans | 0,98 ms de carte graphique et 0,43 ms de processeur, soit 1,41 ms | 1,5 ms |
+| Une nuée de 5 000 étourneaux, mêmes conditions | 0,09 ms de carte graphique et 0,23 ms de processeur, soit 0,33 ms | 0,5 ms |
+| Un banc de 5 000 sardines, mêmes conditions | 0,09 ms de carte graphique et 0,18 ms de processeur, soit 0,26 ms | 0,5 ms |
 
-Médianes de trois passages de 300 images (`banc_animaux_image`). Les limites sont tenues en qualité haute. **En « ultra », non :** cent cerfs coûtent 3,6 ms et une nuée 1 ms.
+Médianes de trois passages de 300 images (`banc_animaux_image`). Les limites sont tenues en qualité haute. **En « ultra », non :** cent cerfs coûtent 3,8 ms et une nuée 1,2 ms. Autre limite en « ultra » : au ras du sol, un sabot ou le museau d'une bête qui broute prend la couleur de l'herbe.
 
 ## Foule en mouvement réel (phase 203) — 2026-12-26
 
