@@ -16,6 +16,8 @@ pub struct Lab {
     pub server: Option<TeamServer>,
     /// Serveur de jeu des serveurs de test.
     pub game_server: Option<PathBuf>,
+    /// Un serveur web transmet les demandes.
+    pub behind_proxy: bool,
 }
 
 pub fn folder(name: &str) -> PathBuf {
@@ -36,6 +38,7 @@ impl Lab {
             root: folder(name),
             server: None,
             game_server,
+            behind_proxy: false,
         };
         lab.start();
         lab
@@ -70,6 +73,7 @@ impl Lab {
             // À chaque serveur d'équipe ses ports : les essais tournent ensemble.
             trial_ports: (ports, ports + 9),
             game_server: self.game_server.clone(),
+            behind_proxy: self.behind_proxy,
             web_client: Some(self.root.join("web")),
             ..TeamConfig::default()
         };

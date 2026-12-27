@@ -3870,6 +3870,13 @@ Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du cli
 | Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
 | Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
 
+## Serveur d'équipe derrière un serveur web — 2026-12-27
+
+- **Un réglage, `behind_proxy`**, plutôt qu'un port de plus à ouvrir : beaucoup de serveurs ont déjà un site sur le port 443, et certains hébergeurs limitent les ports.
+- **Les éditeurs gardent l'empreinte du certificat de l'équipe.** Le serveur web montre ce certificat pour le nom `equipe.simpleengine.internal`, qu'ils demandent déjà, et le sien aux navigateurs. Rien ne change dans l'éditeur.
+- **`X-Forwarded-For` n'est lu que si le réglage est mis et que la connexion vient de la machine elle-même**, et seulement sa dernière adresse : les autres peuvent être inventées.
+- La limite de connexions par adresse ne vise pas le serveur web, qui les apporte toutes ; la limite totale reste.
+
 ## Aperçus, démos et retours (phase 225) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
