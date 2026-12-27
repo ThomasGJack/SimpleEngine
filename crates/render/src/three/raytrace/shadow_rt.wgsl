@@ -73,7 +73,7 @@ fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
 fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footprint: mat2x3<f32>) -> vec3<f32> {
     let dir = -normalize(scene.light_dir.xyz);
     // Départ décollé de la surface (plus sur les faces rasantes) : pas d'auto-ombrage.
-    let origin = p + dir * (0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0))) + n * lod_gap(p);
+    let origin = p + dir * ((0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0))) * ray_start) + n * lod_gap(p);
     let cone = rt_shadow_rows[0].x;
     let count = max(u32(rt_shadow_rows[0].y), 1u);
     let t = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(dir.x) > 0.9);
@@ -110,7 +110,12 @@ fn rt_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, footpri
 // au loin, selon la vraie taille de la lampe.
 fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, salt: u32) -> vec3<f32> {
     let lamp = lamp_shape(shape);
-    let origin = p + n * (0.004 + max(0.0015 * distance(p, scene.camera_pos.xyz), lod_gap(p)));
+    let gap = max(0.0015 * distance(p, scene.camera_pos.xyz), lod_gap(p));
+    // Sur un visage, le départ s'écarte vers la lampe et non le long de la normale : il saute les
+    // sourcils sans déplacer le bord de l'ombre du nez.
+    let near = ray_start < 1.0;
+    let toward = normalize(center - p) * select(0.0, 0.001 + gap, near);
+    let origin = p + n * select(0.004 + gap, 0.0004 + 0.05 * gap, near) + toward;
     let count = max(u32(rt_shadow_rows[0].y), 1u);
     let q = bitcast<vec3<u32>>(p);
     var h = (q.x * 747796405u) ^ (q.y * 2891336453u) ^ (q.z * 277803737u) ^ (salt * 9277u);
@@ -140,4 +145,9 @@ fn traced_glass(p: vec2<i32>) -> vec4<f32> {
 
 fn rt_misses_animated() -> bool {
     return rt_shadow_rows[0].w > 0.5;
+}
+
+// Vrai : le soleil est ombré par rayons, et ses premières cartes d'ombre ne sont pas dessinées.
+fn rays_shade_sun() -> bool {
+    return true;
 }

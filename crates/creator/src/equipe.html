@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plantages reçus</title>
+<style>
+:root{--fond:#15171c;--carte:#1e2128;--bord:#31353f;--texte:#eceef2;--doux:#a2a8b5;--accent:#ff8a3d;color-scheme:dark}
+@media (prefers-color-scheme:light){:root{--fond:#f4f5f7;--carte:#fff;--bord:#d9dce3;--texte:#1b1e25;--doux:#5b6270;--accent:#b84a00;color-scheme:light}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:24px;margin:0 0 4px}
+p{margin:0 0 18px;color:var(--doux)}
+form,.filtres{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:20px}
+label{display:grid;gap:4px;color:var(--doux);font-size:13px}
+input,select,button{font:inherit;color:var(--texte);background:var(--carte);border:1px solid var(--bord);border-radius:8px;padding:8px 12px}
+input,select{min-width:220px}
+button{cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--accent)}
+.fort{background:var(--accent);border-color:var(--accent);color:var(--fond);font-weight:600}
+article{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:16px 18px;margin-bottom:12px}
+article h2{font-size:16px;margin:0 0 2px;overflow-wrap:anywhere}
+article.corrige{opacity:.6}
+.ligne{font:13px ui-monospace,monospace;color:var(--doux);overflow-wrap:anywhere}
+.compte{float:right;font-size:22px;font-weight:700;margin-left:16px;font-variant-numeric:tabular-nums}
+.etiquettes{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.etiquettes span{border:1px solid var(--bord);border-radius:99px;padding:1px 10px;font-size:13px;color:var(--doux)}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+pre{overflow:auto;max-height:340px;background:var(--fond);border-radius:8px;padding:12px;font-size:12px;margin:12px 0 0}
+[hidden]{display:none!important}
+</style>
+<main>
+<h1>Plantages reçus</h1>
+<p id="etat" role="status">Entrer le jeton de l'équipe pour lire les fiches.</p>
+<form id="entree">
+<label>Programme<input id="jeu" value="simpleengine" required></label>
+<label>Jeton<input id="jeton" type="password" autocomplete="off" required></label>
+<button class="fort">Ouvrir</button>
+</form>
+<div class="filtres" id="filtres" hidden>
+<label>Version<select id="version"></select></label>
+<label>Carte graphique<select id="carte"></select></label>
+<label>Fiches<select id="ouvertes"><option value="1">À corriger</option><option value="">Toutes</option></select></label>
+</div>
+<div id="fiches"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let fiches = [], jeton = "", base = "";
+const dire = t => { $("etat").textContent = t; };
+async function appel(chemin, corps) {
+  const r = await fetch(base + chemin, {
+    method: corps ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + jeton },
+    body: corps && JSON.stringify(corps),
+  });
+  const v = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(v.error || "le serveur a répondu " + r.status);
+  return v;
+}
+function choix(select, cle, tous) {
+  const garde = select.value, total = {};
+  for (const f of fiches) for (const [v, n] of Object.entries(f[cle] || {})) total[v] = (total[v] || 0) + n;
+  select.replaceChildren(new Option(tous, ""), ...Object.entries(total).sort((a, b) => b[1] - a[1]).map(([v, n]) => new Option(`${v} (${n})`, v)));
+  select.value = garde in total ? garde : "";
+}
+function bouton(texte, action) {
+  const b = document.createElement("button");
+  b.textContent = texte;
+  b.onclick = () => action(b).catch(e => dire(e.message));
+  return b;
+}
+function element(nom, classe, texte) {
+  const e = document.createElement(nom);
+  if (classe) e.className = classe;
+  if (texte !== undefined) e.textContent = texte;
+  return e;
+}
+async function tache(f, again) {
+  // Ouvert avant la réponse : sinon le navigateur bloque la fenêtre.
+  const page = open("", "_blank");
+  try {
+    const { url } = await appel("/plantages/" + f.id + "/tache", { again });
+    if (!url.startsWith("https://github.com/")) throw new Error("adresse inattendue");
+    page.opener = null;
+    page.location = url;
+  } catch (e) { page?.close(); throw e; }
+  await lire();
+}
+function montrer() {
+  const version = $("version").value, carte = $("carte").value;
+  const vues = fiches
+    .filter(f => (!version || f.versions[version]) && (!carte || f.gpus[carte]) && !($("ouvertes").value && f.fixed))
+    .map(f => ({ ...f, n: carte ? f.gpus[carte] : version ? f.versions[version] : f.count }))
+    .sort((a, b) => a.fixed - b.fixed || b.n - a.n);
+  dire(vues.length ? `${vues.length} plantage${vues.length > 1 ? "s différents" : ""}, le plus fréquent d'abord.` : "Aucun plantage pour ce choix.");
+  $("fiches").replaceChildren(...vues.map(f => {
+    const a = element("article", f.fixed ? "corrige" : "");
+    a.append(element("div", "compte", f.n + " fois"), element("h2", "", f.message), element("div", "ligne", f.line + (f.function ? "  " + f.function : "")));
+    const e = element("div", "etiquettes");
+    e.append(element("span", "", f.players + (f.players > 1 ? " personnes" : " personne")), element("span", "", "dernier : " + new Date(f.last * 1000).toLocaleString("fr-FR")));
+    for (const v of Object.keys(f.versions)) e.append(element("span", "", "version " + v));
+    for (const g of Object.keys(f.gpus)) e.append(element("span", "", g));
+    const actions = element("div", "actions"), detail = element("pre");
+    detail.hidden = true;
+    actions.append(
+      bouton("Voir le détail", async b => {
+        if (detail.hidden) {
+          const d = await appel("/plantages/" + f.id);
+          detail.textContent = (d.backtrace || "Pas de pile d'appels.") + (d.steps.length ? "\n\nDernières étapes :\n" + d.steps.join("\n") : "");
+        }
+        detail.hidden = !detail.hidden;
+        b.textContent = detail.hidden ? "Voir le détail" : "Cacher le détail";
+      }),
+      bouton(f.issue ? "Voir la tâche GitHub" : "Créer la tâche GitHub", () => tache(f, false)),
+      ...(f.issue ? [bouton("Refaire la tâche", () => tache(f, true))] : []),
+      bouton(f.fixed ? "Rouvrir" : "Marquer corrigé", async () => {
+        await appel("/plantages/" + f.id, { fixed: !f.fixed });
+        await lire();
+      }));
+    a.append(e, actions, detail);
+    return a;
+  }));
+}
+async function lire() {
+  fiches = (await appel("/plantages")).crashes;
+  choix($("version"), "versions", "Toutes");
+  choix($("carte"), "gpus", "Toutes");
+  $("entree").hidden = true;
+  $("filtres").hidden = false;
+  montrer();
+}
+$("entree").onsubmit = e => {
+  e.preventDefault();
+  jeton = $("jeton").value.trim();
+  base = "v1/jeux/" + encodeURIComponent($("jeu").value.trim());
+  lire().catch(x => dire(x.message));
+};
+for (const id of ["version", "carte", "ouvertes"]) $(id).onchange = montrer;
+</script>
+</html>

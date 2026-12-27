@@ -8,6 +8,7 @@ mod gait;
 mod grains;
 mod lab;
 mod liquid;
+mod people;
 mod physics;
 mod rain;
 mod river;
@@ -28,6 +29,7 @@ pub use gait::Gait;
 pub use grains::Grains;
 pub use lab::Lab;
 pub use liquid::Liquids;
+pub use people::People;
 pub use physics::Physics;
 pub use rain::Rain;
 pub use river::Rivers;
@@ -64,6 +66,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Rivers),
         Box::new(Rocks),
         Box::new(Gait),
+        Box::new(People),
         Box::new(Scenes::default()),
     ]
 }
