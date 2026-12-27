@@ -8,7 +8,7 @@ use se_core::SimLod;
 use se_ecs::entity::Entity;
 use se_ecs::query::With;
 use se_ecs::world::{EntityRef, World};
-use se_ecs::{AttachedTo, Model3d, Sitting, Transform3d};
+use se_ecs::{AttachedTo, Gesture, Model3d, Sitting, Transform3d};
 use se_physics::{Physics3d, QueryFilter3d};
 
 use super::cycle::size_of;
@@ -17,6 +17,7 @@ use crate::active_ragdoll::ActiveRagdoll;
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
 use crate::foot_ik::{GroundProvider, GroundQuery, WorldGround};
+use crate::gesture::off_its_feet;
 use crate::ragdoll::Ragdoll;
 
 /// Personnages avancés par morceau de travail.
@@ -59,6 +60,7 @@ pub(crate) fn step_strides(world: &mut World, provider: Option<GroundProvider>, 
 /// Le corps est porté par autre chose que ses jambes.
 fn is_carried(entity: &EntityRef<'_>) -> bool {
     entity.contains::<Sitting>()
+        || off_its_feet(entity.get::<Gesture>())
         || entity.contains::<AttachedTo>()
         || entity
             .get::<ActiveRagdoll>()

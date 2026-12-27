@@ -231,6 +231,7 @@ impl ReplicationRegistry {
             "Animator",
             "BoneSocket",
             "DirectionalLight",
+            se_ecs::GESTURE,
             se_ecs::GRASP,
             se_ecs::LOOK_AT,
             "MapMarker",

@@ -12,6 +12,7 @@
 
 use glam::Vec3;
 use se_ecs::entity::Entity;
+use se_ecs::{Gesture, GestureKind};
 use serde::{Deserialize, Serialize};
 
 use crate::WindStance;
@@ -442,6 +443,62 @@ impl CharacterState {
     }
 }
 
+impl CharacterState {
+    /// Geste à montrer. `deep` : hauteur d'eau au-dessus de ses pieds (m), `lean` : son buste
+    /// penché par la charge (degrés, voir [`crate::Burden::lean`]).
+    #[must_use]
+    pub fn gesture(
+        &self,
+        config: &CharacterConfig,
+        input: &CharacterInput,
+        deep: f32,
+        lean: f32,
+    ) -> Gesture {
+        let tired = if config.stamina > 0.0 {
+            // Par dixièmes : l'essoufflement monte lentement, inutile de l'envoyer à chaque pas.
+            (self.effort / config.stamina * 10.0).round() / 10.0
+        } else {
+            0.0
+        };
+        let mut out = Gesture {
+            lean: lean.round(),
+            tired,
+            ..Gesture::default()
+        };
+        if let Some(climb) = self.climb {
+            out.normal = climb.normal;
+            out.kind = match climb.kind {
+                ClimbKind::Wall => GestureKind::ClimbWall,
+                ClimbKind::Ladder => GestureKind::ClimbLadder,
+                ClimbKind::Pole => GestureKind::ClimbPole,
+                ClimbKind::Ledge => GestureKind::Hoist,
+            };
+            return out;
+        }
+        if self.push > 0.0 {
+            out.kind = GestureKind::Push;
+            out.push =
+                Leap::new(config.jump_height, config.mass, self.load, config.gravity).seconds;
+            return out;
+        }
+        let height = config.height_of(self.crouched);
+        if !self.grounded && deep > 0.6 * height {
+            out.kind = if !config.swims || self.winded {
+                GestureKind::Drift
+            } else if deep > height + 0.1 {
+                GestureKind::Dive
+            } else if input.wish.length() < 0.2 {
+                GestureKind::Tread
+            } else if input.wish.length() < 0.95 || self.load > 2.0 {
+                GestureKind::Breaststroke
+            } else {
+                GestureKind::Crawl
+            };
+        }
+        out
+    }
+}
+
 /// Ce que veut le personnage pendant un pas.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -501,6 +558,8 @@ pub struct CharacterStep {
     /// Force moyenne des pieds sur le sol pendant ce pas (N) : le poids, plus l'élan d'un saut
     /// ou le choc d'une réception ; 0 en l'air.
     pub ground_force: f32,
+    /// Hauteur d'eau au-dessus des pieds (m) ; 0 au sec.
+    pub deep: f32,
 }
 
 /// Contact trouvé par un balayage.
@@ -891,6 +950,7 @@ pub(crate) fn step<S: Space>(
             pushes: mover.pushes,
             carried: set_down - position,
             ground_force: config.mass * config.gravity,
+            deep: 0.0,
         };
     }
 
@@ -926,6 +986,7 @@ pub(crate) fn step<S: Space>(
             pushes: mover.pushes,
             carried: gone,
             ground_force: 0.0,
+            deep: 0.0,
         };
     }
     let height = config.height_of(s.crouched);
@@ -1040,6 +1101,7 @@ pub(crate) fn step<S: Space>(
             pushes: mover.pushes,
             carried: p - position,
             ground_force: 0.0,
+            deep: 0.0,
         };
     }
 
@@ -1196,6 +1258,7 @@ pub(crate) fn step<S: Space>(
         pushes: mover.pushes,
         carried: p - position - walked,
         ground_force,
+        deep: wading.map_or(0.0, |w| (w.water.surface - p.y).max(0.0)),
     }
 }
 

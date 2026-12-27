@@ -24,6 +24,7 @@
 pub mod aabb;
 mod boxes;
 pub mod bullets;
+mod burden;
 pub mod character;
 mod character2d;
 mod character3d;
@@ -68,6 +69,7 @@ pub mod zones;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
 pub use bullets::{BulletImpact, BulletImpacts};
+pub use burden::{Burden, show_gesture};
 pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
     CharacterWater,

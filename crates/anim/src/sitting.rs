@@ -38,27 +38,27 @@ const NECK: f32 = 0.6;
 const GRIP_TURN: f32 = 1.2;
 
 /// Mesures d'un squelette, à l'échelle du personnage.
-struct Body {
+pub(crate) struct Body {
     /// Jambes, gauche puis droite : cuisse, tibia, pied.
-    legs: [[usize; 3]; 2],
-    pelvis: usize,
-    torso: usize,
-    head: usize,
-    scale: f32,
+    pub(crate) legs: [[usize; 3]; 2],
+    pub(crate) pelvis: usize,
+    pub(crate) torso: usize,
+    pub(crate) head: usize,
+    pub(crate) scale: f32,
     /// Milieu des hanches dans le repère du bassin au repos.
-    hips: Vec3,
+    pub(crate) hips: Vec3,
     /// Hauteur des hanches, longueur d'une jambe, hauteur de la cheville.
-    hip_height: f32,
-    leg: f32,
-    ankle: f32,
+    pub(crate) hip_height: f32,
+    pub(crate) leg: f32,
+    pub(crate) ankle: f32,
     /// Demi-écart des hanches.
-    half: f32,
+    pub(crate) half: f32,
     /// Bassin → torse, torse → tête, tête → sommet du crâne.
-    trunk: [f32; 3],
+    pub(crate) trunk: [f32; 3],
 }
 
 impl Body {
-    fn new(skeleton: &Skeleton, rig: &Rig, scale: f32) -> Option<Self> {
+    pub(crate) fn new(skeleton: &Skeleton, rig: &Rig, scale: f32) -> Option<Self> {
         let chain = |side: &str| {
             Some([
                 standard_bone(skeleton, &format!("cuisse.{side}"))?,
@@ -405,6 +405,34 @@ fn set_global(
     }
 }
 
+/// Place le bassin, le buste et la tête : hanches, lacet et roulis dans `frame`, puis les trois
+/// inclinaisons depuis la verticale.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn trunk(
+    skeleton: &Skeleton,
+    pose: &mut LocalPose,
+    rig: &Rig,
+    body: &Body,
+    (hips, yaw, roll): (Vec3, f32, f32),
+    pitches: [f32; 3],
+    root: Mat4,
+    frame: Mat4,
+) {
+    let rest = |i: usize| rig.rest.get(i).map_or(Quat::IDENTITY, rotation);
+    let turn = rotation(&frame) * Quat::from_rotation_y(yaw) * Quat::from_rotation_z(-roll);
+    let [pelvis, torso, head] = pitches.map(|angle| turn * Quat::from_rotation_x(angle));
+    set_global(
+        skeleton,
+        pose,
+        root,
+        body.pelvis,
+        frame.transform_point3(hips) - pelvis * (body.hips * body.scale),
+        pelvis * rest(body.pelvis),
+    );
+    set_global_rotation(skeleton, pose, root, body.torso, torso * rest(body.torso));
+    set_global_rotation(skeleton, pose, root, body.head, head * rest(body.head));
+}
+
 /// Pose d'un corps : `frame` est le repère de la place.
 fn build(
     skeleton: &Skeleton,
@@ -417,31 +445,16 @@ fn build(
     let mut pose = LocalPose::rest(skeleton);
     let axes = rotation(&frame);
     let rest = |i: usize| rig.rest.get(i).map_or(Quat::IDENTITY, rotation);
-    let turn = axes * Quat::from_rotation_y(s.yaw) * Quat::from_rotation_z(-s.roll);
-    let pitch = |angle: f32| turn * Quat::from_rotation_x(angle);
     let hips = frame.transform_point3(s.hips);
-    let pelvis = pitch(s.pelvis);
-    set_global(
+    trunk(
         skeleton,
         &mut pose,
+        rig,
+        body,
+        (s.hips, s.yaw, s.roll),
+        [s.pelvis, s.torso, s.head],
         root,
-        body.pelvis,
-        hips - pelvis * (body.hips * body.scale),
-        pelvis * rest(body.pelvis),
-    );
-    set_global_rotation(
-        skeleton,
-        &mut pose,
-        root,
-        body.torso,
-        pitch(s.torso) * rest(body.torso),
-    );
-    set_global_rotation(
-        skeleton,
-        &mut pose,
-        root,
-        body.head,
-        pitch(s.head) * rest(body.head),
+        frame,
     );
     let flat = axes * Quat::from_rotation_y(s.yaw);
     for (index, chain) in body.legs.into_iter().enumerate() {
@@ -523,7 +536,14 @@ const WHEEL_GRIP: crate::fingers::Posture = [
 ];
 
 /// Ferme les doigts d'une main sur le volant, si le modèle en a.
-fn curl(skeleton: &Skeleton, rig: &Rig, pose: &mut LocalPose, root: Mat4, index: usize, w: f32) {
+pub(crate) fn curl(
+    skeleton: &Skeleton,
+    rig: &Rig,
+    pose: &mut LocalPose,
+    root: Mat4,
+    index: usize,
+    w: f32,
+) {
     // `rig.arms` : droite puis gauche.
     let Some(arm) = rig.arms[1 - index] else {
         return;

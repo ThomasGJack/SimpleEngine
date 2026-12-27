@@ -277,6 +277,30 @@ impl Physics3d {
         (out, place)
     }
 
+    /// Prise la plus proche de `near` pour une main ou un pied d'un corps tourné vers `ahead` :
+    /// point du monde et normale. `rough` : la paroi tient partout (roche, grillage, tronc).
+    #[must_use]
+    pub fn hold_near(
+        &self,
+        near: DVec3,
+        ahead: Vec3,
+        rough: bool,
+        exclude: Option<Entity>,
+    ) -> Option<(DVec3, Vec3)> {
+        let origin = frame(near);
+        let space = Space3d {
+            waters: None,
+            soils: None,
+            world: self.rapier(),
+            origin: exact(origin),
+            exclude,
+            families: Some(&self.families),
+            climbables: &self.climbables,
+        };
+        crate::climb::hold_near(&space, (near - origin).as_vec3(), ahead, rough)
+            .map(|(p, n)| (origin + p.as_dvec3(), n))
+    }
+
     /// Pousse les objets rencontrés par un personnage : chacun prend au plus la vitesse de
     /// marche, avec une force bornée (un camion ne bouge pas).
     pub fn push_bodies(&mut self, pushes: &[CharacterPush]) {

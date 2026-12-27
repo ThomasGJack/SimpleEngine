@@ -939,6 +939,7 @@ pub(crate) fn register_controller(registry: &mut ComponentRegistry) -> Result<()
         return Ok(());
     }
     registry.register::<crate::CharacterController>("CharacterController")?;
+    registry.register::<crate::Burden>("Burden")?;
     registry.register::<crate::Climbable>("Climbable")?;
     registry.register::<crate::Trek>("Trek")
 }

@@ -51,6 +51,7 @@ mod ecs_error;
 mod electric;
 mod environment;
 mod gas;
+mod gesture;
 mod heat;
 mod heavens;
 mod hierarchy;
@@ -124,6 +125,7 @@ pub use environment::{
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
 };
+pub use gesture::{GESTURE, Gesture, GestureKind};
 pub use heat::{Face, Heat, HeatSource, HeatState, RoomAir, Spray, SprayAgent};
 pub use heavens::{Heavens, Moon};
 pub use hierarchy::{

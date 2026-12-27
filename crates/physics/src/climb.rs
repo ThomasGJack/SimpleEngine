@@ -188,6 +188,44 @@ fn lips<S: Space>(
     found
 }
 
+/// Prise la plus proche de `near`, pour une main ou un pied : un barreau, une arête, ou la paroi
+/// elle-même quand elle est rugueuse (`rough`) ou serrée entre les bras. Rend le point et sa
+/// normale.
+pub(crate) fn hold_near<S: Space>(
+    space: &S,
+    near: Vec3,
+    ahead: Vec3,
+    rough: bool,
+) -> Option<(Vec3, Vec3)> {
+    let (back, far) = (0.45, 0.95);
+    let side = ahead.cross(Vec3::Y);
+    let cast = |p: Vec3| space.ray(p - ahead * back, ahead, far);
+    if rough {
+        return cast(near).map(|seen| (near + ahead * (seen.distance - back), seen.normal));
+    }
+    let mut best: Option<(f32, Vec3, Vec3)> = None;
+    for column in -2..=2 {
+        let base = near + side * (column as f32 * 0.08);
+        let mut above: Option<f32> = None;
+        for row in (-10..=11).rev() {
+            let p = base + Vec3::Y * (row as f32 * SCAN.0);
+            let seen = cast(p);
+            let here = seen.map_or(f32::INFINITY, |s| s.distance);
+            if let (Some(over), Some(seen)) = (above, seen)
+                && over - here >= LIP
+            {
+                let at = p + ahead * (here - back);
+                let off = (p - near).length();
+                if best.is_none_or(|(d, ..)| off < d) {
+                    best = Some((off, at, seen.normal));
+                }
+            }
+            above = Some(here);
+        }
+    }
+    best.map(|(_, at, normal)| (at, normal))
+}
+
 /// Le décor est-il un poteau ? Rien à droite ni à gauche, et assez haut pour s'y serrer.
 fn is_pole<S: Space>(space: &S, config: &CharacterConfig, p: Vec3, ahead: Vec3, near: f32) -> bool {
     let s = size(config);

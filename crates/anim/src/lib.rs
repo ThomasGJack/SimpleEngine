@@ -24,6 +24,7 @@
 //! - [`body`] : mains posées sur les objets, regard et objets tenus (phase 127).
 //! - [`fingers`] : doigts articulés, forme de la main relevée sur sa peau (phase 201).
 //! - [`sitting`] : corps assis dans un véhicule, qui y monte et qui en descend.
+//! - [`gesture`] : grimper, nager, prendre son élan, porter, souffler (phase 202).
 //! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
 //!   de lecture choisis d'après le déplacement, phase du pas gardée ; passants ([`Stroll`]).
 //! - [`compress`] et [`clip_store`] (phase 126) : clips compressés à moins d'un millimètre
@@ -53,6 +54,7 @@ pub mod flesh;
 pub mod foot_ik;
 pub mod gait;
 pub mod gale;
+pub mod gesture;
 pub mod getup;
 pub mod glb;
 pub mod graph;
@@ -98,6 +100,7 @@ pub use fingers::{Bead, Digit, FINGERS, Hand, HandShape, Posture, encode, posed,
 pub use flesh::{BodySkin, BoneSkin, ImpactSample, ImpactTrace, Impulses};
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use gait::{GaitProbe, GaitReport, GaitSummary};
+pub use gesture::{GestureReport, GestureState, gesture_report};
 pub use getup::{Lying, getup_pose};
 pub use graph::{
     AnimGraph, AnimGraphAsset, Blending, CondOp, Condition, GRAPH_EXTENSION, GRAPH_VERSION, Motion,

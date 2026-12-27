@@ -1,5 +1,5 @@
 //! Pose finale d'une entité, dans cet ordre : animation de base (interaction, Allure, graphe
-//! ou `Animator`) → couche d'émote → IK des mains (interaction) → place assise → IK des pieds → ragdoll
+//! ou `Animator`) → couche d'émote → IK des mains (interaction) → place assise ou geste du corps → IK des pieds → ragdoll
 //! (remplace tout). Même calcul pour le pas fixe, le rendu, les tests et les outils MCP.
 
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::world::{EntityRef, World};
-use se_ecs::{Animator, Model3d, SeatStyle, Sitting, Transform3d};
+use se_ecs::{Animator, Gesture, Model3d, SeatStyle, Sitting, Transform3d};
 
 use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::allure::Allure;
@@ -15,6 +15,7 @@ use crate::assets::AnimAssets;
 use crate::body::{BodyState, apply_body};
 use crate::emote::Emote;
 use crate::foot_ik::{self, FootIk};
+use crate::gesture::{GestureState, apply_gesture, off_its_feet};
 use crate::graph::AnimGraph;
 use crate::interaction::{self, Interaction};
 use crate::pose::{BoneMask, LocalPose, palette};
@@ -88,6 +89,7 @@ pub fn has_told_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<ActiveRagdoll>()
         || entity.contains::<BodyState>()
         || entity.contains::<Sitting>()
+        || entity.contains::<GestureState>()
         || entity
             .get::<Animator>()
             .is_some_and(|a| is_authored_clip(&a.clip))
@@ -120,6 +122,7 @@ pub fn advanced_anim_entities(
             With<ActiveRagdoll>,
             With<BodyState>,
             With<Sitting>,
+            With<GestureState>,
         )>>()
         .iter(world)
         .collect();
@@ -318,6 +321,8 @@ pub fn evaluate_entity(
     let sitting = entity.get::<Sitting>();
     if let Some(sitting) = sitting {
         apply_sitting(sitting, &skeleton, &mut pose, (origin, root), extra);
+    } else if let Some(gesture) = entity.get::<GestureState>() {
+        apply_gesture(gesture, &skeleton, &mut pose, (origin, root), extra);
     }
     if let Some(body) = entity.get::<BodyState>() {
         apply_body(
@@ -331,7 +336,8 @@ pub fn evaluate_entity(
         );
     }
     // Un corps assis a déjà ses pieds au plancher, à l'abri du vent.
-    let afoot = sitting.is_none_or(|s| s.space.style == SeatStyle::Free);
+    let afoot = sitting.is_none_or(|s| s.space.style == SeatStyle::Free)
+        && !off_its_feet(entity.get::<Gesture>());
     let animated = afoot && !strides(&entity);
     if let Some(allure) = entity.get::<Allure>().filter(|_| animated) {
         let clips = |name: &str| assets.clip(&model.model, name).ok();

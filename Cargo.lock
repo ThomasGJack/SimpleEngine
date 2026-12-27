@@ -5748,6 +5748,7 @@ version = "0.2.3"
 dependencies = [
  "glam 0.34.3",
  "gltf",
+ "image 0.25.9",
  "rapier3d-f64",
  "se_command",
  "se_core",
