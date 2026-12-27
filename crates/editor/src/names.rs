@@ -219,6 +219,7 @@ pub const COMPONENTS: &[Named] = &[
     n("Electric", "Électricité", Icon::Bolt, Nature),
     n("Wear", "Usure et saleté", Icon::Drop, Nature),
     n("WearSettings", "Réglages de l'usure", Icon::Drop, Nature),
+    n("MachinePart", "Pièce de machine", Icon::Rotate, Physics),
     n("Rope", "Corde ou câble", Icon::Route, Physics),
     n("Pulley", "Poulie", Icon::Rotate, Physics),
     n("SuspensionBridge", "Pont suspendu", Icon::Route, Physics),

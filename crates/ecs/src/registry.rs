@@ -214,6 +214,31 @@ fn rope_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
     }
 }
 
+/// Une pièce copiée sans ses voisines perd ses liens vers elles.
+fn machine_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
+    if let Some(links) = value.get_mut("links").and_then(Value::as_array_mut) {
+        links.retain_mut(|link| {
+            (link.get("to").and_then(Value::as_u64))
+                .and_then(&mut *map)
+                .is_some_and(|new| {
+                    link["to"] = Value::from(new);
+                    true
+                })
+        });
+    }
+    let mut one = |id: &mut Value| {
+        if let Some(old) = id.as_u64() {
+            *id = map(old).map_or(Value::Null, Value::from);
+        }
+    };
+    if let Some(id) = value.get_mut("moves") {
+        one(id);
+    }
+    if let Some(id) = value.pointer_mut("/part/drum/rope") {
+        one(id);
+    }
+}
+
 /// Registre des composants que le moteur sait lire et écrire en JSON.
 ///
 /// Seuls les composants enregistrés sont sauvegardés dans les scènes ; les autres
@@ -328,6 +353,17 @@ impl ComponentRegistry {
         // Phase 206 : usure.
         let _ = registry.register::<crate::Wear>("Wear");
         let _ = registry.register::<crate::WearSettings>("WearSettings");
+        // Phase 209 : engrenages, treuils, vérins et moteurs.
+        let _ = registry.register::<crate::MachinePart>("MachinePart");
+        registry.link_entities("MachinePart", machine_links);
+        let _ = registry.register::<crate::MachineTurn>("MachineTurn");
+        registry.link_entities("MachineTurn", |v, map| {
+            if let Some(old) = v.get("lead").and_then(Value::as_u64) {
+                v["lead"] = Value::from(map(old).unwrap_or(0));
+            }
+        });
+        let _ = registry.register::<crate::MachineMotion>("MachineMotion");
+        let _ = registry.register::<crate::MachineState>("MachineState");
         // Phase 205 : cordes, câbles et ponts suspendus.
         let _ = registry.register::<crate::Rope>("Rope");
         registry.link_entities("Rope", rope_links);

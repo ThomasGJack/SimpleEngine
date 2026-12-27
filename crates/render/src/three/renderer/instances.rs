@@ -211,6 +211,12 @@ impl Renderer3d {
                         (lo, hi)
                     };
                     r.joints[2] = 1 + recent.place(material, extent, overrides);
+                } else if models
+                    .get(instance.model.0 as usize)
+                    .is_some_and(|m| m.living)
+                {
+                    let look = frame.living_look(instance).copied().unwrap_or_default();
+                    r.joints[2] = 1 + look.push(overrides);
                 }
             }
         });

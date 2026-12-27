@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "name": "entre_amis",
+  "focus": "friends.invite",
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "align": "center",
+    "justify": "center",
+    "background": "#0c0d10",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 28,
+        "gap": 10,
+        "children": [
+          {
+            "type": "text",
+            "text": "Jouer entre amis",
+            "size": 32
+          },
+          {
+            "type": "text",
+            "text": "Votre pseudo",
+            "size": 15,
+            "color": "text_muted"
+          },
+          {
+            "type": "input",
+            "id": "player.name",
+            "text": "Joueur",
+            "max": 24,
+            "width": 360,
+            "height": 40
+          },
+          {
+            "type": "button",
+            "id": "friends.invite",
+            "text": "Inviter des amis",
+            "action": "invite",
+            "variant": "primary",
+            "width": 360
+          },
+          {
+            "type": "text",
+            "text": "La partie s'ouvre sur cet ordinateur, avec un code à donner.",
+            "size": 13,
+            "color": "text_muted",
+            "wrap": true,
+            "width": 360
+          },
+          {
+            "type": "text",
+            "text": "Code reçu d'un ami",
+            "size": 15,
+            "color": "text_muted"
+          },
+          {
+            "type": "input",
+            "id": "online.code",
+            "text": "ABC DEF",
+            "max": 200,
+            "action": "join",
+            "width": 360,
+            "height": 40
+          },
+          {
+            "type": "button",
+            "id": "friends.join",
+            "text": "Rejoindre",
+            "action": "join",
+            "variant": "secondary",
+            "width": 360
+          },
+          {
+            "type": "text",
+            "id": "online.status",
+            "text": "",
+            "size": 14,
+            "color": "warn",
+            "wrap": true,
+            "width": 360
+          },
+          {
+            "type": "button",
+            "id": "friends.quit",
+            "text": "Quitter",
+            "action": "quit",
+            "variant": "ghost",
+            "width": 360
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -150,7 +150,7 @@ pub fn menu_screen(game: &RaceGame) -> String {
     children.extend([
         json!({ "type": "panel", "height": 14 }),
         json!({ "type": "button", "id": "race.play", "text": "Jouer", "action": "race.start", "variant": "primary", "width": 380 }),
-        json!({ "type": "button", "id": "race.online", "text": "Jouer en ligne", "action": "online", "width": 380 }),
+        json!({ "type": "button", "id": "race.online", "text": "Jouer entre amis", "action": "open:entre_amis", "width": 380 }),
         json!({ "type": "button", "id": "race.quit", "text": "Quitter", "action": "quit", "width": 380 }),
         json!({ "type": "panel", "height": 10 }),
         json!({ "type": "text", "size": 13, "color": "text_muted", "text": "Flèches ou ZQSD : conduire · Espace : frein à main" }),

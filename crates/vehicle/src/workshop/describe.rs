@@ -122,7 +122,7 @@ pub struct Described {
 }
 
 /// Minuscules sans accents.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .map(|c| match c {
@@ -141,7 +141,7 @@ fn plain(text: &str) -> String {
 }
 
 /// Nombres suivis de leur mot : « 1 500 kg » donne (1500, "kg").
-fn quantities(text: &str) -> Vec<(f32, String)> {
+pub(crate) fn quantities(text: &str) -> Vec<(f32, String)> {
     let mut out = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -184,7 +184,7 @@ fn quantities(text: &str) -> Vec<(f32, String)> {
     out
 }
 
-fn has(text: &str, words: &[&str]) -> bool {
+pub(crate) fn has(text: &str, words: &[&str]) -> bool {
     words.iter().any(|w| text.contains(w))
 }
 

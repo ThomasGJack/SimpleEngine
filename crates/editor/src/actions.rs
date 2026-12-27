@@ -71,8 +71,9 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Revenir au projet",
-        place: "Écran d'accueil",
-        mcp: Mcp::UiOnly("disposition : ferme l'écran d'accueil, le projet ouvert ne change pas"),
+        // Sur l'accueil, il ne fait que fermer l'écran.
+        place: "Écran d'accueil, Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
     },
     // Tutoriel (phase 109)
     EditorAction {
@@ -510,6 +511,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         ),
     },
     EditorAction {
+        label: "Rapports et statistiques…",
+        place: "Paramètres",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Actualiser l'aperçu",
+        place: "Rapports et statistiques",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Effacer mes données",
+        place: "Rapports et statistiques",
+        mcp: Mcp::UiOnly("sécurité : seule la personne décide de ses données"),
+    },
+    EditorAction {
+        label: "Voir et choisir…",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne donne pas l'accord à la place de la personne"),
+    },
+    EditorAction {
+        label: "Non merci",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne répond pas à la place de la personne"),
+    },
+    EditorAction {
         label: "+ Ajouter un client",
         place: "Paramètres > IA",
         mcp: Mcp::UiOnly("sécurité : seul l'utilisateur crée un jeton d'accès MCP"),
@@ -582,8 +608,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Arrêter",
-        place: "barre d'outils, Inspecteur (Chaleur et feu)",
-        mcp: tools(&["stop", "heat_object"]),
+        place: "barre d'outils, Inspecteur (Chaleur et feu), Serveurs de test",
+        mcp: tools(&["stop", "heat_object", "team_test_stop"]),
     },
     EditorAction {
         label: "Jeu pour ordinateur",
@@ -960,6 +986,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["electric_cable"]),
     },
     EditorAction {
+        label: "Caler les pièces",
+        place: "Inspecteur (Machine)",
+        mcp: tools(&["machine_snap"]),
+    },
+    EditorAction {
+        label: "Réparer la pièce",
+        place: "Inspecteur (Machine)",
+        mcp: tools(&["machine_set"]),
+    },
+    EditorAction {
         label: "Remettre à 20 °C",
         place: "Inspecteur (Chaleur et feu)",
         mcp: tools(&["heat_object"]),
@@ -1313,8 +1349,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Rejoindre",
-        place: "Collaboration",
-        mcp: tools(&["collab_join"]),
+        place: "Collaboration, Serveurs de test",
+        mcp: tools(&["collab_join", "team_test_join"]),
     },
     EditorAction {
         label: "Quitter la session",
@@ -1325,6 +1361,42 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(case) Réseau local",
         place: "Collaboration",
         mcp: tools(&["collab_host"]),
+    },
+    // Inviter par un code (phase 215)
+    EditorAction {
+        label: "Inviter à jouer",
+        place: "Collaboration",
+        mcp: tools(&["invite_open", "invite_status"]),
+    },
+    EditorAction {
+        label: "Inviter à créer",
+        place: "Collaboration",
+        mcp: tools(&["invite_open", "invite_status"]),
+    },
+    EditorAction {
+        label: "Entrer avec un code",
+        place: "Collaboration",
+        mcp: tools(&["invite_join"]),
+    },
+    EditorAction {
+        label: "Accepter",
+        place: "Collaboration",
+        mcp: tools(&["invite_accept"]),
+    },
+    EditorAction {
+        label: "Copier le lien",
+        place: "Collaboration",
+        mcp: tools(&["invite_status"]),
+    },
+    EditorAction {
+        label: "Changer le code",
+        place: "Collaboration",
+        mcp: tools(&["invite_revoke"]),
+    },
+    EditorAction {
+        label: "Fermer l'invitation",
+        place: "Collaboration",
+        mcp: tools(&["invite_close"]),
     },
     // Serveur d'équipe (phase 221)
     EditorAction {
@@ -1522,6 +1594,108 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Ne rien envoyer",
         place: "Qui fait quoi",
         mcp: Mcp::UiOnly("disposition : referme le message"),
+    },
+    // Serveurs de test (phase 224)
+    EditorAction {
+        label: "Serveurs de test…",
+        place: "Fichier",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Serveurs de test",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Déployer un serveur de test",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_start"]),
+    },
+    EditorAction {
+        label: "Redémarrer",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_restart"]),
+    },
+    EditorAction {
+        label: "Journal",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Cacher le journal",
+        place: "Serveurs de test",
+        mcp: Mcp::UiOnly("disposition : referme le journal"),
+    },
+    // Démos et bugs (phase 225)
+    EditorAction {
+        label: "Aperçus et démos",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_demos", "team_media_add", "team_demo_prepare"]),
+    },
+    EditorAction {
+        label: "Bugs signalés",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Bugs signalés…",
+        place: "Fichier",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Tous les bugs",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bugs"]),
+    },
+    EditorAction {
+        label: "Ouvrir le bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Voir dans l'état actuel",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Revenir sans garder les changements",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_open"]),
+    },
+    EditorAction {
+        label: "Je m'en occupe",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Bug corrigé",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Sans suite",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Rouvrir",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_state"]),
+    },
+    EditorAction {
+        label: "Signaler un bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_report"]),
+    },
+    EditorAction {
+        label: "Envoyer le bug",
+        place: "Bugs signalés",
+        mcp: tools(&["team_bug_report"]),
+    },
+    EditorAction {
+        label: "Ne pas l'envoyer",
+        place: "Bugs signalés",
+        mcp: Mcp::UiOnly("disposition : referme le texte"),
     },
     // Git (phase 58)
     EditorAction {
@@ -1778,6 +1952,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Comparer à la référence",
         place: "Atelier",
         mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Poser le moteur",
+        place: "Atelier",
+        mcp: tools(&["vehicle_engine"]),
     },
     EditorAction {
         label: "Tout remonter et réparer",

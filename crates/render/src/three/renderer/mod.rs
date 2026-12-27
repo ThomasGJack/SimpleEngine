@@ -18,7 +18,9 @@ mod rays;
 mod readiness;
 mod reference_pass;
 mod setup;
+mod skin_pass;
 mod sky_alone;
+mod strands_pass;
 mod streaming;
 mod velocity;
 mod views;
@@ -55,6 +57,7 @@ use crate::three::lights_gpu::{
     SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot,
     slot_buffer, write_slots,
 };
+use crate::three::living::{LivingLook, Nature};
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats, MeshField,
 };
@@ -159,6 +162,8 @@ pub struct Renderer3d {
     cut_shadow: Option<[RenderPipeline; 2]>,
     /// Un modèle chargé a des cartes ou des couleurs de sommets.
     detail_used: bool,
+    /// Un modèle chargé a de la peau, des yeux ou des cheveux (phase 193).
+    living_used: bool,
     /// Un modèle chargé a un relief creusé.
     relief_used: bool,
     /// Les réglages de l'image montrent ce relief.
@@ -187,6 +192,8 @@ pub struct Renderer3d {
     upscaler: Upscaler,
     shadow_pipeline: RenderPipeline,
     skinned_shadow_pipeline: RenderPipeline,
+    /// Ombre d'un maillage à blend shapes : sans os, avec os.
+    morph_shadow_pipelines: [RenderPipeline; 2],
     pbr_morph_layout: wgpu::PipelineLayout,
     /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
     pbr_glass_layout: wgpu::PipelineLayout,
@@ -289,6 +296,9 @@ pub struct Renderer3d {
     /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
     /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
     pub(crate) patient: bool,
+    /// Phase 220 : plus grande échelle de rendu permise, pour borner la durée d'une image. Le
+    /// reste est agrandi jusqu'à la taille demandée.
+    pub scale_cap: Option<f32>,
     /// Phase 173 : un rendu hors écran compile aussi l'éclairage ultra taillé pour la scène avant
     /// de la dessiner (jusqu'à quelques minutes la première fois) ; sinon, il garde le programme
     /// général, dont l'image est la même. Pour les bancs qui mesurent des temps.
@@ -334,8 +344,9 @@ pub struct Renderer3d {
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, RenderPipeline)>,
     /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
-    /// La deuxième découpe les feuillages (`fs_cut`).
-    depth_pipelines: Vec<(u32, [RenderPipeline; 2])>,
+    /// Dans l'ordre : objets pleins, feuillages découpés (`fs_cut`), peau et mèches sur leurs os, visages
+    /// à expressions, vêtements.
+    depth_pipelines: Vec<(u32, [RenderPipeline; 5])>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
@@ -402,6 +413,10 @@ pub struct Renderer3d {
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.
     velocity: Option<VelocityPass>,
+    /// Étalement sous la peau (phase 193), créé au premier visage proche.
+    skin: Option<skin_pass::SkinPass>,
+    /// Cheveux éclairés une fois par pixel (phase 193), créés aux premières mèches.
+    strands: Option<strands_pass::StrandsPass>,
     /// Phase 113 : origine de la dernière image.
     origin: DVec3,
 }

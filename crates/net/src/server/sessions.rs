@@ -98,6 +98,49 @@ impl NetServer {
         changed
     }
 
+    /// Toutes les sessions en mémoire, avec l'avatar des joueurs en jeu et leur position
+    /// actuelle : de quoi reprendre la partie sur une autre machine (phase 215).
+    #[must_use]
+    pub fn all_sessions(&self, world: &World) -> Vec<(PlayerSession, Option<Entity>)> {
+        let avatars: std::collections::HashMap<&str, Entity> = self
+            .clients
+            .values()
+            .filter_map(|slot| match &slot.state {
+                SlotState::Playing { net_id, token } => {
+                    Some((token.as_str(), self.viewers.get(net_id)?.entity))
+                }
+                _ => None,
+            })
+            .collect();
+        self.sessions
+            .iter()
+            .map(|(token, session)| {
+                let avatar = avatars.get(token.as_str()).copied();
+                let mut session = session.export(token);
+                if let Some((t, _)) = avatar.and_then(|a| plane_pose(world, a)) {
+                    session.position = t.translation;
+                }
+                (session, avatar)
+            })
+            .collect()
+    }
+
+    /// Reprend les sessions d'un autre serveur : chaque joueur retrouve la sienne avec son
+    /// jeton. Une session déjà connue ici n'est pas remplacée.
+    pub fn import_sessions(&mut self, sessions: Vec<PlayerSession>) {
+        for stored in sessions {
+            self.next_color = self.next_color.max(stored.color_index.saturating_add(1));
+            self.sessions.entry(stored.token).or_insert(super::Session {
+                name: stored.name,
+                position: stored.position,
+                color_index: stored.color_index,
+                connected: false,
+                left: Instant::now(),
+                state: stored.state,
+            });
+        }
+    }
+
     /// Relève l'état d'un avatar qui va disparaître.
     pub(super) fn capture_state(&mut self, world: &World, avatar: Entity) -> Option<Value> {
         self.keeper.as_mut().map(|k| k.capture(world, avatar))

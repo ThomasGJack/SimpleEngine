@@ -239,7 +239,7 @@ fn create_dir(dir: &Path) -> Res<()> {
 }
 
 /// Range un contenu dont l'empreinte vient d'être vérifiée.
-fn keep_object(root: &Path, hash: &str, bytes: &[u8]) -> Res<()> {
+pub(crate) fn keep_object(root: &Path, hash: &str, bytes: &[u8]) -> Res<()> {
     let path = object_path(root, hash);
     if touch(&path) {
         return Ok(());
@@ -319,6 +319,26 @@ fn touched_paths(changes: &BTreeMap<String, Option<FileRef>>) -> Vec<(String, bo
         .collect()
 }
 
+/// Version d'un projet à essayer.
+pub(crate) struct TrialSource {
+    pub version: u64,
+    /// C'est l'état actuel.
+    pub latest: bool,
+    pub label: Option<String>,
+    pub engine: String,
+    pub files: Files,
+}
+
+impl TrialSource {
+    pub fn what(&self) -> String {
+        match &self.label {
+            Some(label) => format!("version {} « {label} »", self.version),
+            None if self.latest => format!("état actuel (version {})", self.version),
+            None => format!("version {}", self.version),
+        }
+    }
+}
+
 impl Team {
     pub(crate) fn repos(&self) -> MutexGuard<'_, Repos> {
         self.repos.lock().unwrap_or_else(PoisonError::into_inner)
@@ -353,6 +373,29 @@ impl Team {
             repos.insert(project.to_owned(), repo);
         }
         Ok(repos.entry(project.to_owned()).or_default())
+    }
+
+    /// Fichiers à copier pour un serveur de test ; les droits sont déjà vérifiés.
+    pub(crate) fn trial_source(&self, id: &str, version: Option<u64>) -> Res<TrialSource> {
+        let mut repos = self.repos();
+        let repo = self.repo(&mut repos, id)?;
+        let last = repo.number();
+        if last == 0 {
+            return invalid("ce projet n'a pas encore de fichiers : l'envoyer depuis l'éditeur");
+        }
+        let n = version.unwrap_or(last);
+        repo.check_version(n)?;
+        Ok(TrialSource {
+            version: n,
+            latest: n == last,
+            label: repo.labels.get(&n).cloned(),
+            engine: repo.engine().to_owned(),
+            files: if n == last {
+                repo.files.clone()
+            } else {
+                repo.at(n)
+            },
+        })
     }
 
     // ----- Lecture ---------------------------------------------------------------------
@@ -514,6 +557,30 @@ impl Team {
         (repo.known.contains(hash) || sent()) && object_path(&self.root, hash).exists()
     }
 
+    /// Un contenu déjà envoyé à ce projet.
+    pub(crate) fn received_file(&self, id: &str, hash: &str) -> Res<FileRef> {
+        let mut repos = self.repos();
+        if !is_hash(hash) || !self.received(self.repo(&mut repos, id)?, id, hash) {
+            return Err(TeamError::NotFound(
+                "fichier pas encore reçu : l'envoyer d'abord".to_owned(),
+            ));
+        }
+        let path = object_path(&self.root, hash);
+        let size = std::fs::metadata(&path).map_err(|e| TeamError::file(&path, e))?;
+        Ok(FileRef {
+            hash: hash.to_owned(),
+            size: size.len(),
+        })
+    }
+
+    /// Droit d'envoyer un contenu : pour le projet, ou pour une démo.
+    fn may_send(&self, who: &Caller, id: &str) -> Res<()> {
+        match self.require(who, id, Permission::Edit) {
+            Err(e) if self.require(who, id, Permission::Demo).is_err() => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     fn mark_received(&self, project: &str, hash: &str) -> Res<()> {
         let path = self.uploads_dir(project).join(format!("{hash}.recu"));
         std::fs::write(&path, b"").map_err(|e| TeamError::file(&path, e))
@@ -525,7 +592,7 @@ impl Team {
     /// # Errors
     /// Droits manquants.
     pub fn uploads(&self, who: &Caller, id: &str, keys: &[String]) -> Res<Value> {
-        self.require(who, id, Permission::Edit)?;
+        self.may_send(who, id)?;
         let mut repos = self.repos();
         let repo = self.repo(&mut repos, id)?;
         let dir = self.uploads_dir(id);
@@ -564,7 +631,7 @@ impl Team {
             size,
             named,
         } = piece;
-        self.require(who, id, Permission::Edit)?;
+        self.may_send(who, id)?;
         if !is_hash(key) {
             return invalid("nom d'envoi refusé : 64 caractères hexadécimaux attendus");
         }
@@ -634,7 +701,7 @@ impl Team {
     /// # Errors
     /// Droits manquants, lot abîmé : rien n'est alors gardé.
     pub fn receive_lot(&self, who: &Caller, id: &str, lot: &[u8]) -> Res<Value> {
-        self.require(who, id, Permission::Edit)?;
+        self.may_send(who, id)?;
         let files = unpack(lot).map_err(TeamError::Invalid)?;
         create_dir(&self.uploads_dir(id))?;
         for (f, bytes) in &files {
@@ -952,6 +1019,7 @@ impl Team {
         let mut all = HashSet::new();
         for id in ids {
             all.extend(self.repo(repos, &id)?.known.iter().cloned());
+            all.extend(self.showcase_hashes(&id)?);
         }
         Ok(all)
     }

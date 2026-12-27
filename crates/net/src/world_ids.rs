@@ -54,8 +54,8 @@ struct Saved {
 type Given = (String, u64);
 
 impl WorldIds {
-    /// Texte à sauvegarder avec le monde.
-    pub(crate) fn save(world: &mut World) -> String {
+    /// Texte à sauvegarder avec le monde (fichier `world.ids`).
+    pub fn save(world: &mut World) -> String {
         let end = world
             .get_resource::<IdAllocator>()
             .map_or(1, IdAllocator::peek);

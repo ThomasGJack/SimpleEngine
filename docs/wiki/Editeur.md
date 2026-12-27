@@ -145,7 +145,7 @@ Clique sur l'appareil photo, en haut à droite de la vue, ou appuie sur **F12**.
 
 Un aperçu s'affiche avec **Ouvrir le dossier** et **Copier l'image**. Les captures sont datées et rangées dans le dossier `captures/` du projet. Elles n'entrent pas dans le jeu exporté.
 
-Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci.
+Le même appareil photo dans la barre d'outils règle la taille (celle de la vue, 1080p ou 4K), garde les panneaux si tu veux montrer l'éditeur, et change le raccourci. Pendant une partie très lourde, l'image 4K est calculée plus petite puis agrandie, pour que le jeu ne se fige pas ; l'aperçu le dit. Pour une vraie 4K dans tous les cas, coche « Toujours calculer tous les pixels » : la partie se fige alors un court instant.
 
 ### Jouer à plusieurs
 
@@ -173,6 +173,17 @@ La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Dé
 ## Ne rien perdre
 
 **Ctrl+Z** annule tes actions et celles de l'IA. L'éditeur garde une sauvegarde automatique toutes les 2 minutes ; après un plantage, il propose de la restaurer. Il demande aussi confirmation avant de quitter une scène modifiée.
+
+## Aider à corriger l'éditeur
+
+**Paramètres > Rapports et statistiques…** propose deux choix séparés, refusés tant que tu n'as rien coché :
+
+- **Plantages et journaux** : si l'éditeur se ferme tout seul, l'erreur, l'endroit du code du moteur, ta carte graphique et les dernières fonctions utilisées partent au lancement suivant ;
+- **Statistiques d'usage** : fonctions utilisées, durée, images par seconde et matériel, à la fermeture.
+
+La fenêtre montre le contenu exact avant l'envoi. Ton projet, tes scripts, tes échanges avec l'IA, tes mots de passe et tes clés ne partent jamais ; les chemins, ton nom et ceux de tes projets sont effacés. Tout est gardé 90 jours, et **Effacer mes données** retire tout plus tôt. Une IA branchée peut lire ces choix, pas les changer.
+
+Les envois vont sur le serveur de SimpleEngine, `se.simplegames.fr`, qui ne note pas ton adresse IP. Tant que tu n'as pas dit oui, rien ne part.
 
 ## Raccourcis essentiels
 

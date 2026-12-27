@@ -100,6 +100,12 @@ params_struct!(
         tyre_peak_ratio: 0.1,
         /// Vitesse d'usure (1 = normale, 0 = aucune).
         tyre_wear_rate: 1.0,
+        /// 1 = pneu mesuré : chaleur en surface et au cœur, usure bande par bande, raideur et
+        /// adhérence de mesures publiées ; 0 = pneu d'origine. Le pneu mesuré ignore
+        /// `tyre_best_temp` et `tyre_temp_range`.
+        tyre_measured: 0.0,
+        /// Charge maximale d'un pneu mesuré (N) ; 0 = déduite du poids de la voiture.
+        tyre_max_load: 0.0,
         /// Résistance au roulement.
         rolling_resistance: 0.011,
         /// Freinage maximal à froid, en multiple de la gravité.
@@ -229,6 +235,12 @@ impl RealCarParams {
             steer_help: 0.0,
             ..*self
         }
+    }
+
+    /// Pneus mesurés (phase 207) ?
+    #[must_use]
+    pub fn has_measured_tyres(&self) -> bool {
+        self.tyre_measured > 0.5
     }
 
     /// Régime tenu au départ, pleins gaz, pendant que l'embrayage patine (tr/min).
@@ -770,6 +782,7 @@ impl RealCarParams {
             ("arcade", self.arcade, 0.0, 1.0),
             ("tyre_winter", self.tyre_winter, 0.0, 1.0),
             ("tyre_softness", self.tyre_softness, 0.0, 1.0),
+            ("tyre_measured", self.tyre_measured, 0.0, 1.0),
             ("steer_help", self.steer_help, 0.0, 1.0),
             ("steer_reach", self.steer_reach, 0.1, 1.0),
             ("torque_idle", self.torque_idle, 0.0, 1.0),
