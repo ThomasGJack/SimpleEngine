@@ -547,6 +547,9 @@ pub(super) const FACING: f32 = -0.3;
 pub(super) const APART: f32 = 0.1;
 /// Une autre peau doit être plus proche d'autant (m) pour remplacer celle que suit un sommet.
 pub(super) const SLID: f32 = 0.03;
+/// Même chose là où deux morceaux se recouvrent : assez pour ne pas passer de l'un à l'autre à
+/// chaque image.
+pub(super) const OVER: f32 = 0.002;
 
 /// Contact avec un triangle : place où aller et ce qu'il faut savoir de la peau.
 struct Touch {
@@ -835,7 +838,7 @@ impl Loom {
                     let known = nearest(p, corners(piece.skin[i])).0.distance(p);
                     // Là où un morceau du modèle passe sur un autre, le plus proche compte.
                     let margin = if body.joined(piece.skin[i]) {
-                        0.0
+                        OVER
                     } else {
                         SLID
                     };

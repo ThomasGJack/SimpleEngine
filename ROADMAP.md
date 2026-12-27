@@ -49,8 +49,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
-| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer une capture 4K pendant une partie. |
-| [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Ouvrir la réception des rapports sur le serveur du projet. Rien n'est envoyé avant. |
+| [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer de nouveau une capture 4K dans une partie très lourde : la vraie 4K y fige le jeu plus de 100 ms. |
+| [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Refaire l'essai de l'éditeur avec le serveur du projet, à travers Internet. |
 <!-- /avancement -->
 
 ## Règles
@@ -977,7 +977,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** sur le PC fixe, dix personnages habillés de deux vêtements vus de près prennent moins de 2 ms par image, cent moins de 4 ms, et un tissu au repos ne coûte rien ;
   - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
-- **État (2026-12-26) :** fait. Les 13 lignes « tissu » du tableau de fidélité sont dans leurs tolérances. Sur le PC fixe (RTX 5070 Ti, 1080p), carte graphique, deux passes : dix personnages en course 1,96 ms, cent 1,81 ms, dix ou cent au repos 0 ms. Restent, notés dans `docs/decisions.md` : la marge des dix est mince (les pires images montent à 2,5 ms) ; cent personnages mettent 48 s à se poser, quatre à la fois, pour environ 1,35 ms pendant ce temps ; sur trente-deux courses décalées, une ou deux gardent un sommet à 3 mm dans la peau ; la peau dépasse du short de plus de 2 mm sur 0,5 cm² par image en course, et sur 9 cm² une image sur trente et une, quand l'avant-bras entre dans la hanche ; quelques points du short percent encore le t-shirt en course.
+- **État (2026-12-26) :** fait. Les 13 lignes « tissu » du tableau de fidélité sont dans leurs tolérances. Sur le PC fixe (RTX 5070 Ti, 1080p), carte graphique, dix personnages en course 1,96 à 1,99 ms sur quatre passes, cent 1,84 ms, dix ou cent au repos 0 ms. Restent, notés dans `docs/decisions.md` : la marge des dix est mince (les pires images montent à 2,5 ms) ; cent personnages mettent 40 à 48 s à se poser, quatre à la fois, pour environ 1,35 ms pendant ce temps ; sur trente-deux courses décalées, une ou deux gardent un sommet à 3 mm dans la peau ; la peau dépasse du short de plus de 2 mm sur 0,2 cm² par image en course, 1,5 cm² au pire ; dans le vent, l'ourlet du t-shirt reste pris au poignet dans 2 courses sur 32, et le bas du t-shirt se chiffonne par moments près d'une main ; quelques points du short percent encore le t-shirt en course.
 
 ### [x] Phase 190 — Marcher et courir comme une personne
 - **Vague :** feuille de route 3 (après la phase 181)
@@ -1827,7 +1827,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Pourquoi :** quand l'éditeur se ferme tout seul chez quelqu'un, l'équipe n'en sait rien. Des rapports envoyés avec l'accord de la personne montrent quoi corriger d'abord, et sur quelles cartes graphiques.
 - **Déjà là, à réutiliser :** rapports `.secrash` (63) ; accord, regroupement et serveur de `se_creator` (164), qui servent aujourd'hui aux jeux des créateurs.
 - **Ce qui manque :** la question posée par l'éditeur, le tri de ce qui part, la réception pour le moteur lui-même.
-- **État au 26 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. Rien n'est installé : l'adresse de réception est vide et l'éditeur n'envoie rien. Reste à installer la réception sur le serveur du projet, avec l'accord du mainteneur, puis à refaire l'essai en HTTPS.
+- **État au 27 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. La réception est installée sur le serveur du projet, avec l'accord du mainteneur ; l'éditeur s'en sert à partir de la prochaine version. Reste à refaire l'essai de l'éditeur en HTTPS avec ce serveur.
 - **Livrables :** l'éditeur demande, puis envoie seulement ce qui a été accepté.
   - **deux choix séparés, refusés par défaut :** « Plantages et journaux » et « Statistiques d'usage » (outils utilisés, durée, images par seconde, matériel) ;
   - **aperçu** du contenu exact avant l'envoi ; choix modifiable à tout moment dans les paramètres ;

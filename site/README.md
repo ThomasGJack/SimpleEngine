@@ -38,3 +38,11 @@ Le même fichier Caddy publie aussi, pour le **serveur SE de test** du dédié :
 dans `/var/lib/se-test/toile`). `/demo/` sert la démo Ville RP à télécharger, déposée dans
 `/var/lib/se-demo` (archive et empreinte produites par `scripts/paquet-ville-rp.ps1`), et le petit jeu
 « Boules de neige » (Windows, Linux, projet pour l'éditeur) avec ses empreintes, dans le même dossier.
+
+## Rapports de l'éditeur
+
+`https://se.simplegames.fr/rapports` reçoit les rapports de plantage et les statistiques que les
+personnes acceptent d'envoyer (phase 226). Le service `se-rapports` s'installe à part, avec
+`deploy/rapports/install.sh` ; le fichier Caddy du site ouvre seulement les adresses utiles. La page
+de l'équipe est `/rapports/equipe`, avec le jeton écrit dans `/root/se-rapports-jeton`. Une
+sauvegarde de `/var/lib/se-rapports` ne doit pas vivre plus de 14 jours.

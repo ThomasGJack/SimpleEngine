@@ -137,6 +137,7 @@ mod tests {
             shot: ShotPrefs {
                 size: crate::shot::ShotSize::UltraHd,
                 with_editor: false,
+                all_pixels: true,
                 shortcut: crate::shot::Shortcut::parse("Ctrl+J").unwrap(),
             },
             ..Prefs::default()

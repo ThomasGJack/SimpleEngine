@@ -15,9 +15,9 @@ pub const ENGINE_KEEP_DAYS: u32 = 90;
 /// ce temps.
 pub const ENGINE_ERASE_DAYS: u32 = 14;
 
-/// Adresse du serveur de l'équipe. Vide tant qu'il n'est pas en ligne : l'éditeur ne demande et
-/// n'envoie alors rien.
-pub const ENGINE_REPORTS_URL: &str = "";
+/// Adresse du serveur de l'équipe (`site/deploy/rapports`). Vide, l'éditeur ne demanderait et
+/// n'enverrait rien.
+pub const ENGINE_REPORTS_URL: &str = "https://se.simplegames.fr/rapports";
 
 /// Réglages d'envoi de l'éditeur vers `url`.
 #[must_use]

@@ -41,6 +41,9 @@ impl Renderer3d {
         if frame.upscaling.is_active() {
             settings.render_scale = frame.upscaling.scale;
         }
+        if let Some(cap) = self.scale_cap {
+            settings.render_scale = settings.render_scale.min(cap.clamp(0.25, 1.0));
+        }
         // Phase 94 : budget de temps. Mesure = temps GPU (deux images de retard) s'il y a
         // des horodatages : les paliers allègent surtout le GPU, une image limitée par le
         // CPU ne doit pas faire baisser la qualité pour rien. Sinon : temps entre deux images.
