@@ -180,6 +180,22 @@ impl Stone {
         out
     }
 
+    /// Ses trois plus grandes faces : normale vers le dehors et distance au centre.
+    fn seats(&self) -> Vec<(Vec3, f32)> {
+        let mut out: Vec<(f32, Vec3, f32)> = (self.faces.iter())
+            .map(|face| {
+                let area = (1..face.len() - 1).fold(Vec3::ZERO, |sum, k| {
+                    sum + (face[k] - face[0]).cross(face[k + 1] - face[0])
+                });
+                let n = area.normalize_or(Vec3::NEG_Y);
+                (area.length(), n, face[0].dot(n))
+            })
+            .collect();
+        out.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.truncate(3);
+        out.into_iter().map(|(_, n, low)| (n, low)).collect()
+    }
+
     /// Point le plus loin dans une direction.
     fn support(&self, n: Vec3) -> f32 {
         (self.faces.iter().flatten()).fold(f32::MIN, |m, p| m.max(p.dot(n)))
@@ -288,7 +304,9 @@ pub fn choose(
     let laid: Vec<usize> = (0..scree.len())
         .filter(|at| {
             let (i, j) = (at % cols, at / cols);
+            let p = map.sample_pos(i, j);
             scree[*at] > 0.25
+                && map.slope_at(p.x, p.y) < REST
                 && i > 1
                 && j > 1
                 && i + 2 < cols
@@ -299,10 +317,13 @@ pub fn choose(
     if laid.is_empty() || most == 0 {
         return Vec::new();
     }
+    // Près d'un bloc sur deux roule trop loin ou ne trouve pas son appui.
+    let most = most * 2;
     // Où il se passe quelque chose : une grille large garde les blocs à distance.
     let mut rng = Rng::new(u64::from(seed) ^ 0xb10c5);
     let wanted = ((laid.len() as f32 * cell * cell / 45.0) as usize).min(most);
     let mut busy: BTreeMap<(i32, i32), Vec<(Vec2, f32)>> = BTreeMap::new();
+    let mut seats: BTreeMap<(Rock, u8), Vec<(Vec3, f32)>> = BTreeMap::new();
     let mut out = Vec::with_capacity(wanted);
     for _ in 0..wanted * 3 {
         if out.len() == wanted {
@@ -342,22 +363,29 @@ pub fn choose(
             continue;
         }
         busy.entry((key[0], key[1])).or_default().push((p, size));
-        let axis = unit(&mut rng);
+        let shape = (rng.next_f32() * f32::from(SHAPES)) as u8 % SHAPES;
+        // Un bloc finit sa course sur une de ses grandes faces, dans le sens de la pente.
+        let sides = (seats.entry((rock, shape))).or_insert_with(|| stone(rock, shape).seats());
+        let (under, low) = sides[(rng.next_f32() * sides.len() as f32) as usize % sides.len()];
+        let slope = map.normal_at(p.x, p.y);
+        let spin = Quat::from_axis_angle(slope, rng.next_f32() * std::f32::consts::TAU);
         out.push(Boulder {
             rock,
-            shape: (rng.next_f32() * f32::from(SHAPES)) as u8 % SHAPES,
+            shape,
             size,
-            at: Vec3::new(p.x, ground + size * 0.45 + 0.1, p.y),
-            turn: Quat::from_axis_angle(axis, rng.next_f32() * 0.6),
+            at: Vec3::new(p.x, ground, p.y) + slope * (low * size + 0.03),
+            turn: (spin * Quat::from_rotation_arc(under, -slope)).normalize(),
         });
     }
     out
 }
 
 /// Frottement entre blocs et sol : des arêtes qui se calent les unes dans les autres.
-pub const GRIP: f32 = 0.9;
+pub const GRIP: f32 = 1.0;
+/// Pente (degrés) au-delà de laquelle aucun bloc ne s'arrête.
+const REST: f32 = 37.0;
 /// Durée de la chute (s) et pas du calcul.
-const FALL: f32 = 6.0;
+const FALL: f32 = 10.0;
 const STEP: f32 = 1.0 / 60.0;
 
 /// Le monde d'un essai : le sol fixe et des blocs qui tombent.
@@ -392,9 +420,9 @@ impl Quarry {
             let points = (shapes.entry((block.rock, block.shape)))
                 .or_insert_with(|| stone(block.rock, block.shape).points());
             let mut body = RigidBody3d::new(BodyKind::Dynamic);
-            // Un bloc anguleux ne roule pas comme une bille.
-            body.angular_damping = 1.5;
-            body.linear_damping = 0.1;
+            // Un bloc anguleux s'enfonce dans le pierrier et y perd vite son élan.
+            body.angular_damping = 12.0;
+            body.linear_damping = 1.0;
             let shape = ColliderShape3d::Convex {
                 points: points.iter().map(|p| *p * block.size).collect(),
             };
@@ -449,7 +477,7 @@ pub fn drop_all(
         return Ok(Vec::new());
     }
     let mut left = blocks.to_vec();
-    for seconds in [FALL, FALL * 0.4] {
+    for seconds in [FALL, 5.0, 3.0] {
         let mut quarry = Quarry::new(ground, &left)?;
         quarry.run(seconds);
         let before: Vec<_> = (0..left.len()).map(|k| quarry.read(k)).collect();
@@ -471,7 +499,7 @@ pub fn drop_all(
         let mut k = 0..;
         left.retain(|block| {
             (k.next().and_then(|k| quarry.read(k)))
-                .is_some_and(|(at, ..)| at.distance(block.at) < 0.004)
+                .is_some_and(|(at, ..)| at.distance(block.at) < 0.008)
         });
         if left.len() == count {
             break;

@@ -123,9 +123,9 @@ fn column(
             face(
                 &[
                     at(k, low, 1.0),
-                    at(k, y, 1.0),
-                    at(k + 1, y, 1.0),
                     at(k + 1, low, 1.0),
+                    at(k + 1, y, 1.0),
+                    at(k, y, 1.0),
                 ],
                 n,
                 tint,

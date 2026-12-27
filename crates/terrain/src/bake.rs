@@ -246,7 +246,18 @@ pub fn bake(
         out.water = Some(path);
     }
     for (k, cave) in terrain.caves.iter().enumerate() {
-        let tube = cave.tube_mesh(18);
+        let mut tube = cave.tube_mesh(18);
+        if terrain.rock_paint().is_some() {
+            // Dans une paroi, le bord du tube dépasserait comme un tuyau : on le coupe au ras.
+            let out: Vec<bool> = (tube.positions.iter())
+                .map(|p| p[1] > terrain.height_at(p[0], p[2]) + 0.3)
+                .collect();
+            tube.indices = (tube.indices.chunks_exact(3))
+                .filter(|t| !t.iter().all(|k| out[*k as usize]))
+                .flatten()
+                .copied()
+                .collect();
+        }
         // Une grotte montre la roche du pays, avec son grain.
         let own = terrain
             .rock_paint()
