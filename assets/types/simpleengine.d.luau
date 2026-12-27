@@ -1179,7 +1179,7 @@ declare npc: {
     -- Parle à un PNJ : il s'en souvient et renvoie le prompt (personnalité, activité, souvenirs) pour que l'IA rédige la réponse, à donner ensuite à npc_say. Arguments : npc = PNJ ; text = ce qu'on lui dit ; speaker = qui parle.
     talk: (args: {npc: EntityId, text: string, speaker: string?}) -> {npc: EntityId, prompt: string, memories_used: number},
     -- Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
-    say: (args: {npc: EntityId, text: string, emotion: string?}) -> {npc: EntityId, said: string},
+    say: (args: {npc: EntityId, text: string, emotion: string?}) -> {npc: EntityId, said: string, seconds: number?},
 }
 
 -- Directeur d'ambiance

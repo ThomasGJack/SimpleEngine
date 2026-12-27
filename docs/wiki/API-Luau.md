@@ -5712,7 +5712,7 @@ log.info(demande.prompt)
 
 ### npc.say
 
-`npc.say(args: {npc: EntityId, text: string, emotion: string?}): {npc: EntityId, said: string}`
+`npc.say(args: {npc: EntityId, text: string, emotion: string?}): {npc: EntityId, said: string, seconds: number?}`
 
 Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique ; emotion = jeu du visage (« avec colère puis regrette ») ; absent : d'après les mots.
 
