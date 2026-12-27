@@ -20,8 +20,7 @@ fn the_templates_are_exported() {
     let engine = engine.unwrap();
     let projects = out.join("projets");
     for template in ["plateforme-2d", "collecte-3d", "jeu-de-voiture"] {
-        let dir = se_starter::planned_dir(template, &projects).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(projects.join(template));
         let project = se_starter::create_project(template, &projects, template)
             .unwrap()
             .file;
