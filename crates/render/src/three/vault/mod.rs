@@ -238,6 +238,8 @@ struct View {
     lit: Option<Lit>,
     /// L'image en cours montre `lit`.
     flashing: bool,
+    /// Ciel entier que reflète une mer agitée.
+    mirrored: Option<wgpu::TextureView>,
 }
 
 /// Couche montrée pendant un éclair.
@@ -270,6 +272,7 @@ struct Pipelines {
     around: RenderPipeline,
     blend: RenderPipeline,
     lit: RenderPipeline,
+    mirrored: RenderPipeline,
     shader: wgpu::ShaderModule,
     /// Ciel à l'écran, par nombre d'échantillons.
     sky: Vec<(u32, RenderPipeline)>,
@@ -523,7 +526,7 @@ impl Vault {
             let shader = module(device, "se_render.vault", source(living, ""));
             let make =
                 |entry, formats: &[_]| full_screen(device, layout, (&shader, entry), formats);
-            let ((air, rays), ((whole, around), (blend, lit))) = pipelines::both(
+            let ((air, rays), ((whole, around), (blend, (lit, mirrored)))) = pipelines::both(
                 || {
                     pipelines::both(
                         || make("fs_air", &[COLOR, COLOR]),
@@ -541,7 +544,12 @@ impl Vault {
                         || {
                             pipelines::both(
                                 || make("fs_blend", &[COLOR]),
-                                || make("fs_lit", &[COLOR]),
+                                || {
+                                    pipelines::both(
+                                        || make("fs_lit", &[COLOR]),
+                                        || make("fs_mirrored", &[COLOR]),
+                                    )
+                                },
                             )
                         },
                     )
@@ -554,6 +562,7 @@ impl Vault {
                 around,
                 blend,
                 lit,
+                mirrored,
                 shader,
                 sky: Vec::new(),
             }
@@ -684,8 +693,13 @@ impl Vault {
             .map(|b| &b.ratio);
         let slot = &mut views[input.view];
         if slot.as_ref().is_some_and(|v| {
-            (v.layer_size, v.block, v.living, v.bounced)
-                == (layer_size, block, living, ratio.is_some())
+            (
+                v.layer_size,
+                v.block,
+                v.living,
+                v.bounced,
+                v.mirrored.is_some(),
+            ) == (layer_size, block, living, ratio.is_some(), rough)
         }) {
             return;
         }
@@ -735,6 +749,7 @@ impl Vault {
             before: None,
             lit: None,
             flashing: false,
+            mirrored: rough.then(|| target(device, "se_render.vault_mirrored", layer_size, COLOR)),
         });
     }
 
@@ -873,7 +888,7 @@ impl Vault {
                 (pipelines, shared, &view.plain),
                 (
                     input.settings.bounces.min(SkyVault::MOST_BOUNCES),
-                    input.mirror != Mirror::None,
+                    input.mirror,
                 ),
             );
         }
@@ -898,6 +913,10 @@ impl Vault {
             let lit = pass(encoder, "se_render.vault_lit", [&lit.layer]);
             shared.draw(lit, &pipelines.lit, screen_group);
         }
+        if let Some(whole) = &view.mirrored {
+            let whole = pass(encoder, "se_render.vault_mirrored", [whole]);
+            shared.draw(whole, &pipelines.mirrored, view.shown().1);
+        }
     }
 
     /// Ciel reflété, pour les liquides de l'image en cours. Sans couche de reflets, l'uniforme
@@ -909,7 +928,7 @@ impl Vault {
         SkyMirror {
             uniform: view.map_or(&self.uniform, |v| &v.uniform),
             air: &self.air,
-            layer: view.map_or(&self.dummy, |v| v.shown().0),
+            layer: view.map_or(&self.dummy, |v| v.mirrored.as_ref().unwrap_or(v.shown().0)),
             sampler: &self.sampler,
         }
     }

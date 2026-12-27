@@ -282,6 +282,10 @@ struct Background {
     size: (u32, u32),
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
+    /// Ses niveaux : la profondeur la plus proche de carrés de plus en plus grands.
+    levels: Vec<wgpu::TextureView>,
+    /// Par niveau : de quoi calculer le suivant.
+    finer: Vec<wgpu::BindGroup>,
     /// Normales et profondeur inutilisées, demandées par la passe qui compose le verre.
     glass: Option<[wgpu::TextureView; 4]>,
 }
@@ -308,6 +312,8 @@ pub(crate) struct LiquidRenderer {
     image_layout: wgpu::BindGroupLayout,
     copy_layout: wgpu::BindGroupLayout,
     copy: RenderPipeline,
+    nearest_layout: wgpu::BindGroupLayout,
+    nearest: RenderPipeline,
     sampler: wgpu::Sampler,
     pipelines: Vec<(u32, Pipelines)>,
     background: Option<Background>,
@@ -378,6 +384,10 @@ impl LiquidRenderer {
         let copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.liquid_copy_shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("liquid_copy.wgsl").into()),
+        });
+        let nearest_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.liquid_nearest_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("liquid_nearest.wgsl").into()),
         });
         let group_layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -452,6 +462,10 @@ impl LiquidRenderer {
                 texture_entry(3, false),
             ],
         );
+        let nearest_layout = group_layout(
+            "se_render.liquid_nearest_layout",
+            &[texture_entry(0, false)],
+        );
         let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -481,6 +495,17 @@ impl LiquidRenderer {
             ),
             lit("se_render.liquid_sea_shown", &sea.shown_layout),
         ];
+        let nearest = pipeline(
+            device,
+            (
+                "se_render.liquid_nearest",
+                &pipeline_layout("se_render.liquid_nearest", &[Some(&nearest_layout)]),
+                &[],
+            ),
+            (&nearest_shader, "vs_nearest", "fs_nearest"),
+            &[Some(wgpu::TextureFormat::R32Float.into())],
+            (None, None, 1),
+        );
         let copy = pipeline(
             device,
             (
@@ -504,6 +529,8 @@ impl LiquidRenderer {
             item_layout,
             image_layout,
             copy_layout,
+            nearest_layout,
+            nearest,
             copy,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("se_render.liquid_sampler"),
@@ -740,32 +767,60 @@ impl LiquidRenderer {
         if self.background.as_ref().is_some_and(ready) {
             return;
         }
-        let make = |label, format| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: size.0.max(1),
-                        height: size.1.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-                .create_view(&wgpu::TextureViewDescriptor::default())
+        let texture = |label, format, levels| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: size.0.max(1),
+                    height: size.1.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
         };
+        let make = |label, format| {
+            texture(label, format, 1).create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let steps = size.0.max(size.1).max(1).ilog2() + 1;
+        let depth = texture(
+            "se_render.liquid_background_depth",
+            wgpu::TextureFormat::R32Float,
+            steps,
+        );
+        let levels: Vec<_> = (0..steps)
+            .map(|level| {
+                depth.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let finer = levels
+            .iter()
+            .map(|view| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("se_render.liquid_nearest_group"),
+                    layout: &self.nearest_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    }],
+                })
+            })
+            .collect();
         self.background = Some(Background {
             size,
             color: make("se_render.liquid_background", HDR_FORMAT),
-            depth: make(
-                "se_render.liquid_background_depth",
-                wgpu::TextureFormat::R32Float,
-            ),
+            depth: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            levels,
+            finer,
             glass: glass.then(|| {
                 [
                     make("se_render.liquid_glass_normal", NORMAL_FORMAT),
@@ -1068,6 +1123,9 @@ impl LiquidRenderer {
         let Some(background) = &self.background else {
             return;
         };
+        let Some(first) = background.levels.first() else {
+            return;
+        };
         let texture = |binding, view| wgpu::BindGroupEntry {
             binding,
             resource: wgpu::BindingResource::TextureView(view),
@@ -1096,7 +1154,7 @@ impl LiquidRenderer {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("se_render.liquid_copy_pass"),
-                color_attachments: &[attach(&background.color), attach(&background.depth)],
+                color_attachments: &[attach(&background.color), attach(first)],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -1104,6 +1162,19 @@ impl LiquidRenderer {
             });
             pass.set_pipeline(&self.copy);
             pass.set_bind_group(0, &copy_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        for (finer, level) in background.finer.iter().zip(&background.levels[1..]) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.liquid_nearest_pass"),
+                color_attachments: &[attach(level)],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.nearest);
+            pass.set_bind_group(0, finer, &[]);
             pass.draw(0..3, 0..1);
         }
     }

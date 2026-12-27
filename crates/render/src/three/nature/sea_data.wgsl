@@ -20,6 +20,9 @@ struct SeaSheet {
     // x : variance des pentes laissées de côté ; y : part de la hauteur gardée ; z : écart
     // type de la cambrure gardée ; w : part de la cambrure entière.
     lost: vec4<f32>,
+    // x : âge de la nappe (s). Une nappe lointaine sert plusieurs images : ses vagues sont
+    // calculées à l'instant où elle a été faite.
+    clock: vec4<f32>,
 };
 
 struct Sea {
@@ -41,7 +44,8 @@ struct Sea {
     // x : rayons ; y : anneaux ; z : pas entre deux points, en part de la distance ;
     // w : variance des pentes trop fines pour les motifs.
     mesh: vec4<f32>,
-    // x : image dans la suite que l'anticrénelage temporel réunit ; 0 sans lui.
+    // x : image dans la suite que l'anticrénelage temporel réunit ; 0 sans lui ;
+    // y : nappe la plus fine dont la plus courte vague a besoin.
     look: vec4<f32>,
     // Place de l'origine dans chaque motif de rides, deux par vecteur.
     tiles: array<vec4<f32>, 2>,

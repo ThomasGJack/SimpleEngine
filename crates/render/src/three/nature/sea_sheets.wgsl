@@ -1,5 +1,5 @@
 // Nappes de la mer (phase 196) : la surface autour de la caméra, en carrés emboîtés deux fois plus
-// larges chacun, refaits à chaque image. Chaque nappe ne garde que les vagues que son pas peut
+// larges chacun ; les plus lointains servent plusieurs images. Chaque nappe ne garde que les vagues que son pas peut
 // montrer ; ce qu'elle perd devient de l'éclat. Seuls les carreaux que l'image lira sont calculés.
 
 @group(0) @binding(0) var<uniform> sea: Sea;
@@ -51,13 +51,13 @@ struct Bent {
 };
 
 // Vague `i` au point `p` : ce que le fond en a fait.
-fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, cell: f32) -> Bent {
+fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, sheet: SeaSheet) -> Bent {
     let w = sea.waves[i];
     var out: Bent;
     out.k = w.wave.xy;
     out.a = w.wave.z;
-    out.phase = dot(w.wave.xy, p) + w.wave.w;
     out.steep = w.more.w;
+    out.phase = dot(w.wave.xy, p) + w.wave.w + sqrt(SEA_GRAVITY * out.steep) * sheet.clock.x;
     if coast {
         let layer = i32(w.more.x);
         let b = textureSampleLevel(bends, smooth_, uv, layer, 0.0);
@@ -68,7 +68,7 @@ fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, cell: f32) -> Bent {
         out.steep = max(length(out.k), 1e-5);
     }
     // Une vague plus courte que quatre pas ne tient pas dans la nappe.
-    out.a *= sea_step(2.2, 4.5, 2.0 * PI / (out.steep * cell));
+    out.a *= sea_step(2.2, 4.5, 2.0 * PI / (out.steep * sheet.place.z));
     return out;
 }
 
@@ -100,7 +100,7 @@ fn fs_sheet(in: SheetOut) -> Sheet {
     var curl = 0.0;
     var curls = vec3<f32>(0.0);
     for (var i = 0; i < count; i++) {
-        let w = bent(i, p, uv, coast, cell);
+        let w = bent(i, p, uv, coast, sheet);
         let u = w.k / w.steep;
         let s = w.a * sin(w.phase);
         let c = w.a * cos(w.phase);
@@ -126,7 +126,7 @@ fn fs_sheet(in: SheetOut) -> Sheet {
     var ds = vec2<f32>(0.0);
     var along = vec2<f32>(0.0);
     for (var i = 0; i < count; i++) {
-        let w = bent(i, rest, uv_there, coast_there, cell);
+        let w = bent(i, rest, uv_there, coast_there, sheet);
         let wc = w.a * cos(w.phase);
         let ws = w.a * sin(w.phase);
         c += wc;
@@ -157,7 +157,7 @@ fn fs_sheet(in: SheetOut) -> Sheet {
             let w = sea.ripples[i];
             let k = length(w.xy);
             let phase = dot(w.xy, q) + w.w;
-            let turns = sqrt(SEA_GRAVITY * k) * vec4<f32>(0.0, 1.2, 2.8, 5.0);
+            let turns = sqrt(SEA_GRAVITY * k) * (vec4<f32>(0.0, 1.2, 2.8, 5.0) + sheet.clock.x);
             let crests = k * w.z * cos(phase + turns);
             curl += crests.x;
             curls += crests.yzw;

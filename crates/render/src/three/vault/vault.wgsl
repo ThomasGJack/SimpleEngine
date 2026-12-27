@@ -196,6 +196,25 @@ fn fs_lit(in: Full) -> @location(0) vec4<f32> {
     return vec4<f32>(c.rgb + light * clamp(1.0 - c.a, 0.0, 1.0), c.a);
 }
 
+// Ciel entier que reflète une mer agitée, sans ses astres : ses facettes le lisent plusieurs fois
+// par pixel. a : part des astres qui passe.
+@fragment
+fn fs_mirrored(in: Full) -> @location(0) vec4<f32> {
+    let c = textureLoad(layer, vec2<i32>(in.clip.xy), 0);
+    let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+    // Un reflet ne descend jamais : sous l'horizon, le bord de la couche garde l'horizon.
+    let aimed = view_ray(vec2<f32>(in.ndc.x, in.ndc.y));
+    let rd = normalize(vec3<f32>(aimed.x, max(aimed.y, 0.005), aimed.z));
+    var color: vec3<f32>;
+    if LIVES {
+        let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
+        color = air * clouds.a + clouds.rgb;
+    } else {
+        color = sky_over(rd, vec3<f32>(0.0), table_air(rd), clouds);
+    }
+    return vec4<f32>(max(color, vec3<f32>(0.0)), clouds.a);
+}
+
 // --- Reprise de l'image précédente ----------------------------------------------------------
 
 // Lecture bicubique (Catmull-Rom) en cinq prises : une lecture bilinéaire, répétée à chaque image

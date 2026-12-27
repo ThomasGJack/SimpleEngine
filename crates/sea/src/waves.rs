@@ -384,14 +384,14 @@ impl SeaNow {
                 }
             }
         }
+        const TURN: f32 = 1.0 / std::f32::consts::TAU;
         let (kx, kz, amplitude) = (quads(&kx), quads(&kz), quads(&amplitude));
         let used = self.used * LANES / 4;
         let energy: f32 = (amplitude[..used].iter()).map(|a| a.dot(*a)).sum();
         let (mut pull_x, mut pull_z) = ([Vec4::ZERO; QUADS], [Vec4::ZERO; QUADS]);
         for q in 0..used {
             let size = (kx[q] * kx[q] + kz[q] * kz[q] + 1e-12).map(f32::sqrt);
-            // Deux fois : `half_turn` rend la moitié du sinus.
-            let a = 2.0 * amplitude[q] / size;
+            let a = amplitude[q] / size;
             pull_x[q] = kx[q] * a;
             pull_z[q] = kz[q] * a;
         }
@@ -401,10 +401,13 @@ impl SeaNow {
             kx,
             kz,
             amplitude,
-            phase: quads(&phase),
+            turn: quads(&phase).map(|p| p * TURN),
+            turn_x: kx.map(|k| k * TURN),
+            turn_z: kz.map(|k| k * TURN),
             pull_x,
             pull_z,
             used,
+            whole: amplitude[..used].iter().sum::<Vec4>().element_sum(),
             spread: (energy / 2.0).sqrt(),
             shallow: coast.is_some(),
         }
@@ -425,11 +428,16 @@ pub struct Patch<'a> {
     kx: Quads,
     kz: Quads,
     amplitude: Quads,
-    phase: Quads,
+    /// Phase au centre et par mètre (X et Z), en tours.
+    turn: Quads,
+    turn_x: Quads,
+    turn_z: Quads,
     /// Largeur du va-et-vient des grains d'eau (m, X et Z).
     pull_x: Quads,
     pull_z: Quads,
     used: usize,
+    /// Somme des demi-hauteurs (m).
+    whole: f32,
     /// Écart type de la hauteur ici (m), avant déferlement.
     spread: f32,
     shallow: bool,
@@ -443,22 +451,34 @@ fn within_turn(x: f64) -> f64 {
     x - turns * TAU
 }
 
-/// Sinus et cosinus de la moitié de quatre angles (rad), à un demi-tour entier près, sans appel ni
-/// branche. Le sinus de l'angle est `2 s c` et son cosinus `1 − 2 s²`, à 3·10⁻⁵ près sur dix tours.
+/// Ce qui reste de quatre angles (en tours) une fois ôtés les tours entiers : de −1/2 à 1/2.
 #[inline(always)]
-fn half_turn(x: Vec4) -> (Vec4, Vec4) {
-    const TURN: f32 = 1.0 / std::f32::consts::TAU;
+fn left_over(t: Vec4) -> Vec4 {
     /// Ajouté puis retiré, il arrondit à l'entier.
     const ROUND: Vec4 = Vec4::splat(12_582_912.0);
-    let t = x * TURN;
-    // Moitié de l'angle, dans [−π/2, π/2].
-    let h = (t - ((t + ROUND) - ROUND)) * std::f32::consts::PI;
+    t - ((t + ROUND) - ROUND)
+}
+
+/// Sinus de quatre angles donnés en tours, à 3·10⁻⁴ près.
+#[inline(always)]
+fn sine_of(t: Vec4) -> Vec4 {
+    let h = left_over(t);
     let q = h * h;
-    let odd = Vec4::splat(0.008_312_8) - q * 0.000_184_9;
-    let even = Vec4::splat(-0.001_385_5) + q * 2.32e-5;
-    let s = h * (Vec4::splat(0.999_999_6) + q * (Vec4::splat(-0.166_656_4) + q * odd));
-    let c = Vec4::splat(-0.499_999_3) + q * (Vec4::splat(0.041_663_6) + q * even);
-    (s, Vec4::ONE + q * c)
+    let high = Vec4::splat(77.930_35) + q * -56.086_388;
+    h * (Vec4::splat(6.278_635_5) + q * (Vec4::splat(-41.093_73) + q * high))
+}
+
+/// Sinus et cosinus de la moitié de quatre angles, donnés en tours, à un demi-tour entier près, sans
+/// appel ni branche. Le sinus de l'angle est `2 s c` et son cosinus `1 − 2 s²`, à 3·10⁻⁴ près : un
+/// millimètre sur une mer de 5 m.
+#[inline(always)]
+fn half_turn(t: Vec4) -> (Vec4, Vec4) {
+    let h = left_over(t);
+    let q = h * h;
+    // Polynômes de sin(πh) et cos(πh) entre −1/2 et 1/2, d'erreur la plus petite possible.
+    let s = h * (Vec4::splat(3.140_64) + q * (Vec4::splat(-5.136_905) + q * 2.299_546_7));
+    let c = Vec4::splat(-4.933_938) + q * (Vec4::splat(4.041_283_8) + q * -1.222_127);
+    (s, Vec4::splat(0.999_993_3) + q * c)
 }
 
 impl Patch<'_> {
@@ -482,6 +502,9 @@ impl Patch<'_> {
         // La surface est tirée vers ses crêtes : le point au repos qui arrive ici est un peu
         // plus loin.
         let rest = from - self.shift(from) * form.loose();
+        if !self.shallow {
+            return (self.sum(rest), 0.0);
+        }
         let (cosine, sine) = self.sums(rest);
         form.surface(cosine, sine)
     }
@@ -495,35 +518,46 @@ impl Patch<'_> {
         Form::new(self.sea, shore, self.spread)
     }
 
-    /// Moitiés de la phase de quatre vagues en `at`.
+    /// Phase de quatre vagues en `at`, en tours.
     #[inline(always)]
-    fn turned(&self, q: usize, at: Vec2) -> (Vec4, Vec4) {
-        half_turn(self.phase[q] + self.kx[q] * at.x + self.kz[q] * at.y)
+    fn turns(&self, q: usize, at: Vec2) -> Vec4 {
+        self.turn[q] + self.turn_x[q] * at.x + self.turn_z[q] * at.y
     }
 
     /// Déplacement horizontal des grains d'eau.
     fn shift(&self, at: Vec2) -> Vec2 {
         let (mut x, mut z) = (Vec4::ZERO, Vec4::ZERO);
         for q in 0..self.used.min(QUADS) {
-            let (s, c) = self.turned(q, at);
-            let sine = s * c;
+            let sine = sine_of(self.turns(q, at));
             x -= self.pull_x[q] * sine;
             z -= self.pull_z[q] * sine;
         }
         Vec2::new(x.element_sum(), z.element_sum())
     }
 
+    /// Somme des vagues.
+    fn sum(&self, at: Vec2) -> f32 {
+        let mut less = Vec4::ZERO;
+        for q in 0..self.used.min(QUADS) {
+            let (s, _) = half_turn(self.turns(q, at));
+            less += self.amplitude[q] * s * s;
+        }
+        self.whole - 2.0 * less.element_sum()
+    }
+
     /// Somme des vagues, et la même avancée d'un quart de tour.
     fn sums(&self, at: Vec2) -> (f32, f32) {
-        let (mut less, mut sine, mut whole) = (Vec4::ZERO, Vec4::ZERO, Vec4::ZERO);
+        let (mut less, mut sine) = (Vec4::ZERO, Vec4::ZERO);
         for q in 0..self.used.min(QUADS) {
-            let (s, c) = self.turned(q, at);
+            let (s, c) = half_turn(self.turns(q, at));
             let a = self.amplitude[q] * s;
-            whole += self.amplitude[q];
             less += a * s;
             sine += a * c;
         }
-        ((whole - 2.0 * less).element_sum(), 2.0 * sine.element_sum())
+        (
+            self.whole - 2.0 * less.element_sum(),
+            2.0 * sine.element_sum(),
+        )
     }
 
     /// Tout ce que la surface fait à `from` mètres du centre.
@@ -541,7 +575,7 @@ impl Patch<'_> {
         let (mut energy, mut number) = (1e-9, 0.0);
         let omegas = self.sea.omega.as_flattened();
         for q in 0..self.used {
-            let (half_s, half_c) = self.turned(q, from);
+            let (half_s, half_c) = half_turn(self.turns(q, from));
             let (s, c) = (2.0 * half_s * half_c, Vec4::ONE - 2.0 * half_s * half_s);
             for l in 0..4 {
                 let (kx, kz, a) = (self.kx[q][l], self.kz[q][l], self.amplitude[q][l]);
@@ -582,10 +616,12 @@ mod tests {
     fn fast_sine_is_a_sine() {
         for i in -4000..4000 {
             let x = i as f32 * 0.0131;
-            let (s, c) = half_turn(Vec4::splat(x));
+            let (s, c) = half_turn(Vec4::splat(x / std::f32::consts::TAU));
             let (sine, cosine) = (2.0 * s.y * c.y, 1.0 - 2.0 * s.w * s.w);
-            assert!((sine - x.sin()).abs() < 3e-5, "{x} {sine} {}", x.sin());
-            assert!((cosine - x.cos()).abs() < 3e-5, "{x} {cosine} {}", x.cos());
+            let alone = sine_of(Vec4::splat(x / std::f32::consts::TAU)).z;
+            assert!((sine - x.sin()).abs() < 3e-4, "{x} {sine} {}", x.sin());
+            assert!((alone - x.sin()).abs() < 3e-4, "{x} {alone} {}", x.sin());
+            assert!((cosine - x.cos()).abs() < 3e-4, "{x} {cosine} {}", x.cos());
         }
     }
 }

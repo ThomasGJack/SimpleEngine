@@ -13,7 +13,7 @@ struct Bounce {
     // x : part gardée des images passées, y : rayons retenus au plus par point,
     // z : carrés de la carte mesurés à cette image, sur 16, w : numéro d'image.
     count: vec4<f32>,
-    // x : 1 si l'eau reflète aussi le ciel, y : lectures du nuage par point mesuré.
+    // x : 1 si l'eau reflète aussi le ciel, 2 si seule une mer agitée le reflète, y : lectures du nuage par point mesuré.
     show: vec4<f32>,
 };
 
@@ -288,11 +288,10 @@ fn walk(start: Path, eye: vec3<f32>, budget: f32) -> Walk {
 
 // Vrai si le carré de 8 × 8 points de `texel` est mesuré à cette image. Des carrés pleins : une carte
 // graphique avance par groupes de points voisins, et attend le plus lent.
-fn is_turn(texel: vec2<f32>) -> bool {
+fn is_turn(texel: vec2<f32>, squares: u32) -> bool {
     let tile = vec2<u32>(texel) / 8u;
     // Multiplier par un nombre impair mélange les seize rangs : deux carrés voisins ne se suivent pas.
     let rank = ((tile.x & 3u) + 4u * (tile.y & 3u)) * 7u;
-    let squares = u32(bounce.count.z);
     let turn = (rank - u32(bounce.count.w) * squares) & 15u;
     return turn < squares;
 }
@@ -341,10 +340,14 @@ fn fs_bounce(in: Full) -> Measured {
     }
     kept = vec4<f32>(kept.xyz * bounce.count.x, kept.w);
     let toward = dir * kept.w + vault.anchor.xyz;
-    let shown = in_view(toward)
+    let straight = in_view(toward);
+    let shown = straight
         || bounce.show.x > 0.5 && in_view(toward * vec3<f32>(1.0, -1.0, 1.0));
-    let near_sun = dot(normalize(toward), cloud_data.toward.xyz) > AROUND_SUN;
-    if !shown || !is_turn(texel) {
+    // Une mer agitée mélange les reflets de tout un pan de ciel : ce qu'elle est seule à montrer
+    // est mesuré par petits bouts.
+    let spare = !straight && bounce.show.x > 1.5;
+    let near_sun = !spare && dot(normalize(toward), cloud_data.toward.xyz) > AROUND_SUN;
+    if !shown || !is_turn(texel, select(u32(bounce.count.z), 1u, spare)) {
         return Measured(kept, packed);
     }
     let eye = in_world(vault.eye.xyz);

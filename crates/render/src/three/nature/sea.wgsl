@@ -28,7 +28,7 @@ fn sheet_level(p: vec2<f32>, step_: f32) -> f32 {
     let away = abs(p - nature.camera.xz);
     let by_place = log2(max(max(away.x, away.y), 1e-3) / (0.42 * sea.white.z * first));
     let by_step = log2(max(step_, 1e-4) / first);
-    return clamp(max(by_place, by_step), 0.0, f32(SEA_LEVELS) - 1.001);
+    return clamp(max(by_place, by_step), sea.look.y, f32(SEA_LEVELS) - 1.001);
 }
 
 fn sheet_uv(p: vec2<f32>, level: i32) -> vec2<f32> {
@@ -250,9 +250,15 @@ fn shown(in: Spot) -> LiquidOut {
     // Écume : pleine quand la vague se brise, puis dentelle de bulles qui se troue.
     var foam = max(here.w, churned);
     let settled = 1.0 - smoothstep(2.0, 12.0, pixel);
+    let broad = 1.0 - smoothstep(12.0, 60.0, pixel);
     var relief = 1.0;
-    if foam > 0.004 && settled > 0.0 {
+    if foam > 0.004 && broad > 0.0 {
         let q = vec3<f32>(p.x, time * 0.15, p.y) + vec3<f32>(fract(nature.origin.x / 64.0), 0.0, fract(nature.origin.z / 64.0)) * 64.0;
+        // Au large, un mouton s'effiloche : des trouées de un à cinq mètres, puis sa dentelle. Un
+        // rouleau, lui, est blanc d'un bout à l'autre.
+        let open = smoothstep(1.0, 2.5, ground.x / max(sea.state.y, 0.1)) * broad;
+        let holes = 0.5 * (fbm(q * vec3<f32>(0.21, 1.0, 0.21) + 7.3) + fbm(q * vec3<f32>(0.9, 1.0, 0.9) + 3.1));
+        foam *= mix(1.0, 0.62 * smoothstep(0.38, 0.62, holes), open);
         let lace = 1.0 - abs(2.0 * fbm(q * 0.55) - 1.0);
         let bubbles = fbm(q * 2.6);
         // De près, les bulles et leurs filets.
@@ -301,10 +307,12 @@ fn wet_sand(clip: vec4<f32>, world: vec3<f32>, ground: vec2<f32>) -> LiquidOut {
     let bare = textureLoad(background, vec2<i32>(clip.xy), 0);
     let at = drawn_point(uv, min(depth, 0.999999));
     let up = at.y - sea.state.x;
-    let line = wet_line(ground.y) * (0.85 + 0.3 * fbm(vec3<f32>(at.x, 0.0, at.z) * 0.35));
-    let wet = smoothstep(line, 0.75 * line, up) * step(depth, 0.99999) * step(length(at - world), 1.5);
-    let light = illumination(at);
     let v = normalize(nature.camera.xyz - at);
+    // Le voile est posé 12 cm au-dessus du sable : de loin, l'œil touche le sable bien plus loin.
+    let slack = 1.5 + 0.24 / max(v.y, 0.005);
+    let line = wet_line(ground.y) * (0.85 + 0.3 * fbm(vec3<f32>(at.x, 0.0, at.z) * 0.35));
+    let wet = smoothstep(line, 0.75 * line, up) * step(depth, 0.99999) * step(length(at - world), slack);
+    let light = illumination(at);
     let dark = mix(vec3<f32>(1.0), soaking(at, bare.rgb * min(bare.a, 1.0), light), wet);
     // Pellicule laissée par la dernière vague : le ciel s'y reflète près de l'eau.
     let film = wet * smoothstep(0.55 * line, 0.05 * line, up);

@@ -231,6 +231,9 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
         // Nuages déjà calculés dans cette direction ; le reste du ciel l'est au pixel près.
         let at = vec4<f32>(clip.xyz, max(clip.w, 1e-3));
         let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(at), 0.0);
+        if vault.eye.w > 1.5 {
+            return c.rgb + stars * c.a;
+        }
         let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
         if !living {
             return max(sky_over(dir, stars, table_air(dir), clouds), vec3<f32>(0.0));
@@ -271,6 +274,34 @@ fn to_uv(clip: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
 }
 
+// Vrai si rien de ce qui est dessiné entre deux points de l'image n'est plus proche que `reach`
+// (m, le long de l'axe de vue).
+fn nothing_near(a: vec2<f32>, b: vec2<f32>, reach: f32) -> bool {
+    let size = vec2<f32>(textureDimensions(background_depth));
+    let low = clamp(min(a, b) * size - 1.0, vec2<f32>(0.0), size - 1.0);
+    let high = clamp(max(a, b) * size + 1.0, vec2<f32>(0.0), size - 1.0);
+    let wide = high - low;
+    // Des carrés assez grands pour que quatre suffisent.
+    let level = min(
+        i32(ceil(log2(max(max(wide.x, wide.y), 1.0)))),
+        i32(textureNumLevels(background_depth)) - 1,
+    );
+    let last = vec2<i32>(textureDimensions(background_depth, level)) - 1;
+    let from_ = min(vec2<i32>(low) >> vec2<u32>(u32(level)), last);
+    let to = min(vec2<i32>(high) >> vec2<u32>(u32(level)), last);
+    let depth = min(
+        min(textureLoad(background_depth, from_, level).r, textureLoad(background_depth, to, level).r),
+        min(
+            textureLoad(background_depth, vec2<i32>(from_.x, to.y), level).r,
+            textureLoad(background_depth, vec2<i32>(to.x, from_.y), level).r,
+        ),
+    );
+    if depth >= 1.0 {
+        return true;
+    }
+    return 1.0 / (nature.inv_view_proj * vec4<f32>(0.0, 0.0, depth, 1.0)).w > 1.001 * reach;
+}
+
 // Suit un rayon jusqu'à ce qu'il passe derrière un objet dessiné.
 fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
     var miss: Hit;
@@ -281,6 +312,10 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
     let start = nature.view_proj * vec4<f32>(origin, 1.0);
     let slope = nature.view_proj * vec4<f32>(dir, 0.0);
     let far = on_screen(start, slope, reach);
+    let end = start + slope * far;
+    if steps <= 0 || (min(start.w, end.w) > 1e-3 && nothing_near(to_uv(start), to_uv(end), max(start.w, end.w))) {
+        return miss;
+    }
     var before = 0.0;
     for (var i = 1; i <= steps; i++) {
         let s = f32(i) / f32(steps);
@@ -378,6 +413,10 @@ fn blurred_sky(dir: vec3<f32>) -> vec3<f32> {
     let clip = vault.view_proj * vec4<f32>(dir, 0.0);
     let at = to_uv(vec4<f32>(clip.xyz, max(clip.w, 1e-3)));
     let c = textureSampleLevel(mirror_layer, smooth_edge, at, 0.0);
+    if vault.eye.w > 1.5 {
+        // Tout le ciel y est déjà (`fs_mirrored`).
+        return c.rgb;
+    }
     let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
     if cloud_data.toward.w <= 0.5 {
         return max(sky_over(dir, vec3<f32>(0.0), table_air(dir), clouds), vec3<f32>(0.0));
