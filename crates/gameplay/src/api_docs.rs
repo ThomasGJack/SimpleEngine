@@ -1286,7 +1286,7 @@ trees.change({ entity = arbre.entity, season = "autumn" })"#,
     ),
     (
         "trees_state",
-        "{entity: EntityId?, count: number?, trees: {{entity: EntityId, species: string, stage: string, position: {number}}}?, species: string?, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}",
+        "{entity: EntityId?, count: number?, trees: {{entity: EntityId, species: string, stage: string, position: {number}}}?, species: string?, label: string?, age: number?, season: string?, health: number?, snow_cm: number?, seed: number?, height: number?, trunk_cm: number?, published: {height: {number}, trunk_cm: {number}, source: string}?, stage: string?, stage_label: string?, cut: number?, blows_left: number?, wood: number?, regrows_in_s: number?}",
         r#"local arbre = trees.grow({ phrase = "un bouleau" })
 log.info(trees.state({ entity = arbre.entity }).stage_label)"#,
     ),
@@ -1313,10 +1313,17 @@ local tronc = trees.fell({ entity = arbre.entity, side = 90 }).piece"#,
     (
         "trees_saw",
         "{logs: {EntityId}, left: boolean}",
-        r#"-- « tree_landed » arrive quand l'arbre abattu est au sol.
-for _, arbre in trees.state().trees do
-    if arbre.stage == "lying" then
-        trees.saw({ entity = arbre.entity, length = 2, all = true })
+        r#"function on_start(self: EntityId)
+    local arbre = trees.grow({ phrase = "un jeune pin", x = 6 })
+    trees.fell({ entity = arbre.entity })
+    timer.after(15, "debiter")
+end
+-- Le temps qu'il tombe et se couche.
+function debiter(self: EntityId)
+    for _, arbre in trees.state().trees or {} do
+        if arbre.stage == "lying" then
+            trees.saw({ entity = arbre.entity, length = 2, all = true })
+        end
     end
 end"#,
     ),
