@@ -112,7 +112,7 @@ fn project_text(name: &str, template: &Template) -> String {
     );
     if !template.extra.is_empty() {
         text.push('\n');
-        text.push_str(template.extra);
+        text.push_str(&crate::with_public_relay(template.extra));
     }
     text
 }

@@ -3852,9 +3852,10 @@ Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 | Éditeur | Le protocole TCP de la phase 58, dans un tuyau fiable au-dessus des mêmes paquets | Une seule édition à plusieurs à maintenir |
 | Relais | Programme `serelais`, un seul port, aucune donnée gardée sauf sa clé. Chacun peut héberger le sien | Sans relais réglé, les codes marchent dans la même maison |
 | Relais du projet | Sur le serveur dédié du projet, accepté par le mainteneur le 27 décembre 2026 : service `se-relais` (`site/deploy/relais`), sans droits, 512 Mo et un cœur au plus. UDP 4700, et `wss://se.simplegames.fr/relais` derrière Caddy pour les navigateurs | Ne coûte rien de plus et ne peut pas gêner les autres services. Programme lié à musl : rien à installer sur le serveur |
+| Jeux neufs | Un jeu en ligne neuf (modèle, `make_multiplayer`, jeu de course) reçoit la ligne `relay` de ce relais, visible dans son `.seproj`. Les jeux existants ne changent pas | Un débutant invite un ami par internet sans rien régler ; chacun peut retirer la ligne ou mettre le sien |
 | Triche | Un hôte peut tricher chez lui. Un jeu avec classement garde un vrai serveur | Dit dans la page « Jouer entre amis » du wiki |
 
-Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` dans le relais seulement.
+Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` et `socket2` (déjà pris par `tokio`) dans le relais seulement.
 
 **Coût du relais, estimé.** À 20 Ko/s par joueur et trois joueurs relayés sur dix, mille joueurs présents en même temps demandent environ 50 Mbit/s en sortie. Le calcul reste léger : le relais recopie des paquets.
 

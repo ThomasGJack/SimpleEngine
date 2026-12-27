@@ -13,7 +13,7 @@ default = ["native"]
 # (navigateur), il reste le protocole, le code et la connexion par relais.
 native = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:zstd"]
 # Relais public, programme `serelais`.
-relay = ["native", "dep:tokio", "dep:tokio-tungstenite", "dep:futures-util"]
+relay = ["native", "dep:tokio", "dep:tokio-tungstenite", "dep:futures-util", "dep:socket2"]
 
 [[bin]]
 name = "serelais"
@@ -32,6 +32,8 @@ qrcodegen = "1.8"
 zstd = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"], optional = true }
+# IPv4 et IPv6 sur le même port, ce que la bibliothèque standard ne règle pas. Déjà prise par tokio.
+socket2 = { version = "0.6", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"], optional = true }
 
 # WebSocket chiffré quand un réseau bloque l'UDP : mêmes briques que `ureq` et le navigateur.

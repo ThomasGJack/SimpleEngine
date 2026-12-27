@@ -359,3 +359,21 @@ fn a_wrong_code_and_a_dead_relay_say_so() {
     let error = guest.wait_found(Duration::from_secs(20)).unwrap_err();
     assert_eq!(error, InviteError::Unreachable);
 }
+
+#[test]
+fn a_relay_listens_on_both_families() {
+    if UdpSocket::bind("[::1]:0").is_err() {
+        println!("pas d'IPv6 sur cette machine");
+        return;
+    }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _inside = runtime.enter();
+    let server = RelayServer::bind(None, 0, KeyPair::random(), RelaySettings::default());
+    let server = runtime.block_on(server).unwrap();
+    for home in ["127.0.0.1", "::1"] {
+        let home: std::net::IpAddr = home.parse().unwrap();
+        std::net::TcpStream::connect((home, server.port())).unwrap();
+        let taken = UdpSocket::bind((home, server.port()));
+        assert!(taken.is_err(), "rien n'écoute sur {home}");
+    }
+}
