@@ -62,7 +62,7 @@ impl Features {
     /// Peau, yeux et cheveux (phase 193).
     pub(crate) const LIVING: Self = Self(1 << 13);
     /// Luxmètre : jamais utile à l'image d'un jeu.
-    const METER: Self = Self(1 << 14);
+    pub(crate) const METER: Self = Self(1 << 14);
     /// Phase 212 : surfaces dont la lumière est lancée en photons.
     pub(crate) const CASTERS: Self = Self(1 << 16);
     /// Eau dont la lumière est lancée en photons.
@@ -97,7 +97,11 @@ impl Features {
         self.0 & part.0 != 0
     }
 
-    fn covers(self, needed: Self) -> bool {
+    pub(crate) fn with(self, more: Self) -> Self {
+        Self(self.0 | more.0)
+    }
+
+    pub(crate) fn covers(self, needed: Self) -> bool {
         needed.0 & !self.0 == 0
     }
 

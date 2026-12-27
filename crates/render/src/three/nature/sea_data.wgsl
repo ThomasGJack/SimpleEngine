@@ -7,8 +7,8 @@ const SEA_GRAVITY: f32 = 9.81;
 struct SeaWave {
     // xy : nombre d'onde au large (rad/m) ; z : demi-hauteur (m) ; w : phase à l'origine de l'image.
     wave: vec4<f32>,
-        // x : couche de la carte de la côte ; yz : cosinus et sinus de ce dont sa phase a tourné
-    // depuis le troisième instant passé.
+    // x : couche de la carte de la côte ; yz : cosinus et sinus de ce dont sa phase a tourné
+    // depuis le troisième instant passé ; w : taille du nombre d'onde.
     more: vec4<f32>,
     // De même pour les deux premiers.
     past: vec4<f32>,
@@ -20,6 +20,9 @@ struct SeaSheet {
     // x : variance des pentes laissées de côté ; y : part de la hauteur gardée ; z : écart
     // type de la cambrure gardée ; w : part de la cambrure entière.
     lost: vec4<f32>,
+    // x : âge de la nappe (s). Une nappe lointaine sert plusieurs images : ses vagues sont
+    // calculées à l'instant où elle a été faite.
+    clock: vec4<f32>,
 };
 
 struct Sea {
@@ -30,7 +33,7 @@ struct Sea {
     // xy : vent ; zw : sens moyen de la marche.
     wind: vec4<f32>,
     // x : cambrure où une vague du large moutonne, en écarts types ; y : part de la mer blanche ;
-    // z : points par côté d'une nappe ; w : écart type de la hauteur au large.
+    // z : points par côté d'une nappe ; w : taille d'un pixel à un mètre (m).
     white: vec4<f32>,
     // xy : coin de la carte de la côte ; z : pas des trajets ; w : pas du relevé.
     coast: vec4<f32>,
@@ -41,6 +44,9 @@ struct Sea {
     // x : rayons ; y : anneaux ; z : pas entre deux points, en part de la distance ;
     // w : variance des pentes trop fines pour les motifs.
     mesh: vec4<f32>,
+    // x : image dans la suite que l'anticrénelage temporel réunit ; 0 sans lui ;
+    // y : nappe la plus fine dont la plus courte vague a besoin.
+    look: vec4<f32>,
     // Place de l'origine dans chaque motif de rides, deux par vecteur.
     tiles: array<vec4<f32>, 2>,
     // Variance des pentes de chaque motif.
@@ -51,10 +57,10 @@ struct Sea {
     ripples: array<vec4<f32>, 128>,
 };
 
+// Pas (m) d'une nappe qui sait encore porter les plus longues rides.
+const CHOP_CELL: f32 = 1.2;
 // Motifs de rides, des plus longues aux plus courtes : côté (m), et taille d'un pixel qui
 // commence à les couvrir.
-// Pas (m) d'une nappe qui sait encore porter les plus longues.
-const CHOP_CELL: f32 = 1.2;
 const TILES: i32 = 4;
 
 fn tile_side(i: i32) -> f32 {

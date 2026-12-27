@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{DVec2, Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
-use super::sea::{SeaEye, SeaRenderer};
+use super::sea::{SPOT_FORMAT, SeaEye, SeaRenderer};
 use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, source};
 use crate::GpuContext;
 use crate::three::clouds::living_source;
@@ -18,6 +18,7 @@ use crate::three::pipelines::{Job, Later};
 use crate::three::post::{
     HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
 };
+use crate::three::vault::Mirror;
 use crate::three::vault::SkyMirror;
 
 /// Carreaux par côté de la grille d'une étendue agitée ; deux triangles suffisent à un miroir.
@@ -282,7 +283,25 @@ struct Pipelines {
     flow: Later<RenderPipeline>,
     tank: Later<RenderPipeline>,
     inside: Later<RenderPipeline>,
-    sea: Later<RenderPipeline>,
+    /// Mers : tout d'un coup en MSAA ; sinon l'éventail, puis la lumière.
+    sea: SeaPipelines,
+}
+
+enum SeaPipelines {
+    Direct(Later<RenderPipeline>),
+    Split {
+        spots: Later<RenderPipeline>,
+        shown: Later<RenderPipeline>,
+    },
+}
+
+impl SeaPipelines {
+    fn slots(&self) -> Vec<&Later<RenderPipeline>> {
+        match self {
+            Self::Direct(sea) => vec![sea],
+            Self::Split { spots, shown } => vec![spots, shown],
+        }
+    }
 }
 
 /// Copie de l'image et de sa profondeur.
@@ -290,6 +309,10 @@ struct Background {
     size: (u32, u32),
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
+    /// Un de ses niveaux sur deux : la profondeur la plus proche de carrés de plus en plus grands.
+    levels: Vec<wgpu::TextureView>,
+    /// Par niveau : de quoi calculer le suivant.
+    finer: Vec<wgpu::BindGroup>,
     /// Normales et profondeur inutilisées, demandées par la passe qui compose le verre.
     glass: Option<[wgpu::TextureView; 4]>,
 }
@@ -308,13 +331,16 @@ pub(crate) struct LiquidRenderer {
     layout: wgpu::PipelineLayout,
     /// Mers réelles et leur disposition, avec le shader des liquides en tête du leur.
     sea: SeaRenderer,
-    sea_layout: wgpu::PipelineLayout,
+    /// Éventail éclairé d'un coup, éventail seul, lumière seule.
+    sea_layouts: [wgpu::PipelineLayout; 3],
     /// Hauteur de l'eau au-dessus de son niveau à la place de la caméra, par étendue.
     rises: Vec<f32>,
     item_layout: wgpu::BindGroupLayout,
     image_layout: wgpu::BindGroupLayout,
     copy_layout: wgpu::BindGroupLayout,
     copy: RenderPipeline,
+    nearest_layout: wgpu::BindGroupLayout,
+    nearest: RenderPipeline,
     sampler: wgpu::Sampler,
     pipelines: Vec<(u32, Pipelines)>,
     background: Option<Background>,
@@ -387,6 +413,10 @@ impl LiquidRenderer {
         let copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.liquid_copy_shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("liquid_copy.wgsl").into()),
+        });
+        let nearest_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.liquid_nearest_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("liquid_nearest.wgsl").into()),
         });
         let group_layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -462,6 +492,10 @@ impl LiquidRenderer {
                 texture_entry(3, false),
             ],
         );
+        let nearest_layout = group_layout(
+            "se_render.liquid_nearest_layout",
+            &[texture_entry(0, false)],
+        );
         let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -479,14 +513,28 @@ impl LiquidRenderer {
             ],
         );
         let sea = SeaRenderer::new(gpu);
-        let sea_layout = pipeline_layout(
-            "se_render.liquid_sea",
-            &[
-                Some(shared),
-                Some(&sea.draw_layout),
-                Some(&image_layout),
-                Some(clouds),
-            ],
+        let lit = |label, own| {
+            let groups = [Some(shared), Some(own), Some(&image_layout), Some(clouds)];
+            pipeline_layout(label, &groups)
+        };
+        let sea_layouts = [
+            lit("se_render.liquid_sea", &sea.draw_layout),
+            pipeline_layout(
+                "se_render.liquid_sea_spots",
+                &[Some(shared), Some(&sea.spot_layout)],
+            ),
+            lit("se_render.liquid_sea_shown", &sea.shown_layout),
+        ];
+        let nearest = pipeline(
+            device,
+            (
+                "se_render.liquid_nearest",
+                &pipeline_layout("se_render.liquid_nearest", &[Some(&nearest_layout)]),
+                &[],
+            ),
+            (&nearest_shader, "vs_nearest", "fs_nearest"),
+            &[Some(wgpu::TextureFormat::R32Float.into())],
+            (None, None, 1),
         );
         let copy = pipeline(
             device,
@@ -506,11 +554,13 @@ impl LiquidRenderer {
             shader,
             layout,
             sea,
-            sea_layout,
+            sea_layouts,
             rises: Vec::new(),
             item_layout,
             image_layout,
             copy_layout,
+            nearest_layout,
+            nearest,
             copy,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("se_render.liquid_sampler"),
@@ -669,10 +719,10 @@ impl LiquidRenderer {
             self.items.push((buffer, group));
         }
         for (i, w) in water.iter().enumerate() {
-            if let (Some(Shape::Sea(rank)), Some(sea), Some((liquid, _))) =
-                (self.waters.get(i), w.living_sea(), self.items.get(i))
+            if let (Some(Shape::Sea(rank)), Some((liquid, _))) =
+                (self.waters.get(i), self.items.get(i))
             {
-                (self.sea).prepare(gpu, *rank, (sea, w.center, w.size), eye, liquid);
+                self.sea.prepare(gpu, *rank, w, eye, liquid);
             }
         }
         self.sea.items.truncate(seas);
@@ -680,7 +730,7 @@ impl LiquidRenderer {
 
     /// Calcule les vagues des mers de l'image ; `wait` : quitte à attendre leur pipeline.
     pub(crate) fn draw_seas(&self, encoder: &mut wgpu::CommandEncoder, wait: bool) {
-        if !self.sea.items.is_empty() && (wait || self.sea.sheets.ready()) {
+        if !self.sea.items.is_empty() && (wait || self.sea.ready()) {
             self.sea.draw_sheets(encoder);
         }
     }
@@ -778,32 +828,61 @@ impl LiquidRenderer {
         if self.background.as_ref().is_some_and(ready) {
             return;
         }
-        let make = |label, format| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: size.0.max(1),
-                        height: size.1.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-                .create_view(&wgpu::TextureViewDescriptor::default())
+        let texture = |label, format, levels| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: size.0.max(1),
+                    height: size.1.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
         };
+        let make = |label, format| {
+            texture(label, format, 1).create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let steps = size.0.max(size.1).max(1).ilog2() + 1;
+        let depth = texture(
+            "se_render.liquid_background_depth",
+            wgpu::TextureFormat::R32Float,
+            steps,
+        );
+        let levels: Vec<_> = (0..steps)
+            .step_by(2)
+            .map(|level| {
+                depth.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let finer = levels
+            .iter()
+            .map(|view| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("se_render.liquid_nearest_group"),
+                    layout: &self.nearest_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    }],
+                })
+            })
+            .collect();
         self.background = Some(Background {
             size,
             color: make("se_render.liquid_background", HDR_FORMAT),
-            depth: make(
-                "se_render.liquid_background_depth",
-                wgpu::TextureFormat::R32Float,
-            ),
+            depth: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            levels,
+            finer,
             glass: glass.then(|| {
                 [
                     make("se_render.liquid_glass_normal", NORMAL_FORMAT),
@@ -885,22 +964,41 @@ impl LiquidRenderer {
                 })
             };
         let less = (true, wgpu::CompareFunction::Less);
-        let sea = {
-            let (device, layout) = (device.clone(), self.sea_layout.clone());
+        let sea = |label: &'static str,
+                   layout: usize,
+                   (vs, fs): (&'static str, &'static str),
+                   (write, compare): (bool, wgpu::CompareFunction)| {
+            let (device, layout) = (device.clone(), self.sea_layouts[layout].clone());
             Later::new(move || {
                 let more = [include_str!("sea_data.wgsl"), include_str!("sea.wgsl")];
                 let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("se_render.sea_shader"),
                     source: wgpu::ShaderSource::Wgsl(liquid_source(&more).into()),
                 });
+                let spots = [Some(SPOT_FORMAT.into())];
+                let scene = scene_targets(None, SceneWrite::Surface);
                 pipeline(
                     &device,
-                    ("se_render.liquid_sea", &layout, &[]),
-                    (&shader, "vs_sea", "fs_sea"),
-                    &scene_targets(None, SceneWrite::Surface),
-                    (Some(depth_state(less.0, less.1)), None, samples),
+                    (label, &layout, &[]),
+                    (&shader, vs, fs),
+                    if fs == "fs_spot" { &spots } else { &scene },
+                    (Some(depth_state(write, compare)), None, samples),
                 )
             })
+        };
+        let sea = if samples > 1 {
+            SeaPipelines::Direct(sea("se_render.liquid_sea", 0, ("vs_sea", "fs_sea"), less))
+        } else {
+            let any = (false, wgpu::CompareFunction::Always);
+            SeaPipelines::Split {
+                spots: sea("se_render.liquid_sea_spots", 1, ("vs_sea", "fs_spot"), less),
+                shown: sea(
+                    "se_render.liquid_sea_shown",
+                    2,
+                    ("vs_shown", "fs_shown"),
+                    any,
+                ),
+            }
         };
         let pipelines = Pipelines {
             sea,
@@ -955,8 +1053,8 @@ impl LiquidRenderer {
             p.flow.plan(jobs);
             p.tank.plan(jobs);
             p.inside.plan(jobs);
-            p.sea.plan(jobs);
-            self.sea.sheets.plan(jobs);
+            p.sea.slots().iter().for_each(|slot| slot.plan(jobs));
+            self.sea.slots().iter().for_each(|slot| slot.plan(jobs));
         }
     }
 
@@ -967,12 +1065,14 @@ impl LiquidRenderer {
                 (kinds.tanks, &p.tank),
                 (kinds.still, &p.water),
                 (kinds.flowing, &p.flow),
-                (kinds.seas, &p.sea),
-                (kinds.seas, &self.sea.sheets),
             ] {
                 if wanted {
                     slot.plan(jobs);
                 }
+            }
+            if kinds.seas {
+                p.sea.slots().iter().for_each(|slot| slot.plan(jobs));
+                self.sea.slots().iter().for_each(|slot| slot.plan(jobs));
             }
         }
     }
@@ -992,7 +1092,11 @@ impl LiquidRenderer {
         };
         let mut slots = match water.get(i) {
             Some(w) if w.flowing.is_some() => vec![&p.flow],
-            Some(w) if w.living_sea().is_some() => vec![&p.sea, &self.sea.sheets],
+            Some(w) if w.living_sea().is_some() => {
+                let mut slots = p.sea.slots();
+                slots.extend(self.sea.slots());
+                slots
+            }
             _ => vec![&p.water],
         };
         if inside {
@@ -1040,17 +1144,29 @@ impl LiquidRenderer {
         order
     }
 
-    /// Vrai si une étendue de `water` est à l'écran, vue du dessus : elle reflète le ciel.
-    pub(crate) fn mirrors_sky(view_proj: Mat4, eye: Vec3, water: &[WaterSurface]) -> bool {
+    /// Ciel que reflètent les étendues de `water` à l'écran, vues du dessus.
+    pub(crate) fn mirrors_sky(view_proj: Mat4, eye: Vec3, water: &[WaterSurface]) -> Mirror {
         let frustum = Frustum::from_view_proj(view_proj);
-        water.iter().any(|w| {
+        let shown = |w: &&WaterSurface| {
             // Un liquide qui coule n'a pas de niveau : ses maillages sont déjà triés.
             if let Some(flow) = &w.flowing {
                 return !flow.drops && !flow.meshes.is_empty();
             }
             let half = Vec3::new(w.size.x / 2.0, w.crest(), w.size.y / 2.0);
             eye.y > w.center.y - half.y && frustum.aabb(w.center, half) != Side::Outside
-        })
+        };
+        // Dès 3 m/s, les rides couchent les reflets de plus de cinq degrés.
+        let rough = |w: &WaterSurface| w.living_sea().is_some_and(|s| s.now.wind.length() > 3.0);
+        let (mut any, mut all_rough) = (false, true);
+        for w in water.iter().filter(shown) {
+            any = true;
+            all_rough &= rough(w);
+        }
+        match (any, all_rough) {
+            (false, _) => Mirror::None,
+            (true, false) => Mirror::Still,
+            (true, true) => Mirror::Rough,
+        }
     }
 
     /// Copie l'image et sa profondeur, que les liquides relisent. `specular` : couleur du
@@ -1067,6 +1183,9 @@ impl LiquidRenderer {
         ),
     ) {
         let Some(background) = &self.background else {
+            return;
+        };
+        let Some(first) = background.levels.first() else {
             return;
         };
         let texture = |binding, view| wgpu::BindGroupEntry {
@@ -1097,7 +1216,7 @@ impl LiquidRenderer {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("se_render.liquid_copy_pass"),
-                color_attachments: &[attach(&background.color), attach(&background.depth)],
+                color_attachments: &[attach(&background.color), attach(first)],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -1105,6 +1224,19 @@ impl LiquidRenderer {
             });
             pass.set_pipeline(&self.copy);
             pass.set_bind_group(0, &copy_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        for (finer, level) in background.finer.iter().zip(&background.levels[1..]) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.liquid_nearest_pass"),
+                color_attachments: &[attach(level)],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.nearest);
+            pass.set_bind_group(0, finer, &[]);
             pass.draw(0..3, 0..1);
         }
     }
@@ -1166,6 +1298,12 @@ impl LiquidRenderer {
                 texture(11, targets.before.unwrap_or(&self.nothing_before)),
             ],
         });
+        if let (Some(Shape::Sea(rank)), SeaPipelines::Split { spots, .. }, Item::Water(..)) =
+            (self.waters.get(index), &pipelines.sea, item)
+        {
+            let depth = targets.depth;
+            (self.sea).draw_spots(encoder, depth, spots.get(), shared, *rank);
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.liquid_pass"),
             color_attachments: targets.attachments,
@@ -1196,10 +1334,16 @@ impl LiquidRenderer {
                         pass.set_pipeline(pipelines.water.get());
                         pass.draw(0..*count, 0..1);
                     }
-                    Some(Shape::Sea(rank)) => {
-                        pass.set_pipeline(pipelines.sea.get());
-                        self.sea.draw(&mut pass, *rank);
-                    }
+                    Some(Shape::Sea(rank)) => match &pipelines.sea {
+                        SeaPipelines::Direct(sea) => {
+                            pass.set_pipeline(sea.get());
+                            self.sea.draw(&mut pass, *rank);
+                        }
+                        SeaPipelines::Split { shown, .. } => {
+                            pass.set_pipeline(shown.get());
+                            self.sea.draw_shown(&mut pass, *rank);
+                        }
+                    },
                     Some(Shape::Flow(keys)) => {
                         pass.set_pipeline(pipelines.flow.get());
                         for flow in keys.iter().filter_map(|k| self.flows.get(k)) {

@@ -8,7 +8,7 @@ use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
 use serde::Serialize;
 
 use crate::glb::{GlbMaterial, GlbPart, write_glb};
-use crate::mesh::{chunk_mesh_without, water_mesh};
+use crate::mesh::{chunk_mesh_without, river_mesh, water_mesh};
 use crate::noise::Fbm;
 use crate::rock::{blocks, columns, skin};
 use crate::terrain::ChunkCoord;
@@ -23,6 +23,8 @@ pub struct BakeOptions {
     pub texture_size: u32,
     /// Nombre de niveaux de détail (1 à 4).
     pub lods: u32,
+    /// Une vraie mer recouvre le terrain : seules ses rivières sont dessinées.
+    pub sea: bool,
 }
 
 impl Default for BakeOptions {
@@ -31,6 +33,7 @@ impl Default for BakeOptions {
             chunk_size: 256.0,
             texture_size: 256,
             lods: 3,
+            sea: false,
         }
     }
 }
@@ -232,7 +235,11 @@ pub fn bake(
             out.files.extend(files);
         }
     }
-    let water = water_mesh(terrain);
+    let water = if options.sea {
+        river_mesh(terrain)
+    } else {
+        water_mesh(terrain)
+    };
     if !water.indices.is_empty() {
         let mat = GlbMaterial {
             name: "eau".into(),
@@ -429,6 +436,7 @@ mod tests {
                 chunk_size: 256.0,
                 texture_size: 64,
                 lods: 2,
+                sea: false,
             },
         )
         .unwrap();

@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, confirmed, json_text};
 use crate::terrain::{
-    TerrainCache, bake_commands, baked_entities, preview_png, river_commands, terrain_files,
+    TerrainCache, bake_commands, baked_entities, preview_png, river_commands, sea_at, terrain_files,
 };
 use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContent, ToolContext, ToolHints};
@@ -274,7 +274,10 @@ impl ToolContext<'_> {
             .map(|p| p.to_string_lossy().replace('\\', "/"))
             .filter(|p| !p.is_empty())
             .map_or(String::new(), |p| format!("{p}/"));
-        let options = BakeOptions::default();
+        let options = BakeOptions {
+            sea: sea_at(&mut self.engine.world, terrain.water_level),
+            ..BakeOptions::default()
+        };
         let baked =
             bake(terrain, &format!("{folder}{stem}_baked"), &options).map_err(|e| e.to_string())?;
         let prefix = format!("terrain {stem}");

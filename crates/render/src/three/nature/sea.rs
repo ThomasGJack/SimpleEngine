@@ -8,8 +8,10 @@ use glam::{DVec2, DVec3, Mat4, Vec2, Vec3, Vec3Swizzles as _};
 use se_sea::coast::Slot;
 use se_sea::{ACTIVE, Coast, SeaNow, whitecaps};
 
+use super::WaterSurface;
 use super::liquid::{pipeline, to_half};
 use crate::GpuContext;
+use crate::three::cull::{Frustum, Side};
 use crate::three::pipelines::{Later, RenderPipeline};
 
 /// Nappes emboîtées.
@@ -20,13 +22,23 @@ const FINEST: f32 = 0.125;
 const TILES: [f32; 4] = [97.0, 23.0, 6.1, 1.9];
 /// Longueurs (m) que porte chaque motif.
 const BANDS: [(f32, f32); 4] = [(5.0, 24.0), (1.3, 6.0), (0.3, 1.6), (0.06, 0.36)];
+/// Points par côté d'un motif : dix au moins par ride.
+const RIPPLE_SIDE: u32 = 256;
+/// Points par côté d'un carreau de nappe : seuls ceux que l'image lit sont calculés.
+const TILE: u32 = 32;
+/// Rangées de carreaux de la plus grande nappe.
+const ROWS: usize = 512 / TILE as usize;
 /// Rides par motif.
 const RIPPLES: usize = 32;
 /// Pas (m) d'une nappe qui sait encore porter les plus longues rides.
 const CHOP_CELL: f32 = 1.2;
+/// Pas (m) qui suffit au contour d'une tache d'écume, avant sa dentelle.
+const FOAM_CELL: f32 = 0.5;
 /// Plus courte ride encore portée par la pesanteur (m).
 const SHORTEST: f32 = 0.004;
 const SHEET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const RIPPLE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+pub(crate) const SPOT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
 /// Instants passés (s) où l'écume d'une crête se retrouve, comme dans `sea_sheets.wgsl`.
 const PAST: [f32; 3] = [1.2, 2.8, 5.0];
 /// Rayon de la Terre (m) : l'horizon est là où elle se courbe.
@@ -59,6 +71,12 @@ pub(crate) struct SeaEye {
     pub time: f32,
     /// Points par côté des nappes.
     pub side: u32,
+    /// Taille d'un pixel à un mètre (m).
+    pub pixel: f32,
+    /// Image dans la suite que l'anticrénelage temporel réunit ; 0 sans lui.
+    pub turn: f32,
+    /// Pixels de l'image.
+    pub size: (u32, u32),
 }
 
 #[repr(C)]
@@ -72,9 +90,10 @@ struct SeaUniform {
     grids: [f32; 4],
     fan: [f32; 4],
     mesh: [f32; 4],
+    look: [f32; 4],
     tiles: [[f32; 4]; 2],
     fine: [f32; 4],
-    sheets: [[[f32; 4]; 2]; LEVELS],
+    sheets: [[[f32; 4]; 3]; LEVELS],
     waves: [[[f32; 4]; 3]; ACTIVE],
     ripples: [[f32; 4]; TILES.len() * RIPPLES],
 }
@@ -89,25 +108,56 @@ struct CoastMaps {
     layers: Vec<Option<u16>>,
 }
 
+/// Nappe déjà calculée, que l'image suivante peut reprendre.
+#[derive(Debug, Clone, Copy)]
+struct KeptSheet {
+    /// Coin, dans le monde.
+    corner: DVec2,
+    /// Instant de ses vagues (s).
+    time: f32,
+    /// Hauteur significative de la mer à cet instant (m).
+    height: f32,
+    /// `place` et `lost` de la nappe dans l'uniforme.
+    rows: [[f32; 4]; 2],
+    /// Carreaux déjà calculés : un bit par colonne, rangée par rangée.
+    made: [u32; ROWS],
+}
+
 /// Ce qu'une mer garde d'une image à l'autre.
 pub(crate) struct SeaItem {
     uniform: wgpu::Buffer,
     side: u32,
     surfaces: Vec<wgpu::TextureView>,
     lips: Vec<wgpu::TextureView>,
+    ripples: Vec<wgpu::TextureView>,
     sheets_all: wgpu::TextureView,
     lips_all: wgpu::TextureView,
+    ripples_all: wgpu::TextureView,
     maps: Option<CoastMaps>,
-    draw_group: wgpu::BindGroup,
+    /// Pour l'éventail éclairé d'un coup, puis pour l'éventail seul.
+    draw_group: [wgpu::BindGroup; 2],
+    shown_group: Option<wgpu::BindGroup>,
     sheet_group: wgpu::BindGroup,
+    /// Carreaux à calculer, nappe après nappe, et combien dans chacune.
+    tiles: wgpu::Buffer,
+    counts: [u32; LEVELS],
+    /// Nappes à reprendre, et celles que cette image complète sans les effacer.
+    kept: [Option<KeptSheet>; LEVELS],
+    more: [bool; LEVELS],
     /// Triangles de l'éventail.
     indices: u32,
 }
 
 pub(crate) struct SeaRenderer {
+    /// Éventail éclairé d'un coup (MSAA), éventail seul, éclairage seul.
     pub draw_layout: wgpu::BindGroupLayout,
+    pub spot_layout: wgpu::BindGroupLayout,
+    pub shown_layout: wgpu::BindGroupLayout,
     sheet_layout: wgpu::BindGroupLayout,
-    pub sheets: Later<RenderPipeline>,
+    sheets: Later<RenderPipeline>,
+    tiles: Later<RenderPipeline>,
+    /// Point de l'eau que montre chaque pixel, et sa taille.
+    spots: Option<((u32, u32), wgpu::TextureView)>,
     edge: wgpu::Sampler,
     wrap: wgpu::Sampler,
     no_bed: wgpu::TextureView,
@@ -171,6 +221,13 @@ fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         count: None,
     }
 }
+
+/// Un carreau par instance.
+const TILE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 4,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &wgpu::vertex_attr_array![0 => Uint32],
+};
 
 /// Shader des nappes.
 pub(crate) fn sheets_source() -> String {
@@ -313,18 +370,32 @@ impl SeaRenderer {
                 entries,
             })
         };
-        let draw_layout = layout(
-            "se_render.sea_layout",
-            &[
-                uniform_entry(0),
-                uniform_entry(1),
-                texture_entry(2, both, array),
-                texture_entry(3, both, flat),
-                sampler_entry(4),
-                sampler_entry(5),
-                texture_entry(6, wgpu::ShaderStages::VERTEX, array),
-            ],
-        );
+        // Un shader de fragments ne lit que seize images dans un navigateur : chaque passe ne
+        // demande que les siennes.
+        let common = [
+            uniform_entry(0),
+            uniform_entry(1),
+            texture_entry(2, both, array),
+            sampler_entry(4),
+            sampler_entry(5),
+        ];
+        let bed = texture_entry(3, both, flat);
+        let lips = texture_entry(6, wgpu::ShaderStages::VERTEX, array);
+        let ripple_tiles = texture_entry(7, fragment, array);
+        let spots = wgpu::BindGroupLayoutEntry {
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension: flat,
+                multisampled: false,
+            },
+            ..texture_entry(8, fragment, flat)
+        };
+        let with = |label, more: &[wgpu::BindGroupLayoutEntry]| {
+            layout(label, &[common.as_slice(), more].concat())
+        };
+        let draw_layout = with("se_render.sea_layout", &[bed, lips, ripple_tiles]);
+        let spot_layout = with("se_render.sea_spot_layout", &[bed, lips]);
+        let shown_layout = with("se_render.sea_shown_layout", &[ripple_tiles, spots]);
         let sheet_layout = layout(
             "se_render.sea_sheet_layout",
             &[
@@ -335,27 +406,45 @@ impl SeaRenderer {
                 sampler_entry(4),
             ],
         );
-        let sheets = {
-            let device = device.clone();
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let sheet_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.sea_sheets"),
                 bind_group_layouts: &[Some(&sheet_layout)],
                 immediate_size: 0,
             });
+        let make = |label: &'static str,
+                    (vs, fs): (&'static str, &'static str),
+                    buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
+                    formats: &'static [wgpu::TextureFormat]| {
+            let (device, layout) = (device.clone(), sheet_pipeline_layout.clone());
             Later::new(move || {
                 let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("se_render.sea_sheets_shader"),
                     source: wgpu::ShaderSource::Wgsl(sheets_source().into()),
                 });
+                let targets: Vec<_> = formats.iter().map(|f| Some((*f).into())).collect();
+                let parts = (&shader, vs, fs);
                 pipeline(
                     &device,
-                    ("se_render.sea_sheets", &layout, &[]),
-                    (&shader, "vs_sheet", "fs_sheet"),
-                    &[Some(SHEET_FORMAT.into()), Some(SHEET_FORMAT.into())],
+                    (label, &layout, buffers),
+                    parts,
+                    &targets,
                     (None, None, 1),
                 )
             })
         };
+        let sheets = make(
+            "se_render.sea_sheets",
+            ("vs_sheet", "fs_sheet"),
+            &[Some(TILE_LAYOUT)],
+            &[SHEET_FORMAT, SHEET_FORMAT],
+        );
+        let tiles = make(
+            "se_render.sea_ripples",
+            ("vs_ripples", "fs_ripples"),
+            &[],
+            &[RIPPLE_FORMAT; TILES.len()],
+        );
         let sampler = |label, mode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -372,8 +461,12 @@ impl SeaRenderer {
         };
         Self {
             draw_layout,
+            spot_layout,
+            shown_layout,
             sheet_layout,
             sheets,
+            tiles,
+            spots: None,
             edge: sampler("se_render.sea_edge", wgpu::AddressMode::ClampToEdge),
             wrap: sampler("se_render.sea_wrap", wgpu::AddressMode::Repeat),
             no_bed: none("se_render.sea_no_bed").create_view(&Default::default()),
@@ -384,15 +477,46 @@ impl SeaRenderer {
         }
     }
 
+    /// Pipelines des nappes et des rides.
+    pub(crate) fn slots(&self) -> [&Later<RenderPipeline>; 2] {
+        [&self.sheets, &self.tiles]
+    }
+
+    pub(crate) fn ready(&self) -> bool {
+        self.slots().iter().all(|slot| slot.ready())
+    }
+
     /// Prépare la mer de rang `index` ; `liquid` : uniforme de son étendue.
     pub(crate) fn prepare(
         &mut self,
         gpu: &GpuContext,
         index: usize,
-        (view, center, size): (&SeaView, Vec3, Vec2),
+        water: &WaterSurface,
         eye: &SeaEye,
         liquid: &wgpu::Buffer,
     ) {
+        let Some(view) = water.living_sea() else {
+            return;
+        };
+        if self
+            .spots
+            .as_ref()
+            .is_none_or(|(size, _)| *size != eye.size)
+        {
+            let target = wgpu::TextureUsages::RENDER_ATTACHMENT;
+            let (w, h) = eye.size;
+            let spots = array_texture(
+                &gpu.device,
+                "se_render.sea_spots",
+                (w, h, 1),
+                SPOT_FORMAT,
+                target,
+            );
+            self.spots = Some((eye.size, spots.create_view(&Default::default())));
+            for item in &mut self.items {
+                item.shown_group = None;
+            }
+        }
         let rays = (eye.side * 3 / 4).max(96);
         let rings = (eye.side * 5 / 8).max(96);
         if self
@@ -414,9 +538,29 @@ impl SeaRenderer {
         item.indices = rays * rings * 6;
         let rows = view.now.rows(DVec2::new(eye.origin.x, eye.origin.z));
         let layers = self.follow_coast(gpu, item, view, &rows, liquid);
-        let uniform = self.uniform(view, (center, size), eye, &rows, &layers, (rays, rings));
+        if !self.ready() {
+            // Rien n'a encore été dessiné.
+            item.kept = [None; LEVELS];
+        }
+        let mut uniform = self.uniform(
+            view,
+            (water.center, water.size),
+            eye,
+            &rows,
+            &layers,
+            (rays, rings),
+        );
+        item.more = keep_sheets(&mut item.kept, eye, &mut uniform);
         gpu.queue
             .write_buffer(&item.uniform, 0, bytemuck::bytes_of(&uniform));
+        let wanted = wanted_tiles(eye, &uniform, water.crest());
+        let (tiles, counts) = missing_tiles(&mut item.kept, wanted);
+        gpu.queue
+            .write_buffer(&item.tiles, 0, bytemuck::cast_slice(&tiles));
+        item.counts = counts;
+        if item.shown_group.is_none() {
+            item.shown_group = self.shown_group(gpu, item, liquid);
+        }
         self.items = items;
     }
 
@@ -427,19 +571,24 @@ impl SeaRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let layers = (LEVELS + TILES.len()) as u32;
-        let make = |label| {
+        let tiles = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.sea_tiles"),
+            size: u64::from((side / TILE).pow(2)) * LEVELS as u64 * 4,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let make = |label, side, layers: usize, format| {
             let target = wgpu::TextureUsages::RENDER_ATTACHMENT;
             array_texture(
                 &gpu.device,
                 label,
-                (side, side, layers),
-                SHEET_FORMAT,
+                (side, side, layers as u32),
+                format,
                 target,
             )
         };
         let single = |t: &wgpu::Texture| -> Vec<wgpu::TextureView> {
-            (0..layers)
+            (0..t.depth_or_array_layers())
                 .map(|l| {
                     t.create_view(&wgpu::TextureViewDescriptor {
                         dimension: Some(wgpu::TextureViewDimension::D2),
@@ -450,24 +599,34 @@ impl SeaRenderer {
                 })
                 .collect()
         };
-        let (surface, lip) = (make("se_render.sea_surface"), make("se_render.sea_lips"));
-        let (sheets_all, lips_all) = (whole(&surface), whole(&lip));
-        let draw_group = self.draw_group(
-            gpu,
-            (liquid, &uniform),
-            (&sheets_all, &lips_all),
-            &self.no_bed,
+        let surface = make("se_render.sea_surface", side, LEVELS, SHEET_FORMAT);
+        let lip = make("se_render.sea_lips", side, LEVELS, SHEET_FORMAT);
+        let ripples = make(
+            "se_render.sea_ripples",
+            RIPPLE_SIDE,
+            TILES.len(),
+            RIPPLE_FORMAT,
         );
+        let (sheets_all, lips_all, ripples_all) = (whole(&surface), whole(&lip), whole(&ripples));
+        let targets = (&sheets_all, &lips_all, &ripples_all);
+        let draw_group = self.draw_group(gpu, (liquid, &uniform), targets, &self.no_bed);
         let sheet_group = self.sheet_group(gpu, &uniform, None);
         SeaItem {
             draw_group,
+            shown_group: None,
             sheet_group,
             uniform,
             side,
             surfaces: single(&surface),
             lips: single(&lip),
+            ripples: single(&ripples),
             sheets_all,
             lips_all,
+            ripples_all,
+            tiles,
+            counts: [0; LEVELS],
+            kept: [None; LEVELS],
+            more: [false; LEVELS],
             maps: None,
             indices: 0,
         }
@@ -477,19 +636,43 @@ impl SeaRenderer {
         &self,
         gpu: &GpuContext,
         (liquid, sea): (&wgpu::Buffer, &wgpu::Buffer),
-        (sheets, lips): (&wgpu::TextureView, &wgpu::TextureView),
+        (sheets, lips, ripples): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
         bed: &wgpu::TextureView,
-    ) -> wgpu::BindGroup {
+    ) -> [wgpu::BindGroup; 2] {
         let resources = [
-            liquid.as_entire_binding(),
-            sea.as_entire_binding(),
-            wgpu::BindingResource::TextureView(sheets),
-            wgpu::BindingResource::TextureView(bed),
-            wgpu::BindingResource::Sampler(&self.edge),
-            wgpu::BindingResource::Sampler(&self.wrap),
-            wgpu::BindingResource::TextureView(lips),
+            (0, liquid.as_entire_binding()),
+            (1, sea.as_entire_binding()),
+            (2, wgpu::BindingResource::TextureView(sheets)),
+            (3, wgpu::BindingResource::TextureView(bed)),
+            (4, wgpu::BindingResource::Sampler(&self.edge)),
+            (5, wgpu::BindingResource::Sampler(&self.wrap)),
+            (6, wgpu::BindingResource::TextureView(lips)),
+            (7, wgpu::BindingResource::TextureView(ripples)),
         ];
-        group(&gpu.device, &self.draw_layout, resources)
+        let spot = &resources[..resources.len() - 1];
+        [
+            group(&gpu.device, &self.draw_layout, &resources),
+            group(&gpu.device, &self.spot_layout, spot),
+        ]
+    }
+
+    fn shown_group(
+        &self,
+        gpu: &GpuContext,
+        item: &SeaItem,
+        liquid: &wgpu::Buffer,
+    ) -> Option<wgpu::BindGroup> {
+        let (_, spots) = self.spots.as_ref()?;
+        let resources = [
+            (0, liquid.as_entire_binding()),
+            (1, item.uniform.as_entire_binding()),
+            (2, wgpu::BindingResource::TextureView(&item.sheets_all)),
+            (4, wgpu::BindingResource::Sampler(&self.edge)),
+            (5, wgpu::BindingResource::Sampler(&self.wrap)),
+            (7, wgpu::BindingResource::TextureView(&item.ripples_all)),
+            (8, wgpu::BindingResource::TextureView(spots)),
+        ];
+        Some(group(&gpu.device, &self.shown_layout, &resources))
     }
 
     fn sheet_group(
@@ -504,13 +687,13 @@ impl SeaRenderer {
             None => (&self.no_paths, &self.no_paths, &self.no_bed),
         };
         let resources = [
-            sea.as_entire_binding(),
-            wgpu::BindingResource::TextureView(bends),
-            wgpu::BindingResource::TextureView(turns),
-            wgpu::BindingResource::TextureView(bed),
-            wgpu::BindingResource::Sampler(&self.edge),
+            (0, sea.as_entire_binding()),
+            (1, wgpu::BindingResource::TextureView(bends)),
+            (2, wgpu::BindingResource::TextureView(turns)),
+            (3, wgpu::BindingResource::TextureView(bed)),
+            (4, wgpu::BindingResource::Sampler(&self.edge)),
         ];
-        group(&gpu.device, &self.sheet_layout, resources)
+        group(&gpu.device, &self.sheet_layout, &resources)
     }
 
     /// Envoie la carte de la côte, puis l'effet du fond sur les vagues nouvelles. Renvoie la
@@ -525,7 +708,8 @@ impl SeaRenderer {
     ) -> Vec<usize> {
         let Some(coast) = &view.now.coast else {
             if item.maps.take().is_some() {
-                let targets = (&item.sheets_all, &item.lips_all);
+                item.kept = [None; LEVELS];
+                let targets = (&item.sheets_all, &item.lips_all, &item.ripples_all);
                 item.draw_group =
                     self.draw_group(gpu, (liquid, &item.uniform), targets, &self.no_bed);
                 item.sheet_group = self.sheet_group(gpu, &item.uniform, None);
@@ -534,10 +718,11 @@ impl SeaRenderer {
         };
         if !(item.maps.as_ref()).is_some_and(|m| Arc::ptr_eq(&m.coast, coast)) {
             let maps = coast_maps(gpu, coast);
-            let targets = (&item.sheets_all, &item.lips_all);
+            let targets = (&item.sheets_all, &item.lips_all, &item.ripples_all);
             item.draw_group = self.draw_group(gpu, (liquid, &item.uniform), targets, &maps.bed);
             item.sheet_group = self.sheet_group(gpu, &item.uniform, Some(&maps));
             item.maps = Some(maps);
+            item.kept = [None; LEVELS];
         }
         let Some(maps) = item.maps.as_mut() else {
             return vec![0; rows.len()];
@@ -594,7 +779,7 @@ impl SeaRenderer {
             let [a, b, c] = PAST.map(|t| Vec2::from_angle(row.omega * t));
             *slot = [
                 [row.number.x, row.number.y, row.amplitude, phase],
-                [*layer as f32, c.x, c.y, 0.0],
+                [*layer as f32, c.x, c.y, row.number.length().max(1e-5)],
                 [a.x, a.y, b.x, b.y],
             ];
         }
@@ -637,11 +822,11 @@ impl SeaRenderer {
                     curled.sqrt(),
                     (curled / (carried + fine[0]).max(1e-12)).sqrt(),
                 ],
+                [0.0; 4],
             ]
         });
         let ripples = self.ripple_rows(sea.wind, fine, shortest, eye.time);
         let cover = whitecaps(wind);
-        let deviation = energy.sqrt();
         // Quatre instants marquent la mer de leur écume, dont les traces se recouvrent en partie :
         // chacun en couvre donc moins de la moitié.
         let tall = rare(0.45 * cover);
@@ -662,7 +847,7 @@ impl SeaRenderer {
             extent: [center.x, center.z, size.x / 2.0, size.y / 2.0],
             state: [center.y, sea.height, sea.length(), sea.middle],
             wind: [sea.wind.x, sea.wind.y, sea.toward.x, sea.toward.y],
-            white: [tall, cover, eye.side as f32, deviation],
+            white: [tall, cover, eye.side as f32, eye.pixel],
             coast,
             grids,
             mesh: [
@@ -672,6 +857,12 @@ impl SeaRenderer {
                 finest,
             ],
             fan,
+            look: [
+                eye.turn,
+                finest_level(shortest, first, sea.coast.is_some()),
+                0.0,
+                0.0,
+            ],
             tiles: [[a.x, a.y, b.x, b.y], [c.x, c.y, d.x, d.y]],
             fine,
             sheets,
@@ -712,60 +903,283 @@ impl SeaRenderer {
         rows
     }
 
-    /// Calcule les nappes de toutes les mers.
+    /// Calcule les nappes de toutes les mers, là où l'image les lira.
     pub(crate) fn draw_sheets(&self, encoder: &mut wgpu::CommandEncoder) {
         for item in &self.items {
-            for (level, (surface, lip)) in item.surfaces.iter().zip(&item.lips).enumerate() {
-                let attach = |view| {
-                    Some(wgpu::RenderPassColorAttachment {
-                        view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })
-                };
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("se_render.sea_sheet_pass"),
-                    color_attachments: &[attach(surface), attach(lip)],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
+            let mut first = 0;
+            let targets = item.surfaces.iter().zip(&item.lips);
+            for (((surface, lip), count), more) in targets.zip(item.counts).zip(item.more) {
+                let tiles = first..first + count;
+                first += count;
+                if tiles.is_empty() {
+                    continue;
+                }
+                let mut pass = sheet_pass(encoder, &[surface, lip], more);
                 pass.set_pipeline(self.sheets.get());
                 pass.set_bind_group(0, &item.sheet_group, &[]);
-                let level = level as u32;
-                pass.draw(0..3, level..level + 1);
+                pass.set_vertex_buffer(0, item.tiles.slice(..));
+                pass.draw(0..6, tiles);
             }
+            // Les quatre motifs d'un coup : la carte graphique attend la fin de chaque passe.
+            let motifs: Vec<_> = item.ripples.iter().collect();
+            let mut pass = sheet_pass(encoder, &motifs, false);
+            pass.set_pipeline(self.tiles.get());
+            pass.set_bind_group(0, &item.sheet_group, &[]);
+            pass.draw(0..3, 0..1);
         }
     }
 
-    /// Dessine la mer de rang `index` ; le reste des groupes est déjà en place.
+    /// Dessine et éclaire d'un coup la mer de rang `index` ; le reste des groupes est déjà en
+    /// place.
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, index: usize) {
-        if let (Some(item), Some((_, fan))) = (self.items.get(index), &self.fan) {
-            pass.set_bind_group(1, &item.draw_group, &[]);
+        if let Some(item) = self.items.get(index) {
+            pass.set_bind_group(1, &item.draw_group[0], &[]);
+            self.draw_fan(pass, item);
+        }
+    }
+
+    fn draw_fan(&self, pass: &mut wgpu::RenderPass<'_>, item: &SeaItem) {
+        if let Some((_, fan)) = &self.fan {
             pass.set_index_buffer(fan.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..item.indices, 0, 0..1);
         }
     }
+
+    /// Note quel point de la mer de rang `index` chaque pixel montre, et sa profondeur.
+    pub(crate) fn draw_spots(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        pipeline: &RenderPipeline,
+        shared: &wgpu::BindGroup,
+        index: usize,
+    ) {
+        let (Some(item), Some((_, spots))) = (self.items.get(index), &self.spots) else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.sea_spot_pass"),
+            color_attachments: &[Some(cleared(spots))],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, shared, &[]);
+        pass.set_bind_group(1, &item.draw_group[1], &[]);
+        self.draw_fan(&mut pass, item);
+    }
+
+    /// Éclaire ce que [`Self::draw_spots`] vient de noter ; le reste des groupes est déjà en place.
+    pub(crate) fn draw_shown(&self, pass: &mut wgpu::RenderPass<'_>, index: usize) {
+        if let Some(group) = self.items.get(index).and_then(|i| i.shown_group.as_ref()) {
+            pass.set_bind_group(1, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
 }
 
-fn group<const N: usize>(
+fn cleared(view: &wgpu::TextureView) -> wgpu::RenderPassColorAttachment<'_> {
+    wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations {
+            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            store: wgpu::StoreOp::Store,
+        },
+    }
+}
+
+/// Rang de la nappe la plus fine à calculer quand rien n'est plus court que `shortest` (m) : seize
+/// points par vague, sans dépasser la taille d'une tache d'écume. Près d'une côte, les vagues se
+/// serrent et les rouleaux ont besoin de toutes les nappes.
+fn finest_level(shortest: f32, first: f32, coast: bool) -> f32 {
+    if coast {
+        return 0.0;
+    }
+    ((shortest / 16.0).min(FOAM_CELL) / first)
+        .log2()
+        .floor()
+        .clamp(0.0, LEVELS as f32 - 2.0)
+}
+
+/// Temps (s) pendant lequel une nappe lue à `far` mètres au moins montre encore la même mer : ses
+/// vagues montent de moins d'un demi-pixel et avancent de moins de quatre. Jamais plus d'un quart
+/// de seconde : leur lumière change aussi.
+fn sheet_life(far: f32, pixel: f32, [_, height, length, middle]: [f32; 4]) -> f32 {
+    let seen = far * pixel;
+    let rising = 0.375 * height * middle;
+    let marching = length * middle / TAU;
+    (0.5 * seen / rising.max(1e-3))
+        .min(4.0 * seen / marching.max(1e-3))
+        .min(0.25)
+}
+
+/// Reprend les nappes de l'image précédente qui valent encore pour celle-ci, à leur place et à leur
+/// instant ; les autres sont à refaire. Renvoie celles qui sont reprises.
+fn keep_sheets(
+    kept: &mut [Option<KeptSheet>; LEVELS],
+    eye: &SeaEye,
+    sea: &mut SeaUniform,
+) -> [bool; LEVELS] {
+    let origin = DVec2::new(eye.origin.x, eye.origin.z);
+    let camera = origin + eye.at.xz().as_dvec2();
+    let above = (eye.at.y - sea.state[0]).abs();
+    let (state, finest) = (sea.state, sea.look[1]);
+    std::array::from_fn(|l| {
+        let sheet = &mut sea.sheets[l];
+        let cell = sheet[0][2];
+        let half = 0.5 * eye.side as f32 * cell;
+        // Aucun point plus proche ne lit cette nappe : `sheet_level` prend la plus fine d'abord.
+        let nearest = if l as f32 <= finest { 0.0 } else { 0.42 * half };
+        let life = sheet_life(nearest.hypot(above), eye.pixel, state);
+        if let Some(old) = &kept[l] {
+            let age = eye.time - old.time;
+            let moved = (old.corner + f64::from(half) - camera).abs().max_element();
+            let same = old.rows[0][2] == cell && (old.height - state[1]).abs() < 0.01 * state[1];
+            // Une nappe est lue jusqu'à 84 % de sa demi-largeur : la caméra peut s'écarter un peu.
+            if same && age >= 0.0 && age <= life && moved < 0.08 * f64::from(half) {
+                *sheet = [old.rows[0], old.rows[1], [age, 0.0, 0.0, 0.0]];
+                let corner = (old.corner - origin).as_vec2();
+                sheet[0][0] = corner.x;
+                sheet[0][1] = corner.y;
+                return true;
+            }
+        }
+        kept[l] = Some(KeptSheet {
+            corner: origin + DVec2::new(f64::from(sheet[0][0]), f64::from(sheet[0][1])),
+            time: eye.time,
+            height: state[1],
+            rows: [sheet[0], sheet[1]],
+            made: [0; ROWS],
+        });
+        false
+    })
+}
+
+/// Parmi les carreaux que l'image lira, ceux qui ne sont pas encore calculés ; ils le sont ensuite.
+fn missing_tiles(
+    kept: &mut [Option<KeptSheet>; LEVELS],
+    (mut tiles, _): (Vec<u32>, [u32; LEVELS]),
+) -> (Vec<u32>, [u32; LEVELS]) {
+    let mut counts = [0; LEVELS];
+    tiles.retain(|tile| {
+        let level = (tile >> 16) as usize;
+        let row = kept
+            .get_mut(level)
+            .and_then(Option::as_mut)
+            .and_then(|sheet| sheet.made.get_mut((tile >> 8 & 255) as usize));
+        let bit = 1 << (tile & 31);
+        let new = row.is_none_or(|row| {
+            let new = *row & bit == 0;
+            *row |= bit;
+            new
+        });
+        counts[level] += u32::from(new);
+        new
+    });
+    (tiles, counts)
+}
+
+fn sheet_pass<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    views: &[&wgpu::TextureView],
+    more: bool,
+) -> wgpu::RenderPass<'e> {
+    let target = |view| {
+        let mut target = cleared(view);
+        if more {
+            target.ops.load = wgpu::LoadOp::Load;
+        }
+        Some(target)
+    };
+    let targets: Vec<_> = views.iter().map(|v| target(v)).collect();
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("se_render.sea_sheet_pass"),
+        color_attachments: &targets,
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
+/// Carreaux que l'image lira, nappe après nappe, et combien dans chacune : ceux dont l'eau peut
+/// être à l'écran et que `sheet_level` (`sea.wgsl`) choisira. `crest` : hauteur qu'aucune vague ne
+/// dépasse (m).
+fn wanted_tiles(eye: &SeaEye, sea: &SeaUniform, crest: f32) -> (Vec<u32>, [u32; LEVELS]) {
+    let frustum = Frustum::from_view_proj(eye.view_proj);
+    let camera = eye.at.xz();
+    let level_y = sea.state[0];
+    let first = sea.sheets[0][0][2];
+    let high = (eye.at.y - level_y).abs().max(0.3);
+    let rank = |step: f32| (step.max(1e-4) / first).log2();
+    let by_place = |away: f32| (away.max(1e-3) / (0.42 * eye.side as f32 * first)).log2();
+    let (finest, last) = (sea.look[1], LEVELS as f32 - 1.001);
+    let mut tiles = Vec::new();
+    let counts = std::array::from_fn(|l| {
+        let [x, y, cell, _] = sea.sheets[l][0];
+        let half = 0.5 * TILE as f32 * cell;
+        let before = tiles.len();
+        for row in 0..eye.side / TILE {
+            for column in 0..eye.side / TILE {
+                let at = Vec2::new(column as f32, row as f32) * 2.0 + 1.0;
+                let middle = Vec2::new(x, y) + at * half;
+                // Une lecture entre deux carreaux prend aux deux.
+                let reach = half + cell;
+                let away = (middle - camera).abs();
+                let nearest = (away - reach).max(Vec2::ZERO);
+                let farthest = away + reach;
+                let far = farthest.length();
+                // Le pas de l'éventail, puis la taille d'un pixel sur l'eau, au plus.
+                let mesh = |d: f32| sea.mesh[2] * d.max(sea.fan[2]);
+                let slant = far.hypot(eye.at.y - level_y) + crest;
+                let pixel = 0.6 * 3.0 * slant * (slant / high).max(1.0) * eye.pixel;
+                let low = by_place(nearest.max_element()).clamp(finest, last).floor();
+                let top = by_place(farthest.max_element())
+                    .max(rank(mesh(far)))
+                    .max(rank(pixel))
+                    .clamp(finest, last)
+                    .ceil();
+                if (l as f32) < low || l as f32 > top {
+                    continue;
+                }
+                // Un sommet juste hors du cadre porte encore un triangle qui y entre, et une
+                // lèvre avance plus loin que sa place.
+                let wide = reach + 2.0 * mesh(far) + crest;
+                let center = Vec3::new(middle.x, level_y, middle.y);
+                let half = Vec3::new(wide, crest + 0.02 * far, wide);
+                if frustum.aabb(center, half) != Side::Outside {
+                    tiles.push(column | (row << 8) | ((l as u32) << 16));
+                }
+            }
+        }
+        (tiles.len() - before) as u32
+    });
+    (tiles, counts)
+}
+
+fn group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    resources: [wgpu::BindingResource<'_>; N],
+    resources: &[(u32, wgpu::BindingResource<'_>)],
 ) -> wgpu::BindGroup {
-    let mut binding = 0;
-    let entries = resources.map(|resource| {
-        binding += 1;
-        wgpu::BindGroupEntry {
-            binding: binding - 1,
-            resource,
-        }
-    });
+    let entries: Vec<_> = resources
+        .iter()
+        .map(|(binding, resource)| wgpu::BindGroupEntry {
+            binding: *binding,
+            resource: resource.clone(),
+        })
+        .collect();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("se_render.sea_group"),
         layout,
@@ -911,9 +1325,147 @@ mod tests {
 
     #[test]
     fn uniform_matches_the_shader() {
-        let size = 11 * 16 + LEVELS * 32 + ACTIVE * 48 + TILES.len() * RIPPLES * 16;
+        let size = 12 * 16 + LEVELS * 48 + ACTIVE * 48 + TILES.len() * RIPPLES * 16;
         assert_eq!(std::mem::size_of::<SeaUniform>(), size);
         assert!(size <= 16 * 1024, "limite des navigateurs");
+    }
+
+    /// Refait le choix de nappe de `sea.wgsl` en des milliers de points de l'écran : chacun doit
+    /// tomber dans un carreau calculé, et la plupart des carreaux sont laissés de côté.
+    #[test]
+    fn every_tile_the_picture_reads_is_made() {
+        for (height, down) in [(1.7, 0.0), (9.0, -0.1), (60.0, -0.5), (400.0, -1.2)] {
+            let camera = crate::Camera3d {
+                position: Vec3::new(12.0, height, -7.0),
+                target: Vec3::new(12.6, height + down, -6.2),
+                far: 60_000.0,
+                ..Default::default()
+            };
+            let size = (1920, 1080);
+            let eye = SeaEye {
+                at: camera.position,
+                view_proj: camera.view_projection(16.0 / 9.0),
+                origin: DVec3::ZERO,
+                time: 0.0,
+                side: 512,
+                pixel: 2.0 * (0.5 * camera.fov_y).tan() / size.1 as f32,
+                turn: 0.0,
+                size,
+            };
+            let mut sea: SeaUniform = bytemuck::Zeroable::zeroed();
+            let (fan, step) = fan(&eye, height, 320);
+            sea.fan = fan;
+            sea.mesh[2] = step.max(fan[1] / 384.0);
+            for (l, sheet) in sea.sheets.iter_mut().enumerate() {
+                let cell = FINEST * (l as f32).exp2();
+                let corner = ((eye.at.xz() / cell).floor() - 256.0) * cell;
+                sheet[0] = [corner.x, corner.y, cell, 96.0];
+            }
+            let (tiles, counts) = wanted_tiles(&eye, &sea, 4.0);
+            let made: std::collections::HashSet<u32> = tiles.iter().copied().collect();
+            assert_eq!(counts.iter().sum::<u32>() as usize, tiles.len());
+            println!("{height} m : {} carreaux sur {}", tiles.len(), 256 * LEVELS);
+            assert!(tiles.len() < 256 * LEVELS / 2, "{height} m");
+            let inverse = eye.view_proj.inverse();
+            for i in 0..40_000u32 {
+                let ndc = Vec2::new(draw(2 * i), draw(2 * i + 1)) * 2.0 - 1.0;
+                let ray = inverse.project_point3(ndc.extend(0.5)) - eye.at;
+                let water = 3.0 * (draw(i) - 0.5);
+                let t = (water - eye.at.y) / ray.y;
+                if t.is_nan() || t <= 0.0 {
+                    continue;
+                }
+                let p = eye.at.xz() + ray.xz() * t;
+                let away = (p - eye.at.xz()).abs();
+                let flat = away.length();
+                let whole = (ray * t).length();
+                let most = 3.0 * whole * (whole / height).max(1.0) * eye.pixel;
+                // De la vague vue de face à la plus rasante, puis le sommet de l'éventail.
+                let steps = [whole * eye.pixel, most].map(|pixel| 0.6 * pixel);
+                for step in [steps[0], steps[1], sea.mesh[2] * flat.max(sea.fan[2])] {
+                    let place = away.max_element().max(1e-3) / (0.42 * 512.0 * FINEST);
+                    let level = place.max(step.max(1e-4) / FINEST).log2();
+                    let level = level.clamp(sea.look[1], LEVELS as f32 - 1.001);
+                    // Entre deux nappes, l'image lit les deux.
+                    for l in [level.floor() as usize, level.ceil() as usize] {
+                        let [x, y, cell, _] = sea.sheets[l][0];
+                        let texel = (p - Vec2::new(x, y)) / cell - 0.5;
+                        for near in [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE] {
+                            let at = (texel + near).floor();
+                            if at.min_element() < 0.0 || at.max_element() > 511.0 {
+                                continue;
+                            }
+                            let tile = (at / TILE as f32).as_uvec2();
+                            let key = tile.x | (tile.y << 8) | ((l as u32) << 16);
+                            assert!(made.contains(&key), "{height} m, {p}, nappe {l}, {tile}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Une caméra qui avance reprend la plupart des carreaux ; un saut, une autre mer ou une pause
+    /// font ce qu'on attend d'eux.
+    #[test]
+    fn far_sheets_serve_several_pictures() {
+        let camera = crate::Camera3d {
+            position: Vec3::new(0.0, 9.0, 0.0),
+            target: Vec3::new(10.0, 8.0, 0.0),
+            far: 60_000.0,
+            ..Default::default()
+        };
+        let mut kept = [None; LEVELS];
+        let mut picture = |time: f32, moved: f64, height: f32| {
+            let eye = SeaEye {
+                at: camera.position,
+                view_proj: camera.view_projection(16.0 / 9.0),
+                origin: DVec3::new(moved, 0.0, 0.0),
+                time,
+                side: 512,
+                pixel: 2.0 * (0.5 * camera.fov_y).tan() / 1080.0,
+                turn: 0.0,
+                size: (1920, 1080),
+            };
+            let mut sea: SeaUniform = bytemuck::Zeroable::zeroed();
+            let (fan, step) = fan(&eye, 9.0, 320);
+            sea.fan = fan;
+            sea.mesh[2] = step.max(fan[1] / 384.0);
+            sea.state = [0.0, height, 196.0, 0.65];
+            sea.look[1] = finest_level(18.0, FINEST, false);
+            for (l, sheet) in sea.sheets.iter_mut().enumerate() {
+                let cell = FINEST * (l as f32).exp2();
+                let step = f64::from(cell);
+                let corner = ((moved / step).floor() - 256.0) * step - moved;
+                sheet[0] = [corner as f32, -256.0 * cell, cell, 96.0];
+            }
+            keep_sheets(&mut kept, &eye, &mut sea);
+            let wanted = wanted_tiles(&eye, &sea, 4.0);
+            let all = wanted.0.len();
+            let (new, _) = missing_tiles(&mut kept, wanted);
+            for sheet in &sea.sheets {
+                let half = 256.0 * sheet[0][2];
+                assert!((sheet[0][0] + half).abs() < 0.09 * half, "nappe décalée");
+                assert!((0.0..=0.25).contains(&sheet[2][0]));
+            }
+            (new.len(), all)
+        };
+        let (first, all) = picture(0.0, 0.0, 5.0);
+        assert_eq!(first, all);
+        assert_eq!(picture(0.0, 0.0, 5.0).0, 0, "en pause, rien à refaire");
+        let (mut made, mut read) = (0, 0);
+        for i in 1..120 {
+            let t = i as f32 / 60.0;
+            let (new, all) = picture(t, f64::from(t) * 15.0, 5.0);
+            made += new;
+            read += all;
+        }
+        println!("{made} carreaux calculés sur {read} lus");
+        assert!(made * 2 < read);
+        let (new, all) = picture(2.0, 5_000.0, 5.0);
+        assert_eq!(new, all, "ailleurs");
+        let (new, all) = picture(2.0, 5_000.0, 3.0);
+        assert_eq!(new, all, "une autre mer");
     }
 
     #[test]

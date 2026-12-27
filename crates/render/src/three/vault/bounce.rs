@@ -6,7 +6,7 @@
 
 use glam::Vec3;
 
-use super::{Before, COLOR, JUMP, SkyGroups, full_screen, module, pass, source, target};
+use super::{Before, COLOR, JUMP, Mirror, SkyGroups, full_screen, module, pass, source, target};
 use crate::GpuContext;
 use crate::three::pipelines::{Job, Later, RenderPipeline};
 
@@ -205,13 +205,17 @@ impl Bounces {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         (pipelines, shared, vault): (&BouncePipelines, SkyGroups<'_>, &wgpu::BindGroup),
-        (effort, mirror): (u32, bool),
+        (effort, mirror): (u32, Mirror),
     ) {
         let uniform = BounceUniform {
             moved: self.moved.map_or([0.0; 4], |m| m.extend(1.0).to_array()),
             count: [self.keep, WINDOW, effort.min(16) as f32, self.count as f32],
             show: [
-                f32::from(u8::from(mirror)),
+                match mirror {
+                    Mirror::None => 0.0,
+                    Mirror::Still => 1.0,
+                    Mirror::Rough => 2.0,
+                },
                 BUDGET * effort.max(16) as f32 / 16.0,
                 0.0,
                 0.0,

@@ -14,8 +14,9 @@ use crate::touch_view::TouchInput;
 use se_access::{CommandSets, PlayerAssist};
 use se_audio::contact::WorldSounds;
 use se_audio::{
-    AudioEmitter, AudioEngine, Listening, ListeningChoice, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE,
-    MixDirector, MusicDirector, MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
+    AudioEmitter, AudioEngine, Bus, Listening, ListeningChoice, MIXER_CONFIG_FILE,
+    MUSIC_CONFIG_FILE, MixDirector, MusicDirector, MusicTrigger, SpatialAudio, load_mix_director,
+    load_music_director,
 };
 use se_ecs::world::World;
 use se_i18n::Translator;
@@ -52,6 +53,8 @@ struct GameInput {
 
 /// Durée (s) d'une vibration de pneu abîmé, relancée tant qu'il secoue.
 const SHAKE_SECONDS: f32 = 0.15;
+/// Fondu (s) des sons de la scène quittée.
+const SCENE_FADE_SECS: f32 = 0.3;
 
 /// Entrées, audio et traductions d'un jeu en cours.
 pub struct GameIo {
@@ -66,6 +69,8 @@ pub struct GameIo {
     spatial: SpatialAudio,
     wind: crate::wind_sound::WindVoices,
     last_audio_sync: Option<Instant>,
+    /// Scène dont les sons sont en cours ; `None` : partie pas commencée.
+    heard_scene: Option<se_core::SceneLoads>,
     /// Temps restant (s) de la vibration d'un pneu abîmé.
     shaken: f32,
     stamp: Option<SystemTime>,
@@ -101,6 +106,7 @@ impl GameIo {
             spatial: SpatialAudio::new(),
             wind: crate::wind_sound::WindVoices::default(),
             last_audio_sync: None,
+            heard_scene: None,
             shaken: 0.0,
             last_radar: Instant::now(),
             shown_sets: None,
@@ -700,6 +706,18 @@ impl GameIo {
         // Des voix en cours continuent d'être suivies : leur source a pu disparaître.
         let spatial = has_spatial_audio(world) || self.spatial.has_voices();
         let windy = self.wind.listen(world);
+        let scene = world
+            .get_resource::<se_core::SceneLoads>()
+            .copied()
+            .unwrap_or_default();
+        let left = self
+            .heard_scene
+            .replace(scene)
+            .is_some_and(|old| old != scene);
+        if left && let Some(audio) = &mut self.audio {
+            // Le clic du bouton « Retour » s'entend jusqu'au bout.
+            audio.stop_sounds(Some(Bus::Ui), SCENE_FADE_SECS);
+        }
         let idle = requests.is_empty() && !spatial && !windy && self.audio.is_none();
         if idle || self.audio_failed {
             return;
@@ -790,14 +808,25 @@ impl GameIo {
         }
     }
 
-    /// Arrêt de la simulation : coupe la musique, relâche les entrées.
+    /// Partie en pause : fige les sons et la musique, qui reprennent ensuite où ils en étaient.
+    pub fn set_paused(&mut self, paused: bool) {
+        if let Some(audio) = &mut self.audio {
+            audio.set_paused(paused);
+        }
+    }
+
+    /// Arrêt de la simulation : coupe tous les sons et la musique, relâche les entrées.
     pub fn stop(&mut self, world: &mut World) {
         if let Some(audio) = &mut self.audio {
+            // Un bus figé n'écouterait pas la demande d'arrêt.
+            audio.set_paused(false);
+            audio.stop_sounds(None, 0.0);
             audio.stop_music();
             self.spatial.stop_all(audio);
             self.wind.stop(audio);
         }
         self.last_audio_sync = None;
+        self.heard_scene = None;
         self.release_all(world);
         if let Some(input) = &mut self.input {
             if let Some((player, _)) = input.rebinding.take()

@@ -3474,6 +3474,15 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Essai lancé par l'IA | Attend un clic avant de prendre la souris | La personne est peut-être en train de faire autre chose |
 | Interface pendant la capture | Ne reçoit ni les clics ni les touches, sauf F5 | Un tir n'appuie pas sur un bouton caché derrière |
 
+## Sons à la fin d'une partie — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Arrêt de l'essai | Tous les sons et la musique se taisent aussitôt | Un son long continuait sur la scène en cours d'édition |
+| Pause dans l'éditeur | Sons et musique figés, repris au même endroit | Comme le reste du jeu |
+| Changement de scène | Les sons lancés par `audio.play` s'éteignent en 0,3 s, sauf ceux du bus `ui` | Le bruit d'une scène quittée n'a plus de raison d'être, mais le clic du bouton « Retour » s'entend |
+| Musique au changement de scène | Continue, comme avant | Un jeu peut garder la même musique d'un niveau à l'autre |
+
 ## Serveur d'équipe (phase 221) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3565,6 +3574,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Rebonds dans l'eau, en haute | Couleur moyenne du bassin lue par les rayons, au lieu de celle de chaque objet | Un objet sombre dans une piscine pâle reçoit la lumière de la piscine |
 | Repli | Dessin de l'eau, à moyenne inchangée | Joli sans ray tracing, et la scène ne change pas de luminosité d'une machine à l'autre |
 | Shaders | Prêts avant la partie, ou compilés à côté : la lumière traverse tout droit en attendant | La première piscine ne doit pas figer l'image |
+| Image de référence et luxmètre | Programmes taillés pour les scènes déjà calculées, sans programme complet. Une scène qui apporte une partie nouvelle fait compiler un programme qui garde aussi les anciennes | Avec les photons, le programme complet prenait 12,4 Go à un pilote logiciel. « Donne-moi les lux sur la feuille », sans cache de shaders : 180 s et 5,5 Go avant la phase 212, 64 s et 1,8 Go maintenant, mêmes valeurs. Garder les anciennes parties borne le nombre de compilations |
 
 Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
 
@@ -3856,6 +3866,21 @@ Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 | Déferlement | Enveloppe et phase de la somme des vagues, limite de Battjes, forme de Ruessink et al. (2012) | Les plus grandes d'une série se brisent plus loin du bord, comme en vrai, sans état à garder |
 | Rouleau | Lèvre dessinée en avant de la crête dans la zone plongeante, près de la caméra ; pas de volume de liquide calculé | Le volume de la phase 185 coûte plusieurs millisecondes par rouleau et ne serait pas le même chez deux joueurs |
 | Vagues de moins de quelques mètres | Dessinées par des motifs de pentes, sans changer la hauteur | Un bateau ne les sent pas. La hauteur montrée reste celle que lisent les corps |
+| Dessin de la mer | L'eau visible est d'abord repérée, puis éclairée une seule fois par pixel. Avec l'anticrénelage MSAA, elle est éclairée directement | Des crêtes se cachent les unes les autres : chacune payait son reflet et son fond. MSAA a besoin de plusieurs points par pixel |
+| Nappes de vagues | Découpées en carreaux ; seuls ceux que l'image lit sont calculés. Un essai vérifie qu'aucun carreau lu ne manque | Près de 30 % des carreaux suffisent à hauteur d'yeux. Même surface, moins de calcul |
+| Nappes lointaines | Une nappe sert plusieurs images tant que ses vagues montent de moins d'un demi-pixel et avancent de moins de quatre, un quart de seconde au plus. Ses nouveaux carreaux sont calculés à l'instant où elle a été faite | À 200 m, la même mer se redessinait soixante fois par seconde. Aucune couture : tous les carreaux d'une nappe ont le même instant |
+| Nappes les plus fines | Au large, seize points par longueur de la plus courte vague, et 50 cm au plus pour l'écume. Près d'une côte, toutes les nappes servent | Par 15 m/s, la plus courte des 96 vagues fait 18 m : la calculer tous les 12 cm ne montrait rien de plus, les rides ont leurs propres motifs |
+| Rayons sans rencontre | La profondeur la plus proche est gardée par carrés de plus en plus grands ; un reflet dont le trajet ne croise rien de plus proche que lui n'est pas suivi | Image identique au pixel près, pour tous les liquides |
+| Lumière des nuages vus seulement dans l'eau | Mesurée à petits pas (un carré de la carte sur seize par image) quand seule une mer agitée les montre | Le reflet mélange tout un pan de ciel ; la mesure complète coûtait autant que celle du ciel lui-même |
+| Rythme de ce reflet | Refait une image sur seize, plus tôt si la caméra tourne de 3° ou avance de 20 m, ses rayons dans la même passe que ceux du ciel | Une carte graphique attend le plus long rayon d'une passe, qu'il y en ait mille ou trente mille : à part, ces quelques rayons coûtaient 1,1 ms. En seize images, le vent déplace un nuage de moins d'un point de la couche |
+| Embruns | Dix foyers au plus, cherchés seulement devant la caméra (vingt tout autour avant) | Chaque foyer est calculé après l'autre par la carte graphique, et les trois quarts étaient dans le dos du joueur |
+| Post-traitement sur l'eau | Ni occlusion, ni reflet d'écran, ni ombre de contact calculés pour un pixel qui n'est que de l'eau | Leur résultat y était déjà jeté : l'eau a son propre reflet. Image identique |
+| Fond de l'eau profonde | Lu seulement s'il en revient plus de deux millièmes de la lumière | En pleine mer, on ne voit que la couleur de l'eau |
+| Bord de l'eau sur le sable | De 2 à 9 cm d'épaisseur, l'eau se fond dans le sable mouillé ; un liseré de bulles suit son front | La nappe était coupée net, comme une feuille posée sur la plage |
+| Eau qui monte sur le sable | Au-dessus du niveau de la mer, les vagues courtes et longues avancent ensemble et gardent presque la phase du bord juste en dessous | Des crêtes isolées remontaient la plage, détachées de la mer, 280 instants sur 600 par 15 m/s ; il en reste 6. La montée est aussi plus juste : 1,05 m pour 1,10 m selon Stockdon |
+| Reflet du ciel dans une mer agitée | Moyenne de six facettes, deux par tiers des pentes, dont le tirage change surtout l'angle | Un seul miroir moyen étirait chaque nuage en colonne blanche ; des pentes tirées au hasard laissaient de fines hachures sur les vagues claires. Une eau calme garde son miroir net |
+| Eau plate d'un terrain | `sea_create` la retire quand une mer est au même niveau, `terrain_bake` ne la refait pas (`sea`) | Elle bouchait les creux des vagues sur la plage |
+| Lecture de la houle | Une coque prépare une fois ses 96 vagues, puis lit ses points quatre vagues à la fois. Les sinus sont des polynômes courts, à 3e-4 près | Un millimètre d'écart au plus sur une mer de 5 m, le même sur le serveur et chez les joueurs |
 | Bouée réelle | Station 45007 (lac Michigan), trois jours choisis avec leur vent | Un lac n'a pas de houle venue d'ailleurs : le vent mesuré suffit. Données NOAA/NDBC, domaine public ; la NOAA ne cautionne pas ce moteur |
 
 ## Pneus mesurés (phase 207) — 2026-12-26

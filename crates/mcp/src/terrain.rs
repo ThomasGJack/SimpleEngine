@@ -12,14 +12,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use glam::Vec2;
-use se_command::{Command, id_of};
-use se_ecs::prelude::Resource;
+use se_command::{Command, EntityId, id_of};
+use se_ecs::prelude::{Resource, With};
 use se_ecs::world::World;
-use se_ecs::{Name, SerializedComponents};
+use se_ecs::{Name, Sea, SerializedComponents, Transform3d};
 use se_terrain::{
     BakeOptions, Brush, BrushKind, Cave, Falloff, SplineKind, TERRAIN_COMPONENT, Terrain,
-    TerrainRecipe, TerrainSpline, bake, bake_color, recipe_from_text, register_terrain_components,
-    stem_of,
+    TerrainComponent, TerrainRecipe, TerrainSpline, bake, bake_color, recipe_from_text,
+    register_terrain_components, stem_of,
 };
 use serde_json::{Map, Value, json};
 
@@ -158,7 +158,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "terrain_bake",
-            description: "Cuit le terrain pour l'affichage : morceaux .glb de `chunk_size` m (défaut 256) avec texture des couches embarquée (`texture_size` px, défaut 256) et `lods` niveaux de détail (défaut 3), plan d'eau et tubes des grottes, dans `out_dir` (défaut terrains/<nom>_baked). Crée (ou remplace) les entités de la scène : une entité racine {\"Terrain\": {\"path\": …}} et une entité Model3d + Transform3d par morceau au niveau de détail `lod` (défaut 0), plus l'eau et les grottes. Ajouter ensuite une lumière (DirectionalLight) et regarder avec screenshot {\"eye\": [x, y, z], \"look_at\": [x, y, z]}. Recuire par-dessus une cuisson existante demande `confirm: true`. Annulable (fichiers et entités).",
+            description: "Cuit le terrain pour l'affichage : morceaux .glb de `chunk_size` m (défaut 256) avec texture des couches embarquée (`texture_size` px, défaut 256) et `lods` niveaux de détail (défaut 3), plan d'eau et tubes des grottes, dans `out_dir` (défaut terrains/<nom>_baked). Crée (ou remplace) les entités de la scène : une entité racine {\"Terrain\": {\"path\": …}} et une entité Model3d + Transform3d par morceau au niveau de détail `lod` (défaut 0), plus l'eau et les grottes. `sea` : une vraie mer (`sea_create`) recouvre ce terrain, son plan d'eau n'est pas dessiné (par défaut : vrai si la scène en a une à ce niveau). Ajouter ensuite une lumière (DirectionalLight) et regarder avec screenshot {\"eye\": [x, y, z], \"look_at\": [x, y, z]}. Recuire par-dessus une cuisson existante demande `confirm: true`. Annulable (fichiers et entités).",
             schema: object(
                 json!({
                     "path": path_prop(),
@@ -167,6 +167,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                     "texture_size": { "type": "integer", "minimum": 16, "maximum": 2048 },
                     "lods": { "type": "integer", "minimum": 1, "maximum": 4 },
                     "lod": { "type": "integer", "minimum": 0, "maximum": 3 },
+                    "sea": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
                 &["path"],
@@ -538,6 +539,10 @@ impl ToolContext<'_> {
         if let Some(l) = args.get("lods").and_then(Value::as_u64) {
             options.lods = l.min(8) as u32;
         }
+        options.sea = match args.get("sea").and_then(Value::as_bool) {
+            Some(sea) => sea,
+            None => sea_at(&mut self.engine.world, terrain.water_level),
+        };
         let lod = args.get("lod").and_then(Value::as_u64).unwrap_or(0) as usize;
         if lod >= options.lods as usize {
             return Err(format!(
@@ -713,6 +718,45 @@ pub(crate) fn river_commands(terrain: &Terrain, prefix: &str) -> Result<Vec<Comm
         }
     });
     Ok(commands.collect())
+}
+
+/// Écart de niveau (m) sous lequel une mer et l'eau d'un terrain sont la même eau.
+const SAME_WATER: f32 = 2.0;
+
+/// Vrai si la scène a une vraie mer au niveau `level`.
+pub(crate) fn sea_at(world: &mut World, level: f32) -> bool {
+    let mut seas = world.query_filtered::<&Transform3d, With<Sea>>();
+    (seas.iter(world)).any(|t| (t.translation.y - level).abs() < SAME_WATER)
+}
+
+impl ToolContext<'_> {
+    /// Plans d'eau de terrains déjà cuits qu'une mer au niveau `level` remplace, puis terrains
+    /// à recuire, dont les rivières sont dans le même maillage.
+    pub(crate) fn water_under_sea(&mut self, level: f32) -> (Vec<EntityId>, Vec<String>) {
+        let mut terrains = Vec::new();
+        for e in self.engine.world.iter_entities() {
+            if let (Some(name), Some(terrain)) = (e.get::<Name>(), e.get::<TerrainComponent>()) {
+                terrains.push((name.0.clone(), terrain.path.clone()));
+            }
+        }
+        let (mut replaced, mut again) = (Vec::new(), Vec::new());
+        for (name, rel) in terrains {
+            let water = baked_entities(&mut self.engine.world, &format!("{name} / eau"));
+            let known = safe_path(self.assets_root, &rel, se_terrain::TERRAIN_EXTENSION);
+            let Some(terrain) = known.ok().and_then(|p| self.load_terrain(&rel, &p).ok()) else {
+                continue;
+            };
+            if water.is_empty() || (terrain.water_level - level).abs() >= SAME_WATER {
+                continue;
+            }
+            if terrain.splines.iter().any(|s| s.kind == SplineKind::River) {
+                again.push(rel);
+            } else {
+                replaced.extend(water.into_iter().map(EntityId));
+            }
+        }
+        (replaced, again)
+    }
 }
 
 /// Identifiants des entités d'une cuisson (nom `prefix` ou `prefix / …`), triés.
