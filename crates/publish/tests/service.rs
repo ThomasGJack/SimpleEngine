@@ -249,6 +249,34 @@ fn guest_key(accounts: &str) -> String {
     all.keys().next().unwrap().clone()
 }
 
+fn moderation_list(url: &str, key: &str) -> Value {
+    let mut answer = ureq::get(format!("{url}/v1/moderation"))
+        .header("Authorization", format!("Bearer {key}"))
+        .call()
+        .unwrap();
+    serde_json::from_str(&answer.body_mut().read_to_string().unwrap()).unwrap()
+}
+
+#[test]
+fn a_full_service_takes_no_more_games() {
+    let place = Place::new("plein");
+    let engine = place.engine();
+    std::fs::create_dir_all(place.dir.join("service")).unwrap();
+    std::fs::write(
+        place.dir.join("service/service.toml"),
+        "total_bytes = 1000\n",
+    )
+    .unwrap();
+    let server = place.start();
+    server.install(&engine, None).unwrap();
+    let game = Game::new(&place, &engine);
+    let guest = Service::new(&server.url(), None).unwrap();
+    let key = guest.open_account().unwrap();
+    let service = Service::new(&server.url(), Some(&key)).unwrap();
+    let refused = service.publish(&game.upload, &game.pak, None).unwrap_err();
+    assert!(refused.to_string().contains("plein"), "{refused}");
+}
+
 #[test]
 fn a_reported_game_is_hidden_then_removed_and_does_not_come_back() {
     let place = Place::new("moderation");
@@ -287,8 +315,25 @@ fn a_reported_game_is_hidden_then_removed_and_does_not_come_back() {
     assert_eq!((published.state.as_str(), listed()), ("review", 0));
     assert_eq!(visit(&published.link).0, 404);
     assert_eq!(decide(&key, json!({ "action": "approve" })).0, 401);
+
+    // La relecture l'essaie par un lien à part, et n'accepte que la version essayée.
+    assert!(
+        visit(&format!("{}/relecture", server.url()))
+            .1
+            .contains("Clé de modération")
+    );
+    let waiting = moderation_list(&server.url(), &moderator);
+    let preview = waiting["games"][0]["preview"].as_str().unwrap();
+    assert_eq!(visit(preview).0, 200);
+    assert_eq!(visit(&format!("{preview}data.sepak")).0, 200);
+    assert_eq!(visit(&format!("{}/r/inconnu/", server.url())).0, 404);
+    let later = json!({ "action": "approve", "version": 9 });
+    assert_eq!(decide(&moderator, later).0, 409);
+    let home = || visit(&format!("{}/", server.url())).1;
+    assert!(home().contains("Aucun jeu public"));
     assert_eq!(decide(&moderator, json!({ "action": "approve" })).0, 200);
     assert_eq!((visit(&published.link).0, listed()), (200, 1));
+    assert!(home().contains(&published.title));
 
     let told = json!({ "reason": "contenu", "text": "choquant" });
     let report = format!("{}signaler", published.link);

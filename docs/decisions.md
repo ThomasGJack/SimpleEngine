@@ -3960,7 +3960,8 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Lien | Privé par défaut, avec 128 bits au hasard. Changer entre privé et partagé change le lien | Un lien privé déjà donné ne doit pas mener à un jeu devenu public |
 | Public | Servi et listé seulement après relecture ; une nouvelle version repasse en relecture. Trois signalements de personnes différentes cachent le jeu jusqu'à la relecture | Rien d'inconnu n'est mis en avant par le site. À revoir par le mainteneur avant l'ouverture |
 | Signalements | L'adresse du joueur sert à ne compter qu'une fois la même personne, hachée avec un sel du jour, jamais écrite | Rien à protéger ni à effacer |
-| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
+| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour, 20 Go pour tout le service (`service.toml`) | Un compte s'ouvre d'un clic : seule une limite commune protège le disque |
+| Relecture | Page `/relecture`, ouverte par la clé de modération. Un jeu s'y essaie par un lien valable une heure, et l'accord vaut pour la version essayée | L'auteur peut envoyer une autre version entre-temps : elle repasse en relecture |
 | Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
 | Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
 | Programmes les plus longs | Demandés avant la lecture des modèles, et la suite derrière eux | Sous Windows, les matières et l'eau demandent 4 à 5 s chacune : le navigateur les prépare pendant que la page lit ses modèles |
@@ -3973,7 +3974,7 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
 | `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |
 
-À décider par le mainteneur avant d'ouvrir le service à d'autres (rien n'est en ligne) :
+Le mainteneur a accepté ces propositions le 27 décembre 2026 : le service s'installe sur son serveur dédié (`site/deploy/jeux`), à une adresse à part, avec les liens privés ouverts et les jeux publics soumis à son accord.
 
 | Choix | Proposition | Autre voie |
 |---|---|---|

@@ -47,6 +47,13 @@ personnes acceptent d'envoyer (phase 226). Le service `se-rapports` s'installe �
 de l'équipe est `/rapports/equipe`, avec le jeton écrit dans `/root/se-rapports-jeton`. Une
 sauvegarde de `/var/lib/se-rapports` ne doit pas vivre plus de 14 jours.
 
+## Jeux publiés depuis l'éditeur
+
+Le service `se-jeux` (phase 214) garde et sert les jeux publiés d'un clic. Il s'installe à part, avec
+`deploy/jeux/install.sh`, à une adresse différente du site et dans son propre fichier Caddy. La page
+de relecture des jeux publics est `/relecture`, avec la clé écrite dans `/root/se-jeux-moderation`.
+Les limites sont dans `/var/lib/se-jeux/service.toml` (20 Go pour tous les jeux).
+
 ## Relais des parties entre amis
 
 `se-relais` présente les joueurs l'un à l'autre et transporte la partie quand leurs réseaux

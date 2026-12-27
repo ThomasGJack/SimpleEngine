@@ -1,0 +1,9 @@
+# Limites du service de publication, lues au démarrage (systemctl restart se-jeux).
+games = 20
+versions = 5
+game_bytes = 209715200        # 200 Mo par jeu
+account_bytes = 1073741824    # 1 Go par compte
+daily_uploads = 30
+hourly_accounts = 30
+reports_to_hide = 3
+total_bytes = 21474836480     # 20 Go pour tous les jeux
