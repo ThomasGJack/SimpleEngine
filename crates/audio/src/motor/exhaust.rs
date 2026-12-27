@@ -394,8 +394,8 @@ impl Duct {
             for k in 0..2 {
                 let y = (a[k] + (b[k] - a[k]) * t.part) * t.gain;
                 t.low[k] += (y - t.low[k]) * t.wool;
-                w[k] = t.low[k];
             }
+            *w = t.low;
         }
         // Départ : soupapes. Une onde forte rattrape sa base : front raide, son cuivré.
         let enter = flow + self.start * waves[0][1];

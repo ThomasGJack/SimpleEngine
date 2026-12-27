@@ -271,7 +271,7 @@ pub fn describe_engine(text: &str, family: Option<Family>) -> Result<Block, Stri
             BLOCKS.map(|b| b.0).join(", ")
         ));
     }
-    let n = cylinders.unwrap_or_else(|| match (family, litres) {
+    let n = cylinders.unwrap_or(match (family, litres) {
         (Family::Moto, Some(l)) if l < 0.5 => 1,
         (Family::Moto, _) => 2,
         (Family::Truck, _) => 6,
