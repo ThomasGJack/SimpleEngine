@@ -226,9 +226,11 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
     let living = cloud_data.toward.w > 0.5;
     let stars = heavens_light(dir, SUN_DISK * nature.tint.w);
     let clip = vault.view_proj * vec4<f32>(dir, 0.0);
-    if vault.eye.w > 0.5 && all(abs(clip.xy) < vec2<f32>(clip.w)) {
+    // Une mer agitée se contente du bord de la couche pour les rares reflets qui en sortent.
+    if vault.eye.w > 1.5 || (vault.eye.w > 0.5 && all(abs(clip.xy) < vec2<f32>(clip.w))) {
         // Nuages déjà calculés dans cette direction ; le reste du ciel l'est au pixel près.
-        let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(clip), 0.0);
+        let at = vec4<f32>(clip.xyz, max(clip.w, 1e-3));
+        let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(at), 0.0);
         let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
         if !living {
             return max(sky_over(dir, stars, table_air(dir), clouds), vec3<f32>(0.0));
@@ -335,8 +337,9 @@ fn seen(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     return seen_in(origin, dir, 40);
 }
 
-// Comme `seen`, en `steps` pas ; aucun : seulement ce qui est loin dans cette direction.
-fn seen_in(origin: vec3<f32>, dir: vec3<f32>, steps: i32) -> vec3<f32> {
+// Ce que l'image montre dans cette direction, en `steps` pas ; aucun : seulement ce qui est loin.
+// a : part à en garder, 0 si rien n'y est dessiné.
+fn drawn_in(origin: vec3<f32>, dir: vec3<f32>, steps: i32) -> vec4<f32> {
     var hit = trace(origin, dir, FAR_IN_AIR, steps);
     if !hit.found && !hit.hidden {
         // Une montagne est plus loin que le rayon suivi : elle est vue dans sa direction même.
@@ -353,15 +356,60 @@ fn seen_in(origin: vec3<f32>, dir: vec3<f32>, steps: i32) -> vec3<f32> {
         }
     }
     let sure = select(0.0, hit.sure, hit.found || hit.hidden);
-    if sure > 0.0 {
-        // L'image relue n'a pas encore son air : sans lui, une montagne pâle s'y refléterait noire.
-        let air = air_between(origin.y + nature.origin.y, dir.y * hit.distance, hit.distance, dir);
-        hit.color = hit.color * (1.0 - air.hidden) + air.light;
+    if sure <= 0.0 {
+        return vec4<f32>(0.0);
     }
-    if sure >= 1.0 {
-        return hit.color;
+    // L'image relue n'a pas encore son air : sans lui, une montagne pâle s'y refléterait noire.
+    let air = air_between(origin.y + nature.origin.y, dir.y * hit.distance, hit.distance, dir);
+    return vec4<f32>(hit.color * (1.0 - air.hidden) + air.light, sure);
+}
+
+// Comme `seen`, en `steps` pas.
+fn seen_in(origin: vec3<f32>, dir: vec3<f32>, steps: i32) -> vec3<f32> {
+    let drawn = drawn_in(origin, dir, steps);
+    if drawn.a >= 1.0 {
+        return drawn.rgb;
     }
-    return mix(surroundings(origin, dir), hit.color, sure);
+    return mix(surroundings(origin, dir), drawn.rgb, drawn.a);
+}
+
+// Ciel sans ses astres, lu dans la couche des reflets : le bord de la couche pour ce qui en sort.
+fn blurred_sky(dir: vec3<f32>) -> vec3<f32> {
+    let clip = vault.view_proj * vec4<f32>(dir, 0.0);
+    let at = to_uv(vec4<f32>(clip.xyz, max(clip.w, 1e-3)));
+    let c = textureSampleLevel(mirror_layer, smooth_edge, at, 0.0);
+    let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+    if cloud_data.toward.w <= 0.5 {
+        return max(sky_over(dir, vec3<f32>(0.0), table_air(dir), clouds), vec3<f32>(0.0));
+    }
+    let air = (table_air(dir) + night_air()) * (1.0 - nature.origin.w);
+    return max(air * clouds.a + clouds.rgb, vec3<f32>(0.0));
+}
+
+const SLOPES: i32 = 6;
+
+// Ciel que renvoie une eau dont les vagues et les rides trop fines pour l'image ont `variance` de
+// pentes : chaque facette compte selon ce que l'œil en voit, avec son propre reflet de Fresnel.
+// Un seul miroir penché en moyenne montrerait les nuages nets, étirés en colonnes jusqu'à
+// l'horizon. rgb : lumière renvoyée ; a : part réfléchie, en moyenne.
+fn rough_sky(layer: vec4<f32>, n: vec3<f32>, v: vec3<f32>, variance: f32, noise: f32) -> vec4<f32> {
+    // La moitié de la variance dans chaque direction.
+    let spread = sqrt(0.5 * variance);
+    var sum = vec4<f32>(0.0);
+    var seen = 0.0;
+    for (var i = 0; i < SLOPES; i++) {
+        let far = sqrt(-2.0 * log(1.0 - (f32(i) + 0.05 + 0.9 * noise) / f32(SLOPES))) * spread;
+        let angle = 2.399963 * f32(i) + 2.0 * PI * noise;
+        let facet = normalize(n + vec3<f32>(cos(angle), 0.0, sin(angle)) * far * n.y);
+        let facing = max(dot(facet, v), 0.0);
+        // Un rayon renvoyé vers le bas retrouve l'eau, qui le renvoie à son tour vers le haut.
+        var r = reflect(-v, facet);
+        r.y = max(abs(r.y), 0.01);
+        let f = fresnel(1.0, layer.y, facing);
+        sum += facing * vec4<f32>(blurred_sky(normalize(r)) * f, f);
+        seen += facing;
+    }
+    return sum / max(seen, 1e-4);
 }
 
 // Ce qui est dessiné juste à cet endroit : un objet collé contre une paroi, comme la table sous
@@ -659,6 +707,10 @@ struct Skin {
     calm: f32,
     restless: f32,
     churned: f32,
+    // Variance des pentes trop fines pour l'image ; 0 : un miroir penché en moyenne suffit.
+    slopes: f32,
+    // Facettes tirées par ce pixel (0 à 1).
+    noise: f32,
     // Pas des rayons suivis vers le haut et vers le bas.
     steps_up: i32,
     steps_down: i32,
@@ -721,6 +773,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     skin.calm = calm;
     skin.restless = restless;
     skin.churned = churned;
+    skin.slopes = 0.0;
+    skin.noise = 0.5;
     skin.steps_up = 40;
     skin.steps_down = 40;
     return water_light(in, skin);
@@ -787,7 +841,7 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
         }
         gloss = mix(0.1, 1.0, smoothstep(900.0, 1300.0, surface_kelvin));
     }
-    let f = reflectance(layer, dot(n, v)) * gloss;
+    var f = reflectance(layer, dot(n, v)) * gloss;
     var r = reflect(-v, n);
     // Un reflet qui repart vers le bas retrouve l'eau, puis le ciel plus haut. Rides et vagues
     // trop fines pour l'image relèvent donc le reflet d'autant plus que l'eau est agitée.
@@ -795,7 +849,19 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
     if !beads {
         r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
     }
-    color = seen_in(in.world, r, skin.steps_up) * f + glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
+    if skin.slopes > 0.0 && vault.eye.w > 0.5 && nature.ambient.w >= 0.5 {
+        let sky = rough_sky(layer, n, v, skin.slopes, skin.noise);
+        f = vec3<f32>(sky.a);
+        // Objets de l'image, sinon ceux de la sonde, d'autant plus flous que l'eau est agitée.
+        let drawn = drawn_in(in.world, r, skin.steps_up);
+        let around = textureSampleLevel(surroundings_cube, smooth_edge, from_probe(in.world, r), 2.0);
+        let gap = 1.0 - clamp(around.a, 0.0, 1.0);
+        let objects = max(around.rgb - nature.fog_color.rgb * gap, vec3<f32>(0.0));
+        color = mix(sky.rgb * gap + objects * f, drawn.rgb * f, drawn.a);
+    } else {
+        color = seen_in(in.world, r, skin.steps_up) * f;
+    }
+    color += glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
@@ -887,8 +953,10 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
             let slant = clamp(to_uv(lower), vec2<f32>(0.001), vec2<f32>(0.999));
             // Un objet plus proche que l'eau n'est pas le fond.
             let inside = lower.w > 0.0 && drawn_at(slant) >= here;
-            let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0);
-            let bed = ground.rgb * min(ground.a, 1.0);
+            let shown = select(straight, slant, inside);
+            let ground = textureSampleLevel(background, linear_sampler, shown, 0.0);
+            // Au large, le fond n'est pas dessiné : un fond de terre moyen, pas le ciel derrière.
+            let bed = select(ground.rgb * min(ground.a, 1.0), 0.25 * light, drawn_at(shown) > 1e29);
             // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
             let path = thick / max(-down.y, 0.05) + thick;
             body = bed * soaking(in.world, bed, light) * transmission(layer, path)

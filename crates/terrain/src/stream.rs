@@ -96,6 +96,7 @@ mod tests {
                 chunk_size: 128.0,
                 texture_size: 16,
                 lods: 2,
+                sea: false,
             },
         )
         .expect("cuisson");

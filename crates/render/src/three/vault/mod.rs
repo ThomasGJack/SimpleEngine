@@ -43,6 +43,32 @@ const JUMP: f64 = 150.0;
 /// Champ de la couche des reflets, par rapport à celui de la caméra : les vagues penchent les
 /// reflets au-delà de ce que montrerait un miroir. Plus loin encore, l'eau calcule le ciel.
 const MIRROR_FIELD: f32 = 1.4;
+/// Sur une mer que le vent agite, chaque pixel montre un autre point du ciel que son voisin : la
+/// couche peut être six fois moins fine sur chaque côté. Les pentes y sont plus fortes, son champ
+/// est donc plus large, et l'eau n'en cherche pas plus loin.
+const ROUGH_FIELD: f32 = 2.0;
+const ROUGH_DIVISOR: u32 = 6;
+
+/// Eau de l'image qui reflète le ciel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mirror {
+    /// Aucune, ou hors de l'image.
+    None,
+    /// Au moins une peut être lisse.
+    Still,
+    /// Seulement des mers que le vent agite.
+    Rough,
+}
+
+impl Mirror {
+    fn field(self) -> f32 {
+        if self == Self::Rough {
+            ROUGH_FIELD
+        } else {
+            MIRROR_FIELD
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -72,7 +98,7 @@ pub(crate) struct VaultInput<'a> {
     /// Point de vue : écran partagé ou œil d'un casque.
     pub view: usize,
     /// De l'eau est à l'écran : le ciel qu'elle reflète est préparé aussi.
-    pub mirror: bool,
+    pub mirror: Mirror,
 }
 
 /// Ce que les liquides lisent de la Voûte : uniforme de la couche des reflets, table de l'air,
@@ -132,7 +158,7 @@ impl Before {
             if input.clouds.is_some() {
                 eye.y = 0.0;
             }
-            let wider = Vec3::new(1.0 / MIRROR_FIELD, 1.0 / MIRROR_FIELD, 1.0);
+            let wider = Vec3::new(1.0 / input.mirror.field(), 1.0 / input.mirror.field(), 1.0);
             view_proj = Mat4::from_scale(wider)
                 * view_proj
                 * Mat4::from_translation(camera.position)
@@ -629,10 +655,12 @@ impl Vault {
 
     /// Crée au besoin les images du point de vue `input.view`, ou de son reflet.
     fn view(&mut self, device: &wgpu::Device, input: &VaultInput<'_>, mirror: bool) {
-        let divisor = input.settings.resolution.clamp(1, 4);
+        let rough = mirror && input.mirror == Mirror::Rough;
+        let coarser = if rough { ROUGH_DIVISOR } else { 1 };
+        let divisor = input.settings.resolution.clamp(1, 4) * coarser;
         let part = |n: u32, by: u32| n.max(1).div_ceil(by);
         // Un champ plus large demande plus de pixels pour la même finesse.
-        let field = if mirror { MIRROR_FIELD } else { 1.0 };
+        let field = if mirror { input.mirror.field() } else { 1.0 };
         let wide = |n: u32| part((n as f32 * field) as u32, divisor);
         let layer_size = (wide(input.size.0), wide(input.size.1));
         let block = match input.settings.refresh {
@@ -731,7 +759,7 @@ impl Vault {
         }
         self.wake_bounces(&gpu.device, input);
         self.advance(gpu, encoder, shared, input, false);
-        if input.mirror {
+        if input.mirror != Mirror::None {
             self.advance(gpu, encoder, shared, input, true);
         } else if let Some(mirror) = self.mirrors.get_mut(input.view) {
             *mirror = None;
@@ -819,7 +847,14 @@ impl Vault {
             block: [x as f32, y as f32, view.block as f32, FRESH],
             view_proj: now.view_proj.to_cols_array_2d(),
             inv_view_proj: exact_inverse(now.view_proj).to_cols_array_2d(),
-            eye: now.eye.extend(f32::from(u8::from(mirror))).to_array(),
+            eye: now
+                .eye
+                .extend(match (mirror, input.mirror) {
+                    (false, _) => 0.0,
+                    (true, Mirror::Rough) => 2.0,
+                    (true, _) => 1.0,
+                })
+                .to_array(),
             // L'œil d'un reflet n'est pas celui de la caméra.
             anchor: bounces.as_ref().map_or([0.0; 4], |b| {
                 (b.anchor + input.camera.position - now.eye)
@@ -838,7 +873,7 @@ impl Vault {
                 (pipelines, shared, &view.plain),
                 (
                     input.settings.bounces.min(SkyVault::MOST_BOUNCES),
-                    input.mirror,
+                    input.mirror != Mirror::None,
                 ),
             );
         }

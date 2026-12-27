@@ -1,6 +1,6 @@
 // Nappes de la mer (phase 196) : la surface autour de la caméra, en carrés emboîtés deux fois plus
 // larges chacun, refaits à chaque image. Chaque nappe ne garde que les vagues que son pas peut
-// montrer ; ce qu'elle perd devient de l'éclat. Les dernières couches portent les rides.
+// montrer ; ce qu'elle perd devient de l'éclat. Seuls les carreaux que l'image lira sont calculés.
 
 @group(0) @binding(0) var<uniform> sea: Sea;
 @group(0) @binding(1) var bends: texture_2d_array<f32>;
@@ -8,20 +8,28 @@
 @group(0) @binding(3) var bed: texture_2d<f32>;
 @group(0) @binding(4) var smooth_: sampler;
 
+// Points par côté d'un carreau, comme `TILE` dans `sea.rs`.
+const TILE: f32 = 32.0;
+
 struct SheetOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) level: u32,
 };
 
+// `tile` : colonne et rangée du carreau, huit bits chacune, puis la nappe.
 @vertex
-fn vs_sheet(@builtin(vertex_index) vi: u32, @builtin(instance_index) level: u32) -> SheetOut {
+fn vs_sheet(@builtin(vertex_index) vi: u32, @location(0) tile: u32) -> SheetOut {
+    let corner = vec2<f32>(f32((0x32u >> vi) & 1u), f32((0x2cu >> vi) & 1u));
+    let at = vec2<f32>(f32(tile & 255u), f32((tile >> 8u) & 255u));
+    let uv = (at + corner) * TILE / sea.white.z;
+    return SheetOut(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv, tile >> 16u);
+}
+
+@vertex
+fn vs_ripples(@builtin(vertex_index) vi: u32, @builtin(instance_index) which: u32) -> SheetOut {
     let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
-    var out: SheetOut;
-    out.clip = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
-    out.uv = uv;
-    out.level = level;
-    return out;
+    return SheetOut(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv, which);
 }
 
 struct Sheet {
@@ -38,6 +46,8 @@ struct Bent {
     k: vec2<f32>,
     a: f32,
     phase: f32,
+    // Taille de `k`.
+    steep: f32,
 };
 
 // Vague `i` au point `p` : ce que le fond en a fait.
@@ -47,6 +57,7 @@ fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, cell: f32) -> Bent {
     out.k = w.wave.xy;
     out.a = w.wave.z;
     out.phase = dot(w.wave.xy, p) + w.wave.w;
+    out.steep = w.more.w;
     if coast {
         let layer = i32(w.more.x);
         let b = textureSampleLevel(bends, smooth_, uv, layer, 0.0);
@@ -54,10 +65,10 @@ fn bent(i: i32, p: vec2<f32>, uv: vec2<f32>, coast: bool, cell: f32) -> Bent {
         out.phase += b.x * 8.0 + b.y;
         out.k += t.xy;
         out.a *= t.z;
+        out.steep = max(length(out.k), 1e-5);
     }
     // Une vague plus courte que quatre pas ne tient pas dans la nappe.
-    let length_ = 2.0 * PI / max(length(out.k), 1e-5);
-    out.a *= sea_step(2.2, 4.5, length_ / cell);
+    out.a *= sea_step(2.2, 4.5, 2.0 * PI / (out.steep * cell));
     return out;
 }
 
@@ -71,9 +82,6 @@ fn in_coast(p: vec2<f32>) -> bool {
 
 @fragment
 fn fs_sheet(in: SheetOut) -> Sheet {
-    if in.level >= u32(SEA_LEVELS) {
-        return ripples(in.uv, in.level - u32(SEA_LEVELS));
-    }
     let sheet = sea.sheets[in.level];
     let cell = sheet.place.z;
     let count = i32(sheet.place.w);
@@ -93,18 +101,17 @@ fn fs_sheet(in: SheetOut) -> Sheet {
     var curls = vec3<f32>(0.0);
     for (var i = 0; i < count; i++) {
         let w = bent(i, p, uv, coast, cell);
-        let u = w.k / max(length(w.k), 1e-5);
+        let u = w.k / w.steep;
         let s = w.a * sin(w.phase);
         let c = w.a * cos(w.phase);
         shift -= u * s;
         stretch -= vec3<f32>(u.x * w.k.x, u.x * w.k.y, u.y * w.k.y) * c;
         energy += w.a * w.a;
-        let steep = length(w.k);
-        curl += steep * c;
+        curl += w.steep * c;
         let wave = sea.waves[i];
         let cosines = vec3<f32>(wave.past.xz, wave.more.y);
         let sines = vec3<f32>(wave.past.yw, wave.more.z);
-        curls += steep * (c * cosines - s * sines);
+        curls += w.steep * (c * cosines - s * sines);
     }
     let kept = max(sheet.lost.y, 1e-3);
     let local = sqrt(energy / 2.0) / kept;
@@ -143,7 +150,7 @@ fn fs_sheet(in: SheetOut) -> Sheet {
     // Temps écoulé depuis que la crête est passée ici, en part de période.
     let size = length(vec2<f32>(c, s));
     let age = fract(-atan2(s, c) / (2.0 * PI) + 1.0);
-        // Les vagues courtes, montées sur les grandes, décident de la place de chaque mouton.
+    // Les vagues courtes, montées sur les grandes, décident de la place de chaque mouton.
     if cell < CHOP_CELL {
         let q = p + sea.tiles[0].xy;
         for (var i = 0; i < 32; i++) {
@@ -172,7 +179,7 @@ fn fs_sheet(in: SheetOut) -> Sheet {
         let broken = sea_step(0.9, 1.3, here.y);
         // La mousse suit la crête, puis se défait ; il n'en reste qu'un voile avant la suivante.
         let fresh_foam = exp(-6.0 * max(age - 0.06, 0.0));
-                // Sur le sable, l'eau n'en porte plus que des traînées.
+        // Sur le sable, l'eau n'en porte plus que des traînées.
         let spread_out = mix(0.42, 1.0, sea_step(-0.1, 0.5, shore.x / max(sea.state.y, 0.1)));
         foam = max(foam, broken * (0.12 + 0.88 * fresh_foam) * spread_out);
         // La crête d'une vague plongeante se jette en avant juste après avoir cédé.
@@ -189,19 +196,14 @@ fn fs_sheet(in: SheetOut) -> Sheet {
 }
 
 // Motif de rides qui se répète : pentes seules.
-fn ripples(uv: vec2<f32>, which: u32) -> Sheet {
-    let p = uv * tile_side(i32(which));
-    var height = 0.0;
+@fragment
+fn fs_ripples(in: SheetOut) -> @location(0) vec4<f32> {
+    let p = in.uv * tile_side(i32(in.level));
     var slope = vec2<f32>(0.0);
-    let from_ = i32(which) * 32;
+    let from_ = i32(in.level) * 32;
     for (var i = from_; i < from_ + 32; i++) {
         let w = sea.ripples[i];
-        let phase = dot(w.xy, p) + w.w;
-        height += w.z * cos(phase);
-        slope -= w.xy * w.z * sin(phase);
+        slope -= w.xy * w.z * sin(dot(w.xy, p) + w.w);
     }
-    var out: Sheet;
-    out.surface = vec4<f32>(height, slope, 0.0);
-    out.lip = vec4<f32>(0.0);
-    return out;
+    return vec4<f32>(slope, 0.0, 0.0);
 }

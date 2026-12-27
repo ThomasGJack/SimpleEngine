@@ -1,5 +1,9 @@
 // Dessin de la mer réelle (phase 196) : un éventail serré près de l'œil, large à l'horizon, posé
 // sur les nappes de `sea_sheets.wgsl`.
+//
+// Ses triangles sont plus petits qu'un pixel au loin : éclairés un à un, chaque pixel le serait
+// plusieurs fois. Une première passe (`fs_spot`) note donc seulement quel point de l'eau chaque
+// pixel montre ; la seconde (`fs_shown`) l'éclaire, une fois. En MSAA, `fs_sea` fait les deux.
 
 @group(1) @binding(1) var<uniform> sea: Sea;
 @group(1) @binding(2) var sheets: texture_2d_array<f32>;
@@ -7,6 +11,9 @@
 @group(1) @binding(4) var sheet_edge: sampler;
 @group(1) @binding(5) var sheet_wrap: sampler;
 @group(1) @binding(6) var lips: texture_2d_array<f32>;
+@group(1) @binding(7) var ripple_tiles: texture_2d_array<f32>;
+// Point de l'eau que montre chaque pixel : voir `fs_spot`.
+@group(1) @binding(8) var spots: texture_2d<u32>;
 
 struct SeaOut {
     @builtin(position) clip: vec4<f32>,
@@ -72,18 +79,20 @@ fn vs_sea(@builtin(vertex_index) vi: u32) -> SeaOut {
     let reach = select(far, 0.0, vi < rays + 1u && sea.fan.y > 6.2);
     let aimed = nature.camera.xz + vec2<f32>(cos(angle), sin(angle)) * reach;
     let p = clamp(aimed, sea.extent.xy - sea.extent.zw, sea.extent.xy + sea.extent.zw);
-    let level = sheet_level(p, sea.mesh.z * far);
+    // Le même calcul que dans `sea.rs`, qui choisit les carreaux à préparer.
+    let step_ = sea.mesh.z * max(distance(p, nature.camera.xz), sea.fan.z);
+    let level = sheet_level(p, step_);
     let here = sheet_at(p, level);
     let low = i32(floor(level));
     let a = textureSampleLevel(lips, sheet_edge, sheet_uv(p, low), low, 0.0);
     let b = textureSampleLevel(lips, sheet_edge, sheet_uv(p, low + 1), low + 1, 0.0);
     // Un rouleau ne se dessine que là où l'éventail est assez serré pour lui.
-    let lip = mix(a, b, level - f32(low)) * (1.0 - smoothstep(0.35, 0.8, sea.mesh.z * far));
+    let lip = mix(a, b, level - f32(low)) * (1.0 - smoothstep(0.35, 0.8, step_));
     let ground = bed_at(p);
     var height = here.x + lip.z;
     var out: SeaOut;
     out.rest = vec4<f32>(p, length(lip.xy), 0.0);
-        // Sable que la vague vient de quitter : un voile juste au-dessus, qui le montre mouillé.
+    // Sable que la vague vient de quitter : un voile juste au-dessus, qui le montre mouillé.
     if ground.x < 0.6 && -ground.x < wet_line(ground.y) * 1.25 {
         height = max(height, 0.12 - ground.x);
         out.rest.w = 1.0;
@@ -94,19 +103,124 @@ fn vs_sea(@builtin(vertex_index) vi: u32) -> SeaOut {
     return out;
 }
 
+// Ce qu'il faut savoir d'un point de l'eau pour l'éclairer.
+struct Spot {
+    clip: vec4<f32>,
+    world: vec3<f32>,
+    // Place au repos.
+    p: vec2<f32>,
+    // Normale du triangle, avancée de la lèvre.
+    fold: vec3<f32>,
+    lip: f32,
+    wet: bool,
+    // Profondeur d'eau calme et pente du fond.
+    ground: vec2<f32>,
+    // Taille d'un pixel sur l'eau (m).
+    pixel: f32,
+};
+
+// Taille d'un pixel sur l'eau, d'après l'écart entre deux pixels voisins. De profil, une vague en
+// couvrirait des dizaines de mètres : la nappe large qu'il faudrait lire effacerait les vagues.
+fn pixel_size(p: vec2<f32>, spread: vec2<f32>, world: vec3<f32>) -> f32 {
+    let away = distance(nature.camera.xyz, world);
+    let high = max(abs(nature.camera.y - sea.state.x), 0.3);
+    return min(max(spread.x, spread.y), 3.0 * away * max(away / high, 1.0) * sea.white.w);
+}
+
 @fragment
 fn fs_sea(in: SeaOut) -> LiquidOut {
     let fold = cross(dpdy(in.world), dpdx(in.world));
-    let spread = fwidth(in.rest.xy);
-    let p = in.rest.xy;
-    let pixel = max(spread.x, spread.y);
+    let pixel = pixel_size(in.rest.xy, fwidth(in.rest.xy), in.world);
+    let flat = normalize(fold) * select(-1.0, 1.0, dot(fold, nature.camera.xyz - in.world) > 0.0);
+    return shown(Spot(in.clip, in.world, in.rest.xy, flat, in.rest.z, in.rest.w > 0.0, bed_at(in.rest.xy), pixel));
+}
+
+// Une direction en 24 bits : un octaèdre déplié.
+fn pack_direction(n: vec3<f32>) -> u32 {
+    let p = n.xz / (abs(n.x) + abs(n.y) + abs(n.z));
+    let side = select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let q = select((1.0 - abs(p.yx)) * side, p, n.y >= 0.0);
+    let u = vec2<u32>(round((q * 0.5 + 0.5) * 4095.0));
+    return u.x | (u.y << 12u);
+}
+
+fn unpack_direction(bits: u32) -> vec3<f32> {
+    let p = vec2<f32>(f32(bits & 4095u), f32((bits >> 12u) & 4095u)) / 4095.0 * 2.0 - 1.0;
+    let y = 1.0 - abs(p.x) - abs(p.y);
+    let side = select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let q = select((1.0 - abs(p.yx)) * side, p, y >= 0.0);
+    return normalize(vec3<f32>(q.x, y, q.y));
+}
+
+// Place au repos, distance et profondeur ; puis, sur le sable, la pente du fond, sinon la normale
+// du triangle et l'avancée de la lèvre. Tout à zéro : pas de mer ici.
+@fragment
+fn fs_spot(in: SeaOut) -> @location(0) vec4<u32> {
+    let fold = cross(dpdy(in.world), dpdx(in.world));
+    let to_eye = nature.camera.xyz - in.world;
+    let ground = bed_at(in.rest.xy);
+    let far_and_deep = pack2x16float(vec2<f32>(max(length(to_eye), 1e-3), min(ground.x, 6e4)));
+    var more: u32;
+    if in.rest.w > 0.0 {
+        more = 0x80000000u | (pack2x16float(vec2<f32>(ground.y, 0.0)) & 0xffffu);
+    } else {
+        let flat = normalize(fold) * select(-1.0, 1.0, dot(fold, to_eye) > 0.0);
+        more = pack_direction(flat) | (u32(clamp(in.rest.z / 0.25, 0.0, 1.0) * 127.0) << 24u);
+    }
+    return vec4<u32>(bitcast<vec2<u32>>(in.rest.xy), far_and_deep, more);
+}
+
+struct Shown {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) ndc: vec2<f32>,
+};
+
+@vertex
+fn vs_shown(@builtin(vertex_index) vi: u32) -> Shown {
+    let ndc = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u)) * 2.0 - 1.0;
+    return Shown(vec4<f32>(ndc, 0.0, 1.0), ndc);
+}
+
+@fragment
+fn fs_shown(in: Shown) -> LiquidOut {
+    let spot = textureLoad(spots, vec2<i32>(in.clip.xy), 0);
+    let p = bitcast<vec2<f32>>(spot.xy);
+    let spread = fwidth(p);
+    if spot.z == 0u {
+        discard;
+    }
+    let far = nature.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
+    let near = nature.inv_view_proj * vec4<f32>(in.ndc, 0.0, 1.0);
+    let ray = normalize(far.xyz / far.w - near.xyz / near.w);
+    let parts = unpack2x16float(spot.z);
+    let world = nature.camera.xyz + ray * parts.x;
+    let wet = (spot.w >> 31u) == 1u;
+    var ground = vec2<f32>(parts.y, 0.0);
+    var fold = vec3<f32>(0.0, 1.0, 0.0);
+    var lip = 0.0;
+    if wet {
+        ground.y = unpack2x16float(spot.w).x;
+    } else {
+        fold = unpack_direction(spot.w);
+        lip = f32((spot.w >> 24u) & 127u) / 127.0 * 0.25;
+    }
+    return shown(Spot(in.clip, world, p, fold, lip, wet, ground, pixel_size(p, spread, world)));
+}
+
+fn shown(in: Spot) -> LiquidOut {
+    let p = in.p;
+    let pixel = in.pixel;
     let away = distance(nature.camera.xyz, in.world);
     let level = sheet_level(p, 0.6 * pixel);
     let here = sheet_at(p, level);
-    let ground = bed_at(p);
+    var ground = in.ground;
+    if ground.x > 9e3 {
+        // Fond non relevé : la profondeur de l'étendue.
+        ground.x = liquid.size.y;
+    }
     let thick = here.x + ground.x;
-    if in.rest.w > 0.0 && thick < 0.02 {
-        return wet_sand(in, ground);
+    if in.wet && thick < 0.02 {
+        return wet_sand(in.clip, in.world, ground);
     }
     // Rides : des motifs de tailles sans commun multiple, chacun effacé quand un pixel le couvre.
     var slope = here.yz;
@@ -119,16 +233,13 @@ fn fs_sea(in: SeaOut) -> LiquidOut {
         if clear > 0.0 {
             let shift = sea.tiles[i / 2];
             let q = (p + select(shift.zw, shift.xy, i % 2 == 0)) / tile_side(i);
-            slope += textureSampleLevel(sheets, sheet_wrap, q, SEA_LEVELS + i, 0.0).yz * clear * deep;
+            slope += textureSampleLevel(ripple_tiles, sheet_wrap, q, i, 0.0).xy * clear * deep;
         }
     }
     rough *= mix(0.15, 1.0, deep);
     var n = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
-    if in.rest.z > 0.03 {
-        // La lèvre d'un rouleau surplombe : la normale est celle du triangle.
-        let flat = normalize(fold) * select(-1.0, 1.0, dot(fold, nature.camera.xyz - in.world) > 0.0);
-        n = normalize(mix(n, flat, smoothstep(0.03, 0.25, in.rest.z)));
-    }
+    // La lèvre d'un rouleau surplombe : la normale est celle du triangle.
+    n = normalize(mix(n, in.fold, smoothstep(0.03, 0.25, in.lip)));
     let time = nature.camera.w;
     var churned = 0.0;
     if liquid.count.y > 0.5 {
@@ -157,15 +268,19 @@ fn fs_sea(in: SeaOut) -> LiquidOut {
         relief = mix(1.0, min(0.5 + 0.5 * bubbles + 0.4 * froth, 1.0), settled);
         n = normalize(n + vec3<f32>(lace - 0.5, 0.0, bubbles - 0.5) * 0.7 * foam * settled);
     }
-    
     var skin: Skin;
     skin.n = n;
-    skin.running = thick < 12.0;
+    skin.running = true;
     skin.beads = false;
     skin.thick = max(thick, 0.0);
     skin.calm = rough / (0.003 + 0.00512 * length(nature.wind.xy));
     skin.restless = min(sqrt(rough) / 0.15, 2.0);
     skin.churned = foam * relief;
+    skin.slopes = max(rough, 1e-5);
+    // Sans anticrénelage temporel, rien ne lisserait un tirage par pixel.
+    let shift = in.clip.xy + 5.588238 * sea.look.x;
+    let drawn = fract(52.9829189 * fract(dot(shift, vec2<f32>(0.06711056, 0.00583715))));
+    skin.noise = select(0.5, drawn, sea.look.x > 0.0);
     // Au large, un rayon suivi pas à pas ne trouverait que de l'eau.
     skin.steps_up = select(0, 24, away < 250.0);
     skin.steps_down = select(0, 40, thick < 30.0 && away < 250.0);
@@ -179,15 +294,15 @@ fn fs_sea(in: SeaOut) -> LiquidOut {
 }
 
 // Le sable mouillé garde un miroir d'eau quelques secondes, puis reste sombre.
-fn wet_sand(in: SeaOut, ground: vec2<f32>) -> LiquidOut {
+fn wet_sand(clip: vec4<f32>, world: vec3<f32>, ground: vec2<f32>) -> LiquidOut {
     let size = vec2<f32>(textureDimensions(background));
-    let uv = in.clip.xy / size;
+    let uv = clip.xy / size;
     let depth = load_depth(uv);
-    let bare = textureLoad(background, vec2<i32>(in.clip.xy), 0);
+    let bare = textureLoad(background, vec2<i32>(clip.xy), 0);
     let at = drawn_point(uv, min(depth, 0.999999));
     let up = at.y - sea.state.x;
     let line = wet_line(ground.y) * (0.85 + 0.3 * fbm(vec3<f32>(at.x, 0.0, at.z) * 0.35));
-    let wet = smoothstep(line, 0.75 * line, up) * step(depth, 0.99999) * step(length(at - in.world), 1.5);
+    let wet = smoothstep(line, 0.75 * line, up) * step(depth, 0.99999) * step(length(at - world), 1.5);
     let light = illumination(at);
     let v = normalize(nature.camera.xyz - at);
     let dark = mix(vec3<f32>(1.0), soaking(at, bare.rgb * min(bare.a, 1.0), light), wet);

@@ -3624,6 +3624,11 @@ Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 | Déferlement | Enveloppe et phase de la somme des vagues, limite de Battjes, forme de Ruessink et al. (2012) | Les plus grandes d'une série se brisent plus loin du bord, comme en vrai, sans état à garder |
 | Rouleau | Lèvre dessinée en avant de la crête dans la zone plongeante, près de la caméra ; pas de volume de liquide calculé | Le volume de la phase 185 coûte plusieurs millisecondes par rouleau et ne serait pas le même chez deux joueurs |
 | Vagues de moins de quelques mètres | Dessinées par des motifs de pentes, sans changer la hauteur | Un bateau ne les sent pas. La hauteur montrée reste celle que lisent les corps |
+| Dessin de la mer | L'eau visible est d'abord repérée, puis éclairée une seule fois par pixel. Avec l'anticrénelage MSAA, elle est éclairée directement | Des crêtes se cachent les unes les autres : chacune payait son reflet et son fond. MSAA a besoin de plusieurs points par pixel |
+| Nappes de vagues | Découpées en carreaux ; seuls ceux que l'image lit sont calculés. Un essai vérifie qu'aucun carreau lu ne manque | Près de 30 % des carreaux suffisent à hauteur d'yeux. Même surface, moins de calcul |
+| Reflet du ciel dans une mer agitée | Moyenne de plusieurs facettes tirées selon la pente des vagues | Un seul miroir moyen étirait chaque nuage en colonne blanche. Une eau calme garde son miroir net |
+| Eau plate d'un terrain | `sea_create` la retire quand une mer est au même niveau, `terrain_bake` ne la refait pas (`sea`) | Elle bouchait les creux des vagues sur la plage |
+| Lecture de la houle | Une coque prépare une fois ses 96 vagues, puis lit ses points quatre vagues à la fois | Deux fois moins de temps, même résultat à 3e-5 près sur la phase |
 | Bouée réelle | Station 45007 (lac Michigan), trois jours choisis avec leur vent | Un lac n'a pas de houle venue d'ailleurs : le vent mesuré suffit. Données NOAA/NDBC, domaine public ; la NOAA ne cautionne pas ce moteur |
 
 ## Pneus mesurés (phase 207) — 2026-12-26

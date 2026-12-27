@@ -3,7 +3,8 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_mer -- [--quality high] [--size 1920x1080]
-//!     [--frames 300] [--rounds 3] [--wind 15] [--png dossier]
+//!     [--frames 300] [--rounds 3] [--warmup 90] [--wind 15] [--place large|plage]
+//!     [--png dossier]
 //! ```
 //!
 //! Les deux versions alternent, pour qu'une carte qui chauffe ou change de fréquence ne fausse pas
@@ -24,8 +25,6 @@ use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_requ
 use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
 use serde_json::{Value, json};
 
-/// Images avant la mesure.
-const WARMUP: u32 = 90;
 /// Images par tick du jeu (60 images par seconde).
 const PER_TICK: u32 = 3;
 
@@ -34,7 +33,11 @@ struct Options {
     size: (u32, u32),
     frames: u32,
     rounds: u32,
+    /// Images avant la mesure.
+    warmup: u32,
     wind: f32,
+    /// Un seul des deux lieux : la plage (vrai) ou le large (faux).
+    only: Option<bool>,
     png: Option<PathBuf>,
 }
 
@@ -44,7 +47,9 @@ fn parse() -> Result<Options> {
         size: (1920, 1080),
         frames: 300,
         rounds: 3,
+        warmup: 90,
         wind: 15.0,
+        only: None,
         png: None,
     };
     let mut args = std::env::args().skip(1);
@@ -65,10 +70,18 @@ fn parse() -> Result<Options> {
             }
             "--frames" => o.frames = value.parse::<u32>()?.max(1),
             "--rounds" => o.rounds = value.parse::<u32>()?.max(1),
+            "--warmup" => o.warmup = value.parse()?,
             "--wind" => o.wind = value.parse()?,
+            "--place" => {
+                o.only = match value.as_str() {
+                    "large" => Some(false),
+                    "plage" => Some(true),
+                    other => bail!("lieu « {other} » inconnu ; lieux : large, plage"),
+                }
+            }
             "--png" => o.png = Some(value.into()),
             other => bail!(
-                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --wind, --png"
+                "option « {other} » inconnue ; options : --quality, --size, --frames, --rounds, --warmup, --wind, --place, --png"
             ),
         }
     }
@@ -118,6 +131,8 @@ impl Game {
             log: McpLog::default(),
             root,
         };
+        // Sans les solides du terrain, la mer ne connaît pas le fond : ni rouleaux, ni sable mouillé.
+        se_terrain::install_terrain_solids(&mut g.engine, &g.root)?;
         g.call("set_time_of_day", json!({"hour": 15, "day_length": 0}))?;
         let made = g.call("sea_create", json!({"wind": wind, "beach": beach}))?;
         if !water {
@@ -140,12 +155,14 @@ struct Spent {
 fn measure(
     o: &Options,
     renderer: &mut OffscreenRenderer,
-    beach: bool,
-    water: bool,
+    (beach, water): (bool, bool),
+    round: u32,
 ) -> Result<Spent> {
     let place = if beach { "plage" } else { "large" };
     let name = format!("{place}-{}", if water { "mer" } else { "sans" });
-    let root = std::env::temp_dir().join("se-banc-mer");
+    // Un dossier neuf à chaque fois : la plage refuse d'écraser son terrain.
+    let root =
+        std::env::temp_dir().join(format!("se-banc-mer-{}-{name}-{round}", std::process::id()));
     std::fs::create_dir_all(&root)?;
     let mut game = Game::new(root.clone(), beach, o.wind, water)?;
     let post = PostSettings::preset(o.quality);
@@ -169,7 +186,7 @@ fn measure(
             Vec3::new(-6.0, 0.0, 0.0),
         );
     }
-    let mut models = SceneModels::new(root);
+    let mut models = SceneModels::new(root.clone());
     let mut out = Spent {
         gpu: 0.0,
         cpu: 0.0,
@@ -177,8 +194,8 @@ fn measure(
         passes: BTreeMap::new(),
     };
     let mut ticks = 0u32;
-    for frame in 0..WARMUP + o.frames {
-        let counts = frame >= WARMUP;
+    for frame in 0..o.warmup + o.frames {
+        let counts = frame >= o.warmup;
         if frame % PER_TICK == 0 {
             let start = std::time::Instant::now();
             game.engine.run_ticks(1);
@@ -187,7 +204,7 @@ fn measure(
                 ticks += 1;
             }
         }
-        let shot = o.png.as_ref().filter(|_| frame + 1 == WARMUP + o.frames);
+        let shot = o.png.as_ref().filter(|_| frame + 1 == o.warmup + o.frames);
         let time = frame as f32 / 60.0;
         let image =
             with_offscreen_frame(renderer, o.size, &mut game.engine, &mut models, |r, f| {
@@ -214,6 +231,8 @@ fn measure(
             }
         }
     }
+    drop((models, game));
+    std::fs::remove_dir_all(&root)?;
     let n = f64::from(o.frames);
     out.gpu /= n;
     out.cpu /= n;
@@ -242,8 +261,12 @@ fn main() -> Result<()> {
         o.rounds,
         o.frames
     );
-    compare(&o, &mut renderer, false, 1.0)?;
-    compare(&o, &mut renderer, true, 2.0)
+    for (beach, limit) in [(false, 1.0), (true, 2.0)] {
+        if o.only.is_none_or(|only| only == beach) {
+            compare(&o, &mut renderer, beach, limit)?;
+        }
+    }
+    Ok(())
 }
 
 /// Écart entre la scène avec et sans sa mer, face à la limite de la phase (ms).
@@ -254,8 +277,8 @@ fn compare(o: &Options, renderer: &mut OffscreenRenderer, beach: bool, limit: f6
     for round in 0..o.rounds {
         // Une fois sur deux dans l'autre ordre.
         let wet_first = round % 2 == 1;
-        let first = measure(o, renderer, beach, wet_first)?;
-        let second = measure(o, renderer, beach, !wet_first)?;
+        let first = measure(o, renderer, (beach, wet_first), round)?;
+        let second = measure(o, renderer, (beach, !wet_first), round)?;
         let (dry, wet) = if wet_first {
             (second, first)
         } else {

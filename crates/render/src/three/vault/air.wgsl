@@ -14,7 +14,7 @@ struct Vault {
     // Vue de la couche : celle de la caméra, ou son image dans l'eau.
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
-    // xyz : œil de cette vue ; w : 1 pour un reflet, 0 sinon.
+    // xyz : œil de cette vue ; w : 1 pour un reflet, 2 pour celui d'une mer agitée, 0 sinon.
     eye: vec4<f32>,
     // xyz : ancre des rebonds, vue de cet œil ; w : 1 s'ils sont mesurés.
     anchor: vec4<f32>,
