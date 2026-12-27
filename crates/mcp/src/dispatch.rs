@@ -1313,6 +1313,8 @@ impl ToolContext<'_> {
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
             other if let Some(out) = self.call_terrain(client, other, args) => out,
+            other if let Some(out) = self.call_river(client, other, args) => out,
+            other if let Some(out) = self.call_rock(client, other, args) => out,
             other if let Some(out) = self.call_vehicle(client, other, args) => out,
             other if let Some(out) = self.call_race(client, other, args) => out,
             other if let Some(out) = self.call_trail(client, other, args) => out,

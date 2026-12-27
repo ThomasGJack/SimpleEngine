@@ -18,8 +18,8 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 4 | 6 | 0 |
-| D. Nature, gestes et machines | 12 | 0 | 3 |
-| E. Petite IA qui allège le calcul | 0 | 0 | 1 |
+| D. Nature, gestes et machines | 13 | 0 | 2 |
+| E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 3 | 2 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
@@ -1208,8 +1208,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « une plage avec du vent » donne une mer juste ; seul le vent change la mer, sans régler de hauteur de vague ;
   - par MCP, « mets une tempête et vérifie la mer » rend le tableau et une capture ; deux joueurs voient la même vague au même instant.
 
-### [ ] Phase 197 — Rivières et érosion vérifiées
+### [x] Phase 197 — Rivières et érosion vérifiées
 - **Vague :** feuille de route 3 (après les phases 185 et 192)
+- **Fait (27 décembre 2026) :** une phrase donne montagne, sources, cascades, méandres et delta ; méandres, courbure, loi de Hack et bilan de matière dans les tolérances (tableau de fidélité) ; berge emportée vue pareille par deux joueurs, à 5 mm près ; outils MCP et captures. Mesuré sur le PC fixe en « haute » 1080p : une rivière de 1 km en crue prend 0,44 ms par tick et 0,93 ms par image, une rivière calme 0,60 ms par image, mille ans passent en 2,8 s. La loi de Hack est tenue par les montagnes basses (300 m, 0,52) ; les hautes suivent les vraies Écrins (0,39 à 0,46), hors de la fourchette de 0,50 à 0,57. Non fait : le tri des galets par taille.
 - **Pourquoi :** l'eau du moteur creuse, transporte et dépose déjà (phase 161), mais une rivière dessinée reste une courbe creusée dans le sol, et rien ne vérifie ni ses méandres ni ses dépôts.
 - **Référence :** méandres de [Leopold et Wolman (1960)](https://bpb-us-e1.wpmucdn.com/blogs.uoregon.edu/dist/5/10896/files/2015/04/Leopold_Wolman_1960-1wypmnk.pdf), sur 50 rivières ; [forme des bassins](https://pmc.ncbi.nlm.nih.gov/articles/PMC6141598) (loi de Hack), sur plusieurs dizaines de milliers de bassins.
 - **Déjà là, à réutiliser :** `flow::silt`, `flow::erode` et leurs sols ; `TerrainWear` ; érosion à la création du terrain ; rivières par courbes (phase 26) ; crues, fonte des neiges.
@@ -1236,6 +1237,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ### [ ] Phase 198 — Roches et terrains d'une phrase
 - **Vague :** feuille de route 3 (après la phase 197)
+- **État (27 décembre 2026) :** codée, non cochée pour un seul critère : le prix à l'image de près. Tenu : dix phrases, relevés réels, 10 911 blocs au repos une minute, même pays sous Windows et sous Linux, outils MCP, 4 km créés en 17 à 23 s sur le PC fixe. En « haute » 1080p, un terrain ajoute 1,8 ms (vallée) et 1,6 ms (canyon) au pied d'une paroi, 1,0 ms à 100 m et 0,2 ms de loin, pour 2 ms visées. Reste : devant un bloc isolé en plein relief, 2,7 ms (vallée) et 3,0 ms (canyon) avant que le sol caché ne soit retiré du dessin, pas remesuré depuis. Le sol nu du canyon y ajoute 2,2 ms à lui seul : les rayons de la lumière rencontrent du relief tout autour. Les bassins des hautes montagnes suivent les vraies Écrins (0,39 à 0,46) et non la moyenne des rivières (voir docs/decisions.md).
 - **Pourquoi :** le terrain se crée déjà d'une phrase, mais ses falaises sont des bosses lisses, ses rochers des formes simples et sa roche une seule couche peinte.
 - **Référence :** la même loi de Hack que la phase 197 pour les vallées ; relevés d'altitude publics pour comparer pentes et rugosité, à choisir avec leur licence au début de la phase ; pentes d'éboulis à relever dans une publication, aucune valeur n'étant confirmée à ce jour.
 - **Déjà là, à réutiliser :** `se_terrain` (recette par le texte, érosion, couches), Relief (surplombs, arches, falaises, phase 83), Patine (phase 172), Semis (82), `ScatterField`, Maille, matériaux réels (phase 152).
@@ -1685,7 +1687,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc BB — Alléger sans tricher
 
-### [ ] Phase 213 — Petite IA à la place d'un calcul lourd
+### [x] Phase 213 — Petite IA à la place d'un calcul lourd
 - **Vague :** feuille de route 3 (après les phases 181, 189 et 192 ; le troisième essai après la 173)
 - **Pourquoi :** une petite IA gagne quand un calcul est lourd, répété des milliers de fois, et qu'une petite erreur ne se voit pas. Trois essais choisis par le mainteneur diront si l'idée tient dans SE ; les autres candidats attendent leurs résultats.
 - **Référence :** notre propre calcul exact, lui-même comparé aux références des phases 181, 189 et 186. Point de départ publié : [Subspace Neural Physics](https://theorangeduck.com/page/subspace-neural-physics-fast-data-driven-interactive-simulation) (Holden et al., 2019), qui annonce 300 à 4 000 fois plus vite sur des tissus et des objets déformables.
@@ -1718,6 +1720,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** chaque réseau tient en moins de 20 Mo de mémoire graphique, et le contrôle « est-ce connu ? » prend moins de 5 % de son temps ;
   - **débutant :** rien à activer ni à entraîner ; les réseaux gardés sont livrés avec le moteur ;
   - par MCP, « compare la chair exacte et la chair apprise » rend l'écart, le temps de chacune et deux captures.
+- **État (2026-12-27) :** fait, trois verdicts négatifs mesurés sur le PC fixe ; aucun réseau n'entre dans le moteur. La chair apprise est juste (1,64 mm sur 95 % de la peau), mais à 100 personnages le calcul exact est déjà presque partout à sa finesse la plus légère. Les plis restent à 22 mm du calcul exact pour 5 mm demandés. Pour la lumière, moins de rayons ne fait gagner que 1,21 fois au mieux pour 1,5 demandé. Chiffres et raisons : `docs/decisions.md`.
 
 ## Bloc BC — Créer et partager sans rien connaître
 
@@ -2019,7 +2022,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Pour une feuille de route 3.1 ou 3.2
 
-*Autres calculs que la petite IA de la phase 213 pourrait remplacer. Rien n'est décidé : le choix se fera d'après les résultats des trois essais, avec les mêmes garde-fous.*
+*Autres calculs que la petite IA de la phase 213 pourrait remplacer. Rien n'est décidé, et les trois essais de la 213 ont été négatifs : avant tout réseau, mesurer sur le PC fixe que le calcul allégé seul est assez rapide.*
 
 - **Fumée, feu et mer :** un calcul grossier donne le mouvement, le réseau ajoute les détails fins.
 - **Nuages :** il devine l'éclairage intérieur, très long à calculer.

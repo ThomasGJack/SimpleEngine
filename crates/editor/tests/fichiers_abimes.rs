@@ -825,6 +825,7 @@ fn workshop_formats(assets: &Path, scratch: &Path) -> Vec<Format> {
                 width: 4.0,
                 depth: 1.0,
                 water_levels: Vec::new(),
+                bed: None,
             })
             .unwrap();
     }

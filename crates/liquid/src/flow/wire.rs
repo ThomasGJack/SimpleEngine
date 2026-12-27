@@ -3,6 +3,7 @@
 use se_terrain::{WEAR_SIDE, WearKey};
 
 use super::sheet::{PATCH_SIDE, Patch, PatchKey, VALUES, Wet};
+use super::silt::MURK;
 
 /// Sorte de trame de module (voir `se_net::NetServer::send_frame`).
 pub(super) const FRAME_KIND: u8 = 161;
@@ -21,6 +22,7 @@ pub(super) struct Rounded {
     pub bed: Vec<i32>,
     pub flow: [Vec<i32>; 2],
     pub wet: Vec<u8>,
+    pub murk: [u8; MURK],
 }
 
 fn step(level: u8) -> f32 {
@@ -35,6 +37,7 @@ impl Rounded {
             bed: vec![0; VALUES],
             flow: [vec![0; VALUES], vec![0; VALUES]],
             wet: vec![0; VALUES],
+            murk: [0; MURK],
         }
     }
 
@@ -64,6 +67,8 @@ impl Rounded {
             bed: patch.bed.iter().map(|b| round(*b, BED)).collect(),
             flow: [along(0), along(1)],
             wet: patch.wet.iter().map(|w| *w as u8).collect(),
+            // Un demi-doublement : l'œil n'en voit pas moins.
+            murk: patch.murk.map(|m| if m < 8 { m.min(1) } else { m / 8 * 8 }),
         }
     }
 
@@ -85,6 +90,7 @@ impl Rounded {
                     _ => Wet::Dry,
                 })
                 .collect(),
+            murk: self.murk,
         }
     }
 
@@ -95,6 +101,8 @@ impl Rounded {
     /// Plus grand écart visible avec `other` (m).
     pub fn gap(&self, other: &Self, level: u8) -> f32 {
         let step = step(level);
+        // Une eau qui se trouble ou s'éclaircit d'un doublement se voit.
+        let clouded = (self.murk.iter().zip(&other.murk)).any(|(a, b)| a.abs_diff(*b) >= 16);
         (0..VALUES)
             .filter(|i| self.wet[*i] != 0 || other.wet[*i] != 0)
             .map(|i| {
@@ -110,7 +118,7 @@ impl Rounded {
                 let flow = |axis: usize| (self.flow[axis][i] - other.flow[axis][i]).abs() as f32;
                 height.max(flow(0).max(flow(1)) * FLOW * 0.05)
             })
-            .fold(0.0, f32::max)
+            .fold(if clouded { 2.0 * step } else { 0.0 }, f32::max)
     }
 }
 
@@ -201,6 +209,7 @@ pub(super) fn encode(from: &Rounded, to: &Rounded, fresh: bool) -> Vec<u8> {
         let mut raw = Vec::with_capacity(VALUES * 4);
         raw.push(u8::from(smooth));
         raw.extend(from.wet.iter().zip(&to.wet).map(|(a, b)| a ^ b));
+        raw.extend(from.murk.iter().zip(&to.murk).map(|(a, b)| a ^ b));
         let shown = |i: usize| to.wet[i] != 0;
         let wet = |i: usize| to.wet[i] == Wet::Wet as u8;
         plane(&mut raw, &from.height, &to.height, shown, smooth);
@@ -232,6 +241,11 @@ pub(super) fn decode(from: &Rounded, bytes: &[u8]) -> Option<Rounded> {
     let mut out = from.clone();
     for (w, m) in out.wet.iter_mut().zip(mask) {
         *w = (*w ^ m).min(2);
+    }
+    let (clouds, after) = rest.split_at_checked(MURK)?;
+    rest = after;
+    for (known, change) in out.murk.iter_mut().zip(clouds) {
+        *known ^= change;
     }
     let kinds = out.wet.clone();
     let shown = |i: usize| kinds[i] != 0;
@@ -428,6 +442,7 @@ mod tests {
             key,
             bed: vec![-1.25; VALUES],
             flow: height.iter().map(|h| [*h - 1.0, 0.5]).collect(),
+            murk: [(t * 400.0) as u8; MURK],
             wet: (0..VALUES)
                 .map(|i| {
                     if at(i).0 < 20.0 + t {

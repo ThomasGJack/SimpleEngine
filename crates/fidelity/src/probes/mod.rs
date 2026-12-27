@@ -17,6 +17,8 @@ mod people;
 mod physics;
 mod press;
 mod rain;
+mod river;
+mod rock;
 mod rope;
 mod scene;
 mod sea;
@@ -46,6 +48,8 @@ pub use people::People;
 pub use physics::Physics;
 pub use press::Press;
 pub use rain::Rain;
+pub use river::Rivers;
+pub use rock::Rocks;
 pub use rope::Ropes;
 pub use scene::{Install, Scenes};
 pub use sea::Sea;
@@ -82,6 +86,8 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Cloths),
         Box::new(Sounds),
         Box::new(Rain),
+        Box::new(Rivers),
+        Box::new(Rocks),
         Box::new(Wear),
         Box::new(Sea),
         Box::new(Crafts),

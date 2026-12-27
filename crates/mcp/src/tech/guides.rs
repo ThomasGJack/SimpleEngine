@@ -223,7 +223,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "fontaine",
             "verser",
         ],
-        use_first: "sea_create pour une mer et sa plage (le vent lève les vagues), liquid_surface pour une étendue calme (lac, étang), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
+        use_first: "river_create pour une rivière (« une rivière qui descend de la montagne à la mer »), river_flood pour sa crue ; sea_create pour une mer et sa plage (le vent lève les vagues), liquid_surface pour une étendue calme (lac, étang), liquid_flow pour de l'eau qui coule, déborde et inonde, liquid_tank et liquid_source pour une cuve ou un filet versé. Reflets, couleur, flottaison et nage sont compris : pas de shader d'eau à écrire.",
         recipe: &[
             step(
                 "sea_create",
@@ -246,6 +246,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "Choisir le vrai liquide (« eau de mer », « huile de tournesol », « lave ») : densité, viscosité et couleur viennent de mesures.",
             "Lac ou baie : `fetch_km` de sea_create, la largeur d'eau libre devant le vent.",
             "`cell`, la finesse du calcul, se choisit seule : 0,25 m pour 100 m de côté, 2 m pour 1 km.",
+            "Rivière : ne pas la dessiner à la main, river_create lui donne la largeur de son débit et de vrais méandres.",
             "Laisser `erosion` à 0 sauf si l'eau doit creuser le terrain.",
             "Piscine ou aquarium : un vrai sol sous l'eau, `depth` jusqu'à lui et `wave_height` 0,05 à 0,25 ; la lumière qui danse au fond vient toute seule, et compare_with_reference mesure son écart à l'image exacte.",
         ],
@@ -292,6 +293,8 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "liquid_tank",
             "liquid_state",
             "liquid_gate",
+            "river_create",
+            "river_flood",
             "liquid_pour",
             "liquid_optics",
             "terrain_add_spline",
@@ -1224,11 +1227,18 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             "grotte",
             "cave",
             "relief",
+            "roche",
+            "rock",
+            "falaise",
+            "cliff",
+            "canyon",
+            "dune",
+            "eboulis",
             "biome",
             "map",
             "procedural",
         ],
-        use_first: "proc_graph_run (Semis) crée un monde entier d'une phrase, terrain_create un terrain seul ; trees_grow fait pousser un arbre d'une phrase, qui se coupe et repousse, et trees_forest en sème des milliers ; season_set fait vivre plantes, neige et animaux. Pas de bruit de Perlin à coder.",
+        use_first: "proc_graph_run (Semis) crée un monde entier d'une phrase, terrain_create un terrain seul, rock_create un pays de roche (« falaise de calcaire sur la mer », « un canyon », « des dunes ») ; trees_grow fait pousser un arbre d'une phrase, qui se coupe et repousse, et trees_forest en sème des milliers ; season_set fait vivre plantes, neige et animaux. Pas de bruit de Perlin à coder.",
         recipe: &[
             step(
                 "terrain_create",
@@ -1257,6 +1267,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
             ),
         ],
         realistic: &[
+            "Falaise, canyon, éboulis, dunes : rock_create, puis rock_check compare aux relevés réels ; ne pas empiler des rochers à la main.",
             "Forêt : mélanger deux ou trois espèces (plants_species) et garder clairières et lisières.",
             "Montagnes : 200 à 400 m de haut pour 1 à 2 km de large ; plus raide, le relief paraît faux.",
             "Un peu de vent (set_wind, 2 ou 3 Beaufort) anime herbe et feuilles.",

@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 922 outils, en 86 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 928 outils, en 86 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -989,6 +989,12 @@ Elle est produite à partir du moteur de la branche `main` : 922 outils, en 86 g
 | `plants_species` | read | Liste des espèces : nom, taille, densité, besoins en eau, gel supporté, produit |
 | `plants_state` | read | Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes |
 | `plants_water` | scenes | Arrose une plantation, en entier ou autour d'un point |
+| `river_age` | scenes | Laisse passer `years` années (défaut 1000, de 1 à 100 000) sur la vallée : les méandres se déplacent et se coupent en bras morts, les cascades s'usent, les versants s'adoucissent, le delta avance |
+| `river_check` | read | Mesure la rivière et la compare aux lois relevées sur de vraies rivières : longueur des méandres (10,9 fois la largeur), rayon des virages (2,7 largeurs), loi de Hack (exposant 0,50 à 0,57), pente toujours vers l'aval |
+| `river_create` | scenes | Crée d'une phrase un pays traversé par une rivière, prêt à jouer, sans placer un point : « une rivière qui descend de la montagne à la mer », « un petit torrent avec trois cascades », « un fleuve de 40 m, 3 km × 3 km » |
+| `river_flood` | scenes | Fait une crue sur la rivière de la scène (créée par `river_create`) : le débit monte, l'eau se trouble, déborde, emporte des berges et déplace les gués, puis tout se calme |
+| `rock_check` | read | Vérifie un pays de roche : pentes, creux et rugosité comparés au relevé réel du même genre (Écrins, Grand Canyon, Namib), bassins versants (exposant de Hack : 0,385 à 0,464 dans les vraies Écrins, 0,50 à 0,57 pour une rivière moyenne), roches et couches, et blocs : combien flottent, combien bougent quand la physique les reprend pendant `seconds` (défaut 5) |
+| `rock_create` | scenes | Crée d'une phrase un pays de roche où l'on marche et roule aussitôt : « falaise de calcaire sur la mer », « orgues de basalte », « éboulis sous un sommet de granite », « une vallée de montagne avec une falaise en strates », « un canyon », « des dunes » |
 | `season_forecast` | read | Temps des prochains jours : températures, pluie ou neige |
 | `season_set` | scenes | Fait vivre les saisons : date, climat, vitesse du temps |
 | `season_skip` | scenes | Avance la date d'un coup : plantes, animaux, neige et glace rattrapent le temps passé, comme s'il s'était écoulé |

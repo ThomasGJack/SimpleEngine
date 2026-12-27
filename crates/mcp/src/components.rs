@@ -216,6 +216,7 @@ pub fn starting_value(name: &str) -> Value {
             json!({"part": {"gear": {"teeth": 24, "module": 0.01, "width": 0.04}}})
         }
         "LiquidSource" => json!({"rate": 0.01}),
+        "LiquidSurge" => json!({"peak": 20}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),

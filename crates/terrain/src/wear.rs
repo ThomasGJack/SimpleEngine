@@ -158,8 +158,18 @@ impl TerrainWear {
         let low = g.floor();
         let t = g - low;
         let (i, j) = (low.x as i32, low.y as i32);
-        let a = self.point(i, j) * (1.0 - t.x) + self.point(i + 1, j) * t.x;
-        let b = self.point(i, j + 1) * (1.0 - t.x) + self.point(i + 1, j + 1) * t.x;
+        let (key, at) = Self::place(i, j);
+        let corners = if at % WEAR_SIDE + 1 < WEAR_SIDE && at + WEAR_SIDE < POINTS {
+            // Les quatre points sont presque toujours dans le même carreau.
+            let Some(tile) = self.tiles.get(&key) else {
+                return 0.0;
+            };
+            [at, at + 1, at + WEAR_SIDE, at + WEAR_SIDE + 1].map(|at| tile.rise[at])
+        } else {
+            [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].map(|(i, j)| self.point(i, j))
+        };
+        let a = corners[0] * (1.0 - t.x) + corners[1] * t.x;
+        let b = corners[2] * (1.0 - t.x) + corners[3] * t.x;
         a * (1.0 - t.y) + b * t.y
     }
 
@@ -235,22 +245,24 @@ impl TerrainWear {
     pub fn slump(
         &mut self,
         keys: &[WearKey],
-        base: impl Fn(i32, i32) -> Option<f32>,
-        talus: impl Fn(i32, i32) -> Option<f32>,
+        base: impl Fn(i32, i32) -> Option<f32> + Sync,
+        talus: impl Fn(i32, i32) -> Option<f32> + Sync,
     ) -> Vec<WearKey> {
         let side = WEAR_SIDE as i32;
-        let mut moves: Vec<(i32, i32, f32)> = Vec::new();
-        for key in keys {
+        let known = &*self;
+        let moves = se_core::par_map(keys, 1, |_, key| {
+            let mut moves: Vec<(i32, i32, f32)> = Vec::new();
             for j in key[1] * side - 1..(key[1] + 1) * side {
                 for i in key[0] * side - 1..(key[0] + 1) * side {
-                    let Some(here) = base(i, j) else { continue };
-                    let worn = self.point(i, j);
+                    let worn = known.point(i, j);
                     for (ni, nj) in [(i + 1, j), (i, j + 1)] {
-                        let Some(there) = base(ni, nj) else { continue };
-                        let other = self.point(ni, nj);
+                        let other = known.point(ni, nj);
                         if worn == other {
                             continue;
                         }
+                        let (Some(here), Some(there)) = (base(i, j), base(ni, nj)) else {
+                            continue;
+                        };
                         let drop = (here + worn) - (there + other);
                         let first = here - there;
                         let (from, to) = if drop > 0.0 {
@@ -272,9 +284,10 @@ impl TerrainWear {
                     }
                 }
             }
-        }
+            moves
+        });
         let mut touched = Vec::new();
-        for (i, j, rise) in moves {
+        for (i, j, rise) in moves.into_iter().flatten() {
             self.raise(i, j, rise);
             touched.push(Self::place(i, j).0);
         }

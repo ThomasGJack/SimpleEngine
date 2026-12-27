@@ -26,6 +26,7 @@ mod flow;
 mod flow_authoring;
 mod geometry;
 mod ripples;
+mod river;
 mod sea;
 mod sea_authoring;
 mod slosh;
@@ -70,6 +71,7 @@ pub use flow::stream;
 pub use flow::{
     Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,
     MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying,
+    murk_share,
 };
 pub use flow_authoring::{
     EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest, describe_cost,
@@ -77,6 +79,7 @@ pub use flow_authoring::{
 };
 pub use geometry::{Cut, Solid};
 pub use ripples::{RIPPLE_SIDE, TankRipples};
+pub use river::{river_cell, river_pieces};
 pub use sea::{prepare_seas, sea_key, sea_now};
 pub use sea_authoring::{SeaRequest, describe_sea, sea_command};
 pub use slosh::OpenVessel;

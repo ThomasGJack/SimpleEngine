@@ -27,6 +27,7 @@ se_photo.workspace = true
 se_physics.workspace = true
 se_sea.workspace = true
 se_sky.workspace = true
+se_terrain.workspace = true
 se_rope.workspace = true
 se_machine.workspace = true
 se_starter.workspace = true

@@ -6,8 +6,10 @@
 //! roulis), plus simples à écrire pour un humain ou une IA qu'un quaternion.
 
 use crate::component::Component;
-use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
+
+use crate::turn::{degrees_from_quat, quat_from_degrees};
 
 /// Position, rotation et échelle d'une entité dans le monde 3D.
 ///
@@ -214,12 +216,7 @@ impl Transform3d {
     /// Rotation sous forme de quaternion.
     #[must_use]
     pub fn quat(&self) -> Quat {
-        Quat::from_euler(
-            EulerRot::YXZ,
-            self.rotation.y.to_radians(),
-            self.rotation.x.to_radians(),
-            self.rotation.z.to_radians(),
-        )
+        quat_from_degrees(self.rotation)
     }
 
     /// Matrice modèle → monde.
@@ -254,8 +251,7 @@ impl Transform3d {
             .cmpgt(Vec3::splat(5.0));
         let rotation = if turned.bitmask().count_ones() > 1 {
             let q = self.quat().slerp(next.quat(), alpha);
-            let (y, x, z) = q.to_euler(glam::EulerRot::YXZ);
-            Vec3::new(x, y, z).map(f32::to_degrees)
+            degrees_from_quat(q)
         } else {
             Vec3::new(
                 shortest(self.rotation.x, next.rotation.x),

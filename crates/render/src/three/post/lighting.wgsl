@@ -60,6 +60,10 @@ fn rt_reflection(pixel: vec2<i32>, uv: vec2<f32>, z: f32, n: vec3<f32>, roughnes
 }
 
 fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f32> {
+    // Pierre, terre, crépi : la force du reflet est nulle au bout, inutile de le chercher.
+    if roughness >= 0.7 {
+        return vec4<f32>(0.0);
+    }
     let p = view_pos(uv, depth);
     let n = normalize((post.view * vec4<f32>(n_world, 0.0)).xyz);
     let v = normalize(p);
@@ -155,14 +159,19 @@ fn contact_shadow(uv: vec2<f32>, depth: f32, n: vec3<f32>) -> f32 {
         // Enfoncement derrière la surface vue ; au-delà de l'épaisseur supposée d'un objet,
         // le rayon passe derrière lui sans le toucher.
         let behind = view_z(proj.xy, scene_depth) - q.z;
+        // Rien devant, ou moins caché que déjà vu : la suite ne changerait pas le résultat.
+        let inside = smoothstep(bias, 4.0 * bias, behind) * (1.0 - smoothstep(0.1, 0.25, behind))
+            * (1.0 - smoothstep(0.5, 1.0, t));
+        if inside <= hidden {
+            continue;
+        }
         // Un point du plan éclairé lui-même (sol vu de biais, pixel voisin) ne cache rien.
         let center = (floor(proj.xy * post.size.xy) + 0.5) / post.size.xy;
         let above = dot(n, view_pos(center, scene_depth) - p);
         if above < 2.0 * bias {
             continue;
         }
-        let inside = smoothstep(bias, 4.0 * bias, behind) * (1.0 - smoothstep(0.1, 0.25, behind));
-        hidden = max(hidden, inside * (1.0 - smoothstep(0.5, 1.0, t)));
+        hidden = inside;
     }
     return hidden * near;
 }
