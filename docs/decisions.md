@@ -3505,6 +3505,92 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
 
+## Verre, eau et lumière concentrée (phase 212) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Méthode | Photons lancés depuis les lumières, au lieu de chercher les chemins depuis l'œil (Specular Manifold Sampling) | Une seule méthode pour la référence et le temps réel, comparable directement aux lois. La recherche depuis l'œil demande une solution par vague et par facette, et laisse des points blancs |
+| Bruit de la référence | Les photons sont relancés à chaque échantillon ; l'erreur se lit dans `measure_light` | Le bruit baisse avec le nombre d'échantillons, comme le reste de l'image |
+| Où la lumière se pose | Surfaces mates seulement ; un reflet très rugueux compte comme mat | Un photon posé sur un miroir ne dit rien à l'œil. Les chemins de l'image couvrent les reflets |
+| Couleurs du prisme | Une longueur d'onde par photon, indice par la loi de Cauchy, dispersion déduite de l'indice (droite des verres courants) | Un débutant donne un seul indice. Écart de 0,3 % avec les indices mesurés du BK7. Un verre hors de cette droite demanderait un réglage de plus |
+| Vitre plate | Garde le calcul en ligne droite | Exact pour elle, et sans photon |
+| Lampes | 8 au plus en ultra, 2 en haute, sinon aucune | En ombrer une partie seulement changerait la lumière quand on se déplace |
+| Luminance sous l'eau | Divisée par n² en quittant l'eau, pour le soleil, les lampes et le ciel ; l'œil sous l'eau voit comme derrière un masque de plongée | C'est la loi. La référence l'appliquait au ciel et pas au soleil ; un essai compare maintenant les deux |
+| Absorption de l'eau | Une valeur par couleur, lue pour un aller et retour jusqu'au fond | La lumière entrante et la vue se multiplient sans se connaître. La loi exacte, longueur d'onde par longueur d'onde, donnait deux teintes au même fond selon la façon de l'éclairer. Elle reste en place vue du bord |
+| Rayons ajoutés après l'eau, en haute | L'eau filtre aussi, couleur par couleur, la lumière indirecte et le reflet qu'ils corrigent | Un simple voile gris laissait passer leur rouge à travers plusieurs mètres d'eau |
+| Reflet sous la surface, en haute | Éclairé d'après l'image précédente | Les rebonds suivis par pixel n'arrivent qu'après l'eau |
+| Photons de l'eau, en temps réel | Blancs, un point de départ chacun ; lissage réglé sur leur écart, en mètres | En 1080p, neuf fois moins de photons par pixel qu'en 640 × 360 couvraient le fond de points. Les couleurs s'y séparent de moins que ce lissage |
+| Rebonds dans l'eau, en haute | Couleur moyenne du bassin lue par les rayons, au lieu de celle de chaque objet | Un objet sombre dans une piscine pâle reçoit la lumière de la piscine |
+| Repli | Dessin de l'eau, à moyenne inchangée | Joli sans ray tracing, et la scène ne change pas de luminosité d'une machine à l'autre |
+| Shaders | Prêts avant la partie, ou compilés à côté : la lumière traverse tout droit en attendant | La première piscine ne doit pas figer l'image |
+
+Limites : `docs/lumiere.md`, « Verre, eau et métal poli ».
+
+## Solveur de physique maison (phase 174) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Méthode sur le processeur | Impulsions successives à petits pas (Macklin et al. 2019), pas la descente par blocs augmentée (AVBD) | Une impulsion rend exactement la quantité de mouvement qu'elle prend. Les longues chaînes et les charges lourdes, points forts d'AVBD, passent par le système exact ci-dessous |
+| Partage du travail | Un groupe d'objets qui se touchent se résout en entier sur un fil ; les petits sont réunis. Le partage ne dépend que de la scène | Aucune attente entre les fils, et le même résultat de 1 à 16 |
+| Recherche des contacts | À chaque pas jusqu'à 1 000 corps éveillés, une fois par tick au-delà. Entre deux recherches, chaque point suit la rotation exacte de son corps ; un corps rond roule sans que sa surface bouge | La recherche coûte plus que le calcul dans une foule. Dans un petit monde, chocs et frottements y perdraient |
+| Articulations | Système direct creux, fermé à l'arrivée puis en vitesse (RATTLE, Andersen 1983) ; butées, moteurs et charges trouvés par une recherche convexe | Une chaîne ne s'étire pas, et la recherche finit toujours au même endroit |
+| Membre léger qui tourne d'un grand angle en un sous-pas | Le sous-pas reprend du début avec les vitesses seules | Viser l'arrivée ne menait nulle part : un personnage poussé partait à 360 m/s |
+| Charges lourdes | Les appuis sous un objet 8 fois plus lourd que ce qui le porte rejoignent ce système, 96 au plus par groupe | Au-delà, c'est un tas de gravats : aucun appui n'y porte seul une charge |
+| Ordre des équations | Le frottement, puis les appuis | Dans l'autre ordre, un éclat pincé dans un tas sautillait sans fin (dans 2 effondrements sur 20, contre aucun) |
+| Itérations en plus demandées par un corps | Suivies pour un corps sans articulation, ignorées pour les autres | Elles servaient à fermer les articulations, qui sont exactes ici |
+| Corps souples, articulations réduites et cônes | Leur groupe reste au solveur de Rapier, dans le même pas | Rigides, articulations et corps souples vivent ensemble dans un même monde, sans recopier un calcul qui marche |
+| Choix | `PhysicsBudget.solver` par scène ; Rapier par défaut | Le nouveau coûte deux fois moins, mais les muscles des personnages sont réglés avec Rapier (voir les limites) |
+| Gravats | Carte graphique : masse partagée entre les appuis d'un morceau, sommes en entiers, dix appuis au plus par morceau | Le même résultat quel que soit l'ordre des calculs. Ils ne décident de rien : ni choc, ni son, ni réseau |
+| Objets rapides, processeur | Avec le solveur maison, un contact déjà résolu n'est plus surveillé une seconde fois, sauf contre un maillage | Dans une foule, un corps sur deux dépasse le seuil : la surveillance prenait 15 % du tick |
+| Gravats contre le sol et le décor | Appuis plus fermes (75 Hz au plus) qu'entre deux morceaux (60 Hz) | Le morceau le plus enfoncé d'un tas de 2 000 passe de 17 à 24 mm sous le sol à 10 à 18 mm (six tas). À 90 Hz, une pile de cinq caisses tremble |
+| Forme des gravats | Boîtes aux coins cassés à l'image ; ombre du soleil seulement | Une boîte se teste vite. Les ombres des lampes coûteraient un dessin de plus par lampe |
+| Dépendance | `wide` 1, déjà présent par Rapier | Quatre appuis à la fois sans `unsafe` |
+
+Mesuré le 27 décembre 2026 sur le PC fixe (Ryzen 7 9800X3D, RTX 5070 Ti, 1a3551c6), Rapier et solveur maison en alternance :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| 20 000 corps dont 5 000 actifs, 16 fils | 4,67 ms par tick, médiane de six séances (4,66 à 5,07 : une séance au-dessus) ; Rapier : 9,1 à 9,8 ms | 5 ms |
+| Même banc, 1, 2, 4, 8, 12 et 16 fils | 24,7, 13,4, 7,8, 5,1, 4,9 et 4,7 ms ; même empreinte partout | même empreinte |
+| 50 000 débris, chute, choc et tas | 3,9 ms par image en médiane ; 4,6 ms en moyenne pendant la seconde du choc, où des images isolées montent à 7,6 ms | 6 ms |
+
+La première version donnait 5,0 à 5,4 ms et 6,65 ms pendant le choc.
+
+**Limites.** Les muscles des personnages ont été réglés avec Rapier : avec le solveur maison, une perte de tonus tombe plus vite que la vidéo de référence (3,1 m/s au bassin, contre 2,3) et la roulade en pente s'arrête plus tard. Un très grand tas d'un seul tenant n'occupe qu'un fil. Un jeu calculé dans le navigateur, qui n'a qu'un fil, garde Rapier et ne montre pas les gravats.
+
+Sources : [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/), étudiée puis écartée pour le processeur ; « Small Steps in Physics Simulation » (Macklin et al., 2019) ; RATTLE (Andersen, 1983). Deux recherches de brevets sur la descente par blocs n'ont rien donné, ce qui ne prouve pas leur absence.
+
+## Créateur d'arbres (phase 178)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme | Colonisation de l'espace, écrite en Rust dans `se_tree` ; épaisseurs déduites de ce que chaque branche porte | Les branches se disputent la place comme dans la nature : la silhouette d'une espèce sort de quelques nombres, sans modèle à dessiner |
+| Tailles | Fourchettes publiées par espèce et par âge, avec leur source ; la graine place l'arbre dans la fourchette | Une taille juste sans réglage, et vérifiable par un test |
+| `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
+| Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
+| Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
+| Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
+| Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |
+| Branches fines | Sans collision sous 3,5 cm de rayon | Elles s'écrasent sous le tronc ; solides, elles le tenaient debout |
+| Souche pendant la chute | Traversable, puis solide 10 s plus tard | Le tronc et la souche se touchent à la coupe : leurs chocs feraient sauter l'arbre |
+| Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
+| Détail dans une forêt | Près : 8 000 gerbes de feuilles pointues ; à partir de 1,6 fois la hauteur de l'arbre : 1 600 ; à partir de 5 fois : son image ; la forêt s'éclaircit à partir de 26 fois. La couronne commence au-dessus du sol. Les niveaux se dessinent du plus proche au plus loin, tous champs confondus | Avec les distances des modèles simples (81 m au lieu de 52), un million d'arbres tournait à 71 % de la vitesse de la forêt d'avant (RTX 5070 Ti, 1080p) et le feuillage proche ressemblait à du papier découpé. Les branches basses touchant le sol donnaient aux images de loin un bas coupé droit ; sans distance propre pour l'éclaircie, la forêt perdait un tiers de ses arbres |
+| Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
+| Navigateur | Une version simplifiée, sans balancement | La page reste légère |
+
+**Mesuré** le 27 décembre 2026 sur le PC fixe (RTX 5070 Ti, Ryzen 7 9800X3D), 1920 × 1080 :
+
+| Mesure | Résultat | Limite |
+|---|---|---|
+| Arbre détaillé, de la phrase à la carte graphique | 0,39 s au pire (pommier), neuf espèces, trois séries | 2 s |
+| Forêt d'un million d'arbres, 4 espèces × 8 variantes | 264,6 images par seconde contre 260,2 pour la forêt d'avant, soit 101,7 % (médianes de cinq passages alternés) | 90 % |
+| Même graine, même fichier | Empreintes égales sous Windows et sous Linux | égales |
+
+Arbres dessinés : 75 540 contre 76 524. La nouvelle forêt passe plus tôt à l'image de loin : 190 arbres en 3D contre 1 350.
+
+**Limites.** De tout près, les sapins d'une forêt (`ScatterField`) ont encore des feuilles en lames, et le passage au niveau suivant se voit ; un arbre posé seul garde ses vraies aiguilles.
+
 ## Usure : rouille, poussière, boue et rayures (phase 206) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |
@@ -3627,11 +3713,11 @@ Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre e
 
 **Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : chaque son est placé à 15 ms près en moyenne, 86 ms au plus, trop tôt. Avec l'avance des lèvres, le son arrive donc au pire 101 ms après elles (la norme en accepte 125). Sur la voix d'essai du moteur, ralentie sans le dire à la bouche, aucun p, b ou m ne sort de -30 à +60 ms. Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
 
-**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médiane de trois passages, visages qui parlent et ressentent moins les mêmes au repos : dix visages en gros plan, 0,45 ms de carte graphique et 0,28 ms de processeur ; cent personnages, 0,54 ms et 0,71 ms (`banc_paroles`).
+**Coût.** RTX 5070 Ti, 1920 × 1080, qualité haute, médiane de trois passages, visages qui parlent et ressentent moins les mêmes au repos : dix visages en gros plan, 0,47 ms de carte graphique (0,48 au pire passage, limite 0,5) et 0,17 ms de processeur ; cent personnages, 0,53 ms de carte graphique (limite 1) ; leur écart au processeur, de −0,13 à +0,32 ms, se perd dans le bruit (`banc_paroles`).
 
 **Reconnaissance des émotions.** Le critère prévoyait le mainteneur ; il a demandé, le 27 décembre 2026, de faire l'essai à sa place. Deux lectures d'IA séparées ont regardé deux planches (un homme, une femme) sans légende, dans le désordre, sans recevoir les réponses : 8 sur 8 sur chaque visage, pour les deux. Limites : ce ne sont pas des personnes, elles connaissaient la liste des huit émotions, et la peur est la moins sûre (la bouche se lit aussi comme un sourire forcé).
 
-**Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ont été mesurés avant ces retouches, qui n'ajoutent que quelques opérations par pixel de bouche.
+**Corrigé après cet essai**, d'après les défauts que les deux lectures ont signalés : un iris brun a une clarté minimale (il se confondait avec la pupille) ; `face_film` calcule quatre points par pixel (sourcils et cils étaient en morceaux) ; dents et gencives reçoivent plus de lumière, et la gencive remplit l'espace entre deux dents. Les recettes des émotions n'ont pas changé. Les coûts ci-dessus ont été remesurés après ces retouches (avant : 0,45 et 0,54 ms).
 
 **Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
 
@@ -3663,6 +3749,12 @@ Débits aux portes de 0,8, 1 et 1,2 m : 1,65, 1,74 et 1,78 personne par mètre e
 | Matière principale, avec les réseaux | 18 objets sur 20 | 15 |
 
 Les deux objets ratés : un flacon blanc sur une table presque unie (4 photos reliées sur 20, refusé avec un message) et des gants noirs (hauteur +27 %). Le volume est juste pour les objets pleins, et trop grand quand un creux ou un dessous n'est montré par aucune photo : chaussures (+30 à +54 %), torchon (+14 %), petit autobus à trous (+111 %), chapeau posé à plat (+415 %). Pour le poids, le genre reconnu corrige ces creux ; seuls de vrais objets pesés diront de combien.
+
+**Une seule photo**, de trois quarts, feuille A4 à côté (mêmes vingt objets) : les trois dimensions sont à 10 % pour 5 objets, la longueur seule pour 10. La feuille donne la place de l'appareil à 1 % près ; l'écart vient de la forme que le réseau devine. Une boîte droite est donc mesurée par ses arêtes. Le critère (dimensions visibles à 10 %) n'est pas tenu : souples, plats ou allongés, beaucoup d'objets ont plusieurs formes possibles pour la même silhouette. L'objet le dit dans ses notes et conseille dix photos.
+
+**Mesures sur PC-THOMAS** (RTX 5070 Ti, photos JPEG, six objets) : 8 à 9 s pour une photo, 46 à 58 s pour vingt, dont 34 s de détourage. Demandé : 30 s et 3 min. Avec vingt photos, les dimensions des six objets sont à 3 % près. Avec une seule, un mètre en forme d'escargot sort 44 % trop court et une chaussure 25 %.
+
+**Masse du tissu et de l'ABS** : la bibliothèque n'a pas leur masse volumique. Valeurs courantes, estimées : 450 kg/m³ pour un tissu avec l'air entre ses fils, 1050 kg/m³ pour l'ABS.
 
 Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 
@@ -3773,10 +3865,12 @@ Nouvelle dépendance directe : `nalgebra`, déjà dans l'arbre par Rapier.
 | Sans internet | L'hôte porte un petit relais, trouvé par une annonce sur le réseau de la maison | Même code, même écran. Un faux relais dans la maison pourrait recevoir un code tapé, pas ouvrir un lien |
 | Navigateur | Toujours par le relais, en WebSocket | Une page n'a pas d'UDP. WebRTC demanderait une pile entière pour un gain que le relais donne déjà |
 | Éditeur | Le protocole TCP de la phase 58, dans un tuyau fiable au-dessus des mêmes paquets | Une seule édition à plusieurs à maintenir |
-| Relais | Programme `serelais`, un seul port, aucune donnée gardée sauf sa clé. Rien n'est en ligne : l'hébergement et son coût sont au choix du mainteneur | Sans relais réglé, les codes marchent dans la même maison |
+| Relais | Programme `serelais`, un seul port, aucune donnée gardée sauf sa clé. Chacun peut héberger le sien | Sans relais réglé, les codes marchent dans la même maison |
+| Relais du projet | Sur le serveur dédié du projet, accepté par le mainteneur le 27 décembre 2026 : service `se-relais` (`site/deploy/relais`), sans droits, 512 Mo et un cœur au plus. UDP 4700, et `wss://se.simplegames.fr/relais` derrière Caddy pour les navigateurs | Ne coûte rien de plus et ne peut pas gêner les autres services. Programme lié à musl : rien à installer sur le serveur |
+| Jeux neufs | Un jeu en ligne neuf (modèle, `make_multiplayer`, jeu de course) reçoit la ligne `relay` de ce relais, visible dans son `.seproj`. Les jeux existants ne changent pas | Un débutant invite un ami par internet sans rien régler ; chacun peut retirer la ligne ou mettre le sien |
 | Triche | Un hôte peut tricher chez lui. Un jeu avec classement garde un vrai serveur | Dit dans la page « Jouer entre amis » du wiki |
 
-Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` dans le relais seulement.
+Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du client, déjà présent par `renet2`), `webpki-roots` et `rustls` (relais en `wss`), `qrcodegen` (déjà pris pour le serveur d'équipe), et `tokio-tungstenite` et `socket2` (déjà pris par `tokio`) dans le relais seulement.
 
 **Coût du relais, estimé.** À 20 Ko/s par joueur et trois joueurs relayés sur dix, mille joueurs présents en même temps demandent environ 50 Mbit/s en sortie. Le calcul reste léger : le relais recopie des paquets.
 
@@ -3813,6 +3907,15 @@ Nouvelles dépendances, toutes en Rust : `tungstenite` (secours WebSocket du cli
 | Qui lance | Les chefs de projet ; les autres sur demande (`test_server`). Les limites se changent par un administrateur | La machine est à lui |
 | Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
 | Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
+
+## Serveur d'équipe derrière un serveur web — 2026-12-27
+
+- **Un réglage, `behind_proxy`**, plutôt qu'un port de plus à ouvrir : beaucoup de serveurs ont déjà un site sur le port 443, et certains hébergeurs limitent les ports.
+- **Les éditeurs gardent l'empreinte du certificat de l'équipe.** Le serveur web montre ce certificat pour le nom `equipe.simpleengine.internal`, qu'ils demandent déjà, et le sien aux navigateurs. Rien ne change dans l'éditeur.
+- **`X-Forwarded-For` n'est lu que si le réglage est mis et que la connexion vient de la machine elle-même**, et seulement sa dernière adresse : les autres peuvent être inventées.
+- **Le certificat de l'équipe ne porte alors que ce nom.** Avec l'adresse publique dedans, Caddy la croit couverte et ne demande pas de certificat public (constaté sur le serveur dédié).
+- **Essayé par Internet le 2026-12-27**, sur le serveur dédié et depuis un autre réseau : un objet posé dans un éditeur apparaît dans l'autre en 42 ms (médiane de 20, 85 ms au pire), un testeur est dans la partie 1,9 s après son clic, deux joueurs entrent dans un serveur de test en 114 ms.
+- La limite de connexions par adresse ne vise pas le serveur web, qui les apporte toutes ; la limite totale reste.
 
 ## Aperçus, démos et retours (phase 225) — 2026-12-26
 
@@ -3882,16 +3985,21 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Lien | Privé par défaut, avec 128 bits au hasard. Changer entre privé et partagé change le lien | Un lien privé déjà donné ne doit pas mener à un jeu devenu public |
 | Public | Servi et listé seulement après relecture ; une nouvelle version repasse en relecture. Trois signalements de personnes différentes cachent le jeu jusqu'à la relecture | Rien d'inconnu n'est mis en avant par le site. À revoir par le mainteneur avant l'ouverture |
 | Signalements | L'adresse du joueur sert à ne compter qu'une fois la même personne, hachée avec un sel du jour, jamais écrite | Rien à protéger ni à effacer |
-| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour (`service.toml`) | De quoi essayer. Les valeurs de l'ouverture reviennent au mainteneur |
+| Limites par défaut | 200 Mo par jeu, 20 jeux, 10 versions et 2 Go par compte, 50 envois par jour, 20 Go pour tout le service (`service.toml`) | Un compte s'ouvre d'un clic : seule une limite commune protège le disque |
+| Relecture | Page `/relecture`, ouverte par la clé de modération. Un jeu s'y essaie par un lien valable une heure, et l'accord vaut pour la version essayée | L'auteur peut envoyer une autre version entre-temps : elle repasse en relecture |
 | Service par défaut | Un service d'essai sur ce PC (`127.0.0.1`) : son lien ne marche que depuis cet ordinateur | L'hébergement, son coût et ses règles ne sont pas encore décidés |
 | Programmes de dessin d'une scène 3D | Demandés tous ensemble au navigateur pendant les images de préparation. Les ordres de dessin attendent dans une file, puis partent dans le même ordre (`cadre.js`) | Un par un, ils occupaient la carte graphique 20 s et plus sous Windows, jusqu'à la perdre. Rien à attendre en jeu : hors préparation, la file est vide |
 | Programmes les plus longs | Demandés avant la lecture des modèles, et la suite derrière eux | Sous Windows, les matières et l'eau demandent 4 à 5 s chacune : le navigateur les prépare pendant que la page lit ses modèles |
+| Programme du jeu | Compilé dans le cadre à mesure qu'il se télécharge | La page attendait la fin du téléchargement pour le compiler : environ une seconde perdue à la première visite |
+| Capture des sondes | Sur PC, le programme des personnages n'est créé que si la scène en montre un | Un programme de moins à compiler. Une page le faisait déjà |
+| Modèles d'une page | Lus pendant que le navigateur prépare les programmes de dessin, un par tour, même s'il ne demande plus d'image | Une page n'a qu'un fil : le terrain du circuit (2 s à préparer) passait avant la demande des programmes, et les deux attentes s'ajoutaient |
+| Poids du moteur | Deux versions du même programme : `.gz` pour tous, brotli (12,0 Mo au lieu de 17,4) quand le navigateur dit le lire. Le service choisit ; un dossier exporté chez un autre hébergeur garde le `.gz` | Près d'une seconde gagnée à 50 Mbit/s. Un navigateur ne lit le brotli qu'en `https` ou sur ce PC |
 | Poids de l'archive d'une page | Tout est compressé, modèles compris (`PakCompression::Smallest`). Un jeu installé garde ses modèles tels quels | Le modèle de voiture passe de 10,4 à 5,5 Mo. Sur un disque la place ne manque pas ; dans une page, chaque mégaoctet retarde la première image |
 | Images de l'archive | Gardées en PNG | Un téléphone ne lit pas les textures compressées des PC |
 | Jeux en ligne | Refusés, sauf si le jeu s'ouvre sur sa scène en solo | Une page ne peut pas ouvrir la connexion du jeu PC ; la version navigateur en ligne reste `sebuild --web` |
 | `qrcodegen` | Déjà utilisé par le serveur d'équipe | Code à photographier, en Rust, sans dépendance |
 
-À décider par le mainteneur avant d'ouvrir le service à d'autres (rien n'est en ligne) :
+Le mainteneur a accepté ces propositions le 27 décembre 2026 : le service s'installe sur son serveur dédié (`site/deploy/jeux`), à une adresse à part, avec les liens privés ouverts et les jeux publics soumis à son accord.
 
 | Choix | Proposition | Autre voie |
 |---|---|---|
@@ -3915,3 +4023,45 @@ Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure
 | Décollage au clavier | Tirer avant la vitesse de rotation ne lève le nez qu'une fois 5 % au-dessus du décrochage | Un débutant tire trop tôt : l'avion se cabrait et restait au sol |
 | Avions lointains | Deux points par aile, placés selon Gauss, au lieu de quatre bandes | Même portance et même roulis tant que l'effort varie comme le carré de la distance. La coque d'un bateau garde toutes ses faces : son calcul se fait déjà par paquets |
 | Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, e49b2ba9 contre cafc065b, médiane de cinq tours de `banc_flotte` : 0,657 ms par tick pour cent avions et cinquante bateaux, contre 0,689. Les avions seuls passent de 0,479 à 0,419 ms, les bateaux seuls de 0,361 à 0,402 | La flotte entière reste sous son ancien coût ; la résistance de vagues et la forme du voilier coûtent 0,04 ms aux cinquante bateaux |
+
+## Mains qui saisissent (phase 201) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Choix d'une prise | Calculé sur la forme du modèle : endroits que deux côtés de la main peuvent serrer, dix-sept familles de prises, puis fermeture des doigts jusqu'au contact. Le nom de l'objet aide (une tasse, un marteau), il n'est jamais nécessaire | Aucun point d'attache à placer, même sur un modèle importé |
+| Familles | D'après la classification GRASP (Feix et al., 2016), regroupée en dix-sept | Le découpage exact varie d'un auteur à l'autre : le nôtre est écrit dans `catalog.rs` avec un objet par famille au moins |
+| Contact | Billes relevées sur la peau du modèle, qui avancent toujours de moins que la distance à l'objet ; contrôle final sur la vraie peau | Rien ne traverse, même une feuille ou un verre ouvert |
+| Temps de réflexion | 0,4 s, le temps de réaction d'une personne ; le calcul se fait dans un fil à part. Une machine lente répond quelques ticks plus tard au lieu d'arrêter le jeu | Un objet jamais vu demande jusqu'à 0,4 s de calcul. Le tick où la réponse arrive est enregistré avec la partie, comme une touche : une partie rejouée reste identique |
+| Mains qui réfléchissent ensemble | Huit au plus par 0,4 s, les autres à la suite | Cent personnages qui prennent à la fois ne doivent pas occuper tous les cœurs |
+| Force | Serrage × frottement des deux côtés, réflexe en 0,1 s avec 40 % de réserve. Sans mesure publiée : métal et bois mouillés, glace, prise entre deux doigts, notés « estimation » dans `peau.toml` | Les autres valeurs viennent de mesures sur la peau, citées dans le fichier |
+| Céramique | Même frottement que le verre | L'émail est un verre |
+| Lancer | Vitesse limitée par l'énergie d'un bras : 23 m/s pour une balle, 4 m/s pour 20 kg | La même règle pour tous les objets |
+| Objet tenu | Il suit la main par le repère de l'os, puis dort : rien n'est recalculé tant que le bras garde sa place | Cent objets tenus coûtaient 4 ms par tick, il en reste 0,13 (conteneur de développement) |
+| Récipient plein | Accélération du bras limitée par la place qui reste sous le bord, le corps absorbé sur 16 cm ; plein veut dire à 1 cm du bord. Le liquide suit son premier mode de balancement | C'est ce que fait une personne. Un calcul complet du liquide coûterait plus que toutes les mains |
+| Ce qu'un joueur prend | Va dans sa main s'il a un corps à doigts et si l'objet s'y prête (un côté de moins de 12 cm) ; sinon il est porté devant lui, comme avant | Les jeux existants gardent leurs caisses portées |
+| En ligne | Le serveur décide. Le client ne prédit pas la place d'un objet qui va dans la main | La place dépend de la prise, choisie par le serveur : une prédiction se corrigerait à l'image |
+| Personnage qui se tourne | Au-delà de 25°, sauf un joueur ou un personnage à `steady` | Un joueur dirige son corps lui-même |
+| Os et mains d'un personnage | Lus et mesurés dans un fil à part dès qu'il apparaît | Mesurés au moment de sa première saisie, ils arrêtaient le jeu 18 ms ; le pire tick est maintenant de 1,6 ms pour vingt personnages (PC fixe, b4fba07a). Un personnage qui saisit dans l'instant où il apparaît peut encore attendre cette lecture |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, d352f9ba, cinq tours de `banc_mains` : 0,09 à 0,10 ms de plus par image pour vingt mains dont les objets sont connus, 0,16 à 0,19 ms pour des objets jamais vus ; 0,048 à 0,056 ms par tick pour cent objets tenus | Limites de la feuille de route : 0,5 et 0,1 ms. Un tick de la partie sert à trois images à 60 images par seconde |
+
+**Limites.** La surface du liquide est dessinée parallèle au fond du verre ; son balancement compte pour ce qui déborde, pas pour l'image. En réalité virtuelle, les mains gardent leur prise d'avant. Ranger un objet dans un inventaire ne montre pas de geste. Une étoffe ou une corde tenue garde la main ouverte.
+
+## Grimper, nager, sauter, porter lourd (phase 202) — 2026-12-27
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les lois | Dans le pas du contrôleur de personnage (`se_physics`), le même pour le serveur, la prédiction du joueur et les PNJ | Aucune correction à 150 ms de latence : les deux machines trouvent les mêmes prises et la même eau |
+| Prises | Relevé de rayons devant le corps : arête d'au moins 1,5 cm, barreau, tronc de moins de 60 cm. `Climbable` dit le contraire de la forme (grillage lisse pour la physique, vitrine à moulures) | Rien à poser à la main, sur n'importe quel décor |
+| Touche | Avancer et tenir le saut | Pas de touche nouvelle à apprendre ; un mur lisse ne se grimpe pas |
+| Gestes à l'écran | Un petit composant répliqué dit quoi (`Gesture`) ; chaque machine calcule où vont les mains et les pieds | Rien à envoyer par membre, et les pieds restent sur les vraies prises |
+| Vitesses | Échelle 0,26 m/s, mur 0,17 m/s, corde 0,13 m/s, nage libre environ 1,2 m/s. Un personnage nerveux grimpe 2,5 fois plus vite, `climb_speed` règle le reste | Mesures publiées (Barron 2017, Rosponi 2012, PMC9234746) pour le réaliste ; un jeu nerveux court déjà plus vite que nature |
+| Flottaison | Densité de 985 kg/m³ poumons à moitié pleins, volume par segments du corps ; habits et charge ajoutent leur poids et leur volume | Donoghue et Minnigerode (1977). Le corps flotte à peine : 5 kg de trop l'entraînent s'il ne nage pas |
+| Marche chargée | Équation de Pandolf à effort égal, jusqu'à 1,8 m/s ; au-delà, la part gardée est celle de la limite | L'équation ne vaut que pour la marche |
+| Fatigue | Une seule réserve (`stamina`), coupée par défaut | Un jeu existant ne doit pas changer tout seul ; un nombre suffit pour l'allumer |
+| Limites de charge | 50 kg dans les bras, 65 sur l'épaule ou le dos, 1,9 fois plus à deux, 350 N en tirant ; `strength` les multiplie | Choix du moteur : au-dessus des 25 kg conseillés au travail (ISO 11228-1), sous les records |
+| Grimper chargé | Jusqu'à 25 kg, il passe la charge dans son dos ; au-delà, il doit la poser ou la mettre dans le dos lui-même | On ne tient pas une paroi avec les bras pris |
+| Prendre un objet lourd | `hand_take`, et la touche E d'un joueur, deviennent un port à deux mains au-delà de 25 kg ou de 30 cm d'épaisseur ; au-delà de 50 kg, il tire | Une seule demande pour le débutant, le corps choisit |
+| PNJ de navigation | Même geste à l'écran, trajectoire donnée par le chemin, sans calcul de physique | Une foule reste légère |
+| Coût | PC fixe (Ryzen 7 9800X3D), 27 décembre 2026, d352f9ba, cinq tours de `banc_gestes` avec cinquante personnages : 0,092 ms par tick et 0,185 à 0,196 ms par image, sans le dessin par la carte graphique | Limites de la feuille de route : 1 ms chacune. Les mêmes personnages qui marchent coûtent 0,098 et 0,16 ms |
+
+**Limites.** Un joueur qui tire une charge ne peut pas encore garder le corps face à elle en reculant : elle pivote avec lui. La nage avec une caisse dans les bras va aussi vite que sans, au poids près. Les vitesses d'escalade viennent d'adultes entraînés.

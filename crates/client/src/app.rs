@@ -846,6 +846,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Phase 209 : machines, avant les cordes et la physique qu'elles entraînent.
     se_machine::install_machines(&mut engine);
     crate::machine_view::install(&mut engine);
+    // Phase 201 : mains qui saisissent, juste avant le pas de physique.
+    se_hands::install_hands(
+        &mut engine,
+        se_hands::BuiltinShapes(se_render::builtin_shape),
+    )?;
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
     engine
@@ -2912,11 +2917,19 @@ impl ApplicationHandler for App {
         }
         let pause = self.frame_gap.wait_until(Instant::now());
         // En arrière-plan, rien à dessiner : ne pas user la batterie.
+        #[cfg(target_os = "wasi")]
+        let nap = if self.page_reads() {
+            Duration::from_millis(1)
+        } else {
+            BACKGROUND_NAP
+        };
+        #[cfg(not(target_os = "wasi"))]
+        let nap = BACKGROUND_NAP;
         event_loop.set_control_flow(
             if self.background || (cfg!(target_os = "wasi") && pause.is_none()) {
                 // Dans une page, le navigateur réveille le jeu à chaque image : tourner entre deux lui
                 // prendrait le temps de préparer la suivante.
-                ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
+                ControlFlow::WaitUntil(Instant::now() + nap)
             } else {
                 pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
             },

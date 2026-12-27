@@ -32,6 +32,9 @@ ab_glyph.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+# Arbres de la phase 178 dans la forêt d'essai : dépendance de développement seulement.
+se_look.workspace = true
+se_tree.workspace = true
 se_physics.workspace = true
 se_sky.workspace = true
 naga.workspace = true

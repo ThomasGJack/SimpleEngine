@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Relecture des jeux</title>
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:dark}
+body{margin:0 auto;padding:24px 16px 64px;max-width:760px;background:#121316;color:#eceded;font:16px/1.6 system-ui,sans-serif}
+a{color:#f2a45c}h1{font-size:30px;line-height:1.2}h2{font-size:20px;margin-top:32px}
+button,input{font:inherit;min-height:44px;padding:8px 14px;border:1px solid #33363d;border-radius:9px;background:#1b1d21;color:inherit}
+button{cursor:pointer}input{width:100%;box-sizing:border-box}
+article{margin:16px 0;padding:16px;border:1px solid #33363d;border-radius:12px;background:#1b1d21}
+article h2,article h3{margin:0 0 6px}.doux{color:#a9abb2}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+:focus-visible{outline:3px solid #f08a2c;outline-offset:2px}[hidden]{display:none!important}
+</style>
+<h1>Relecture des jeux</h1>
+<form id="entree">
+  <label>Clé de modération <input id="cle" type="password" autocomplete="current-password" required></label>
+  <p><button>Ouvrir</button></p>
+</form>
+<p id="message" role="status"></p>
+<section id="travail" hidden>
+  <div id="jeux"></div>
+  <h2>Retirer un jeu par son lien</h2>
+  <form id="par-lien">
+    <label>Lien du jeu <input id="lien" required></label>
+    <p><button>Retirer…</button></p>
+  </form>
+</section>
+<script>
+const at = (id) => document.getElementById(id);
+const say = (text) => { at("message").textContent = text; };
+let key = sessionStorage.getItem("relecture") || "";
+
+async function ask(path, body) {
+  const answer = await fetch("/v1/moderation" + path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + key },
+    body: body && JSON.stringify(body),
+  });
+  const value = await answer.json();
+  if (!answer.ok) throw new Error(value.error);
+  return value;
+}
+
+function add(parent, tag, text, className) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  parent.append(element);
+  return element;
+}
+
+const STATES = { review: "Attend d'être relu", hidden: "Caché après des signalements", removed: "Retiré", online: "En ligne, signalé" };
+
+function card(game) {
+  const box = document.createElement("article");
+  add(box, "h3", game.title);
+  add(box, "p", STATES[game.state] || game.state, "doux");
+  if (game.description) add(box, "p", game.description);
+  if (game.reason) add(box, "p", "Raison du retrait : " + game.reason);
+  for (const report of game.reports) {
+    add(box, "p", "Signalement (" + report.reason + ") : " + (report.text || "sans précision"));
+  }
+  const row = add(box, "div", "", "actions");
+  const see = add(row, "a", "Essayer le jeu");
+  see.href = game.preview;
+  see.target = "_blank";
+  see.rel = "noopener";
+  add(row, "button", "Accepter").onclick = () => decide(game.game, { action: "approve", version: game.live });
+  if (game.state !== "removed") add(row, "button", "Retirer…").onclick = () => remove(game.game);
+  return box;
+}
+
+async function show() {
+  const { games } = await ask("");
+  sessionStorage.setItem("relecture", key);
+  at("entree").hidden = true;
+  at("travail").hidden = false;
+  at("jeux").replaceChildren(...games.map(card));
+  say(games.length ? "" : "Aucun jeu à relire.");
+}
+
+async function decide(id, body) {
+  try {
+    await ask("/" + encodeURIComponent(id), body);
+    await show();
+  } catch (error) { say(error.message); }
+}
+
+function remove(id) {
+  const reason = prompt("Raison du retrait, lue par l'auteur :");
+  if (reason) decide(id, { action: "remove", reason });
+}
+
+at("entree").onsubmit = (event) => {
+  event.preventDefault();
+  key = at("cle").value.trim();
+  show().catch((error) => say(error.message));
+};
+at("par-lien").onsubmit = (event) => {
+  event.preventDefault();
+  remove(at("lien").value.trim().replace(/\/+$/, "").split("/").pop());
+};
+if (key) show().catch(() => sessionStorage.removeItem("relecture"));
+</script>
+</html>

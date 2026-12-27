@@ -103,6 +103,29 @@ fn un_faux_serveur_est_refuse() {
     assert!(matches!(r, Err(TeamError::WrongServer { .. })), "{r:?}");
 }
 
+/// Derrière un serveur web, le blocage vise la personne et non le serveur web, et une adresse
+/// inventée par elle ne sert à rien.
+#[test]
+fn behind_a_web_server_only_the_guilty_address_is_blocked() {
+    let (mut lab, _) = Lab::new("proxy");
+    let code = |lab: &Lab, from: &str| {
+        let b = commun::Browser::stranger(lab);
+        let body = json!({ "name": "Thomas", "password": "mauvais-mot-de-passe" });
+        let url = format!("{}/v1/session", b.base);
+        let r = b.agent.post(url).header("x-forwarded-for", from);
+        r.send_json(&body).unwrap().status().as_u16()
+    };
+    // Sans ce réglage, l'en-tête ne compte pas.
+    let blocked = (0..40).any(|i| code(&lab, &format!("198.51.100.{i}")) == 429);
+    assert!(blocked);
+    lab.stop();
+    lab.behind_proxy = true;
+    lab.start();
+    let blocked = (0..40).any(|i| code(&lab, &format!("10.0.0.{i}, 203.0.113.7")) == 429);
+    assert!(blocked);
+    assert_ne!(code(&lab, "203.0.113.8"), 429);
+}
+
 #[test]
 fn blocage_apres_des_essais_rates() {
     let (lab, admin) = Lab::new("blocage");

@@ -241,6 +241,9 @@ impl Renderer3d {
             if is_sun && all {
                 self.maille
                     .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+                if let Some(rubble) = &self.rubble {
+                    rubble.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+                }
             }
         }
     }
@@ -288,7 +291,15 @@ impl Renderer3d {
         });
         pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
         let [pipeline, skinned] = &self.capture_pipelines;
-        let pipelines = [pipeline.get(), skinned.get()];
+        let plain = pipeline.get();
+        // Le programme des personnages est long à compiler : seulement s'il y en a un.
+        let folk = groups.iter().any(|g| {
+            let model = self.models.get(g.model.0 as usize);
+            !g.transparent
+                && !g.lamp
+                && model.is_some_and(|m| m.level(g.lod).iter().any(|m| m.skin.is_some()))
+        });
+        let pipelines = [plain, if folk { skinned.get() } else { plain }];
         self.draw_models(&mut pass, groups, pipelines, None, true);
     }
 
@@ -625,6 +636,11 @@ impl Renderer3d {
             let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
             grains.draw(&mut pass, scene, material, msaa);
         }
+        if let Some(rubble) = &self.rubble {
+            let material = |look: ModelId| self.models.get(look.0 as usize)?.materials.first();
+            let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
+            rubble.draw(&mut pass, scene, material, msaa);
+        }
         if frame.sky.is_some() {
             let lights = (
                 &self.lights_buffer,
@@ -701,7 +717,7 @@ impl Renderer3d {
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
         msaa: u32,
-        (late, has_glass): (bool, bool),
+        (late, has_glass, lasting): (bool, bool, bool),
     ) {
         let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
             return;
@@ -748,6 +764,7 @@ impl Renderer3d {
                     depth: &targets.depth,
                     attachments: &attachments,
                     msaa,
+                    before: self.post.last_image().filter(|_| lasting),
                 },
             );
         }

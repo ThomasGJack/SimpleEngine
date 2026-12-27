@@ -37,6 +37,22 @@ pub const BUILTIN_MODELS: [&str; 52] = {
     names
 };
 
+/// Triangles d'une forme fournie avec le moteur (« @cube »).
+#[must_use]
+pub fn builtin_shape(name: &str) -> Option<Vec<[Vec3; 3]>> {
+    let model = ModelData::builtin(name)?;
+    let mut out = Vec::new();
+    for mesh in &model.meshes {
+        let at = |i: u32| {
+            mesh.vertices
+                .get(i as usize)
+                .map_or(Vec3::NAN, |v| Vec3::from(v.position))
+        };
+        out.extend(mesh.indices.as_chunks::<3>().0.iter().map(|t| t.map(at)));
+    }
+    Some(out)
+}
+
 /// Cube rose vif dessiné à la place d'un modèle introuvable.
 pub const MISSING_MODEL: &str = "@introuvable";
 
@@ -215,6 +231,7 @@ impl ModelData {
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         }
     }
 
@@ -239,6 +256,7 @@ impl ModelData {
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         }
     }
 }

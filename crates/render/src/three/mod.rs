@@ -28,6 +28,7 @@ mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
+mod caustics;
 mod clouds;
 mod cordage;
 mod cover;
@@ -73,6 +74,7 @@ mod raytrace;
 mod reference;
 mod renderer;
 mod residency;
+pub mod rubble;
 mod shadow_cache;
 mod simplify;
 mod upscale;
@@ -87,7 +89,7 @@ pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
-pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
+pub use builtin::{BUILTIN_MODELS, MISSING_MODEL, builtin_shape};
 pub use camera::Camera3d;
 pub use clouds::{
     CloudFlash, CloudMap, CloudScene, GroundTile, GroundWater, MAX_FLASHES, StratusLayer,

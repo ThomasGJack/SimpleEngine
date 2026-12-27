@@ -40,6 +40,27 @@ pub struct Held {
     pub slot: HoldSlot,
 }
 
+/// L'objet porté est entre de vraies mains (phase 201) : c'est l'os qui le mène, pas la place
+/// fixe devant l'avatar. Présent seulement sur la machine qui décide.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ByHand {
+    /// La main va le chercher.
+    Asked,
+    /// Il est en main.
+    Taken,
+    /// Aucune main ne peut le prendre : porté devant soi, comme avant.
+    Refused,
+}
+
+/// `true` si une main peut tenter de prendre l'objet. Une forme pleine (`@cube`…) trop épaisse se
+/// voit tout de suite ; un modèle importé peut avoir une anse, la main essaie.
+#[must_use]
+pub fn may_fit_hand(model: Option<&se_ecs::Model3d>, size: Vec3) -> bool {
+    /// Écart le plus grand entre le pouce et les doigts d'un adulte (m).
+    const OPENING: f32 = 0.12;
+    model.is_some_and(|m| !m.model.starts_with('@') || size.abs().min_element() <= OPENING)
+}
+
 /// Portée de « use » pour un joueur PC (m, depuis le haut du corps).
 pub const USE_REACH: f32 = 1.8;
 /// Distance main VR ↔ objet porté par un joueur PC pour qu'il le lui donne (m).

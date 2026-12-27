@@ -56,6 +56,7 @@ mod ecs_error;
 mod electric;
 mod environment;
 mod gas;
+mod gesture;
 mod heat;
 mod heavens;
 mod hierarchy;
@@ -67,6 +68,7 @@ mod links;
 mod liquid;
 mod liquid_flow;
 mod living_sky;
+mod loose_debris;
 mod loose_ground;
 mod machine;
 mod maille;
@@ -95,8 +97,8 @@ mod wind;
 
 pub use aim_target::AimTarget;
 pub use body::{
-    BoneSocket, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach, SeatSpace, SeatStyle,
-    Sitting, Thrown, map_body_targets,
+    BoneSocket, GRASP, Grasp, Grip, HandGrip, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach,
+    SeatSpace, SeatStyle, Sitting, Thrown, map_body_targets,
 };
 pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use clothes::{
@@ -133,6 +135,7 @@ pub use environment::{
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
 };
+pub use gesture::{GESTURE, Gesture, GestureKind};
 pub use heat::{Face, Heat, HeatSource, HeatState, RoomAir, Spray, SprayAgent};
 pub use heavens::{Heavens, Moon};
 pub use hierarchy::{
@@ -154,6 +157,7 @@ pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     evaporation, saturation_pressure, wind_aloft,
 };
+pub use loose_debris::LooseDebris;
 pub use loose_ground::{LooseGround, Mound, SoilBench, SoilKind, SoilTrial};
 pub use machine::{
     Follow, LinkKind, MachineMotion, MachinePart, MachineState, MachineTurn, PartKind, PartLink,

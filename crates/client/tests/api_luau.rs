@@ -225,6 +225,42 @@ impl Fixture {
         );
         let entity = se_command::entity_by_id(&mut engine.world, hero).unwrap();
         engine.world.entity_mut(entity).insert(se_net::NetId(7));
+        // Ce que les exemples de `hands` cherchent, dont une tasse déjà en main.
+        for (name, x) in [
+            ("Tasse", 0.3),
+            ("Ami", -1.0),
+            ("Caisse", 0.0),
+            ("Vanne", 0.5),
+        ] {
+            let id = spawn(
+                &mut engine,
+                &json!({
+                    "Name": name, "Transform3d": { "translation": [x, 0.8, -0.8] },
+                    "Model3d": { "model": if name == "Ami" { "models/personnage.glb" } else { "@cube" } },
+                }),
+            );
+            if name != "Tasse" {
+                continue;
+            }
+            let hand = json!({ "grip": "small_wrap", "fingers": vec![[0; 4]; 5] });
+            let hold = json!({
+                "item": id, "grip": "small_wrap", "at": [0, 0, 0], "turn": [0, 0, 0, 1],
+                "open": hand, "closed": hand, "touches": [], "length": 0.05, "mass": 0.3, "level": true,
+            });
+            let hands = serde_json::from_value::<se_hands::Hands>(json!({ "right": hold }));
+            engine.world.entity_mut(entity).insert(hands.unwrap());
+            let mut events = engine
+                .world
+                .get_resource_or_insert_with(se_hands::HandEvents::default);
+            events.list.push_back(se_hands::HandEvent {
+                tick: 1,
+                who: hero.0,
+                item: id.0,
+                hand: se_hands::Side::Right,
+                what: se_hands::What::Taken,
+                detail: "small_wrap".to_owned(),
+            });
+        }
         // Loin des autres : quelqu'un debout dans la neige.
         se_grains::install_loose_ground(&mut engine);
         se_creature::install_creatures(&mut engine, assets).unwrap();
@@ -429,7 +465,8 @@ fn run_example(
     .unwrap();
     engine.run_ticks(2);
     after(&mut engine, hero);
-    engine.run_ticks(25);
+    // Un arbre met du temps à tomber et à se coucher avant d'être débité.
+    engine.run_ticks(if name == "trees.saw" { 320 } else { 25 });
     let host = engine.world.get_non_send::<ScriptHost>().unwrap();
     host.logs
         .entries()

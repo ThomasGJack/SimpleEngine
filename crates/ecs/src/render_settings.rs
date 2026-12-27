@@ -483,6 +483,10 @@ overrides!(
         path_aimed: bool,
         /// Programme de l'éclairage taillé pour ce que montre la scène.
         path_fitted: bool,
+        /// Lumière concentrée par le verre courbe, l'eau et le métal poli.
+        caustics: bool,
+        /// Photons lancés à chaque image pour les caustiques.
+        caustic_photons: u32,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).

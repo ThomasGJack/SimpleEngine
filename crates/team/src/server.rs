@@ -1356,6 +1356,7 @@ async fn server_info(State(app): State<App>, Extension(who): Who) -> Reply {
         "address": app.config.url(),
         "fingerprint": app.certs.fingerprint,
         "public_certificate": app.certs.has_public(),
+        "behind_proxy": app.config.behind_proxy,
         "can_have_public_certificate": app.config.can_have_public_certificate(),
         "updater": std::env::var_os(UPDATER_ENV).is_some(),
         "now": app.team.now(),
@@ -1568,7 +1569,7 @@ impl TeamServer {
     /// # Errors
     /// Port pris ou interdit, certificat illisible.
     pub fn start(team: Arc<Team>, mut config: TeamConfig) -> Result<Self, TeamError> {
-        let certs = Arc::new(Certificates::load(team.root(), &config.address)?);
+        let certs = Arc::new(Certificates::load(team.root(), &config)?);
         let tls = server_config(certs.clone())?;
         team.trials.configure(&config);
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -1615,7 +1616,7 @@ impl TeamServer {
                     tokio::spawn(live_ticks(daily.clone()));
                     tokio::spawn(daily_backups(daily));
                     tokio::select! {
-                        () = accept(listener, tls, router(app), config.url()) => {}
+                        () = accept(listener, tls, router(app), config.url(), config.behind_proxy) => {}
                         _ = stopped => {}
                     }
                 });
@@ -1710,11 +1711,11 @@ struct Seat {
 }
 
 impl Seat {
-    fn take(counts: &Counts, ip: IpAddr) -> Option<Self> {
+    fn take(counts: &Counts, ip: IpAddr, most: usize) -> Option<Self> {
         let mut all = counts.lock().unwrap_or_else(PoisonError::into_inner);
         let total: usize = all.values().sum();
         let mine = all.entry(ip).or_default();
-        if total >= MAX_CONNECTIONS || *mine >= MAX_PER_IP {
+        if total >= MAX_CONNECTIONS || *mine >= most {
             if *mine == 0 {
                 all.remove(&ip);
             }
@@ -1740,11 +1741,29 @@ impl Drop for Seat {
     }
 }
 
+/// Remplace l'adresse du serveur web par celle qu'il donne. La dernière de la liste est la
+/// sienne ; les autres viennent de la personne, qui peut les inventer.
+async fn forwarded(mut request: axum::extract::Request) -> axum::extract::Request {
+    let given = request
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back();
+    let ip = given
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
+    if let Some(ip) = ip {
+        request.extensions_mut().insert(Peer(ip.to_canonical()));
+    }
+    request
+}
+
 async fn accept(
     listener: TcpListener,
     tls: Arc<rustls::ServerConfig>,
     router: Router,
     url: String,
+    behind_proxy: bool,
 ) {
     let acceptor = tokio_rustls::TlsAcceptor::from(tls);
     let counts = Counts::default();
@@ -1758,10 +1777,17 @@ async fn accept(
             }
         };
         let ip = peer.ip().to_canonical();
-        let Some(seat) = Seat::take(&counts, ip) else {
+        // Derrière un serveur web, toutes les connexions viennent de lui : c'est lui qui limite
+        // chaque personne.
+        let proxy = behind_proxy && ip.is_loopback();
+        let most = if proxy { MAX_CONNECTIONS } else { MAX_PER_IP };
+        let Some(seat) = Seat::take(&counts, ip, most) else {
             continue;
         };
-        let (acceptor, router, url) = (acceptor.clone(), router.clone(), url.clone());
+        let (acceptor, mut router, url) = (acceptor.clone(), router.clone(), url.clone());
+        if proxy {
+            router = router.layer(axum::middleware::map_request(forwarded));
+        }
         tokio::spawn(async move {
             let _seat = seat;
             let _ = stream.set_nodelay(true);

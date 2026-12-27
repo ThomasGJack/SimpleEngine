@@ -198,6 +198,7 @@ impl BeastBones {
             }],
             clips: Vec::new(),
             body: None,
+            hands: [None, None],
         }
     }
 

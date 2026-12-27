@@ -1,7 +1,9 @@
 //! Déroulé d'une image, de la mise à jour des tampons au post-traitement.
 
+use super::caustics_pass::CausticUse;
 use super::skin_pass::SkinWay;
 use super::*;
+use crate::three::caustics::{CASTS_SUN, CausticPlan};
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 use crate::three::massive::LampInputs;
@@ -429,6 +431,18 @@ impl Renderer3d {
         {
             rt.tracer.forget_motion();
         }
+        // Phase 212 : verres, eau et métaux polis dont la lumière est lancée en photons.
+        let caustic_use = if rt_path {
+            Some(CausticUse::World)
+        } else if rt_light {
+            Some(CausticUse::Ultra)
+        } else {
+            rt_shadows.then_some(CausticUse::Drawn { sun: sun_shadows })
+        };
+        let caustics = match caustic_use.filter(|_| rts.enabled && rts.caustics) {
+            Some(used) => self.plan_caustics(gpu, frame, &order, used, (proj * view, msaa)),
+            None => CausticPlan::default(),
+        };
         let tlas_built = (rays || lueur_hw)
             && self
                 .build_tlas(
@@ -438,12 +452,26 @@ impl Renderer3d {
                     &spheres,
                     reach,
                     // L'image vient de ces rayons : rien n'y manque.
-                    rt_path || rt_light,
+                    (rt_path || rt_light, !caustics.is_empty()),
                 )
                 .is_some();
         if tlas_built && rt_hybrid && rts.reflections {
             // Le shader des surfaces laisse aux rayons les reflets assez nets.
             plan.uniform.gi_spacing[3] = rts.reflection_roughness;
+        }
+        if tlas_built
+            && !caustics.is_empty()
+            && let Some(color) = self.pool_color(&plan.uniform)
+        {
+            plan.uniform.set_pool_color(color);
+        }
+        if tlas_built && let Some(rt) = self.rt.as_mut() {
+            let marks = (rt.tracer.placed.iter().enumerate())
+                .filter(|_| rt_shadows && !caustics.is_empty())
+                .map(|(k, p)| (k as u32, caustics.flags(p.source, p.mesh) / CASTS_SUN))
+                .filter(|(_, flags)| *flags != 0)
+                .collect();
+            rt.tracer.mark(gpu, marks);
         }
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
             let cone = if rts.enabled {
@@ -464,6 +492,11 @@ impl Renderer3d {
             let tlas = rt.tracer.tlas();
             let moves = tlas.is_some_and(|t| t.any_moving);
             let (lo, hi) = tlas.map_or_else(Default::default, |t| t.moving_box);
+            gpu.queue.write_buffer(
+                &rt.shadow_params,
+                64,
+                bytemuck::cast_slice(&caustics.rows()),
+            );
             gpu.queue.write_buffer(
                 &rt.shadow_params,
                 0,
@@ -865,7 +898,8 @@ impl Renderer3d {
                         size,
                     },
                     (frame.water, frame.tanks),
-                    has_glass,
+                    // Sans photons, l'eau dessine elle-même la lumière au fond.
+                    (has_glass, rts.caustics && caustics.is_empty()),
                 );
             self.hurry_liquids(frame, msaa);
             if let Some(liquid) = &self.liquid {
@@ -927,8 +961,15 @@ impl Renderer3d {
         // Phases 121 et 149 : matériaux, textures et lampes de la scène, lus par les rayons.
         self.reference_error = None;
         if tlas_built
-            && (rt_path || rt_light)
-            && let Err(e) = self.prepare_reference(gpu, encoder, frame, &order, rts.shadow_softness)
+            && (rt_path || rt_light || !caustics.is_empty())
+            && let Err(e) = self.prepare_reference(
+                gpu,
+                encoder,
+                frame,
+                &order,
+                (rts.shadow_softness, &caustics),
+                rt_path,
+            )
         {
             self.reference_error = Some(e);
         }
@@ -1021,6 +1062,27 @@ impl Renderer3d {
             );
             self.mark_pass(gpu, encoder, "éclairage ultra : écriture");
         }
+        let traced = lit_by_rays.is_some();
+        if traced && let Some(liquid) = &self.liquid {
+            liquid.lit_by_rays(gpu, frame.water, |w| caustics.follows(w));
+        }
+        let concentrated =
+            tlas_built && !rt_path && !caustics.is_empty() && self.reference_error.is_none() && {
+                self.post.copy_depth(&gpu.device, encoder);
+                let waves = caustics.moves();
+                self.run_caustics(
+                    gpu,
+                    encoder,
+                    rts.caustic_photons,
+                    &rt_frame,
+                    (waves, traced),
+                )
+            };
+        if concentrated {
+            self.mark_pass(gpu, encoder, "caustiques");
+        } else {
+            self.rest_caustics();
+        }
         if has_liquid {
             if has_glass {
                 self.vitrail.ensure_samples(&gpu.device, 1);
@@ -1031,7 +1093,7 @@ impl Renderer3d {
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
-            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
+            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass, taa));
             self.mark_pass(gpu, encoder, "liquides");
         }
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
@@ -1149,6 +1211,7 @@ impl Renderer3d {
             ),
             sun_shadows,
         );
+        self.rt_stats.caustics = concentrated || (path_done && !caustics.is_empty());
         self.rt_stats.path_lighting = lit_by_rays.is_some();
         self.rt_stats.path_fitted = lit_by_rays == Some(true);
         if self.light_waits(frame) {

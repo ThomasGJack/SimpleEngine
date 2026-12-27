@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::three::brdf::FLESH_WGSL;
+use crate::three::caustics::{CausticScreen, WATER_ROWS};
 use crate::three::pipelines::both;
 
 /// Biais des cartes d'ombre.
-const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+pub(super) const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     constant: 2,
     slope_scale: 2.0,
     clamp: 0.0,
@@ -372,11 +373,12 @@ impl Renderer3d {
                     sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     light: None,
+                    caustics: None,
                     glass: crate::three::raytrace::GlassMirror::new(device),
                     glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: 64,
+                        size: (4 + WATER_ROWS as u64) * 16,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),
@@ -601,6 +603,7 @@ impl Renderer3d {
             models: Vec::new(),
             crowd: None,
             grains: None,
+            rubble: None,
             rt,
             rt_used: false,
             rt_stats: RayTracingStats::default(),
@@ -735,8 +738,13 @@ impl Renderer3d {
         }
         // Dans une page, seul ce qui sert à coup sûr est demandé d'avance : la suite attend d'être
         // utile.
-        if cfg!(target_arch = "wasm32") && (settings.gi.enabled || settings.reflections.enabled) {
-            self.capture_pipelines[0].plan(&mut common);
+        if cfg!(target_arch = "wasm32") {
+            if settings.gi.enabled || settings.reflections.enabled {
+                self.capture_pipelines[0].plan(&mut common);
+            }
+            if settings.sky.enabled {
+                self.vault.plan_next(&mut common);
+            }
         }
         self.background.begin(common);
         self.start_background(true);
@@ -780,6 +788,9 @@ impl Renderer3d {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
         self.rain.wake(&gpu.device, self.nature.over_layouts());
+        if let Some(rt) = &mut self.rt {
+            (rt.caustics).get_or_insert_with(|| CausticScreen::new(&gpu.device));
+        }
         // Pas de saccade quand apparaît le premier modèle à cartes chargé en cours de partie.
         self.ensure_detail(&gpu.device, msaa);
         for samples in [msaa, 1] {
@@ -824,6 +835,9 @@ impl Renderer3d {
         if let Some(grains) = &self.grains {
             grains.plan(&mut jobs);
         }
+        if let Some(rubble) = &self.rubble {
+            rubble.plan(&mut jobs);
+        }
         self.rain.plan(&mut jobs);
         self.background.run(jobs, hurry);
     }
@@ -848,8 +862,15 @@ impl Renderer3d {
             }
         }
         // Coupés au départ, le joueur peut les demander dans les options.
-        if let Some(rt) = &self.rt {
+        if let Some(rt) = &mut self.rt {
             rt.hybrid.plan(&mut jobs);
+            // Phase 212 : le premier verre ou la première eau amène ses caustiques.
+            rt.programs.plan_photons(&mut jobs);
+            if let Some(screen) = &mut rt.caustics {
+                for samples in self.prepared_msaa.into_iter().chain([1]) {
+                    screen.plan(samples, &mut jobs);
+                }
+            }
         }
         if let Some(liquid) = &self.liquid {
             liquid.plan(&mut jobs);
@@ -1112,6 +1133,7 @@ impl Renderer3d {
         let (effects, volumes) = (&mut self.effects, &mut self.volumes);
         let (massive, maille) = (&mut self.massive, &mut self.maille);
         let (crowd, grains) = (&mut self.crowd, &mut self.grains);
+        let rubble = &mut self.rubble;
         both(
             || {
                 both(
@@ -1131,6 +1153,9 @@ impl Renderer3d {
                                 }
                                 if let Some(grains) = grains {
                                     grains.ensure_samples(device, samples);
+                                }
+                                if let Some(rubble) = rubble {
+                                    rubble.ensure_samples(device, samples);
                                 }
                             },
                         )

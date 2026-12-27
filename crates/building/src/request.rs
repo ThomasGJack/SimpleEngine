@@ -1472,7 +1472,7 @@ impl Ctx<'_> {
         self.check_spacing(x, z, TREE_PLANT_SPACING, TREE_SPACING)?;
         let uid = self.idx.allocate_uid();
         let tree = Tree {
-            species: spec.id.to_owned(),
+            species: spec.name.to_owned(),
             x,
             z,
             hp: spec.hp,
@@ -1482,7 +1482,7 @@ impl Ctx<'_> {
         };
         Ok(Planned {
             command: Self::create(uid, vec![("Tree", val(&tree))]),
-            summary: format!("{} {uid} planté en ({x}, {z}) ({} PV)", spec.id, spec.hp),
+            summary: format!("{} {uid} planté en ({x}, {z}) ({} PV)", spec.label, spec.hp),
             uid: Some(uid),
             removed: Vec::new(),
         })

@@ -7,11 +7,12 @@ use crate::chain::{Level, Object, Order, Scale, factor, levels, stand, usual};
 use crate::geom::{Bvh, Camera, Surface, depth_map};
 use crate::nets::{Guesser, RADIUS, SURFACE, Triplane};
 use crate::nn::Compute;
+use crate::seat::{crate_like, seat, sight, stretch};
 use crate::shape::grid::Grid;
 use crate::shape::ground::Yardstick;
 use crate::shape::hull::biggest;
 use crate::shape::view::View;
-use crate::sheet::alone;
+use crate::sheet::{alone, ground};
 use crate::skin::decimate::decimate;
 use crate::skin::paint::Paint;
 use crate::skin::unwrap::unwrap;
@@ -249,6 +250,11 @@ pub fn guessed<C: Compute>(
 ) -> Result<Object, PhotoError> {
     let (mask, sheet) = alone(picture, mask);
     let mask = &mask[..];
+    let long = f64::from(picture.size[0].max(picture.size[1]));
+    // Sans indication de l'appareil : grand-angle de téléphone.
+    let focal = picture.focal.unwrap_or(0.8 * long);
+    // La table et la distance, en mètres, quand une feuille A4 s'y lit.
+    let table = sheet.and_then(|c| ground(&c, focal, picture.size));
     match order.scale {
         Scale::Beside(Yardstick::Coin(_)) => {
             return Err(PhotoError::Request(
@@ -257,11 +263,11 @@ pub fn guessed<C: Compute>(
                     .into(),
             ));
         }
-        Scale::Beside(Yardstick::Sheet) if sheet.is_none() => {
+        Scale::Beside(Yardstick::Sheet) if table.is_none() => {
             return Err(PhotoError::Photo(
-                "la feuille A4 n'a pas été reconnue : posez-la à plat à côté de l'objet, sans le \
-                 toucher ni passer derrière lui, entière sur la photo ; ou donnez une mesure \
-                 (« il fait 80 cm de haut »)"
+                "la feuille A4 n'a pas été reconnue : posez-la à plat à côté de l'objet, sur un \
+                 fond plus sombre, ses quatre bords visibles ; ou donnez une mesure (« il fait \
+                 80 cm de haut »)"
                     .into(),
             ));
         }
@@ -297,15 +303,44 @@ pub fn guessed<C: Compute>(
     if !tick("recalage sur la photo", 0.75) {
         return Err(PhotoError::Cancelled);
     }
-    let long = f64::from(picture.size[0].max(picture.size[1]));
-    // Sans indication de l'appareil : grand-angle de téléphone.
-    let focal = picture.focal.unwrap_or(0.8 * long);
-    let up = plunge(&fine);
-    let turn = level(up);
+    let tilt = |s: &Surface, turn: glam::Mat3| Surface {
+        points: s.points.iter().map(|p| turn * *p).collect(),
+        faces: s.faces.clone(),
+    };
+    let guess = plunge(&fine);
+    // Sur une table connue, l'angle de prise de vue l'est aussi.
+    let seated = table.and_then(|camera| {
+        let (up, _) = sight(&camera, mask)?;
+        [up, guess]
+            .into_iter()
+            .filter_map(|up| {
+                let turn = level(up);
+                let (m, like) = seat(&tilt(&fine, turn), &camera, mask)?;
+                Some((m * glam::Affine3A::from_mat3(turn), camera, like))
+            })
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+    });
+    // Un carton se mesure mieux par ses arêtes que par la forme devinée, toujours un peu molle.
+    let boxed = seated.and_then(|(_, camera, like)| {
+        let (to, better) = crate_like(&camera, mask)?;
+        if better < 0.96 || better < like + 0.005 {
+            return None;
+        }
+        let (up, _) = sight(&camera, mask)?;
+        let turn = level(up);
+        let m = stretch(&tilt(&fine, turn), &camera, mask, &to)?;
+        Some((m * glam::Affine3A::from_mat3(turn), camera, better))
+    });
+    let seated = boxed.or(seated);
+    let (place, camera, like) = seated.unwrap_or_else(|| {
+        let turn = level(guess);
+        let (camera, like) = fit(&tilt(&fine, turn), picture, mask, focal, guess);
+        (glam::Affine3A::from_mat3(turn), camera, like)
+    });
     for p in &mut fine.points {
-        *p = turn * *p;
+        *p = place.transform_point3(*p);
     }
-    let (camera, like) = fit(&fine, picture, mask, focal, up);
+    let back = place.inverse();
     let mut low = decimate(&fine, order.triangles);
     let (uv, _) = unwrap(&low, order.texture);
     let mut paint = Paint::blank(&low, &uv, order.texture);
@@ -325,7 +360,8 @@ pub fn guessed<C: Compute>(
         .iter()
         .flat_map(|i| {
             let (p, n) = (paint.place[*i], paint.normal[*i]);
-            deep.map(|d| (turn.transpose() * (p + n * d)).to_array())
+            let (q, n) = (back.transform_point3(p), back.transform_vector3(n));
+            deep.map(|d| (q + n.normalize_or_zero() * d).to_array())
         })
         .collect();
     let made: Vec<Vec3> = t
@@ -363,26 +399,10 @@ pub fn guessed<C: Compute>(
     let raw = fine
         .size()
         .ok_or_else(|| PhotoError::Photo("forme vide".into()))?;
-    // La feuille est sur la même table que le bas de l'objet.
-    let foot = fine
-        .bounds()
-        .map_or(DVec3::ZERO, |(a, b)| ((a + b) * 0.5).with_z(a.z).as_dvec3());
-    let read = match order.scale {
-        Scale::Beside(_) | Scale::Usual(_) => {
-            sheet.and_then(|c| crate::sheet::scale(&c, &camera, foot))
-        }
-        _ => None,
-    };
-    let k = match (read, order.scale) {
-        (Some(k), _) => k,
-        (None, Scale::Beside(_)) => {
-            return Err(PhotoError::Photo(
-                "la feuille A4 est vue de trop près du bord ou pliée : posez-la bien à plat, ou \
-                 donnez une mesure (« il fait 80 cm de haut »)"
-                    .into(),
-            ));
-        }
-        (None, scale) => factor(scale, &raw),
+    let k = match order.scale {
+        // L'objet est déjà en mètres sur la table.
+        Scale::Beside(_) | Scale::Usual(_) if seated.is_some() => 1.0,
+        scale => factor(scale, &raw),
     };
     let shift = stand(&mut fine, k);
     for p in &mut low.points {
@@ -394,10 +414,11 @@ pub fn guessed<C: Compute>(
     let mut camera = camera;
     camera.t = (camera.t + camera.rot * shift.as_dvec3()) * k;
     let mut notes = vec![format!(
-        "une seule photo : {:.0} % de la surface est inventée ; dix photos ou plus la mesureraient",
+        "une seule photo : {:.0} % de la surface est inventée, et un côté peu visible peut se \
+         tromper de moitié ; dix photos ou plus mesureraient l'objet",
         invented * 100.0
     )];
-    if let (None, Scale::Usual(v)) = (read, order.scale) {
+    if let (None, Scale::Usual(v)) = (seated, order.scale) {
         notes.push(usual(v));
     }
     if like < 0.8 {

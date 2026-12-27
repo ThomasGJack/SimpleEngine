@@ -2,11 +2,11 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur de la branche `main` : 922 outils, en 86 groupes. La version 0.2.3 à télécharger en a 755, en 66 groupes : certains outils de cette page n'arriveront qu'avec la prochaine version. Pour savoir ce que ton éditeur connaît, demande à ton assistant d'appeler `find_tools`. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
-[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Banc de pneu](#banc-de-pneu) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Cordes et ponts suspendus](#cordes-et-ponts-suspendus) · [Créateur et parties](#créateur-et-parties) · [Créatures qui marchent](#créatures-qui-marchent) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Écran de chargement](#écran-de-chargement) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Machines, engrenages, treuils et vérins](#machines-engrenages-treuils-et-vérins) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Pluie et orages](#pluie-et-orages) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Publier](#publier) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Sable, neige et boue](#sable-neige-et-boue) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Testeur de jeu](#testeur-de-jeu) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git) · [Vêtements et tissus](#vêtements-et-tissus) · [Visage et parole](#visage-et-parole)
+[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Arbres](#arbres) · [Assets](#assets) · [Audio](#audio) · [Banc de pneu](#banc-de-pneu) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Cordes et ponts suspendus](#cordes-et-ponts-suspendus) · [Créateur et parties](#créateur-et-parties) · [Créatures qui marchent](#créatures-qui-marchent) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Écran de chargement](#écran-de-chargement) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Grimper, nager, sauter, porter](#grimper-nager-sauter-porter) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Machines, engrenages, treuils et vérins](#machines-engrenages-treuils-et-vérins) · [Mains et objets tenus](#mains-et-objets-tenus) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Pluie et orages](#pluie-et-orages) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Publier](#publier) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Sable, neige et boue](#sable-neige-et-boue) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Testeur de jeu](#testeur-de-jeu) · [Usure et saleté](#usure-et-saleté) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git) · [Vêtements et tissus](#vêtements-et-tissus) · [Visage et parole](#visage-et-parole)
 
 ## 2D
 
@@ -99,6 +99,12 @@ Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 g
 | `pantin_set_ik` | scenes | Clé IK sur la chaîne qui finit par `end` (ex. main.D, pied.G ; l'os et ses deux parents) : l'extrémité atteint `target` [x, y, z] (repère du modèle, m) ; `pole` = point vers lequel plier le coude / genou (défaut : pli actuel) ; `weight` 0 = FK, 1 = IK (défaut 1), animé entre les clés pour passer de l'un à l'autre |
 | `pantin_set_key` | scenes | Pose une clé sur l'os `bone` à l'instant `t` : `rotation` [x, y, z] en degrés (Euler XYZ, relative au repos, repère local de l'os) ou, avec `model_space: true`, rotation autour des axes du modèle (X = droite, Y = haut, −Z = avant) ; `translation` [x, y, z] m (décalage, ex. bassin) ; `curve` |
 | `pantin_to_cine` | scenes | Timeline unifiée : place le clip `path` (.seclip, ou nom d'un clip du .glb) dans la cinématique `cine` (.secine) sur l'entité `target` (ID ou nom) à partir de `start` s, vitesse `speed` (défaut 1) |
+
+## Arbres
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `tree_export` | scenes | Écrit un arbre dans les assets, à partir d'une phrase ou d'un arbre de la scène (`entity`) : `.setree` (recette lisible de quelques lignes, à donner à Model3d ou ScatterField ; bouge au vent et se simplifie au loin) ou `.glb` (triangles et images, pour Blender ou un autre logiciel) |
 
 ## Assets
 
@@ -696,6 +702,14 @@ Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 g
 | `mod_test` | run | Teste un mod en une fois : il est posé sur le jeu, ses scripts serveur tournent `ticks` pas (défaut 100) sans fenêtre |
 | `mod_translate` | scripts | Traduit les textes d'un mod (i18n/<langue>.json) |
 
+## Grimper, nager, sauter, porter
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `gesture_climbable` | scenes | Dit si l'on grimpe à un objet |
+| `gesture_state` | read | Ce que fait le corps d'un personnage : marche, saute, grimpe, nage, plonge ; vitesse, charge portée (kg), part de l'allure gardée, buste penché, fatigue de 0 à 1, et où en est son trajet (arrivé ou bloqué, distance, secondes de nage et d'escalade) |
+| `gesture_travel` | scenes | Mène un personnage à un ou plusieurs points du monde en franchissant ce qu'il rencontre, comme un joueur : il marche, nage si l'eau le porte, saute, s'agrippe, grimpe et se hisse |
+
 ## Instinct
 
 | Outil | Permission | Rôle |
@@ -776,7 +790,7 @@ Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 g
 | `property_create` | scenes | Crée une parcelle (serveur uniquement) : cases [x, z] de `min` à `max` inclus, `owner` facultatif |
 | `property_set_owner` | scenes | Change le propriétaire d'une propriété (`property` = uid ; `owner` absent ou vide = la libérer) |
 | `tree_chop` | scenes | Donne un coup de hache à un arbre (`uid`) : dégâts fixés par le serveur ; à 0 PV il devient une souche qui repousse après un temps |
-| `tree_spawn` | scenes | Plante un arbre adulte (`species` : chene, pin, bouleau) en (x, z) |
+| `tree_spawn` | scenes | Plante un arbre adulte (`species` : oak, beech, birch, maple, pine, spruce, fir, apple, palm) en (x, z) |
 
 ## Jeu de voiture
 
@@ -856,6 +870,20 @@ Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 g
 | `machine_set` | scenes | Règle ou remplace la pièce `id` |
 | `machine_snap` | scenes | Cale les pièces mal posées : rapproche ou écarte celles dont les dents ou les arbres ne se rencontrent pas tout à fait, chacune avec ce qu'elle a sur son arbre |
 | `machine_state` | read | Mesure les machines et répond à « pourquoi elle ralentit ? » (`why`) : vitesse, rapport, couple ou force, limite de rupture et puissance de chaque pièce, énergie reçue, utile et perdue, pression et température de l'huile, montages impossibles avec le remède |
+
+## Mains et objets tenus
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `hand_give` | scenes | Donne l'objet tenu au personnage `to` (à moins de 1,35 m) : il le prend par un endroit libre, et l'objet change de main d'un coup chez tous les joueurs |
+| `hand_lift` | scenes | Un personnage soulève un objet lourd ou encombrant à deux mains (caisse, planche, sac, meuble) |
+| `hand_objects` | scenes | Crée des objets de tous les jours prêts à saisir (tasse, verre, marteau, clé, livre…), avec leur matière, leur poids et leur collision |
+| `hand_push` | scenes | Pousse des deux mains à plat l'objet dynamique placé devant le personnage : `force` en newtons (250), pendant `seconds` (1) |
+| `hand_put` | scenes | Pose l'objet tenu : `at` est le point du monde où arrive son origine, `yaw` son lacet (degrés, le plus commode par défaut) |
+| `hand_state` | read | Ce que font les mains d'un personnage : objet tenu, prise, poids, serrage et force retenue (N), glissement, geste en cours, ordres qui attendent, derniers événements (pris, donné, glissé, impossible et pourquoi) |
+| `hand_take` | scenes | Un personnage prend un objet à portée de bras (jusqu'au sol : il se baisse) |
+| `hand_throw` | scenes | Lance l'objet tenu vers le point `at`, ou à la vitesse `velocity` (m/s), ou droit devant |
+| `hand_turn` | scenes | Tourne sur place un objet fixe sans l'emporter : clé dans une serrure, levier, vanne, volant |
 
 ## Matériaux et effets
 
@@ -947,7 +975,7 @@ Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 g
 | `nav_door_add` | scenes | Pose une porte dans une ouverture : les PNJ l'ouvrent en arrivant, attendent qu'elle s'efface, elle se referme derrière eux |
 | `nav_door_set` | scenes | Change une porte NavDoor existante (`id`) : `locked` true ou false (verrouillée, elle devient un mur pour la navigation), `open: true` l'ouvre (elle se referme ensuite seule, sauf avec `stay: true`), `open: false` la ferme |
 | `nav_elevator_add` | scenes | Ajoute un ascenseur : une cabine qui dessert `stops` (hauteurs du sol en mètres, au moins 2, de bas en haut) en `position` [x, z] |
-| `nav_link_add` | scenes | Relie deux endroits que la marche ne relie pas : `kind` « ladder » (échelle, barreaux visibles) ou « jump » (saut balistique, vers le haut, le bas ou par-dessus un vide) |
+| `nav_link_add` | scenes | Relie deux endroits que la marche ne relie pas : `kind` « ladder » (échelle, barreaux visibles), « jump » (saut balistique, vers le haut, le bas ou par-dessus un vide), « climb » (paroi, arbre, corde ; `over` : hauteur du mur à passer par-dessus) ou « swim » (eau à traverser à la nage, d'une berge à l'autre) |
 | `nav_path` | read | Chemin le plus court sur le navmesh de `from` à `to` ([x, z] ou [x, y, z]) : A* sur les régions puis entonnoir ; `y` choisit l'étage |
 | `nav_tower_create` | scenes | Crée un immeuble à étages où les PNJ marchent vraiment : dalles, escalier, ascenseur, cloisons, portes qui s'ouvrent toutes seules, façades ouvertes |
 | `plants_burn` | scenes | Brûle une plantation, en entier ou autour d'un point : certaines espèces résistent, le reste repousse aux printemps suivants |
@@ -975,6 +1003,15 @@ Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 g
 | `terrain_info` | read | Résumé d'un terrain : taille, résolution, altitudes min/max, niveau de l'eau, part immergée, ligne de neige, couches, routes, rivières, grottes, recette d'origine |
 | `terrain_paint` | scenes | Peint une couche de texture (grass, rock, sand, dirt, snow, road) dans un disque de `radius` m autour de chaque point [x, z], force `strength` 0-1 |
 | `terrain_sculpt` | scenes | Sculpte la heightmap avec un pinceau appliqué en chaque point [x, z] : `kind` raise (relever de `strength` m), lower (abaisser), smooth (lisser, strength 0-1), flatten (aplatir vers `target` m ou la hauteur du premier point, strength 0-1), noise (bosses de ± strength m, taille `scale` m, graine `seed`) |
+| `trees_change` | scenes | Change un arbre déjà posé : une nouvelle phrase, ou seulement ce qui est donné (saison, neige, âge…) |
+| `trees_fell` | scenes | Abat un arbre d'un coup : entaille, chute et souche |
+| `trees_forest` | scenes | Plante une forêt décorative, jusqu'à des millions d'arbres : un champ par phrase, chacun avec plusieurs arbres différents |
+| `trees_grow` | scenes | Fait pousser un arbre à partir d'une phrase, en français ou en anglais : « un vieux sapin enneigé », « a windswept young oak in autumn » |
+| `trees_saw` | scenes | Débite un arbre couché : une bûche par appel, ou tout le tronc avec `all` |
+| `trees_shake` | scenes | Secoue un arbre : la neige de ses branches tombe |
+| `trees_species` | read | Espèces connues, avec leur taille publiée à trois âges et la source |
+| `trees_state` | read | Un arbre en détail : espèce, âge, hauteur, tronc, stade (standing, falling, lying, stump, log), part déjà coupée, bois, temps avant la repousse |
+| `trees_strike` | scenes | Un coup de hache |
 | `vegetation_brush` | scenes | Pinceau de végétation sur le disque `center` [x, z] / `radius` (m) |
 | `vegetation_scatter` | scenes | Placement procédural de végétation dans le rectangle `min` [x, z] – `max` [x, z] : échantillonnage de Poisson (espacement par espèce), mélange pondéré d'espèces filtrées par pente et altitude, à distance `clearance` des routes, trottoirs, places et obstacles |
 | `world_add_interior` | scenes | Ajoute à une carte un intérieur (maison, magasin) lié à une porte : copie la scène `scene` (.sescene relative aux assets, coordonnées de l'intérieur) dans interiors/<name>.sescene à côté du .seworld et le déclare dans le .seworld |
@@ -1231,6 +1268,18 @@ Elle est produite à partir du moteur de la branche `main` : 893 outils, en 82 g
 | `tester_show` | read | Montre le défaut numéro `defect` à la personne : sélectionne et cadre l'objet en cause dans l'éditeur, et rend l'image prise au moment du défaut, les gestes qui y mènent et la demande de correction |
 | `tester_status` | read | Où en est le testeur : étape, avancement, durée de jeu simulée, parties jouées, zones visitées, soupçons pas encore prouvés |
 | `tester_stop` | run | Arrête la recherche du testeur : ce qu'il a déjà vu est vérifié, puis le rapport est écrit |
+
+## Usure et saleté
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `wear_age` | scenes | Vieillit un objet, un véhicule ou un bâtiment et tout ce qui y est attaché : rouille, bois grisé, peinture qui cloque, poussière, au bon endroit (creux, bas de caisse, dessus) |
+| `wear_clean` | scenes | Nettoie ou remet en état : `jet` (défaut, enlève poussière et boue), `rain` (une averse, surtout le dessus), `cloth` (chiffon : la poussière), `sand` (ponce rouille, rayures et peinture), `paint` (ponce puis repeint : l'objet est comme neuf) |
+| `wear_dirty` | scenes | Salit un objet : `with` vaut `mud` (boue, surtout en bas et dessous ; 400 g/m² par défaut) ou `dust` (poussière, surtout dessus ; 15 g/m²), `amount` en g/m² |
+| `wear_scratch` | scenes | Raye un objet avec un `tool` (key, coin, nail, knife, stone, diamond) ou une `hardness_mpa`, appuyé de `force` newtons (20 par défaut) |
+| `wear_settings` | scenes | Réglages de l'usure de toute la scène : `on` (vrai par défaut ; faux : plus rien ne s'use), `speed` (1 = réelle, 365 = un an par jour de jeu), `place` (air du lieu ; `auto` : bord de mer près d'un océan, campagne sinon), `effects` (pièces affaiblies, vitres et phares ternis) |
+| `wear_state` | read | Usure d'un objet `id` (et de ce qui y est attaché), ou de tous les objets usés : peinture perdue, part rouillée, perte de matière (µm), poussière et boue (g/m²), rayures, résistance restante, lieu et abri ; `time_runs` dit si le calendrier avance (set_sky ou les saisons le font tourner) |
+| `wear_trial` | read | Essai de corrosion mesuré, sans rien changer à la scène : perte d'un métal nu `material` (steel par défaut, zinc, copper, aluminium) après 1, 5, 10, 20 et 50 ans dans chaque lieu, d'après ISO 9223 et 9224, tenue d'une peinture de voiture, et écart entre une usure vécue jour après jour et la même rattrapée d'un coup |
 
 ## Véhicules
 

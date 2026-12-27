@@ -363,6 +363,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 203 : évacuation.
     defs.extend(crate::evacuation::defs());
     defs.extend(crate::pantin::defs());
+    defs.extend(crate::tree::defs());
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
     defs.extend(crate::body::defs());
@@ -441,6 +442,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::heat::defs());
     defs.extend(crate::wear::defs());
     defs.extend(crate::electric::defs());
+    defs.extend(crate::hands::defs());
+    defs.extend(crate::gestures::defs());
     defs.extend(crate::ropes::defs());
     defs.extend(crate::creatures::defs());
     defs.extend(crate::machines::defs());
