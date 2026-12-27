@@ -23,6 +23,8 @@ pub const VERIFIED: f32 = 0.97;
 /// Écart de temps ou d'image trop petit pour être une vraie différence.
 const SAME_MS: f32 = 0.02;
 const SAME_GAP: f32 = 2e-4;
+/// Deux images dont les écarts diffèrent de moins sont aussi belles l'une que l'autre.
+const SAME_IMAGE: f32 = 1.01;
 /// Finesse du calcul du meilleur ensemble (ms).
 const STEP_MS: f32 = 0.01;
 /// Ensembles essayés autour d'un même point.
@@ -175,6 +177,16 @@ impl Log {
             .cloned()
     }
 
+    /// La moins chère des images aussi belles que la meilleure : à écart égal, le hasard des
+    /// mesures choisirait.
+    fn calmest(&self, goal: f32) -> Option<(Choice, Point)> {
+        let (_, best) = self.best(goal)?;
+        (self.seen.iter())
+            .filter(|(_, p)| p.ms <= goal && p.gap <= best.gap * SAME_IMAGE)
+            .min_by(|a, b| a.1.ms.total_cmp(&b.1.ms))
+            .cloned()
+    }
+
     fn fastest(&self) -> Option<(Choice, Point)> {
         (self.seen.iter())
             .min_by(|a, b| a.1.ms.total_cmp(&b.1.ms))
@@ -224,7 +236,7 @@ pub fn search(
     // Vérification longue ; un réglage trop juste laisse la place au suivant.
     let mut checked = None;
     for _ in 0..3 {
-        let (choice, point) = match log.best(goal).or_else(|| log.fastest()) {
+        let (choice, point) = match log.calmest(goal).or_else(|| log.fastest()) {
             Some(found) => found,
             None => return Err(Stopped("rien n'a pu être mesuré".to_owned())),
         };
@@ -438,6 +450,19 @@ mod tests {
             a.point.ms,
             b.point.ms
         );
+    }
+
+    #[test]
+    fn between_equal_images_the_cheapest_wins() {
+        let seen = [(9.0, 0.0500), (6.0, 0.0504), (4.0, 0.0600), (20.0, 0.01)];
+        let log = Log {
+            seen: (seen.iter().enumerate())
+                .map(|(i, &(ms, gap))| (vec![i as u8], Point { ms, gap }))
+                .collect(),
+        };
+        assert_eq!(log.best(10.0).unwrap().0, vec![0]);
+        assert_eq!(log.calmest(10.0).unwrap().0, vec![1]);
+        assert!(log.calmest(1.0).is_none());
     }
 
     #[test]

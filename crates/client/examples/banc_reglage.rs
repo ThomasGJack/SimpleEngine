@@ -158,7 +158,9 @@ fn main() -> Result<()> {
         let settings: RenderSettings = serde_json::from_value(first["settings"].clone())?;
         let table = judge(&options, scene, &settings)?;
         for (name, ms, gap) in &table {
-            let short = first["presets"][name]["ms"].as_f64().unwrap_or(0.0);
+            let short = (first["presets"][name]["ms"].as_f64())
+                .or(first["frame_ms"].as_f64())
+                .unwrap_or(0.0);
             println!(
                 "  {name:<8} {:>7.2} ms (carte {:.2}, processeur {:.2}, recherche {short:.2})   \
                  écart {gap:.4}",

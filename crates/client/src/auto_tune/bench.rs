@@ -25,7 +25,7 @@ struct Pace {
     walk: u32,
     /// À l'arrêt, avant de juger.
     stand: u32,
-    /// D'une vérification.
+    /// D'une série de vérification.
     long: u32,
 }
 
@@ -33,7 +33,7 @@ struct Pace {
 const USUAL: Pace = Pace {
     walk: 24,
     stand: 12,
-    long: 120,
+    long: 60,
 };
 /// Machine très lente : la recherche doit finir.
 const SHORT: Pace = Pace {
@@ -43,6 +43,13 @@ const SHORT: Pace = Pace {
 };
 /// Temps d'une image de l'ultra à partir duquel les essais raccourcissent (ms).
 const SLOW: f32 = 60.0;
+/// Séries d'une vérification, au plus.
+const SERIES: usize = 3;
+/// Deux séries aussi proches se confirment.
+const AGREE: f32 = 1.03;
+/// Travail lourd avant chaque série (s) : une carte peu occupée baisse sa fréquence, et le même
+/// réglage y paraît moitié plus lent.
+const HEAT: f32 = 0.4;
 /// Durée d'une image dans le monde mesuré (s).
 const DT: f32 = 1.0 / 60.0;
 /// Vitesse de côté (m/s) et rotation (rad/s) : un joueur qui marche en regardant autour de lui.
@@ -197,6 +204,12 @@ fn typical(times: &mut [f32]) -> f32 {
 fn steady(times: &mut [f32]) -> f32 {
     times.sort_by(f32::total_cmp);
     times.get(times.len() * 9 / 10).copied().unwrap_or(0.0)
+}
+
+/// Range les séries, la plus rapide d'abord ; vrai quand les deux premières se confirment.
+fn confirmed(seen: &mut [Times]) -> bool {
+    seen.sort_by(|a, b| a.frame().total_cmp(&b.frame()));
+    matches!(seen, [a, b, ..] if b.frame() <= a.frame() * AGREE)
 }
 
 struct Series {
@@ -459,7 +472,9 @@ impl Bench {
         })
     }
 
-    /// Temps d'une image sur un essai long, dans la vue `view`.
+    /// Temps d'une image sur un essai long, dans la vue `view` : la plus rapide de deux ou trois
+    /// séries. Une carte qui a baissé sa fréquence avait du temps de reste : en jeu, elle la
+    /// remonte avant de manquer la cadence.
     ///
     /// # Errors
     /// Scène impossible à dessiner.
@@ -473,26 +488,42 @@ impl Bench {
         let at = self.views.get(view).copied().flatten();
         let (pace, fitted) = (self.pace, self.fitted);
         let post = space.post(choice);
+        let ultra = space.post(&space.preset(0));
         let blur = player_blur(&stage.engine.world);
         stage.with_frame(self.size, at, |r, f| {
             let mut f = f.clone();
             f.post = trial_post(post, &f.post, &blur, fitted);
+            let mut heavy = f.clone();
+            heavy.post = trial_post(ultra, &heavy.post, &blur, fitted);
             let end = f.camera;
-            let mut series = Series::new();
-            f.continuous = false;
-            r.draw_3d(&f)?;
-            f.continuous = true;
-            for i in 0..WARM_UP + pace.long {
-                // Aller et retour devant la scène.
-                f.camera = on_path(&end, (i as f32 * DT * 2.0).sin() * 0.25);
-                if i < WARM_UP {
-                    r.draw_3d(&f)?;
+            let mut seen: Vec<Times> = Vec::new();
+            for _ in 0..SERIES {
+                let started = std::time::Instant::now();
+                while started.elapsed().as_secs_f32() < HEAT {
+                    r.draw_3d(&heavy)?;
                     r.gpu().wait_idle()?;
-                } else {
-                    series.draw(r, &f)?;
+                }
+                let mut series = Series::new();
+                f.continuous = false;
+                f.camera = end;
+                r.draw_3d(&f)?;
+                f.continuous = true;
+                for i in 0..WARM_UP + pace.long {
+                    // Aller et retour devant la scène.
+                    f.camera = on_path(&end, (i as f32 * DT * 2.0).sin() * 0.25);
+                    if i < WARM_UP {
+                        r.draw_3d(&f)?;
+                        r.gpu().wait_idle()?;
+                    } else {
+                        series.draw(r, &f)?;
+                    }
+                }
+                seen.push(series.times(steady));
+                if confirmed(&mut seen) {
+                    break;
                 }
             }
-            Ok(series.times(steady))
+            Ok(seen.first().copied().unwrap_or_default())
         })
     }
 }
@@ -539,6 +570,18 @@ mod tests {
         assert!((some / all - 1.0).abs() < 0.03, "{some} au lieu de {all}");
         let small = ImageData::from_rgba(8, 4, vec![9; 128]).unwrap();
         assert_eq!(sample(small, false).unwrap().width(), 8);
+    }
+
+    #[test]
+    fn a_slowed_down_card_does_not_decide() {
+        let at = |gpu| Times { gpu, cpu: 1.0 };
+        let mut seen = vec![at(6.2)];
+        assert!(!confirmed(&mut seen));
+        seen.push(at(4.2));
+        assert!(!confirmed(&mut seen));
+        seen.push(at(4.25));
+        assert!(confirmed(&mut seen));
+        assert_eq!(seen[0], at(4.2));
     }
 
     #[test]
