@@ -23,6 +23,7 @@ pub mod maker;
 pub mod nets;
 pub mod nn;
 mod picture;
+pub mod seat;
 pub mod shape;
 pub mod sheet;
 pub mod skin;
