@@ -545,7 +545,7 @@ impl ComponentRegistry {
             text = format!("{near} ; ");
         }
         // Le registre complet d'un jeu dépasse 150 noms : l'erreur deviendrait illisible.
-        if names.len() > 100 {
+        if names.len() > 120 {
             text.push_str(&format!(
                 "{} composants existent, describe_component les décrit",
                 names.len()
