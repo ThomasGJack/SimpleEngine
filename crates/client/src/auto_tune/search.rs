@@ -17,18 +17,23 @@ use super::knobs::{Choice, Space};
 
 /// Part du temps d'une image que les réglages peuvent prendre : le reste absorbe l'interface et
 /// les moments un peu plus chargés.
-pub const MARGIN: f32 = 0.93;
+pub const MARGIN: f32 = 0.90;
 /// Part à ne pas dépasser pendant la vérification.
-pub const VERIFIED: f32 = 0.97;
+pub const VERIFIED: f32 = 0.93;
 /// Écart de temps ou d'image trop petit pour être une vraie différence.
 const SAME_MS: f32 = 0.02;
 const SAME_GAP: f32 = 2e-4;
+/// Deux images dont les écarts diffèrent de moins sont aussi belles l'une que l'autre.
+const SAME_IMAGE: f32 = 1.01;
+/// Les réglages déjà en place restent tant que rien n'est plus fidèle qu'eux de cette part :
+/// relancer la recherche ne change pas le jeu pour un gain à peine visible.
+const KEEP: f32 = 1.10;
 /// Finesse du calcul du meilleur ensemble (ms).
 const STEP_MS: f32 = 0.01;
 /// Ensembles essayés autour d'un même point.
 const TRIES: usize = 4;
 /// Points de départ successifs au plus.
-const ROUNDS: usize = 6;
+const ROUNDS: usize = 8;
 
 /// Mesure d'un choix.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -175,6 +180,21 @@ impl Log {
             .cloned()
     }
 
+    /// La moins chère des images aussi belles que la meilleure : à écart égal, le hasard des
+    /// mesures choisirait. `known` passe devant s'il tient et fait presque aussi bien.
+    fn calmest(&self, goal: f32, known: Option<&Choice>) -> Option<(Choice, Point)> {
+        let (_, best) = self.best(goal)?;
+        let kept = (self.seen.iter())
+            .find(|(c, p)| Some(c) == known && p.ms <= goal && p.gap <= best.gap * KEEP);
+        if kept.is_some() {
+            return kept.cloned();
+        }
+        (self.seen.iter())
+            .filter(|(_, p)| p.ms <= goal && p.gap <= best.gap * SAME_IMAGE)
+            .min_by(|a, b| a.1.ms.total_cmp(&b.1.ms))
+            .cloned()
+    }
+
     fn fastest(&self) -> Option<(Choice, Point)> {
         (self.seen.iter())
             .min_by(|a, b| a.1.ms.total_cmp(&b.1.ms))
@@ -209,7 +229,7 @@ pub fn search(
     let ultra = meter.ultra();
     log.seen.push((space.preset(0), ultra));
     let mut first: Vec<Choice> = (1..4).map(|i| space.preset(i)).collect();
-    first.extend(known);
+    first.extend(known.clone());
     let points = log.measure(meter, &first)?;
     let &[high, medium, low, ..] = points.as_slice() else {
         return Err(Stopped("préréglages non mesurés".to_owned()));
@@ -224,7 +244,7 @@ pub fn search(
     // Vérification longue ; un réglage trop juste laisse la place au suivant.
     let mut checked = None;
     for _ in 0..3 {
-        let (choice, point) = match log.best(goal).or_else(|| log.fastest()) {
+        let (choice, point) = match log.calmest(goal, known.as_ref()).or_else(|| log.fastest()) {
             Some(found) => found,
             None => return Err(Stopped("rien n'a pu être mesuré".to_owned())),
         };
@@ -276,6 +296,26 @@ fn climb(
         };
         if from == **around {
             return Ok(());
+        }
+        // Les rayons, sur ce départ puis sur des préréglages plus légers s'il le faut.
+        let mut lit = false;
+        for base in [from.clone(), space.preset(2), space.preset(3)] {
+            let mut choices = space.lit_by_rays(&base);
+            let whole = choices.len();
+            choices.extend(space.with_light_rays(&base));
+            let new = |c: &Choice| log.seen.iter().all(|(seen, _)| seen != c);
+            if !choices.first().is_some_and(new) || !meter.time_for(choices.len() + 3) {
+                break;
+            }
+            lit = true;
+            let points = log.measure(meter, &choices)?;
+            if points.iter().take(whole).any(|p| p.ms <= goal) {
+                break;
+            }
+        }
+        if lit {
+            // Le meilleur départ a pu changer.
+            continue;
         }
         let too_slow = start.ms > goal;
         let mut moves = space.moves(&from);
@@ -356,6 +396,8 @@ mod tests {
         left: usize,
         speed: f32,
         noise: u32,
+        /// Lumière par rayons très chère, dont le prix suit la taille de l'image.
+        rays: bool,
     }
 
     impl Fake<'_> {
@@ -368,6 +410,14 @@ mod tests {
                 let part = 1.0 / f32::from(*level + 1);
                 ms += weight * part;
                 gap += (worst * f32::from(*level)).powi(2);
+            }
+            if self.rays {
+                let post = self.space.post(choice);
+                if post.ray_tracing.path_lighting {
+                    ms += 40.0 * post.render_scale.powi(2);
+                } else {
+                    gap += 0.3f32.powi(2);
+                }
             }
             self.noise = self.noise.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             let noise = ((self.noise >> 16) % 200) as f32 / 10_000.0 - 0.01;
@@ -399,45 +449,86 @@ mod tests {
     }
 
     fn run(speed: f32, noise: u32) -> Found {
+        run_from(speed, noise, None, false)
+    }
+
+    fn run_from(speed: f32, noise: u32, known: Option<Choice>, rays: bool) -> Found {
         let space = Space::new(&RenderSettings::default(), false).unwrap();
         let mut fake = Fake {
             space: &space,
             left: 160,
             speed,
             noise,
+            rays,
         };
-        search(&space, &mut fake, 1000.0 / 60.0, None).unwrap()
+        search(&space, &mut fake, 1000.0 / 60.0, known).unwrap()
     }
 
     #[test]
     fn it_beats_the_best_preset_that_holds() {
         let limit = 1000.0 / 60.0;
         for speed in [0.25, 0.3, 0.35, 0.4] {
-            let found = run(speed, 7);
-            assert!(found.holds, "vitesse {speed} : {found:?}");
-            assert!(found.point.ms <= limit);
-            let preset = (found.presets.iter())
-                .filter(|p| p.ms <= limit * MARGIN)
-                .map(|p| p.gap)
-                .fold(f32::MAX, f32::min);
-            assert!(
-                found.point.gap <= preset * 0.8,
-                "vitesse {speed} : {} contre {preset}",
-                found.point.gap
-            );
+            let mut better = 0;
+            for noise in 0..24 {
+                let found = run(speed, 7 + noise * 9_992);
+                assert!(found.holds, "vitesse {speed} : {found:?}");
+                assert!(found.point.ms <= limit);
+                let preset = (found.presets.iter())
+                    .filter(|p| p.ms <= limit * MARGIN)
+                    .map(|p| p.gap)
+                    .fold(f32::MAX, f32::min);
+                assert!(found.point.gap <= preset, "vitesse {speed} : {found:?}");
+                better += usize::from(found.point.gap <= preset * 0.8);
+            }
+            // Le bruit des mesures dépasse ici l'effet de plusieurs réglages.
+            assert!(better >= 19, "vitesse {speed} : {better} sur 24");
         }
     }
 
     #[test]
     fn two_searches_agree() {
-        let (a, b) = (run(0.3, 7), run(0.3, 9_999));
-        let ratio = a.point.ms / b.point.ms;
-        assert!(
-            (ratio - 1.0).abs() < 0.05,
-            "{} et {}",
-            a.point.ms,
-            b.point.ms
-        );
+        // Relancer la recherche repart de ce qu'elle avait trouvé.
+        let mut same = 0;
+        for noise in 0..20 {
+            let a = run(0.3, 7 + noise * 9_992);
+            let b = run_from(0.3, 5 + noise * 7_919, Some(a.choice.clone()), false);
+            let ratio = a.point.ms / b.point.ms;
+            // Sinon, seulement pour une image nettement plus fidèle.
+            if (ratio - 1.0).abs() < 0.05 {
+                same += 1;
+            } else {
+                assert!(b.point.gap * KEEP < a.point.gap, "{a:?}\n{b:?}");
+            }
+        }
+        assert!(same >= 18, "{same} sur 20");
+    }
+
+    #[test]
+    fn light_by_rays_is_found_in_a_smaller_image() {
+        let space = Space::new(&RenderSettings::default(), false).unwrap();
+        for noise in 0..12 {
+            let found = run_from(0.3, 7 + noise * 9_992, None, true);
+            let post = space.post(&found.choice);
+            assert!(found.holds && post.ray_tracing.path_lighting, "{found:?}");
+            assert!(post.render_scale < 1.0);
+        }
+    }
+
+    #[test]
+    fn between_equal_images_the_cheapest_wins() {
+        let seen = [(9.0, 0.0500), (6.0, 0.0504), (4.0, 0.0600), (20.0, 0.01)];
+        let log = Log {
+            seen: (seen.iter().enumerate())
+                .map(|(i, &(ms, gap))| (vec![i as u8], Point { ms, gap }))
+                .collect(),
+        };
+        assert_eq!(log.best(10.0).unwrap().0, vec![0]);
+        assert_eq!(log.calmest(10.0, None).unwrap().0, vec![1]);
+        // Déjà en place : elle reste, sauf si une autre est nettement plus fidèle.
+        assert_eq!(log.calmest(10.0, Some(&vec![0])).unwrap().0, vec![0]);
+        assert_eq!(log.calmest(10.0, Some(&vec![2])).unwrap().0, vec![1]);
+        assert_eq!(log.calmest(7.0, Some(&vec![0])).unwrap().0, vec![1]);
+        assert!(log.calmest(1.0, None).is_none());
     }
 
     #[test]

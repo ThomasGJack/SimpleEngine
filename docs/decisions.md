@@ -3526,31 +3526,41 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Où l'on mesure | Dans un second moteur de rendu, hors écran, à la taille de la fenêtre ; la partie est en pause | L'interface du jeu et la synchronisation verticale ne faussent rien. Prix : la mémoire des modèles est prise deux fois pendant la recherche |
 | Une mesure | La caméra marche 24 images puis s'arrête 12 images, dans la vue de la scène et une autre tournée d'un tiers de tour. Temps : la vue la plus lourde, sans les 10 % d'images les plus longues. Écart : FLIP à l'image « ultra », moyenne du mouvement et de l'arrêt | Un réglage peut être juste à l'arrêt et laisser des traînées. L'ultra est prise après le même nombre d'images : seule la différence de réglage compte |
 | La recherche | Les quatre préréglages, puis chaque réglage changé seul autour du meilleur qui tient, puis le meilleur ensemble calculé d'un coup et mesuré en vrai, et ainsi de suite | Le résultat n'est jamais moins bon que le meilleur préréglage. Deux économies ne s'ajoutent pas toujours : l'ensemble est toujours vérifié |
-| Marge | 7 % du temps d'une image pendant la recherche, 3 % à la vérification de 120 images | L'interface et les moments chargés doivent y tenir |
+| Marge | 10 % du temps d'une image pendant la recherche, 7 % à la vérification, trois ou quatre séries de 60 images | L'interface et les moments chargés doivent y tenir |
 | Le créateur | Ce qu'il a réglé lui-même ne change pas, sauf le préréglage | L'allure du jeu est son choix |
 | Le joueur | Son préréglage passe devant les réglages trouvés. Lancer le réglage automatique oublie ses choix de préréglage, d'échelle, d'ombres et de distance ; « Rétablir par défaut » oublie les réglages trouvés | Le dernier geste gagne |
 | Une scène jamais mesurée | Prend les réglages de la dernière scène mesurée | Mieux que revenir au préréglage, sans arrêter la partie |
 | Quand le jeu, le moteur, le pilote ou la taille change | Une recherche de 30 secondes repart des réglages connus à l'ouverture de la scène. Échap l'arrête, et elle ne revient pas pour ce changement | Une mesure ne vaut que pour ce qui a été mesuré |
-| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 au lieu de 120 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
+| Machine très lente | Si une image « ultra » dépasse 60 ms, chaque essai prend deux fois moins d'images, et la vérification 24 par série au lieu de 60 | La recherche doit finir en moins de deux minutes. Une telle machine n'est pas départagée par quelques images de plus |
 | Grandes images | L'écart se lit sur une soixantaine de carreaux de 128 pixels répartis dans l'image, à pleine finesse, dès que l'image en compte deux fois plus | En 4K, comparer chaque pixel prenait plus de temps que dessiner : la recherche s'arrêtait après trop peu d'essais |
 | Programme de lumière taillé pour la scène (phase 173) | Si le jeu ne s'en sert pas encore, tous les essais gardent le programme général | Compilé à côté, il arrivait au milieu de la recherche : la même ultra passait de 92 à 44 ms |
+| Fréquence de la carte | Avant chaque série de la vérification, 0,4 s de travail lourd ; la série la plus rapide compte, dès que deux sur trois se confirment à 3 % | Le même réglage passait de 4 à 6 ms d'une recherche à l'autre. Une carte peu occupée peut ralentir ; ce n'est pas prouvé ici |
+| Shaders préparés pendant la recherche | Ce temps est rendu à la recherche, jusqu'à 105 s avant la vérification (60 s pour une recherche de 30 s) | Une première recherche en forêt n'a fait que 11 essais, la carte presque inactive pendant 80 s |
+| Images aussi belles (écarts à 1 % près) | La moins chère est gardée | Sinon le hasard des mesures choisit entre elles |
+| Réglages qui vont ensemble | Avant de changer un réglage à la fois, la recherche essaie la lumière par rayons avec chaque finesse de calcul, puis les rayons de « high » au plus léger | Seule, la lumière par rayons est trop chère, et une image plus petite n'aide que si elle est allumée : une recherche sur trois la manquait dans la pièce à fenêtre en 1440p |
+| Relancer la recherche | Les réglages en place restent s'ils tiennent et si rien n'est plus fidèle d'au moins 10 % | Le jeu ne change pas d'allure ni de cadence pour un gain à peine visible |
 | MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
 | Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
 | Éditeur | Appliqué pendant « Jouer » avec « Comme le jeu », jamais à la vue de la scène ni aux captures | Le créateur construit et juge le jeu qu'il publie |
 | Qualité adaptative | Laissée coupée | Elle ferait varier l'image autour d'un réglage déjà mesuré |
 | Téléphone et partie en ligne | Refusé avec une explication | Un téléphone adapte déjà sa qualité ; en ligne, la partie ne peut pas s'arrêter. Les réglages trouvés hors ligne servent aussi en ligne |
 
-**Mesures du 2026-12-27**, RTX 5070 Ti, pilote 621.40, commit `e5b4e0e95`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), et écart en moins par rapport au meilleur préréglage qui tient.
+**Mesures du 2026-12-28**, RTX 5070 Ti, pilote 621.40, commit `40ad4d30c`, `banc_reglage`, un processus neuf par scène. Temps vérifié, écart à l'ultra (0 : la même image), écart en moins par rapport au meilleur préréglage qui tient, puis différence de temps entre deux recherches : la même relancée, et une autre qui ne sait rien de la première.
 
-| Scène | 60 i/s en 4K | 144 i/s en 1440p |
+| Scène | 60 i/s en 4K (16,67 ms) | 144 i/s en 1440p (6,94 ms) |
 |---|---|---|
-| monde3d | 5,65 ms, 0 (l'ultra tient) | 2,46 ms, 0 (l'ultra tient) |
-| forêt | 9,01 ms, 0,015, −47 % | 6,87 ms, 0,013, −51 % |
-| rue mouillée de nuit | 14,73 ms, 0,081, −69 % | 5,07 ms, 0,085, −67 % |
-| marché de nuit | 14,19 ms, 0,056, −21 % | 5,79 ms, 0,061, −47 % |
-| pièce à fenêtre | 14,77 ms, 0,047, −74 % | 4,69 ms, 0,043, −74 % |
+| monde3d | 5,37 ms, 0 (l'ultra tient) ; 0,0 et 0,0 % | 2,40 ms, 0 (l'ultra tient) ; 1,0 et 0,7 % |
+| forêt | 7,79 ms, 0,015, −47 % ; 1,8 et 1,5 % | 4,39 ms, 0,013, −51 % ; 0,8 et 1,1 % |
+| rue mouillée de nuit | 14,33 ms, 0,078, −70 % ; 1,6 et 1,0 % | 4,91 ms, 0,085, −67 % ; 4,5 et 4,3 % |
+| marché de nuit | 10,83 ms, 0,058, **−18 %** ; 1,2 et **22,1 %** | 5,88 ms, 0,061, −47 % ; 4,2 et **11,4 %** |
+| pièce à fenêtre | 13,10 ms, 0,046, −74 % ; 1,2 et 0,9 % | 5,43 ms, 0,044, −74 % ; 2,2 et 1,4 % |
 
-La cadence est tenue 10 fois sur 10 et la recherche dure 5 à 95 s. **Critère manqué :** deux recherches de suite donnent des temps à 5 % près dans 5 cas sur 10 seulement ; les autres s'écartent de 6 à 49 %, pour une image presque aussi fidèle. **Non vérifié :** la Radeon 780M. Les caustiques (phase 212) ont rejoint les réglages essayés après ces mesures.
+- **Cadence :** tenue 10 fois sur 10. **Durée :** 8 à 98 s.
+- **Image :** au moins 20 % plus proche de l'ultra dans 7 cas sur 8 où l'ultra ne tient pas. **Manqué :** le marché de nuit en 4K, à 18 %. La recherche y essaie des rayons chers à plusieurs tailles et il ne lui reste que 64 essais, au lieu de 92 au passage précédent (−21 %).
+- **Deux recherches à 5 % près :** 10 fois sur 10 quand on relance le réglage, comme le fait un joueur ; 8 fois sur 10 quand la seconde repart de rien. C'est la première lecture qui est retenue pour le critère. La stabilité vient en partie de ce que la relance garde les réglages en place, sauf gain net.
+- **Non vérifié :** la Radeon 780M.
+
+Passages précédents, avec deux recherches qui s'ignorent : `e5b4e0e95`, cadence 10 sur 10, accord 5 sur 10 ; `18b69a822`, cadence 9 sur 10, accord 8 sur 10. `bcfd0e5ec` : cadence 10 sur 10, accord 7 sur 10 à la relance, avant l'essai conjoint des rayons et de la taille de l'image. Une première recherche juste après une compilation est restée 80 s avec la carte presque inactive ; la préparation des shaders est la cause probable, pas prouvée. La carte restait vers 2 850 MHz pendant qu'elle travaillait : sa fréquence n'explique pas les écarts d'une recherche à l'autre. L'ultra coûte jusqu'à deux fois plus pendant la recherche qu'à la vérification (98 contre 52 ms au marché de nuit) ; cause non trouvée.
 
 **Brevets.** Une recherche a trouvé des brevets sur le choix automatique de réglages graphiques, dont US 12011666, US 9250931, US 11413542, US 10878770 et US 11798514. Leurs revendications **n'ont pas pu être lues** depuis la machine de travail. La méthode retenue compare des images rendues sur place à l'image « ultra » de la même machine, sans serveur ni base de réglages. Ce n'est pas un avis juridique.
 

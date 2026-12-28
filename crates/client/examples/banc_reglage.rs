@@ -4,18 +4,19 @@
 //! cargo run --release -p client --example banc_reglage -- --fps 60 --size 3840x2160 --out mesures.json
 //! ```
 //!
-//! Chaque scène est réglée deux fois de suite, sans rien garder de la première. Le résultat et les
-//! quatre préréglages sont ensuite mesurés à nouveau, à part : la recherche ne se juge pas
-//! elle-même. Options : `--scenes a,b`, `--seconds 90`, `--assets dossier`.
+//! Chaque scène est réglée deux fois de suite, comme un joueur qui relance le réglage, puis une
+//! troisième fois sans rien savoir des deux premières. Le premier résultat et les quatre
+//! préréglages sont ensuite mesurés à nouveau, à part : la recherche ne se juge pas elle-même.
+//! Options : `--scenes a,b`, `--seconds 90`, `--assets dossier`.
 
 use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use client::auto_tune::AutoTuner;
 use client::auto_tune::bench::{Bench, Stage, Times};
 use client::auto_tune::knobs::{Choice, PRESETS, Space};
 use client::auto_tune::search::VERIFIED;
+use client::auto_tune::{AutoTuner, Tuned};
 use client::view3d::SceneModels;
 use se_core::Engine;
 use se_ecs::{AutoTune, RenderSettings, TuneRequest};
@@ -81,10 +82,14 @@ fn open(options: &Options, scene: &str) -> Result<Engine> {
     Ok(engine)
 }
 
-/// Une recherche, depuis rien. Renvoie son résultat et sa durée (s).
-fn search(options: &Options, scene: &str) -> Result<(Value, f32)> {
+/// Une recherche, depuis rien ou depuis ce qui était gardé. Renvoie son résultat, sa durée (s)
+/// et ce qu'elle garde.
+fn search(options: &Options, scene: &str, kept: Option<Tuned>) -> Result<(Value, f32, Tuned)> {
     let mut engine = open(options, scene)?;
     let mut tuner = AutoTuner::new(&mut engine.world, &options.assets);
+    if let Some(kept) = kept {
+        engine.world.insert_resource(kept);
+    }
     let started = Instant::now();
     (engine.world.resource_mut::<AutoTune>())
         .ask(options.request.clone())
@@ -95,7 +100,9 @@ fn search(options: &Options, scene: &str) -> Result<(Value, f32)> {
     let report = (engine.world.resource::<AutoTune>().report.clone())
         .context("aucun résultat")?
         .map_err(anyhow::Error::msg)?;
-    Ok((report["scenes"][0].clone(), started.elapsed().as_secs_f32()))
+    let seconds = started.elapsed().as_secs_f32();
+    let kept = (engine.world.remove_resource::<Tuned>()).context("rien n'a été gardé")?;
+    Ok((report["scenes"][0].clone(), seconds, kept))
 }
 
 /// Mesure à part les préréglages et les réglages trouvés : temps d'une image (ms), écart à l'ultra.
@@ -148,17 +155,23 @@ fn main() -> Result<()> {
     let mut all = Vec::new();
     for scene in &options.scenes {
         println!("\n{scene}");
-        let (first, seconds) = search(&options, scene)?;
-        let (second, again) = search(&options, scene)?;
+        let (first, seconds, kept) = search(&options, scene, None)?;
+        // Ce que donne le même bouton, pressé une deuxième fois.
+        let (second, again, _) = search(&options, scene, Some(kept))?;
+        // Bien plus sévère : une autre recherche qui ne sait rien de la première.
+        let (blind, blind_seconds, _) = search(&options, scene, None)?;
         let ms = |v: &Value| v["frame_ms"].as_f64().unwrap_or(f64::NAN) as f32;
         let same = (ms(&first) / ms(&second) - 1.0).abs();
+        let same_blind = (ms(&first) / ms(&blind) - 1.0).abs();
         for line in first["why"].as_array().into_iter().flatten() {
             println!("  {}", line.as_str().unwrap_or_default());
         }
         let settings: RenderSettings = serde_json::from_value(first["settings"].clone())?;
         let table = judge(&options, scene, &settings)?;
         for (name, ms, gap) in &table {
-            let short = first["presets"][name]["ms"].as_f64().unwrap_or(0.0);
+            let short = (first["presets"][name]["ms"].as_f64())
+                .or(first["frame_ms"].as_f64())
+                .unwrap_or(0.0);
             println!(
                 "  {name:<8} {:>7.2} ms (carte {:.2}, processeur {:.2}, recherche {short:.2})   \
                  écart {gap:.4}",
@@ -171,12 +184,15 @@ fn main() -> Result<()> {
         let best = (presets.iter())
             .filter(|p| p.1.frame() <= limit * VERIFIED)
             .min_by(|a, b| a.2.total_cmp(&b.2));
-        let gain = best.map(|b| 1.0 - tuned.2 / b.2.max(1e-6));
+        // L'ultra tient : il n'y a rien à gagner.
+        let gain = best.map(|b| if b.2 < 1e-3 { 0.0 } else { 1.0 - tuned.2 / b.2 });
         println!(
-            "  recherches : {seconds:.0} s et {again:.0} s, {} et {} essais, cadences à {:.1} % près ; {}",
+            "  recherches : {seconds:.0} s et {again:.0} s, {} et {} essais, cadences à {:.1} % près \
+             ({:.1} % en repartant de rien, {blind_seconds:.0} s) ; {}",
             first["tried"],
             second["tried"],
             same * 100.0,
+            same_blind * 100.0,
             match (best, gain) {
                 (Some(b), Some(gain)) => format!(
                     "{} {} ; écart plus faible de {:.0} % que « {} »",
@@ -193,8 +209,8 @@ fn main() -> Result<()> {
             }
         );
         all.push(json!({
-            "scene": scene, "seconds": [seconds, again], "same": same,
-            "first": first, "second": second, "gain": gain,
+            "scene": scene, "seconds": [seconds, again, blind_seconds], "same": same,
+            "same_blind": same_blind, "first": first, "second": second, "blind": blind, "gain": gain,
             "judged": table.iter()
                 .map(|(name, ms, gap)| json!({ "name": name, "ms": ms.frame(), "gap": gap }))
                 .collect::<Vec<_>>(),
