@@ -34,10 +34,6 @@ reste = "Mesurer une scène entière sur la carte graphique."
 etat = "mesure"
 reste = "Mesurer le miel, l'eau et la cascade en 1080p."
 
-[188]
-etat = "cours"
-reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
-
 [191]
 etat = "mesure"
 reste = "Mesurer le feu allégé, de près et par dix."
