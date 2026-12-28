@@ -36,6 +36,9 @@ pub enum TextEdit {
     Compose(String, Option<usize>),
     /// Touche d'édition.
     Key(EditKey),
+    /// Toute la ligne et son curseur (octets) : le clavier d'un téléphone, qui corrige des mots
+    /// déjà tapés, la rend entière.
+    Replace(String, usize),
 }
 
 /// Ligne en cours de saisie.
@@ -76,6 +79,12 @@ impl LineEditor {
         &self.text
     }
 
+    /// Place du curseur dans [`text`](Self::text), en octets.
+    #[must_use]
+    pub fn caret(&self) -> usize {
+        self.caret
+    }
+
     /// Remplace tout le texte, curseur à la fin.
     pub fn set_text(&mut self, text: &str) {
         *self = Self::new(text, self.max_chars);
@@ -104,6 +113,15 @@ impl LineEditor {
             // Pendant la composition, les touches appartiennent à l'IME.
             TextEdit::Key(_) if self.composing() => false,
             TextEdit::Key(key) => self.key(*key),
+            TextEdit::Replace(text, caret) => {
+                let mut line = Self::new(text, self.max_chars);
+                if line.text.is_char_boundary(*caret) {
+                    line.caret = *caret;
+                }
+                let changed = line.text != self.text;
+                *self = line;
+                changed
+            }
         }
     }
 
@@ -264,6 +282,18 @@ mod tests {
         e.apply(&TextEdit::Key(EditKey::Left));
         insert(&mut e, "x");
         assert_eq!(e.text(), "سxلام");
+    }
+
+    #[test]
+    fn a_phone_keyboard_gives_the_whole_line() {
+        let mut e = LineEditor::new("bonjuor", 9);
+        assert!(e.apply(&TextEdit::Replace("bonjour é".into(), 7)));
+        assert_eq!((e.text(), e.caret()), ("bonjour é", 7));
+        // Le curseur seul bouge ; une place au milieu d'une lettre va à la fin.
+        assert!(!e.apply(&TextEdit::Replace("bonjour é".into(), 9)));
+        assert_eq!(e.caret(), 10);
+        assert!(e.apply(&TextEdit::Replace("bonjour à tous\n".into(), 14)));
+        assert_eq!(e.text(), "bonjour à", "longueur du champ gardée");
     }
 
     #[test]
