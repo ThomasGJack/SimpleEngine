@@ -230,10 +230,18 @@ fn fineness(quality: Quality) -> f32 {
 pub const COARSEST_FINENESS: f32 = 4.0;
 
 /// Pas de temps d'un feu (s) : 60 par seconde pour 60 kW. Un feu plus grand est plus lent, et la
-/// flamme traverse toujours la même part d'une cellule en un pas.
-fn flame_step(heat_kw: f32) -> f32 {
+/// flamme traverse toujours la même part d'une cellule en un pas. Des cellules `coarser` fois plus
+/// grosses que celles de la qualité (feu lointain) laissent un pas plus long, mais moins qu'elles :
+/// à pas doublé, la flamme perdait 18 % de sa hauteur au lieu de 12.
+fn flame_step(heat_kw: f32, coarser: f32) -> f32 {
     let rate = 60.0 * (gas::fire_length(60.0) / gas::fire_length(heat_kw)).sqrt();
-    1.0 / rate.clamp(30.0, 120.0).round()
+    1.0 / (rate.clamp(30.0, 120.0) / coarser.powf(0.4)).round()
+}
+
+/// Part d'un pas (0 à 1) dont l'horloge du feu `key` avance : des feux qui ne se calculent pas à
+/// chaque image se répartissent entre les images au lieu de peser sur la même.
+fn stagger(key: u64) -> f32 {
+    (key % 4) as f32 * 0.25
 }
 
 /// Croissance des cellules hors de la flamme.
@@ -248,7 +256,9 @@ impl VolumeGrid {
         let p = &system.params;
         if p.heat_kw > 0.0 && p.burst_kg <= 0.0 && p.resolution == 0 {
             let detail = if p.detail.is_finite() { p.detail } else { 1.0 };
-            Self::flame(system, (fineness(quality) * detail).max(COARSEST_FINENESS))
+            let best = fineness(quality);
+            let own = (best * detail).max(COARSEST_FINENESS);
+            Self::flame(system, own, (best / own).max(1.0))
         } else {
             Self::even(system, quality)
         }
@@ -291,7 +301,7 @@ impl VolumeGrid {
 
     /// Cellules `fineness` fois plus petites que la longueur du feu, dans le foyer et la hauteur
     /// de ses flammes ; au-delà, elles grandissent jusqu'aux bords de la zone.
-    fn flame(system: &VolumeSystem, fineness: f32) -> Self {
+    fn flame(system: &VolumeSystem, fineness: f32, coarser: f32) -> Self {
         let p = &system.params;
         let size = p.size.clamp(Vec3::splat(0.2), Vec3::splat(200.0));
         let cell = gas::fire_length(p.heat_kw) / fineness;
@@ -329,7 +339,7 @@ impl VolumeGrid {
             cell,
             fine: [Vec3::from(axes.map(|a| a.1)), Vec3::from(axes.map(|a| a.2))],
             growth: Vec3::splat(GROWTH),
-            step: flame_step(p.heat_kw),
+            step: flame_step(p.heat_kw, coarser),
         };
         // La source est sur une arête de cellules, comme au centre d'une grille paire.
         grid.origin = system.position - grid.place(Vec3::from(axes.map(|a| a.3)));
@@ -720,7 +730,13 @@ impl VolumeRenderer {
         }
         let dt = grid.step;
         let most = (f32::from(MAX_STEPS_PER_FRAME) * VOLUME_STEP / dt).round() as u32;
-        let behind = ((age - volume.first_age) / dt + 1e-3).floor().max(0.0) as u32;
+        let ahead = if input.continuous {
+            stagger(system.key) * dt
+        } else {
+            0.0
+        };
+        let since = age - volume.first_age + ahead;
+        let behind = (since / dt + 1e-3).floor().max(0.0) as u32;
         let mut steps = behind.saturating_sub(volume.steps);
         if input.continuous && steps > most {
             // Fenêtre : le retard se rattrape en plusieurs images. Au-delà de la durée
@@ -731,11 +747,15 @@ impl VolumeRenderer {
             }
             steps = most;
         }
-        volume.fraction = if input.continuous && behind > volume.steps + steps {
+        let fraction = if input.continuous && behind > volume.steps + steps {
             0.0
         } else {
-            (age - volume.first_age - behind as f32 * dt).clamp(0.0, dt)
+            (since - behind as f32 * dt).clamp(0.0, dt)
         };
+        // Entre deux pas, la lumière dans la fumée reste celle du dernier. Horloge arrêtée, elle
+        // suit encore les lampes et l'heure du jour.
+        volume.relight = steps > 0 || !input.continuous || fraction == volume.fraction;
+        volume.fraction = fraction;
         let step = StepParams {
             params: *p,
             source: system.position,
@@ -754,7 +774,7 @@ impl VolumeRenderer {
         scene: &VolumeScene<'_>,
     ) {
         for key in &self.order {
-            if let Some(volume) = self.volumes.get(key) {
+            if let Some(volume) = self.volumes.get(key).filter(|v| v.relight) {
                 volume.light_pass(gpu, encoder, &self.pipelines, scene);
             }
         }
@@ -895,6 +915,8 @@ mod tests {
             fire.cells()
         );
         assert!((far.size() / fire.size() - 1.0).abs().max_element() < 0.35);
+        // Et moins de pas par seconde : 45 au lieu de 60.
+        assert!((1.0 / far.step - 45.0).abs() < 0.5, "{}", 1.0 / far.step);
     }
 
     #[test]

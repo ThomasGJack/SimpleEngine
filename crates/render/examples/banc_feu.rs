@@ -54,12 +54,12 @@ fn cost(quality: Quality, images: u32) {
     let floor = [ModelInstance::new(cube, floor)];
     let near = campfire(1, Vec3::ZERO, 1.0);
     // Un feu proche, trois à une dizaine de mètres, six plus loin.
-    let ten = |shared: bool| -> Vec<VolumeSystem> {
+    let ten = |shared: bool, finest: f32| -> Vec<VolumeSystem> {
         (0..10)
             .map(|k| {
                 let (side, away) = ((k * 7 % 10) as f32 - 4.5, k as f32 * 3.0);
                 let detail = match k {
-                    _ if !shared => 1.0,
+                    _ if !shared => finest,
                     0 => 1.0,
                     1..4 => 0.7,
                     _ => 0.5,
@@ -71,8 +71,10 @@ fn cost(quality: Quality, images: u32) {
     let cases = [
         ("sans feu", Vec::new()),
         ("un feu à 3 m", vec![near]),
-        ("dix feux, détail partagé", ten(true)),
-        ("dix feux, tous au plus fin", ten(false)),
+        ("dix feux, détail partagé", ten(true, 1.0)),
+        ("dix feux, tous au plus fin", ten(false, 1.0)),
+        // Le dixième de cet écart est `REFERENCE_MS` de `se_client::fire_detail`.
+        ("dix feux, tous au plus gros", ten(false, 0.5)),
         ("sans feu, de nouveau", Vec::new()),
     ];
     let camera = Camera3d::look_at(Vec3::new(0.4, 1.5, 3.0), Vec3::new(0.0, 0.8, 0.0));

@@ -133,6 +133,8 @@ pub(super) struct GpuVolume {
     pub(super) skipped: bool,
     /// Temps écoulé depuis le dernier pas (s), pour l'affichage.
     pub(super) fraction: f32,
+    /// La lumière dans la fumée est à recalculer pour cette image.
+    pub(super) relight: bool,
     params: VolumeParams,
     /// Position de la source (monde).
     source: Vec3,
@@ -230,6 +232,17 @@ fn mixing_time(p: &VolumeParams, cell: f32) -> f32 {
     // Au-dessus d'un large foyer, l'air met plus de temps à gagner le milieu de la flamme.
     let wide = slender(p).recip().clamp(1.0, 1.6).powf(0.8);
     coarser.clamp(1.0, 2.0).powf(UNMIXED) * wide / MIXING_SPEED
+}
+
+/// Itérations de pression par pas. Elles portent la pression d'une cellule à sa voisine : une grille
+/// deux fois plus grossière (feu lointain) en demande deux fois moins pour la même distance.
+fn pressure_iterations(p: &VolumeParams, cell: f32) -> u32 {
+    let fineness = gas::fire_length(p.heat_kw) / cell;
+    if is_fire(p) && fineness < 0.99 * SWIRL_FINENESS {
+        (PRESSURE_ITERATIONS as f32 * fineness / 8.0).ceil() as u32
+    } else {
+        PRESSURE_ITERATIONS
+    }
 }
 
 /// Unités des sommes entières de `sim.wgsl` : la plus grande masse attendue tient largement
@@ -369,6 +382,7 @@ impl GpuVolume {
             steps: 0,
             skipped: false,
             fraction: 0.0,
+            relight: true,
             params,
             source: system.position,
             source_cells: 0,
@@ -427,7 +441,9 @@ impl GpuVolume {
         system: &VolumeSystem,
         grid: VolumeGrid,
     ) -> Self {
-        let mut next = Self::new(gpu, pipelines, grid, system, (self.first_age, self.cycle));
+        // Le pas dépend du détail : même nombre de pas, même âge.
+        let first_age = self.age() - self.steps as f32 * grid.step;
+        let mut next = Self::new(gpu, pipelines, grid, system, (first_age, self.cycle));
         next.steps = self.steps;
         next.skipped = true;
         next.report = self.report;
@@ -804,7 +820,7 @@ impl GpuVolume {
                     let iterations = if self.steps + i < 3 || i < rough || burst {
                         PRESSURE_ITERATIONS_START
                     } else {
-                        PRESSURE_ITERATIONS
+                        pressure_iterations(&self.params, self.grid.cell)
                     };
                     for _ in 0..iterations {
                         run(&mut pass, i, &sim.red, &self.project, [half, y, z]);
