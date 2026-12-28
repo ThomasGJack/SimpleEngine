@@ -112,11 +112,12 @@ use crate::net_camera::{self, NetCamera};
 use crate::net_graph::NetGraph;
 use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
+use crate::phone_keyboard::TypingStrip;
 use crate::play_screens::{self, PlayScreens};
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::{Leave, RaceView};
 use crate::render_thread::{DisplayClock, run_beside};
-use crate::text_entry::{Entry, ImeWindow};
+use crate::text_entry::{Entry, ImeWindow, TypedLine};
 use crate::touch_view::{Pointer, TouchInput, TouchOverlay};
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
@@ -907,6 +908,11 @@ impl NetSession {
             println!("{line}");
         }
         Self::connect(options)
+    }
+
+    /// Ligne que le joueur est en train d'écrire : chat, ou champ d'un écran.
+    fn typed_line(&self) -> Option<TypedLine> {
+        (self.chat.typed_line()).or_else(|| GameUi::typed_line(&self.engine.world))
     }
 
     /// Pour une fenêtre : les mods du serveur se téléchargent derrière l'écran de chargement, et
@@ -1913,6 +1919,8 @@ struct NetApp {
     /// Phase 84 : joueurs VR à l'écran, messages « use » envoyés.
     xr_avatars: crate::vr::avatars::XrAvatars,
     ime: ImeWindow,
+    /// Phase 147 : ce que le joueur tape, au-dessus du clavier d'un téléphone.
+    typing_strip: TypingStrip,
     /// Bouton de tir tenu, et curseur (pixels) ; phase 141.
     trigger: bool,
     admin_panel: AdminPanel,
@@ -2047,6 +2055,9 @@ impl NetApp {
 
     /// Phase 132 : un doigt tient une commande de l'écran, sinon il sert de souris.
     fn on_touch(&mut self, touch: &winit::event::Touch) {
+        if touch.phase == winit::event::TouchPhase::Ended {
+            self.ime.touched();
+        }
         let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
             return;
         };
@@ -2503,6 +2514,7 @@ impl NetApp {
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.names.gpu_lost();
+                self.typing_strip.gpu_lost();
                 self.update_screen.gpu_lost();
                 self.session.chat.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
@@ -2945,6 +2957,14 @@ impl NetApp {
                 &camera,
                 size,
             )?);
+            let line = session.typed_line();
+            sprites.extend(self.typing_strip.sprites(
+                line.as_ref(),
+                self.ime.covered(),
+                renderer,
+                &camera,
+                size,
+            )?);
             let world = &session.engine.world;
             sprites.extend(self.loading.sprites(world, renderer, &camera, size)?);
             // La liste de modèles de l'image d'avant resert ; en logique longue, cette image est
@@ -3017,6 +3037,14 @@ impl NetApp {
                 .chat
                 .sprites(renderer, &self.camera, size, &position_of)?,
         );
+        let line = self.session.typed_line();
+        sprites.extend(self.typing_strip.sprites(
+            line.as_ref(),
+            self.ime.covered(),
+            renderer,
+            &self.camera,
+            size,
+        )?);
         let world = &self.session.engine.world;
         sprites.extend(self.loading.sprites(world, renderer, &self.camera, size)?);
         if crate::view2d::has_advanced_2d(&mut self.session.engine.world) {
@@ -3393,12 +3421,14 @@ impl ApplicationHandler for NetApp {
             .as_ref()
             .filter(|_| !self.background && pause.is_none())
         {
-            let session = &self.session;
-            let caret = session
-                .chat
-                .caret()
-                .or_else(|| GameUi::caret(&session.engine.world));
-            self.ime.update(window, caret);
+            let line = self.session.typed_line();
+            if let Some(edit) = self.ime.update(window, line.as_ref()) {
+                if self.session.chat.typing() {
+                    self.session.chat.edit(&edit);
+                } else {
+                    GameUi::edit_line(&mut self.session.engine.world, &edit);
+                }
+            }
             window.request_redraw();
         }
     }
@@ -3480,6 +3510,7 @@ pub fn run_session(
         window_choice: crate::player_options::WindowChoice::default(),
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
         ime: ImeWindow::default(),
+        typing_strip: TypingStrip::new(assets.clone()),
         trigger: false,
         net_graph: NetGraph::new(assets.clone(), net_graph),
         names: NameTags::new(assets.clone()),

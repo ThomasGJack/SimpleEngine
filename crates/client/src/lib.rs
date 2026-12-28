@@ -100,6 +100,7 @@ pub mod online_menu;
 mod outfit_view;
 pub mod pacing;
 pub mod patine_view;
+pub mod phone_keyboard;
 pub mod pick;
 pub mod play_screens;
 pub mod player_data;

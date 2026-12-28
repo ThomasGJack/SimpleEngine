@@ -1298,6 +1298,8 @@ struct App {
     touch_overlay: crate::touch_view::TouchOverlay,
     /// Phase 147 : compteur d'images par seconde (`show_fps` du projet).
     fps_overlay: crate::fps_view::FpsOverlay,
+    /// Phase 147 : ce que le joueur tape, au-dessus du clavier d'un téléphone.
+    typing_strip: crate::phone_keyboard::TypingStrip,
     last_frame: Instant,
     /// Rythme des images (phase 97) : présentation, limiteur, statistiques de cadence.
     pacing: crate::pacing::Pacing,
@@ -1524,6 +1526,7 @@ impl App {
             lit2d: None,
             hud: crate::hud::Hud::new(asset_root.clone()),
             touch_overlay: crate::touch_view::TouchOverlay::new(asset_root.clone()),
+            typing_strip: crate::phone_keyboard::TypingStrip::new(asset_root.clone()),
             fps_overlay: crate::fps_view::FpsOverlay::new(asset_root.clone(), show_fps),
             window: None,
             renderer: None,
@@ -1845,6 +1848,9 @@ impl App {
 
     /// Phase 147 : un doigt tient une commande tactile, sinon il sert de souris.
     fn on_touch(&mut self, touch: &Touch) {
+        if touch.phase == winit::event::TouchPhase::Ended {
+            self.ime.touched();
+        }
         let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
             return;
         };
@@ -1908,6 +1914,12 @@ impl App {
             let touch = &self.game_io.touch;
             let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
+        }
+        let covered = self.ime.covered();
+        if covered > 0.0 {
+            let line = crate::game_ui::GameUi::typed_line(&self.engine.world);
+            let line = line.as_ref();
+            sprites.extend((self.typing_strip).sprites(line, covered, renderer, camera, size)?);
         }
         let gpu = renderer.gpu().adapter_name();
         let quality = self
@@ -2301,7 +2313,7 @@ impl App {
                         self.online = Some(Box::new(session));
                         // Le clavier du téléphone resterait ouvert devant la partie.
                         if let Some(window) = self.window.as_deref() {
-                            self.ime.update(window, None);
+                            self.ime.close(window);
                         }
                     })
             } else {
@@ -2561,6 +2573,7 @@ impl App {
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
                 self.fps_overlay.gpu_lost();
+                self.typing_strip.gpu_lost();
                 self.loading.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
                     ui.gpu_lost();
@@ -2981,8 +2994,10 @@ impl ApplicationHandler for App {
             .as_ref()
             .filter(|_| !self.background && pause.is_none())
         {
-            let caret = crate::game_ui::GameUi::caret(&self.engine.world);
-            self.ime.update(window, caret);
+            let line = crate::game_ui::GameUi::typed_line(&self.engine.world);
+            if let Some(edit) = self.ime.update(window, line.as_ref()) {
+                crate::game_ui::GameUi::edit_line(&mut self.engine.world, &edit);
+            }
             window.request_redraw();
         }
     }

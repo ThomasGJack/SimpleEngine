@@ -96,6 +96,19 @@ for apk in "$apks"/*.apk; do
     adb shell input tap $((h * 450 / 720)) $((h * 452 / 720))
     sleep 4
     adb exec-out screencap -p >"$out/$nom-5-entre-amis.png"
+    # Le code d'un ami : le clavier couvre le bas de l'écran, et la ligne tapée se lit au-dessus.
+    # Touches du clavier de Google en paysage, en parts de l'écran.
+    touche() { adb shell input tap $((l * $1 / 1000)) $((h * $2 / 1000)); sleep 1; }
+    touche 500 525
+    sleep 3
+    for lettre in "795 680" "95 500" "895 590" "450 680"; do touche $lettre; done
+    adb exec-out screencap -p >"$out/$nom-6-saisie.png"
+    adb shell dumpsys input_method | grep -oE "mInputShown=\w+|mIsInputViewShown=\w+|mFullscreenMode=\w+" | sort -u
+    touche 924 770
+    adb exec-out screencap -p >"$out/$nom-7-corrige.png"
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+    adb exec-out screencap -p >"$out/$nom-8-clavier-ferme.png"
     adb shell input tap $((l / 2)) $((h * 510 / 720))
     for _ in $(seq 90); do
       adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break

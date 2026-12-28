@@ -243,6 +243,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **La mer se dessine aussi sur une carte graphique simulée**, comme celle de l'émulateur Android : son calcul y était refusé en entier, et l'eau manquait.
+- **Le joueur voit ce qu'il tape, téléphone couché.** Le clavier d'Android ouvrait une page à lui qui cachait tout le jeu. Il ne prend plus que le bas de l'écran, et la ligne tapée s'affiche juste au-dessus quand il couvre le champ, dans le chat comme dans les menus. Le clavier propose aussi des mots dans le chat, et un toucher rouvre celui que le joueur a fermé.
 - **Le clavier du téléphone se ferme quand la partie en ligne s'ouvre.** Resté ouvert après la saisie d'un code, il cachait le jeu.
 - **Le serveur du jeu est de nouveau à portée du menu.** Depuis l'écran « Jouer entre amis », un jeu de course en ligne ne disait plus comment rejoindre son propre serveur : l'écran a un bouton « Rejoindre le serveur du jeu » quand le jeu en a un. Action d'écran `server`, pour un menu fait à la main.
 - **Un jeu trop lourd pour le service de publication est refusé avec la raison**, avant l'envoi. Sous Windows, la connexion se coupait sans explication.
