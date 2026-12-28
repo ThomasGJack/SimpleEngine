@@ -17,10 +17,10 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
-| C. Matières, météo et voitures | 4 | 6 | 0 |
+| C. Matières, météo et voitures | 6 | 4 | 0 |
 | D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 4 | 1 | 2 |
+| Aides pour les débutants | 5 | 1 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
@@ -28,7 +28,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | Phase | Ce qui reste |
 |---|---|
 | [188. Sable, neige et boue comparés aux mesures](#--phase-188--sable-neige-et-boue-comparés-aux-mesures) | Corriger l'affaissement de la boue. Le reste du banc est juste. |
-| [189. Tissu vivant, drapeaux et vêtements](#--phase-189--tissu-vivant-drapeaux-et-vêtements) | Un personnage au repos sur cent bouge parfois encore (1,1 ms, zéro demandé). En course, le but est tenu : dix coureurs 1,98 ms, cent 1,83 ms. |
 | [195. Sons de référence](#--phase-195--sons-de-référence) | Enregistrer dix vrais objets, puis faire une écoute à l'aveugle. |
 
 **Codé, reste une mesure ou un essai**
@@ -46,7 +45,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
-| [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | L'essai sur Android. Windows, Linux et navigateur ont joué 30 minutes ensemble par le vrai relais. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 <!-- /avancement -->
@@ -945,7 +943,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « mets du sable », « de la neige » ou « de la boue » donne une matière qui tient, coule et garde les empreintes comme la vraie, sans choisir de grandeur physique ;
   - par MCP, « fais marcher ce personnage dans la neige et donne la force du sol » rend les valeurs et une capture.
 
-### [ ] Phase 189 — Tissu vivant, drapeaux et vêtements
+### [x] Phase 189 — Tissu vivant, drapeaux et vêtements
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** un drapeau et un t-shirt bougent déjà, mais un coureur par temps calme ne sent pas l'air, et un personnage ne porte qu'un vêtement simulé.
 - **Référence :** fiche [`14_tissu.md`](docs/references-calculees/docs/14_tissu.md) : drapeau de 1,5 × 1 m à 3, 7 et 14 m/s, t-shirt et short sur un coureur à 2,70 m/s. Ce sont des calculs sans mesure en face : ils donnent une allure et un ordre de grandeur, pas une vérité.
@@ -1426,7 +1424,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un objet dont on a choisi la matière casse de la bonne façon, sans dessiner de morceaux ;
   - par MCP, « casse cette planche au banc et montre la courbe » rend la courbe, l'écart et une capture ; deux joueurs voient les mêmes morceaux.
 
-### [ ] Phase 205 — Cordes, câbles, chaînes et ponts suspendus
+### [x] Phase 205 — Cordes, câbles, chaînes et ponts suspendus
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** la corde du moteur est un lien entre deux points qui ne s'éloignent pas trop. Elle ne s'enroule pas sur une poulie, ne frotte pas, et un pont suspendu est une suite de planches liées.
 - **Référence :** lois exactes : chaînette, [frottement d'une corde enroulée](https://en.wikipedia.org/wiki/Capstan_equation), [fréquence d'un câble tendu](https://www.fhwa.dot.gov/publications/research/infrastructure/bridge/05083/appendg.cfm) (FHWA). Ponts et cordes de montagne : mesures à choisir au début de la phase.

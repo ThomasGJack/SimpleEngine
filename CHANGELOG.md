@@ -243,6 +243,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Relever la part de l'ECS ne ralentit plus le lancement des systèmes** : une mesure tous les cent ticks au lieu de dix, sans rien ajouter aux autres. `scripts/mesures-ecs.ps1` compare l'ECS d'origine et notre copie sur le même commit : compilation, vitesse et même résultat.
+- **La mer se dessine aussi sur une carte graphique simulée**, comme celle de l'émulateur Android : son calcul y était refusé en entier, et l'eau manquait.
+- **Le clavier du téléphone se ferme quand la partie en ligne s'ouvre.** Resté ouvert après la saisie d'un code, il cachait le jeu.
+- **Le serveur du jeu est de nouveau à portée du menu.** Depuis l'écran « Jouer entre amis », un jeu de course en ligne ne disait plus comment rejoindre son propre serveur : l'écran a un bouton « Rejoindre le serveur du jeu » quand le jeu en a un. Action d'écran `server`, pour un menu fait à la main.
 - **Un jeu trop lourd pour le service de publication est refusé avec la raison**, avant l'envoi. Sous Windows, la connexion se coupait sans explication.
 - **Une cuve d'eau posée sur le sol** a la bonne teinte, en temps réel comme dans l'image de référence, et ne change plus d'aspect pour un dixième de millimètre. Une cuve vide, seul liquide de la scène, ne ferme plus le jeu.
 - **Les animaux et les personnages font de l'ombre au soleil en « ultra ».** Les rayons ne voient pas les corps animés, et leur ombre au sol se perdait. Elle est revenue, pour un corps seul comme pour une foule, sans traînée derrière un corps en marche.
