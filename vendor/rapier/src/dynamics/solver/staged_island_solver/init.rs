@@ -650,9 +650,11 @@ impl StagedIslandSolver {
          * Parallel phase.
          */
         self.sync = StageSync::new(num_workers);
+        self.solo_sync = StageSync::new(num_workers);
 
         let ctx = SharedCtx {
             sync: &self.sync,
+            solo_sync: &self.solo_sync,
             chunk_segments: &self.chunk_segments,
             num_chunks,
             groups: &self.groups,

@@ -13,8 +13,9 @@ use se_render::{Camera3d, VolumeSystem, fire_length};
 
 /// Finesse de chaque niveau, rapportée à celle de la qualité de l'image.
 const LEVELS: [f32; 3] = [0.5, 0.7, 1.0];
-/// Coût d'un feu au niveau le plus grossier (ms, machine de référence).
-const REFERENCE_MS: f32 = 0.05;
+/// Coût d'un feu au niveau le plus grossier (ms, machine de référence) : dixième de l'écart mesuré
+/// par `banc_feu -- cout high` sur une RTX 5070 Ti en 1080p.
+const REFERENCE_MS: f32 = 0.25;
 /// Écart de l'image d'un feu, en parts de sa plus petite longueur calculée : une flamme est floue.
 const BLUR: f32 = 0.5;
 

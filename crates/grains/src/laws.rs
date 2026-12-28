@@ -10,7 +10,7 @@ use crate::trials::{Record, WHEEL_LOAD, Walker, roll, step, underfoot};
 use crate::{Grain, Heap, Matter, Nature, Shape, Solid};
 
 /// Essais de ce module, dans l'ordre de [`run`].
-pub const LAWS: [&str; 12] = [
+pub const LAWS: [&str; 13] = [
     "friction",
     "column",
     "heap",
@@ -20,6 +20,7 @@ pub const LAWS: [&str; 12] = [
     "thick_mud",
     "long_mud",
     "slump",
+    "long_slump",
     "step_sand",
     "step_snow",
     "wheel",
@@ -61,6 +62,7 @@ pub fn run(name: &str) -> Option<Vec<LawPoint>> {
         "thick_mud" => Some(thick_mud()),
         "long_mud" => Some(long_mud()),
         "slump" => Some(slump()),
+        "long_slump" => Some(long_slump()),
         "step_sand" => Some(step_sand()),
         "step_snow" => Some(step_snow()),
         "wheel" => Some(wheel()),
@@ -90,12 +92,17 @@ pub(crate) fn tilted(degrees: f32) -> Vec3 {
     9.81 * Vec3::new(sin, -cos, 0.0)
 }
 
-/// Couche sans fin d'épaisseur `deep`.
+/// Couche sans fin d'épaisseur `deep`, large de quatre cellules.
 pub(crate) fn layer(matter: Matter, cell: f32, deep: f32) -> Heap {
+    band(matter, cell, deep, 4.0)
+}
+
+/// Couche sans fin d'épaisseur `deep`, large de `cells` cellules entre deux plans de reflet.
+fn band(matter: Matter, cell: f32, deep: f32, cells: f32) -> Heap {
     let mut heap = Heap::new(matter, cell);
     heap.repeat(3);
     heap.ground_friction = None;
-    let wide = 4.0 * cell;
+    let wide = cells * cell;
     heap.mirror[1] = [0.0, wide];
     heap.fill(Vec3::ZERO, Vec3::new(12.0 * cell, deep, wide), |_| true);
     heap
@@ -349,7 +356,9 @@ fn sheet(
     lasting: f32,
     started: bool,
 ) -> Vec<LawPoint> {
-    let mut heap = layer(matter, cell, deep);
+    // Entre deux reflets trop proches, une coulée longue accélère : 0,88 m/s au bout de 20 s sur
+    // quatre cellules, puis 0,75 sur huit, douze et seize.
+    let mut heap = band(matter, cell, deep, 8.0);
     let before = heap.mass();
     heap.gravity = tilted(degrees);
     if started {
@@ -419,11 +428,56 @@ pub fn long_mud() -> Vec<LawPoint> {
     sheet(clay(), [15.0, 0.07, 0.005], 20.0, false)
 }
 
-/// Cylindre de boue de 10 cm démoulé, face à la loi de Pashias et al. (1996). Elle suppose un
-/// affaissement lent : la pâte est donc rendue très visqueuse, ce qui ne change pas son seuil.
+/// Cylindre de boue de 10 cm démoulé, après huit secondes, face à la loi de Pashias et al. (1996)
+/// et au calcul par éléments finis de `tools/boue/affaissement.py`. La loi suppose un affaissement
+/// lent : la pâte est donc rendue très visqueuse, ce qui ne change pas son seuil. Elle suppose
+/// aussi que chaque tranche reste plate, ce que le calcul ne fait pas.
 #[must_use]
 pub fn slump() -> Vec<LawPoint> {
-    const TALL: f32 = 0.1;
+    let (measured, matter, kept) = unmoulded(8.0);
+    let ratio = 200.0 / (matter.density * 9.81 * CYLINDER);
+    let expected = 100.0 * (1.0 - 2.0 * ratio * (1.0 - (2.0 * ratio).ln()));
+    vec![
+        LawPoint {
+            key: "drop",
+            what: "affaissement, face à la loi (%)",
+            measured,
+            expected,
+            tolerance: 0.1 * expected,
+        },
+        LawPoint {
+            key: "computed",
+            what: "affaissement, face au calcul (%)",
+            measured,
+            expected: 43.0,
+            tolerance: 0.05 * 43.0,
+        },
+        kept,
+    ]
+}
+
+/// Le même cylindre après vingt-quatre secondes, presque arrêté, face au même calcul.
+#[must_use]
+pub fn long_slump() -> Vec<LawPoint> {
+    let (measured, _, kept) = unmoulded(24.0);
+    vec![
+        LawPoint {
+            key: "drop",
+            what: "affaissement après 24 s (%)",
+            measured,
+            expected: 47.1,
+            tolerance: 0.07 * 47.1,
+        },
+        kept,
+    ]
+}
+
+/// Hauteur et diamètre du cylindre de boue (m).
+const CYLINDER: f32 = 0.1;
+
+/// Affaissement (%) au milieu du cylindre de boue `lasting` secondes après le démoulage, sa matière
+/// et sa masse.
+fn unmoulded(lasting: f32) -> (f32, Matter, LawPoint) {
     let matter = Matter {
         nature: Nature::Paste {
             yield_stress: 200.0,
@@ -435,12 +489,12 @@ pub fn slump() -> Vec<LawPoint> {
     let mut heap = Heap::new(matter, 0.005);
     heap.ground_friction = None;
     heap.mirror = [[0.0, f32::INFINITY]; 2];
-    let half = 0.5 * TALL;
-    heap.fill(Vec3::ZERO, Vec3::new(half, TALL, half), |p| {
+    let half = 0.5 * CYLINDER;
+    heap.fill(Vec3::ZERO, Vec3::new(half, CYLINDER, half), |p| {
         p.x.hypot(p.z) < half
     });
     let before = heap.mass();
-    heap.advance(8.0, &floor, &mut []);
+    heap.advance(lasting, &floor, &mut []);
     let around = 0.02;
     let count = heap
         .grains
@@ -448,18 +502,7 @@ pub fn slump() -> Vec<LawPoint> {
         .filter(|g| g.at.x.hypot(g.at.z) < around)
         .count();
     let left = count as f32 * heap.grain_volume() / (0.25 * PI * around * around);
-    let ratio = 200.0 / (matter.density * 9.81 * TALL);
-    let expected = 100.0 * (1.0 - 2.0 * ratio * (1.0 - (2.0 * ratio).ln()));
-    vec![
-        LawPoint {
-            key: "drop",
-            what: "affaissement (%)",
-            measured: 100.0 * (1.0 - left / TALL),
-            expected,
-            tolerance: 0.1 * expected,
-        },
-        kept(&heap, before),
-    ]
+    (100.0 * (1.0 - left / CYLINDER), matter, kept(&heap, before))
 }
 
 /// Les trois temps d'un pas : appui du talon, milieu, poussée de la pointe.

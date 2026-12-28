@@ -210,6 +210,44 @@ fn a_name_and_a_place_are_enough_to_pour() {
     }
 }
 
+/// Dans l'éditeur en pause : du miel, puis de l'eau juste à côté. Chacun garde sa place.
+#[test]
+fn two_liquids_are_poured_side_by_side_while_paused() {
+    let mut engine = Engine::new(20.0).unwrap();
+    se_physics::register_physics_components(&mut engine.registry).unwrap();
+    se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+    se_liquid::install_liquids(&mut engine);
+    se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+    engine.world.insert_resource(LiquidDetail::Full {
+        cells: 6000,
+        live: false,
+    });
+    call(
+        &mut engine,
+        "create_entity",
+        json!({ "components": {
+            "Transform3d": { "translation": [0.0, -0.5, 0.0], "scale": [4.0, 1.0, 4.0] },
+            "RigidBody3d": { "kind": "fixed" },
+            "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } } } }),
+    );
+    // Le sol est relevé une fois, puis tout s'arrête.
+    run(&mut engine, 1);
+    for (x, liquid) in [(-0.2, "miel"), (0.2, "eau")] {
+        call(
+            &mut engine,
+            "liquid_pour",
+            json!({ "position": [x, 0.05, 0.0], "liters": 0.05, "radius": 0.03, "liquid": liquid }),
+        );
+    }
+    run(&mut engine, 5);
+    let state = call(&mut engine, "liquid_state", json!({}));
+    let mut found: Vec<&str> = (state["drops"].as_array().unwrap().iter())
+        .map(|d| d["liquid"].as_str().unwrap())
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found, ["honey", "water"], "{state}");
+}
+
 fn seaside() -> Engine {
     let mut engine = Engine::new(20.0).unwrap();
     se_physics::register_physics3d_components(&mut engine.registry).unwrap();

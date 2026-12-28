@@ -91,8 +91,12 @@ for apk in "$apks"/*.apk; do
   adb shell input tap $((l / 2)) $((h / 2))
   sleep 1
   if [ "$nom" = Course ]; then
-    # Le menu du jeu passe à la partie en ligne, dans la même fenêtre.
+    # Le menu du jeu ouvre « Jouer entre amis », dont un bouton mène au serveur du jeu : la partie
+    # en ligne prend la même fenêtre.
     adb shell input tap $((h * 450 / 720)) $((h * 452 / 720))
+    sleep 4
+    adb exec-out screencap -p >"$out/$nom-5-entre-amis.png"
+    adb shell input tap $((l / 2)) $((h * 510 / 720))
     for _ in $(seq 90); do
       adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break
       sleep 2
@@ -145,6 +149,11 @@ for apk in "$apks"/*.apk; do
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
   blocages "$out/$nom-complet.txt" "$paquet"
+  if grep -q "\[gpu\] erreur" "$journal"; then
+    echo "ÉCHEC : $nom, la carte graphique refuse un dessin"
+    grep -A12 "\[gpu\] erreur" "$journal" | head -40
+    echecs=$((echecs + 1))
+  fi
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
   adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
   tail -40 "$journal"
