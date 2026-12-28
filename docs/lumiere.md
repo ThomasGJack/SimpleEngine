@@ -585,6 +585,8 @@ Le marquage des surfaces ajoute 0,05 ms à la même scène (7,52 puis 7,57 ms, d
 
 Au contour d'un corps, la gigue de l'anticrénelage montre le sol une image sur deux. La part de soleil du sol était oubliée dans l'autre, et son ombre n'était presque plus retirée : un liseré clair d'un pixel. Elle est maintenant gardée (`kept_state` de `raytrace/light.wgsl`). Test `ultra_animated_shadow_touches_the_feet` : 51 pixels clairs avant, 1 après.
 
+À confirmer sur la carte graphique : les ombres un peu hachées au loin, vues sur la scène des 100 cerfs. L'essai du conteneur (douze personnages de 35 à 90 m) les montre continues avec cette correction, sans image d'avant pour comparer.
+
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
