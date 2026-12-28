@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::silt::MURK;
+
 /// Cases par côté d'un carreau.
 pub(super) const TILE: usize = 32;
 pub(super) const CELLS: usize = TILE * TILE;
@@ -61,10 +63,21 @@ impl Faces {
         }
     }
 
+    /// Remet tout à zéro.
+    pub fn clear(&mut self) {
+        for of in [&mut self.u, &mut self.v] {
+            of.fill(0.0);
+        }
+        for of in [&mut self.fx, &mut self.fz] {
+            of.fill(0);
+        }
+        (self.speed, self.calm) = (0.0, 0.0);
+    }
+
     /// Arrête tout. Ne coûte rien si le carreau l'est déjà.
     pub fn stop(&mut self) {
         if self.speed != 0.0 || self.calm != 0.0 {
-            *self = Self::still();
+            self.clear();
         }
     }
 }
@@ -198,6 +211,8 @@ pub struct FlowGrid {
     pub(super) last_dt: f32,
     /// Pesanteur du dernier pas (m/s²).
     pub(super) gravity: f32,
+    /// Trouble de l'eau, par bloc de chaque carreau. Vide tant qu'aucun courant n'use le sol.
+    pub(super) murk: Vec<[u8; MURK]>,
 }
 
 /// Case intérieure → carreau et case dans le carreau. Une rangée de cases de bord entoure tout.
@@ -243,6 +258,7 @@ impl FlowGrid {
             substeps: 0,
             last_dt: 0.05,
             gravity: Flowing::WATER.gravity,
+            murk: Vec::new(),
         };
         for z in 0..size[1] {
             for x in 0..size[0] {
@@ -361,6 +377,47 @@ impl FlowGrid {
             .at(x + dx, z + dz)
             .map_or(0, |(t, c)| self.bed[t][c] + self.depth[t][c]);
         walls.sill[axis][c] > (self.bed[t][c] + self.depth[t][c]).max(other)
+    }
+
+    /// Endort toute l'eau sans oublier son courant : [`Self::thaw`] la relance où elle en était.
+    pub(super) fn freeze(&mut self) {
+        self.hot.fill(false);
+        self.awake.fill(false);
+        self.substeps = 0;
+    }
+
+    /// `true` si quelque chose a touché l'eau depuis [`Self::freeze`].
+    pub(super) fn is_touched(&self) -> bool {
+        self.hot.iter().any(|h| *h)
+    }
+
+    /// Relance toute l'eau qui coulait.
+    pub(super) fn thaw(&mut self) {
+        for (hot, faces) in self.hot.iter_mut().zip(&self.faces) {
+            *hot |= faces.speed > 0.0;
+        }
+    }
+
+    /// Cases dont l'épaisseur a changé de plus de `level` mètres depuis `before`, dans le carreau
+    /// qui en compte le plus.
+    pub(super) fn change(&self, before: &[Ints], level: f32) -> usize {
+        let level = units(level);
+        let moved = |(now, then): (&Ints, &Ints)| {
+            (now.iter().zip(then))
+                .filter(|(a, b)| (*a - *b).abs() > level)
+                .count()
+        };
+        self.depth.iter().zip(before).map(moved).max().unwrap_or(0)
+    }
+
+    /// Trouble d'une case, de 0 à 255.
+    #[must_use]
+    pub fn murk(&self, x: u32, z: u32) -> u8 {
+        self.at(x, z).map_or(0, |(t, c)| {
+            let span = TILE / 4;
+            let block = (c / TILE / span) * 4 + c % TILE / span;
+            self.murk.get(t).map_or(0, |m| m[block])
+        })
     }
 
     /// `true` si l'eau bouge dans ces cases (début et fin exclue, X puis Z).

@@ -118,7 +118,7 @@ pub(crate) fn step_all(
             continue;
         }
         tank.layers.retain(|l| l.volume > EMPTY);
-        settle(&mut tank, &t, bodies);
+        settle(&mut tank, &t, bodies, entity);
         let still = tank.layers == old.layers
             && tank.levels.len() == old.levels.len()
             && tank
@@ -177,7 +177,7 @@ fn sort_layers(
 
 /// Calcule le haut de chaque couche en comptant le volume des objets plongés, puis fait
 /// déborder ce qui dépasse, le plus léger d'abord.
-fn settle(tank: &mut LiquidTank, t: &Transform3d, bodies: &[Candidate]) {
+fn settle(tank: &mut LiquidTank, t: &Transform3d, bodies: &[Candidate], own: Entity) {
     let area = tank.base_area();
     if area <= 0.0 {
         return;
@@ -186,8 +186,12 @@ fn settle(tank: &mut LiquidTank, t: &Transform3d, bodies: &[Candidate]) {
     let inside: Vec<&Candidate> = bodies
         .iter()
         .filter(|b| {
+            // Le récipient lui-même n'est pas plongé dans ce qu'il contient.
             let d = b.solid.center - base;
-            d.x.abs() <= half[0] && d.z.abs() <= half[1] && (0.0..=tank.size[1]).contains(&d.y)
+            b.entity != own
+                && d.x.abs() <= half[0]
+                && d.z.abs() <= half[1]
+                && (0.0..=tank.size[1]).contains(&d.y)
         })
         .collect();
     // Volume libre sous une hauteur donnée.

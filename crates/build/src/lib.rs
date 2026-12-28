@@ -32,7 +32,7 @@ pub mod web;
 
 pub use dist::{
     BuildOptions, BuildReport, DIST_PAK_NAME, build, bundled_runtime, default_workspace,
-    installed_root,
+    installed_root, pack_for_page,
 };
 pub use error::BuildError;
 pub use licences::{LICENCES_FILE, Program, REQUIRED_NOTICE, licences_text, third_party_text};

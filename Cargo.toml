@@ -1,16 +1,20 @@
 [workspace]
-exclude = ["vendor"]
+exclude = ["vendor", "crates/page"]
 resolver = "3"
 members = [
+    "crates/publish",
     "crates/astro",
     "crates/matter",
     "crates/fidelity",
+    "crates/tester",
     "crates/access",
     "crates/destruction",
     "crates/detail",
     "crates/liquid",
     "crates/grains",
+    "crates/hands",
     "crates/space",
+    "crates/wear",
     "crates/wind",
     "crates/loading",
     "crates/look",
@@ -29,10 +33,12 @@ members = [
     "crates/script_api",
     "crates/mcp",
     "crates/physics",
+    "crates/solver",
     "crates/input",
     "crates/audio",
     "crates/ui",
     "crates/i18n",
+    "crates/invite",
     "crates/net",
     "crates/server",
     "crates/assets",
@@ -63,10 +69,15 @@ members = [
     "crates/chat",
     "crates/voice",
     "crates/character",
+    "crates/living",
     "crates/cloth",
     "crates/shader",
     "crates/rope",
+    "crates/creature",
+    "crates/sea",
+    "crates/machine",
     "crates/seasons",
+    "crates/tree",
     "crates/sky",
     "crates/brain",
     "crates/installer",
@@ -90,6 +101,7 @@ members = [
     "crates/native_mods",
     "crates/native_mods/fixture",
     "crates/portal",
+    "crates/team",
     "crates/living_city",
     "crates/starter",
     "crates/walk",
@@ -100,6 +112,7 @@ members = [
     "crates/compat",
     "crates/zstd",
     "crates/android",
+    "crates/photo",
 ]
 
 [workspace.package]
@@ -126,10 +139,12 @@ se_persist = { path = "crates/persist" }
 se_admin = { path = "crates/admin" }
 se_physics = { path = "crates/physics" }
 se_fidelity = { path = "crates/fidelity" }
+se_tester = { path = "crates/tester" }
 se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui", default-features = false }
 se_i18n = { path = "crates/i18n" }
+se_invite = { path = "crates/invite", default-features = false }
 se_net = { path = "crates/net" }
 se_resources = { path = "crates/resources" }
 se_assets = { path = "crates/assets" }
@@ -138,6 +153,7 @@ se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
 se_debug = { path = "crates/debug" }
 se_character = { path = "crates/character" }
+se_living = { path = "crates/living" }
 se_cloth = { path = "crates/cloth" }
 se_chat = { path = "crates/chat" }
 se_voice = { path = "crates/voice" }
@@ -172,7 +188,11 @@ se_xr = { path = "crates/xr" }
 se_openxr = { path = "crates/openxr" }
 se_shader = { path = "crates/shader" }
 se_rope = { path = "crates/rope" }
+se_creature = { path = "crates/creature" }
+se_sea = { path = "crates/sea" }
+se_machine = { path = "crates/machine" }
 se_seasons = { path = "crates/seasons" }
+se_tree = { path = "crates/tree" }
 se_sky = { path = "crates/sky" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
@@ -182,16 +202,21 @@ se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
 se_creator = { path = "crates/creator" }
 se_portal = { path = "crates/portal" }
+se_publish = { path = "crates/publish" }
+se_team = { path = "crates/team" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_photo = { path = "crates/photo" }
 se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_detail = { path = "crates/detail" }
 se_grains = { path = "crates/grains" }
+se_hands = { path = "crates/hands" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
+se_wear = { path = "crates/wear" }
 se_wind = { path = "crates/wind" }
 se_trials = { path = "crates/trials" }
 se_loading = { path = "crates/loading" }
@@ -206,8 +231,11 @@ xkbcommon-dl = { version = "0.4.2", features = ["x11"] }
 # Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
 accesskit = "0.25"
 accesskit_winit = "0.34"
-wgpu = "30"
+# Une page n'a qu'un fil : ses objets de la carte graphique peuvent se dire partageables, comme ailleurs.
+wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm"] }
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
+# Phase 197 : sinus, puissances… au bit près partout (déjà présent par `parry`), Rust pur.
+libm = "0.2"
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
 texture2ddecoder = "0.1.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
@@ -246,6 +274,9 @@ toml = "1"
 
 # Phase 6 : éditeur
 egui = "0.38"
+# Phase 220 : heure de l'ordinateur dans le nom des captures d'écran (déjà là par rmcp).
+# Windows n'a pas la table des fuseaux : sans `tzdb-bundle-platform`, l'heure serait celle d'UTC.
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform"] }
 egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
@@ -393,13 +424,33 @@ debug = "line-tables-only"
 [profile.dev.package.se_proc]
 opt-level = 2
 
+# Phase 196 : la mer additionne une centaine de vagues par point lu.
+[profile.dev.package.se_sea]
+opt-level = 2
+
 # Phase 205 : les cordes se calculent à chaque sous-pas ; sans optimisation, leurs tests durent
 # des minutes.
 [profile.dev.package.se_rope]
 opt-level = 2
 
+# Phase 206 : vingt ans se calculent jour par jour.
+[profile.dev.package.se_wear]
+opt-level = 2
+
+# Phase 177 : une créature s'entraîne sur des heures de physique simulée.
+[profile.dev.package.se_creature]
+opt-level = 2
+
+# Phase 209 : les tests des machines tournent une heure de temps simulé.
+[profile.dev.package.se_machine]
+opt-level = 2
+
 [profile.dev.package.se_terrain]
 opt-level = 2
+
+# Phase 178 : un arbre, c'est des milliers de branches et deux millions de pixels d'écorce.
+[profile.dev.package.se_tree]
+opt-level = 3
 
 # Phase 176 : des dizaines de milliers de grains, des centaines de pas par seconde simulée.
 [profile.dev.package.se_grains]
@@ -416,6 +467,10 @@ opt-level = 2
 
 [profile.dev.package.se_brain]
 opt-level = 2
+
+# Phase 216 : réseaux de neurones et mesure par photos, calcul pur.
+[profile.dev.package.se_photo]
+opt-level = 3
 
 # Phase 115 : 200 joueurs simulés dans un test ; la prédiction rejoue une dizaine d'entrées par
 # instantané et par client.
@@ -443,6 +498,9 @@ opt-level = 2
 # Phase 155 : couper un quartier parmi 10 000 appareils, faire brûler une pièce ; sans optimisation,
 # un seul de ces tests prenait plus de deux minutes.
 [profile.dev.package.se_electric]
+opt-level = 2
+
+[profile.dev.package.se_hands]
 opt-level = 2
 
 [profile.dev.package.se_heat]
@@ -509,3 +567,8 @@ rapier3d-f64 = { path = "vendor/rapier/rapier3d-f64" }
 # Phase 121 : wgpu-core relisait tous les objets de la scène à chaque passe de rayons
 # (vendor/wgpu-core/LISEZ-MOI.md).
 wgpu-core = { path = "vendor/wgpu-core" }
+# Lecteur d'écran sous Linux : passé à zbus 6.9, qui corrige RUSTSEC-2026-0724, avant qu'AccessKit
+# ne le fasse (vendor/accesskit/LISEZ-MOI.md).
+accesskit_unix = { path = "vendor/accesskit/accesskit_unix" }
+accesskit_atspi_common = { path = "vendor/accesskit/accesskit_atspi_common" }
+atspi-common = { path = "vendor/accesskit/atspi-common" }

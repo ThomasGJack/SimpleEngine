@@ -1,0 +1,96 @@
+# Moteurs réels enregistrés, réduits à leurs niveaux par tiers d'octave (phase 219).
+#
+# Aucun enregistrement n'est dans le dépôt : seulement ces nombres, mesurés par
+# `cargo run --release -p se_vehicle --example timbre`. Les trois sons sont sous licence CC0
+# (https://creativecommons.org/publicdomain/zero/1.0/), pris dans l'extrait MP3 du site.
+# `bands` : fréquence (Hz) et niveau (dB sous le total).
+
+[[engine]]
+id = "v8"
+describe = "un vieux V8 5,7 L sans silencieux"
+rpm = 900
+source = "Freesound 432508, « Open header V8 cars idling and revving », holderall, CC0"
+note = "vieux V8 de défilé, échappement libre, au ralenti (secondes 110 à 114) ; d'autres voitures et la foule s'entendent derrière"
+bands = [
+    [50.0, -20.3],
+    [62.0, -12.5],
+    [79.0, -15.4],
+    [99.0, -10.7],
+    [125.0, -3.5],
+    [157.0, -8.6],
+    [198.0, -11.5],
+    [250.0, -19.1],
+    [315.0, -20.0],
+    [397.0, -22.7],
+    [500.0, -20.5],
+    [630.0, -17.7],
+    [794.0, -16.8],
+    [1000.0, -17.8],
+    [1260.0, -17.2],
+    [1587.0, -16.8],
+    [2000.0, -18.4],
+    [2520.0, -21.0],
+    [3175.0, -22.1],
+    [4000.0, -23.2],
+    [5040.0, -24.4],
+]
+
+[[engine]]
+id = "camion"
+describe = "V6 3,9 L sans silencieux"
+rpm = 1046
+source = "Freesound 433866, « Cars - truck idling and revving », jodybruchon, CC0"
+note = "Dodge Dakota à l'échappement bruyant, au ralenti (secondes 0 à 2) ; six cylindres d'après ses raies, cylindrée supposée"
+bands = [
+    [50.0, -17.9],
+    [62.0, -14.7],
+    [79.0, -6.3],
+    [99.0, -4.9],
+    [125.0, -13.1],
+    [157.0, -18.0],
+    [198.0, -7.1],
+    [250.0, -9.9],
+    [315.0, -19.9],
+    [397.0, -27.5],
+    [500.0, -29.8],
+    [630.0, -27.9],
+    [794.0, -28.7],
+    [1000.0, -24.8],
+    [1260.0, -24.2],
+    [1587.0, -25.8],
+    [2000.0, -25.3],
+    [2520.0, -31.8],
+    [3175.0, -38.8],
+    [4000.0, -40.1],
+    [5040.0, -40.2],
+]
+
+[[engine]]
+id = "berline"
+describe = "4 cylindres 2,0 L"
+rpm = 2460
+source = "Freesound 865228, « Elantra Engine Idle and Rev », microman502, CC0"
+note = "Hyundai Elantra 2004 tenue à 2 460 tr/min (secondes 24 à 26) ; bruit de fond retiré par l'auteur, presque un son pur"
+bands = [
+    [50.0, -37.4],
+    [62.0, -23.5],
+    [79.0, -0.1],
+    [99.0, -35.1],
+    [125.0, -35.9],
+    [157.0, -29.5],
+    [198.0, -39.8],
+    [250.0, -26.2],
+    [315.0, -29.5],
+    [397.0, -24.8],
+    [500.0, -34.2],
+    [630.0, -36.3],
+    [794.0, -39.7],
+    [1000.0, -42.9],
+    [1260.0, -46.4],
+    [1587.0, -49.0],
+    [2000.0, -47.5],
+    [2520.0, -52.7],
+    [3175.0, -55.4],
+    [4000.0, -58.2],
+    [5040.0, -67.0],
+]

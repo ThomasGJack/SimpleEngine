@@ -348,6 +348,8 @@ impl<'a> Convoy<'a> {
                                 peak_angle: PEAK_ANGLE * on.softness,
                                 rolling: 0.01 * on.rolling,
                                 nominal: (nominal * p.load).max(1.0),
+                                flex: 0.01 * on.rolling,
+                                stiff: None,
                             },
                         }
                     })

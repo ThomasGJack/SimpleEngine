@@ -457,7 +457,10 @@ impl ToolContext<'_> {
 
     fn need_model(&self, rel: &str) -> Result<(), String> {
         if !rel.starts_with('@') {
-            return self.need_file("modèle", rel, &["glb"]);
+            return self.need_file("modèle", rel, &["glb", "setree"]);
+        }
+        if let Some(shape) = se_tree::Shape::from_model(rel) {
+            return shape.map(|_| ()).map_err(|e| e.to_string());
         }
         if se_render::ModelData::builtin(rel).is_some() {
             return Ok(());

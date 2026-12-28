@@ -10,8 +10,9 @@ use se_core::Engine;
 use se_ecs::Transform3d;
 use se_ecs::entity::Entity;
 use se_nav::{
-    CoverState, CrowdSettings, NavAgent, NavConfig, NavCover, NavGroup, NavObstacle, NavQueue,
-    NavQueueTicket, NavState, NavWorld, ObstacleShape, build_nav_world, install_nav,
+    CoverState, CrowdBodies, CrowdBody, CrowdSettings, NavAgent, NavConfig, NavCover, NavGroup,
+    NavObstacle, NavQueue, NavQueueTicket, NavState, NavWorld, ObstacleShape, build_nav_world,
+    install_nav,
 };
 use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig, install_physics3d};
 
@@ -451,6 +452,33 @@ fn people_standing_step_aside_for_someone_stuck() {
         moved < 1.5,
         "ils ne s'éloignent pas de leur place : {moved} m"
     );
+}
+
+/// Un joueur debout parmi des gens arrêtés n'est pas un agent : on le contourne, sans plus.
+#[test]
+fn a_player_among_people_who_step_aside_is_only_an_obstacle() {
+    let mut engine = street(40.0, 8.0);
+    // La même rangée de badauds, un joueur glissé entre deux d'entre eux.
+    for i in 0..9 {
+        engine
+            .world
+            .spawn((at(0.0, -3.6 + i as f32 * 0.9), NavAgent::default()));
+    }
+    walker(
+        &mut engine,
+        Vec2::new(-10.0, 0.1),
+        Vec2::new(10.0, 0.0),
+        1.4,
+    );
+    engine.world.insert_resource(CrowdBodies(vec![CrowdBody {
+        id: 900,
+        position: Vec3::new(0.0, 0.0, 0.45),
+        velocity: Vec2::ZERO,
+        radius: 0.25,
+    }]));
+    assign_ids(&mut engine.world, &engine.registry);
+    let (time, ..) = cross(&mut engine, 1, 40);
+    assert!(time < 25.0, "{time} s");
 }
 
 #[test]

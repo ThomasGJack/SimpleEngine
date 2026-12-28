@@ -1,0 +1,43 @@
+version = 1
+id = "foule"
+title = "Foule serrée"
+order = 86
+
+[[line]]
+id = "foule-porte-0-8"
+title = "Porte de 0,8 m : débit de 60 personnes"
+expected = 1.61
+unit = "pers/m/s"
+tolerance = "15 %"
+source = "Seyfried et al. (2007), 60 personnes"
+probe = "press"
+measure = "door/0.8"
+
+[[line]]
+id = "foule-porte-1-0"
+title = "Porte de 1,0 m : débit de 60 personnes"
+expected = 1.9
+unit = "pers/m/s"
+tolerance = "15 %"
+source = "Seyfried et al. (2007), 60 personnes"
+probe = "press"
+measure = "door/1.0"
+
+[[line]]
+id = "foule-porte-1-2"
+title = "Porte de 1,2 m : débit de 60 personnes"
+expected = 1.97
+unit = "pers/m/s"
+tolerance = "15 %"
+source = "Seyfried et al. (2007), 60 personnes"
+probe = "press"
+measure = "door/1.2"
+
+[[line]]
+id = "foule-contact"
+title = "Pire enfoncement d'un corps dans un autre ou dans un mur"
+accept = [0.0, 3.0]
+unit = "cm"
+source = "critère de la phase 203"
+probe = "press"
+measure = "door/overlap"

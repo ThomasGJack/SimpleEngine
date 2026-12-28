@@ -361,6 +361,40 @@ fn online_scripts_play_on_the_session_audio() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Retour au menu : les sons de la scène quittée s'éteignent, le clic du bouton finit.
+#[test]
+fn leaving_a_scene_ends_its_sounds() {
+    let dir = std::env::temp_dir().join(format!("se_son_scene_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let long = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/audio/music_menu.ogg");
+    std::fs::copy(long, dir.join("long.ogg")).unwrap();
+    for (bus, goes_on) in [("effects", false), ("ui", true)] {
+        let mut world = se_ecs::world::World::new();
+        let mut io = client::game_io::GameIo::load(&mut world, &dir);
+        io.set_audio(AudioEngine::new_silent().unwrap());
+        world
+            .resource_mut::<se_script::ScriptAudio>()
+            .push(se_script::AudioRequest::Play {
+                bus: bus.into(),
+                path: "long.ogg".into(),
+            });
+        let mut heard = |world: &mut se_ecs::world::World| {
+            io.after_ticks(world);
+            let audio = io.open_audio(world).unwrap();
+            audio.render_silent(200);
+            let mut peak = 0.0_f32;
+            audio.render_offline(200, |block| {
+                peak = block.iter().fold(peak, |p, x| p.max(x.abs()));
+            });
+            peak
+        };
+        assert!(heard(&mut world) > 0.001, "{bus}");
+        se_core::SceneLoads::bump(&mut world);
+        assert_eq!(heard(&mut world) > 0.001, goes_on, "{bus}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Un script vise à la souris : le point du monde arrive tel quel, `nil` tant qu'il n'y en a pas.
 #[test]
 fn scripts_read_where_the_mouse_points() {

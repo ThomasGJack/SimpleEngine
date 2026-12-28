@@ -80,6 +80,21 @@ impl Builder {
         self.accessors.len() - 1
     }
 
+    /// Couleurs sur 16 bits, opaques.
+    fn colors(&mut self, data: &[[f32; 3]]) -> usize {
+        let to16 = |v: f32| (v.clamp(0.0, 1.0) * 65535.0).round() as u16;
+        let bytes: Vec<u8> = (data.iter())
+            .flat_map(|[r, g, b]| [to16(*r), to16(*g), to16(*b), u16::MAX])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let view = self.view(&bytes, Some(34962));
+        self.accessors.push(json!({
+            "bufferView": view, "componentType": 5123, "normalized": true,
+            "count": data.len(), "type": "VEC4"
+        }));
+        self.accessors.len() - 1
+    }
+
     fn indices(&mut self, idx: &[u32], vertex_count: usize) -> usize {
         let (bytes, ctype): (Vec<u8>, u32) = if vertex_count <= usize::from(u16::MAX) {
             (
@@ -135,12 +150,14 @@ pub fn write_glb(
         if n == 0 || m.indices.is_empty() {
             continue;
         }
-        if m.normals.len() != n || m.uvs.len() != n {
+        if m.normals.len() != n || m.uvs.len() != n || !(m.colors.is_empty() || m.colors.len() == n)
+        {
             return Err(TerrainError::Invalid(format!(
-                "maillage « {} » : {n} positions, {} normales, {} UV",
+                "maillage « {} » : {n} positions, {} normales, {} UV, {} couleurs",
                 part.name,
                 m.normals.len(),
-                m.uvs.len()
+                m.uvs.len(),
+                m.colors.len()
             )));
         }
         if part.material >= materials.len() {
@@ -158,10 +175,14 @@ pub fn write_glb(
         let no = b.floats(&nor, 3, "VEC3", false);
         let t = b.floats(&uv, 2, "VEC2", false);
         let i = b.indices(&m.indices, n);
+        let mut attributes = json!({ "POSITION": p, "NORMAL": no, "TEXCOORD_0": t });
+        if !m.colors.is_empty() {
+            attributes["COLOR_0"] = json!(b.colors(&m.colors));
+        }
         meshes.push(json!({
             "name": part.name,
             "primitives": [{
-                "attributes": { "POSITION": p, "NORMAL": no, "TEXCOORD_0": t },
+                "attributes": attributes,
                 "indices": i, "material": part.material, "mode": 4
             }]
         }));

@@ -351,7 +351,21 @@ impl NarrowPhase {
 
         let mut color_todo = core::mem::take(&mut self.solver_color_todo);
         color_todo.clear();
-        for &(edge_id, parent1, parent2, any_active_contact) in transitions.iter() {
+        for (i, &(edge_id, parent1, parent2, any_active_contact)) in transitions.iter().enumerate()
+        {
+            // SimpleEngine: the pairs are far apart in memory, fetch the next ones ahead.
+            #[cfg(feature = "parallel")]
+            {
+                let edges = &self.contact_graph.graph.edges;
+                if let Some((next, ..)) = transitions.get(i + 8) {
+                    crate::utils::prefetch_read::<2, _>(&edges[*next as usize]);
+                }
+                if let Some((next, ..)) = transitions.get(i + 4) {
+                    prefetch_colliders(&edges[*next as usize].weight, colliders);
+                }
+            }
+            #[cfg(not(feature = "parallel"))]
+            let _ = i;
             {
                 let pair = &mut self.contact_graph.graph.edges[edge_id as usize].weight;
                 let co1 = &colliders[pair.collider1];

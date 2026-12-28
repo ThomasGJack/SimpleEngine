@@ -16,6 +16,16 @@ pub trait Ground: Send + Sync {
         false
     }
 
+    /// `true` si l'usure du terrain (`TerrainWear`) s'ajoute à ce sol.
+    fn follows_wear(&self) -> bool {
+        false
+    }
+
+    /// Comme [`Self::is_blocked`], le sol étant monté de `rise` mètres (négatif : creusé).
+    fn is_blocked_raised(&self, x: f32, z: f32, _rise: f32) -> bool {
+        self.is_blocked(x, z)
+    }
+
     /// Normale du sol (par défaut : différences finies sur 0,5 m).
     fn normal(&self, x: f32, z: f32) -> Vec3 {
         let e = 0.5;
@@ -144,6 +154,9 @@ impl Ground for HeightGrid {
     }
 }
 
+/// Profondeur d'eau que l'on traverse à pied (m) : à mi-cuisse.
+const FORD: f32 = 0.5;
+
 /// Le terrain de la phase 26 sert directement de sol aux PNJ : l'eau et les trous
 /// (entrées de grottes) sont infranchissables.
 impl Ground for se_terrain::Terrain {
@@ -152,7 +165,20 @@ impl Ground for se_terrain::Terrain {
     }
 
     fn is_blocked(&self, x: f32, z: f32) -> bool {
-        self.water_surface_at(x, z).is_some() || self.is_hole(x, z)
+        self.is_blocked_raised(x, z, 0.0)
+    }
+
+    fn follows_wear(&self) -> bool {
+        true
+    }
+
+    fn is_blocked_raised(&self, x: f32, z: f32, rise: f32) -> bool {
+        // Une rivière née du relief a des gués : on y passe tant que l'eau reste basse.
+        let ground = self.height_at(x, z) + rise;
+        ground < self.water_level
+            || self.bed_water_at(x, z).is_some_and(|w| w - ground > FORD)
+            || self.still_water_at(x, z).is_some_and(|w| w > ground)
+            || self.is_hole(x, z)
     }
 
     fn normal(&self, x: f32, z: f32) -> Vec3 {
@@ -171,6 +197,17 @@ impl Ground for se_terrain::ReliefView {
         match self.ground(x, z) {
             None => true,
             Some(h) => self.relief.water_level.is_some_and(|w| h < w),
+        }
+    }
+
+    fn follows_wear(&self) -> bool {
+        true
+    }
+
+    fn is_blocked_raised(&self, x: f32, z: f32, rise: f32) -> bool {
+        match self.ground(x, z) {
+            None => true,
+            Some(h) => self.relief.water_level.is_some_and(|w| h + rise < w),
         }
     }
 

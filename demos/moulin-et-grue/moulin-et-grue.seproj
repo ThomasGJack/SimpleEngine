@@ -1,0 +1,10 @@
+# Exemple SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+engine = "0.1.0"
+name = "Moulin et grue"
+description = "Un moulin à eau fait tourner une scie, un moulin à vent une meule, une grue lève une tonne, un vérin pousse et une horloge bat la seconde. Clique sur une roue, change ses dents, et demande à ton IA pourquoi la scie ralentit."
+game_version = "0.1.0"
+executable = "MoulinEtGrue"
+assets = "assets"
+start_scene = "scenes/moulin.sescene"
+filter = "linear"

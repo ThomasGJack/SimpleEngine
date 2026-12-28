@@ -155,6 +155,7 @@ fn sheet(cloth: &WindCloth, shape: &Shape) -> Result<ModelData> {
     }
     Ok(ModelData {
         notes: Vec::new(),
+        lods: Vec::new(),
         origin: "tissu au vent".to_owned(),
         meshes: vec![MeshData {
             name: "tissu".to_owned(),

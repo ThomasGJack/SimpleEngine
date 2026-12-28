@@ -95,6 +95,7 @@
     "engine.mechanics.silencer": "Schalldämpfer",
     "engine.mechanics.stator": "Stator",
     "engine.mechanics.sump": "Ölwanne",
+    "engine.mechanics.supercharger": "Kompressor",
     "engine.mechanics.timing": "Steuertrieb",
     "engine.mechanics.turbo": "Turbolader",
     "engine.mechanics.valve_ex": "Auslassventil",

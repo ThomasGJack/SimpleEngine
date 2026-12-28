@@ -4,7 +4,7 @@
 
 use crate::alloc_prelude::*;
 use crate::dynamics::{RigidBody, RigidBodyHandle, RigidBodySet, SoftBodySet};
-use crate::geometry::{Collider, ColliderHandle, ColliderSet};
+use crate::geometry::{Collider, ColliderHandle, ColliderSet, NarrowPhase};
 use crate::math::{Pose, Real, Vector};
 use crate::parry::bounding_volume::Aabb;
 use crate::parry::bounding_volume::BoundingVolume;
@@ -103,6 +103,11 @@ pub(crate) fn shape_never_ccd_swept(shape: &dyn Shape) -> bool {
             | TypedShape::HeightField(_)
             | TypedShape::Voxels(_)
     )
+}
+
+/// SimpleEngine: whether a shape is made of several, each with its own contacts.
+fn is_compound(shape: &dyn Shape) -> bool {
+    is_composite_shape(shape) || matches!(shape.as_typed_shape(), TypedShape::Voxels(_))
 }
 
 /// The pose a target collider holds during the continuous pass. Targets are stationary at
@@ -550,10 +555,12 @@ pub(super) fn sweep_fast_body(
     dt: Real,
     linear_slop: Real,
     pseudo_mode: PseudoHitMode,
+    solved: Option<&NarrowPhase>,
 ) -> BodyContinuousResult {
     let rb1 = &bodies[handle];
     let mut fraction: Real = 1.0;
     let mut pseudo_hits = Vec::new();
+    let mut known: arrayvec::ArrayVec<ColliderHandle, 32> = Default::default();
 
     for ch1 in &rb1.colliders.0 {
         let co1 = &colliders[*ch1];
@@ -579,6 +586,18 @@ pub(super) fn sweep_fast_body(
         let end_aabb = co1.shape.compute_aabb(&end);
         let swept_aabb = start_aabb.merged(&end_aabb);
 
+        known.clear();
+        let convex = !is_compound(co1.shape.as_ref());
+        if let Some(narrow_phase) = solved {
+            for pair in narrow_phase.contact_pairs_with(*ch1) {
+                if pair.has_any_active_contact() {
+                    let first = pair.collider1 == *ch1;
+                    let other = if first { pair.collider2 } else { pair.collider1 };
+                    // Full: the pair is swept like any other.
+                    let _ = known.try_push(other);
+                }
+            }
+        }
         let mut handle_candidate = |ch2: ColliderHandle, co2: &Collider| {
             if ch2 == *ch1 {
                 return;
@@ -599,6 +618,11 @@ pub(super) fn sweep_fast_body(
                 || co2.is_sensor()
                 || !co1.flags.solver_groups.test(co2.flags.solver_groups);
             if is_pseudo && pseudo_mode == PseudoHitMode::Ignore {
+                return;
+            }
+            // SimpleEngine: the solver already saw this contact and its gap over the whole step.
+            // A mesh has other faces to run into.
+            if !is_pseudo && known.contains(&ch2) && convex && !is_compound(co2.shape.as_ref()) {
                 return;
             }
             if pair_filtered_out_by_hooks(

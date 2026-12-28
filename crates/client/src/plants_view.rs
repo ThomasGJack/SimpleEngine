@@ -8,11 +8,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_ecs::prelude::{Entity, World};
 use se_ecs::{PlantView, Planting, Transform3d, Water, local_origin};
 use se_render::{
-    FieldId, FieldLook, FieldModel, FieldSettings, MAX_LOOKS, ModelData, PAGE_SIZE, ScatterInstance,
+    FieldId, FieldLook, FieldModel, FieldSettings, MAX_LOOKS, MassiveRenderer, ModelData,
+    PAGE_SIZE, ScatterInstance,
 };
 use se_seasons::place::Places;
 use se_seasons::view::{CohortView, ZoneView, decode};
@@ -21,10 +22,10 @@ use se_terrain::TerrainSolids;
 
 use crate::view3d::FieldHost;
 
+/// Arbres différents par espèce dans une plantation.
+const VARIANTS: u32 = 8;
 /// Part du vert renvoyée par une feuille au plus.
 const LEAF_GREEN: f32 = 0.2;
-/// Écorce de chêne ou de hêtre.
-const BARK: [f32; 4] = [0.165, 0.125, 0.09, 1.0];
 
 /// Temps (s) pour parcourir les deux tiers du chemin vers le nouvel aspect.
 const BLEND: f32 = 0.35;
@@ -38,7 +39,8 @@ const CREATE_TIME: Duration = Duration::from_millis(3);
 
 /// Un champ massif et les aspects de ses zones.
 struct Layer {
-    field: FieldId,
+    /// Un champ, ou un par arbre différent de la famille (phase 178) : même aspect, autre forme.
+    fields: Vec<FieldId>,
     /// Zone → générations affichées (numéro, plantes) et leurs aspects.
     zones: BTreeMap<u32, Vec<(u16, u32, usize)>>,
     /// Aspect des arbres brûlés de chaque génération : zone et numéro.
@@ -50,6 +52,20 @@ struct Layer {
 }
 
 impl Layer {
+    /// Remplace les plantes d'une zone ; chacune garde le même arbre d'un jour à l'autre.
+    fn sow(&self, massive: &mut MassiveRenderer, zone: u32, plants: Vec<ScatterInstance>) {
+        let count = self.fields.len();
+        let mut shares = vec![Vec::with_capacity(plants.len() / count.max(1) + 1); count];
+        for plant in plants {
+            let place = (u64::from(plant.position.x.to_bits()) << 32)
+                | u64::from(plant.position.z.to_bits());
+            shares[se_tree::pick(place, count)].push(plant);
+        }
+        for (field, share) in self.fields.iter().zip(shares) {
+            massive.replace_cell(*field, zone, share);
+        }
+    }
+
     fn slot(&mut self, look: FieldLook) -> Option<usize> {
         let slot = self.free.pop().or_else(|| {
             (self.shown.len() < self.shown.capacity()).then(|| {
@@ -82,11 +98,20 @@ impl Layer {
     }
 }
 
+/// Sol creusé sous une plante qui l'emporte, et dépôt qui la recouvre (m).
+const UPROOTED: f32 = -0.35;
+const BURIED: f32 = 1.0;
+/// Temps entre deux regards sur l'usure du sol.
+const GROUND_LOOK: Duration = Duration::from_secs(2);
+
 /// Une plantation affichée.
 struct Drawn {
     key: String,
     /// État déjà affiché de chaque zone.
     seen: BTreeMap<u32, String>,
+    /// Usure du sol déjà suivie, par zone, et moment du prochain regard.
+    worn: BTreeMap<u32, u64>,
+    next_look: Option<Instant>,
     /// Un champ par espèce de la plantation.
     layers: Vec<Layer>,
     litter: Option<Layer>,
@@ -102,7 +127,7 @@ pub struct PlantsView {
 }
 
 /// Modèles de plantes préparés, partagés par tous les champs qui les sèment.
-type Models = HashMap<(&'static str, bool), Arc<FieldModel>>;
+type Models = HashMap<(&'static str, bool), Vec<Arc<FieldModel>>>;
 
 impl PlantsView {
     /// Oublie tout (GPU perdu) : les champs seront recréés à la prochaine image.
@@ -179,7 +204,11 @@ impl PlantsView {
                 ground.waters,
             );
             let short = |d: &Drawn, host: &mut dyn FnMut(FieldId) -> bool| {
-                d.layers.iter().chain(&d.litter).any(|l| host(l.field))
+                d.layers
+                    .iter()
+                    .chain(&d.litter)
+                    .flat_map(|l| &l.fields)
+                    .any(|f| host(*f))
             };
             let keep = self.drawn.get(&entity).is_some_and(|d| {
                 d.key == key
@@ -205,14 +234,15 @@ impl PlantsView {
             }
         }
         // Un modèle que plus aucun champ ne sème rend sa mémoire vidéo.
-        self.models.retain(|_, m| Arc::strong_count(m) > 1);
+        self.models
+            .retain(|_, m| m.iter().any(|m| Arc::strong_count(m) > 1));
         Ok(())
     }
 
     fn forget(&mut self, entity: Entity, host: &mut impl FieldHost) {
         if let Some(old) = self.drawn.remove(&entity) {
-            for layer in old.layers.iter().chain(&old.litter) {
-                host.remove_field(layer.field);
+            for field in old.layers.iter().chain(&old.litter).flat_map(|l| &l.fields) {
+                host.remove_field(*field);
             }
         }
     }
@@ -237,10 +267,31 @@ impl Ground<'_> {
             .unwrap_or(self.center.y)
     }
 
-    /// Pied d'une plante ; `None` au fond de l'eau.
+    /// Usure du sol sous une zone.
+    fn stamp(&self, planting: &Planting, zone: u32) -> Option<u64> {
+        let (grid, size) = (planting.grid(), Vec2::from(planting.zone_size()));
+        let cell = Vec2::new(
+            (zone as usize % grid[0]) as f32,
+            (zone as usize / grid[0]) as f32,
+        );
+        let middle = (self.origin + self.center.as_dvec3()).as_vec3();
+        let low = Vec2::new(middle.x, middle.z) - Vec2::from(planting.area) * 0.5 + cell * size;
+        Some(self.solids?.worn_stamp(low, low + size, 0.15))
+    }
+
+    /// Pied d'une plante ; `None` au fond de l'eau, ou si le sol l'a emportée ou recouverte.
     fn at(&self, [x, z]: [f32; 2]) -> Option<Vec3> {
         let (x, z) = (self.center.x + x, self.center.z + z);
         let foot = Vec3::new(x, self.height(x, z), z);
+        let at = self.origin + foot.as_dvec3();
+        if let Some(solids) = self.solids {
+            // La berge est partie avec ses plantes ; un dépôt épais les a recouvertes.
+            let worn = solids.worn_at(at.x as f32, at.z as f32);
+            let river = solids.water_at(at.x as f32, at.z as f32);
+            if !(UPROOTED..BURIED).contains(&worn) || river.is_some_and(|w| f64::from(w) > at.y) {
+                return None;
+            }
+        }
         let drowned = self.waters.iter().any(|(at, size)| {
             foot.y < at.y && (x - at.x).abs() * 2.0 < size[0] && (z - at.z).abs() * 2.0 < size[1]
         });
@@ -267,6 +318,18 @@ fn look_of(kind: &Species, c: &CohortView) -> FieldLook {
     }
 }
 
+/// Modèles d'une plante : les arbres poussent, tous différents ; le reste a un modèle intégré.
+fn plant_family(name: &str, height: f32) -> Result<Vec<ModelData>> {
+    if se_tree::tree(name).is_none() {
+        return Ok(vec![plant_model(name)?]);
+    }
+    let recipe = se_tree::Recipe {
+        height: Some(height),
+        ..se_tree::Recipe::new(name, 1)?
+    };
+    Ok(se_look::tree_family(&recipe.into(), VARIANTS, true)?)
+}
+
 /// Modèle intégré d'une plante, aux couleurs d'une vraie.
 fn plant_model(name: &str) -> Result<ModelData> {
     let mut model = ModelData::builtin(name)
@@ -274,9 +337,6 @@ fn plant_model(name: &str) -> Result<ModelData> {
     // Une vraie feuille renvoie rarement plus de 20 % du vert, et une écorce est presque grise ;
     // les vieux modèles sont bien plus vifs, ce qui se voit sur une forêt entière.
     for m in &mut model.materials {
-        if name == "@feuillu" && m.name == "écorce" {
-            m.base_color = BARK;
-        }
         let green = m.base_color[1];
         if m.name.starts_with("feuill") && green > LEAF_GREEN {
             for c in &mut m.base_color[..3] {
@@ -313,16 +373,23 @@ impl Drawn {
             |name: &'static str, height: f32, distance: f32, pages: usize, looks: usize| {
                 let crown_shade = height > 0.1;
                 let looks = looks.clamp(1, MAX_LOOKS);
-                let settings = FieldSettings {
+                let grown = se_tree::tree(name).is_some();
+                let mut settings = FieldSettings {
                     draw_distance: distance,
                     // Des brins simplifiés deviendraient de grosses lames : l'herbe et les cultures
                     // passent directement à l'image de loin.
-                    lod1_distance: Some(if height < 3.0 {
+                    lod1_distance: Some(if grown {
+                        se_look::tree_distances(height).0
+                    } else if height < 3.0 {
                         (height * 9.0).max(20.0)
                     } else {
                         height * 3.0
                     }),
-                    impostor_distance: Some((height * 9.0).max(20.0)),
+                    impostor_distance: Some(if grown {
+                        se_look::tree_distances(height).1
+                    } else {
+                        (height * 9.0).max(20.0)
+                    }),
                     looks,
                     spare_pages: pages,
                     crown_shade,
@@ -330,17 +397,22 @@ impl Drawn {
                     ..FieldSettings::default()
                 };
                 let (gpu, massive) = host.gpu_and_massive()?;
-                let model = match models.entry((name, crown_shade)) {
+                let family = match models.entry((name, crown_shade)) {
                     Entry::Occupied(known) => known.into_mut(),
-                    Entry::Vacant(place) => place.insert(Arc::new(massive.field_model(
-                        gpu,
-                        &plant_model(name)?,
-                        crown_shade,
-                    )?)),
+                    Entry::Vacant(place) => place.insert(
+                        plant_family(name, height)?
+                            .iter()
+                            .map(|m| Ok(Arc::new(massive.field_model(gpu, m, crown_shade)?)))
+                            .collect::<Result<_>>()?,
+                    ),
                 };
-                let field = massive.add_field_of(gpu, model, Vec::new(), settings);
+                // Chaque arbre de la famille prend sa part des pages.
+                settings.spare_pages = (pages * 5 / 4).div_ceil(family.len()) + 4;
+                let fields = (family.iter())
+                    .map(|model| massive.add_field_of(gpu, model, Vec::new(), settings))
+                    .collect();
                 anyhow::Ok(Layer {
-                    field,
+                    fields,
                     zones: BTreeMap::new(),
                     burnt: BTreeMap::new(),
                     shown: Vec::with_capacity(looks),
@@ -367,7 +439,11 @@ impl Drawn {
             let pages: usize = pages.iter().take(near(planting.draw_distance)).sum();
             // De la marge pour les générations à naître.
             layers.push(add(
-                kind.model,
+                if kind.model.is_empty() {
+                    kind.name
+                } else {
+                    kind.model
+                },
                 kind.height,
                 planting.draw_distance,
                 pages * 3 / 2 + 16,
@@ -408,7 +484,7 @@ impl Drawn {
                         })
                         .collect();
                     if let Some(massive) = host.massive() {
-                        massive.replace_cell(layer.field, zone as u32, carpet);
+                        layer.sow(massive, zone as u32, carpet);
                     }
                 }
                 Some(layer)
@@ -418,6 +494,8 @@ impl Drawn {
         Ok(Self {
             key,
             seen: BTreeMap::new(),
+            worn: BTreeMap::new(),
+            next_look: None,
             layers,
             litter,
         })
@@ -431,9 +509,23 @@ impl Drawn {
         ground: &Ground<'_>,
         host: &mut impl FieldHost,
     ) -> Result<()> {
+        let now = Instant::now();
+        let look = self.next_look.is_none_or(|at| now >= at);
+        if look {
+            self.next_look = Some(now + GROUND_LOOK);
+        }
         for (zone, text) in &view.zones {
             let old = self.seen.get(zone);
-            if old == Some(text) {
+            let stamp = if look {
+                ground.stamp(planting, *zone)
+            } else {
+                None
+            };
+            let moved = stamp.is_some_and(|s| s != self.worn.get(zone).copied().unwrap_or(0));
+            if let Some(stamp) = stamp.filter(|_| moved || old.is_none()) {
+                self.worn.insert(*zone, stamp);
+            }
+            if old == Some(text) && !moved {
                 continue;
             }
             let Some(state) = decode(text) else {
@@ -454,7 +546,7 @@ impl Drawn {
                         .iter()
                         .zip(&cohorts)
                         .all(|(s, c)| (s.0, s.1) == (c.id, c.count));
-                if same && same_removed {
+                if same && same_removed && !moved {
                     for ((.., slot), c) in shown.iter().zip(&cohorts) {
                         layer.wanted[*slot] = look_of(kind, c);
                     }
@@ -540,7 +632,7 @@ impl Drawn {
                     }));
                 }
                 if let Some(massive) = host.massive() {
-                    massive.replace_cell(layer.field, *zone, plants);
+                    layer.sow(massive, *zone, plants);
                 }
                 layer.zones.insert(*zone, next);
             }
@@ -564,7 +656,9 @@ impl Drawn {
             }
             layer.blend(dt);
             if let Some(massive) = host.massive() {
-                massive.set_looks(layer.field, layer.shown.clone());
+                for field in &layer.fields {
+                    massive.set_looks(*field, layer.shown.clone());
+                }
             }
         }
     }
@@ -614,6 +708,7 @@ mod tests {
         assert!(turns > 1, "{turns}");
         // Chêne et feuilles mortes.
         assert_eq!(plants.models.len(), 2);
+        assert_eq!(plants.models[&("oak", true)].len(), VARIANTS as usize);
 
         let mut isolated = PlantsView::default();
         isolated.sync(&mut world, &mut host, None).expect("champs");

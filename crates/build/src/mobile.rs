@@ -110,7 +110,7 @@ pub fn build_mobile(options: &MobileBuildOptions) -> Result<MobileBuildReport, B
         &options.workspace,
         &options.out,
         &pak_path,
-        target,
+        (target, crate::PakCompression::Zstd),
     )?;
     let report = MobileBuildReport {
         project,

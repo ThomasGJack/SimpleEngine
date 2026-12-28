@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 /// Scènes d'essai et plus grand écart perceptuel accepté en « high » et en « ultra ». Ces bornes
 /// empêchent un recul par rapport aux mesures de `docs/lumiere.md`.
-const SCENES: [(&str, f64, f64); 9] = [
+const SCENES: [(&str, f64, f64); 11] = [
     ("piece_fenetre", 0.16, 0.14),
     ("piece_fermee", 0.24, 0.07),
     ("piece_noire", 0.02, 0.01),
@@ -36,6 +36,8 @@ const SCENES: [(&str, f64, f64); 9] = [
     ("rue_mouillee_nuit", 0.40, 0.31),
     ("exterieur_soleil", 0.14, 0.07),
     ("salle_lampes", 0.19, 0.12),
+    ("piscine", 0.13, 0.12),
+    ("verres_soleil", 0.10, 0.10),
 ];
 
 struct Session {

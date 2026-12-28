@@ -32,7 +32,7 @@ pub(crate) use hybrid::{
 };
 #[cfg(test)]
 pub(crate) use light::light_filters_source;
-pub(crate) use light::{LightFilters, LightRequest, PathLight};
+pub(crate) use light::{LightFilters, LightRequest, PathLight, SunMaps};
 
 use super::keyed::KeyMap;
 use super::renderer::parallel::par_chunks;
@@ -59,6 +59,7 @@ pub(crate) struct HitMaterial {
     pub roughness: f32,
     /// Part de lumière laissée par chaque face d'un objet transparent.
     pub through: [f32; 3],
+    /// Phase 212 : lumières lancées en photons, écrites par [`RayTracer::mark`] seulement.
     pub pad: f32,
 }
 
@@ -141,6 +142,8 @@ pub(crate) struct RayTracer {
     /// `geometry_index`) : décor, puis objets mobiles.
     materials: Vec<HitMaterial>,
     material_buffer: Option<wgpu::Buffer>,
+    /// Objets dont la lumière est lancée en photons ; vide après une écriture des matériaux.
+    marks: Vec<(u32, u32)>,
     /// Objets des TLAS, dans l'ordre de leurs numéros (phase 149, path tracing et ultra seulement).
     pub placed: Vec<TraceInstance>,
     /// Nombre d'instances des deux TLAS.
@@ -410,6 +413,7 @@ impl RayTracer {
             moving: Structure::default(),
             materials: Vec::new(),
             material_buffer: None,
+            marks: Vec::new(),
             placed: Vec::new(),
             instance_count: 0,
             sides: Sides::default(),
@@ -675,6 +679,7 @@ impl RayTracer {
         if let (Some(buffer), Some(rows)) = (&self.material_buffer, self.materials.get(changed..))
             && !rows.is_empty()
         {
+            self.marks.retain(|(k, _)| (*k as usize) < changed);
             gpu.queue
                 .write_buffer(buffer, (changed * size) as u64, bytemuck::cast_slice(rows));
         }
@@ -722,6 +727,28 @@ impl RayTracer {
                 mesh.built = true;
             }
         }
+    }
+
+    /// Phase 212 : note les objets (numéro, 1 soleil | 2 lampes) dont la lumière est lancée en
+    /// photons. Hors de l'empreinte des objets : un verre qui sort de l'image ne fait rien refaire.
+    pub fn mark(&mut self, gpu: &GpuContext, marks: Vec<(u32, u32)>) {
+        let Some(buffer) = self
+            .material_buffer
+            .as_ref()
+            .filter(|_| marks != self.marks)
+        else {
+            return;
+        };
+        let at = std::mem::offset_of!(HitMaterial, pad);
+        let clean = self.marks.iter().map(|(k, _)| (*k, 0));
+        for (k, flags) in clean.chain(marks.iter().copied()) {
+            if (k as usize) < self.materials.len() {
+                let place = k as usize * std::mem::size_of::<HitMaterial>() + at;
+                gpu.queue
+                    .write_buffer(buffer, place as u64, bytemuck::bytes_of(&flags));
+            }
+        }
+        self.marks = marks;
     }
 
     /// Change quand un maillage est ajouté ou remplacé.

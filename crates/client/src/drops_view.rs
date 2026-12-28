@@ -312,6 +312,7 @@ fn balls(beads: &[Bead]) -> Vec<Arc<FlowMesh>> {
                             depth: side,
                             rise: drop.velocity.y,
                             foam: drop.age,
+                            murk: 0.0,
                         });
                         if ring > 0 {
                             let next = (k + 1) % SIDES;
@@ -386,6 +387,7 @@ fn tubes(threads: &[Vec<ThreadPoint>], steady: bool) -> Vec<Arc<FlowMesh>> {
                     rise: moves.y,
                     // Négatif : un filet, que la lumière traverse comme une lentille.
                     foam: -p.age.max(1e-3),
+                    murk: 0.0,
                 });
                 if i > 0 {
                     let next = (k + 1) % ROUND;
@@ -474,6 +476,7 @@ fn vertex(
         rise: velocity.y,
         // Une goutte ne mousse pas : ce champ porte son âge.
         foam: age / weight.max(1e-6),
+        murk: 0.0,
     }
 }
 
@@ -531,6 +534,7 @@ fn flowing(skin: &Skin) -> Vec<Arc<FlowMesh>> {
                     rise: p.velocity.y,
                     // Négatif : un filet, que la lumière traverse comme une lentille.
                     foam: if p.thread { -p.age.max(1e-3) } else { p.age },
+                    murk: 0.0,
                 });
             }
             mesh.indices.push(*place);

@@ -56,7 +56,7 @@ pub(super) fn resolve_pipeline(device: &wgpu::Device) -> Small {
     let resolve = pipeline(
         device,
         "se_render.light_cache",
-        &layout,
+        &[&layout],
         include_str!("cache.wgsl").to_owned(),
         "cs_resolve",
     );

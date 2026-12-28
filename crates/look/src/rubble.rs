@@ -117,6 +117,7 @@ pub struct RubbleViews {
 fn model_data(vertices: Vec<Vertex3d>, indices: Vec<u32>) -> ModelData {
     ModelData {
         notes: Vec::new(),
+        lods: Vec::new(),
         origin: "morceaux".to_owned(),
         meshes: vec![MeshData {
             name: "morceaux".to_owned(),

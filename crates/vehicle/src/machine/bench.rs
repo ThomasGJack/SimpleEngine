@@ -131,6 +131,13 @@ pub(super) struct Rig {
 }
 
 impl Rig {
+    fn length(&self) -> f32 {
+        match &self.params {
+            VehicleParams::Built(b) => b.size.z,
+            _ => 0.0,
+        }
+    }
+
     pub fn new(built: &Built) -> Self {
         let mut ground = SimpleGround::flat();
         if built.afloat().is_some() {
@@ -153,6 +160,12 @@ impl Rig {
                 wind: Vec3::ZERO,
             },
         }
+    }
+
+    /// Le même banc, sous un vent régulier.
+    pub fn windy(mut self, wind: Vec3) -> Self {
+        self.ground.wind = wind;
+        self
     }
 
     /// Vitesse maximale du véhicule (m/s).
@@ -561,9 +574,16 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
     let end = if sails && m.power <= 0.0 {
         regatta(notes, rig, m, s)
     } else {
-        sprint(notes, rig, s, 90.0)
+        // Un navire prend son erre en quelques dizaines de longueurs.
+        let long = 60.0 * rig.length() / rig.top().max(1.0);
+        sprint(notes, rig, s, long.clamp(90.0, 3600.0))
     };
-    let warm = if sails { 1.0 } else { 6.0 };
+    // Un navire met plusieurs longueurs à entrer en giration.
+    let warm = match &m.ship {
+        Some(ship) => 6.0f32.max(6.0 * ship.size.x / rig.top().max(1.0)),
+        None if sails => 1.0,
+        None => 6.0,
+    };
     let (radius, _) = corner(rig, end, warm, (1, 1, 0));
     let length = m.high.z - m.low.z;
     notes.check(
@@ -700,7 +720,10 @@ fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
         trim,
     );
 
-    stall_flight(notes, rig, m);
+    // Instable exprès, un avion mesuré entier ne vole pas sans ses commandes de vol.
+    if m.airframes().next().is_none() {
+        stall_flight(notes, rig, m);
+    }
     glide(notes, rig, m);
     if !m.pushed() {
         return;

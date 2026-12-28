@@ -1,0 +1,57 @@
+@font-face { font-family: Manrope; src: url("/manrope.ttf"); font-weight: 200 800; font-display: swap; }
+:root {
+  --bg: #16171a; --panel: #1f2125; --panel2: #26292e; --line: #33363c; --text: #e8e6e3;
+  --muted: #9a9ca1; --accent: #f08a3c; --err: #ec7468;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 Manrope, "Segoe UI", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+#accueil { max-width: 860px; margin: 0 auto; padding: 48px 20px 64px; }
+h1 { font-size: clamp(28px, 6vw, 44px); line-height: 1.15; margin: 0 0 12px; overflow-wrap: anywhere; }
+h2 { font-size: 19px; margin: 0 0 6px; }
+p { margin: 0 0 14px; }
+.text { white-space: pre-line; overflow-wrap: anywhere; font-size: 17px; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.error { color: var(--err); }
+.error:empty { display: none; }
+.media { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; margin: 28px 0; }
+figure { margin: 0; }
+figure img, figure video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; background: var(--panel2); }
+figure video { object-fit: contain; }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+.play { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin: 26px 0 10px; }
+.play label { flex: 1 1 200px; max-width: 300px; margin: 0; }
+label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 14px; }
+label .help { display: block; font-weight: 400; color: var(--muted); }
+input, textarea { display: block; width: 100%; margin-top: 6px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; font: inherit; }
+textarea { min-height: 96px; resize: vertical; }
+button, .button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 18px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+button:hover, .button:hover { border-color: var(--accent); }
+.primary { background: var(--accent); border-color: var(--accent); color: #1b1206; font-weight: 700; }
+button:disabled { opacity: .55; cursor: default; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+footer { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 16px; }
+
+/* Partie */
+#partie { position: fixed; inset: 0; background: #18191c; overflow: hidden; }
+#toile { width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; outline: none; }
+#hud { position: fixed; pointer-events: none; left: 12px; bottom: 10px; padding: 6px 12px; border-radius: 10px; background: rgb(35 36 40 / .85); font-size: 13px; }
+#hud:empty, #messages:empty { display: none; }
+#messages { position: fixed; left: 12px; top: 10px; max-width: min(60vw, 520px); padding: 8px 14px; border-radius: 10px; background: rgb(24 25 28 / .85); font-size: 15px; white-space: pre-line; pointer-events: none; }
+#chat { position: fixed; left: 12px; bottom: 52px; margin: 0; width: min(80vw, 420px); }
+#chat:not(:focus) { opacity: 0; pointer-events: none; }
+@media (pointer: coarse) { #chat:not(:focus) { opacity: .75; pointer-events: auto; width: 100px; } }
+#barre { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); display: flex; gap: 8px; }
+#barre button { padding: 8px 14px; font-size: 14px; background: rgb(31 33 37 / .92); }
+#barre .primary { background: var(--accent); }
+
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; padding: 22px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+.shot { display: block; width: 100%; max-height: 34vh; object-fit: contain; border-radius: 10px; background: #000; margin-bottom: 14px; }
+.check { display: flex; gap: 10px; align-items: center; font-weight: 500; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.foot { display: flex; gap: 8px; justify-content: flex-end; }

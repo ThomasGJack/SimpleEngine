@@ -170,6 +170,10 @@ impl EditorUi {
                     self.show_settings = true;
                     ui.close();
                 }
+                if ui.button("Rapports et statistiques…").clicked() {
+                    self.reports.show();
+                    ui.close();
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let light = self.prefs.light(ui.ctx());
@@ -287,6 +291,45 @@ impl EditorUi {
                 self.players.open(state);
                 ui.close();
             }
+            if ui
+                .button("Serveur d'équipe…")
+                .on_hover_text("Les projets partagés avec ton équipe, sur ton propre serveur")
+                .clicked()
+            {
+                self.team.open = true;
+                ui.close();
+            }
+            if state.team.live.board.is_some()
+                && ui
+                    .button("Qui fait quoi…")
+                    .on_hover_text(
+                        "Qui travaille sur quoi dans le projet partagé, et ce qui est réservé",
+                    )
+                    .clicked()
+            {
+                self.team.work.open = true;
+                ui.close();
+            }
+            if state.team.live.board.is_some()
+                && ui
+                    .button("Serveurs de test…")
+                    .on_hover_text("Lancer le jeu sur le serveur d'équipe et y jouer ensemble")
+                    .clicked()
+            {
+                self.team.trials.open = true;
+                ui.close();
+            }
+            if (state.team.live.board.is_some() || state.team.bugs.away.is_some())
+                && ui
+                    .button("Bugs signalés…")
+                    .on_hover_text(
+                        "Ce que les testeurs ont signalé, au bon endroit et dans la bonne version",
+                    )
+                    .clicked()
+            {
+                self.team.bugs.open = true;
+                ui.close();
+            }
             if ui.button("Collaboration…").clicked() {
                 self.collab.open = true;
                 ui.close();
@@ -346,6 +389,15 @@ impl EditorUi {
             }
             if ui.button("Qualité de l'image").clicked() {
                 self.run(PaletteAction::Quality, state);
+                ui.close();
+            }
+            let shot = format!("Capture d'écran   {}", self.prefs.shot.shortcut);
+            if ui.button(shot).clicked() {
+                self.run(PaletteAction::Shot, state);
+                ui.close();
+            }
+            if ui.button("Réglages des captures d'écran").clicked() {
+                self.run(PaletteAction::ShotSettings, state);
                 ui.close();
             }
             if ui.button("Montrer la charge des roues   F4").clicked() {
@@ -484,6 +536,7 @@ impl EditorUi {
             let start = ui.cursor().left();
             self.play_buttons(ui, state, width < 420.0);
             self.quality_menu(ui, state, tight);
+            self.shots_menu(ui, state);
             self.export_menu(ui, state);
             let used = ui.min_rect().right() - start;
             if after != Some(used) {
@@ -602,6 +655,9 @@ impl EditorUi {
                 quality.play = new;
             }
             ui.add_space(8.0);
+            theme::section(ui, "Régler pour cet ordinateur");
+            tune_controls(ui, state);
+            ui.add_space(8.0);
             let muted = |text: &str| RichText::new(text).color(color::muted()).small();
             ui.label(muted("Faible : l'éditeur est le plus fluide."));
             ui.label(muted(
@@ -627,6 +683,27 @@ impl EditorUi {
         };
         let menu = ui.menu_button(label, |ui| {
             ui.set_min_width(230.0);
+            if ui
+                .button("Publier…")
+                .on_hover_text(
+                    "Un lien qui ouvre le jeu dans un navigateur, sans rien installer. Le jeu est \
+                     vérifié d'abord ; rien ne part sans ton accord",
+                )
+                .clicked()
+            {
+                self.code.save_if_dirty(state);
+                self.publish.open(state);
+                ui.close();
+            }
+            if ui
+                .button("Tester mon jeu")
+                .on_hover_text("L'IA joue seule à ton jeu et liste ce qui ne va pas")
+                .clicked()
+            {
+                self.run(PaletteAction::TestGame, state);
+                ui.close();
+            }
+            ui.separator();
             let game = ui
                 .add_enabled(!building, egui::Button::new("Jeu pour ordinateur"))
                 .on_hover_text(
@@ -823,6 +900,59 @@ fn search_button(ui: &mut Ui) -> egui::Response {
     );
     fx::key_cap(painter, pos2(rect.right() - 8.0, rect.center().y), "Ctrl K");
     response.on_hover_text("Commandes, objets, panneaux et fichiers")
+}
+
+/// Phase 175 : lance le réglage automatique, montre son avancement puis son résultat.
+fn tune_controls(ui: &mut Ui, state: &mut EditorState) {
+    let muted = |text: String| RichText::new(text).color(color::muted()).small();
+    let world = &mut state.engine.world;
+    let mut tune = world.get_resource_or_insert_with(se_ecs::AutoTune::default);
+    if tune.busy() {
+        let progress = tune.running.clone().unwrap_or_default();
+        ui.add(egui::ProgressBar::new(progress.done).show_percentage());
+        if ui.button("Arrêter le réglage").clicked() {
+            tune.stop = true;
+        }
+        ui.ctx().request_repaint();
+        return;
+    }
+    ui.horizontal(|ui| {
+        for fps in [30.0, 60.0, 120.0] {
+            let button = ui.button(format!("{fps:.0} images/s")).on_hover_text(
+                "Essaie chaque réglage sur la scène ouverte et garde la plus belle image qui \
+                 tient cette cadence. Une minute et demie environ",
+            );
+            if button.clicked() {
+                // Une demande refusée laisse son explication dans le résultat.
+                let asked = tune.ask(se_ecs::TuneRequest {
+                    fps,
+                    ..se_ecs::TuneRequest::default()
+                });
+                if let Err(e) = asked {
+                    tune.report = Some(Err(e));
+                }
+            }
+        }
+    });
+    match &tune.report {
+        Some(Ok(report)) => {
+            for line in client::auto_tune::lines(report) {
+                ui.label(muted(line));
+            }
+            if ui
+                .button("Oublier ces réglages")
+                .on_hover_text("Le jeu reprend la qualité réglée dans le projet")
+                .clicked()
+            {
+                tune.report = None;
+                tune.forget = true;
+            }
+        }
+        Some(Err(e)) => {
+            ui.label(muted(e.clone()));
+        }
+        None => {}
+    }
 }
 
 #[cfg(test)]

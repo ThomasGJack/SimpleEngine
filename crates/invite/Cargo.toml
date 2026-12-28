@@ -1,0 +1,47 @@
+[package]
+name = "se_invite"
+description = "Jouer entre amis par un code : code d'invitation, relais, connexion directe, partie qui survit au départ de l'hôte"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["native"]
+# Sockets UDP et WebSocket du système, réseau de la maison, tunnel de l'éditeur. Sans elle
+# (navigateur), il reste le protocole, le code et la connexion par relais.
+native = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:zstd"]
+# Relais public, programme `serelais`.
+relay = ["native", "dep:tokio", "dep:tokio-tungstenite", "dep:futures-util", "dep:socket2"]
+
+[[bin]]
+name = "serelais"
+required-features = ["relay"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Chiffrement de bout en bout. Déjà dans l'arbre (netcode, signature des mods), Rust pur.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc", "getrandom"] }
+curve25519-dalek = { version = "5", default-features = false, features = ["zeroize"] }
+sha2.workspace = true
+subtle.workspace = true
+qrcodegen = "1.8"
+zstd = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"], optional = true }
+# IPv4 et IPv6 sur le même port, ce que la bibliothèque standard ne règle pas. Déjà prise par tokio.
+socket2 = { version = "0.6", optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"], optional = true }
+
+# WebSocket chiffré quand un réseau bloque l'UDP : mêmes briques que `ureq` et le navigateur.
+# Une page n'ouvre pas de connexion de ce genre (phase 214).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
+webpki-roots = { version = "1", optional = true }
+
+[lints]
+workspace = true

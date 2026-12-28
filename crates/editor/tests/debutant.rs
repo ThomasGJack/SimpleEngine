@@ -260,6 +260,7 @@ fn editor_tools_are_found_with_everyday_words() {
         ("ouvrir un projet", "open_project"),
         ("jouer à deux en ligne", "play_multiplayer"),
         ("jouer avec un ami", "play_multiplayer"),
+        ("inviter un ami avec un code", "invite_open"),
         ("créer un projet", "create_project"),
     ] {
         let found = bench.tool("find_tools", json!({ "query": query }));
@@ -694,4 +695,60 @@ fn component_help_names_real_fields() {
         }
     }
     assert!(checked > 0);
+}
+
+/// Phase 202 : dès la première scène, avec les touches du modèle, le héros porte une caisse,
+/// tombe à l'eau, nage et remonte sur l'île.
+#[test]
+fn the_first_scene_already_carries_swims_and_climbs() {
+    let mut bench = Bench::new("collecte-3d");
+    bench.walk("Transform3d", 2, 2.0, "move_up", "move_down");
+    bench.walk("Transform3d", 0, 3.2, "move_left", "move_right");
+    bench.press(&["carry"], 1);
+    bench.tool("step", json!({ "n": 60 }));
+    let load = |bench: &mut Bench| {
+        let id = bench.named("heros");
+        let entity = bench.state.entity(id).unwrap();
+        let burden = bench.state.engine.world.get::<se_physics::Burden>(entity);
+        burden.map(|b| f64::from(b.held[0]))
+    };
+    let held = load(&mut bench).unwrap_or(0.0);
+    assert!(
+        (held - 12.0).abs() < 1.0,
+        "{held} kg, en {}, caisse {}, mains {}, {:?}",
+        bench.component("heros", "Transform3d"),
+        bench.component("caisse 1", "Transform3d"),
+        bench.component("heros", "Hands"),
+        errors(&mut bench)
+    );
+    let (mut swam, mut climbed) = (0, 0);
+    // Vers le bord est, puis demi-tour une fois au large.
+    for turn in 0..60 {
+        let far = bench.at("heros", "Transform3d", 0) > 26.0;
+        if far {
+            swam = turn;
+            break;
+        }
+        bench.press(&["move_right"], 10);
+    }
+    assert!(swam > 0, "resté à terre");
+    let kind = bench.component("heros", "Gesture")["kind"].clone();
+    // Entre deux appuis, il se maintient à la surface.
+    let swims = kind == "crawl" || kind == "tread";
+    let state = bench.component("heros", "CharacterController")["state"].clone();
+    let at = bench.component("heros", "Transform3d")["translation"].clone();
+    assert!(swims, "il nage : {kind} {at} {state}");
+    for _ in 0..80 {
+        bench.press(&["move_left", "jump"], 5);
+        climbed +=
+            u32::from(!bench.component("heros", "CharacterController")["state"]["climb"].is_null());
+        let state = bench.component("heros", "CharacterController")["state"].clone();
+        if state["grounded"] == true && bench.at("heros", "Transform3d", 0) < 19.5 {
+            break;
+        }
+    }
+    let y = bench.at("heros", "Transform3d", 1);
+    assert!(climbed > 0 && y > -0.05, "remonté : {climbed}, {y}");
+    assert!(load(&mut bench).unwrap_or(0.0) > 11.0, "la caisse a suivi");
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
 }

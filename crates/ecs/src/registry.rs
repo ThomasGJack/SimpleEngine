@@ -214,6 +214,31 @@ fn rope_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
     }
 }
 
+/// Une pièce copiée sans ses voisines perd ses liens vers elles.
+fn machine_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
+    if let Some(links) = value.get_mut("links").and_then(Value::as_array_mut) {
+        links.retain_mut(|link| {
+            (link.get("to").and_then(Value::as_u64))
+                .and_then(&mut *map)
+                .is_some_and(|new| {
+                    link["to"] = Value::from(new);
+                    true
+                })
+        });
+    }
+    let mut one = |id: &mut Value| {
+        if let Some(old) = id.as_u64() {
+            *id = map(old).map_or(Value::Null, Value::from);
+        }
+    };
+    if let Some(id) = value.get_mut("moves") {
+        one(id);
+    }
+    if let Some(id) = value.pointer_mut("/part/drum/rope") {
+        one(id);
+    }
+}
+
 /// Registre des composants que le moteur sait lire et écrire en JSON.
 ///
 /// Seuls les composants enregistrés sont sauvegardés dans les scènes ; les autres
@@ -289,8 +314,11 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::WildfireView>("WildfireView");
         let _ = registry.register::<crate::Herd>("Herd");
         let _ = registry.register::<crate::HerdMember>("HerdMember");
+        let _ = registry.register::<crate::Flock>("Flock");
         let _ = registry.register::<crate::IceCover>("IceCover");
         let _ = registry.register::<crate::Water>("Water");
+        let _ = registry.register::<crate::Sea>("Sea");
+        let _ = registry.register::<crate::SeaState>("SeaState");
         // Phase 158 : vent.
         let _ = registry.register::<crate::WindSource>("WindSource");
         let _ = registry.register::<crate::WindCloth>("WindCloth");
@@ -306,9 +334,11 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::LiquidFlow>("LiquidFlow");
         let _ = registry.register::<crate::LiquidSource>("LiquidSource");
         let _ = registry.register::<crate::LiquidGate>("LiquidGate");
+        let _ = registry.register::<crate::LiquidSurge>("LiquidSurge");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
         // Phase 176 : sable, neige et boue.
         let _ = registry.register::<crate::LooseGround>("LooseGround");
+        let _ = registry.register::<crate::LooseDebris>("LooseDebris");
         let _ = registry.register::<crate::SoilBench>("SoilBench");
         // Phase 154 : chaleur et feu.
         let _ = registry.register::<crate::Heat>("Heat");
@@ -325,6 +355,22 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Power>("Power");
         let _ = registry.register::<crate::Shock>("Shock");
         let _ = registry.register::<crate::Bolt>("Bolt");
+        // Phase 206 : usure.
+        let _ = registry.register::<crate::Wear>("Wear");
+        let _ = registry.register::<crate::WearSettings>("WearSettings");
+        // Phase 177 : pose des créatures qui marchent.
+        let _ = registry.register::<crate::CreaturePose>("CreaturePose");
+        // Phase 209 : engrenages, treuils, vérins et moteurs.
+        let _ = registry.register::<crate::MachinePart>("MachinePart");
+        registry.link_entities("MachinePart", machine_links);
+        let _ = registry.register::<crate::MachineTurn>("MachineTurn");
+        registry.link_entities("MachineTurn", |v, map| {
+            if let Some(old) = v.get("lead").and_then(Value::as_u64) {
+                v["lead"] = Value::from(map(old).unwrap_or(0));
+            }
+        });
+        let _ = registry.register::<crate::MachineMotion>("MachineMotion");
+        let _ = registry.register::<crate::MachineState>("MachineState");
         // Phase 205 : cordes, câbles et ponts suspendus.
         let _ = registry.register::<crate::Rope>("Rope");
         registry.link_entities("Rope", rope_links);
@@ -358,6 +404,8 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::PrefabLink>(crate::PREFAB_LINK);
         // Phase 127 : objets tenus, mains posées, regard.
         let _ = registry.register::<crate::BoneSocket>("BoneSocket");
+        let _ = registry.register::<crate::Gesture>(crate::GESTURE);
+        let _ = registry.register::<crate::Grasp>(crate::GRASP);
         let _ = registry.register::<crate::Reach>(crate::REACH);
         let _ = registry.register::<crate::LookAt>(crate::LOOK_AT);
         registry.link_entities(crate::REACH, |v, map| {
@@ -715,6 +763,17 @@ mod tests {
 
     #[test]
     fn unknown_component_lists_known_names() {
+        let mut registry = ComponentRegistry::new();
+        registry.register::<Name>("Name").unwrap();
+        registry.register::<Transform>("Transform").unwrap();
+        assert_eq!(
+            registry.unknown("Nam").to_string(),
+            "composant « Nam » inconnu ; noms proches : Name ; composants enregistrés : Name, Transform"
+        );
+    }
+
+    #[test]
+    fn a_long_list_of_components_stays_out_of_the_error() {
         let registry = ComponentRegistry::with_base_components();
         let mut world = World::new();
         let mut entity = world.spawn_empty();
@@ -723,23 +782,8 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with(
-                "composant « Health » inconnu ; noms proches : Heat ; composants enregistrés : "
-            ) && [
-                "Model3d",
-                "Material3d",
-                "Name",
-                "ParticleEmitter",
-                "Occluder2d",
-                "ScatterField",
-                "SmokeFire",
-                "Sprite",
-                "Tilemap",
-                "Transform3d",
-                "Water",
-            ]
-            .iter()
-            .all(|c| err.contains(c)),
+            err.starts_with("composant « Health » inconnu ; noms proches : Heat ; ")
+                && err.ends_with(" composants existent, describe_component les décrit"),
             "{err}"
         );
     }

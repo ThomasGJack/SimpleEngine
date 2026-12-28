@@ -24,10 +24,14 @@ serde_json.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
 getrandom.workspace = true
-# HTTPS obligatoire hors de la machine locale (rustls : déjà utilisé par le moteur).
-ureq = { workspace = true, features = ["rustls"] }
+ureq.workspace = true
 axum = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
+
+# HTTPS obligatoire hors de la machine locale (rustls : déjà utilisé par le moteur). Une page web
+# ne passe pas par là.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { workspace = true, features = ["rustls"] }
 
 [lints]
 workspace = true

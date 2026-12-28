@@ -1,5 +1,5 @@
 //! Mécanique visible en ligne (phase 183) : le conducteur et un passant voient le même rapport,
-//! entendent le même régime et ont la même panne, sans que le serveur envoie une seule pièce.
+//! entendent le même régime et ont la même panne, puis le même bloc moteur (phase 219), sans que le serveur envoie une seule pièce.
 
 #![allow(clippy::unwrap_used)]
 
@@ -8,15 +8,16 @@ use std::time::{Duration, Instant};
 
 use client::net_game::{NetOptions, NetSession};
 use glam::Vec3;
-use se_audio::EngineDrive;
+use se_audio::{EngineDrive, EngineSound};
 use se_command::EntityId;
 use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
 use se_net::{MoveInput, NetId, ServerConfig};
+use se_vehicle::block::engine_command;
 use se_vehicle::controls::drive_input;
 use se_vehicle::mechanics::tools::mechanics_command;
 use se_vehicle::{
-    RealCarParams, Vehicle, VehicleGears, VehicleKind, VehicleMechanics, VehicleParams,
+    EngineHeat, RealCarParams, Vehicle, VehicleGears, VehicleKind, VehicleMechanics, VehicleParams,
     VehicleState, enter_vehicle, update_vehicle_sounds,
 };
 use serde_json::{Value, json};
@@ -100,6 +101,15 @@ impl Table {
             assert!(now < limit, "le serveur n'avance plus : {done} ticks");
             std::thread::sleep(Duration::from_millis(3));
         }
+    }
+
+    /// Pose ou change le moteur de `car` (phase 219).
+    fn fit(&mut self, car: Entity, value: &Value) {
+        let world = &mut self.game.engine.world;
+        let id = *world.get::<EntityId>(car).unwrap();
+        let command = engine_command(world, id, value.as_object().unwrap()).unwrap();
+        let registry = &self.game.engine.registry;
+        command.apply(world, registry).unwrap();
     }
 
     fn ask(&mut self, car: Entity, value: &Value) {
@@ -187,5 +197,28 @@ fn two_players_share_the_gear_and_the_fault() {
         let seen = s.net.mirror_entity(net).unwrap();
         let own = s.engine.world.get::<VehicleMechanics>(seen).unwrap();
         assert!(!own.touches());
+    }
+
+    // Un moteur décrit d'une phrase : même son, même régime et même température partout.
+    table.fit(
+        car,
+        &json!({ "describe": "un V8 6,2 L froid avec double sortie sport" }),
+    );
+    table.live(2.0, drive_input(1, 0, 0));
+    let world = &table.game.engine.world;
+    let sound = world.get::<EngineSound>(car).unwrap().clone();
+    let truth = *world.get::<VehicleState>(car).unwrap();
+    assert_eq!((sound.cylinders, sound.exhaust_parts().outlets), (8, 2));
+    let heat = *world.get::<EngineHeat>(car).unwrap();
+    assert!(heat.celsius < 60, "{heat:?}");
+    for (i, s) in table.screens.iter().enumerate() {
+        let seen = s.net.mirror_entity(net).unwrap();
+        let world = &s.engine.world;
+        assert_eq!(world.get::<EngineSound>(seen), Some(&sound), "écran {i}");
+        let shown = world.get::<EngineHeat>(seen).unwrap();
+        assert!((shown.celsius - heat.celsius).abs() <= 5, "écran {i}");
+        let heard = world.get::<EngineDrive>(seen).unwrap();
+        assert!(heard.warmth < 0.9, "écran {i} : {}", heard.warmth);
+        assert!((heard.rpm / truth.car.rpm - 1.0).abs() < 0.12, "écran {i}");
     }
 }

@@ -13,7 +13,8 @@ use se_ecs::ComponentRegistry;
 use se_ecs::world::World;
 use se_liquid::{
     Plan, SpillRequest, describe_drops, describe_flows, describe_optics, describe_state,
-    flow_command, gate_command, source_command, spill_command, surface_command, tank_command,
+    flow_command, gate_command, sea_command, source_command, spill_command, surface_command,
+    tank_command,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -66,6 +67,11 @@ fn gate(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<
 
 fn pour(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
     let plan = spill_command(world, &request::<SpillRequest>(args)?)?;
+    run(world, registry, plan)
+}
+
+fn sea(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let plan = sea_command(world, request(args)?)?;
     run(world, registry, plan)
 }
 
@@ -191,6 +197,18 @@ const POUR: ApiSpec = api(
     "liquid.pour({ position = { 0, 0, 0 }, liters = 10 })",
 );
 
+const SEA: ApiSpec = api(
+    "liquid",
+    "sea",
+    &[(
+        "args",
+        "{id: EntityId?, name: string?, position: {number}?, size: {number}?, depth: number?, wind: number?, toward: {number}?, fetch_km: number?, wind_hours: number?, swells: {{height: number, period: number, toward: {number}?}}?}",
+    )],
+    "EntityId",
+    "Crée ou modifie une vraie mer, établie sous son vent (m/s) ; la hauteur des vagues ne se règle pas, le vent la donne.",
+    "local mer = liquid.sea({ wind = 9, toward = { 1, 0 } })\nliquid.sea({ id = mer, wind = 20 })",
+);
+
 const AT: ApiSpec = api(
     "liquid",
     "at",
@@ -202,7 +220,7 @@ const AT: ApiSpec = api(
 
 pub(crate) fn install(ext: &mut ScriptExtensions) {
     type Call = fn(&mut World, &ComponentRegistry, Value) -> Result<Value, String>;
-    let calls: [(&ApiSpec, Call); 9] = [
+    let calls: [(&ApiSpec, Call); 10] = [
         (&TANK, tank),
         (&SURFACE, surface),
         (&STATE, state),
@@ -211,6 +229,7 @@ pub(crate) fn install(ext: &mut ScriptExtensions) {
         (&SOURCE, source),
         (&GATE, gate),
         (&POUR, pour),
+        (&SEA, sea),
         (&AT, at),
     ];
     for (spec, f) in calls {

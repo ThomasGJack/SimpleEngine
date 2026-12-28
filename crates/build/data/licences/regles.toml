@@ -146,6 +146,10 @@ paquets = ["profiling"]
 texte = "profiling.txt"
 
 [[oubli]]
+paquets = ["qrcodegen"]
+texte = "qrcodegen.txt"
+
+[[oubli]]
 paquets = ["renet2", "renet2_netcode", "renetcode2"]
 texte = "renet2.txt"
 
@@ -402,3 +406,10 @@ crate = "se_anim"
 licence = "libre, y compris dans un produit vendu ; revente des données seules interdite"
 source = "http://mocap.cs.cmu.edu"
 textes = ["crates/build/data/licences/textes/cmu-mocap.txt"]
+
+[[piece]]
+nom = "Lectures des sinogrammes (Unicode Han Database, Unihan)"
+crate = "se_character"
+licence = "Unicode-3.0"
+source = "https://www.unicode.org/charts/unihan.html"
+textes = ["crates/build/data/licences/textes/unihan.txt"]

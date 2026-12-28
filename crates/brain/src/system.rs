@@ -867,7 +867,11 @@ fn decide_inner(
         time_s: tick as f32 * dt,
     };
 
-    let threads = settings.threads.max(1);
+    let threads = if cfg!(target_arch = "wasm32") {
+        1
+    } else {
+        settings.threads.max(1)
+    };
     let batch = settings.batch.max(1);
     let decisions: Vec<Decision> = if threads == 1 || due.len() < settings.parallel_min {
         run_jobs(&due, &rows, &ctx, tick, batch)

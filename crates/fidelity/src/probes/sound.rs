@@ -1,14 +1,18 @@
 //! Sons mesurés sans les écouter : sons du monde (`world_sound_check`), son en relief
-//! (`audio_space_check`) et bruit du moteur (`vehicle_sound`).
+//! (`audio_space_check`), bruit du moteur (`vehicle_sound`) et blocs moteur (`vehicle_engine`).
 //!
-//! Mesures : « world/nom de la mesure », « relief/… », « engine/régime » et, pour les objets
+//! Mesures : « world/nom de la mesure », « relief/… », « engine/régime », « block/firing », « block/pipe »,
+//! « block/chamber » (le pire écart aux lois de l'échappement), « timbre/identifiant » (un vrai
+//! moteur de `references/timbres_reels.toml`) et, pour les objets
 //! réels frappés en laboratoire (`sound_reference`), « object/identifiant/pitch » ou
 //! « …/duration » : l'écart moyen, en pour cent.
 
 use glam::Vec3;
 use se_audio::contact::check_world_sounds;
+use se_audio::motor::{compare_bands, pipe_resonances, transmission_loss};
 use se_audio::real::{check_object, measured_objects};
 use se_audio::{EngineSound, check_engine_sound, check_relief};
+use se_vehicle::block::describe_engine;
 
 use super::timed;
 use crate::defect::Defect;
@@ -41,6 +45,12 @@ impl Probe for Sounds {
         }
         if ask.wants("relief/") {
             relief(&mut out)?;
+        }
+        if ask.wants("block/") {
+            blocks(ask.defect == Some(Defect::Sound), &mut out);
+        }
+        if ask.wants("timbre/") {
+            timbres(&mut out)?;
         }
         engine(ask, &mut out)?;
         Ok(out)
@@ -207,6 +217,144 @@ fn engine(ask: &Ask<'_>, out: &mut Vec<Reading>) -> Result<(), ProbeError> {
                 .expecting(f64::from(design.firing_hz(speed)))
                 .costing(f64::from(check.core_percent) * 10.0, "seconde de son")
                 .faulty(ask.defect == Some(Defect::Sound)),
+        );
+    }
+    Ok(())
+}
+
+/// Lois d'un bloc moteur : à chaque fois, le pire écart de la série.
+fn blocks(faulty: bool, out: &mut Vec<Reading>) {
+    let skew = if faulty { 1.05 } else { 1.0 };
+    let column = |rows: &[[f32; 3]], i: usize| -> Vec<[f64; 2]> {
+        rows.iter()
+            .map(|r| [f64::from(r[0]), f64::from(r[i])])
+            .collect()
+    };
+    let mut push = |name: &str, x: &str, y: &str, worst: f32, rows: &[[f32; 3]], ms: f64| {
+        out.push(
+            Reading::new(format!("block/{name}"), f64::from(worst))
+                .costing(ms, "essai")
+                .faulty(faulty)
+                .drawn(Curve {
+                    x: x.to_owned(),
+                    y: y.to_owned(),
+                    measured: column(rows, 1),
+                    expected: column(rows, 2),
+                }),
+        );
+    };
+    let percent = |rows: &[[f32; 3]]| {
+        (rows.iter())
+            .map(|r| (r[1] / r[2] - 1.0).abs() * 100.0)
+            .fold(0.0, f32::max)
+    };
+
+    // Explosions de 1 à 16 cylindres : régime × cylindres ÷ 120.
+    let (rows, ms) = timed(|| {
+        (1..=16_u8)
+            .map(|n| {
+                let design = EngineSound {
+                    cylinders: u32::from(n),
+                    roughness: 0.1,
+                    ..EngineSound::default()
+                };
+                let check = check_engine_sound(&design, 3000.0 * skew, 0.9);
+                [f32::from(n), check.found.hz, 25.0 * f32::from(n)]
+            })
+            .collect::<Vec<_>>()
+    });
+    push(
+        "firing",
+        "cylindres",
+        "explosions (Hz)",
+        percent(&rows),
+        &rows,
+        ms,
+    );
+
+    // Tuyau ouvert ou fermé d'un côté : quart d'onde et demi-onde, bouts corrigés.
+    let (rows, ms) = timed(|| {
+        let mut rows = Vec::new();
+        for length in [0.5, 1.0, 2.0, 3.5] {
+            for closed in [false, true] {
+                for [heard, law] in pipe_resonances(length, 50.0, 600.0, closed) {
+                    rows.push([law, heard * skew, law]);
+                }
+            }
+        }
+        rows.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        rows
+    });
+    push(
+        "pipe",
+        "loi (Hz)",
+        "résonance (Hz)",
+        percent(&rows),
+        &rows,
+        ms,
+    );
+
+    // Chambre d'expansion simple, Munjal : TL = 10 log(1 + ¼ (m − 1/m)² sin² kL).
+    let (rows, ms) = timed(|| {
+        let hertz: Vec<f32> = (1..=60_u8).map(|i| 25.0 * f32::from(i)).collect();
+        let mut rows = transmission_loss(12.0, 0.45, 50.0, 600.0, &hertz);
+        for r in &mut rows {
+            r[1] += if faulty { 4.0 } else { 0.0 };
+        }
+        rows
+    });
+    let worst = (rows.iter())
+        .map(|r| (r[1] - r[2]).abs())
+        .fold(0.0, f32::max);
+    push(
+        "chamber",
+        "fréquence (Hz)",
+        "atténuation (dB)",
+        worst,
+        &rows,
+        ms,
+    );
+}
+
+/// Vrais moteurs enregistrés : leurs niveaux seulement, jamais leur son.
+const REAL_TIMBRES: &str = include_str!("../../references/timbres_reels.toml");
+
+#[derive(serde::Deserialize)]
+struct RealTimbres {
+    engine: Vec<RealTimbre>,
+}
+
+#[derive(serde::Deserialize)]
+struct RealTimbre {
+    id: String,
+    describe: String,
+    rpm: f32,
+    bands: Vec<[f32; 2]>,
+}
+
+/// Écart (dB) entre un vrai moteur et celui que la même description donne.
+fn timbres(out: &mut Vec<Reading>) -> Result<(), ProbeError> {
+    let all: RealTimbres = toml::from_str(REAL_TIMBRES).map_err(failed)?;
+    for real in all.engine {
+        let design = describe_engine(&real.describe, None)
+            .map_err(failed)?
+            .engine;
+        let (check, ms) = timed(|| compare_bands(&real.bands, &design, real.rpm));
+        let check = check.map_err(failed)?;
+        let column = |i: usize| -> Vec<[f64; 2]> {
+            (check.bands.iter())
+                .map(|b| [f64::from(b[0]), f64::from(b[i])])
+                .collect()
+        };
+        out.push(
+            Reading::new(format!("timbre/{}", real.id), f64::from(check.gap_db))
+                .costing(ms, "essai")
+                .drawn(Curve {
+                    x: "fréquence (Hz)".to_owned(),
+                    y: "niveau (dB)".to_owned(),
+                    measured: column(2),
+                    expected: column(1),
+                }),
         );
     }
     Ok(())

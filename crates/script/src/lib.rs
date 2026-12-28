@@ -62,6 +62,7 @@ mod state;
 mod structure;
 mod testing;
 mod watch;
+mod wear;
 mod wind;
 mod zone;
 

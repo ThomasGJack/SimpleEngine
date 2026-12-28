@@ -6,9 +6,10 @@
 //! Aucune extension autre que la requête de rayons n'est demandée.
 //!
 //! Limites connues, comptées dans [`ReferenceStats`] ou écrites dans `docs/lumiere.md` : objets
-//! animés par un squelette, eau, herbe, particules et brouillard absents ; shaders de matériau
+//! animés par un squelette, herbe, particules et brouillard absents ; shaders de matériau
 //! personnalisés, peau, tissu et cheveux rendus avec le matériau standard ; lumière d'une
-//! source ponctuelle à travers un verre en ligne droite (pas de caustique).
+//! source ponctuelle à travers un verre qui ne concentre rien (vitre plate) en ligne droite ; les
+//! autres, l'eau et le métal poli sont calculés par photons (phase 212, `three::caustics`).
 
 pub(crate) mod cache;
 pub(crate) mod fitted;
@@ -24,10 +25,12 @@ use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::brdf;
+use super::caustics::{self, CausticScene, CausticsRaw, Launch, WATER_ROWS};
 use super::ies::LightProfile;
 use super::lamp::{LAMP_WGSL, RayLamps};
 use super::light::DirectionalLight;
 use super::lighting::PointLight;
+use super::living::{LIVING_WGSL, LivingLook, Nature};
 use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings, ThinLens};
 use super::raytrace::SceneTlas;
@@ -107,6 +110,10 @@ pub(crate) struct MeshSurface {
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
+    /// Peau, œil, poils ou dents (phase 193).
+    pub nature: Nature,
+    /// Vitre, pneu, cuir : se salit sans s'user (phase 206).
+    pub only_soils: bool,
     /// Image du modèle utilisée comme texture de couleur.
     pub texture: Option<usize>,
 }
@@ -173,6 +180,12 @@ pub(crate) struct SceneInstance<'a> {
     pub cut: bool,
     /// Matière vernie : « ultra » garde aussi son rendu ordinaire.
     pub coated: bool,
+    /// Phase 212 : lumières lancées en photons à travers lui (`caustics::CASTS_SUN`…).
+    pub casts: u32,
+    /// Aspect de la peau, des yeux et des cheveux (phase 193).
+    pub living: Option<LivingLook>,
+    /// Place de sa carte d'usure (phase 206).
+    pub wear: Option<u32>,
     /// Rayon et centre de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
     pub center: Vec3,
@@ -195,8 +208,24 @@ pub(crate) struct SceneLight<'a> {
     pub profiles: &'a [LightProfile],
     pub background: Background<'a>,
     pub snow: f32,
+    /// Phase 206 : tampon des matériaux de l'image tramée, qui contient les cartes d'usure, et
+    /// nombre qui change avec elles.
+    pub worn: (&'a wgpu::Buffer, u64),
     /// Voir [`crate::Frame3d::drawn_light`].
     pub drawn_light: f32,
+    /// Phase 212 : surfaces qui concentrent la lumière.
+    pub caustics: Option<CausticLight>,
+}
+
+/// Lumière lancée en photons dans une image.
+pub(crate) struct CausticLight {
+    pub scene: CausticScene,
+    /// Lignes de `water_lets`.
+    pub rows: [[f32; 4]; WATER_ROWS],
+    /// Photons rangés dans le monde (image de référence) au lieu de l'écran.
+    pub world: bool,
+    /// L'eau bouge : son mouvement fait repartir l'image de référence.
+    pub moves: bool,
 }
 
 /// Point de vue et tirages d'un calcul.
@@ -342,6 +371,7 @@ struct ParamsRaw {
     prev_view_proj: [[f32; 4]; 4],
     prev_camera: [f32; 4],
     rays: [u32; 4],
+    water: [[f32; 4]; WATER_ROWS],
     lens: [[f32; 4]; 3],
     brdf_table: [[u32; 4]; 264],
 }
@@ -362,12 +392,27 @@ struct Scene {
     instances: wgpu::Buffer,
     lights: wgpu::Buffer,
     sky: wgpu::Buffer,
+    /// Matériaux de l'image tramée, où sont les cartes d'usure.
+    worn: wgpu::Buffer,
     params: ParamsRaw,
     /// Première ligne des arbres : objets lumineux, lampes (0 : pas d'arbre).
     trees: [f32; 2],
     /// Parties de `trace.wgsl` dont elle a besoin.
     features: Features,
     key: u64,
+    /// Objets marqués `casts` : numéro et drapeaux écrits.
+    marks: Vec<(u32, u32)>,
+    caustics: Option<CausticLight>,
+}
+
+/// Tampons des photons.
+struct PhotonBuffers {
+    uniform: wgpu::Buffer,
+    /// Paramètres de scène du lancer : ceux de l'éclairage partent dans le même envoi.
+    params: wgpu::Buffer,
+    /// Table des photons rangés dans le monde, créée à la première image de référence.
+    cells: Option<wgpu::Buffer>,
+    no_depth: wgpu::TextureView,
 }
 
 /// Path tracer de référence.
@@ -375,7 +420,10 @@ pub(crate) struct ReferenceTracer {
     programs: TracePrograms,
     /// Phase 173 : éclairage taillé pour la scène.
     fitted: Fitted,
+    /// Image de référence et luxmètre, sans et avec photons.
+    exact: [ExactPrograms; 2],
     params: wgpu::Buffer,
+    photons: PhotonBuffers,
     pool: Option<Pool>,
     scene: Option<Scene>,
     pub cache: LightCache,
@@ -383,13 +431,22 @@ pub(crate) struct ReferenceTracer {
 }
 
 /// Source du path tracer avec les formules communes au rendu temps réel.
-fn trace_source(reuse: bool, features: Features) -> String {
+/// `throws` : avec le lancer des photons.
+fn trace_source(reuse: bool, features: Features, throws: bool) -> String {
+    let caustics = if features.has(Features::CAUSTICS) {
+        caustics::trace_part(throws)
+    } else {
+        caustics::NO_PHOTONS.to_owned()
+    };
     se_shader::compose(include_str!("trace.wgsl"), None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
+        .replacen("//#shade", caustics::SHADE_WGSL, 1)
+        .replacen("//#caustics", &caustics, 1)
+        .replacen("//#wear", crate::three::wear::WEAR_WGSL, 1)
         .replacen("//#reuse", include_str!("reuse.wgsl"), 1)
         .replacen(
             "//#kept",
@@ -397,6 +454,11 @@ fn trace_source(reuse: bool, features: Features) -> String {
             1,
         )
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
+        .replacen(
+            "//#living",
+            &format!("{LIVING_WGSL}\n{}", include_str!("living_trace.wgsl")),
+            1,
+        )
 }
 
 /// Empreinte FNV-1a de mots de 32 bits.
@@ -418,7 +480,7 @@ const HASH_START: u64 = 0xcbf2_9ce4_8422_2325;
 pub fn reference_key(post: &PostSettings, settings: PathTraceSettings) -> u64 {
     let post = serde_json::to_vec(&reference_post(post, settings)).unwrap_or_default();
     [
-        trace_source(false, Features::ALL).as_bytes(),
+        trace_source(false, Features::PHOTONS, true).as_bytes(),
         SKY_LOOKUP_WGSL.as_bytes(),
         &post,
     ]
@@ -454,7 +516,7 @@ fn texture_type() -> wgpu::BindingType {
 fn pipeline(
     device: &wgpu::Device,
     label: &str,
-    layout: &wgpu::BindGroupLayout,
+    layouts: &[&wgpu::BindGroupLayout],
     source: String,
     entry: &str,
 ) -> ComputePipeline {
@@ -464,7 +526,7 @@ fn pipeline(
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
-        bind_group_layouts: &[Some(layout)],
+        bind_group_layouts: &layouts.iter().map(|l| Some(*l)).collect::<Vec<_>>(),
         immediate_size: 0,
     });
     crate::three::pipelines::compute(
@@ -511,7 +573,7 @@ fn texel_copy(device: &wgpu::Device) -> Small {
     let copy = pipeline(
         device,
         "se_render.reference_texels",
-        &layout,
+        &[&layout],
         include_str!("texels.wgsl").to_owned(),
         "cs_texels",
     );
@@ -523,9 +585,10 @@ fn texel_copy(device: &wgpu::Device) -> Small {
 #[derive(Clone)]
 pub(crate) struct TracePrograms {
     layout: wgpu::BindGroupLayout,
-    trace: Later<ComputePipeline>,
-    /// Phase 186 : luxmètre, compilé à la première mesure.
-    meter: Later<ComputePipeline>,
+    /// Phase 212 : lancer des photons, dans une image du jeu.
+    scene_layout: wgpu::BindGroupLayout,
+    photon_layout: wgpu::BindGroupLayout,
+    pub(crate) photons: Later<ComputePipeline>,
     /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
     light_layout: wgpu::BindGroupLayout,
     /// Sans et avec le réemploi des tirages : ce qui ne sert pas n'est pas compilé.
@@ -566,6 +629,7 @@ impl TracePrograms {
             layout_entry(5, read),
             layout_entry(6, read),
             layout_entry(15, write),
+            layout_entry(20, read),
         ];
         let storage = |binding, format| {
             layout_entry(
@@ -611,6 +675,24 @@ impl TracePrograms {
                 layout_entry(19, write),
             ],
         );
+        let scene_layout = with_scene("se_render.reference_scene_layout", &[]);
+        let photon_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.photon_layout"),
+            entries: &[
+                layout_entry(0, buffer_type(Uniform)),
+                layout_entry(1, write),
+                layout_entry(2, texture_type()),
+            ],
+        });
+        let photons = {
+            let device = device.clone();
+            let (layout, photons) = (scene_layout.clone(), photon_layout.clone());
+            Later::new(move || {
+                let source = trace_source(false, Features::PHOTONS, true);
+                let layouts = [&layout, &photons];
+                pipeline(&device, "se_render.photons", &layouts, source, "cs_photons")
+            })
+        };
         let small = |make: fn(&wgpu::Device) -> Small| {
             let device = device.clone();
             Later::new(move || make(&device))
@@ -618,21 +700,20 @@ impl TracePrograms {
         let later =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str, reuse| {
                 let (device, layout) = (device.clone(), layout.clone());
-                let light = entry == "cs_light" || entry == "cs_surface";
-                let features = if light { Features::GAME } else { Features::ALL };
                 Later::new(move || {
                     pipeline(
                         &device,
                         label,
-                        &layout,
-                        trace_source(reuse, features),
+                        &[&layout],
+                        trace_source(reuse, Features::GAME, false),
                         entry,
                     )
                 })
             };
         Self {
-            trace: later("se_render.reference_trace", &layout, "cs_trace", false),
-            meter: later("se_render.reference_meter", &layout, "cs_meter", false),
+            photons,
+            scene_layout,
+            photon_layout,
             light: [false, true].map(|reuse| {
                 later(
                     "se_render.reference_light",
@@ -658,6 +739,17 @@ impl TracePrograms {
         }
     }
 
+    /// Phase 212 : copie des textures, demandée aussi par les photons.
+    pub(crate) fn texels_ready(&self) -> bool {
+        self.texels.ready()
+    }
+
+    /// Ajoute à `jobs` le lancer des photons du temps réel.
+    pub(crate) fn plan_photons(&self, jobs: &mut Vec<Job>) {
+        self.photons.plan(jobs);
+        self.texels.plan(jobs);
+    }
+
     /// L'éclairage par pixel de l'ultra est compilé.
     pub(crate) fn light_ready(&self, reuse: bool) -> bool {
         self.light[usize::from(reuse)].ready()
@@ -677,6 +769,57 @@ impl TracePrograms {
     }
 }
 
+/// Programmes de l'image de référence et du luxmètre. Chacun n'est compilé qu'à sa première
+/// utilisation, et ne contient que les parties utiles aux scènes déjà calculées : le programme
+/// complet demande plusieurs minutes et plusieurs gigaoctets à un pilote logiciel.
+struct ExactPrograms {
+    features: Features,
+    trace: Later<ComputePipeline>,
+    meter: Later<ComputePipeline>,
+    /// Lancer des photons rangés dans le monde.
+    photons: Later<ComputePipeline>,
+}
+
+impl ExactPrograms {
+    fn new(device: &wgpu::Device, programs: &TracePrograms, features: Features) -> Self {
+        let caustics = features.has(Features::CAUSTICS);
+        let make = |label: &'static str, entry: &'static str| {
+            let throws = entry == "cs_photons";
+            let mut layouts = vec![if throws {
+                programs.scene_layout.clone()
+            } else {
+                programs.layout.clone()
+            }];
+            if caustics || throws {
+                layouts.push(programs.photon_layout.clone());
+            }
+            let mut features = features;
+            features.set(Features::METER, entry == "cs_meter");
+            features.note(Features::CAUSTICS, throws);
+            let device = device.clone();
+            Later::new(move || {
+                let layouts: Vec<_> = layouts.iter().collect();
+                let source = trace_source(false, features, throws);
+                pipeline(&device, label, &layouts, source, entry)
+            })
+        };
+        Self {
+            features,
+            trace: make("se_render.reference_trace", "cs_trace"),
+            meter: make("se_render.reference_meter", "cs_meter"),
+            photons: make("se_render.reference_photons", "cs_photons"),
+        }
+    }
+
+    /// Les programmes savent tout faire de `needed`. Ce qu'une scène précédente demandait est gardé :
+    /// passer d'une scène à l'autre ne recompile pas à chaque fois.
+    fn fit(&mut self, device: &wgpu::Device, programs: &TracePrograms, needed: Features) {
+        if !self.features.covers(needed) {
+            *self = Self::new(device, programs, self.features.with(needed));
+        }
+    }
+}
+
 impl ReferenceTracer {
     pub(crate) fn new(gpu: &GpuContext, programs: TracePrograms) -> Self {
         let device = &gpu.device;
@@ -688,14 +831,16 @@ impl ReferenceTracer {
                     pipeline(
                         &device,
                         "se_render.fitted_light",
-                        &layout,
-                        trace_source(false, features),
+                        &[&layout],
+                        trace_source(false, features, false),
                         "cs_light",
                     )
                 })
             }))
         };
         Self {
+            exact: [Features::default(), Features::CAUSTICS]
+                .map(|features| ExactPrograms::new(device, &programs, features)),
             fitted,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.reference_params"),
@@ -703,6 +848,7 @@ impl ReferenceTracer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            photons: PhotonBuffers::new(device),
             pool: None,
             scene: None,
             cache: LightCache::new(device, programs.cache.clone()),
@@ -716,6 +862,20 @@ impl ReferenceTracer {
         self.scene.as_ref().map_or(0, |s| s.key)
     }
 
+    /// Taille les programmes de l'image de référence et du luxmètre pour la scène préparée. À appeler
+    /// avant [`Self::dispatch`] et [`Self::dispatch_meter`].
+    pub(crate) fn fit_reference(&mut self, gpu: &GpuContext) {
+        let Some(scene) = &self.scene else {
+            return;
+        };
+        let caustics = light_in_world(scene);
+        let mut needed = scene.features;
+        // Un objet peut se mettre à bouger entre deux envois de la même image.
+        needed.note(Features::MOVING, true);
+        needed.note(Features::CAUSTICS, caustics);
+        self.exact[usize::from(caustics)].fit(&gpu.device, &self.programs, needed);
+    }
+
     /// Range la scène dans les tampons du GPU. `revision` change quand un maillage déjà connu
     /// a été remplacé.
     ///
@@ -726,7 +886,7 @@ impl ReferenceTracer {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         (instances, revision): (&[SceneInstance<'_>], u64),
-        light: &SceneLight<'_>,
+        light: SceneLight<'_>,
         sky: &mut SkyTable,
     ) -> Result<(), String> {
         self.update_pool(gpu, encoder, instances, revision)?;
@@ -799,6 +959,12 @@ impl ReferenceTracer {
             trees[1] = lights.len() as f32;
             lights.extend(tree::build(&sources).0);
         }
+        for (raw, look) in raw.iter_mut().zip(instances.iter().map(|i| i.living)) {
+            if let Some(look) = look {
+                raw.params[2] = lights.len() as f32;
+                lights.extend(look.rows());
+            }
+        }
         if lights.is_empty() {
             lights.push([0.0; 4]);
         }
@@ -838,34 +1004,76 @@ impl ReferenceTracer {
             prev_view_proj: [[0.0; 4]; 4],
             prev_camera: [0.0; 4],
             rays: [0, 0, light.drawn_light.to_bits(), 0],
+            water: [[0.0; 4]; WATER_ROWS],
             lens: [[0.0; 4]; 3],
             brdf_table: brdf::table_rows(),
         };
+        let caustics = light
+            .caustics
+            .filter(|c| !c.scene.jobs.is_empty() || (c.world && !c.scene.waters.is_empty()));
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
         key = hash_words(key, bytemuck::cast_slice(&lights));
         key = hash_words(key ^ sky_key.rotate_left(17), bytemuck::bytes_of(&params));
+        if let Some(c) = &caustics {
+            key = c.hash(key);
+        }
         self.stats = ReferenceStats {
             instances: instances.len() as u32,
             emitters,
             lights: point_count,
             ..self.stats
         };
-        if self.scene.as_ref().is_some_and(|s| s.key == key) {
+        let marks: Vec<(u32, u32)> = (instances.iter().zip(&raw).enumerate())
+            .filter(|(_, (i, _))| caustics.is_some() && i.casts != 0)
+            .map(|(k, (i, r))| (k as u32, r.mesh[3] | i.casts))
+            .collect();
+        if let Some(c) = &caustics
+            && c.world
+        {
+            self.photons.make_cells(&gpu.device);
+        }
+        if instances.iter().any(|i| i.wear.is_some()) {
+            key = hash_words(key, bytemuck::bytes_of(&light.worn.1));
+        }
+        if let Some(scene) = self.scene.as_mut().filter(|s| s.key == key) {
+            // Un verre qui entre dans l'image ou en sort ne change pas la scène : seul son drapeau est
+            // récrit.
+            if scene.marks != marks {
+                let clean = scene
+                    .marks
+                    .iter()
+                    .map(|(k, _)| (*k, raw[*k as usize].mesh[3]));
+                for (k, flags) in clean.chain(marks.iter().copied()) {
+                    gpu.queue.write_buffer(
+                        &scene.instances,
+                        flags_at(k),
+                        bytemuck::bytes_of(&flags),
+                    );
+                }
+                scene.marks = marks;
+            }
+            scene.set_caustics(caustics);
+            // Le tampon est remplacé quand il grandit, même si rien ne change ici.
+            scene.worn = light.worn.0.clone();
             return Ok(());
+        }
+        for (k, flags) in &marks {
+            raw[*k as usize].mesh[3] = *flags;
         }
         let storage = |label: &str, contents: &[u8]| {
             gpu.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some(label),
                     contents,
-                    usage: wgpu::BufferUsages::STORAGE,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 })
         };
         check_size(gpu, "objets", std::mem::size_of_val(&raw[..]) as u64)?;
-        self.scene = Some(Scene {
+        let mut scene = Scene {
             instances: storage("se_render.reference_instances", bytemuck::cast_slice(&raw)),
             lights: storage("se_render.reference_lights", bytemuck::cast_slice(&lights)),
             sky: sky.buffer.clone(),
+            worn: light.worn.0.clone(),
             features: scene_features(
                 instances,
                 &lights[..2 * point_count as usize],
@@ -875,7 +1083,11 @@ impl ReferenceTracer {
             params,
             trees,
             key,
-        });
+            marks,
+            caustics: None,
+        };
+        scene.set_caustics(caustics);
+        self.scene = Some(scene);
         Ok(())
     }
 
@@ -889,8 +1101,18 @@ impl ReferenceTracer {
         (accum_in, accum_out): (&wgpu::TextureView, &wgpu::TextureView),
     ) {
         let outputs = [bind_view(7, accum_in), bind_view(8, accum_out)];
-        let pass = (&self.programs.layout, self.programs.trace.get(), None);
-        self.trace_scene(gpu, encoder, tlas, request, false, pass, &outputs);
+        let photons = self.throw_to_world(gpu, encoder, tlas, request, (request.camera, true));
+        let program = self.exact[usize::from(photons.is_some())].trace.get();
+        let pass = (&self.programs.layout, program, None);
+        self.trace_scene(
+            gpu,
+            encoder,
+            tlas,
+            request,
+            false,
+            pass,
+            (&outputs, photons.as_ref()),
+        );
     }
 
     /// Phase 186 : mesures rangées dans `probes` (voir `cs_meter`), `request.samples` tirages par
@@ -905,13 +1127,23 @@ impl ReferenceTracer {
         out: &wgpu::TextureView,
     ) {
         let outputs = [bind_view(7, probes), bind_view(8, out)];
-        let pass = (&self.programs.layout, self.programs.meter.get(), None);
         // Seules les rangées utiles de `out` sont calculées.
         let request = TraceRequest {
             size: meter::target_size(count),
             ..*request
         };
-        self.trace_scene(gpu, encoder, tlas, &request, false, pass, &outputs);
+        let photons = self.throw_to_world(gpu, encoder, tlas, &request, (Vec3::ZERO, false));
+        let program = self.exact[usize::from(photons.is_some())].meter.get();
+        let pass = (&self.programs.layout, program, None);
+        self.trace_scene(
+            gpu,
+            encoder,
+            tlas,
+            &request,
+            false,
+            pass,
+            (&outputs, photons.as_ref()),
+        );
     }
 
     /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `spread` : les échantillons
@@ -963,7 +1195,7 @@ impl ReferenceTracer {
             fitted.as_ref().unwrap_or_else(general),
             targets.list.map(|l| (self.programs.surface.get(), l)),
         );
-        self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
+        self.trace_scene(gpu, encoder, tlas, request, spread, pass, (&outputs, None));
         fitted.is_some()
     }
 
@@ -980,7 +1212,7 @@ impl ReferenceTracer {
             &ComputePipeline,
             Option<(&ComputePipeline, &LitList)>,
         ),
-        outputs: &[wgpu::BindGroupEntry<'_>],
+        (outputs, photons): (&[wgpu::BindGroupEntry<'_>], Option<&wgpu::BindGroup>),
     ) {
         let (Some(scene), Some(pool)) = (self.scene.as_ref(), self.pool.as_ref()) else {
             return;
@@ -1005,6 +1237,11 @@ impl ReferenceTracer {
         }
         params.rays[0] = u32::from(tlas.any_moving);
         params.rays[1] = u32::from(surface.is_some());
+        let back = request.view_proj.inverse();
+        let [middle, next] = [0.0, 2.0 / request.size.1.max(1) as f32]
+            .map(|y| back.project_point3(Vec3::new(0.0, y, 0.5)));
+        let pixel = middle.distance(next) / middle.distance(request.camera).max(1e-6);
+        params.rays[3] = pixel.to_bits();
         params.prev_camera = [0.0; 4];
         if let Some(reuse) = &request.reuse {
             params.steady_view_proj = reuse.steady_view_proj.to_cols_array_2d();
@@ -1029,23 +1266,7 @@ impl ReferenceTracer {
         }
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
-        let inputs = [
-            bind(0, &self.params),
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
-            },
-            wgpu::BindGroupEntry {
-                binding: 13,
-                resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
-            },
-            bind(2, &scene.instances),
-            bind(3, &pool.geometry),
-            bind(4, &pool.texels),
-            bind(5, &scene.lights),
-            bind(6, &scene.sky),
-            bind(15, &self.cache.cells),
-        ];
+        let inputs = self.inputs(scene, pool, tlas, &self.params);
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.reference_group"),
             layout,
@@ -1071,10 +1292,143 @@ impl ReferenceTracer {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
+        if let Some(photons) = photons {
+            pass.set_bind_group(1, photons, &[]);
+        }
         match surface {
             Some((_, list)) => pass.dispatch_workgroups_indirect(&list.groups, 0),
             None => pass.dispatch_workgroups(across, down, 1),
         }
+    }
+
+    fn inputs<'a>(
+        &'a self,
+        scene: &'a Scene,
+        pool: &'a Pool,
+        tlas: SceneTlas<'a>,
+        params: &'a wgpu::Buffer,
+    ) -> [wgpu::BindGroupEntry<'a>; 10] {
+        let structure = |binding, tlas| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::AccelerationStructure(tlas),
+        };
+        [
+            bind(0, params),
+            structure(1, tlas.still),
+            structure(13, tlas.moving),
+            bind(2, &scene.instances),
+            bind(3, &pool.geometry),
+            bind(4, &pool.texels),
+            bind(5, &scene.lights),
+            bind(6, &scene.sky),
+            bind(15, &self.cache.cells),
+            bind(20, &scene.worn),
+        ]
+    }
+
+    /// Phase 212 : photons d'un lancer de l'image de référence, rangés dans le monde. `None` : rien ne
+    /// concentre la lumière dans cette scène.
+    fn throw_to_world(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tlas: SceneTlas<'_>,
+        request: &TraceRequest,
+        (eye, seen): (Vec3, bool),
+    ) -> Option<wgpu::BindGroup> {
+        let light = self.scene.as_ref()?.caustics.as_ref().filter(|c| c.world)?;
+        let cells = self.photons.cells.as_ref()?;
+        encoder.clear_buffer(cells, 0, None);
+        let pixels = u64::from(request.size.0) * u64::from(request.size.1);
+        let launch = Launch::World {
+            done: request.done,
+            pixel: if seen {
+                1.5 * caustics::pixel_size(request.view_proj, eye, request.size.1)
+            } else {
+                0.0
+            },
+            eye,
+            // Une mesure n'a que quelques points à lire : ses photons font presque tout le calcul.
+            rays: if seen {
+                pixels * u64::from(request.samples) / 4
+            } else {
+                1 << 20
+            },
+        };
+        let raw = caustics::launch(&light.scene, &launch);
+        self.throw(gpu, encoder, tlas, &raw, (cells, &self.photons.no_depth))
+    }
+
+    /// La scène de référence a des surfaces qui concentrent la lumière.
+    pub(crate) fn has_photons(&self) -> bool {
+        self.scene.as_ref().is_some_and(light_in_world)
+    }
+
+    /// Lumière à lancer dans l'image en temps réel.
+    pub(crate) fn screen_caustics(&self) -> Option<&CausticLight> {
+        self.scene.as_ref()?.caustics.as_ref().filter(|c| !c.world)
+    }
+
+    /// Phase 212 : photons d'une image en temps réel, rangés dans ses pixels (`photons`). Renvoie les
+    /// unités entières par unité de lumière ; `None` : rien à lancer.
+    pub(crate) fn throw_to_screen(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tlas: SceneTlas<'_>,
+        launch: &Launch,
+        targets: (&wgpu::Buffer, &wgpu::TextureView),
+    ) -> Option<f32> {
+        let light = self.screen_caustics()?;
+        let raw = caustics::launch(&light.scene, launch);
+        self.throw(gpu, encoder, tlas, &raw, targets)?;
+        Some(raw.0.units())
+    }
+
+    fn throw(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tlas: SceneTlas<'_>,
+        (raw, count): &(CausticsRaw, u32),
+        (photons, depth): (&wgpu::Buffer, &wgpu::TextureView),
+    ) -> Option<wgpu::BindGroup> {
+        let (scene, pool) = (self.scene.as_ref()?, self.pool.as_ref()?);
+        let mut params = scene.params;
+        params.rays[0] = u32::from(tlas.any_moving);
+        gpu.queue
+            .write_buffer(&self.photons.params, 0, bytemuck::bytes_of(&params));
+        gpu.queue
+            .write_buffer(&self.photons.uniform, 0, bytemuck::bytes_of(raw));
+        let own = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.photons"),
+            layout: &self.programs.photon_layout,
+            entries: &[
+                bind(0, &self.photons.uniform),
+                bind(1, photons),
+                bind_view(2, depth),
+            ],
+        });
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.photon_scene"),
+            layout: &self.programs.scene_layout,
+            entries: &self.inputs(scene, pool, tlas, &self.photons.params),
+        });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("se_render.photons"),
+            timestamp_writes: None,
+        });
+        let program = if light_in_world(scene) {
+            &self.exact[1].photons
+        } else {
+            &self.programs.photons
+        };
+        pass.set_pipeline(program.get());
+        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(1, &own, &[]);
+        pass.dispatch_workgroups(caustics::groups(*count), 1, 1);
+        drop(pass);
+        Some(own)
     }
 
     /// Rassemble maillages et textures dans deux tampons, si la liste a changé.
@@ -1223,6 +1577,91 @@ impl ReferenceTracer {
     }
 }
 
+impl PhotonBuffers {
+    fn new(device: &wgpu::Device) -> Self {
+        let uniform = |label, size: usize| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let no_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.photon_no_depth"),
+            size: wgpu::Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        Self {
+            uniform: uniform(
+                "se_render.photon_uniform",
+                std::mem::size_of::<CausticsRaw>(),
+            ),
+            params: uniform("se_render.photon_params", std::mem::size_of::<ParamsRaw>()),
+            cells: None,
+            no_depth: no_depth.create_view(&wgpu::TextureViewDescriptor::default()),
+        }
+    }
+
+    fn make_cells(&mut self, device: &wgpu::Device) {
+        self.cells.get_or_insert_with(|| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.photon_cells"),
+                size: u64::from(caustics::CELLS) * u64::from(caustics::CELL_WORDS) * 4,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
+    }
+}
+
+impl CausticLight {
+    /// Empreinte de ce qui change la lumière de toute la scène. En temps réel, la place de l'eau
+    /// seulement : ses vagues ne changent que la lumière des photons, qui a sa propre moyenne.
+    fn hash(&self, key: u64) -> u64 {
+        let mut key = hash_words(key, bytemuck::cast_slice(&self.rows[1..]));
+        if self.world {
+            for job in &self.scene.jobs {
+                key = hash_words(key, bytemuck::bytes_of(&job.raw));
+            }
+            key = hash_words(key, bytemuck::cast_slice(&self.scene.waters));
+            if self.moves {
+                let [x, z] = self.scene.wind;
+                key = hash_words(key, bytemuck::cast_slice(&[x, z, self.scene.time]));
+            }
+        }
+        key
+    }
+}
+
+impl Scene {
+    fn set_caustics(&mut self, caustics: Option<CausticLight>) {
+        self.params.water = caustics.as_ref().map_or([[0.0; 4]; WATER_ROWS], |c| c.rows);
+        let water = caustics
+            .as_ref()
+            .is_some_and(|c| !c.scene.waters.is_empty());
+        self.features.set(Features::WATER, water);
+        self.features.set(Features::CASTERS, !self.marks.is_empty());
+        self.caustics = caustics;
+    }
+}
+
+/// Les photons de cette scène sont rangés dans le monde (image de référence).
+fn light_in_world(scene: &Scene) -> bool {
+    scene.caustics.as_ref().is_some_and(|c| c.world)
+}
+
+/// Place des drapeaux de l'objet `k` dans le tampon des objets.
+fn flags_at(k: u32) -> u64 {
+    let word = std::mem::offset_of!(InstanceRaw, mesh) + 12;
+    (k as usize * std::mem::size_of::<InstanceRaw>() + word) as u64
+}
+
 fn check_size(gpu: &GpuContext, what: &str, bytes: u64) -> Result<(), String> {
     let limits = gpu.device.limits();
     let max = limits
@@ -1251,13 +1690,15 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
         .and_then(|t| pool.textures.get(&(i.mesh.key.0, t)).copied())
         .unwrap_or_default();
     let s = &i.mesh.surface;
+    let mut material = i.material.unwrap_or_else(OverrideGpu::none);
+    material.set_wear(i.wear);
     InstanceRaw {
         rows: [0, 1, 2].map(|r| [m[0][r], m[1][r], m[2][r], m[3][r]]),
         normal: [n.x_axis, n.y_axis, n.z_axis].map(|c| c.extend(0.0).to_array()),
         tint: i.tint,
         base_color: s.base_color,
         emissive: [s.emissive[0], s.emissive[1], s.emissive[2], 0.0],
-        params: [s.metallic, s.roughness, 0.0, 0.0],
+        params: [s.metallic, s.roughness, 0.0, s.nature.code()],
         mesh: [
             vertices,
             indices,
@@ -1268,10 +1709,11 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
                 | (u32::from(i.lamp) << 3)
                 | (u32::from(i.cut) << 4)
                 | (u32::from(i.coated) << 5)
-                | (u32::from(i.open) << 6),
+                | (u32::from(i.open) << 6)
+                | (u32::from(s.only_soils) << 7),
         ],
         texture: [texel, width, height, maps],
-        material: i.material.unwrap_or_else(OverrideGpu::none),
+        material,
     }
 }
 
@@ -1296,6 +1738,8 @@ fn scene_features(
     out.note(Features::SNOW, params.misc[0] > 0.0);
     let glows = |light: &[f32]| light.iter().any(|c| *c > 0.0);
     for i in instances {
+        out.note(Features::LIVING, i.living.is_some());
+        out.note(Features::WEAR, i.wear.is_some());
         if let Some(maps) = &i.mesh.maps {
             let u = &maps.maps.uniform;
             out.note(Features::MAPS, true);
@@ -1358,8 +1802,12 @@ mod tests {
 
     #[test]
     fn shaders_are_valid_wgsl() {
-        validate(&trace_source(false, Features::ALL));
-        validate(&trace_source(true, Features::GAME));
+        validate(&trace_source(false, Features::ALL, false));
+        validate(&trace_source(true, Features::GAME, false));
+        validate(&trace_source(false, Features::PHOTONS, false));
+        validate(&trace_source(false, Features::PHOTONS, true));
+        validate(caustics::screen_source_compute().as_str());
+        validate(caustics::screen_source_add().as_str());
         validate(&sky::sky_source());
         validate(include_str!("texels.wgsl"));
         validate(include_str!("cache.wgsl"));
@@ -1371,7 +1819,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 12 * 16 + 7 * 16);
         assert_eq!(
             std::mem::size_of::<ParamsRaw>(),
-            64 + 8 * 16 + 2 * 64 + 2 * 16 + 3 * 16 + 264 * 16
+            64 + 8 * 16 + 2 * 64 + 2 * 16 + WATER_ROWS * 16 + 3 * 16 + 264 * 16
         );
     }
 

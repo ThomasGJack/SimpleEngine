@@ -45,6 +45,36 @@ pub struct WalkState {
     pub effort: f32,
     /// Essoufflé : il ne court plus tant qu'il n'a pas récupéré.
     pub winded: bool,
+    /// Masse portée (kg) et son volume (litres), écrits par le serveur.
+    pub load: [f32; 2],
+    /// Les mains prises par ce qu'il porte.
+    pub laden: bool,
+    /// Depuis combien de temps ses jambes poussent pour sauter (s).
+    pub push: f32,
+    /// Paroi à laquelle il est accroché.
+    pub climb: Option<WalkClimb>,
+}
+
+/// Corps accroché à une paroi (`se_physics::Climb`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct WalkClimb {
+    /// Rang de ce qu'il tient : mur, échelle, tronc, rebord.
+    pub kind: u8,
+    /// Direction horizontale (X, Z) qui sort de la paroi.
+    pub normal: [f32; 2],
+    /// Hauteurs des pieds, la plus haute puis la plus basse, que les prises connues permettent.
+    pub span: [f32; 2],
+    /// Chemin de côté depuis le dernier relevé (m).
+    pub drift: f32,
+    /// Rebord : ce qui reste à monter, puis à avancer (m).
+    pub left: [f32; 2],
+}
+
+impl WalkClimb {
+    fn numbers(&self) -> [f32; 7] {
+        let ([a, b], [c, d], [e, f]) = (self.normal, self.span, self.left);
+        [a, b, c, d, self.drift, e, f]
+    }
 }
 
 const GROUNDED: u8 = 1;
@@ -59,6 +89,10 @@ const BLOWN: u8 = 128;
 const MOVING: u8 = 1;
 const EFFORT: u8 = 2;
 const WINDED: u8 = 4;
+const LOAD: u8 = 8;
+const PUSH: u8 = 16;
+const CLIMB: u8 = 32;
+const LADEN: u8 = 64;
 
 impl WalkState {
     /// Debout sur un sol immobile : l'état ordinaire, qui ne voyage pas.
@@ -74,9 +108,13 @@ impl WalkState {
         moving: Vec3::ZERO,
         effort: 0.0,
         winded: false,
+        load: [0.0; 2],
+        laden: false,
+        push: 0.0,
+        climb: None,
     };
 
-    /// Octets de l'état (1 à 50), nombres en pleine précision.
+    /// Octets de l'état (1 à 91), nombres en pleine précision.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut flags = 0;
@@ -116,6 +154,10 @@ impl WalkState {
             (self.moving != Vec3::ZERO, MOVING),
             (self.effort != 0.0, EFFORT),
             (self.winded, WINDED),
+            (self.load != [0.0; 2], LOAD),
+            (self.push != 0.0, PUSH),
+            (self.climb.is_some(), CLIMB),
+            (self.laden, LADEN),
         ] {
             if on {
                 run |= bit;
@@ -130,6 +172,16 @@ impl WalkState {
             }
             if run & EFFORT != 0 {
                 out.extend(self.effort.to_le_bytes());
+            }
+            if run & LOAD != 0 {
+                out.extend(self.load.iter().flat_map(|x| x.to_le_bytes()));
+            }
+            if run & PUSH != 0 {
+                out.extend(self.push.to_le_bytes());
+            }
+            if let Some(climb) = &self.climb {
+                out.push(climb.kind);
+                out.extend(climb.numbers().iter().flat_map(|x| x.to_le_bytes()));
             }
         }
         out
@@ -170,21 +222,42 @@ impl WalkState {
         }
         if let Some((&run, tail)) = rest.split_first() {
             rest = tail;
-            if run == 0 || run & !(MOVING | EFFORT | WINDED) != 0 {
+            if run == 0 || run & !(MOVING | EFFORT | WINDED | LOAD | PUSH | CLIMB | LADEN) != 0 {
                 return None;
             }
-            let mut number = || {
+            fn number(rest: &mut &[u8]) -> Option<f32> {
                 let (head, tail) = rest.split_first_chunk::<4>()?;
-                rest = tail;
+                *rest = tail;
                 Some(f32::from_le_bytes(*head)).filter(|x| x.is_finite())
-            };
+            }
+            let rest = &mut rest;
             if run & MOVING != 0 {
-                state.moving = Vec3::new(number()?, number()?, number()?);
+                state.moving = Vec3::new(number(rest)?, number(rest)?, number(rest)?);
             }
             if run & EFFORT != 0 {
-                state.effort = number()?;
+                state.effort = number(rest)?;
+            }
+            if run & LOAD != 0 {
+                state.load = [number(rest)?, number(rest)?];
+            }
+            if run & PUSH != 0 {
+                state.push = number(rest)?;
+            }
+            if run & CLIMB != 0 {
+                let (&kind, tail) = rest.split_first()?;
+                *rest = tail;
+                let mut pair = || Some([number(rest)?, number(rest)?]);
+                let (normal, span) = (pair()?, pair()?);
+                state.climb = Some(WalkClimb {
+                    kind,
+                    normal,
+                    span,
+                    drift: number(rest)?,
+                    left: [number(rest)?, number(rest)?],
+                });
             }
             state.winded = run & WINDED != 0;
+            state.laden = run & LADEN != 0;
         }
         rest.is_empty().then_some(state)
     }
@@ -371,6 +444,20 @@ mod tests {
                 moving: Vec3::new(3.0, 0.0, -4.5),
                 effort: 2.75,
                 winded: true,
+                ..WalkState::STANDING
+            },
+            WalkState {
+                effort: 1.5,
+                load: [12.0, 30.0],
+                laden: true,
+                push: 0.1,
+                climb: Some(WalkClimb {
+                    kind: 2,
+                    normal: [0.6, -0.8],
+                    span: [4.5, 1.25],
+                    drift: 0.05,
+                    left: [0.5, 0.25],
+                }),
                 ..WalkState::STANDING
             },
         ];

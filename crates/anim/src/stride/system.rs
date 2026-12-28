@@ -8,7 +8,7 @@ use se_core::SimLod;
 use se_ecs::entity::Entity;
 use se_ecs::query::With;
 use se_ecs::world::{EntityRef, World};
-use se_ecs::{AttachedTo, Model3d, Sitting, Transform3d};
+use se_ecs::{AttachedTo, Gesture, Model3d, Sitting, Transform3d};
 use se_physics::{Physics3d, QueryFilter3d};
 
 use super::cycle::size_of;
@@ -17,12 +17,17 @@ use crate::active_ragdoll::ActiveRagdoll;
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
 use crate::foot_ik::{GroundProvider, GroundQuery, WorldGround};
+use crate::gesture::off_its_feet;
 use crate::ragdoll::Ragdoll;
 
 /// Personnages avancés par morceau de travail.
 const PER_JOB: usize = 8;
 /// Vitesse verticale (m/s) au-delà de laquelle un corps sans sol dessous est en chute.
 const FALLING: f64 = 0.5;
+/// Un sol plus bas que cela sous le corps est hors de portée d'un pas (m, personne de taille de
+/// référence) : au bord d'une berge ou d'un toit, le pied passe dans le vide, le bassin ne le
+/// suit pas au fond.
+const OUT_OF_REACH: f64 = 0.75;
 
 /// Avance la foulée de toutes les entités [`Stride`], sur tous les cœurs.
 pub(crate) fn step_strides(world: &mut World, provider: Option<GroundProvider>, dt: f32) {
@@ -59,6 +64,7 @@ pub(crate) fn step_strides(world: &mut World, provider: Option<GroundProvider>, 
 /// Le corps est porté par autre chose que ses jambes.
 fn is_carried(entity: &EntityRef<'_>) -> bool {
     entity.contains::<Sitting>()
+        || off_its_feet(entity.get::<Gesture>())
         || entity.contains::<AttachedTo>()
         || entity
             .get::<ActiveRagdoll>()
@@ -116,7 +122,13 @@ fn step_one(
     let floor = below(place + DVec3::Y * (0.4 * size));
     // Une scène sans sol solide : plan à la hauteur du personnage.
     let flat = far || (floor.is_none() && !falls);
-    let ground = |p: DVec3| if flat { Some(place.y) } else { below(p) };
+    let ground = |p: DVec3| {
+        if flat {
+            Some(place.y)
+        } else {
+            below(p).filter(|y| place.y - y < OUT_OF_REACH * size)
+        }
+    };
     if !far {
         let under = floor_of(world, place + DVec3::Y * (0.4 * size));
         state.carried = None;

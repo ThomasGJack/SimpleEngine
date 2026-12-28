@@ -5,8 +5,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    Camera3d, FieldLook, FieldSettings, Frame3d, ImageData, ModelData, ModelInstance,
-    OffscreenRenderer, ScatterInstance, WILDLIFE,
+    AntiAliasing, Camera3d, FieldLook, FieldSettings, Frame3d, ImageData, ModelData, ModelInstance,
+    OffscreenRenderer, PostSettings, Quality, ScatterInstance, SwarmBody, SwarmKind, WILDLIFE,
 };
 
 fn renderer(w: u32, h: u32) -> Option<OffscreenRenderer> {
@@ -153,5 +153,52 @@ fn a_field_changes_look_without_new_instances() {
         eprintln!("{seen:?}");
         assert!(seen[0] > 200, "le bois reste en hiver : {seen:?}");
         assert!(seen[2] > seen[0] * 2, "l'été est touffu : {seen:?}");
+    }
+}
+
+/// Une nuée est dessinée à part, en un seul lot : chaque oiseau y a la place, le cap, la pose et
+/// la couleur du modèle ordinaire.
+#[test]
+fn a_swarm_bird_looks_like_its_model() {
+    let Some(mut r) = renderer(480, 360) else {
+        return;
+    };
+    let camera = Camera3d::look_at(Vec3::new(0.0, 0.0, 0.9), Vec3::ZERO);
+    let kind = SwarmKind::named("@etourneau").unwrap();
+    let id = r
+        .load_model(&ModelData::builtin("@etourneau2").unwrap())
+        .unwrap();
+    // Ni reflets ni lumière indirecte tracés : la nuée n'est pas un objet pour eux.
+    let mut post = PostSettings::preset(Quality::Low);
+    post.anti_aliasing = AntiAliasing::None;
+    for ahead in [Vec3::NEG_Z, Vec3::new(1.0, 0.4, 0.3), Vec3::Y] {
+        let at = Vec3::new(0.05, 0.02, 0.0);
+        let back = -ahead.normalize();
+        let right = Vec3::Y.cross(back).normalize_or(Vec3::X);
+        let turn = glam::Mat3::from_cols(right, back.cross(right), back);
+        let model = [ModelInstance::new(
+            id,
+            Mat4::from_mat3_translation(turn, at),
+        )];
+        let mut frame = Frame3d::new(camera, &model);
+        frame.post = post.clone();
+        let expected = r.render_3d(&frame).unwrap();
+        // La troisième pose de huit.
+        let swarm = [SwarmBody::new(kind, at, ahead, 2.0 / 8.0)];
+        let mut frame = Frame3d::new(camera, &[]);
+        frame.post = post.clone();
+        let empty = r.render_3d(&frame).unwrap();
+        frame.swarms = &swarm;
+        let image = r.render_3d(&frame).unwrap();
+        let far = |a: &[u8], b: &[u8]| (0..3).any(|i| a[i].abs_diff(b[i]) > 6);
+        let apart = |a: &ImageData, b: &ImageData| {
+            let (a, b) = (a.rgba().as_chunks::<4>().0, b.rgba().as_chunks::<4>().0);
+            a.iter().zip(b).filter(|(a, b)| far(*a, *b)).count()
+        };
+        save("nuee", &image);
+        save("nuee_modele", &expected);
+        let (bird, gap) = (apart(&empty, &expected), apart(&image, &expected));
+        assert!(bird > 500, "l'oiseau se voit : {bird} pixels");
+        assert!(gap * 50 < bird, "cap {ahead} : {gap} pixels sur {bird}");
     }
 }

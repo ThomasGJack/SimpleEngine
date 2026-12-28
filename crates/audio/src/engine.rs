@@ -381,6 +381,10 @@ pub struct AudioEngine {
     master: f32,
     cache: HashMap<PathBuf, StaticSoundData>,
     music: Option<(PathBuf, MusicHandle)>,
+    /// Sons joués une fois et encore en cours, avec leur bus : de quoi les arrêter.
+    sounds: Vec<(Bus, StaticSoundHandle)>,
+    /// Tous les bus sont figés ([`Self::set_paused`]).
+    paused: bool,
     /// Son continu de chaque bus ([`Self::stream_pcm`]).
     streams: HashMap<usize, Arc<StreamShared>>,
     played: Vec<u64>,
@@ -530,6 +534,8 @@ impl AudioEngine {
             master: 1.0,
             cache: HashMap::new(),
             music: None,
+            sounds: Vec::new(),
+            paused: false,
             streams: HashMap::new(),
             played: Vec::new(),
             output,
@@ -558,10 +564,14 @@ impl AudioEngine {
             .sound_capacity(SOUNDS_PER_BUS)
             .sub_track_capacity(256)
             .with_effect(StripBuilder(strip.clone()));
+        let mut track = self.manager.add_sub_track(builder)?;
+        if self.paused {
+            track.pause(smooth());
+        }
         self.buses.push(BusTrack {
             name: name.to_owned(),
             active: true,
-            track: self.manager.add_sub_track(builder)?,
+            track,
             strip,
             volume: 1.0,
             gain: 1.0,
@@ -825,7 +835,7 @@ impl AudioEngine {
     /// [`AudioError::Load`] si le son est illisible, [`AudioError::Limit`] si trop de sons jouent.
     pub fn play(&mut self, bus: Bus, path: impl AsRef<Path>) -> Result<(), AudioError> {
         let data = self.sound(path.as_ref())?;
-        self.play_data(bus, data).map(|_| ())
+        self.play_once(bus, data)
     }
 
     /// Joue un bloc d'échantillons mono (−1.0 à 1.0) à `sample_rate` Hz sur un bus. Un bloc vide
@@ -848,7 +858,43 @@ impl AudioEngine {
             ));
         }
         let data = pcm(samples, sample_rate);
-        self.play_data(bus, data).map(|_| ())
+        self.play_once(bus, data)
+    }
+
+    fn play_once(&mut self, bus: Bus, data: StaticSoundData) -> Result<(), AudioError> {
+        let handle = self.play_data(bus, data)?;
+        self.sounds
+            .retain(|(_, s)| s.state() != PlaybackState::Stopped);
+        self.sounds.push((bus, handle));
+        Ok(())
+    }
+
+    /// Arrête en `fade_secs` les sons lancés par [`Self::play`] et [`Self::play_pcm`], sauf
+    /// ceux du bus `keep`. La musique et les voix placées dans le monde continuent.
+    pub fn stop_sounds(&mut self, keep: Option<Bus>, fade_secs: f32) {
+        self.sounds.retain_mut(|(bus, sound)| {
+            let kept = Some(*bus) == keep;
+            if !kept {
+                sound.stop(fade(fade_secs));
+            }
+            kept
+        });
+    }
+
+    /// Fige tous les sons et la musique (partie en pause) ; `false` les reprend là où ils en
+    /// étaient. La carte son reste ouverte.
+    pub fn set_paused(&mut self, paused: bool) {
+        if self.paused == paused {
+            return;
+        }
+        self.paused = paused;
+        for bus in &mut self.buses {
+            if paused {
+                bus.track.pause(smooth());
+            } else {
+                bus.track.resume(smooth());
+            }
+        }
     }
 
     /// Ajoute des échantillons mono à un son continu sur un bus : les blocs donnés d'une image à

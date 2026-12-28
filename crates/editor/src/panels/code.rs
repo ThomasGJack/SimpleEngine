@@ -196,6 +196,13 @@ impl CodePanel {
         self.open.is_some() && self.buffer != self.saved
     }
 
+    /// Fichier du script ouvert, s'il a des changements pas encore enregistrés.
+    #[must_use]
+    pub fn unsaved_file(&self, state: &EditorState) -> Option<std::path::PathBuf> {
+        let rel = self.open.as_deref().filter(|_| self.is_dirty())?;
+        Some(script_path(state, rel))
+    }
+
     /// Enregistre le script ouvert (annulable, comme tout changement).
     pub(super) fn save(&mut self, state: &mut EditorState) {
         let Some(rel) = self.open.clone() else {

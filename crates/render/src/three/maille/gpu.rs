@@ -887,6 +887,11 @@ impl MailleRenderer {
         self.supported && self.models.iter().any(|(_, m)| m.settings.shadows)
     }
 
+    /// Au moins un modèle a du feuillage, que le vent agite.
+    pub(crate) fn has_foliage(&self) -> bool {
+        self.models.iter().any(|(_, m)| m.settings.double_sided)
+    }
+
     /// Découpage et réglage « deux faces » d'un modèle.
     pub(crate) fn source(&self, id: MailleModelId) -> Option<(&Arc<MailleMesh>, bool)> {
         let (_, m) = self.models.iter().find(|(m, _)| *m == id)?;

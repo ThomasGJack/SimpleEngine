@@ -173,6 +173,41 @@ fn visage_curseurs_et_melanges() {
 }
 
 #[test]
+fn an_adjective_before_its_noun_is_understood() {
+    let c = catalog();
+    for seed in 0..12 {
+        let say = |t: &str| Figure::from_description(t, seed, &c).0;
+        assert_eq!(say("femme rousse aux longs cheveux").hair.style, "long");
+        // Une peau claire va avec des cheveux roux ; ce que dit la phrase passe avant.
+        let luma = |f: &Figure| {
+            let hex = u32::from_str_radix(&f.skin.teinte[1..], 16).unwrap();
+            (hex >> 16) + ((hex >> 8) & 255) + (hex & 255)
+        };
+        let red = luma(&say("femme rousse"));
+        let dark = luma(&say("femme rousse à la peau noire"));
+        assert!(red > 480 && dark < 380, "{red} {dark}");
+        assert_eq!(say("homme aux cheveux longs").hair.style, "long");
+        assert_eq!(say("femme aux courts cheveux noirs").hair.style, "court");
+        // « grands » parle des yeux, pas de la taille.
+        let eyes = say("femme aux grands yeux verts");
+        assert!((eyes.face.sliders["yeux_taille"] - 0.8).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn what_a_sentence_refuses_is_taken_off() {
+    let catalog = catalog();
+    let text = "homme de 40 ans, sans chapeau, sans barbe, sans cape";
+    for seed in 0..40 {
+        let (fig, report) = Figure::from_description(text, seed, &catalog);
+        assert!(!fig.outfit.contains_key("chapeau"), "{seed}");
+        assert!(!fig.outfit.contains_key("cape"), "{seed}");
+        assert_eq!(fig.hair.barbe, "aucune", "{seed}");
+        assert!(report.ignored.is_empty(), "{:?}", report.ignored);
+    }
+}
+
+#[test]
 fn lod_meches_et_peau() {
     let catalog = catalog();
     let (fig, _) = Figure::from_description("une femme aux cheveux longs", 1, &catalog);
@@ -215,4 +250,19 @@ fn lod_meches_et_peau() {
     let m = freckled.skin_map(64);
     assert!(m.chunks(4).any(|p| p[2] > 0), "taches de rousseur");
     assert!(m.chunks(4).any(|p| p[1] > 100), "rides");
+}
+
+#[test]
+fn dark_skin_comes_with_dark_hair_and_eyes_unless_told() {
+    let catalog = catalog();
+    let green = |hex: &str| u8::from_str_radix(&hex[3..5], 16).unwrap();
+    for seed in 0..40 {
+        let (f, _) = Figure::from_description("femme noire de 30 ans", seed, &catalog);
+        assert!(green(&f.hair.couleur) < 60, "{f:?}");
+        assert!(green(&f.eyes.iris) < 75, "{f:?}");
+    }
+    let told = "femme noire de 30 ans, cheveux blonds, yeux verts";
+    let (f, _) = Figure::from_description(told, 1, &catalog);
+    assert!(green(&f.hair.couleur) > 120, "{}", f.hair.couleur);
+    assert!(green(&f.eyes.iris) > 90, "{}", f.eyes.iris);
 }

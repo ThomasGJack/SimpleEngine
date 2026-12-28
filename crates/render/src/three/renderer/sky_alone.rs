@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::SkyVault;
+use crate::three::vault::Mirror;
 
 /// Calcul demandé pour le ciel seul.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +103,7 @@ impl Renderer3d {
                 size,
                 settings,
                 view: 0,
-                mirror: false,
+                mirror: Mirror::None,
             },
         );
         self.vault.draw_alone(gpu, encoder, groups, target);

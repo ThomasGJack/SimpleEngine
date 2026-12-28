@@ -147,8 +147,28 @@ pub fn write_glb_with(name: &str, meshes: &[(Mesh, [f32; 4])], turning: &[Turnin
         at: None,
         groups: meshes,
     };
-    write_objects(&std::iter::once(body).chain(blades).collect::<Vec<_>>())
+    write_objects(
+        &std::iter::once(body).chain(blades).collect::<Vec<_>>(),
+        &|_| MATT,
+    )
 }
+
+/// [`write_glb`], chaque couleur ayant sa part de métal et sa rugosité.
+pub(crate) fn write_glb_looks(
+    name: &str,
+    meshes: &[(Mesh, [f32; 4])],
+    look: &dyn Fn([f32; 4]) -> (f32, f32),
+) -> Vec<u8> {
+    let body = Object {
+        name: name.to_owned(),
+        at: None,
+        groups: meshes,
+    };
+    write_objects(&[body], look)
+}
+
+/// Peinture mate : part de métal, rugosité.
+const MATT: (f32, f32) = (0.0, 0.7);
 
 /// Objet d'un `.glb`.
 struct Object<'a> {
@@ -160,7 +180,7 @@ struct Object<'a> {
 }
 
 /// Le premier objet est la caisse : il reste même vide.
-fn write_objects(list: &[Object<'_>]) -> Vec<u8> {
+fn write_objects(list: &[Object<'_>], look: &dyn Fn([f32; 4]) -> (f32, f32)) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views = Vec::new();
     let mut accessors = Vec::new();
@@ -206,9 +226,10 @@ fn write_objects(list: &[Object<'_>]) -> Vec<u8> {
         let material = colors.iter().position(|c| *c == *color);
         let material = material.unwrap_or_else(|| {
             colors.push(*color);
+            let (metal, rough) = look(*color);
         materials.push(json!({
-            "name": format!("couleur {}", colors.len() - 1),
-            "pbrMetallicRoughness": { "baseColorFactor": color, "metallicFactor": 0.0, "roughnessFactor": 0.7 }
+            "name": format!("{} {}", matter_word(*color), colors.len() - 1),
+            "pbrMetallicRoughness": { "baseColorFactor": color, "metallicFactor": metal, "roughnessFactor": rough }
         }));
             colors.len() - 1
         });
@@ -286,6 +307,18 @@ fn by_color(parts: &[Part]) -> Vec<(Mesh, [f32; 4])> {
         }
     }
     groups
+}
+
+/// Nom de matière d'une couleur : l'usure ne rouille ni une vitre ni un pneu.
+fn matter_word(color: [f32; 4]) -> &'static str {
+    let [r, g, b, _] = color;
+    if color == GLASS || color == crate::workshop::shape::GLASS {
+        "vitre"
+    } else if r.max(g).max(b) < 0.03 {
+        "caoutchouc"
+    } else {
+        "couleur"
+    }
 }
 
 const BLACK: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
@@ -647,7 +680,7 @@ pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
         at: None,
         groups,
     }));
-    write_objects(&list)
+    write_objects(&list, &|_| MATT)
 }
 
 /// `.glb` du modèle par défaut d'une sorte.

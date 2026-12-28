@@ -99,6 +99,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick (reproduire un bug) | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
 | `.sepatine` | Matière Patine : graphe de nœuds, réglages simples, taille réelle (+ dossier `.patine` : images PNG et `patine.json`) | JSON |
+| `.setree` | Arbre d'une phrase : espèce, âge, saison, santé, neige, vent, graine | JSON |
 | `.seface` | Clip de capture faciale Miroir (canaux du visage par image) | JSON |
 | `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
 | `.seclip` | Clip d'animation créé dans l'éditeur Pantin (clés sur les os, courbes, couches, IK, poses) | JSON |
@@ -110,7 +111,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
 | `.seref` | Références du tableau de fidélité : valeur attendue, unité, source, tolérance, et la scène ou le banc qui la mesure | TOML |
 
-Autres fichiers des assets, en TOML : `input.toml` (touches), `loading.toml` (écran de chargement : style, couleurs, logo, astuces, étapes, bouton), `render.toml` (échelle de lumière du projet : `light_scale = "real"` ou `"classic"`).
+Autres fichiers des assets, en TOML : `input.toml` (touches), `loading.toml` (écran de chargement : style, couleurs, logo, astuces, étapes, bouton), `render.toml` (échelle de lumière du projet : `light_scale = "real"` ou `"classic"`). À côté du `.seproj` : `publication.toml` (page du jeu publié : titre, présentation, âge, commandes, image, visibilité).
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

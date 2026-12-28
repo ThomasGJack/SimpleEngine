@@ -267,7 +267,7 @@ pub fn stand_in(name: &str) -> bool {
 
 /// Début du nom d'une pièce, sans son groupe, et texte qui la nomme à l'écran
 /// (`engine.mechanics.<texte>`). Le premier qui convient l'emporte.
-const LABELS: [(&str, &str); 49] = [
+const LABELS: [(&str, &str); 51] = [
     ("crankshaft", "crankshaft"),
     ("flywheel", "flywheel"),
     ("piston", "piston"),
@@ -287,11 +287,13 @@ const LABELS: [(&str, &str); 49] = [
     ("pulley_water", "water_pump"),
     ("pulley_ac", "air_compressor"),
     ("pulley_crank", "crankshaft"),
+    ("pulley_blower", "supercharger"),
     ("accessories", "accessories"),
     ("fan", "fan"),
     ("intake", "intake"),
     ("manifold", "manifold"),
     ("turbo", "turbo"),
+    ("supercharger", "supercharger"),
     ("stator", "stator"),
     ("shaft_in", "clutch_shaft"),
     ("shaft_counter", "countershaft"),

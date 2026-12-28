@@ -1,0 +1,124 @@
+version = 1
+id = "roches"
+title = "Roches et terrains"
+order = 63
+
+[[line]]
+id = "peaks-slope"
+title = "Montagne : pente du milieu"
+expected = 33.7
+accept = [30.4, 37.0]
+unit = "°"
+source = "SRTM (NASA, domaine public), massif des Écrins : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "peaks.slope"
+
+[[line]]
+id = "peaks-steep"
+title = "Montagne : pente dépassée par un point sur dix"
+expected = 50.3
+accept = [45.1, 55.5]
+unit = "°"
+source = "SRTM (NASA, domaine public), massif des Écrins : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "peaks.steep"
+
+[[line]]
+id = "peaks-hollow"
+title = "Montagne : creux et bosses de 180 m de large"
+expected = 26.0
+accept = [21.1, 30.9]
+unit = "m"
+source = "SRTM (NASA, domaine public), massif des Écrins : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "peaks.hollow"
+
+[[line]]
+id = "peaks-rough"
+title = "Montagne : rugosité à 30 m"
+expected = 4.61
+accept = [3.56, 5.65]
+unit = "m"
+source = "SRTM (NASA, domaine public), massif des Écrins : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "peaks.rough"
+
+[[line]]
+id = "canyon-slope"
+title = "Canyon : pente du milieu"
+expected = 17.6
+accept = [1.8, 33.4]
+unit = "°"
+source = "SRTM (NASA, domaine public), Grand Canyon : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "canyon.slope"
+
+[[line]]
+id = "canyon-steep"
+title = "Canyon : pente dépassée par un point sur dix"
+expected = 32.55
+accept = [4.7, 60.4]
+unit = "°"
+source = "SRTM (NASA, domaine public), Grand Canyon : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "canyon.steep"
+
+[[line]]
+id = "canyon-hollow"
+title = "Canyon : creux et bosses de 180 m de large"
+expected = 28.0
+accept = [2.8, 53.2]
+unit = "m"
+source = "SRTM (NASA, domaine public), Grand Canyon : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "canyon.hollow"
+
+[[line]]
+id = "canyon-rough"
+title = "Canyon : rugosité à 30 m"
+expected = 5.17
+accept = [0.44, 9.9]
+unit = "m"
+source = "SRTM (NASA, domaine public), Grand Canyon : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "canyon.rough"
+
+[[line]]
+id = "dunes-slope"
+title = "Dunes : pente du milieu"
+expected = 9.95
+accept = [6.7, 13.2]
+unit = "°"
+source = "SRTM (NASA, domaine public), désert du Namib : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "dunes.slope"
+
+[[line]]
+id = "dunes-steep"
+title = "Dunes : pente dépassée par un point sur dix"
+expected = 20.5
+accept = [14.7, 26.3]
+unit = "°"
+source = "SRTM (NASA, domaine public), désert du Namib : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "dunes.steep"
+
+[[line]]
+id = "dunes-hollow"
+title = "Dunes : creux et bosses de 180 m de large"
+expected = 13.28
+accept = [9.95, 16.6]
+unit = "m"
+source = "SRTM (NASA, domaine public), désert du Namib : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "dunes.hollow"
+
+[[line]]
+id = "dunes-rough"
+title = "Dunes : rugosité à 30 m"
+expected = 2.5
+accept = [1.97, 3.04]
+unit = "m"
+source = "SRTM (NASA, domaine public), désert du Namib : du 5e au 95e centile des carrés de 4 km relevés"
+probe = "rock"
+measure = "dunes.rough"

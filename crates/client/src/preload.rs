@@ -5,7 +5,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,13 @@ pub(crate) enum Decoded {
 struct Queue {
     wanted: Mutex<VecDeque<Wanted>>,
     stop: AtomicBool,
+}
+
+impl Queue {
+    fn next(&self) -> Option<Wanted> {
+        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        wanted.pop_front()
+    }
 }
 
 /// Décodage des fichiers d'un chargement.
@@ -121,6 +128,10 @@ impl Preload {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         for _ in 0..asked.min((cores - 1).max(1)) {
             let (queue, sender) = (Arc::clone(&out.queue), sender.clone());
+            // Une page n'a qu'un fil : [`Self::receive`] décode elle-même.
+            if cfg!(target_arch = "wasm32") {
+                continue;
+            }
             // Sans fil disponible, l'image et le son se liront à leur première utilisation.
             let _ = std::thread::Builder::new()
                 .name("images et sons".to_owned())
@@ -151,10 +162,15 @@ impl Preload {
     ) -> anyhow::Result<()> {
         let start = Instant::now();
         while !self.is_done() && start.elapsed() < time {
-            let (kind, name, decoded) = match self.ready.try_recv() {
+            let found = if cfg!(target_arch = "wasm32") {
+                (self.queue.next().map(read)).ok_or(TryRecvError::Disconnected)
+            } else {
+                self.ready.try_recv()
+            };
+            let (kind, name, decoded) = match found {
                 Ok(found) => found,
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
                     // Aucun fil n'a pu s'en charger : la première image lira elle-même.
                     self.images.0 = self.images.1;
                     self.sounds.0 = self.sounds.1;
@@ -185,28 +201,25 @@ impl Drop for Preload {
 
 fn work(queue: &Queue, sender: &SyncSender<(Kind, String, Decoded)>) {
     while !queue.stop.load(Ordering::Relaxed) {
-        let next = queue
-            .wanted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop_front();
-        let Some((kind, name, path)) = next else {
-            break;
-        };
-        let decoded = match kind {
-            Kind::Image | Kind::Normal => Decoded::Image(crate::view::load_image(&path)),
-            // Un fichier abîmé ne doit pas arrêter le fil : les suivants resteraient attendus.
-            Kind::Sound => Decoded::Sound(
-                std::panic::catch_unwind(|| se_audio::decode_sound(path).ok())
-                    .ok()
-                    .flatten()
-                    .map(Box::new),
-            ),
-        };
-        if sender.send((kind, name, decoded)).is_err() {
+        let Some(wanted) = queue.next() else { break };
+        if sender.send(read(wanted)).is_err() {
             break;
         }
     }
+}
+
+fn read((kind, name, path): Wanted) -> (Kind, String, Decoded) {
+    let decoded = match kind {
+        Kind::Image | Kind::Normal => Decoded::Image(crate::view::load_image(&path)),
+        // Un fichier abîmé ne doit pas arrêter le fil : les suivants resteraient attendus.
+        Kind::Sound => Decoded::Sound(
+            std::panic::catch_unwind(|| se_audio::decode_sound(path).ok())
+                .ok()
+                .flatten()
+                .map(Box::new),
+        ),
+    };
+    (kind, name, decoded)
 }
 
 /// Images que montre une scène 2D, chacune une fois.

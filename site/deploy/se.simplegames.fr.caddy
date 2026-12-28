@@ -40,6 +40,31 @@ se.simplegames.fr, se.217-182-175-155.sslip.io {
 		file_server
 	}
 
+	# Rapports de l'éditeur (phase 226) : service se-rapports (site/deploy/rapports). Seulement les
+	# adresses que l'éditeur et la page de l'équipe utilisent ; les adresses IP ne sont pas notées.
+	@rapports path /rapports/equipe /rapports/v1/jeux/simpleengine/plantages /rapports/v1/jeux/simpleengine/plantages/* /rapports/v1/jeux/simpleengine/parties /rapports/v1/jeux/simpleengine/tableau /rapports/v1/jeux/simpleengine/joueurs/*
+	handle @rapports {
+		log_skip
+		uri strip_prefix /rapports
+		request_body {
+			max_size 256KB
+		}
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		reverse_proxy 127.0.0.1:7950 {
+			header_down -Content-Security-Policy
+		}
+	}
+
+	# Relais des parties entre amis (phase 215) : joueurs navigateur vers le service se-relais
+	# (site/deploy/relais). Les adresses IP ne sont pas notées. Recharger Caddy ne coupe pas les
+	# parties en cours.
+	handle /relais {
+		log_skip
+		reverse_proxy 127.0.0.1:4700 {
+			stream_close_delay 4h
+		}
+	}
+
 	# Données en direct (releases, feuille de route), écrites par se-site-sync.timer
 	handle_path /data/* {
 		header Cache-Control "no-cache"
