@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p se_vehicle --example moteurs_page
+//! cargo run --release -p se_vehicle --example moteurs_page -- ecart
 //! cargo run --release -p se_vehicle --example moteurs_page -- ecouter DOSSIER
 //! cargo run --release -p se_vehicle --example moteurs_page -- brut NOM TR/MIN PÉDALE FICHIER.f64
 //! ```
@@ -16,7 +17,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use page::{PageEngine, Parts};
-use se_audio::motor::{MotorState, Synth, compare_bands, compare_played};
+use se_audio::motor::{MotorState, Synth, compare_bands, compare_played, steady, third_octaves};
 use se_audio::write_wav;
 use se_vehicle::block::{BLOCKS, block, describe_engine};
 use serde::Deserialize;
@@ -49,11 +50,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             timbres()?;
             costs()
         }
+        ["ecart"] => gaps(),
         ["ecouter", folder] => listen(Path::new(folder)),
         ["brut", name, rpm, gas, file] => raw(name, rpm.parse()?, gas.parse()?, Path::new(file)),
-        _ => {
-            Err("attendu : rien, « ecouter DOSSIER » ou « brut NOM TR/MIN PÉDALE FICHIER »".into())
-        }
+        _ => Err(
+            "attendu : rien, « ecart », « ecouter DOSSIER » ou « brut NOM TR/MIN PÉDALE FICHIER »"
+                .into(),
+        ),
     }
 }
 
@@ -83,6 +86,46 @@ fn timbres() -> Result<(), Box<dyn Error>> {
             r.id, r.rpm, game.gap_db, page.gap_db
         );
     }
+    Ok(())
+}
+
+/// Moteurs comparés à l'oreille.
+const HEARD: [&str; 5] = ["quatre-cylindres", "quatre-diesel", "v6", "v8", "v10"];
+
+/// Écart de timbre entre le jeu et la page, au même niveau d'ensemble : par tiers d'octave.
+fn gaps() -> Result<(), Box<dyn Error>> {
+    let mut all = Vec::new();
+    for name in HEARD {
+        let design = block(name)?.engine;
+        let parts = Parts::of(&design);
+        println!("{name} : jeu moins page (dB) de 50 Hz à 5 kHz");
+        for (share, load) in [(0.0, 0.0), (0.3, 0.3), (0.4, 1.0), (0.85, 1.0), (0.6, 0.0)] {
+            let rpm = design.idle_rpm + share * (design.redline_rpm - design.idle_rpm);
+            let bands = |samples: &[f32]| third_octaves(samples, RATE as u32);
+            let game = bands(&steady(&design, rpm, load));
+            let page = bands(&page_steady(&parts, rpm, load));
+            let total = |b: &[[f32; 2]]| {
+                10.0 * b
+                    .iter()
+                    .map(|b| 10f32.powf(b[1] / 10.0))
+                    .sum::<f32>()
+                    .log10()
+            };
+            let (a, b) = (total(&game), total(&page));
+            // Ce qui est 40 dB sous le reste ne s'entend pas.
+            let each: Vec<f32> = (game.iter().zip(&page))
+                .map(|(g, p)| (g[1] - a).max(-40.0) - (p[1] - b).max(-40.0))
+                .collect();
+            let gap = each.iter().map(|v| v.abs()).sum::<f32>() / each.len() as f32;
+            let row: String = each.iter().map(|v| format!("{v:4.0}")).collect();
+            println!("  {rpm:>5.0} tr/min, pédale {load:.1} : {gap:4.1} |{row}");
+            all.push(gap);
+        }
+    }
+    println!(
+        "Écart moyen : {:.2} dB",
+        all.iter().sum::<f32>() / all.len() as f32
+    );
     Ok(())
 }
 
@@ -176,7 +219,7 @@ fn tighten(sound: &mut [f32]) {
 fn listen(folder: &Path) -> Result<(), Box<dyn Error>> {
     const SECONDS: f32 = 9.0;
     std::fs::create_dir_all(folder)?;
-    for name in ["quatre-cylindres", "quatre-diesel", "v6", "v8", "v10"] {
+    for name in HEARD {
         let design = block(name)?.engine;
         let mut synth = Synth::new(&design);
         let mut engine = PageEngine::new(&Parts::of(&design));

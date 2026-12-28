@@ -27,9 +27,9 @@ const RADIATED: f32 = 1.0 / (2.0 * PI * 320.0);
 /// fois dérivé : ρ / 4π, divisé par ρ c et par [`RADIATED`].
 const FLOW: f32 = 1.2 / (4.0 * PI) / 7079.0 / RADIATED;
 /// Passage de la pression calculée (Pa, à un mètre) à l'échelle des autres bruits du véhicule.
-const PASCALS: f32 = 0.06;
+const PASCALS: f32 = 0.035;
 /// Part des écarts de force entre échappements qui est gommée.
-const EVEN: f32 = 0.6;
+const EVEN: f32 = 0.3;
 /// Niveau efficace visé à pleine charge, aux trois quarts du régime maximal.
 const FULL_RMS: f32 = 0.2;
 /// Niveau efficace, avant réglage, d'un moteur ordinaire dans les mêmes conditions.
@@ -246,6 +246,8 @@ pub struct Synth {
     /// Force de chaque sortie : l'oreille est rarement à égale distance des deux.
     sides: [f32; 2],
     bass: Low,
+    /// Tourbillons de la sortie : un souffle sourd.
+    eddies: Low,
     before: f32,
     intake: [Ring; 2],
     knock: f32,
@@ -363,7 +365,7 @@ impl Synth {
         // Un moteur électrique est bien plus discret.
         let quiet = if design.electric() { 0.3 } else { 1.0 };
         let mut made = Self::raw(design, 48_000.0);
-        let loud = (0.85 * rms / USUAL_RMS).clamp(0.45, 1.6);
+        let loud = (0.6 * rms / USUAL_RMS).clamp(0.45, 1.6);
         made.scale = scale;
         made.gain = quiet * FULL_RMS / rms.max(1e-6) * if design.electric() { 1.0 } else { loud };
         made
@@ -379,7 +381,7 @@ impl Synth {
         } else {
             1
         };
-        let sides = [1.0, if design.cross_plane { 0.5 } else { 0.9 }];
+        let sides = [1.0, if design.cross_plane { 1.0 } else { 0.9 }];
         let mut noise = Noise(0x9E37_79B9 ^ (design.cylinders * 7919));
         let gas = Box::new(Gas::new(&design, &parts, rate, &mut noise));
         let mut synth = Self {
@@ -403,6 +405,7 @@ impl Synth {
             joints: [[0.0; 2]; 3],
             sides,
             bass: Low::default(),
+            eddies: Low::default(),
             before: 0.0,
             intake: [Ring::default(); 2],
             knock: 0.0,
@@ -454,7 +457,8 @@ impl Synth {
             pipe.choke(1.0 - 0.35 * d.turbo);
         }
         let size = (2.0 / d.displacement).powf(0.3);
-        self.bass = Low::at(28.0, gas_rate);
+        self.bass = Low::at(62.0, gas_rate);
+        self.eddies = Low::at(700.0, gas_rate);
         self.intake = [
             Ring::at(135.0 * size.clamp(0.5, 1.8), 1.6, gas_rate),
             Ring::at(480.0 * size.clamp(0.6, 1.6), 2.0, gas_rate),
@@ -629,19 +633,19 @@ impl Synth {
                 * (0.55 + 0.45 * l.load.powf(0.6))
                 * (1.0 + 0.65 * slow * (1.0 - l.load))
                 * (0.4 + 0.8 * revs),
-            breath: 0.10 * l.load * revs * (0.3 + open) + 0.12 * d.wear,
-            jet: 0.04 * (l.load * revs).powf(1.5) + 0.01 * d.wear,
+            breath: 0.9 * l.load * revs * (0.3 + open) + 0.4 * d.wear,
+            jet: 0.002 * (l.load * revs).powf(1.5) + 0.01 * d.wear,
             // Le papillon fermé retient aussi le bruit.
-            intake: (0.12 + 0.35 * open) * d.intake * (0.4 + 0.8 * revs) * (0.2 + 0.8 * l.load),
+            intake: (0.02 + 0.05 * open) * d.intake * (0.4 + 0.8 * revs) * (0.2 + 0.8 * l.load),
             mechanical: d.mechanical
                 * quiet
-                * (1.0 + 1.2 * d.wear + 0.8 * cold)
+                * (0.2 + 1.2 * d.wear + 0.4 * cold)
                 * (0.25 + 0.6 * revs)
-                + 0.2 * d.diesel * (0.55 + 0.6 * l.load),
-            block: PASCALS * 0.7,
+                + 0.05 * d.diesel * (0.55 + 0.6 * l.load),
+            block: PASCALS * 0.8,
             chatter: 0.05 * d.mechanical * quiet * revs,
             whine: 0.09 * d.gear_whine * (0.25 + l.load) * (l.speed / 15.0).min(1.0),
-            whistle: 0.06 * d.turbo * self.spool.powi(2),
+            whistle: 0.02 * d.turbo * self.spool.powi(2),
             electric: if d.electric() {
                 (0.15 + 0.85 * l.load) * (revs * 6.0).min(1.0)
             } else {
@@ -696,8 +700,9 @@ impl Synth {
         }
         self.waiting -= 1;
         let p = &self.past;
-        // Entre deux pas du calcul des gaz, une courbe qui passe par ses voisins.
-        let [gas, front, road, wind] = if self.every == 2 && self.waiting == 0 {
+        // D'abord entre les deux pas du calcul des gaz (une courbe qui passe par ses voisins), puis
+        // sur le second.
+        let [gas, front, road, wind] = if self.every == 2 && self.waiting == 1 {
             std::array::from_fn(|k| 0.5625 * (p[1][k] + p[2][k]) - 0.0625 * (p[0][k] + p[3][k]))
         } else {
             p[2]
@@ -707,7 +712,7 @@ impl Synth {
         if m.chip_step > 0.0 {
             let before = self.phases.chip;
             if advance(&mut self.phases.chip, m.chip_step) < before {
-                self.knock += 14.0;
+                self.knock += 60.0;
             }
         }
         if m.tappet > 0.0 {
@@ -737,7 +742,7 @@ impl Synth {
             if self.release > 1e-3 {
                 let f = advance(&mut self.phases.flutter, m.flutter_step);
                 let flutter = 0.65 + 0.35 * wave(f);
-                front += self.hiss.run(hiss) * self.release * self.design.turbo * flutter * 1.6;
+                front += self.hiss.run(hiss) * self.release * self.design.turbo * flutter * 0.8;
             }
         }
         if m.electric > 0.0 {
@@ -827,7 +832,7 @@ impl Synth {
         self.before = gas;
         self.flow = gas * m.exhaust;
         // Tourbillons au bord de la sortie.
-        let rise = rise * (1.0 + m.breath * hiss);
+        let rise = rise * (1.0 + m.breath * self.eddies.run(hiss));
         let air = self.gas.drawn * m.intake * (1.0 + 0.10 * hiss);
         let air = self.intake[0].run(air) * 1.6 + self.intake[1].run(air) * 1.5;
         self.past[3][0] = rise;

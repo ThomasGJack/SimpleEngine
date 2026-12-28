@@ -317,7 +317,7 @@ impl Gas {
             gas.turn[g][lane] = (720.0 - angle).rem_euclid(720.0);
             gas.fill[g][lane] = 1.0 + 0.06 * own + 0.2 * uneven * noise.next();
             // Les tubes d'un collecteur n'ont pas tous la même longueur, surtout en croix.
-            let spread = if d.cross_plane { 0.22 } else { 0.11 };
+            let spread = if d.cross_plane { 0.19 } else { 0.095 };
             let place = (nth * 2.6 + i as f32 * 0.7) % 3.0 - 0.9;
             let mut length = parts.header_length
                 * (1.0 + spread * place)

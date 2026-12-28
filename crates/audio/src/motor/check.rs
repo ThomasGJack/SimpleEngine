@@ -705,6 +705,21 @@ mod tests {
     }
 
     #[test]
+    fn the_gas_leaves_no_fizz_above_the_exhaust() {
+        // Les gaz se calculent un échantillon sur deux : un point intercalé au mauvais endroit
+        // s'entend comme un grésillement (−22 dB au lieu de −50).
+        for name in ["berline", "muscle", "gt"] {
+            let design = EngineSound::preset(name).unwrap();
+            let power = spectrum(&steady(&design, 0.6 * design.redline_rpm, 1.0));
+            let hz = RATE as f32 / (2 * power.len()) as f32;
+            let whole: f32 = power.iter().sum();
+            let high: f32 = power[(10_000.0 / hz) as usize..].iter().sum();
+            let fizz = db(high / whole);
+            assert!(fizz < -38.0, "{name} : {fizz} dB au-dessus de 10 kHz");
+        }
+    }
+
+    #[test]
     fn no_engine_ever_blows_up() {
         // Les gaz se calculent en boucle fermée : une onde qui grandit à chaque tour finirait en
         // bruit assourdissant.

@@ -18,6 +18,8 @@ use super::gas::{Line, hurried};
 const MOST: usize = 8;
 /// Longueur du pain d'un catalyseur et d'un résonateur (m).
 const CATALYST_LENGTH: f32 = 0.13;
+/// Part de la section d'un catalyseur où l'onde se détend : le reste est fait de canaux étroits.
+const CATALYST_OPEN: f32 = 0.17;
 const RESONATOR_LENGTH: f32 = 0.3;
 /// Température des gaz (K) du collecteur à la sortie, moteur chaud et chargé.
 const TEMPERATURES: [f32; 5] = [950.0, 900.0, 720.0, 600.0, 520.0];
@@ -87,22 +89,25 @@ impl Exhaust {
         } else {
             1
         };
-        // Une dizaine de centimètres carrés par litre : les gaz y passent à la même vitesse
-        // dans une moto et dans un camion.
-        let pipe_mm = across(9.8e-4 * litres / outlets as f32).round();
+        // Pièces cherchées pour sonner comme la page « Forge à sons », à des tailles de vraies pièces :
+        // un silencieux trop gros creusait un trou entre 150 et 300 Hz.
+        // Neuf centimètres carrés par litre, et plus pour un moteur qui monte haut : il sort plus de
+        // gaz par seconde, qu'un tuyau trop étroit étoufferait.
+        let revs = (engine.redline_rpm / 7000.0).clamp(1.0, 1.6);
+        let pipe_mm = across(8.7e-4 * litres * revs / outlets as f32).round();
         let lines = if outlets == 2 { 2.0 } else { 1.0 };
         let volume = |per_litre: f32| (per_litre * litres / lines * 10.0).round() / 10.0;
-        let header_length = 0.16 * engine.exhaust_length.clamp(1.5, 5.0);
+        let header_length = 0.15 * engine.exhaust_length.clamp(1.5, 5.0);
         Self {
             header_length,
-            header_mm: across(22.7e-4 * each).round(),
+            header_mm: across(20e-4 * each).round(),
             catalyst_l: if quiet >= 0.2 { volume(0.8) } else { 0.0 },
             pipe_length: (engine.exhaust_length - header_length).max(0.3),
             pipe_mm,
-            resonator_l: volume(4.0 * (quiet - 0.5).max(0.0)),
-            muffler_l: volume(5.5 * quiet.powf(1.5)),
-            muffler_length: (0.36 + 0.03 * litres).min(0.9),
-            packing: 0.15 + 0.3 * quiet,
+            resonator_l: volume(1.3 * (quiet - 0.5).max(0.0)),
+            muffler_l: volume(3.0 * quiet.powf(2.7)),
+            muffler_length: (0.5 + 0.03 * litres).min(0.9),
+            packing: 0.06 + 0.12 * quiet,
             outlets,
             outlet_mm: pipe_mm,
         }
@@ -220,7 +225,10 @@ impl Exhaust {
         {
             tube(share * rest, pipe, warm);
             // Une pièce plus étroite que son tuyau n'est que du tuyau.
-            let area = litres * 1e-3 / length.max(SHORTEST);
+            let mut area = litres * 1e-3 / length.max(SHORTEST);
+            if kelvin == near {
+                area = pipe + (area - pipe) * CATALYST_OPEN;
+            }
             if litres > 0.0 && area > 1.05 * pipe {
                 made.push(Section {
                     length: length.max(SHORTEST),
@@ -633,7 +641,9 @@ mod tests {
         let s = e.sections(1.0);
         assert_eq!(s.len(), 8, "{s:?}");
         let litres = |i: usize| s[i].area * s[i].length * 1000.0;
-        assert!((litres(2) - 1.5).abs() < 0.01 && (litres(4) - 4.0).abs() < 0.01);
+        assert!((litres(4) - 4.0).abs() < 0.01);
+        // Un catalyseur est plein de canaux : l'onde n'y trouve pas tout son volume.
+        assert!((0.3..1.2).contains(&litres(2)), "{s:?}");
         assert!((litres(6) - 14.0).abs() < 0.01, "{s:?}");
         let long: f32 = s[1..].iter().map(|s| s.length).sum();
         assert!((long - e.pipe_length).abs() < 0.01, "{long}");
