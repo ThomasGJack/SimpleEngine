@@ -71,8 +71,8 @@ impl Renderer3d {
                         }
                         pass.set_vertex_buffer(3, detail.slice(..));
                         pass.set_bind_group(1, material, &[]);
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.set_vertex_buffer(0, mesh.vertices.all());
+                        pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                     }
                     continue;
@@ -94,8 +94,8 @@ impl Renderer3d {
                     };
                     pass.set_bind_group(1, material, &[]);
                 }
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_vertex_buffer(0, mesh.vertices.all());
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
             }
         }
@@ -150,8 +150,8 @@ impl Renderer3d {
                         }
                         None => pass.set_pipeline(plain),
                     }
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, mesh.vertices.all());
+                    pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                 }
             }
@@ -955,8 +955,8 @@ impl Renderer3d {
                     if let Some(morph) = mesh.morph.as_ref().filter(|_| kind == 3) {
                         pass.set_bind_group(2, morph, &[]);
                     }
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, mesh.vertices.all());
+                    pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                     self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
                 }
             }
@@ -1077,8 +1077,8 @@ impl Renderer3d {
                 };
                 bind_scene(pass, rt);
                 pass.set_bind_group(1, material, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_vertex_buffer(0, mesh.vertices.all());
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 pass.set_pipeline(if g.veil {
                     set.veil(skinned)
                 } else {
