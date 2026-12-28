@@ -1102,18 +1102,26 @@ fn water_light(in: WaterOut, skin: Skin) -> LiquidOut {
         let below = select(liquid.size.y, thick, running) + 0.5;
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
-        // Un filet est une lentille ronde : le rayon ressort de l'autre côté, encore plus dévié, et
-        // montre ce qui l'entoure à l'envers. Un seul rayon est suivi, filet ou non : un de plus
-        // ici bloquait la carte sur le pilote NVIDIA 621.40.
+        // Un filet est une lentille en cylindre : le rayon ressort de l'autre côté, encore plus
+        // dévié, et montre ce qui l'entoure à l'envers. Un seul rayon est suivi, filet ou non : un
+        // de plus ici bloquait la carte sur le pilote NVIDIA 621.40.
         let lens = beads && in.crest < 0.0;
         var start = in.world;
         var ray = down;
         if lens {
-            let across = 2.0 * max(dot(-n, down), 0.0);
-            let far_side = n + down * across;
+            // Le long du filet, un cylindre ne dévie rien : seule la part du rayon en travers
+            // compte. Traité comme une bille, il montrerait le ciel à qui le regarde d'en haut.
+            let along = vec3<f32>(0.0, 1.0, 0.0) - n * n.y;
+            let drawn_out = length(along);
+            let axis = along / max(drawn_out, 1e-3);
+            // Sur le dessus d'une goutte, il n'y a pas d'axe : elle redevient une bille.
+            let slice = down - axis * dot(down, axis) * smoothstep(0.3, 0.7, drawn_out);
+            let wide = max(length(slice), 0.1);
+            let across = 2.0 * max(dot(-n, slice / wide), 0.0);
+            let far_side = n + slice / wide * across;
             let leaves = refract(down, -far_side / max(length(far_side), 1e-4), layer.y);
             ray = select(down, leaves, dot(leaves, leaves) > 0.0);
-            start += down * across * thick / 1.6;
+            start += down * across / wide * thick / 1.6;
         }
         var hit = trace(start, ray, min(bottom, FAR_UNDER_WATER), skin.steps_down);
         let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
