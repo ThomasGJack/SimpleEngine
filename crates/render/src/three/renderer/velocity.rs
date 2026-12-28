@@ -629,8 +629,8 @@ impl Renderer3d {
                     }
                     None => render.set_pipeline(&pass.rigid),
                 }
-                render.set_vertex_buffer(0, mesh.vertices.slice(..));
-                render.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                render.set_vertex_buffer(0, mesh.vertices.all());
+                render.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 render.draw_indexed(0..mesh.index_count, 0, range.clone());
             }
         }

@@ -205,8 +205,8 @@ pub(super) struct InstanceScratch {
 }
 
 pub(super) struct GpuMesh {
-    pub(super) vertices: wgpu::Buffer,
-    pub(super) indices: wgpu::Buffer,
+    pub(super) vertices: Span,
+    pub(super) indices: Span,
     pub(super) index_count: u32,
     pub(super) material: usize,
     pub(super) skin: Option<wgpu::Buffer>,
@@ -314,6 +314,10 @@ pub(super) fn mesh_buffers(device: &wgpu::Device, mesh: &MeshData, rays: bool) -
     )
 }
 
+fn spans((vertices, indices): MeshBuffers) -> (Span, Span) {
+    (vertices.into(), indices.into())
+}
+
 /// Usages des sommets et des indices d'un maillage.
 fn mesh_usages(rays: bool) -> (wgpu::BufferUsages, wgpu::BufferUsages) {
     let rt_usage = if rays {
@@ -330,78 +334,118 @@ fn mesh_usages(rays: bool) -> (wgpu::BufferUsages, wgpu::BufferUsages) {
     (vertices | rt_usage, wgpu::BufferUsages::INDEX | rt_usage)
 }
 
-/// Géométries préparées ensemble, envoyées au GPU en un seul paquet : un tampon d'échange pour
-/// toutes au lieu de deux par maillage.
+/// Géométrie d'un maillage sur la carte : un tampon à elle, ou sa part d'un tampon partagé.
+pub(super) struct Span {
+    buffer: wgpu::Buffer,
+    start: u64,
+    size: u64,
+}
+
+impl From<wgpu::Buffer> for Span {
+    fn from(buffer: wgpu::Buffer) -> Self {
+        Self {
+            size: buffer.size(),
+            start: 0,
+            buffer,
+        }
+    }
+}
+
+impl Span {
+    /// Toute cette géométrie, et elle seule.
+    pub(super) fn all(&self) -> wgpu::BufferSlice<'_> {
+        self.buffer.slice(self.start..self.start + self.size)
+    }
+
+    /// Le tampon qui la contient. Seuls les morceaux d'une casse le partagent.
+    pub(super) fn buffer(&self) -> &wgpu::Buffer {
+        &self.buffer
+    }
+
+    pub(super) fn size(&self) -> u64 {
+        self.size
+    }
+}
+
+/// Début de chaque géométrie dans un tampon partagé : multiple de la taille d'un sommet, que les
+/// structures de rayons comptent en sommets entiers.
+const SHELF_STEP: u64 = std::mem::size_of::<Vertex3d>() as u64;
+/// Tailles des tampons partagés de sommets et d'indices (octets) : une vitre et un mur brisés.
+const SHELF_SIZES: [u64; 2] = [256 << 10, 64 << 10];
+
+/// Morceaux d'une même casse, rangés dans de grands tampons au lieu de deux par morceau : créer
+/// un tampon coûte autant que calculer le morceau. Un tampon partagé disparaît avec le dernier
+/// morceau qui s'y trouve.
 #[derive(Default)]
 pub(super) struct Parcel {
+    /// Sommets, puis indices.
+    shelves: [Option<Shelf>; 2],
+}
+
+struct Shelf {
+    buffer: wgpu::Buffer,
+    /// Contenu depuis le début, pas encore envoyé.
     bytes: Vec<u8>,
-    /// Tampon à remplir, début dans `bytes`, longueur.
-    copies: Vec<(wgpu::Buffer, u64, u64)>,
+}
+
+impl Shelf {
+    fn send(self, gpu: &GpuContext) {
+        gpu.queue.write_buffer(&self.buffer, 0, &self.bytes);
+    }
 }
 
 impl Parcel {
-    fn buffer(
-        &mut self,
-        device: &wgpu::Device,
-        label: &str,
-        contents: &[u8],
-        usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer {
-        // Une copie se fait par quatre octets : sommets et indices en ont toujours un multiple.
-        let size = contents.len() as u64;
-        debug_assert_eq!(size % wgpu::COPY_BUFFER_ALIGNMENT, 0);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size,
-            usage: usage | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let start = self.bytes.len() as u64;
-        self.bytes.extend_from_slice(contents);
-        self.copies.push((buffer.clone(), start, size));
-        buffer
-    }
-
-    /// Comme [`mesh_buffers`] ; les tampons ne sont remplis qu'à l'envoi.
-    fn mesh(&mut self, device: &wgpu::Device, mesh: &MeshData, rays: bool) -> MeshBuffers {
+    /// Range les sommets et les indices de `mesh` ; rien n'arrive sur la carte avant l'envoi.
+    fn mesh(&mut self, gpu: &GpuContext, mesh: &MeshData, rays: bool) -> (Span, Span) {
         let (vertices, indices) = mesh_usages(rays);
         (
-            self.buffer(
-                device,
-                "se_render.mesh_vertices",
-                bytemuck::cast_slice(&mesh.vertices),
-                vertices,
-            ),
-            self.buffer(
-                device,
-                "se_render.mesh_indices",
-                bytemuck::cast_slice(&mesh.indices),
-                indices,
-            ),
+            self.put(gpu, 0, bytemuck::cast_slice(&mesh.vertices), vertices),
+            self.put(gpu, 1, bytemuck::cast_slice(&mesh.indices), indices),
         )
     }
 
+    fn put(
+        &mut self,
+        gpu: &GpuContext,
+        kind: usize,
+        contents: &[u8],
+        usage: wgpu::BufferUsages,
+    ) -> Span {
+        let size = contents.len() as u64;
+        let slot = &mut self.shelves[kind];
+        let full = |shelf: &Shelf| shelf.bytes.len() as u64 + size > shelf.buffer.size();
+        if slot.as_ref().is_some_and(full)
+            && let Some(shelf) = slot.take()
+        {
+            shelf.send(gpu);
+        }
+        let shelf = slot.get_or_insert_with(|| {
+            let size = size.max(SHELF_SIZES[kind]);
+            Shelf {
+                buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("se_render.shards"),
+                    size,
+                    usage: usage | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+                bytes: Vec::with_capacity(size as usize),
+            }
+        });
+        let start = shelf.bytes.len() as u64;
+        shelf.bytes.extend_from_slice(contents);
+        let end = shelf.bytes.len().next_multiple_of(SHELF_STEP as usize);
+        shelf.bytes.resize(end, 0);
+        Span {
+            buffer: shelf.buffer.clone(),
+            start,
+            size,
+        }
+    }
+
     fn send(&mut self, gpu: &GpuContext) {
-        if self.copies.is_empty() {
-            return;
+        for shelf in self.shelves.iter_mut().filter_map(Option::take) {
+            shelf.send(gpu);
         }
-        let staging = gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("se_render.parcel"),
-                contents: &self.bytes,
-                usage: wgpu::BufferUsages::COPY_SRC,
-            });
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("se_render.parcel"),
-            });
-        for (buffer, start, size) in self.copies.drain(..) {
-            encoder.copy_buffer_to_buffer(&staging, start, &buffer, 0, size);
-        }
-        gpu.queue.submit([encoder.finish()]);
-        self.bytes.clear();
     }
 }
 
@@ -910,7 +954,7 @@ impl RaySurfaces {
         device: &wgpu::Device,
         model: &ModelData,
         mesh: &MeshData,
-        (vertices, indices): MeshBuffers,
+        (vertices, indices): (Span, Span),
     ) -> GpuMesh {
         let default = MaterialData::default();
         let m = model.materials.get(mesh.material).unwrap_or(&default);
@@ -1161,7 +1205,7 @@ impl Renderer3d {
         model: &ModelData,
         morph_names: &[String],
         material_count: usize,
-        ready: Vec<MeshBuffers>,
+        ready: Vec<(Span, Span)>,
     ) -> Result<Vec<GpuMesh>, RenderError> {
         let device = &gpu.device;
         let mut ready = ready.into_iter();
@@ -1186,7 +1230,7 @@ impl Renderer3d {
             }
             let buffers = match ready.next() {
                 Some(buffers) => buffers,
-                None => mesh_buffers(device, mesh, self.rt.is_some()),
+                None => spans(mesh_buffers(device, mesh, self.rt.is_some())),
             };
             let first = skinned;
             skinned += mesh.skin.len() as u32;
@@ -1229,8 +1273,8 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Normal(Some(prep)))
     }
 
-    /// Jusqu'à [`Self::send_parcel`], la géométrie des modèles dynamiques est mise de côté pour
-    /// partir en un seul paquet : un mur brisé en envoie des dizaines à la même image.
+    /// Jusqu'à [`Self::send_parcel`], les morceaux de [`Self::load_shard_model`] sont mis de côté
+    /// dans des tampons communs : un mur brisé en envoie des dizaines à la même image.
     pub fn open_parcel(&mut self) {
         self.parcel.get_or_insert_default();
     }
@@ -1358,17 +1402,15 @@ impl Renderer3d {
             | UploadKind::Dressed(slot, _)
             | UploadKind::Shard(slot, _) => (slot, None, Vec::new(), None),
             UploadKind::Hlod(slot, ready) => {
-                (slot, Some(ready.color), ready.buffers, Some(ready.bounds))
+                let buffers = ready.buffers.into_iter().map(spans).collect();
+                (slot, Some(ready.color), buffers, Some(ready.bounds))
             }
         };
         let device = &gpu.device;
-        if !normal
-            && ready.is_empty()
-            && let Some(parcel) = self.parcel.as_mut()
-        {
+        if shard && let Some(parcel) = self.parcel.as_mut() {
             let rays = self.rt.is_some();
             let drawn = model.meshes.iter().filter(|m| !m.indices.is_empty());
-            ready = drawn.map(|m| parcel.mesh(device, m, rays)).collect();
+            ready = drawn.map(|m| parcel.mesh(gpu, m, rays)).collect();
         }
         self.detail_used |= model.meshes.iter().any(|m| !m.detail.is_empty());
         self.living_used |= model
@@ -1460,7 +1502,11 @@ impl Renderer3d {
             self.lueur.add_model(id.0, model, field);
             levels = lods;
             floors
-        } else if merged.is_none() && !(shard && Floors::is_too_narrow(model)) {
+        } else if merged.is_none()
+            && !(shard
+                && crate::NEUF.load(std::sync::atomic::Ordering::Relaxed)
+                && Floors::is_too_narrow(model))
+        {
             Floors::new(model)
         } else {
             None
@@ -1500,7 +1546,7 @@ impl Renderer3d {
                         GpuMesh {
                             skin: skin_buffer(device, &mesh.skin, 0),
                             morph: self.morph_group(device, mesh, &morph_names),
-                            ..surfaces.mesh(device, model, mesh, buffers)
+                            ..surfaces.mesh(device, model, mesh, spans(buffers))
                         }
                     })
                     .collect(),
@@ -1610,7 +1656,7 @@ impl Renderer3d {
         if let Some(rt) = self.rt.as_mut() {
             rt.tracer.remove_mesh((id.0, mesh));
         }
-        Some(&model.meshes.get(mesh)?.vertices)
+        Some(&model.meshes.get(mesh)?.vertices.buffer)
     }
 
     /// Remplace les sommets du maillage `mesh` du modèle `id` (même nombre de sommets).
@@ -1654,8 +1700,9 @@ impl Renderer3d {
         if let Some(parcel) = self.parcel.as_mut() {
             parcel.send(gpu);
         }
+        let Span { buffer, start, .. } = &gpu_mesh.vertices;
         gpu.queue
-            .write_buffer(&gpu_mesh.vertices, 0, bytemuck::cast_slice(vertices));
+            .write_buffer(buffer, *start, bytemuck::cast_slice(vertices));
         // Phase 119 : ombres et rayons suivent la nouvelle forme.
         if let Some(model) = self.models.get_mut(id.0 as usize) {
             model.revision = model.revision.wrapping_add(1);

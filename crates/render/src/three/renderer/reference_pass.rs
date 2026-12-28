@@ -38,8 +38,8 @@ impl Renderer3d {
                 list.push(SceneInstance {
                     mesh: SceneMesh {
                         key: (placed.model, placed.mesh),
-                        vertices,
-                        indices,
+                        vertices: vertices.slice(..),
+                        indices: indices.slice(..),
                         texture: None,
                         surface: MeshSurface {
                             base_color: [r, g, b, 1.0],
@@ -90,8 +90,8 @@ impl Renderer3d {
                 center: placed.transform.transform_point3(middle),
                 mesh: SceneMesh {
                     key: (placed.model, placed.mesh),
-                    vertices: &mesh.vertices,
-                    indices: &mesh.indices,
+                    vertices: mesh.vertices.all(),
+                    indices: mesh.indices.all(),
                     texture: mesh
                         .surface
                         .texture

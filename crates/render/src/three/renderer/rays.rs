@@ -313,10 +313,10 @@ impl Renderer3d {
                     if m & MAILLE_RAY_KEY != 0 {
                         let (vertices, indices) =
                             proxies.get(&(m & !MAILLE_RAY_KEY))?.buffers.as_ref()?;
-                        return Some((vertices, indices));
+                        return Some((vertices.slice(..), indices.slice(..)));
                     }
                     let mesh = models.get(m as usize)?.meshes.get(i)?;
-                    Some((&mesh.vertices, &mesh.indices))
+                    Some((mesh.vertices.all(), mesh.indices.all()))
                 },
             ),
             std::mem::size_of::<Vertex3d>() as u64,
@@ -444,8 +444,8 @@ impl Renderer3d {
                 }
                 pass.set_pipeline(&rt.glass_front[usize::from(mesh.skin.is_some())]);
                 pass.set_bind_group(1, material, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_vertex_buffer(0, mesh.vertices.all());
+                pass.set_index_buffer(mesh.indices.all(), wgpu::IndexFormat::Uint32);
                 self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
             }
         }

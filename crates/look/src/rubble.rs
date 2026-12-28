@@ -415,9 +415,16 @@ impl RubbleViews {
                 .map_or(0.05, |s| s.0),
         };
         // Une casse fait des dizaines de modèles à la même image : ils partent ensemble.
-        three.open_parcel();
+        let begin = std::time::Instant::now();
+        if se_render::NEUF.load(std::sync::atomic::Ordering::Relaxed) {
+            three.open_parcel();
+        }
         let shown = self.show_all(scene, world, (gpu, three), &entities, now);
         three.send_parcel(gpu);
+        let ms = begin.elapsed().as_secs_f64() * 1e3;
+        if ms > 0.2 {
+            println!("GRAVATS {ms:.3}");
+        }
         shown
     }
 

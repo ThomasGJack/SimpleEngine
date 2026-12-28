@@ -361,7 +361,7 @@ impl FleshCache {
                                 size: NonZeroU64::new(count as u64 * 16),
                             }),
                         },
-                        whole(2, &mesh.vertices),
+                        whole(2, mesh.vertices.buffer()),
                         whole(3, skin),
                     ],
                 });

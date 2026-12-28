@@ -169,3 +169,6 @@ pub type CustomDraw<'a> = dyn FnMut(
         (u32, u32),
     ) -> Result<(), RenderError>
     + 'a;
+
+/// Essai : envoi groupé et sols sautés.
+pub static NEUF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
