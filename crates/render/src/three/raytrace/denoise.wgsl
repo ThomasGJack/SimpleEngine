@@ -156,7 +156,8 @@ fn unfold(p: vec2<f32>) -> vec3<f32> {
 
 // Vrai pour un pixel que cette passe laisse à l'autre résolution.
 fn left_out(src: vec2<i32>) -> bool {
-    return params.full.w != 0u && textureLoad(normal_tex, src, 0).w >= SMOOTH;
+    let surface = textureLoad(normal_tex, src, 0);
+    return params.full.w != 0u && !shows_detail(surface.xyz, surface.w);
 }
 
 fn with_bounce() -> bool {

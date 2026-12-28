@@ -8,7 +8,7 @@
 //!
 //! `--without` retire un morceau de l'averse, pour savoir ce qu'il coûte : `gerbes` (eau des
 //! roues), `gouttes` (gouttes et éclaboussures), `rideaux` (pluie lointaine sous les nuages),
-//! `reflets` (reflets tracés, au sec comme sous la pluie).
+//! `flaques` (l'eau des creux et ses ronds ; le sol reste mouillé), `reflets` (reflets tracés, au sec comme sous la pluie).
 //!
 //! Sec et mouillé alternent, pour qu'une carte qui chauffe ou change de fréquence ne fausse pas
 //! l'écart. Critère de la phase : moins de 1 ms de plus en « haute » 1080p sur le PC fixe.
@@ -46,7 +46,7 @@ struct Options {
 }
 
 /// Morceaux que `--without` sait retirer.
-const PARTS: [&str; 4] = ["gerbes", "gouttes", "rideaux", "reflets"];
+const PARTS: [&str; 5] = ["gerbes", "gouttes", "rideaux", "flaques", "reflets"];
 
 impl Options {
     fn lacks(&self, part: &str) -> bool {
@@ -275,6 +275,10 @@ fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<S
                 if let Some(clouds) = &mut clouds {
                     if o.lacks("gerbes") {
                         clouds.water.wheels.clear();
+                    }
+                    if o.lacks("flaques") {
+                        clouds.water.tiles.clear();
+                        (clouds.water.pond, clouds.water.rings) = (-100.0, 0.0);
                     }
                     if o.lacks("rideaux") {
                         clouds.stratus.rain = 0.0;

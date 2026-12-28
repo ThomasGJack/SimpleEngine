@@ -343,21 +343,26 @@ fn fs_rain(in: Drop) -> Veil {
         if r >= 1.0 {
             discard;
         }
-        // Deux tailles de bruit, tournées l'une par rapport à l'autre : la grille ne se voit pas.
-        let q = in.uv * select(1.3, 1.9, in.kind.x > 2.5);
-        let turned = vec2<f32>(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
-        let z = in.kind.z + in.kind.y * 1.5;
-        // Une lame d'eau montre ses paquets de gouttes, larges de quelques centimètres quelle que
-        // soit la taille du grain ; une brume reste douce.
         let sheet = in.kind.x > 2.5;
-        let fine = noise3(vec3<f32>(select(q * 2.3, in.uv * in.kind.w * 22.0, sheet) - in.kind.z, z + 7.0));
-        let grain = 0.65 * noise3(vec3<f32>(turned + in.kind.z, z)) + 0.35 * fine;
         let soft = clamp((behind - in.away) / max(in.kind.w, 0.05), 0.0, 1.0);
         // Bords nuls au bord du carré, quel que soit le bruit.
         let body = smoothstep(1.0, 0.0, r);
+        // Le bruit coûte cher : il n'est pas cherché là où il ne montrerait rien.
+        if alpha * body * soft * select(1.0, 2.0, sheet) < 0.0015 {
+            discard;
+        }
+        // Deux tailles de bruit, tournées l'une par rapport à l'autre : la grille ne se voit pas.
+        let q = in.uv * select(1.3, 1.9, sheet);
+        let turned = vec2<f32>(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
+        let z = in.kind.z + in.kind.y * 1.5;
+        // Une lame d'eau montre ses paquets de gouttes, larges de deux centimètres quelle que
+        // soit la taille du grain ; une brume reste douce.
+        let fine = noise3(vec3<f32>(select(q * 2.3, in.uv * in.kind.w * 45.0, sheet) - in.kind.z, z + 7.0));
+        let grain = 0.65 * noise3(vec3<f32>(turned + in.kind.z, z)) + 0.35 * fine;
         alpha *= body * smoothstep(0.1, 0.75, grain + 0.35 * body) * soft;
         if sheet {
-            alpha *= 2.0 * smoothstep(0.3, 0.8, fine);
+            // En vieillissant, les paquets se défont en gouttelettes.
+            alpha *= mix(2.0 * smoothstep(0.2, 0.85, fine), 0.7, smoothstep(0.1, 0.6, in.kind.y));
         }
     }
     if alpha < 0.0015 {

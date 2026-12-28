@@ -536,7 +536,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     if (params.opts.w & 1u) != 0u {
         var out = vec4<f32>(0.0);
         let max_rough = params.tune.y;
-        let asked = select((params.opts.w & 8u) == 0u, (params.opts.w & 16u) == 0u, roughness < SMOOTH);
+        let asked = select((params.opts.w & 8u) == 0u, (params.opts.w & 16u) == 0u, shows_detail(n, roughness));
         let reflective = asked && specular.a > 0.0;
         if reflective && roughness <= max_rough {
             let rays = max(params.full.w, 1u);

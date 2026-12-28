@@ -225,7 +225,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
-- **Une averse plus légère à dessiner (phase 194)** : les rideaux de pluie lointains, les gouttes hors de l'image et la brume des roues demandent moins de calcul, sans changement visible.
+- **Une averse plus légère à dessiner (phase 194)** : les rideaux de pluie lointains, les gouttes hors de l'image, la brume des roues, les flaques et le reflet des murs mouillés demandent moins de calcul, sans changement visible.
 - **Un objet brisé n'est plus découpé deux fois** : l'affichage reprend les morceaux que la physique a déjà découpés. Ils sont identiques.
 - **Pierre, terre et crépi se dessinent plus vite, en qualité haute.** Leur reflet, très étalé, se tire des rayons déjà lancés pour la lumière au lieu d'en demander d'autres, et suit de plus près la loi du reflet.
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.

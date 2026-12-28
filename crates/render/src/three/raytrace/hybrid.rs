@@ -34,6 +34,8 @@ pub(crate) const MAX_LAMPS: usize = 256;
 /// Rugosité sous laquelle un reflet montre des détails : tracé à pleine résolution, même quand le
 /// reste est à mi-résolution.
 const SMOOTH: f32 = 0.4;
+/// La même limite sur une surface dressée sans vernis ni métal poli : un mur mouillé reste flou.
+const SMOOTH_WALL: f32 = 0.24;
 /// Plus grand rapport entre les rebonds d'un pixel et ceux des sondes : au-delà, le point est presque
 /// noir pour elles et le rapport ne dit plus rien.
 const BOUNCE_MAX: f32 = 32.0;
@@ -355,9 +357,12 @@ pub(super) fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGr
     }
 }
 
-/// [`SMOOTH`] en WGSL.
+/// Surfaces au reflet détaillé ([`SMOOTH`], [`SMOOTH_WALL`]), en WGSL.
 pub(crate) fn smooth_source() -> String {
-    format!("const SMOOTH: f32 = {SMOOTH:?};")
+    format!(
+        "fn shows_detail(n: vec3<f32>, roughness: f32) -> bool {{ \
+         return roughness < select({SMOOTH:?}, {SMOOTH_WALL:?}, abs(n.y) < 0.2); }}"
+    )
 }
 
 pub(crate) fn bounce_max_source() -> String {
