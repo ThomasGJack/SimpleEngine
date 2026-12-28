@@ -4272,6 +4272,11 @@ Il fallait diviser par 1,5 ; le meilleur cas est 1,21 (« quart », dans la rue)
 | Corps animé tout près du sol | L'image dessinée marque les surfaces que les rayons connaissent ; les autres ne sont jamais remplacées | Resserrer la distance aurait laissé des taches là où les niveaux de détail diffèrent. Une surface oubliée garde son image, au lieu de prendre celle du sol. |
 | Laissé de côté | Lampes, reflets et vitres : pas d'ombre des corps animés en « ultra » | Il faudrait les corps dans la structure des rayons ; à mesurer avant. |
 
+## Vue fixe sous un soleil qui avance, en « ultra » (28 décembre 2026)
+
+- **Une scène ne passe pour immobile qu'après 24 images sans changement.** Le soleil avance par ticks : deux images identiques de suite ne prouvent rien. Conséquence acceptée : après le passage d'un objet, l'affinage de l'image à l'arrêt commence une demi-seconde plus tard.
+- **L'anticrénelage distingue « rien ne bouge » de « seule la lumière change ».** Chiffres dans `docs/lumiere.md`.
+
 ## Forge à sons (phase 227) — 2026-12-27
 
 | Sujet | Décision | Raison |
