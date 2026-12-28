@@ -56,7 +56,8 @@ Dans un écran à toi, trois actions de bouton suffisent :
 |---|---|
 | `invite` | Ouvre la partie, au besoin, et montre le code |
 | `join` | Rejoint le code du champ `online.code` (code, lien ou adresse) |
-| `open:entre_amis` | Montre l'écran tout prêt |
+| `server` | Rejoint le serveur du jeu, à l'adresse de `[multiplayer]` |
+| `open:entre_amis` | Montre l'écran tout prêt ; il propose le serveur du jeu quand le jeu en a un |
 
 ## Par internet : le relais
 

@@ -91,8 +91,12 @@ for apk in "$apks"/*.apk; do
   adb shell input tap $((l / 2)) $((h / 2))
   sleep 1
   if [ "$nom" = Course ]; then
-    # Le menu du jeu passe à la partie en ligne, dans la même fenêtre.
+    # Le menu du jeu ouvre « Jouer entre amis », dont un bouton mène au serveur du jeu : la partie
+    # en ligne prend la même fenêtre.
     adb shell input tap $((h * 450 / 720)) $((h * 452 / 720))
+    sleep 4
+    adb exec-out screencap -p >"$out/$nom-5-entre-amis.png"
+    adb shell input tap $((l / 2)) $((h * 510 / 720))
     for _ in $(seq 90); do
       adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break
       sleep 2
