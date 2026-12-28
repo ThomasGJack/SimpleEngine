@@ -475,6 +475,7 @@ Elle est produite à partir du moteur de la branche `main` : 932 outils, en 87 g
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `fire_check` | read | Vérifie qu'un feu (`id`) brûle comme un vrai : il brûle à part, seul et dans l'air calme, pendant `seconds` secondes simulées, puis se compare aux lois mesurées en laboratoire |
 | `fire_create` | scenes | Crée un feu, une fumée ou une explosion simulés (gaz chaud, combustion, suie) à partir d'une phrase : « feu de camp », « torche », « incendie, fumée noire », « voiture en feu », « fumigène rouge », « vapeur », « grosse explosion avec des étincelles » |
 | `fire_measure` | read | Montre et mesure un feu, une fumée ou une explosion (`id`) à l'âge `age` (s), sans lancer le jeu ni rien modifier |
 | `fire_set` | scenes | Règle un feu, une fumée ou une explosion (`id`) : seuls les champs donnés dans `settings` changent (null revient à la valeur automatique) |

@@ -17,7 +17,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 |---|:-:|:-:|:-:|
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 5 | 2 | 0 |
-| C. Matières, météo et voitures | 8 | 2 | 0 |
+| C. Matières, météo et voitures | 9 | 1 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 8 | 0 | 0 |
@@ -39,7 +39,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [165. Accessibilité complète](#--phase-165--accessibilité-complète) | Un essai par une personne non voyante, au lecteur d'écran. |
 | [184. Simulation à détail variable](#--phase-184--simulation-à-détail-variable) | Mesurer une scène entière sur la carte graphique. |
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
-| [191. Feu comparé aux lois publiées](#--phase-191--feu-comparé-aux-lois-publiées) | Mesurer le feu allégé, de près et par dix. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Mesurer le coût d'une averse complète. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
@@ -1012,7 +1011,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « ce personnage marche-t-il bien ? » rend le tableau, ce qui cloche et une capture ; en ligne, les pieds des autres joueurs ne glissent pas non plus.
 - **État (2026-12-25) :** fait. Le composant `Stride` marche, court, tourne, s'arrête et prend les escaliers dans les tolérances du tableau, à douze moments du pas et de 1,20 à 2,10 m ; `gait_check` (MCP) rend le tableau, ce qui cloche et l'image. Sur le PC fixe (Ryzen 7 9800X3D), les pieds de cent personnages proches prennent 0,06 ms par image. Limites : à 6 m/s, un pied peut glisser de 2,5 cm, et de plus à l'instant où un jeu nerveux change de direction d'un coup ; un modèle Mixamo qui se relève d'une chute physique n'est pas encore retourné.
 
-### [ ] Phase 191 — Feu comparé aux lois publiées
+### [x] Phase 191 — Feu comparé aux lois publiées
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** le moteur vérifie la chaleur dégagée et compare la hauteur de ses flammes à une loi, mais avec une autre définition de cette hauteur. La température, la vitesse et le battement de la flamme ne sont pas comparés aux mesures publiées.
 - **Référence :** fiche [`16_feu.md`](docs/references-calculees/docs/16_feu.md) : feu de bois de 60 kW sur 0,40 m et feu de 300 kW sur 0,80 m, lois de Heskestad et de McCaffrey.
@@ -1042,6 +1041,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - les essais des phases 123 et 154 passent toujours ;
   - **débutant :** un feu de camp, une torche ou un brasier du catalogue a la bonne hauteur, la bonne chaleur et la bonne lumière, sans régler ni puissance ni maille ;
   - par MCP, « allume un feu de camp et vérifie-le » rend le tableau et une capture, de jour et de nuit.
+- **État (2026-12-28) :** fait. Coût mesuré deux fois sur le PC fixe (RTX 5070 Ti, 1080p, « haute », calcul du gaz compris) : un feu de camp à 3 m prend 0,95 ms par image, dix feux 2,6 ms. En « haute », les feux de 60 et 300 kW tiennent tous les nombres du tableau, comme le feu de camp de 100 kW : hauteur à 5 % près, vitesse à 14 %, battement à 22 %. La torche et le brasier ont la bonne hauteur à 6 % près. `fire_check` (MCP), le bouton « Comparer aux vrais feux » et `heat.fire_profile` (Luau) rendent la courbe et le tableau. Limites : la torche bat un tiers trop lentement et le brasier un tiers trop vite ; en « moyenne », l'air chaud au-dessus de la flamme est trop chaud de 31 % au plus ; en « ultra », il monte 17 % trop lentement à 1,50 m ; la fumée d'un feu lointain monte jusqu'à 40 % trop vite ; avec du verre ou des étincelles dans l'image, un feu coûte plus cher (non mesuré) ; en « ultra », un feu proche ajoute 2,8 ms et dix feux 4,4.
 
 ## Bloc AV — Juger et compléter le réalisme
 

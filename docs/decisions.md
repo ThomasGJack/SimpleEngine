@@ -1018,7 +1018,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Flamme | 24 à 34 kW/m² reçus par la surface en feu, extinction sous 26 kW/m² dégagés ou sous 14 % d'oxygène | Mesures publiées sur de petites flammes de paroi |
 | Propagation | Rayonnement et contact des flammes, puis avance de proche en proche ; aucune probabilité | Le même monde donne le même incendie |
 | Vent sur le feu | Vent moyen du lieu (phase 158), un mètre au-dessus de l'objet ; dans une pièce (`RoomAir`), seules les sources locales soufflent | Une flamme à l'abri d'un mur monte droit, un ventilateur la couche même dedans |
-| Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 8 volumes au plus suffisent à un incendie |
+| Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 12 volumes au plus suffisent à un incendie |
 | Rupture à chaud | La destruction (phase 119) multiplie la résistance d'un objet par `Heat.strength`, sans modifier le réglage `Breakable.strength` ; les débris gardent la chaleur et le combustible de l'objet | Un acier refroidi retrouve sa tenue, un bois brûlé non, et un mur renforcé par le créateur du jeu reste renforcé |
 | Calcul | Seuls les objets chauds, en feu ou chauffés sont calculés ; les échanges entre objets, tous les 4 ticks | 1000 tables froides : 0,01 ms par tick ; 50 en feu : 1,65 ms ; 1000 en feu : 24 ms |
 | Réseau | Seul `Heat`, arrondi, part chez les clients, 2 fois par seconde au plus | 10 clients, 6 objets en feu : 2,4 Ko/s par joueur en moyenne, 3,3 au pire |
@@ -3091,6 +3091,39 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Feu comparé aux lois (phase 191) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Hauteur d'un feu | Là où la flamme est visible une image sur deux, lue tous les 5 cm | C'est la définition de la loi de Heskestad ; l'ancienne mesure (90 % de la chaleur) ne lui était pas comparable |
+| Battement | Fréquence dominante de la vitesse sur l'axe, à 0,1, 0,25 et 0,5 diamètre du sol | Les mesures de Cetegen sont prises au pied du feu ; plus haut, les bouffées fusionnent |
+| Maillage | Cellules cubiques dans la flamme, de plus en plus larges vers les bords et vers le haut | Même nombre de cellules, flamme deux fois plus fine ; un feu garde sa finesse à toutes les tailles |
+| Finesse par qualité | 6, 7, 8 et 10 cellules par longueur de feu (D*), 4 au loin | À 8, le feu de 60 kW tient toutes les lois ; plus fin coûte deux fois plus cher |
+| Réglages numériques | Deux forces de tourbillons (flamme et panache) et une vitesse de mélange, calées sur les panaches de McCaffrey | La grille ne montre pas les petits tourbillons : il faut les remplacer. Aucune grandeur physique (chaleur, part rayonnée, air) n'a été changée pour cela |
+| Fumées seules et explosions | Gardent les réglages de mélange d'avant | Aucune loi de cette phase ne les concerne ; l'explosion éclaire comme avant à 1 % près |
+| Échange entre cellules | Calculé avant les corrections de masse, comme le voient les voisines | Il créait du combustible : tous les feux dégageaient 5 % de chaleur de trop |
+| Torche et foyers étroits | Force dans la flamme plus grande de 20 % au plus quand la flamme est haute pour son foyer | Une flamme haute et étroite tient sur moins de cellules en largeur |
+| Tout suit la taille du feu | Pas de temps, tourbillons et bouffées varient comme la racine de la longueur du feu | Les mêmes réglages servent de la torche au brasier |
+| Vent | Donné à 2 m, profil logarithmique, sol de rugosité 5 cm ; égal partout quand le feu n'est pas au sol | Un vent presque nul au ras du sol couche la pointe de la flamme, pas son pied |
+| Langues de flamme | Dessinées sous la taille d'une cellule par un bruit que le gaz emporte, de moyenne 1 | Image seulement : la chaleur, la hauteur et les mesures n'en dépendent pas |
+| Couleurs vives éblouissantes | Avec la courbe ACES, une lumière très colorée au-delà du blanc pâlit de 20 % au plus | Une flamme orange devenait jaune citron. Les gris et les couleurs qui n'éblouissent pas ne changent pas |
+| Essai d'un feu | Brûlé à part, seul, dans l'air calme, 30 s simulées par défaut ; il ne touche ni à la scène ni à la partie | Les lois décrivent un feu isolé ; le résultat ne dépend pas du décor |
+| Chaleur reçue par les objets | Reste celle de `se_heat`, sur le serveur | Le détail de l'image ne doit rien décider en jeu |
+| Limite de volumes | 12 au lieu de 8 | Dix feux à la fois, avec leurs fumées |
+| Qualités basse et moyenne | Hauteur, température dans la flamme et vitesse au pied et à 1,50 m promises partout ; battement, vitesse de 0,60 à 1,20 m et température au-dessus de la flamme promis à partir de « haute » | En basse, cellules de 5 cm : les bouffées sont trop lentes d'un tiers. En moyenne, l'axe est trop chaud de 23 à 31 % et trop rapide de 15 à 19 % entre 0,60 et 1,50 m. Le critère de la phase porte sur « haute » |
+| Qualité ultra | Réglée à part au-delà de 8 cellules par longueur de feu ; tout est promis, sauf la vitesse au point le plus haut (1,50 m à 60 kW, 2,86 m à 300 kW) | Les deux feux y tiennent onze critères sur douze ; à ce point, le gaz monte 17 % trop lentement pour 15 % admis. Corriger ce point fait sortir la température juste au-dessus de la flamme de sa tolérance |
+| Feu lointain | Hauteur gardée à 12 % près avec quatre fois moins de cellules, 45 pas par seconde au lieu de 60 et deux fois moins d'itérations de pression ; ses bouffées sont plus lentes. Les pas de plusieurs feux se répartissent entre les images | De loin, seules la hauteur, la lumière et la chaleur se voient |
+| Air vide autour d'un feu | Marqué par une lumière nulle dans la grille d'éclairage de la fumée ; l'affichage y lit une texture au lieu de cinq | La plus grande part de la zone d'un feu est vide. Image identique à 0,06 % des pixels près |
+| Dessin d'un feu | Un rayon pour quatre pixels, mélangés ensuite ; au bord des objets, chaque pixel garde son rayon. Le rayon ne parcourt que ce que contiennent seize tranches de hauteur, bornées à chaque calcul de lumière | Une flamme n'a pas de détail plus fin que ses cellules. Dessin 2,5 à 3 fois plus léger sans carte graphique, écart moyen de moins d'un niveau sur 255 |
+| Plusieurs feux dans l'image | Dessinés du plus loin au plus proche quand leurs zones ne se chevauchent pas, triés pixel par pixel sinon | Le tri par pixel ne servait à rien entre des feux séparés. **Limite :** avec du verre ou des étincelles dans l'image, le feu passe encore par ce tri, un rayon par pixel, et coûte plus cher. La phrase « feu de camp » n'ajoute pas d'étincelles |
+| Pas de l'affichage | Jamais plus courts que 0,6 cellule fine ; la qualité n'en donne plus que le nombre le plus grand | Des pas plus courts relisaient les mêmes cellules |
+| Coût d'un feu | Le profil de l'image compte aussi le calcul du gaz (« feux et fumées (calcul) ») | Ce calcul part avant l'image : la mesure l'oubliait |
+| Air calme | Là où il n'y a ni chaleur ni suie à deux cellules à la ronde, le gaz se déplace par l'interpolation de la carte graphique, un seul trajet par cellule | Le transport pesait 80 % du calcul. Plus près de la flamme, ce raccourci ralentissait les battements d'un tiers : la marge de deux cellules les rend |
+| Densités et tourbillons | Calculés une fois par pas et gardés dans un tampon déjà là | Chaque cellule les recalculait jusqu'à 48 fois. Avec l'air calme, le calcul du gaz est 1,9 fois plus léger pour un feu et 2,6 fois pour dix, mesuré sans carte graphique |
+| Lumière dans la fumée | Recalculée à chaque pas du feu, ou à chaque image quand l'horloge est arrêtée | Entre deux pas, la fumée n'a pas changé |
+| Coût mesuré le 28 décembre | RTX 5070 Ti, 1080p, « haute » : 0,95 ms pour un feu proche (1,65 avant l'allègement du dessin), 2,6 ms pour dix feux au détail partagé (3,86 avant), 3,3 ms si tous sont au plus fin, 0,25 ms par feu au plus grossier | Critère : moins de 1 ms et moins de 3 ms. La marge d'un feu proche est mince |
+| Précision des relevés | Un relevé de 30 s varie de 3 à 5 points d'un essai à l'autre | La flamme est turbulente : un écart d'un point sur la loi ne veut rien dire |
 
 ## Mécanique visible (phase 183) — 2026-12-25
 

@@ -30,10 +30,6 @@ reste = "Mesurer une scène entière sur la carte graphique."
 etat = "mesure"
 reste = "Mesurer le miel, l'eau et la cascade en 1080p."
 
-[191]
-etat = "mesure"
-reste = "Mesurer le feu allégé, de près et par dix."
-
 [194]
 etat = "mesure"
 reste = "Mesurer le coût d'une averse complète."

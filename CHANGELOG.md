@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un feu qui brûle comme un vrai (phase 191).** Hauteur des flammes, chaleur, vitesse de montée et battements suivent les lois mesurées en laboratoire, du feu de camp au feu de 300 kW, sans rien régler. « Allume un feu de camp et vérifie-le » : outil MCP `fire_check`, bouton **Comparer aux vrais feux** de l'éditeur, `heat.fire_profile` en Luau. Douze feux à la fois au lieu de huit.
+- **Le vent couche les flammes par le haut** : presque nul au ras du sol, il pousse la pointe plus que le pied.
 - **Les assistants IA trouvent mieux les outils du moteur.** `find_tools` comprend une demande en français ou en anglais et place le bon outil parmi les cinq premiers bien plus souvent, avec ses arguments pour l'appeler aussitôt. Chaque outil porte aussi des mots-clés anglais, que cherchent Claude Code et Codex.
 - **Rien n'est plus coupé.** Claude Code s'arrête à 2 048 caractères par outil : la liste des effets d'image, trois fois plus longue, passe dans `get_render_settings {effect}`. Un contrôle automatique refuse un outil trop long, mal décrit ou qu'un logiciel d'IA rejetterait.
 - **Des erreurs qui remettent l'IA sur la voie** : arguments attendus rappelés après un appel raté, noms presque justes acceptés, réponses environ 20 % plus courtes.
@@ -245,6 +247,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un feu dégage exactement la puissance demandée** : le calcul des flammes créait un peu de combustible, soit 5 % de chaleur de trop.
+- **Flammes et fumées plus légères à l'image.** Un feu se dessine en ne parcourant que sa colonne de flammes et de fumée, et plusieurs feux séparés ne passent plus par le tri des transparents.
+- **La lumière d'un feu suit l'heure sur une image à l'arrêt.** Passer du jour à la nuit sans lancer la partie laissait autour du feu la faible lumière du jour.
+- Une flamme éblouissante n'est plus jaune citron avec la courbe d'image par défaut (ACES) : elle pâlit vers le blanc, comme sur une photo.
 - **Une grande poutre de béton entaillée ne porte plus trop.** La machine d'essai la donnait jusqu'à 1,7 fois plus solide que ne le permet la physique. La fissure est maintenant calculée à partir de l'entaille : 326 des 330 lignes du tableau publié ConcreteTBF sont retrouvées à moins de 15 %, contre 284 avant.
 - **Verser de l'eau à côté d'une flaque de miel dans l'éditeur en pause.** `liquid_pour` refusait le second liquide tant que le jeu n'avait pas tourné ; chacun a maintenant sa place.
 - **Chute d'eau plus nette.** Une lame d'eau qui tombe ne montre plus de rayures ni de petits trous à la taille des cellules du calcul, et la nappe la rejoint sans liseré clair au bord.

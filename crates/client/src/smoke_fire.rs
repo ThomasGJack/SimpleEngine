@@ -23,7 +23,7 @@ use se_render::{
 /// Départ des effets dans l'image, et vent de la scène.
 pub(crate) struct EffectClock {
     preview: Option<EffectPreview>,
-    /// Vent de l'`Environment` (m/s).
+    /// Vent de l'`Environment` (donné à 10 m du sol), ramené à hauteur de flamme (m/s).
     pub(crate) wind: Vec3,
 }
 
@@ -33,7 +33,10 @@ impl EffectClock {
             .query::<&se_ecs::Environment>()
             .iter(world)
             .next()
-            .map_or(Vec3::ZERO, |e| Vec3::new(e.wind[0], 0.0, e.wind[1]));
+            .map_or(Vec3::ZERO, |e| {
+                Vec3::new(e.wind[0], 0.0, e.wind[1])
+                    * se_wind::height_factor(se_look::FIRE_WIND_HEIGHT, 0.05)
+            });
         Self {
             preview: world.get_resource::<EffectPreview>().copied(),
             wind,
@@ -306,6 +309,7 @@ pub(crate) fn publish(world: &mut World, gpu: &GpuContext, three: &Renderer3d) {
     if !list.is_empty() || world.contains_resource::<SmokeFireReports>() {
         world.insert_resource(SmokeFireReports(list));
     }
+    crate::fire_trial::run(world, gpu, three);
     let shown = world.get_resource::<EffectPreview>().map(|p| p.entity);
     if let Some(r) = shown.and_then(|e| three.probe_particles(gpu, e.to_bits())) {
         world.insert_resource(SparksReport {
