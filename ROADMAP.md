@@ -18,7 +18,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | A. Mesurer et partager le temps | 2 | 2 | 0 |
 | B. Bases du réalisme | 4 | 3 | 0 |
 | C. Matières, météo et voitures | 8 | 2 | 0 |
-| D. Nature, gestes et machines | 14 | 0 | 1 |
+| D. Nature, gestes et machines | 15 | 0 | 0 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
 | Aides pour les débutants | 8 | 0 | 0 |
 | Créer en équipe | 5 | 0 | 0 |
@@ -1232,9 +1232,9 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « une rivière qui descend de la montagne à la mer » coule dans le bon sens et a un lit crédible sans placer de point ;
   - par MCP, la même phrase puis « fais une crue » rendent la scène, les mesures et deux captures ; deux joueurs voient la même berge emportée.
 
-### [ ] Phase 198 — Roches et terrains d'une phrase
+### [x] Phase 198 — Roches et terrains d'une phrase
 - **Vague :** feuille de route 3 (après la phase 197)
-- **État (28 décembre 2026) :** codée, non cochée : reste une mesure. Tenu : dix phrases, relevés réels, 10 911 blocs au repos une minute, même pays sous Windows et sous Linux, outils MCP, 4 km créés en 17 à 23 s sur le PC fixe. En « haute » 1080p, pour 2 ms visées, un canyon ajoute 1,35 ms au pied d'une paroi, 1,87 ms devant un bloc au fond d'une gorge (2,75 ms avant que la roche ne tire son reflet des rayons des rebonds), 0,35 ms à 100 m et 0,26 ms de loin ; une vallée, 1,44, 1,55, 0,83 et 0,17 ms. Reste : le prix d'un éboulis de près, pas remesuré depuis. Les bassins des hautes montagnes suivent les vraies Écrins (0,39 à 0,46) et non la moyenne des rivières (voir docs/decisions.md).
+- **Fait (28 décembre 2026) :** dix phrases, relevés réels, 10 911 blocs au repos une minute, même pays sous Windows et sous Linux, outils MCP, 4 km créés en 16 à 24 s sur le PC fixe. Le prix à l'image, 2 ms visées en « haute » 1080p, est ce que le pays ajoute à un sol plat vu du même endroit : canyon, 1,35 ms au pied d'une paroi, 1,87 ms devant un bloc au fond d'une gorge, 0,35 ms à 100 m, 0,26 ms de loin ; vallée, 1,44, 1,55, 0,83 et 0,17 ms ; éboulis de granite, 0,1 ms au plus de près et à 100 m, 0,26 ms de loin, parce que le sol plat y coûte autant que lui. L'image entière prend 3,2 à 5,1 ms de près. Marge mince au fond d'une gorge, mesurée une fois. Les bassins des hautes montagnes suivent les vraies Écrins (0,39 à 0,46) et non la moyenne des rivières (voir docs/decisions.md).
 - **Pourquoi :** le terrain se crée déjà d'une phrase, mais ses falaises sont des bosses lisses, ses rochers des formes simples et sa roche une seule couche peinte.
 - **Référence :** la même loi de Hack que la phase 197 pour les vallées ; relevés d'altitude publics pour comparer pentes et rugosité, à choisir avec leur licence au début de la phase ; pentes d'éboulis à relever dans une publication, aucune valeur n'étant confirmée à ce jour.
 - **Déjà là, à réutiliser :** `se_terrain` (recette par le texte, érosion, couches), Relief (surplombs, arches, falaises, phase 83), Patine (phase 172), Semis (82), `ScatterField`, Maille, matériaux réels (phase 152).
