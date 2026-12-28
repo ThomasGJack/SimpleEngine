@@ -2539,6 +2539,7 @@ impl App {
             (self.tuner).refresh_if_old(&mut self.engine.world, renderer.gpu(), size);
         }
         self.advance_game(now, elapsed, profiler);
+        self.frame_gap.step_done("logique", Instant::now());
         self.loading.watch(&mut self.engine);
         if self.loading.covering() {
             self.hide_game();
@@ -2554,6 +2555,7 @@ impl App {
             return Ok(());
         }
         let drawn = self.draw_window(event_loop, now, profiler);
+        self.frame_gap.step_done("dessin", Instant::now());
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
@@ -2942,6 +2944,7 @@ impl ApplicationHandler for App {
                 self.zoom(0.9_f32.powf(lines));
             }
             WindowEvent::RedrawRequested => {
+                self.frame_gap.frame_started(Instant::now());
                 if let Err(err) = self.redraw(event_loop) {
                     self.error = Some(err);
                     event_loop.exit();
@@ -3084,9 +3087,10 @@ fn run_with_window(
         drop(app);
         return crate::net_game::run_session(*session, &mut event_loop, closed, true);
     }
-    if app.options.closed.as_ref().is_some_and(|closed| closed()) {
-        // Android attend la fin du jeu, et rendre la carte graphique attend les images en cours :
-        // plusieurs secondes sur un téléphone lent. Le système reprend tout avec le processus.
+    if cfg!(target_os = "android") {
+        // Android attend la fin du jeu, et rendre la carte graphique attend les images et les
+        // shaders en cours : plusieurs secondes sur un téléphone lent. Le système reprend tout
+        // avec le processus, qui s'arrête juste après.
         std::mem::forget(app);
     }
     Ok(())
