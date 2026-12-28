@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 4 | 6 | 0 |
 | D. Nature, gestes et machines | 14 | 0 | 1 |
 | E. Petite IA qui allège le calcul | 1 | 0 | 0 |
-| Aides pour les débutants | 4 | 1 | 2 |
+| Aides pour les débutants | 5 | 1 | 2 |
 | Créer en équipe | 5 | 0 | 0 |
 
 **En cours**
