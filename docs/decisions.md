@@ -2574,6 +2574,7 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Limite impossible | Appliquée au mieux, et la réponse dit ce que coûte le calcul le plus grossier | La refuser laisserait sans limite ; la promettre serait faux |
 | Vue des zones | Une boîte par zone, du bleu (grossier) au vert (au plus fin) ; rouge quand la limite fait dépasser l'erreur permise | Se lit sans légende, et le rouge ne sert qu'aux vrais défauts |
 | Objets mous sous un budget trop court (phase 184) | Deux niveaux de secours de plus : moins de sous-pas pendant un choc, forces plus approchées. Le coût prévu compte 2,5 fois un vol pour un objet posé, 4,3 fois pour un choc | Un choc coûte cinq fois un vol et le budget l'ignorait. Mesuré : pires pointes divisées par 2,6 ; ces niveaux ne servent que si une limite l'exige |
+| Un objet mou en plein choc (phase 184) | Les personnages et les objets rigides se calculent pendant ce temps, sur les autres cœurs, au lieu d'attendre qu'il ait fini | Un choc coûte cinq fois un vol et un seul cœur le calcule. Les deux parts ne partagent rien de mobile : même résultat au bit près, un pas de jeu de la scène complète passe de 38,1 à 35,3 ms sur les 4 cœurs du conteneur |
 | Limite impossible à tenir | La tolérance s'arrête là où plus rien ne s'allège, et la limite manquée est annoncée | Tolérer davantage ne ferait rien gagner et retarderait le retour au détail normal |
 
 ## Scripts en ligne — 2026-12-23
@@ -2670,7 +2671,7 @@ Choix de l'étape 3 (copie dans `vendor/bevy_ecs`), le 25 décembre 2026 :
 | Réduction | Réflexion et dépendances inutiles retirées ; le code désactivé reste en place | La comparaison avec une nouvelle version de l'original reste simple |
 | Répartiteur | Le fil appelant travaille lui-même et n'appelle de l'aide que pour des systèmes longs (30 µs) ou beaucoup de petits (150 µs) | Réveiller un fil coûte cent fois plus qu'un petit système |
 | Systèmes qui s'attendent entre eux | Non garantis, écrit dans le `LISEZ-MOI.md` | Aucun système du moteur ne le fait, et c'est ce qui permet de ne pas réveiller de fil pour rien |
-| Part de l'ECS rendue par MCP | Temps passé autour des systèmes (lancement, conditions, commandes), mesuré un tick sur dix. Le parcours des objets reste compté dans les étapes | Le compilateur fond ce parcours dans chaque système : seul un profileur le sépare |
+| Part de l'ECS rendue par MCP | Temps passé autour des systèmes (lancement, conditions, commandes), mesuré un tick sur cent. Le parcours des objets reste compté dans les étapes | Le compilateur fond ce parcours dans chaque système : seul un profileur le sépare |
 | Suppression en masse | Lectures demandées d'avance au-delà de 16 384 objets de même composition | En dessous, tout tient dans le cache |
 
 Ce qui prenait du temps dans un tick de Ville RP (le lancement des systèmes n'y changeait rien), corrigé le même jour sans changer un bit de l'état du monde :

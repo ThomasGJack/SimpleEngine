@@ -224,6 +224,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
 - **Image de référence et luxmètre prêts plus vite.** Le moteur ne prépare que les parties de la lumière utiles à la scène : sans carte graphique, la première mesure de lux passe de 3 minutes à 1 et demande trois fois moins de mémoire, avec les mêmes valeurs.
 - **Les bateaux lèvent les vagues de leur coque (phase 208).** La résistance vient de la forme sous l'eau, calée puis vérifiée sur 308 mesures en bassin : une coque longue et fine file, une coque large plafonne. La vitesse de pointe d'un bateau lent peut changer un peu.
 - **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.
@@ -242,6 +243,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Relever la part de l'ECS ne ralentit plus le lancement des systèmes** : une mesure tous les cent ticks au lieu de dix, sans rien ajouter aux autres. `scripts/mesures-ecs.ps1` compare l'ECS d'origine et notre copie sur le même commit : compilation, vitesse et même résultat.
+- **Ombres gardées pour de bon.** Un objet immobile à la taille quelconque (un sol de 14,2 m) tremblait au dernier chiffre entre deux images, et toutes les ombres autour étaient redessinées pour rien.
 - **La mer se dessine aussi sur une carte graphique simulée**, comme celle de l'émulateur Android : son calcul y était refusé en entier, et l'eau manquait.
 - **Le joueur voit ce qu'il tape, téléphone couché.** Le clavier d'Android ouvrait une page à lui qui cachait tout le jeu. Il ne prend plus que le bas de l'écran, et la ligne tapée s'affiche juste au-dessus quand il couvre le champ, dans le chat comme dans les menus. Le clavier propose aussi des mots dans le chat, et un toucher rouvre celui que le joueur a fermé.
 - **Le clavier du téléphone se ferme quand la partie en ligne s'ouvre.** Resté ouvert après la saisie d'un code, il cachait le jeu.
