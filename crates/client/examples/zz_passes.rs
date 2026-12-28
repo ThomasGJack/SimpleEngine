@@ -176,6 +176,15 @@ fn small_breaks(
             let begin = Instant::now();
             engine.tick();
             ticks.push(begin.elapsed().as_secs_f64() * 1e3);
+            if ticks.len() == 1
+                && let Some(p) = engine.world.get_resource::<se_physics::Physics3d>()
+            {
+                let s = p.stats();
+                println!(
+                    "TICK {:.2} dont physique {:.2} ({} sous-pas, {} fils)",
+                    ticks[0], s.step_ms, s.substeps, s.threads
+                );
+            }
             for _ in 0..FRAMES {
                 let begin = Instant::now();
                 view3d::draw_offscreen(renderer, o.size, engine, &mut models)?;
