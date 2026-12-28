@@ -150,6 +150,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
 | `scripts/ci-essais.sh` | Tous les tests en deux passages : `charge` (tous les cœurs), puis `calme` (tests chronométrés, machine au calme) |
 | `scripts/ci-alleger-target.sh` | Retire nos crates d'un dossier `target`, garde les dépendances (cache de GitHub, disque du PC fixe) |
+| `scripts/mesure-liquides.ps1` | Compile le banc des liquides dans une copie à part et écrit le bilan de coût de la phase 185 (`banc_ecoulement --check 3`), limites comprises |
 | `scripts/mesures-site.ps1` | Refait les mesures de performance affichées sur le site (médiane de plusieurs passages) et écrit `perfs.json` et `perfs-detail.json` ; `-Portable` : version courte ; `-Reunir` : assemble les fichiers des deux machines |
 | `scripts/comparer-versions.ps1` | Compile plusieurs versions du moteur à part et mesure chaque étape de la carte graphique sur le même jeu (`banc_jeu`), en alternant les versions ; `-Ciel` ajoute la mesure de la Voûte |
 | `scripts/perf-check.sh` / `scripts/perf-check.ps1` | Phase 63 : banc `perf_bench` (1000 sprites, release) comparé à `perf/baseline-<os>-<arch>.seperf` (créée au premier lancement, ignorée par git) ; code 1 en cas de régression |
