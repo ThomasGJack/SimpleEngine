@@ -15,7 +15,9 @@ mod screen;
 
 use glam::{Mat4, Vec3};
 
-pub(crate) use plan::{CausticPlan, PlanInput, REALTIME_LAMPS, REFERENCE_LAMPS, WATER_ROWS};
+pub(crate) use plan::{
+    Bender, CausticPlan, PlanInput, REALTIME_LAMPS, REFERENCE_LAMPS, WATER_ROWS,
+};
 pub(crate) use screen::{CausticScreen, ScreenInput};
 #[cfg(test)]
 pub(crate) use screen::{screen_source_add, screen_source_compute};
@@ -101,6 +103,8 @@ pub(crate) enum Launch {
         size: (u32, u32),
         /// « Ultra » éclaire cette image.
         traced: bool,
+        /// Image isolée : aucune suivante n'efface le grain.
+        still: bool,
     },
 }
 
@@ -179,6 +183,7 @@ pub(crate) fn launch(scene: &CausticScene, what: &Launch) -> (CausticsRaw, u32) 
     for (to, from) in raw.waters.iter_mut().zip(&scene.waters) {
         *to = *from;
     }
+    let mut most = None;
     let wanted = match *what {
         Launch::World {
             done,
@@ -205,9 +210,12 @@ pub(crate) fn launch(scene: &CausticScene, what: &Launch) -> (CausticsRaw, u32) 
             eye,
             size,
             traced,
+            still,
         } => {
             raw.grid[2] = if traced { 2.0 } else { 1.0 };
-            raw.grid[3] = 0.5 * pixel_size(view_proj, eye, size.1);
+            let pixel = pixel_size(view_proj, eye, size.1);
+            raw.grid[3] = 0.5 * pixel;
+            most = (!still).then_some((eye, pixel));
             raw.screen = [size.0, size.1, frame, 0];
             raw.view_proj = view_proj.to_cols_array_2d();
             raw.inv_view_proj = view_proj.inverse().to_cols_array_2d();
@@ -219,6 +227,9 @@ pub(crate) fn launch(scene: &CausticScene, what: &Launch) -> (CausticsRaw, u32) 
     let mut first = 0;
     for (to, job) in raw.jobs.iter_mut().zip(&scene.jobs) {
         let count = (wanted as f32 * job.share / total.max(1e-9)) as u32;
+        let count = most.map_or(count, |(eye, pixel)| {
+            count.min(enough(&job.raw, eye, pixel))
+        });
         let count = count.div_ceil(GROUP).max(8) * GROUP;
         *to = JobRaw {
             first,
@@ -230,6 +241,21 @@ pub(crate) fn launch(scene: &CausticScene, what: &Launch) -> (CausticsRaw, u32) 
     }
     raw.counts[2] = first;
     (raw, first)
+}
+
+/// Photons par pixel de la tache d'un objet au-delà desquels la moyenne n'y gagne plus rien.
+const PER_PIXEL: f32 = 2.0;
+/// Rayon de cette tache, en rayons de l'objet.
+const PATCH: f32 = 3.0;
+
+/// Photons qui suffisent à un travail : une petite tache à l'écran en demande peu.
+fn enough(job: &JobRaw, eye: Vec3, pixel: f32) -> u32 {
+    if job.aim >= JOB_WATER {
+        return u32::MAX;
+    }
+    let near = (eye.distance(Vec3::from_array(job.center)) - job.radius).max(0.1);
+    let wide = PATCH * job.radius / (near * pixel.max(1e-6));
+    (PER_PIXEL * std::f32::consts::PI * wide * wide) as u32
 }
 
 /// Lissage du fond, en écarts entre deux photons voisins.
@@ -367,5 +393,22 @@ mod tests {
         assert_eq!(raw.jobs[1].first, raw.jobs[0].count);
         assert_eq!(photons, raw.jobs[0].count + raw.jobs[1].count);
         assert!(raw.jobs[1].count >= 512 && raw.jobs[0].count >= LAUNCH.0);
+    }
+
+    #[test]
+    fn a_small_patch_asks_for_few_photons() {
+        let job = |aim| JobRaw {
+            center: [0.0; 3],
+            radius: 0.06,
+            aim,
+            light: 0,
+            first: 0,
+            count: 0,
+        };
+        let at = |far: f32| enough(&job(1), Vec3::Z * far, 0.001);
+        // De près, tous les photons d'un préréglage restent utiles.
+        assert!(at(0.6) > 1 << 18, "{}", at(0.6));
+        assert!((10_000..40_000).contains(&at(4.0)), "{}", at(4.0));
+        assert_eq!(enough(&job(JOB_WATER), Vec3::Z * 50.0, 0.001), u32::MAX);
     }
 }
