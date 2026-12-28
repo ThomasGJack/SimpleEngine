@@ -77,15 +77,40 @@ fn thick_mud_takes_its_speed_from_rest() {
     check("long_mud");
 }
 
-/// Le calcul s'affaisse de 45 %, la loi de Pashias dit 40 % ± 4 (docs/decisions.md, phase 188). Le
-/// tableau de fidélité garde cette ligne en rouge ; ici, l'écart ne doit pas grandir.
 #[test]
-fn a_cylinder_of_mud_slumps_and_stops() {
-    let points = run("slump").unwrap_or_default();
-    let of = |key: &str| points.iter().find(|p| p.key == key).map(|p| p.measured);
-    let drop = of("drop").unwrap_or(f32::NAN);
-    assert!((36.0..47.0).contains(&drop), "affaissement de {drop} %");
-    assert!((of("kept").unwrap_or(f32::NAN) - 100.0).abs() < 0.1);
+fn a_cylinder_of_mud_slumps_as_measured_and_computed() {
+    check("slump");
+}
+
+/// Une pâte sous son seuil ne s'étale plus.
+#[test]
+#[ignore = "plus d'une minute de calcul"]
+fn a_cylinder_of_mud_nearly_stops() {
+    check("long_slump");
+}
+
+/// Sur un sol qui colle, une pâte au repos pèse pareil où que tombe la grille.
+#[test]
+fn still_mud_weighs_the_same_wherever_the_grid_falls() {
+    let (cell, wide) = (0.005, 0.06);
+    let [level, others @ ..] = [0.0, 0.25, 0.5, 0.75].map(|lift| {
+        let ground = lift * cell;
+        let mut heap = Heap::new(Matter::mud(), cell);
+        heap.repeat(3);
+        heap.mirror[1] = [0.0, wide];
+        let high = Vec3::new(wide, ground + 10.0 * cell, wide);
+        heap.fill(Vec3::Y * ground, high, |_| true);
+        heap.advance(0.02, &|p: Vec3| p.y - ground, &mut []);
+        let low = heap.grains.iter().filter(|g| g.at.y < ground + cell);
+        let (sum, count) = low.fold((0.0, 0.0), |(sum, count), g| {
+            (sum + heap.matter().pressure(&g.strain), count + 1.0)
+        });
+        sum / count
+    });
+    for found in others {
+        let gap: f32 = found / level - 1.0;
+        assert!(gap.abs() < 0.05, "{found} Pa au lieu de {level}");
+    }
 }
 
 /// Bac fermé de 20 cm, rempli sur 10 cm.

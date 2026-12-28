@@ -111,7 +111,8 @@ pub(crate) struct VaultInput<'a> {
 /// couche, et comment les lire.
 pub(crate) struct SkyMirror<'a> {
     pub uniform: &'a wgpu::Buffer,
-    pub air: &'a [wgpu::TextureView; 2],
+    /// Les deux parts de la table, en couches d'une même image.
+    pub air: &'a wgpu::TextureView,
     pub layer: &'a wgpu::TextureView,
     pub sampler: &'a wgpu::Sampler,
 }
@@ -326,6 +327,7 @@ pub(crate) struct Vault {
     sampler: wgpu::Sampler,
     dummy: wgpu::TextureView,
     air: [wgpu::TextureView; 2],
+    air_whole: wgpu::TextureView,
     air_group: wgpu::BindGroup,
     /// Soleil et sorte de ciel de la table.
     air_key: Option<(Vec3, bool)>,
@@ -368,20 +370,31 @@ fn target(
     size: (u32, u32),
     format: wgpu::TextureFormat,
 ) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: extent(size),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        })
-        .create_view(&wgpu::TextureViewDescriptor::default())
+    layers(device, label, (size, 1), format).create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Image de `count` couches où l'on dessine et que l'on relit.
+fn layers(
+    device: &wgpu::Device,
+    label: &str,
+    (size, count): ((u32, u32), u32),
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            depth_or_array_layers: count,
+            ..extent(size)
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
 }
 
 fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
@@ -544,7 +557,16 @@ impl Vault {
             ..wgpu::SamplerDescriptor::default()
         });
         let dummy = target(device, "se_render.vault_empty", (1, 1), COLOR);
-        let air = [(); 2].map(|()| target(device, "se_render.vault_air", AIR_SIZE, COLOR));
+        let table = layers(device, "se_render.vault_air", (AIR_SIZE, 2), COLOR);
+        let air = [0, 1].map(|part| {
+            table.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: part,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        });
+        let air_whole = table.create_view(&wgpu::TextureViewDescriptor::default());
         let air_group = bind(device, &layout, (&uniform, &sampler), [&dummy; 5], &dummy);
         Self {
             layout,
@@ -553,6 +575,7 @@ impl Vault {
             sampler,
             dummy,
             air,
+            air_whole,
             air_group,
             air_key: None,
             pipelines: [None, None],
@@ -1132,7 +1155,7 @@ impl Vault {
             .and_then(|(view, _)| self.mirrors.get(view)?.as_ref());
         SkyMirror {
             uniform: view.map_or(&self.uniform, |v| &v.uniform),
-            air: &self.air,
+            air: &self.air_whole,
             layer: view.map_or(&self.dummy, |v| v.mirrored.as_ref().unwrap_or(v.shown().0)),
             sampler: &self.sampler,
         }

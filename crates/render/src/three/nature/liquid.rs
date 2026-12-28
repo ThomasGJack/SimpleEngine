@@ -466,8 +466,14 @@ impl LiquidRenderer {
                     },
                     ..texture_entry(5, true)
                 },
-                texture_entry(6, true),
-                texture_entry(7, true),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    ..texture_entry(6, true)
+                },
                 texture_entry(8, true),
                 wgpu::BindGroupLayoutEntry {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
@@ -1063,15 +1069,15 @@ impl LiquidRenderer {
         }
     }
 
-    /// Pipelines de toutes les sortes de liquides, pour un seul MSAA.
+    /// Pipelines des liquides qu'un jeu peut montrer sans prévenir, pour un seul MSAA. Ceux de la
+    /// mer, les plus longs de tous à compiler, n'y sont pas : une scène qui en a une les demande
+    /// ([`Self::plan_kinds`], [`Self::slots`]), et les préparer « au cas où » figeait les autres.
     pub(crate) fn plan_samples(&self, samples: u32, jobs: &mut Vec<Job>) {
         for (_, p) in self.pipelines.iter().filter(|(n, _)| *n == samples) {
             p.water.plan(jobs);
             p.flow.plan(jobs);
             p.tank.plan(jobs);
             p.inside.plan(jobs);
-            p.sea.slots().iter().for_each(|slot| slot.plan(jobs));
-            self.sea.slots().iter().for_each(|slot| slot.plan(jobs));
         }
     }
 
@@ -1304,8 +1310,7 @@ impl LiquidRenderer {
                     binding: 5,
                     resource: sky.uniform.as_entire_binding(),
                 },
-                texture(6, &sky.air[0]),
-                texture(7, &sky.air[1]),
+                texture(6, sky.air),
                 texture(8, sky.layer),
                 wgpu::BindGroupEntry {
                     binding: 9,
