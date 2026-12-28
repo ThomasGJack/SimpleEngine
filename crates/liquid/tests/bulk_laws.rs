@@ -232,6 +232,53 @@ fn a_falling_sheet_has_an_even_thickness() {
     assert!(spread < 0.1 * cell, "{spread}");
 }
 
+/// Une lame amincie par sa chute, plus mince qu'une cellule, reste d'un seul tenant et tournée vers
+/// l'air, vue d'en face un peu de haut.
+#[test]
+fn a_thin_falling_sheet_has_no_hole() {
+    let radius = 0.0106;
+    let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 2.0 * radius / 1.5);
+    let out = Vec3::new(0.75, 0.0, 0.0);
+    bulk.nozzles.push(Nozzle {
+        half: Vec3::new(0.0, 0.0, 0.12),
+        velocity: out,
+        ..nozzle(0.0, radius, Vec3::new(radius, 0.5 + radius, 0.0))
+    });
+    let walls = |p: Vec3| (p.x.max(p.y - 0.5).min(p.y), Vec3::ZERO);
+    for _ in 0..60 {
+        bulk.advance(1.0 / 60.0, &walls);
+    }
+    let skin = bulk.skin();
+    let eye = Vec3::new(0.85, 0.53, 0.0).normalize();
+    let up = Vec3::Z.cross(eye);
+    let mut holes = 0;
+    for k in 0..900 {
+        let (row, column) = (k / 30, k % 30);
+        let fall = 0.05 + 0.011 * row as f32;
+        let at = Vec3::new(
+            out.x * (2.0 * fall / 9.81_f32).sqrt(),
+            0.52 - fall,
+            (column as f32 / 29.0 - 0.5) * 0.16,
+        );
+        let seen = skin.triangles.as_chunks::<3>().0.iter().any(|t| {
+            let p = t.map(|n| skin.points[n as usize]);
+            let [a, b, c] = p.map(|p| Vec2::new((p.at - at).z, (p.at - at).dot(up)));
+            let parts = [b.perp_dot(c), c.perp_dot(a), a.perp_dot(b)];
+            let whole: f32 = parts.iter().sum();
+            let near = (p[0].at - at).length() < 0.06;
+            near && parts.iter().all(|w| w * whole > 0.0)
+                && (0..3)
+                    .map(|n| p[n].normal * parts[n] / whole)
+                    .sum::<Vec3>()
+                    .dot(eye)
+                    > 0.0
+        });
+        holes += usize::from(!seen);
+    }
+    println!("lame mince : {holes} trous pour 900 regards");
+    assert_eq!(holes, 0);
+}
+
 /// Aucune goutte ne va plus vite que sa chute : posée sur la flaque, elle en prend la vitesse.
 #[test]
 fn nothing_outruns_its_fall() {

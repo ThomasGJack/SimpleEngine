@@ -55,7 +55,13 @@ impl Bulk {
         // Le vide d'une paroi n'est pas de l'air : il rongerait un film posé dessus.
         let solid = grid.solid();
         let (mut soft, mut spare) = (wrap(self), Vec::new());
+        // Une lame qui tombe s'amincit jusqu'à passer entre les centres des cellules.
+        let falls = self.nozzles.iter().any(|n| n.half != Vec3::ZERO);
+        let sharp = falls.then(|| soft.clone());
         grid.blur(&mut soft, &mut spare, Some(&solid));
+        if let Some(sharp) = sharp {
+            mend(grid, &sharp, &mut soft);
+        }
         // Les reflets et les images vues au travers grossissent le moindre grain : la pente se lit
         // sur un champ plus lisse que la place.
         let mut even = soft.clone();
@@ -280,6 +286,25 @@ const REACH: f32 = 1.5;
 const COVER: f32 = 0.62;
 /// Côté de ce qu'un bloc touche : lui, et deux cellules de chaque côté.
 const WIDE: usize = 8;
+
+/// Lisser troue une lame mince quand elle passe entre deux centres de cellules : là où le liquide
+/// n'a pas deux cellules d'épaisseur, `soft` retrouve la valeur d'avant.
+fn mend(grid: &Grid, sharp: &[f32], soft: &mut [f32]) {
+    // De l'air à moins de deux cellules, de ce côté ?
+    let ends = |i: usize, next: &dyn Fn(usize) -> usize| {
+        let near = next(i);
+        near < BLOCK || sharp[near] >= 0.0 || sharp[next(near)] >= 0.0
+    };
+    for i in BLOCK..soft.len() {
+        if sharp[i] >= 0.0 || soft[i] <= sharp[i] {
+            continue;
+        }
+        let thin = |a| ends(i, &|c| grid.up(a, c)) && ends(i, &|c| grid.down(a, c));
+        if AXES.into_iter().any(thin) {
+            soft[i] = sharp[i];
+        }
+    }
+}
 
 /// Distance à la surface qui enveloppe les particules (Zhu et Bridson, 2005) : un filet ou un film
 /// plus mince qu'une cellule y reste d'un seul tenant.
