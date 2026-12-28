@@ -307,7 +307,7 @@ impl SoftConstraintsSet {
                 // SAFETY: read-only access during assembly.
                 let num_elements = element_count(unsafe { &*this.awake[ai].ptr });
                 #[cfg(feature = "parallel")]
-                if num_elements >= 2 * FILL_CHUNK && rayon::current_num_threads() > 1 {
+                if num_elements >= 2 * FILL_CHUNK && crate::utils::threads() > 1 {
                     // A large body fills its elements in chunks across threads: each chunk counts
                     // its constraints per color, takes cursors from the prefix sums (slot order
                     // stays the element order, as serially), then fills them.
@@ -380,7 +380,10 @@ impl SoftConstraintsSet {
             #[cfg(feature = "parallel")]
             {
                 use rayon::prelude::*;
-                (0..num_awake).into_par_iter().for_each(fill);
+                (0..num_awake)
+                    .into_par_iter()
+                    .with_min_len(crate::utils::min_len(1))
+                    .for_each(fill);
             }
             #[cfg(not(feature = "parallel"))]
             (0..num_awake).for_each(fill);

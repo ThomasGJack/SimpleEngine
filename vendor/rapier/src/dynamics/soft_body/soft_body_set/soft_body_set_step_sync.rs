@@ -241,6 +241,7 @@ impl SoftBodySet {
             use rayon::prelude::*;
             soft_bodies
                 .par_iter_mut()
+                .with_min_len(crate::utils::min_len(1))
                 .map(sync)
                 .collect_into_vec(&mut outcomes);
         }
@@ -331,7 +332,11 @@ impl SoftBodySet {
         #[cfg(feature = "parallel")]
         {
             use rayon::prelude::*;
-            shapes.par_iter_mut().zip(&surfaces).for_each(deform);
+            shapes
+                .par_iter_mut()
+                .zip(&surfaces)
+                .with_min_len(crate::utils::min_len(1))
+                .for_each(deform);
         }
         #[cfg(not(feature = "parallel"))]
         shapes.iter_mut().zip(&surfaces).for_each(deform);
@@ -510,6 +515,7 @@ impl SoftBodySet {
             let mut bodies: Vec<&mut SoftBody> = self.bodies.iter_mut().map(|(_, sb)| sb).collect();
             bodies
                 .par_iter_mut()
+                .with_min_len(crate::utils::min_len(1))
                 .for_each(|sb| sb.refresh_vertex_caches());
         }
         #[cfg(not(feature = "parallel"))]

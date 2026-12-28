@@ -67,12 +67,12 @@ impl StagedIslandSolver {
                     joints
                         .velocity_constraints_builder
                         .par_iter_mut()
-                        .with_min_len(64)
+                        .with_min_len(crate::utils::min_len(64))
                         .for_each(|builder| builder.update_warmstart_seeds(impulse_joints));
                     joints
                         .simd_velocity_constraints_builder
                         .par_iter_mut()
-                        .with_min_len(16)
+                        .with_min_len(crate::utils::min_len(16))
                         .for_each(|builder| builder.update_warmstart_seeds(impulse_joints));
                 }
                 #[cfg(not(feature = "parallel"))]
@@ -446,7 +446,7 @@ impl StagedIslandSolver {
                 joints
                     .simd_velocity_constraints_builder
                     .par_iter_mut()
-                    .with_min_len(16)
+                    .with_min_len(crate::utils::min_len(16))
                     .enumerate()
                     .for_each(|(chunk_id, builder)| gen_chunk(chunk_id, builder));
             }

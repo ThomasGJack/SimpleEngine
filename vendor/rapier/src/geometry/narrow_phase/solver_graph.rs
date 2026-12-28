@@ -70,7 +70,7 @@ impl NarrowPhase {
             use rayon::prelude::*;
             let info_ptr = &crate::utils::SyncPtr(self.body_qualify_info.as_mut_ptr());
             for slice in islands.active_body_slices() {
-                slice.par_chunks(1024).for_each(|chunk| {
+                slice.par_chunks(1024).with_min_len(crate::utils::min_len(1)).for_each(|chunk| {
                     for handle in chunk {
                         if let Some(rb) = bodies.get(*handle) {
                             // SAFETY: active handles are distinct, so the slots are disjoint.
@@ -176,6 +176,7 @@ impl NarrowPhase {
                 // Pass 1: per-chunk per-bucket counts (read-only).
                 let counts: Vec<Vec<u32>> = (0..num_chunks)
                     .into_par_iter()
+                    .with_min_len(crate::utils::min_len(1))
                     .map(|c| {
                         let mut counts = alloc::vec![0u32; NUM_BUCKETS_WITH_GENERIC];
                         for edge in (c * CHUNK)..((c + 1) * CHUNK).min(num_edges) {
@@ -224,6 +225,7 @@ impl NarrowPhase {
                 // (graph_pos, solver-body ids, color); layout identical to the serial walk's.
                 bases
                     .into_par_iter()
+                    .with_min_len(crate::utils::min_len(1))
                     .enumerate()
                     .for_each(|(c, mut cursors)| {
                         for edge in (c * CHUNK)..((c + 1) * CHUNK).min(num_edges) {

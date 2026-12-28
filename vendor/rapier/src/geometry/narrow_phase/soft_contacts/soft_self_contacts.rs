@@ -159,7 +159,7 @@ fn detect_self_tangles(
     // keep the sequential order, so the records (and the cap) are the same.
     let mut sink = TangleSink::default();
     #[cfg(feature = "parallel")]
-    let parallel = num_elements >= 4096 && rayon::current_num_threads() > 1;
+    let parallel = num_elements >= 4096 && crate::utils::threads() > 1;
     #[cfg(not(feature = "parallel"))]
     let parallel = false;
     if parallel {

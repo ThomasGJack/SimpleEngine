@@ -318,6 +318,7 @@ fn collect_pairs_to_update<E>(
         use rayon::prelude::*;
         let parts: Vec<Vec<u32>> = slice
             .par_chunks(256)
+            .with_min_len(crate::utils::min_len(1))
             .map(|chunk| {
                 let mut out = Vec::with_capacity(chunk.len() * 8);
                 for body_handle in chunk {

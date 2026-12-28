@@ -251,7 +251,9 @@ impl NarrowPhase {
 
             const BLOCK: usize = 64;
             #[allow(unused_mut)]
-            let (mut dirty, mut force_full_rebuild) = if update_candidates.len() > BLOCK {
+            let (mut dirty, mut force_full_rebuild) = if update_candidates.len() > BLOCK
+                && crate::utils::threads() > 1
+            {
                 let cursor = core::sync::atomic::AtomicUsize::new(0);
                 let candidates = &update_candidates[..];
                 let per_thread = rayon::broadcast(|_| {

@@ -178,6 +178,7 @@ impl NarrowPhase {
             // NOTE: rayon's collect preserves the candidates' order.
             #[allow(unused_mut)]
             let mut slots: Vec<Option<(u32, bool)>> = par_iter!(&update_candidates)
+                .with_min_len(crate::utils::min_len(1))
                 .map(|id| {
                     #[cfg(feature = "unsync-callbacks")]
                     if is_hooked(*id) {

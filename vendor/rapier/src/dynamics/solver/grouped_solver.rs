@@ -139,7 +139,8 @@ impl GroupedSolver {
         let local = &self.local;
         self.jobs[..self.used]
             .par_iter_mut()
-            .with_max_len(1)
+            .with_max_len(crate::utils::min_len(1))
+            .with_min_len(crate::utils::min_len(1))
             .for_each(|job| job.solve(params, bodies, store, joints, local));
     }
 
@@ -162,7 +163,8 @@ impl GroupedSolver {
         let bodies = AtomicPtr::new(bodies as *mut RigidBodySet);
         self.jobs[..self.used]
             .par_iter()
-            .with_max_len(1)
+            .with_max_len(crate::utils::min_len(1))
+            .with_min_len(crate::utils::min_len(1))
             .for_each(|job| {
                 // SAFETY: a body belongs to one group, and a contact to the group of its bodies: each
                 // task writes its own bodies and manifolds only.
@@ -210,6 +212,7 @@ impl GroupedSolver {
         let island_of = &self.island_of;
         self.refs
             .par_chunks(512)
+            .with_min_len(crate::utils::min_len(1))
             .map(|refs| {
                 let mut owners = [0u32; 512];
                 for (i, (r, owner)) in refs.iter().zip(&mut owners).enumerate() {

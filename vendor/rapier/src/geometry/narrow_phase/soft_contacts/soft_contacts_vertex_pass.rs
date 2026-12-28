@@ -369,7 +369,7 @@ pub(crate) fn detect_vertex_pass(
     };
     let n_v = vb_mesh.vertex_count();
     #[cfg(feature = "parallel")]
-    if n_v >= 2 * PARALLEL_CHUNK && rayon::current_num_threads() > 1 {
+    if n_v >= 2 * PARALLEL_CHUNK && crate::utils::threads() > 1 {
         use rayon::prelude::*;
         let chunks: Vec<(Vec<SoftVertexHits>, Vec<SoftVertexCandidate>)> = (0..n_v
             .div_ceil(PARALLEL_CHUNK))

@@ -80,7 +80,9 @@ impl NarrowPhase {
         #[cfg(feature = "parallel")]
         {
             use rayon::prelude::*;
-            jobs.par_iter_mut().for_each(run);
+            jobs.par_iter_mut()
+                .with_min_len(crate::utils::min_len(1))
+                .for_each(run);
         }
         #[cfg(not(feature = "parallel"))]
         jobs.iter_mut().for_each(run);

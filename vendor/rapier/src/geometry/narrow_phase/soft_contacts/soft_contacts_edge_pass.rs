@@ -125,7 +125,7 @@ pub(crate) fn detect_edges(
     };
     let n_e = mesh.indices().len();
     #[cfg(feature = "parallel")]
-    if n_e >= 2 * PARALLEL_CHUNK && rayon::current_num_threads() > 1 {
+    if n_e >= 2 * PARALLEL_CHUNK && crate::utils::threads() > 1 {
         use rayon::prelude::*;
         let chunks: Vec<Vec<SoftEdgeCandidate>> = (0..n_e.div_ceil(PARALLEL_CHUNK))
             .into_par_iter()

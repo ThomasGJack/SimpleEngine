@@ -175,7 +175,9 @@ impl SoftFemSet {
         #[cfg(feature = "parallel")]
         {
             use rayon::prelude::*;
-            (self.active.par_iter().zip(&slot_lists)).for_each(prepare);
+            (self.active.par_iter().zip(&slot_lists))
+                .with_min_len(crate::utils::min_len(1))
+                .for_each(prepare);
         }
         #[cfg(not(feature = "parallel"))]
         (self.active.iter().zip(&slot_lists)).for_each(prepare);
