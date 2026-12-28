@@ -461,7 +461,7 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `matter` | `crates/rope/src/matter.rs` | `RopeMatter` | Masse, raideur, résistance de chaque genre, d'après des fiches de fabricants |
 | `trials` | `crates/rope/src/trials.rs` | `Trial`, `catenary`, `pitch`, `capstan`, `rupture`, `four_strands` | Essais des lois exactes, lus par les tests et le tableau de fidélité |
 
-Composants : `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` (envoyé aux joueurs), `RopeState` (`crates/ecs/src/rope.rs`). Dessin : `crates/client/src/rope_view.rs`, modèles `crates/render/src/three/cordage.rs`. Tests : `crates/rope/tests/`, `crates/mcp/tests/rope_tools.rs`, `crates/server/tests/cordes_net.rs`. Vitesse : `cargo run --release -p se_rope --example banc_cordes`. Images et scène d'exemple (`demos/pont-suspendu`) : `cargo run -p client --example cordes`.
+Composants : `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` (envoyé aux joueurs), `RopeState` (`crates/ecs/src/rope.rs`). Dessin : `crates/client/src/rope_view.rs`, modèles `crates/render/src/three/cordage.rs`. Tests : `crates/rope/tests/`, `crates/mcp/tests/rope_tools.rs`, `crates/server/tests/cordes_net.rs`. Vitesse : `cargo run --release -p se_rope --example banc_cordes`, sur le PC fixe `scripts/mesure-cordes.ps1`. Images et scène d'exemple (`demos/pont-suspendu`) : `cargo run -p client --example cordes`.
 
 ### wear (`se_wear`)
 
