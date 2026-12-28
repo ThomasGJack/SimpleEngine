@@ -224,6 +224,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **La première image après une casse se prépare plus vite.** Les morceaux partagent de grands tampons sur la carte graphique au lieu d'en créer deux chacun. L'image est identique, ombres et reflets compris.
 - **Un objet brisé n'est plus découpé deux fois** : l'affichage reprend les morceaux que la physique a déjà découpés. Ils sont identiques.
 - **Image de référence et luxmètre prêts plus vite.** Le moteur ne prépare que les parties de la lumière utiles à la scène : sans carte graphique, la première mesure de lux passe de 3 minutes à 1 et demande trois fois moins de mémoire, avec les mêmes valeurs.
 - **Les bateaux lèvent les vagues de leur coque (phase 208).** La résistance vient de la forme sous l'eau, calée puis vérifiée sur 308 mesures en bassin : une coque longue et fine file, une coque large plafonne. La vitesse de pointe d'un bateau lent peut changer un peu.

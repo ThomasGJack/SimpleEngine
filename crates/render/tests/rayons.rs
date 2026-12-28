@@ -1253,3 +1253,57 @@ fn ultra_animated_shadow_touches_the_feet() {
     );
     assert!(lit <= 3, "{lit} pixels clairs sur {dark}");
 }
+
+/// Phase 204 : rangés dans des tampons communs, les morceaux d'une casse donnent la même image
+/// qu'avec chacun les siens, ombres et reflets par les rayons compris.
+#[test]
+fn shards_in_shared_buffers_give_the_same_image() {
+    let mut images = Vec::new();
+    for shared in [false, true] {
+        let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+            println!("pas de GPU : test ignoré");
+            return;
+        };
+        let mut scene = scene(&mut renderer);
+        let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
+        let like = three
+            .load_dynamic_model(gpu, &ModelData::cube(0.1, [1.0; 4]), None)
+            .unwrap();
+        if shared {
+            three.open_parcel();
+        }
+        // Tailles mêlées, et plus d'octets que n'en tient un tampon commun.
+        for i in 0..400u32 {
+            let size = 0.1 + 0.02 * (i % 7) as f32;
+            let model = if i % 3 == 0 {
+                ModelData::sphere(size * 0.5, [1.0; 4])
+            } else {
+                ModelData::cube(size, [1.0; 4])
+            };
+            let id = if shared {
+                three.load_shard_model(gpu, &model, None, like)
+            } else {
+                three.load_dynamic_model_like(gpu, &model, None, like)
+            };
+            let (x, z) = ((i % 25) as f32, (i / 25) as f32);
+            let at = Vec3::new(x * 0.3 - 4.0, 0.1 + 0.05 * (i % 5) as f32, z * 0.35 - 2.0);
+            let turn = Mat4::from_rotation_y(i as f32);
+            scene.instances.push(ModelInstance::new(
+                id.unwrap(),
+                Mat4::from_translation(at) * turn,
+            ));
+        }
+        three.send_parcel(gpu);
+        let image = settle(
+            &mut renderer,
+            &frame(&scene.instances, settings(true), camera()),
+            4,
+        );
+        save(&format!("morceaux_{shared}"), &image);
+        images.push(image);
+    }
+    assert!(
+        images[0].rgba() == images[1].rgba(),
+        "les morceaux changent d'aspect"
+    );
+}
