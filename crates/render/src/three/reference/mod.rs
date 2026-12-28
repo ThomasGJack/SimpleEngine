@@ -985,7 +985,7 @@ impl ReferenceTracer {
         let (background, sky_key) = match light.background {
             Background::Color([r, g, b]) => ([r, g, b, 0.0], 0),
             Background::Sky(buffer, key) => {
-                sky.update(gpu, encoder, (buffer, key), 0);
+                sky.update(gpu, encoder, (buffer, key), (0, 0));
                 ([0.0, 0.0, 0.0, 1.0], key)
             }
         };
