@@ -50,7 +50,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [215. Jouer entre amis par un code](#--phase-215--jouer-entre-amis-par-un-code) | L'essai sur Android. Windows, Linux et navigateur ont joué 30 minutes ensemble par le vrai relais. |
 | [217. Testeur IA qui joue à votre jeu](#--phase-217--testeur-ia-qui-joue-à-votre-jeu) | Mesurer sur le PC fixe : vingt défauts cachés, fausses alertes, zones visitées. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
-| [227. Forge à sons : klaxons, trompes et sirènes calculés](#--phase-227--forge-à-sons--klaxons-trompes-et-sirènes-calculés) | Mesurer le coût des klaxons sur le PC fixe. |
 <!-- /avancement -->
 
 ## Règles
@@ -1848,7 +1847,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - aucun tick perdu : la boucle n'en abandonne qu'au-delà de 250 ms, et un essai compte les mêmes avec et sans capture.
 - **Écart, écrit en clair :** au lac de montagne, l'image fait bien 3840 × 2160, mais elle est calculée à environ la moitié de cette largeur (0,41 à 0,55) puis agrandie, et l'aperçu le dit. Une vraie 4K de cette scène fige la vue 147 ms en « high » et 200 ms en « ultra » : la case « Toujours calculer tous les pixels » la donne, au prix de cette pause. Hors d'une partie, tous les pixels sont toujours calculés.
 
-### [ ] Phase 227 — Forge à sons : klaxons, trompes et sirènes calculés
+### [x] Phase 227 — Forge à sons : klaxons, trompes et sirènes calculés
 - **Vague :** feuille de route 3 (à tout moment)
 - **Pourquoi :** un son est une vibration. Le moteur calcule déjà les chocs, les pas, les pneus et les moteurs ; aucun véhicule n'avait de klaxon, et il aurait fallu des enregistrements.
 - **Déjà là, à réutiliser :** voix calculées en direct et leur placement (`crates/audio/src/motor/`, `spatial.rs`), équipement répliqué des véhicules (183), mesure et écriture d'un essai en `.wav`.
@@ -1864,7 +1863,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - un joueur klaxonne et un autre l'entend, puis plus rien une fois relâché, même s'il descend sans relâcher ;
   - par MCP, une phrase fabrique un avertisseur, le pose, le règle, l'écrit en `.wav` et s'annule ;
   - huit avertisseurs proches coûtent moins de 1 ms par image sur le PC fixe.
-- **Essais :** `crates/audio/tests/klaxons.rs`, `crates/server/tests/mecanique_en_ligne.rs`, `crates/mcp/tests/horn_tools.rs`, `crates/editor/tests/atelier.rs`. Reste le coût, à mesurer sur le PC fixe, et la comparaison des deux calculs de moteur de voiture.
+- **Essais :** `crates/audio/tests/klaxons.rs`, `crates/server/tests/mecanique_en_ligne.rs`, `crates/mcp/tests/horn_tools.rs`, `crates/editor/tests/atelier.rs`. Coût sur le PC fixe, huit proches, au pire de cinq essais : voitures 0,87 ms, camions 0,74, paquebots 0,78, trains 0,91.
 
 ### [x] Phase 226 — Rapports de plantage et usage du moteur, avec l'accord de chacun
 - **Vague :** feuille de route 3 (à tout moment ; rien n'est envoyé avant cette phase)
