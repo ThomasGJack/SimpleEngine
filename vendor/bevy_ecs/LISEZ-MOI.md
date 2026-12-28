@@ -52,20 +52,20 @@ avec l'original puis avec la copie, passages alternés :
 | 100 systèmes vides pendant 20 ticks, 4 fils | 1,34 ms | 0,21 ms | -84 % |
 | 100 systèmes vides pendant 20 ticks, 16 fils | 1,41 ms | 0,21 ms | -85 % |
 | Supprimer 1 000 000 d'objets dans le désordre | 142 ms | 127 ms | -11 % |
-| Écrire dans 1 000 000 d'objets, 1 fil | 1,95 ms | 1,74 ms | -10 % |
-| Lire 1 000 000 d'objets au hasard | 18,3 ms | 19,1 ms | +4 % |
 | `banc_cpu`, ville, 16 fils | 0,734 ms | 0,730 ms | -0,5 % |
 | `banc_cpu`, 20 000 piétons, 16 fils | 1,99 ms | 2,03 ms | +1,6 % |
 | Tick de Ville RP, 16 fils | 1,85 ms | 1,83 ms | -0,9 % |
 | Compilation complète du serveur et des bancs | 403 s | 402 s | -0,4 % |
 
-Les autres lignes restent sous +2 %. Neuf parties et Ville RP donnent le même état à chaque tick, à
-1, 4 et 16 fils.
+Neuf parties et Ville RP donnent le même état à chaque tick, à 1, 4 et 16 fils. 41 lignes sur 42
+étaient sous la limite de +2 %.
 
-La lecture au hasard dépasse la limite de 2 %. Sa durée change beaucoup d'un lancement à l'autre
-(médiane de 40 lancements, écart entre 0 et 8 % à 95 %), et la boucle mesurée a les mêmes
-instructions des deux côtés sous Linux : seule la place des données et du code change. La lecture se
-fait depuis sur place, sans appel ; cette ligne reste à mesurer de nouveau.
+La dernière, lire 1 000 000 d'objets au hasard, était à +4,0 % (40 lancements). La lecture se fait
+depuis sur place, sans appel. Mesurée de nouveau le même jour (commit 3d546143e, 100 lancements de
+chaque moteur, règle fixée d'avance, un seul essai) : 20,1 ms à 19,2 ms, soit -4,6 %, et aucune des
+treize lignes de cet essai au-dessus de +2 %. À lire comme une égalité : la durée change de quelques
+pour cent d'une compilation à l'autre, selon la place des données et du code. Pour la même raison,
+les 10 % gagnés en écriture à la première mesure ne comptent pas, ils ont disparu à la seconde.
 
 Une ville ne va pas plus vite : son temps part dans les règles du jeu, pas dans l'ECS.
 

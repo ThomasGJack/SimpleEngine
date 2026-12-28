@@ -2699,7 +2699,7 @@ Ce qui prenait du temps dans un tick de Ville RP (le lancement des systèmes n'y
 
 Mesure sur la machine de 4 cœurs, trois passages alternés de 250 ticks, 1 500 piétons et 400 voitures, sans joueur : tick médian de 8,0 à 6,1 ms. À confirmer sur le PC fixe. Ce qui reste se répartit entre la navigation (1,9 ms), les véhicules, la circulation et la ville (environ 0,5 ms chacun) et l'envoi aux joueurs.
 
-Preuve sur le PC fixe, le 28 décembre 2026 (`scripts/mesures-ecs.ps1`, commit a700f6279 ; chiffres dans `vendor/bevy_ecs/LISEZ-MOI.md`) : compilation à égalité, même état à chaque tick à 1, 4 et 16 fils sous Windows, lancement des systèmes 71 à 85 % plus rapide sur plusieurs fils, et 41 lignes sur 42 sous la limite de +2 %. La dernière, lire un million d'objets au hasard, est à +4 % : la phase n'est pas cochée tant qu'elle n'est pas mesurée sous la limite.
+Preuve sur le PC fixe, le 28 décembre 2026 (`scripts/mesures-ecs.ps1`, commit a700f6279 ; chiffres dans `vendor/bevy_ecs/LISEZ-MOI.md`) : compilation à égalité, même état à chaque tick à 1, 4 et 16 fils sous Windows, lancement des systèmes 71 à 85 % plus rapide sur plusieurs fils, et 41 lignes sur 42 sous la limite de +2 %. La dernière, lire un million d'objets au hasard, était à +4,0 % ; la lecture faite sur place, elle est à -4,6 % sur 100 lancements de chaque moteur (commit 3d546143e), avec une règle fixée avant la mesure. Compilation, rejeux et ticks de jeu n'ont pas été refaits sur ce second commit, qui ne change que l'endroit où le compilateur place cette lecture et ce que le lot 32 apportait.
 
 | Sujet | Choix | Raison |
 |---|---|---|

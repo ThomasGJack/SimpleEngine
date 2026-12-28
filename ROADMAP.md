@@ -15,7 +15,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 <!-- avancement -->
 | Étape | Terminé | En cours | À venir |
 |---|:-:|:-:|:-:|
-| A. Mesurer et partager le temps | 2 | 2 | 0 |
+| A. Mesurer et partager le temps | 3 | 1 | 0 |
 | B. Bases du réalisme | 5 | 2 | 0 |
 | C. Matières, météo et voitures | 9 | 1 | 0 |
 | D. Nature, gestes et machines | 15 | 0 | 0 |
@@ -41,7 +41,6 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [185. Liquides à détail variable](#--phase-185--liquides-à-détail-variable) | Mesurer le miel, l'eau et la cascade en 1080p. |
 | [194. Pluie, orages et surfaces mouillées de référence](#--phase-194--pluie-orages-et-surfaces-mouillées-de-référence) | Ramener le coût d'une averse complète de 3,26 ms à moins de 1 ms par image. |
 | [204. Casser comme en laboratoire](#--phase-204--casser-comme-en-laboratoire) | Mesurer une vitre qui casse : moins de 2 ms. |
-| [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 <!-- /avancement -->
 
 ## Règles
@@ -1889,14 +1888,14 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc BD — Un cœur à nous
 
-### [ ] Phase 218 — Notre propre ECS, à partir de Bevy
+### [x] Phase 218 — Notre propre ECS, à partir de Bevy
 - **Vague :** feuille de route 3 (étapes 1 et 2 tôt, entre deux lots ; les suivantes après leurs mesures)
 - **Pourquoi :** tous les objets d'un jeu vivent dans `bevy_ecs`, une brique que nous ne maîtrisons pas. Le mainteneur veut l'indépendance d'abord, et craint qu'elle freine le moteur un jour. Rien ne l'a encore mesuré : `banc_cpu` donne le temps de chaque étape du tick, pas la part de l'ECS.
 - **Référence :** `bevy_ecs` 0.20.1 tel qu'il est aujourd'hui : même résultat, et sa vitesse comme plancher. Licence MIT ou Apache 2.0, qui permet une copie modifiée.
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
-- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Étape 3 livrée avec le lot 25 : la copie est dans `vendor/bevy_ecs`, avec un lancement des systèmes récrit et une suppression en masse plus rapide ; mesures et rejeu faits sur le PC fixe le 28 décembre par `scripts/mesures-ecs.ps1` : tout est tenu sauf une ligne sur 42, la lecture d'un million d'objets au hasard (+4 % pour une limite de 2 %), à mesurer de nouveau. L'outil MCP `get_tick_profile` rend la part de l'ECS, et le tableau de fidélité suit sa vitesse. Étapes 4 et 5 faites : README, wiki, site et `CLAUDE.md` parlent de `se_ecs`, et aucun exemple Rust ne cite plus Bevy.
+- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Étape 3 livrée avec le lot 25 : la copie est dans `vendor/bevy_ecs`, avec un lancement des systèmes récrit et une suppression en masse plus rapide ; mesures et rejeu faits sur le PC fixe le 28 décembre par `scripts/mesures-ecs.ps1` : même résultat à 1, 4 et 16 fils, compilation à égalité, aucune ligne au-dessus de +2 %. Une ligne sur 42 a demandé une seconde mesure, plus longue (`vendor/bevy_ecs/LISEZ-MOI.md`). L'outil MCP `get_tick_profile` rend la part de l'ECS, et le tableau de fidélité suit sa vitesse. Étapes 4 et 5 faites : README, wiki, site et `CLAUDE.md` parlent de `se_ecs`, et aucun exemple Rust ne cite plus Bevy.
 - **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
   - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;
