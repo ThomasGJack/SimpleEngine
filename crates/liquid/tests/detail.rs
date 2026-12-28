@@ -521,3 +521,37 @@ fn water_goes_from_the_dam_to_the_glass() {
     assert!(drunk > 0.02, "le verre n'a que {drunk} m d'eau");
     assert!(worst < 1e-3, "{worst}");
 }
+
+/// Au rythme réel, le jeu n'attend jamais l'eau, même quand elle demande bien plus d'un tick ; et
+/// elle ne perd rien.
+#[test]
+fn a_slow_liquid_never_holds_the_game() {
+    let mut engine = engine(40_000);
+    engine.world.insert_resource(LiquidDetail::Full {
+        cells: 40_000,
+        live: true,
+    });
+    let puddle = poured(&mut engine, 1, "water", Vec3::ZERO, 6e-5);
+    let before = volume(&engine, puddle);
+    engine.tick();
+    let (mut worst, mut heavy) = (0.0_f32, 0.0_f32);
+    // Sans pause entre les ticks, comme une partie en retard qui se rattrape.
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs_f32() < 1.0 {
+        let tick = std::time::Instant::now();
+        engine.tick();
+        worst = worst.max(tick.elapsed().as_secs_f32());
+        let drops = engine.world.get::<LiquidDrops>(puddle).unwrap();
+        heavy = heavy.max(drops.flowing_cost().map_or(0.0, |c| c.0));
+    }
+    let drops = engine.world.get::<LiquidDrops>(puddle).unwrap();
+    println!(
+        "tick {worst} s au pire, calcul {heavy} s, eau ralentie de {} s",
+        drops.slowed()
+    );
+    // Bien plus de ticks ont passé que ce calcul n'en couvre : aucun ne l'a attendu.
+    assert!(drops.slowed() > heavy);
+    assert!(heavy > 0.0);
+    let after = volume(&engine, puddle);
+    assert!((after / before - 1.0).abs() < 1e-3, "{before} puis {after}");
+}

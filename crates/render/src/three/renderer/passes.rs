@@ -739,16 +739,29 @@ impl Renderer3d {
             .filter(|e| e.captured.iter().all(|c| *c))
             .map(|e| &e.cube_view);
         for (i, round) in rounds.iter().enumerate() {
-            self.post.copy_depth(&gpu.device, encoder);
+            // Depuis la copie précédente, seuls les liquides du tour d'avant ont changé l'image.
+            let changed = (i.checked_sub(1)).and_then(|before| rounds[before].areas.as_deref());
+            match changed {
+                Some(areas) => self.post.copy_depth_in(&gpu.device, encoder, areas),
+                None => self.post.copy_depth(&gpu.device, encoder),
+            }
             let image = (
                 &targets.hdr[0],
                 targets.post_depth(),
                 &targets.specular,
                 &targets.indirect,
             );
-            liquid.copy_image(gpu, encoder, image);
+            liquid.copy_image(gpu, encoder, image, changed);
             if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
-                self.vitrail.composite(&mut pass, 1);
+                match changed {
+                    Some(areas) => {
+                        for area in areas {
+                            area.clip(&mut pass);
+                            self.vitrail.composite(&mut pass, 1);
+                        }
+                    }
+                    None => self.vitrail.composite(&mut pass, 1),
+                }
             }
             self.timer.mark(encoder, "liquides (copie de l'image)");
             // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
@@ -764,7 +777,7 @@ impl Renderer3d {
                     &self.vault.mirror(),
                     around,
                 ),
-                round,
+                &round.items,
                 &LiquidTargets {
                     depth: &targets.depth,
                     attachments: &attachments,

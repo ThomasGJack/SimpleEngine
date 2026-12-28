@@ -17,7 +17,7 @@ use crate::three::heat_glow;
 use crate::three::lights_gpu::EnvCube;
 use crate::three::pipelines::{Job, Later};
 use crate::three::post::{
-    HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
+    Area, HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
 };
 use crate::three::vault::Mirror;
 use crate::three::vault::SkyMirror;
@@ -333,6 +333,8 @@ type Rect = (Vec2, Vec2);
 
 /// Marge autour d'un liquide (1/50 de l'image) : à travers lui, on voit un peu à côté.
 const ASIDE: f32 = 0.04;
+/// Marge des pixels à cheval sur son bord.
+const EDGE: f32 = 0.01;
 
 /// Place à l'écran de la boîte `low`-`high` ; `None` si elle touche le plan de l'œil.
 fn on_screen(view_proj: Mat4, (low, high): (Vec3, Vec3)) -> Option<Rect> {
@@ -346,14 +348,39 @@ fn on_screen(view_proj: Mat4, (low, high): (Vec3, Vec3)) -> Option<Rect> {
         let at = Vec2::new(at.x, at.y) / at.w;
         rect = (rect.0.min(at), rect.1.max(at));
     }
-    Some((rect.0 - ASIDE, rect.1 + ASIDE))
+    Some(rect)
+}
+
+/// Pixels d'une image de `size` que couvre `rect` ; `None` s'il est hors de l'image. Deux liquides du
+/// même tour n'y ont aucun pixel commun.
+fn pixels(rect: Rect, size: (u32, u32)) -> Option<Area> {
+    let whole = Vec2::new(size.0 as f32, size.1 as f32);
+    let place = |at: Vec2| {
+        let at = (Vec2::new(at.x, -at.y) * 0.5 + 0.5) * whole;
+        at.clamp(Vec2::ZERO, whole).floor().as_uvec2()
+    };
+    let (a, b) = (place(rect.0 - EDGE), place(rect.1 + EDGE));
+    let area = Area {
+        low: [a.x, b.y],
+        high: [b.x, a.y],
+    };
+    (area.low[0] < area.high[0] && area.low[1] < area.high[1]).then_some(area)
+}
+
+/// Liquides dessinés ensemble, qui lisent la même copie de l'image.
+#[derive(Debug, Default)]
+pub(crate) struct Round {
+    pub items: Vec<Item>,
+    /// Zones de l'image qu'ils changent ; `None` : peut-être toute l'image.
+    pub areas: Option<Vec<Area>>,
 }
 
 /// Tour de dessin de chaque liquide, dans l'ordre donné : le même pour ceux qui ne se touchent pas à
 /// l'écran, le suivant pour celui qui en recouvre un autre. `None` : il peut être partout.
 fn turns(rects: &[Option<Rect>]) -> Vec<usize> {
     let apart = |a: &Option<Rect>, b: &Option<Rect>| match (a, b) {
-        (Some(a), Some(b)) => a.1.cmplt(b.0).any() || b.1.cmplt(a.0).any(),
+        // Seul le second regarde à côté de lui : le premier est déjà dessiné.
+        (Some(a), Some(b)) => a.1.cmplt(b.0 - ASIDE).any() || (b.1 + ASIDE).cmplt(a.0).any(),
         _ => false,
     };
     let mut turns: Vec<usize> = Vec::with_capacity(rects.len());
@@ -1207,7 +1234,7 @@ impl LiquidRenderer {
 
     /// Regroupe `order` en tours : les liquides qui coulent et ne se touchent pas à l'écran lisent la
     /// même copie de l'image. Ceux qui n'ont rien à dessiner sont retirés.
-    pub(crate) fn rounds(&self, mut order: Vec<Item>, view_proj: Mat4) -> Vec<Vec<Item>> {
+    pub(crate) fn rounds(&self, mut order: Vec<Item>, view_proj: Mat4) -> Vec<Round> {
         let flow = |item: &Item| match item {
             Item::Water(i, false) => match self.waters.get(*i) {
                 Some(Shape::Flow(keys)) => Some(keys),
@@ -1224,13 +1251,26 @@ impl LiquidRenderer {
                 on_screen(view_proj, whole)
             })
             .collect();
-        let mut rounds: Vec<Vec<Item>> = Vec::new();
-        for (item, turn) in order.into_iter().zip(turns(&rects)) {
+        let size = self.background.as_ref().map(|b| b.size);
+        let mut rounds: Vec<Round> = Vec::new();
+        for ((item, turn), rect) in order.into_iter().zip(turns(&rects)).zip(&rects) {
             // Un tour ne dépasse jamais le dernier de plus d'un.
             if turn >= rounds.len() {
-                rounds.push(Vec::new());
+                rounds.push(Round {
+                    areas: Some(Vec::new()),
+                    ..Round::default()
+                });
             }
-            rounds[turn].push(item);
+            let round = &mut rounds[turn];
+            round.items.push(item);
+            match (rect, size) {
+                (Some(rect), Some(size)) => {
+                    if let Some(areas) = &mut round.areas {
+                        areas.extend(pixels(*rect, size));
+                    }
+                }
+                _ => round.areas = None,
+            }
         }
         rounds
     }
@@ -1261,7 +1301,8 @@ impl LiquidRenderer {
     }
 
     /// Copie l'image et sa profondeur, que les liquides relisent. `specular` : couleur du
-    /// reflet et part laissée aux rayons. `indirect` : reflet déjà compris dans l'image.
+    /// reflet et part laissée aux rayons. `indirect` : reflet déjà compris dans l'image. `areas` : ce
+    /// qui a changé depuis la copie précédente ; `None` pour tout copier.
     pub(crate) fn copy_image(
         &self,
         gpu: &GpuContext,
@@ -1272,6 +1313,7 @@ impl LiquidRenderer {
             &wgpu::TextureView,
             &wgpu::TextureView,
         ),
+        areas: Option<&[Area]>,
     ) {
         let Some(background) = &self.background else {
             return;
@@ -1299,10 +1341,29 @@ impl LiquidRenderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: if areas.is_some() {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             })
+        };
+        // `side` : pixels de l'image que couvre un côté de pixel de ce niveau.
+        let fill = |pass: &mut wgpu::RenderPass<'_>, side: u32| {
+            let Some(areas) = areas else {
+                pass.draw(0..3, 0..1);
+                return;
+            };
+            let size = (
+                (background.size.0 / side).max(1),
+                (background.size.1 / side).max(1),
+            );
+            for area in areas {
+                area.reduced(side, size).clip(pass);
+                pass.draw(0..3, 0..1);
+            }
         };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1315,9 +1376,10 @@ impl LiquidRenderer {
             });
             pass.set_pipeline(&self.copy);
             pass.set_bind_group(0, &copy_group, &[]);
-            pass.draw(0..3, 0..1);
+            fill(&mut pass, 1);
         }
-        for (finer, level) in background.finer.iter().zip(&background.levels[1..]) {
+        let levels = background.finer.iter().zip(&background.levels[1..]);
+        for (n, (finer, level)) in (1..).zip(levels) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("se_render.liquid_nearest_pass"),
                 color_attachments: &[attach(level)],
@@ -1328,7 +1390,7 @@ impl LiquidRenderer {
             });
             pass.set_pipeline(&self.nearest);
             pass.set_bind_group(0, finer, &[]);
-            pass.draw(0..3, 0..1);
+            fill(&mut pass, 1 << (2 * n));
         }
     }
 
@@ -1634,6 +1696,26 @@ mod tests {
         assert_eq!(turns(&chained), [0, 0, 1, 2]);
         // Une étendue sans place connue passe seule, avant et après les autres.
         assert_eq!(turns(&[rect(0.0), None, rect(0.5)]), [0, 1, 2]);
+    }
+
+    /// Deux flaques côte à côte ne recopient aucun pixel deux fois, et tous les niveaux réduits
+    /// gardent au moins un pixel dans l'image.
+    #[test]
+    fn what_changed_is_copied_once() {
+        let size = (1921, 1079);
+        let left = pixels((Vec2::new(-0.5, -0.2), Vec2::new(0.1, 0.3)), size).unwrap();
+        let right = pixels((Vec2::new(0.1 + ASIDE, -0.2), Vec2::new(3.0, 0.3)), size).unwrap();
+        assert!(left.high[0] <= right.low[0]);
+        assert_eq!(right.high[0], size.0);
+        assert!(left.low[1] < left.high[1]);
+        assert_eq!(pixels((Vec2::splat(1.5), Vec2::splat(2.0)), size), None);
+        for n in 0..6 {
+            let side = 1 << (2 * n);
+            let small = ((size.0 / side).max(1), (size.1 / side).max(1));
+            let area = right.reduced(side, small);
+            assert_eq!(area.high[0], small.0, "{area:?}");
+            assert!(area.low[0] < area.high[0] && area.low[1] < area.high[1]);
+        }
     }
 
     #[test]

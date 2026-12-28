@@ -311,6 +311,31 @@ impl TargetLayout {
     }
 }
 
+/// Rectangle de l'image, en pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub low: [u32; 2],
+    /// Premiers pixels au-delà.
+    pub high: [u32; 2],
+}
+
+impl Area {
+    pub fn clip(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let [width, height] = [0, 1].map(|a| self.high[a] - self.low[a]);
+        pass.set_scissor_rect(self.low[0], self.low[1], width, height);
+    }
+
+    /// Les mêmes pixels dans l'image réduite de `size`, dont chacun en couvre `side` de côté ; le
+    /// dernier d'une rangée prend aussi ce qui reste.
+    pub fn reduced(&self, side: u32, size: (u32, u32)) -> Self {
+        let size = [size.0, size.1];
+        Self {
+            low: [0, 1].map(|a| (self.low[a] / side).min(size[a] - 1)),
+            high: [0, 1].map(|a| self.high[a].div_ceil(side).clamp(1, size[a])),
+        }
+    }
+}
+
 /// Tampons dimensionnés à la résolution interne (recréés quand elle change).
 pub(crate) struct Targets {
     pub msaa: u32,
@@ -1347,16 +1372,58 @@ impl PostProcessor {
         if targets.msaa > 1
             && let Some(copy) = targets.depth_copy.as_ref()
         {
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("se_render.depth_copy_group"),
-                layout: &self.depth_copy_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&targets.depth),
-                }],
-            });
+            let group = self.depth_copy_group(device, targets);
             Self::pass(encoder, &self.depth_copy, copy, &group, false);
         }
+    }
+
+    /// [`Self::copy_depth`] dans les seules zones `areas`, le reste étant déjà à jour.
+    pub(crate) fn copy_depth_in(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        areas: &[Area],
+    ) {
+        let Some(targets) = self.targets.as_ref().filter(|t| t.msaa > 1) else {
+            return;
+        };
+        let Some(copy) = targets.depth_copy.as_ref() else {
+            return;
+        };
+        let group = self.depth_copy_group(device, targets);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.depth_copy_part"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: copy,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.depth_copy);
+        pass.set_bind_group(0, &group, &[]);
+        for area in areas {
+            area.clip(&mut pass);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    fn depth_copy_group(&self, device: &wgpu::Device, targets: &Targets) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.depth_copy_group"),
+            layout: &self.depth_copy_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&targets.depth),
+            }],
+        })
     }
 
     /// Phase 104 : G-buffer de l'image (profondeur lisible, normales + rugosité, HDR résolu,
