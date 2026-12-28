@@ -224,6 +224,19 @@ pub fn bridging(w: f64, tension: f64, energy: f64) -> f64 {
     }
 }
 
+/// Pente de [`bridging`].
+pub(super) fn bridging_slope(w: f64, tension: f64, energy: f64) -> f64 {
+    let unit = energy / tension;
+    let (knee, share) = (KNEE.0 * unit, KNEE.1 * tension);
+    if w <= 0.0 || w >= OPEN * unit {
+        0.0
+    } else if w < knee {
+        (share - tension) / knee
+    } else {
+        -share / (OPEN * unit - knee)
+    }
+}
+
 fn cracked(
     strain: f64,
     length: f64,
