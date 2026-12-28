@@ -5,7 +5,7 @@
 # Ne supprime rien, ne pousse rien. zz_passes.rs doit être à côté de ce script.
 param([string]$Etape = "mesure", [string]$Clone = "E:\SimpleEngine-p149",
       [string]$Exes = "E:\Projets\maison-lum\essai\soleil",
-      [string]$Avant = "71f66a477", [string]$Apres = "ee87acd92707deca07088c7ab732a8b36cec057e")
+      [string]$Avant = "71f66a477", [string]$Apres = "f5fe9e5cc7d01b86a6a756cb05bc338f757e08c4")
 $ErrorActionPreference = "Continue"
 $ici = Split-Path -Parent $MyInvocation.MyCommand.Path
 New-Item -ItemType Directory -Force $Exes | Out-Null
@@ -30,5 +30,5 @@ if ($Etape -eq "build") {
 foreach ($v in "avant", "apres") { & "$Exes\$v.exe" --scene casse --quality ultra | Out-Null }
 foreach ($i in 1..4) { foreach ($v in "avant", "apres") {
     Write-Output "== $v $i"
-    & "$Exes\$v.exe" --scene casse --quality ultra | Select-String "PASSE|avant|repos"
+    & "$Exes\$v.exe" --scene casse --quality ultra | Select-String "PASSE|avant :|chute :|repos :"
 } }
