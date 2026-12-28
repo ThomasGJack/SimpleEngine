@@ -251,7 +251,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Sous un ciel fermé, plus de faux soleil dans les reflets (phase 194).** Les façades reflétées par une rue mouillée et la lumière qui rebondit restaient éclairées en plein soleil ; la qualité « ultra » montrait même des ombres nettes sous la pluie. L'image est juste, et demande moins de rayons.
 - **La gerbe d'une voiture dans une flaque** est faite de paquets de gouttes au lieu de boules de coton.
 - **Le ciel des reflets n'est plus recalculé deux fois trop souvent** dans une scène avec des vitres.
-- **Une vitre ne ralentit plus l'image.** Une vitre plate ou ses éclats vus de loin étaient calculés comme un prisme, pour rien. Un petit verre au loin coûte aussi moins, et la lumière concentrée garde moins de grain quand l'heure du jour avance.
+- **La lumière concentrée par le verre coûte moins de loin.** Un petit verre à 4 m demande deux fois et demie moins de calcul, un éclat de vitre au loin plus rien, et la lumière concentrée garde moins de grain quand l'heure du jour avance.
 - **Cent corps au sol ne ralentissent plus le jeu.** Un corps tombé que rien ne pousse s'endort et ne coûte plus rien ; un choc, une poussée ou la perte de son appui le réveille. Pendant la chute, les articulations et la lecture des appuis se calculent sur tous les cœurs, sans changer un seul mouvement.
 - **Un feu dégage exactement la puissance demandée** : le calcul des flammes créait un peu de combustible, soit 5 % de chaleur de trop.
 - **Flammes et fumées plus légères à l'image.** Un feu se dessine en ne parcourant que sa colonne de flammes et de fumée, et plusieurs feux séparés ne passent plus par le tri des transparents.
