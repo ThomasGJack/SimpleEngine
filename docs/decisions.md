@@ -1360,6 +1360,8 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Pilote graphique de l'émulateur | `lavapipe` ; avec `swiftshader_indirect`, la 3D sort noire | Défaut du pilote de l'émulateur : la même scène est juste avec SwiftShader sur un PC. Les images par seconde de l'émulateur ne disent rien d'un téléphone |
 | Limites connues | Manettes Bluetooth non lues (`gilrs` ne connaît pas Android) ; bande noire à côté de la caméra sur certains écrans | À voir avec un téléphone réel |
 | Google Play | Un `.apk` seulement ; le format `.aab` exigé par la boutique reste à faire | Le premier but est de jouer sur son téléphone |
+| Messages d'Android | Après une image de plus de 250 ms, pause d'un dixième de sa durée, prolongée par chaque message, trois fois au plus | Android n'envoie souvent un message qu'une fois le précédent lu ; une douzaine d'images de 500 ms dépasse son délai de 5 s |
+| Fermeture d'un jeu | Les fils qui lisent des modèles ne sont pas attendus ; sur téléphone, rien n'est attendu une fois la partie sauvegardée et le serveur prévenu | Le processus s'arrête juste après : le système reprend tout, alors qu'attendre la carte graphique ou un modèle fait déclarer le jeu bloqué |
 | Reste à faire | 30 images par seconde sur un téléphone réel ; iOS (Mac et compte développeur Apple) | Matériel et compte absents |
 
 ## Doigts et gyroscope (phase 132)

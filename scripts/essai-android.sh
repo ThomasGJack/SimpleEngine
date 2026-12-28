@@ -69,6 +69,29 @@ for apk in "$apks"/*.apk; do
       >"$out/$nom-serveur.txt" 2>&1 &
     serveur=$!
   fi
+  if [ "$nom" = Course ]; then
+    # Retour pendant que les modèles se lisent : le jeu s'arrête tout de suite.
+    adb logcat -c
+    adb shell am start -W -n "$paquet/android.app.NativeActivity" | grep -E "Status|LaunchState"
+    dit() { adb logcat -d -s RustStdoutStderr:V | grep -c "$1" || true; }
+    for _ in $(seq 60); do [ "$(dit "shaders gardés")" -gt 0 ] && break; sleep 0.5; done
+    sleep 2
+    adb exec-out screencap -p >"$out/$nom-0-chargement.png"
+    [ "$(dit "ouverture 3D")" -eq 0 ] || echo "ATTENTION : $nom a déjà fini de charger, la fermeture n'est pas essayée"
+    debut=$(date +%s%N)
+    adb shell input keyevent KEYCODE_BACK
+    for _ in $(seq 100); do [ -z "$(adb shell pidof "$paquet" || true)" ] && break; sleep 0.1; done
+    ms=$((($(date +%s%N) - debut) / 1000000))
+    echo "$nom quitté pendant son chargement : arrêté en $ms ms"
+    adb logcat -d >"$out/$nom-fermeture.txt"
+    blocages "$out/$nom-fermeture.txt" "$paquet"
+    if [ "$ms" -gt 4000 ] || grep -q "ANR in $paquet" "$out/$nom-fermeture.txt"; then
+      echo "ÉCHEC : $nom attend avant de se fermer pendant son chargement"
+      adb logcat -d -s RustStdoutStderr:V | tail -20
+      echecs=$((echecs + 1))
+      adb shell am force-stop "$paquet"
+    fi
+  fi
   adb logcat -c
   adb shell am start -W -n "$paquet/android.app.NativeActivity"
   images() { adb logcat -d -s RustStdoutStderr:V | grep -c "FPS — tick" || true; }
