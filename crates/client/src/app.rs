@@ -1447,7 +1447,9 @@ impl App {
                     ui_messages.extend(more);
                 }
                 let first = online.friends && options.ui.is_none();
-                ui_messages.extend(crate::friends::add_home(&mut engine.world, first));
+                let server = crate::online_menu::has_server(&online.address);
+                let added = crate::friends::add_home(&mut engine.world, first, server);
+                ui_messages.extend(added);
             }
             ui_messages.extend(crate::menu_memory::open(&mut engine.world, &dir));
             crate::online_menu::OnlineMenu::show_address(&mut engine.world, Some(game));
