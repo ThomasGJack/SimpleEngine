@@ -313,6 +313,9 @@ impl Renderer3d {
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
         let light = &frame.light;
+        // Les rayons et Lueur ne lisent pas l'ombre des nuages : sous un ciel fermé, ils n'ont pas de
+        // soleil du tout, et pas d'ombre à chercher.
+        let sun_left = sun_left(frame);
         let mut crowd_shadows = false;
         if let Some(crowd) = self.crowd.as_mut() {
             crowd.prepare(gpu, frame, aspect)?;
@@ -541,8 +544,8 @@ impl Renderer3d {
         } else if lueur_on {
             let lueur_light = LueurLight {
                 sun_dir: light.direction,
-                sun_color: light.color * light.intensity.max(0.0),
-                sun_on: light.intensity > 0.0,
+                sun_color: light.color * light.intensity.max(0.0) * sun_left,
+                sun_on: light.intensity * sun_left > 0.0,
                 // Ciel physique : lumière qu'il apporte vraiment (l'horizon affiché est dix
                 // fois trop clair pour éclairer la scène). 0,883 : moyenne du dégradé de
                 // `lueur_sky`.
@@ -960,7 +963,7 @@ impl Renderer3d {
             camera: frame.camera.position,
             sun_dir: light.direction,
             sun_color: light.color * light.intensity.max(0.0),
-            sun_on: light.intensity > 0.0,
+            sun_left: if light.intensity > 0.0 { sun_left } else { 0.0 },
             sky: frame.sky.map_or(
                 {
                     let [r, g, b, _] = frame.clear_color.map(|c| c as f32);
@@ -1387,6 +1390,16 @@ fn scene_nits(scale: crate::LightScale, sun: f32) -> f32 {
 }
 
 /// Pas de la marche dans les nuages.
+/// Part du soleil que les nuages d'un ciel vivant laissent autour de la caméra.
+pub(super) fn sun_left(frame: &Frame3d<'_>) -> f32 {
+    match (&frame.sky, frame.clouds) {
+        (Some(sky), Some(clouds)) if sky.living => {
+            clouds.sun_left(frame.camera.position, -frame.light.direction)
+        }
+        _ => 1.0,
+    }
+}
+
 fn cloud_steps(quality: Quality) -> u32 {
     match quality {
         Quality::Low => 48,

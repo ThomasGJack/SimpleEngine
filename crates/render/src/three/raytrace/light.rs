@@ -561,9 +561,11 @@ impl PathLight {
                     self.settled,
                 ],
                 sun_dir: (-f.sun_dir.normalize_or(Vec3::NEG_Y))
-                    .extend(f32::from(u8::from(f.sun_on)))
+                    .extend(f32::from(u8::from(f.sun_left > 0.0)))
                     .to_array(),
-                sun_light: (f.sun_color / f.daylight).extend(f.daylight).to_array(),
+                sun_light: (f.sun_color * f.sun_left / f.daylight)
+                    .extend(f.daylight)
+                    .to_array(),
                 eye,
             };
             gpu.queue
