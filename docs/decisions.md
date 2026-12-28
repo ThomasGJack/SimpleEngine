@@ -2699,6 +2699,13 @@ Ce qui prenait du temps dans un tick de Ville RP (le lancement des systèmes n'y
 
 Mesure sur la machine de 4 cœurs, trois passages alternés de 250 ticks, 1 500 piétons et 400 voitures, sans joueur : tick médian de 8,0 à 6,1 ms. À confirmer sur le PC fixe. Ce qui reste se répartit entre la navigation (1,9 ms), les véhicules, la circulation et la ville (environ 0,5 ms chacun) et l'envoi aux joueurs.
 
+Preuve sur le PC fixe, le 28 décembre 2026 (`scripts/mesures-ecs.ps1`, commit a700f6279 ; chiffres dans `vendor/bevy_ecs/LISEZ-MOI.md`) : compilation à égalité, même état à chaque tick à 1, 4 et 16 fils sous Windows, lancement des systèmes 71 à 85 % plus rapide sur plusieurs fils, et 41 lignes sur 42 sous la limite de +2 %. La dernière, lire un million d'objets au hasard, était à +4,0 % ; la lecture faite sur place, elle est à -4,6 % sur 100 lancements de chaque moteur (commit 3d546143e), avec une règle fixée avant la mesure. Compilation, rejeux et ticks de jeu n'ont pas été refaits sur ce second commit, qui ne change que l'endroit où le compilateur place cette lecture et ce que le lot 32 apportait.
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Relevé de la part de l'ECS | Un tick sur cent, et une boucle à part pour les ticks relevés | Un tick sur dix ajoutait 17 % au lancement de systèmes vides sur un fil |
+| Confirmer une ligne de l'ECS trop lente | 40 lancements de chaque moteur, alternés, médianes comparées ; la règle est écrite avant la mesure | Avec cinq ou dix lancements, la lecture au hasard passait de -4 % à +17 % selon le calcul choisi |
+
 Premier relevé de l'étape 2, le 25 décembre 2026, sur une machine de 4 cœurs dans le nuage (indicatif ; les mesures qui comptent se font sur le PC fixe) :
 
 | Opération, 1 fil | 100 000 objets | 1 000 000 d'objets |
