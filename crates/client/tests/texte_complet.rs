@@ -271,7 +271,7 @@ fn chat_accepts_japanese_typed_with_an_input_method() {
     let image = renderer.render(&camera, &sprites).unwrap();
     keep("chat_ja.png", &image.to_png().unwrap());
     // La liste de mots de l'IME s'ouvre au bout du texte, dans le champ.
-    let caret = chat.caret().unwrap();
+    let caret = chat.typed_line().unwrap().caret;
     assert!(
         caret.x > 100.0 && caret.x < 300.0 && caret.y > 600.0,
         "{caret:?}"
@@ -279,7 +279,7 @@ fn chat_accepts_japanese_typed_with_an_input_method() {
 
     send(&mut chat, Ime::Commit("世界".into()));
     assert_eq!(chat.submit().as_deref(), Some("こんにちは世界"));
-    assert!(chat.caret().is_none());
+    assert!(chat.typed_line().is_none());
 }
 
 #[test]
