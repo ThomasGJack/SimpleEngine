@@ -28,7 +28,7 @@ const GONE: i32 = 8;
 /// `View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS` : pas de mot de passe proposé.
 const NO_AUTOFILL: i32 = 8;
 /// Le clavier est redemandé jusque-là : Android l'ignore tant que le champ n'est pas en place.
-const PATIENCE: Duration = Duration::from_secs(3);
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Ce que le jeu demande au prochain passage sur le fil de Java.
 #[derive(Default)]
@@ -279,10 +279,21 @@ fn look(
     state.reading.covered = covered;
     if covered > 0.0 {
         state.seen = true;
-        state.asked = None;
+        if let Some(since) = state.asked.take() {
+            println!(
+                "clavier du téléphone : ouvert en {:.1} s, sur {:.0} % de l'écran",
+                since.elapsed().as_secs_f32(),
+                covered * 100.0
+            );
+        }
     }
     state.reading.dismissed = state.seen && covered == 0.0;
-    let insist = state.asked.is_some_and(|since| since.elapsed() < PATIENCE);
+    let insist = state.asked.is_some();
+    if state.asked.is_some_and(|since| since.elapsed() >= PATIENCE) {
+        // Un clavier branché, ou un téléphone qui n'en a pas : le jeu reçoit quand même les touches.
+        println!("clavier du téléphone : Android ne l'ouvre pas");
+        state.asked = None;
+    }
     drop(state);
     if insist {
         let manager = input_manager(env, activity)?;

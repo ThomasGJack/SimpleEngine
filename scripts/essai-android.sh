@@ -103,15 +103,26 @@ for apk in "$apks"/*.apk; do
     # Touches du clavier de Google en paysage, en parts de l'écran.
     touche() { adb shell input tap $((l * $1 / 1000)) $((h * $2 / 1000)); sleep 1; }
     touche 500 525
+    ouvert() { [ "$(adb shell dumpsys input_method | grep -c "mInputShown=true")" -gt 0 ]; }
+    for _ in $(seq 30); do ouvert && break; sleep 1; done
     sleep 3
-    for lettre in "795 680" "95 500" "895 590" "450 680"; do touche $lettre; done
-    adb exec-out screencap -p >"$out/$nom-6-saisie.png"
-    adb shell dumpsys input_method | grep -oE "mInputShown=\w+|mIsInputViewShown=\w+|mFullscreenMode=\w+" | sort -u || true
-    touche 924 770
-    adb exec-out screencap -p >"$out/$nom-7-corrige.png"
-    adb shell input keyevent KEYCODE_BACK
-    sleep 2
-    adb exec-out screencap -p >"$out/$nom-8-clavier-ferme.png"
+    adb exec-out screencap -p >"$out/$nom-5b-clavier.png"
+    if ouvert; then
+      for lettre in "795 680" "95 500" "895 590" "450 680"; do touche $lettre; done
+      adb exec-out screencap -p >"$out/$nom-6-saisie.png"
+      adb shell dumpsys input_method | grep -oE "mInputShown=\w+|mIsInputViewShown=\w+|mFullscreenMode=\w+" | sort -u || true
+      touche 924 770
+      adb exec-out screencap -p >"$out/$nom-7-corrige.png"
+      adb shell input keyevent KEYCODE_BACK
+      sleep 2
+      adb exec-out screencap -p >"$out/$nom-8-clavier-ferme.png"
+    else
+      echo "ÉCHEC : $nom, le clavier ne s'ouvre pas sur un champ de texte"
+      echecs=$((echecs + 1))
+      adb shell dumpsys input_method | grep -E "mServedView|mCurFocusedWindow|mInputShown|mShowRequested|mShowExplicitly|hintText|inputType|mIsInputViewShown|mWindowVisible" | head -30 || true
+      adb logcat -d | grep -iE "InputMethod|ImeTracker" | tail -30 || true
+    fi
+    adb logcat -d -s RustStdoutStderr:V | grep -E "clavier du|UI :" || true
     adb shell input tap $((l / 2)) $((h * 510 / 720))
     for _ in $(seq 90); do
       adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break
