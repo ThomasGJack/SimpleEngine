@@ -466,8 +466,14 @@ impl LiquidRenderer {
                     },
                     ..texture_entry(5, true)
                 },
-                texture_entry(6, true),
-                texture_entry(7, true),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    ..texture_entry(6, true)
+                },
                 texture_entry(8, true),
                 wgpu::BindGroupLayoutEntry {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
@@ -1304,8 +1310,7 @@ impl LiquidRenderer {
                     binding: 5,
                     resource: sky.uniform.as_entire_binding(),
                 },
-                texture(6, &sky.air[0]),
-                texture(7, &sky.air[1]),
+                texture(6, sky.air),
                 texture(8, sky.layer),
                 wgpu::BindGroupEntry {
                     binding: 9,
