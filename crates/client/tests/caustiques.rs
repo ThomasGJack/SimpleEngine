@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 use client::capture::Capturer;
 use client::fidelity::caustics::{
-    CROWN, Law, PIXELS, WATER, camera, frame, glass, magnifier, pool_floor, prism, prism_colours,
-    ring, sky_circle, sun, tumbler, water, white,
+    CROWN, Law, PIXELS, WATER, camera, frame, glass, magnifier, pane_reflection, pool_floor, prism,
+    prism_colours, ring, sky_circle, sun, tumbler, water, white,
 };
 use glam::{Mat4, Vec2, Vec3};
 use se_command::CommandHistory;
@@ -296,7 +296,16 @@ fn a_flat_pane_sends_the_sun_back() {
     }
 }
 
-/// Un cube aplati en vitre ne concentre rien et ne lance rien ; un verre à la même place, si.
+/// L'image de référence garde le soleil renvoyé par une vitre sur le sol.
+#[test]
+fn a_pane_sends_sunlight_back_in_the_reference() {
+    let Some(mut r) = renderer((64, 64)) else {
+        return;
+    };
+    follow(&pane_reflection(&mut r).unwrap(), 0.01);
+}
+
+/// En temps réel, un cube aplati en vitre ne lance rien ; un verre à la même place, si.
 #[test]
 fn a_flat_pane_costs_nothing() {
     let Some(mut r) = renderer((160, 90)) else {

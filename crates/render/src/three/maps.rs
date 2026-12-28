@@ -45,7 +45,7 @@ impl Bend {
         }
         let (rest, squares) = self.rest;
         area += grown * (rest * (squares / (scale * scale)).element_sum()).sqrt();
-        let radius = (self.radius * scale.max_element()).min((self.half * scale).length());
+        let radius = self.reach(scale);
         let bends = area.is_finite()
             && area > 0.0
             && radius.is_finite()
@@ -78,6 +78,12 @@ impl Bend {
         let axis = |k: usize| Vec3::AXES[k] * self.half[k];
         (full && wide > 0.0 && wide >= PANE_SHARE * (wide + sides))
             .then(|| [axis(u), axis(v), axis(thin)])
+    }
+
+    /// Rayon de la boule qui contient l'objet étiré de `scale`, vitre comprise.
+    pub fn reach(&self, scale: Vec3) -> f32 {
+        let scale = scale.abs();
+        (self.radius * scale.max_element()).min((self.half * scale).length())
     }
 }
 
