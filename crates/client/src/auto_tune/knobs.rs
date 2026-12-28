@@ -444,7 +444,7 @@ impl Space {
         Some(choice)
     }
 
-    /// `from` avec la lumière par rayons au plus fin, à chaque finesse de calcul plus basse. Seule,
+    /// `from` avec la lumière par rayons au plus fin, à chaque finesse de calcul plus basse, la moins chère d'abord. Seule,
     /// cette lumière est trop chère, et une image plus petite n'aide que si elle est allumée :
     /// aucun des deux changements ne montre que l'ensemble tient. Vide si elle est déjà allumée.
     #[must_use]
@@ -461,14 +461,16 @@ impl Space {
         if self.post(from).ray_tracing.path_lighting || !self.post(&lit).ray_tracing.path_lighting {
             return Vec::new();
         }
-        (0..fineness.levels.len() as u8)
+        let mut out: Vec<(f32, Choice)> = (0..fineness.levels.len() as u8)
             .map(|level| {
                 let mut choice = lit.clone();
                 choice[scale] = level;
-                choice
+                (self.post(&choice).render_scale, choice)
             })
-            .filter(|c| self.post(c).render_scale < 1.0)
-            .collect()
+            .filter(|(size, _)| *size < 1.0)
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.into_iter().map(|(_, choice)| choice).collect()
     }
 
     /// `from` avec les rayons du préréglage « high », réglés au plus léger : allumés seuls, ils

@@ -3537,7 +3537,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Fréquence de la carte | Avant chaque série de la vérification, 0,4 s de travail lourd ; la série la plus rapide compte, dès que deux sur trois se confirment à 3 % | Le même réglage passait de 4 à 6 ms d'une recherche à l'autre. Une carte peu occupée peut ralentir ; ce n'est pas prouvé ici |
 | Shaders préparés pendant la recherche | Ce temps est rendu à la recherche, jusqu'à 105 s avant la vérification (60 s pour une recherche de 30 s) | Une première recherche en forêt n'a fait que 11 essais, la carte presque inactive pendant 80 s |
 | Images aussi belles (écarts à 1 % près) | La moins chère est gardée | Sinon le hasard des mesures choisit entre elles |
-| Réglages qui vont ensemble | Avant de changer un réglage à la fois, la recherche essaie la lumière par rayons avec chaque finesse de calcul, puis les rayons de « high » au plus léger | Seule, la lumière par rayons est trop chère, et une image plus petite n'aide que si elle est allumée : une recherche sur trois la manquait dans la pièce à fenêtre en 1440p |
+| Réglages qui vont ensemble | Avant de changer un réglage à la fois, la recherche essaie la lumière par rayons dans l'image la plus petite, puis plus grande tant qu'elle tient, et les rayons de « high » au plus léger | Seule, la lumière par rayons est trop chère, et une image plus petite n'aide que si elle est allumée : une recherche sur trois la manquait dans la pièce à fenêtre en 1440p |
 | Relancer la recherche | Les réglages en place restent s'ils tiennent et si rien n'est plus fidèle d'au moins 10 % | Le jeu ne change pas d'allure ni de cadence pour un gain à peine visible |
 | MSAA ×2 | Retiré des essais ; une scène qui le demande sans que l'appareil l'accepte prend ×1 | Le moteur n'active pas l'option de wgpu qui l'autorise : ces images étaient invalides |
 | Où c'est gardé | `reglages_auto.toml`, dans le dossier du joueur ; pour l'éditeur, à côté de ses préférences | Lisible, modifiable, et hors du projet : cela ne vaut que pour cette machine |
@@ -3556,7 +3556,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | pièce à fenêtre | 13,10 ms, 0,046, −74 % ; 1,2 et 0,9 % | 5,43 ms, 0,044, −74 % ; 2,2 et 1,4 % |
 
 - **Cadence :** tenue 10 fois sur 10. **Durée :** 8 à 98 s.
-- **Image :** au moins 20 % plus proche de l'ultra dans 7 cas sur 8 où l'ultra ne tient pas. **Manqué :** le marché de nuit en 4K, à 18 %. La recherche y essaie des rayons chers à plusieurs tailles et il ne lui reste que 64 essais, au lieu de 92 au passage précédent (−21 %).
+- **Image :** au moins 20 % plus proche de l'ultra dans 7 cas sur 8 où l'ultra ne tient pas. **Manqué :** le marché de nuit en 4K, à 18 %. La recherche y essaie des rayons chers à plusieurs tailles et il ne lui reste que 64 essais, au lieu de 92 au passage précédent (−21 %). Depuis, elle s'arrête à la première taille trop chère ; **pas encore mesuré**.
 - **Deux recherches à 5 % près :** 10 fois sur 10 quand on relance le réglage, comme le fait un joueur ; 8 fois sur 10 quand la seconde repart de rien. C'est la première lecture qui est retenue pour le critère. La stabilité vient en partie de ce que la relance garde les réglages en place, sauf gain net.
 - **Non vérifié :** la Radeon 780M.
 

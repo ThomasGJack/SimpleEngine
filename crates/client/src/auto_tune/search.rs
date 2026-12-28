@@ -300,18 +300,31 @@ fn climb(
         // Les rayons, sur ce départ puis sur des préréglages plus légers s'il le faut.
         let mut lit = false;
         for base in [from.clone(), space.preset(2), space.preset(3)] {
-            let mut choices = space.lit_by_rays(&base);
-            let whole = choices.len();
-            choices.extend(space.with_light_rays(&base));
-            let new = |c: &Choice| log.seen.iter().all(|(seen, _)| seen != c);
-            if !choices.first().is_some_and(new) || !meter.time_for(choices.len() + 3) {
+            let sizes = space.lit_by_rays(&base);
+            let Some((smallest, larger)) = sizes.split_first() else {
+                break;
+            };
+            let new = log.seen.iter().all(|(seen, _)| seen != smallest);
+            if !new || !meter.time_for(sizes.len() + 4) {
                 break;
             }
             lit = true;
-            let points = log.measure(meter, &choices)?;
-            if points.iter().take(whole).any(|p| p.ms <= goal) {
-                break;
+            let mut choices = vec![smallest.clone()];
+            choices.extend(space.with_light_rays(&base));
+            let mut holds = |log: &mut Log, choices: &[Choice]| {
+                let points = log.measure(meter, choices)?;
+                Ok::<_, Stopped>(points.first().is_some_and(|p| p.ms <= goal))
+            };
+            if !holds(log, &choices)? {
+                continue;
             }
+            // Une image plus grande coûte plus : inutile d'aller après la première qui dépasse.
+            for choice in larger {
+                if !holds(log, std::slice::from_ref(choice))? {
+                    break;
+                }
+            }
+            break;
         }
         if lit {
             // Le meilleur départ a pu changer.
