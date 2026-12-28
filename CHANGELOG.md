@@ -225,6 +225,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Une averse plus légère à dessiner (phase 194)** : les rideaux de pluie lointains, les gouttes hors de l'image et la brume des roues demandent moins de calcul, sans changement visible.
 - **Un objet brisé n'est plus découpé deux fois** : l'affichage reprend les morceaux que la physique a déjà découpés. Ils sont identiques.
 - **Pierre, terre et crépi se dessinent plus vite, en qualité haute.** Leur reflet, très étalé, se tire des rayons déjà lancés pour la lumière au lieu d'en demander d'autres, et suit de plus près la loi du reflet.
 - **Les objets mous ne font plus attendre les autres (phase 184).** Pendant que l'un d'eux s'écrase au sol, les personnages et les caisses se calculent sur les cœurs libres. Le résultat reste identique.
@@ -247,6 +248,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Sous un ciel fermé, plus de faux soleil dans les reflets (phase 194).** Les façades reflétées par une rue mouillée et la lumière qui rebondit restaient éclairées en plein soleil ; la qualité « ultra » montrait même des ombres nettes sous la pluie. L'image est juste, et demande moins de rayons.
+- **La gerbe d'une voiture dans une flaque** est faite de paquets de gouttes au lieu de boules de coton.
 - **Le ciel des reflets n'est plus recalculé deux fois trop souvent** dans une scène avec des vitres.
 - **Une vitre ne ralentit plus l'image.** Une vitre plate ou ses éclats vus de loin étaient calculés comme un prisme, pour rien. Un petit verre au loin coûte aussi moins, et la lumière concentrée garde moins de grain quand l'heure du jour avance.
 - **Cent corps au sol ne ralentissent plus le jeu.** Un corps tombé que rien ne pousse s'endort et ne coûte plus rien ; un choc, une poussée ou la perte de son appui le réveille. Pendant la chute, les articulations et la lecture des appuis se calculent sur tous les cœurs, sans changer un seul mouvement.
