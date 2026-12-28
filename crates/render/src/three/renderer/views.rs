@@ -431,7 +431,8 @@ pub(super) fn view_lods(
             .get(instance.model.0 as usize)
             // La chair retrouve ses sommets par leur numéro : modèle complet.
             .filter(|m| {
-                instance.flesh.is_none() || m.skeleton.as_ref().is_none_or(|s| s.body.is_none())
+                instance.flesh.is_none_or(|f| f.count == 0)
+                    || m.skeleton.as_ref().is_none_or(|s| s.body.is_none())
             })
             .map_or(0, |m| {
                 metric.pick(m, &instance.transform, &spheres[i as usize])
