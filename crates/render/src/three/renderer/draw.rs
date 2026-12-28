@@ -131,6 +131,7 @@ impl Renderer3d {
             settings.ray_tracing.shadows = false;
             settings.ray_tracing.reflections = false;
             settings.ray_tracing.ao = false;
+            settings.ray_tracing.bounce_light = false;
         }
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
@@ -1203,7 +1204,9 @@ impl Renderer3d {
                 self.post.copy_depth(&gpu.device, encoder);
             }
             let path = rt_path && self.reference_error.is_none();
-            self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame)
+            let out = self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame);
+            self.mark_pass(gpu, encoder, "rayons : reflets, occlusion et rebonds");
+            out
         } else {
             if let Some(rt) = self.rt.as_mut() {
                 rt.hybrid.idle();

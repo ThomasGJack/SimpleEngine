@@ -1292,6 +1292,11 @@ fn ultra_stays_steady_under_a_moving_sun() {
             shots.push(image);
         }
     }
+    let stats = r.renderer_3d().unwrap().ray_tracing_stats();
+    assert!(
+        stats.path_lighting && !stats.bounce_light && !stats.reflections,
+        "rayons de la qualité haute calculés sous la lumière ultra, qui les recouvre : {stats:?}"
+    );
     let gap = |a: &ImageData, b: &ImageData| -> f32 {
         let all = a.rgba().iter().zip(b.rgba());
         let sum: u64 = all.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();

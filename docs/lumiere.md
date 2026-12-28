@@ -589,6 +589,10 @@ Sur la RTX 5070 Ti (1080p, 100 cerfs), le liseré a disparu des cerfs proches re
 
 Limites : un corps animé n'arrête pas la lumière des lampes en « ultra », ni celle du ciel au ras du sol ; son ombre manque dans les reflets et derrière une vitre.
 
+### Rebonds calculés pour rien (28 décembre 2026)
+
+Quand les rayons couvrent toute la scène, l'éclairage ordinaire est coupé (`path_skip_covered`). Les rebonds par pixel de la qualité haute (`bounce_light`), ajoutés plus tard, ne l'étaient pas : ils se calculaient en pleine résolution, puis la lumière « ultra » les recouvrait. Le chronomètre les comptait dans l'anticrénelage (0,95 ms en ultra, 0,13 en haut). Ils sont coupés aussi, et cette passe a maintenant son nom dans le profil : « rayons : reflets, occlusion et rebonds ».
+
 ### Vue fixe sous un soleil qui avance (28 décembre 2026)
 
 En solo, le soleil avance à chaque tick, 20 fois par seconde. Entre deux pas, plusieurs images sont identiques. L'ultra les prenait pour une vue posée : davantage de tirages (règle de l'arrêt du 25 décembre), cinq passes de lissage au lieu de trois, et un anticrénelage qui repartait de zéro à chaque pas.
@@ -606,6 +610,8 @@ Essai `ultra_stays_steady_under_a_moving_sun`, 320 × 180, conteneur (niveaux su
 | Temps des rayons (rendu logiciel) | 22,5 ms | 16,0 ms |
 
 Les surfaces unies gardent un peu plus de grain, faute de tirages : 0,13 niveau, invisible à l'œil.
+
+Sur la RTX 5070 Ti (1080p, scène « casse », quatre passages alternés), les rayons passent de 2,43 à 1,52 ms et l'image entière de 5,81 à 4,82 ms de carte graphique.
 
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 
