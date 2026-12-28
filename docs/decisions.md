@@ -3208,11 +3208,13 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Façades mouillées dans les vitres | Le reflet relit la couleur de l'image jusqu'à une brillance de 0,3, puis passe peu à peu au calcul jusqu'à 0,8 (0,15 d'un coup auparavant) | Chaque coulure d'un mur changeait de méthode : la vitrine montrait une mosaïque claire et sombre. Le reflet garde un peu de la brillance vue depuis la caméra |
 | Deux sources d'eau derrière une roue | La gerbe des dérapages laisse la place à celle de la pluie dès que l'eau au sol est connue ; elle reste pour une rivière, ou un temps réglé sans ciel vivant | Les deux se superposaient. Le réglage `dust` de `TyreEffects` agit sur les deux |
 | Lumière d'un rideau de pluie | Un calcul pour quatre pas du regard, fait au milieu de ces pas (28 décembre) | Elle ne change que sur des centaines de mètres, et chaque calcul relit plus de vingt fois le ciel. Orage, rideau et arc-en-ciel comparés avant et après : écart moyen sous 0,06 niveau sur 255, 36 au plus sur quelques pixels |
+| Soleil des rebonds et des reflets | Éteint quand les nuages le cachent partout à 800 m à la ronde : couche fermée ou gros nuage d'orage (28 décembre). Un seul coin au soleil le garde entier | Lueur, les rayons et l'éclairage « ultra » ne lisent pas l'ombre des nuages : sous un ciel fermé, ils éclairaient les façades en plein soleil, et la rue mouillée avait des reflets orangés. Il n'y a plus non plus d'ombre à chercher pour lui |
+| Lame d'eau des flaques | Des paquets de gouttes de quelques centimètres, plus larges et plus clairs (28 décembre) | De près, chaque grain ressemblait à une boule de coton |
 | Gouttes hors de l'image | Écartées avant de chercher si un toit les abrite (28 décembre) | Même image, trois gouttes sur quatre en moins à calculer |
 
 **Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
 
-**Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.
+**Limites.** Sous un ciel à moitié couvert, les rebonds et les reflets gardent tout le soleil, même à l'ombre d'un nuage. Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.
 
 ## Relief creusé des matières — 2026-12-25
 

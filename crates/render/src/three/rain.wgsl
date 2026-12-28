@@ -247,8 +247,9 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
             return hidden();
         }
         velocity = side * sign * out + ahead * speed * 0.35 * q.x + vec3<f32>(0.0, up - 9.8 * age, 0.0);
-        radius = 0.09 + 0.75 * age;
-        drop = 0.0012;
+        radius = 0.12 + 1.1 * age;
+        // Une lame se déchire en gouttes de quelques millimètres, bien plus claires qu'une brume.
+        drop = 0.003;
     } else {
         // Film arraché par la bande de roulement : il suit le pneu, puis l'air l'arrête.
         let angle = 0.25 + 1.0 * r.y;
@@ -346,11 +347,18 @@ fn fs_rain(in: Drop) -> Veil {
         let q = in.uv * select(1.3, 1.9, in.kind.x > 2.5);
         let turned = vec2<f32>(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
         let z = in.kind.z + in.kind.y * 1.5;
-        let grain = 0.65 * noise3(vec3<f32>(turned + in.kind.z, z)) + 0.35 * noise3(vec3<f32>(q * 2.3 - in.kind.z, z + 7.0));
+        // Une lame d'eau montre ses paquets de gouttes, larges de quelques centimètres quelle que
+        // soit la taille du grain ; une brume reste douce.
+        let sheet = in.kind.x > 2.5;
+        let fine = noise3(vec3<f32>(select(q * 2.3, in.uv * in.kind.w * 22.0, sheet) - in.kind.z, z + 7.0));
+        let grain = 0.65 * noise3(vec3<f32>(turned + in.kind.z, z)) + 0.35 * fine;
         let soft = clamp((behind - in.away) / max(in.kind.w, 0.05), 0.0, 1.0);
         // Bords nuls au bord du carré, quel que soit le bruit.
         let body = smoothstep(1.0, 0.0, r);
         alpha *= body * smoothstep(0.1, 0.75, grain + 0.35 * body) * soft;
+        if sheet {
+            alpha *= 2.0 * smoothstep(0.3, 0.8, fine);
+        }
     }
     if alpha < 0.0015 {
         discard;

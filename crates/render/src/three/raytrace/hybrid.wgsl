@@ -8,7 +8,7 @@ struct Params {
     inv_view_proj: mat4x4<f32>,
     view_proj: mat4x4<f32>,
     camera: vec4<f32>,
-    // xyz : direction de propagation de la lumière du soleil ; w : 1 si soleil actif.
+    // xyz : direction de propagation de la lumière du soleil ; w : part du soleil qui traverse les nuages.
     sun_dir: vec4<f32>,
     sun_color: vec4<f32>,
     // rgb : fond uniforme ; w : 1 si le ciel vient de la table.
@@ -344,11 +344,11 @@ fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
 fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial, around: vec3<f32>) -> vec3<f32> {
     let origin = p + n * 0.01;
     var e = vec3<f32>(0.0);
-    if params.sun_dir.w > 0.5 {
+    if params.sun_dir.w > 0.0 {
         let to_light = -normalize(params.sun_dir.xyz);
         let n_dot_l = dot(n, to_light);
         if n_dot_l > 0.0 {
-            e += params.sun_color.rgb * (n_dot_l / PI * light_past(origin, to_light, 2000.0));
+            e += params.sun_color.rgb * (params.sun_dir.w * n_dot_l / PI * light_past(origin, to_light, 2000.0));
         }
     }
     e += lamps_received(origin, n, (e + around) * PI) / PI;
