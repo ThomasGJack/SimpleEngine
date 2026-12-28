@@ -2,6 +2,7 @@
 //! calcul, avec la courbe entière, et comparés à ce qui est publié (phase 204).
 
 pub mod bench;
+mod cohesive;
 pub mod dice;
 pub mod fatigue;
 pub mod fibre;

@@ -34,10 +34,18 @@ pub(crate) struct Caster {
     pub flags: u32,
 }
 
+/// Objet à examiner : son rang et son maillage, la boule qui le contient, et la part de sa surface qui
+/// dévie la lumière.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Bender {
+    pub key: (u32, usize),
+    pub sphere: Sphere,
+    pub share: f32,
+}
+
 /// Image à préparer.
 pub(crate) struct PlanInput<'a> {
-    /// Rang de l'objet, maillage et sphère de chaque surface qui dévie la lumière.
-    pub surfaces: Vec<((u32, usize), Sphere)>,
+    pub surfaces: Vec<Bender>,
     pub water: &'a [WaterSurface],
     pub tanks: &'a [TankSurface],
     /// Éclairement du soleil (0 : couché, ou sans ombre par rayons).
@@ -182,18 +190,21 @@ impl CausticPlan {
         let lights = usize::from(sun > 0.0) + if lamps_cast { input.lamps.len() } else { 0 };
         let room = (MOST_JOBS / lights.max(1)).saturating_sub(waters.len());
         let mut surfaces: Vec<_> = (input.surfaces.iter())
-            .filter(|(_, s)| {
-                s.radius > 0.0 && s.radius / far(s) > small && (frustum.is_none() || lands(s))
+            .filter(|b| {
+                let s = &b.sphere;
+                s.radius > 0.0
+                    && s.radius * b.share / far(s) > small
+                    && (frustum.is_none() || lands(s))
             })
             .collect();
-        surfaces.sort_by(|(a, x), (b, y)| {
+        surfaces.sort_by(|a, b| {
             let size = |s: &Sphere| s.radius / far(s);
-            size(y).total_cmp(&size(x)).then(a.cmp(b))
+            (size(&b.sphere).total_cmp(&size(&a.sphere))).then(a.key.cmp(&b.key))
         });
         surfaces.truncate(room);
         let casters = surfaces
             .into_iter()
-            .map(|(key, sphere)| {
+            .map(|Bender { key, sphere, .. }| {
                 let holds_lamp = (input.lamps.iter())
                     .any(|l| l.position.distance(sphere.center) < sphere.radius + LAMP_CASE);
                 let mut flags = 0;
@@ -357,8 +368,13 @@ mod tests {
     use super::*;
 
     fn input(surfaces: Vec<((u32, usize), Sphere)>) -> PlanInput<'static> {
+        let whole = |(key, sphere)| Bender {
+            key,
+            sphere,
+            share: 1.0,
+        };
         PlanInput {
-            surfaces,
+            surfaces: surfaces.into_iter().map(whole).collect(),
             water: &[],
             tanks: &[],
             sun: 3.0,
@@ -400,6 +416,20 @@ mod tests {
         assert_eq!(scene.jobs.len(), 1);
         assert_eq!(scene.jobs[0].raw.aim, 1);
         assert!(CausticPlan::new(&input(Vec::new())).is_empty());
+    }
+
+    #[test]
+    fn a_far_splinter_of_pane_throws_nothing() {
+        let mut one = input(vec![(
+            (0, 0),
+            Sphere {
+                center: Vec3::new(0.0, 1.0, -5.0),
+                radius: 0.049,
+            },
+        )]);
+        assert_eq!(CausticPlan::new(&one).casters.len(), 1);
+        one.surfaces[0].share = 0.3;
+        assert!(CausticPlan::new(&one).is_empty());
     }
 
     #[test]

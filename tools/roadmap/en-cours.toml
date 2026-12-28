@@ -22,10 +22,6 @@ reste = "Android est mesuré sur un vrai téléphone (30 FPS dépassés). Reste 
 etat = "mesure"
 reste = "Un essai par une personne non voyante, au lecteur d'écran."
 
-[181]
-etat = "mesure"
-reste = "Mesurer le coût de dix et de cent corps."
-
 [184]
 etat = "mesure"
 reste = "Mesurer une scène entière sur la carte graphique."
@@ -34,21 +30,9 @@ reste = "Mesurer une scène entière sur la carte graphique."
 etat = "mesure"
 reste = "Mesurer le miel, l'eau et la cascade en 1080p."
 
-[188]
-etat = "cours"
-reste = "Corriger l'affaissement de la boue. Le reste du banc est juste."
-
-[191]
-etat = "mesure"
-reste = "Mesurer le feu allégé, de près et par dix."
-
 [194]
 etat = "mesure"
-reste = "Mesurer le coût d'une averse complète."
-
-[195]
-etat = "cours"
-reste = "Enregistrer dix vrais objets, puis faire une écoute à l'aveugle."
+reste = "Ramener le coût d'une averse complète de 3,26 ms à moins de 1 ms par image."
 
 [204]
 etat = "mesure"
@@ -57,7 +41,3 @@ reste = "Mesurer une vitre qui casse : moins de 2 ms."
 [218]
 etat = "mesure"
 reste = "Mesurer la vitesse et la compilation avec notre copie de l'ECS."
-
-[215]
-etat = "mesure"
-reste = "L'essai sur Android. Windows, Linux et navigateur ont joué 30 minutes ensemble par le vrai relais."

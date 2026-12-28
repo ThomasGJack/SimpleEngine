@@ -134,7 +134,7 @@ impl SmokeFire {
         if self.power <= 0.0 {
             return 0.0;
         }
-        (0.235 * self.power.powf(0.4) - 2.04 * self.effective_radius()).max(0.1)
+        crate::flame_height(self.power, 2.0 * self.effective_radius()).max(0.1)
     }
 
     /// Zone calculée (m) : celle donnée, sinon de quoi contenir les flammes et le début de leur

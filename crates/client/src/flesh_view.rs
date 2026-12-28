@@ -43,7 +43,7 @@ const ANCHOR_REACH: f32 = 500.0;
 
 /// Images entre deux vérifications complètes (décor, muscles, finesse) d'un corps immobile : un
 /// objet qui le touche le fait bouger, et le réveille aussitôt.
-const REST_TURN: u8 = 120;
+const REST_TURN: u8 = 240;
 /// Images entre deux partages du temps quand tous les corps sont immobiles.
 const PLAN_TURN: u8 = 16;
 /// Images dont les cellules sont gardées pour la suivante : celle qui se dessine et la prochaine.
@@ -223,6 +223,18 @@ pub struct FleshFrame {
     added: usize,
 }
 
+/// Places où [`FleshFrame::advance`] mène les corps, par rapport à celles que
+/// [`FleshView::read`] a lues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Places {
+    /// Les mêmes : les corps immobiles sont déjà connus.
+    AsRead,
+    /// Entre deux ticks.
+    Between,
+    /// Image isolée, où la chair doit déjà être tassée.
+    Alone,
+}
+
 /// Mémoire de la chair des personnages montrés par une fenêtre ou une vue.
 #[derive(Default)]
 pub struct FleshView {
@@ -297,14 +309,18 @@ fn pose(palette: &[Mat4], [start, count]: [u32; 2]) -> &[Mat4] {
         .unwrap_or(&[])
 }
 
-/// Cherche le décor autour des corps de `slots`, tous à la fois.
-fn look_around(store: &mut Store, slots: &[Slot], scene: &Scene3d, world: &World) {
+/// Cherche le décor autour des corps de `slots`, tous à la fois. `checked` : [`prepare`] vient de
+/// comparer leur pose à celle de `scene`, [`Held::still`] suffit.
+fn look_around(store: &mut Store, slots: &[Slot], scene: &Scene3d, world: &World, checked: bool) {
     let Some(physics) = world.get_resource::<Physics3d>() else {
         return;
     };
     let mut wanted: Vec<(Entity, &mut Held, &Slot)> = Vec::new();
     let places: HashMap<Entity, &Slot> = slots.iter().map(|s| (s.entity, s)).collect();
     for (entity, held) in &mut store.bodies {
+        if checked && held.still {
+            continue;
+        }
         if let Some(slot) = places.get(entity) {
             let instance = &scene.instances[slot.pieces[0]];
             let root = from_anchor(&instance.transform, scene.origin, held.anchor);
@@ -315,7 +331,7 @@ fn look_around(store: &mut Store, slots: &[Slot], scene: &Scene3d, world: &World
             }
         }
     }
-    wanted.par_iter_mut().for_each(|(entity, held, slot)| {
+    let look = |(entity, held, slot): &mut (Entity, &mut Held, &Slot)| {
         let root = from_anchor(
             &scene.instances[slot.pieces[0]].transform,
             scene.origin,
@@ -327,7 +343,13 @@ fn look_around(store: &mut Store, slots: &[Slot], scene: &Scene3d, world: &World
         let pose = pose(&scene.joint_palette, slot.joints);
         held.flesh
             .look_around(&held.skin, physics.rapier(), &filter, &root, pose);
-    });
+    };
+    // Réveiller les autres cœurs coûte plus que revérifier un ou deux corps immobiles.
+    if wanted.len() > 2 {
+        wanted.par_iter_mut().for_each(look);
+    } else {
+        wanted.iter_mut().for_each(look);
+    }
 }
 
 impl FleshView {
@@ -380,7 +402,7 @@ impl FleshView {
             );
         }
         store.own = own;
-        look_around(store, &slots, scene, world);
+        look_around(store, &slots, scene, world, true);
         study(store, &slots, scene, world, (gpu, renderer))?;
         scene.flesh = FleshFrame {
             store: Some(Arc::clone(&self.store)),
@@ -397,7 +419,13 @@ impl FleshView {
         if store.bodies.is_empty() {
             return;
         }
-        look_around(&mut store, &slots(next, world, renderer), next, world);
+        look_around(
+            &mut store,
+            &slots(next, world, renderer),
+            next,
+            world,
+            false,
+        );
     }
 }
 
@@ -500,16 +528,19 @@ fn prepare(
         }
         let pose = pose(&scene.joint_palette, slot.joints);
         let root = from_anchor(&instance.transform, scene.origin, held.anchor);
-        held.still = held.flesh.settled()
+        let mut turn = false;
+        let kept = held.flesh.settled()
             && (held.rest.as_mut()).is_some_and(|r| {
-                let turn = r.left == 0;
+                turn = r.left == 0;
                 r.left = if turn { REST_TURN } else { r.left - 1 };
-                !turn && r.holds(&root, pose)
+                r.holds(&root, pose)
             });
+        held.still = kept && !turn;
         if held.rest.is_some() && !held.still {
             held.flesh.doubt();
         }
-        calm &= held.still;
+        // Un corps revérifié à son tour n'a pas bougé : le partage du temps peut attendre.
+        calm &= kept;
         if held.still && seen_alike {
             continue;
         }
@@ -568,16 +599,16 @@ impl FleshFrame {
     }
 
     /// Avance la chair de `dt` secondes jusqu'aux places de `lists` (une liste d'objets par vue,
-    /// mesurée depuis `origin`) et range les cellules à dessiner. `fresh` : image isolée, où la
-    /// chair doit déjà être tassée.
+    /// mesurée depuis `origin`) et range les cellules à dessiner.
     pub(crate) fn advance(
         &mut self,
         lists: &mut [&mut Vec<ModelInstance>],
         palette: &[Mat4],
         origin: DVec3,
         dt: f32,
-        fresh: bool,
+        places: Places,
     ) {
+        let fresh = places == Places::Alone;
         for list in lists.iter_mut() {
             list.truncate(list.len() - self.added.min(list.len()));
         }
@@ -601,7 +632,9 @@ impl FleshFrame {
                 let (transform, joints) = roots.get(entity)?;
                 let root = from_anchor(transform, origin, held.anchor);
                 let pose = pose(palette, *joints);
-                held.still &= held.rest.as_ref().is_some_and(|r| r.holds(&root, pose));
+                if places != Places::AsRead && held.still {
+                    held.still = held.rest.as_ref().is_some_and(|r| r.holds(&root, pose));
+                }
                 (fresh || !held.still).then_some((held, root, pose))
             })
             .collect();
@@ -674,6 +707,11 @@ impl FleshFrame {
                     ..FleshCells::new(start as u32, (end - start) as u32)
                 }
             });
+            // Rien ne dépasse de la peau : la clé seule dit si le corps a bougé.
+            let flesh = flesh.or((held.shown.key != 0).then(|| FleshCells {
+                key: held.shown.key,
+                ..FleshCells::new(end as u32, 0)
+            }));
             for list in lists.iter_mut() {
                 for piece in &slot.pieces {
                     if let Some(instance) = list.get_mut(*piece) {

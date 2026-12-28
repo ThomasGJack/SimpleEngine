@@ -748,6 +748,16 @@ fn known_pattern(world: &World, ruins: &Ruins, entity: Entity) -> Option<Arc<Pat
     (live.seen[0] == modified::<Rubble>(world, entity)).then(|| live.pattern.clone())
 }
 
+/// Découpe de l'objet brisé `entity`, dont l'état est `rubble` : celle que le calcul a déjà
+/// faite si elle est à jour, sinon une neuve.
+#[must_use]
+pub fn pattern_of(world: &World, entity: Entity, rubble: &Rubble) -> Arc<Pattern> {
+    world
+        .get_resource::<Ruins>()
+        .and_then(|ruins| known_pattern(world, ruins, entity))
+        .unwrap_or_else(|| Arc::new(Pattern::new(rubble)))
+}
+
 fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
     if let Some(live) = ruins.live.remove(&entity) {
         for handle in live.bodies.into_iter().flatten() {

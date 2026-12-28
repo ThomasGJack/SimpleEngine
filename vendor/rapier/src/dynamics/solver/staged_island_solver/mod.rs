@@ -141,6 +141,8 @@ struct GroupLayout {
     /// This group's scalar overflow joint-builder range (tail of
     /// `joint_builders`).
     joint_overflow: Range<usize>,
+    /// SimpleEngine: index range into `joint_lots`, covering `joint_overflow`.
+    joint_lots: Range<usize>,
     /// Substeps to run for this group.
     num_substeps: usize,
     /// Internal PGS iterations per substep for this group (`num_internal_pgs_iterations` plus the
@@ -166,6 +168,8 @@ struct GroupJointRanges {
     builders: Range<usize>,
     /// Scalar overflow builder range (tail of `builders`).
     overflow: Range<usize>,
+    /// SimpleEngine: index range into `joint_lots`.
+    lots: Range<usize>,
 }
 
 /// State shared between solver workers. Safety: the raw pointers are dereferenced by multiple
@@ -173,6 +177,8 @@ struct GroupJointRanges {
 /// claimed indices, same-color body writes disjoint, worker 0 alone mutates joints/bodies/multibodies.
 struct SharedCtx<'a> {
     sync: &'a StageSync,
+    /// SimpleEngine: the single stage of the lone soft bodies, which runs beside the others.
+    solo_sync: &'a StageSync,
     /// The SIMD chunk layout as segments over the persistent bucket slices (and
     /// the overflow grouper's output); resolve with [`chunk_at`].
     chunk_segments: &'a [ChunkSegment],
@@ -183,6 +189,8 @@ struct SharedCtx<'a> {
     color_ranges: &'a [(u8, Range<usize>)],
     joint_color_ranges: &'a [(u8, Range<usize>)],
     joint_rows: &'a [Range<usize>],
+    /// SimpleEngine: see `StagedIslandSolver::joint_lots`.
+    joint_lots: &'a [Range<usize>],
     /// Constraint-row range of each SIMD joint chunk in
     /// `joint_constraints.simd_velocity_constraints`.
     joint_chunk_rows: &'a [Range<usize>],
@@ -282,6 +290,9 @@ pub(crate) struct StagedIslandSolver {
     joint_overflow_workspace: Vec<JointIndex>,
     /// Joint builders from colors too small to parallelize: solved by worker 0.
     joint_overflow_range: Range<usize>,
+    /// SimpleEngine: the scalar overflow builders, cut into runs that share no body (a ragdoll, a
+    /// chain…): any worker can solve any run, and the result is the one of the serial order.
+    joint_lots: Vec<Range<usize>>,
     /// Workspace: the overflow-color manifolds handed to the greedy body-mask
     /// grouper (snapshotted to sidestep an aliasing borrow of `contact_constraints`).
     overflow_workspace: Vec<ContactRef>,
@@ -318,6 +329,8 @@ pub(crate) struct StagedIslandSolver {
     /// pipeline falls back to its own pass otherwise.
     pub post_solve_ccd_active: Option<bool>,
     sync: StageSync,
+    /// SimpleEngine: see `SharedCtx::solo_sync`.
+    solo_sync: StageSync,
 }
 
 impl StagedIslandSolver {
@@ -342,6 +355,7 @@ impl StagedIslandSolver {
             joint_sig_workspace: Vec::new(),
             joint_overflow_workspace: Vec::new(),
             joint_overflow_range: 0..0,
+            joint_lots: Vec::new(),
             joint_rows: Vec::new(),
             staged_joints_valid: false,
             prev_staged_active_set_epoch: 0,
@@ -356,6 +370,7 @@ impl StagedIslandSolver {
             num_contacts: AtomicUsize::new(0),
             post_solve_ccd_active: None,
             sync: StageSync::new(1),
+            solo_sync: StageSync::new(1),
         }
     }
 }

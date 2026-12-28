@@ -5,7 +5,8 @@
 //! palier, ce qui coûte le plus pour le moins de perte visible. Hystérésis : on descend
 //! vite (dépassement tenu une demi-seconde), on remonte lentement (deux secondes de
 //! marge), et on attend une seconde après chaque changement (les temps GPU arrivent avec
-//! deux images de retard).
+//! deux images de retard). Une charge qui saute d'un coup (phase 184) n'attend pas : après
+//! quelques images nettement trop longues, on descend d'autant de paliers qu'il en faut.
 //!
 //! Le temps mesuré est le temps GPU quand le GPU fournit des horodatages : les paliers
 //! allègent surtout le GPU, donc une image limitée par le CPU (tri, physique, scripts)
@@ -32,6 +33,14 @@ const DOWN_RATIO: f32 = 1.05;
 const OUTLIER: f32 = 1.5;
 /// Dépassement qu'une seule image peut ajouter, en secondes.
 const ONE_FRAME: f32 = 0.1;
+/// Phase 184 : au-dessus de `target × BURST_RATIO`, la charge a sauté ; au-dessus de
+/// `target × STALL`, c'est un incident (chargement, shader compilé) qui ne dit rien de la suite.
+const BURST_RATIO: f32 = 1.2;
+const STALL: f32 = 3.0;
+/// Images trop longues de suite avant de réagir, et attente ensuite : le temps que la mesure voie
+/// l'effet (deux images de retard sur la carte).
+const BURST_FRAMES: u32 = 4;
+const BURST_WAIT: f32 = 0.08;
 /// En dessous de `target × UP_RATIO` : assez de marge pour remonter.
 const UP_RATIO: f32 = 0.7;
 
@@ -61,6 +70,8 @@ pub struct BudgetController {
     under: f32,
     cooldown: f32,
     changes: u32,
+    /// Images trop longues de suite.
+    burst: u32,
 }
 
 impl BudgetController {
@@ -86,6 +97,25 @@ impl BudgetController {
             0.0
         };
         if frame_ms.is_finite() && frame_ms > 0.0 {
+            let ratio = frame_ms / settings.target_ms;
+            if ratio < BURST_RATIO {
+                self.burst = 0;
+            } else if ratio < STALL {
+                self.burst += 1;
+            }
+            // Pendant l'attente d'une baisse lente, l'image ne doit pas rester trop longue pour autant.
+            if self.burst >= BURST_FRAMES + frames(BURST_WAIT, dt) * u32::from(self.cooldown > 0.0)
+                && ratio < STALL
+                && self.level < MAX_BUDGET_LEVEL
+            {
+                // Un palier rend environ un cinquième du temps.
+                let steps = (ratio.ln() / 1.25_f32.ln()).ceil() as u8;
+                self.level = self.level.saturating_add(steps).min(MAX_BUDGET_LEVEL);
+                self.changed();
+                self.burst = 0;
+                self.smoothed = settings.target_ms;
+                return self.level;
+            }
             let frame_ms = frame_ms.min(settings.target_ms * OUTLIER);
             // Moyenne glissante d'environ un quart de seconde.
             let k = (dt / 0.25).clamp(0.05, 1.0);
@@ -140,6 +170,11 @@ impl BudgetController {
             changes: self.changes,
         }
     }
+}
+
+/// Images que dure `time` à `dt` secondes l'une.
+fn frames(time: f32, dt: f32) -> u32 {
+    (time / dt.max(1e-3)).ceil() as u32
 }
 
 /// Retire au réglage ce que coûte le palier `level` (cumulatif) ; renvoie la liste de ce
@@ -248,6 +283,43 @@ mod tests {
         c.update(&on(), 6_600.0, 0.5);
         for _ in 0..600 {
             c.update(&on(), 14.0, 1.0 / 60.0);
+        }
+        assert_eq!(c.stats(&on()).changes, 0);
+    }
+
+    #[test]
+    fn a_doubled_load_comes_back_under_budget_in_a_quarter_second() {
+        let b = on();
+        for load in [1.4_f32, 1.7, 2.0] {
+            let mut c = BudgetController::default();
+            for _ in 0..120 {
+                c.update(&b, b.target_ms * 0.95, 1.0 / 60.0);
+            }
+            assert_eq!(c.level(), 0);
+            // Chaque palier rend un cinquième du temps ; la carte répond deux images plus tard.
+            let mut shown = [0_u8; 3];
+            let mut back = None;
+            for image in 0..60 {
+                let ms = b.target_ms * 0.95 * load * 0.8_f32.powi(shown[2].into());
+                shown = [c.update(&b, ms, 1.0 / 60.0), shown[0], shown[1]];
+                if ms > b.target_ms * DOWN_RATIO {
+                    back = None;
+                } else {
+                    back = back.or(Some(image));
+                }
+            }
+            let back = back.unwrap();
+            assert!(back <= 15, "charge {load} : {back} images");
+        }
+    }
+
+    #[test]
+    fn a_loading_stall_is_not_a_burst() {
+        let mut c = BudgetController::default();
+        for i in 0..600 {
+            // Dix images de chargement très longues, d'affilée.
+            let ms = if (100..110).contains(&i) { 200.0 } else { 12.0 };
+            c.update(&on(), ms, 1.0 / 60.0);
         }
         assert_eq!(c.stats(&on()).changes, 0);
     }

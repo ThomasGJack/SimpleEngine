@@ -912,7 +912,7 @@ impl Renderer3d {
                     instance.morph_weights.is_some() || model.is_some_and(|m| m.is_animated());
                 if animated {
                     // Un corps dont la chair et les os n'ont pas changé garde son ombre.
-                    let key = instance.skin_key();
+                    let key = instance.still_key();
                     if key == 0 {
                         return None;
                     }

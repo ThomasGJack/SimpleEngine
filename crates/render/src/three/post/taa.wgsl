@@ -29,6 +29,11 @@ fn ycocg_to_rgb(c: vec3<f32>) -> vec3<f32> {
 fn history_catmull_rom(uv: vec2<f32>) -> vec3<f32> {
     let dims = post.post_size.xy;
     let p = uv * dims;
+    // Vue qui n'a pas bougé : le filtre rendrait ce pixel seul, une lecture suffit.
+    let own = floor(p);
+    if all(abs(p - own - 0.5) < vec2<f32>(0.004)) {
+        return max(textureLoad(aux1_tex, vec2<i32>(own), 0).rgb, vec3<f32>(0.0));
+    }
     let c1 = floor(p - 0.5) + 0.5;
     let f = p - c1;
     let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
@@ -173,22 +178,26 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     if any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0)) {
         return vec4<f32>(current, alpha);
     }
-    // Phase 121 : ni la vue, ni la scène ne changent, et la lumière vient des rayons. Vraie moyenne
-    // des images, comme la référence : aucun historique à corriger.
-    if post.exposure2.w > 0.0 {
+    let mean = m1 / 9.0;
+    let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
+    // Phase 121 : ni la vue, ni les objets ne changent, et la lumière vient des rayons.
+    if post.exposure2.w > -1.0 && post.exposure2.w != 0.0 {
         // Sur un contour, l'échantillon le plus proche seul : la gigue le promène dans tout le pixel,
         // et leur moyenne couvre exactement ce pixel. Le noyau, plus large, faisait déborder le côté
         // clair sur le côté sombre. Ailleurs, il efface du grain sans rien flouter. Scène rendue plus
         // petite : il comble les trous, on le garde partout.
-        let kept = textureSampleLevel(aux1_tex, lin_sampler, target_uv, 0.0).rgb;
-        let average = m1.x / 9.0;
-        let contrast = sqrt(max(m2.x / 9.0 - average * average, 0.0)) / max(average, 1e-4);
+        var kept = textureSampleLevel(aux1_tex, lin_sampler, target_uv, 0.0).rgb;
+        let contrast = sigma.x / max(mean.x, 1e-4);
         let edge = smoothstep(0.05, 0.2, contrast) * f32(max(out_per_in.x, out_per_in.y) < 1.01);
         let now = mix(current, own_sample, edge);
-        return vec4<f32>(round_fairly(mix(kept, now, post.exposure2.w), in.pos.xy), alpha);
+        if post.exposure2.w < 0.0 {
+            // Le soleil ou le ciel change : l'historique reste dans ce que montrent les voisins, un
+            // éclair ou un nuage qui passe se voit tout de suite.
+            kept = max(ycocg_to_rgb(clip_to_box(rgb_to_ycocg(kept), mean - 1.75 * sigma, mean + 1.75 * sigma)), vec3<f32>(0.0));
+        }
+        // Rien ne change : vraie moyenne des images, comme la référence, sans historique à corriger.
+        return vec4<f32>(round_fairly(mix(kept, now, abs(post.exposure2.w)), in.pos.xy), alpha);
     }
-    let mean = m1 / 9.0;
-    let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
     // Boîte large au repos (les détails plus fins qu'un pixel interne, vus une image sur
     // deux, restent), serrée dès que l'image bouge (pas de fantômes).
     let motion_px = length((prev - target_uv) * post.post_size.xy);

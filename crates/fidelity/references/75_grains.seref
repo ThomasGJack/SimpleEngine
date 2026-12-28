@@ -180,13 +180,35 @@ full = true
 
 [[line]]
 id = "boue-cylindre"
-title = "Cylindre de boue de 10 cm : affaissement"
+title = "Cylindre de boue de 10 cm : affaissement, face à la loi"
 expected = 39.7
 unit = "%"
 tolerance = "3.97 %"
 probe = "grains"
 measure = "slump.drop"
-source = "loi de Pashias et al., 1996"
+source = "loi de Pashias et al., 1996 : tranches plates"
+full = true
+
+[[line]]
+id = "boue-cylindre-calcul"
+title = "Même cylindre après 8 s, face à un calcul exact"
+expected = 43.0
+unit = "%"
+tolerance = "2.15 %"
+probe = "grains"
+measure = "slump.computed"
+source = "éléments finis, tools/boue/affaissement.py"
+full = true
+
+[[line]]
+id = "boue-cylindre-arret"
+title = "Même cylindre après 24 s, presque arrêté"
+expected = 47.1
+unit = "%"
+tolerance = "3.3 %"
+probe = "grains"
+measure = "long_slump.drop"
+source = "éléments finis, tools/boue/affaissement.py"
 full = true
 
 [[line]]
